@@ -19,6 +19,9 @@ use crate::state::Lumenna;
 /// How often to look for what came due.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 
+/// How many looks between asking whether an automatic backup is due: hourly.
+const BACKUP_EVERY: u32 = 120;
+
 /// Starts looking, from the moment the screens are up.
 pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.looked = jiff::Timestamp::now();
@@ -28,10 +31,24 @@ pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
 /// What changed elsewhere taken in, and what came due since the last look asked for.
 fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.app.tick();
+    lumenna.looks += 1;
+    if lumenna.looks % BACKUP_EVERY == 0 {
+        back_up_if_due(lumenna, ui);
+    }
     let since = lumenna.looked.to_string();
     lumenna.looked = jiff::Timestamp::now();
     lumenna.send(ShellEvent::Due(DueEvent::Look { since, now: None }));
     ui.after(LOOK_EVERY, look);
+}
+
+/// The automatic backup, if one is due, off the app's thread; said only if it failed.
+fn back_up_if_due(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let device = std::sync::Arc::clone(&lumenna.device);
+    ui.spawn(move || device.back_up_if_due().err().map(|error| error.to_string()), |_, ui, failed| {
+        if let Some(failed) = failed {
+            ui.toast(Notice::new(lumenna_records::words::backup_failed(&failed)).log());
+        }
+    });
 }
 
 /// What came due and was not shown yet, shown: each reminder a question, a summary a toast.

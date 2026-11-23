@@ -85,7 +85,7 @@ fn day(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     for (index, item) in day.items.iter().enumerate().filter(|(_, item)| !item.hidden) {
         let line = lumenna.lines.day.get(index);
         let heading = item.kind == DayKind::Summary;
-        let (on, offered) = if heading { (ActingOn::Day, &day.offered) } else { (ActingOn::Row(item.key.clone()), &item.offered) };
+        let offered = if heading { &day.offered } else { &item.offered };
         let text = line.map_or_else(String::new, |line| line.text.clone());
         let opening = item.key.clone();
         let shown = Item::new(item.key.clone(), text)

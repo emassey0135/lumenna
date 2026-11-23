@@ -59,6 +59,8 @@ pub struct Lumenna {
     pub notified: Vec<String>,
     /// When reminders were last looked for.
     pub looked: jiff::Timestamp,
+    /// How many times they have been.
+    pub looks: u32,
     /// This app's activity, which a reminder's answer brings to the front.
     pub activity: i32,
 }
@@ -105,6 +107,7 @@ impl Lumenna {
             reminders_shown: false,
             notified: Vec::new(),
             looked: jiff::Timestamp::now(),
+            looks: 0,
             activity,
         })
     }
