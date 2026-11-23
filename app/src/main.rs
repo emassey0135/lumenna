@@ -6,6 +6,14 @@
 //! this decides only how it is laid out on the reader's lists, dialogs and menus.
 
 mod clock;
+mod devices;
+mod dialogs;
+mod due;
+mod files;
+mod help;
+mod menus;
+mod opened;
+mod settings;
 mod home;
 mod place;
 mod rows;
@@ -41,7 +49,8 @@ fn run() -> Result<(), String> {
     let directory = std::env::var_os("LUMENNA_PROFILE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from(READER_PROFILE), PathBuf::from);
     std::fs::create_dir_all(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
     let options = Options::from_env().ok_or("started outside its menu row: BREAD_APP_NAME, BREAD_SERVICE and BREAD_ACTIVITY are unset")?;
+    let app_activity = options.activity;
     let app = App::open(&Options { width: App::cells().or(Some(20)), widgets: true, ..options }).map_err(|e| e.to_string())?;
-    let lumenna = state::Lumenna::open(&directory)?;
+    let lumenna = state::Lumenna::open(&directory, app_activity)?;
     bread_ui::run(app, lumenna, home::HomeScreen::default()).map_err(|e| e.to_string())
 }

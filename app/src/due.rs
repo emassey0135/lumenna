@@ -1,0 +1,118 @@
+//! Reminders: looked for every half minute, whether Lumenna is in front or not (the app runs as a
+//! daemon, as Cellshock's own apps do), and shown over whatever the reader is doing, the phone's
+//! braille terminal included, since a reminder is meant to interrupt.
+//!
+//! Each reminder due is the notification centre's question with its alert (a long beep and a long
+//! vibration on the eReader): its first answer opens Lumenna on the reminders due, at it, for every
+//! action; Exit (the E chord) or the second answer dismisses it. A summary of what was missed (the
+//! reader was asleep, which Lumenna never wakes it from) is a toast. Reminders due are also a list
+//! of their own, each reminder's buttons its actions, handed back by their ids.
+
+use std::time::Duration;
+
+use bread_ui::{Ctx, Feedback, Item, Notice, Screen, View};
+use lumenna_app::{DueEvent, Side};
+use lumenna_ffi::ShellEvent;
+
+use crate::state::Lumenna;
+
+/// How often to look for what came due.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// Starts looking, from the moment the screens are up.
+pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.looked = jiff::Timestamp::now();
+    ui.after(LOOK_EVERY, look);
+}
+
+/// What changed elsewhere taken in, and what came due since the last look asked for.
+fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.app.tick();
+    let since = lumenna.looked.to_string();
+    lumenna.looked = jiff::Timestamp::now();
+    lumenna.send(ShellEvent::Due(DueEvent::Look { since, now: None }));
+    ui.after(LOOK_EVERY, look);
+}
+
+/// What came due and was not shown yet, shown: each reminder a question, a summary a toast.
+pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let new: Vec<_> = lumenna.view.due.iter().filter(|due| !lumenna.notified.contains(&due.id)).cloned().collect();
+    for due in new {
+        lumenna.notified.push(due.id.clone());
+        if due.snooze.is_none() {
+            ui.toast(Notice::new(due.text.clone()).sound(Feedback::Code(3)).log());
+            continue;
+        }
+        let notice = Notice::new(due.text.clone()).answers(lumenna.words.braille.open_reminder.clone(), due.dismiss.clone()).sound(Feedback::Alert).log();
+        let id = due.id.clone();
+        ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| match answer {
+            Some(true) => {
+                ui.focus(lumenna.activity);
+                open(lumenna, ui);
+                lumenna.send(ShellEvent::Hold(Side::Due, id.clone()));
+            }
+            Some(false) => lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: "dismiss".to_owned() })),
+            None => {}
+        });
+    }
+    // Forget what is no longer due, so the list does not grow.
+    let due: Vec<String> = lumenna.view.due.iter().map(|due| due.id.clone()).collect();
+    lumenna.notified.retain(|id| due.contains(id));
+}
+
+/// The reminders due, looked back for over the last day by the app's own clock as the list opens.
+pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.send(ShellEvent::Due(DueEvent::LookBack));
+    lumenna.push(ui, DueScreen { shown: false });
+}
+
+struct DueScreen {
+    /// Whether any has been shown, so that the last dealt with closes the list.
+    shown: bool,
+}
+
+impl Screen<Lumenna> for DueScreen {
+    fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
+        if !lumenna.view.due.is_empty() {
+            self.shown = true;
+        }
+        let items = lumenna
+            .view
+            .due
+            .iter()
+            .map(|due| {
+                let mut item = Item::new(due.id.clone(), due.text.clone());
+                let buttons: Vec<(String, String)> = due.buttons.iter().map(|b| (b.id.clone(), b.title.clone())).collect();
+                let (id, choices) = (due.id.clone(), buttons.clone());
+                item = item.open(move |_, ui| {
+                    let (id, choices) = (id.clone(), choices.clone());
+                    ui.choose(choices.iter().map(|(_, title)| title.clone()).collect(), 0, move |lumenna: &mut Lumenna, _, at| {
+                        if let Some((button, _)) = at.and_then(|at| choices.get(at)) {
+                            lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() }));
+                        }
+                    });
+                });
+                for (button, title) in buttons {
+                    let id = due.id.clone();
+                    item = item.action(title, move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() })));
+                }
+                item
+            })
+            .collect();
+        View::List { items, empty: lumenna.words.braille.nothing_due.clone() }
+    }
+
+    fn stands(&self, lumenna: &Lumenna) -> bool {
+        !(self.shown && lumenna.view.due.is_empty())
+    }
+
+    fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
+        if let Some(key) = key {
+            lumenna.send(ShellEvent::Hold(Side::Due, key.to_owned()));
+        }
+    }
+
+    fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.closed_screen(ui);
+    }
+}

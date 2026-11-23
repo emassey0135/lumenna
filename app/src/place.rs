@@ -1,9 +1,12 @@
 //! A place over Home: a list of tasks, or a day. Its rows are the app's, worded by its lines; Enter
-//! is `Key("open")` on every row, and a row's actions are on the menu key.
+//! is `Key("open")` on every row, the menu key is the core's menu bar with the row in hand's
+//! actions first, and a letter runs through the app.
 
-use bread_ui::{Ctx, Item, Screen, View};
-use lumenna_app::{ActingOn, DayKind};
+use bread_ui::{Ctx, Item, MenuItem, Screen, View};
+use lumenna_app::{ActingOn, DayKind, Offered};
+use lumenna_ffi::ShellEvent;
 
+use crate::menus;
 use crate::rows;
 use crate::state::Lumenna;
 
@@ -22,9 +25,41 @@ impl Screen<Lumenna> for PlaceScreen {
         lumenna.view.list.is_some() || lumenna.view.day.is_some()
     }
 
-    fn closed(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>) {
-        lumenna.place_shown = false;
+    fn menu(&self, lumenna: &Lumenna, in_hand: Option<&str>) -> Option<Vec<MenuItem<Lumenna>>> {
+        let held = in_hand;
+        let row = held.and_then(|key| row_offered(lumenna, key));
+        let row = row.as_ref().map(|(title, on, offered)| (title.as_str(), on, offered.as_slice()));
+        Some(menus::menu_bar(lumenna, row))
     }
+
+    fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
+        if let Some(key) = key {
+            lumenna.send(ShellEvent::Focus(key.to_owned()));
+        }
+    }
+
+    fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.place_shown = false;
+        lumenna.closed_screen(ui);
+    }
+}
+
+/// The row `key` of the place shown: its title, what it is acted on as, and its actions.
+fn row_offered(lumenna: &Lumenna, key: &str) -> Option<(String, ActingOn, Vec<Offered>)> {
+    if let Some(day) = &lumenna.view.day {
+        let (index, item) = day.items.iter().enumerate().find(|(_, item)| item.key == key)?;
+        let title = lumenna.lines.day.get(index).map(|line| line.title.clone()).unwrap_or_default();
+        return Some(if item.kind == DayKind::Summary {
+            (title, ActingOn::Day, day.offered.clone())
+        } else {
+            (title, ActingOn::Row(item.key.clone()), item.offered.clone())
+        });
+    }
+    let list = lumenna.view.list.as_ref()?;
+    let (index, item) = list.items.iter().enumerate().find(|(_, item)| item.row.id.to_string() == key)?;
+    let title = lumenna.lines.list.get(index).map_or_else(|| item.row.title.clone(), |line| line.title.clone());
+    let offered = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
+    Some((title, ActingOn::Row(key.to_owned()), offered))
 }
 
 fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
@@ -37,9 +72,9 @@ fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let title = line.map_or_else(|| row.title.clone(), |line| line.title.clone());
         let detail = rows::state(line.map_or("", |line| line.detail.as_str()), row.expanded, item.level.as_deref());
         let opening = key.clone();
-        let offered: Vec<_> = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
+        let offered: Vec<Offered> = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
         let shown = Item::new(key.clone(), title).detail(detail).open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(rows::with_actions(shown, &ActingOn::Row(key), &offered));
+        items.push(menus::with_letters(shown, Some(&ActingOn::Row(key)), &offered));
     }
     items
 }
@@ -56,7 +91,22 @@ fn day(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let shown = Item::new(item.key.clone(), text)
             .detail(rows::state("", item.expanded, item.level.as_deref()))
             .open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(rows::with_actions(shown, &on, offered));
+        items.push(menus::with_letters(shown, Some(&ActingOn::Row(item.key.clone())), offered));
     }
     items
+}
+
+/// The filter of the list shown: a line, taken as it is confirmed; left empty, the filter is
+/// cleared. Only a list shown is filtered: not Home, a day, nor a list of this app's own.
+pub fn filter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    if lumenna.view.list.is_none() || lumenna.view.day.is_some() || lumenna.view.home.is_some() {
+        ui.message(lumenna.words.braille.no_list_to_filter.clone(), Some(crate::state::MESSAGE_TIME));
+        return;
+    }
+    let label = lumenna.words.quick_add.filter.clone();
+    ui.ask_line(label, lumenna.view.query.clone(), false, |lumenna: &mut Lumenna, _, text| {
+        if let Some(text) = text {
+            lumenna.send(ShellEvent::Filter(text));
+        }
+    });
 }
