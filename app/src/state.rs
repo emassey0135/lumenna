@@ -211,10 +211,14 @@ impl Lumenna {
             self.send(ShellEvent::Details(DetailsEvent::Show(action.target.clone())));
         }
         let Some(dialog) = self.described.dialog.clone() else {
+            // The app closed it: whatever the reader was asking of it is moot.
             self.answered = None;
+            self.asking = None;
             return;
         };
-        if self.asking.is_some() {
+        // Asking this one already. Another (a new question) is asked even if the reader's last dialog
+        // never answered: Exit can leave one without a word.
+        if self.asking.as_deref() == Some(dialog.id.as_str()) {
             return;
         }
         let refused = self.described.changes.iter().any(|change| matches!(change, ScreenChange::Refused { .. }));
