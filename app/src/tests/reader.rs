@@ -8,6 +8,9 @@ use std::time::Duration;
 use bread_app::{Frame, Presented, Result, Row, ScreenId, SurfaceFlags, SystemKind, Text, TextFlags, WaitFlags};
 use bread_ui::{Key, Native, Notice};
 
+/// A system question or message: its id, its text and its two answers.
+pub type SystemDialog = (u32, String, Option<(String, String)>);
+
 /// What kind of thing a screen of the reader's is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -46,7 +49,7 @@ pub struct Reader {
     pub said: Vec<String>,
     pub toasts: Vec<String>,
     /// System questions and messages, by id: the text and the two answers.
-    pub system: Vec<(u32, String, Option<(String, String)>)>,
+    pub system: Vec<SystemDialog>,
     /// What the person typed or chose in a form's controls and in a line, by control.
     pub texts: HashMap<(u32, u32), String>,
     pub choices: HashMap<(u32, u32), usize>,
