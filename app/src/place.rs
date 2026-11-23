@@ -56,7 +56,7 @@ fn row_offered(lumenna: &Lumenna, key: &str) -> Option<(String, ActingOn, Vec<Of
         });
     }
     let list = lumenna.view.list.as_ref()?;
-    let (index, item) = list.items.iter().enumerate().find(|(_, item)| item.row.id.to_string() == key)?;
+    let (index, item) = list.items.iter().enumerate().find(|(_, item)| item.row.id == key)?;
     let title = lumenna.lines.list.get(index).map_or_else(|| item.row.title.clone(), |line| line.title.clone());
     let offered = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
     Some((title, ActingOn::Row(key.to_owned()), offered))

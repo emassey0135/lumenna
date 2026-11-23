@@ -32,7 +32,7 @@ pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
 fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.app.tick();
     lumenna.looks += 1;
-    if lumenna.looks % BACKUP_EVERY == 0 {
+    if lumenna.looks.is_multiple_of(BACKUP_EVERY) {
         back_up_if_due(lumenna, ui);
     }
     let since = lumenna.looked.to_string();
