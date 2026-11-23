@@ -13,7 +13,7 @@ use lumenna_app::screen::ScreenView;
 use lumenna_app::words::{ShellWords, ThisDevice};
 use lumenna_app::{Capitals, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
-use lumenna_records::TimeStyle;
+use lumenna_records::proposals::TimeStyle;
 
 /// What this device says it runs, in pairing.
 const PLATFORM: &str = "bread";

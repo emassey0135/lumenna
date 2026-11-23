@@ -1,7 +1,7 @@
 //! How a reader writes a time and a date, handed to the app as its locale: the parts the core
 //! leaves to a platform. Saying "Today" and joining a line are the core's.
 
-use lumenna_records::TimeStyle;
+use lumenna_records::proposals::TimeStyle;
 
 /// The reader's clock, English for now.
 pub struct Clock {

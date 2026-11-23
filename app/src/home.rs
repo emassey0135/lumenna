@@ -75,7 +75,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
 /// One of Home's own actions: what is the shell's run here, every other as `Key(id)`.
 fn run_action(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
     match id {
-        "about" => ui.document(lumenna.words.about_lines().join("\n")),
+        "about" => ui.document(lumenna.words.about_lines.join("\n")),
         _ => lumenna.send(ShellEvent::Key(id.to_owned())),
     }
 }
