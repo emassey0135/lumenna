@@ -251,3 +251,18 @@ fn space_with_c_marks_the_task_in_hand_done_through_the_app() {
     let done = flow.lumenna.view.list.as_ref().is_some_and(|list| list.items.iter().all(|item| item.row.title != "Buy milk" || item.row.checked == Some(true)));
     assert!(done, "{:?}", flow.rows());
 }
+
+#[test]
+fn settings_list_the_core_s_pages_and_a_page_shows_its_settings() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    let pages = flow.rows();
+    assert!(pages.len() > 1, "{pages:?}");
+    let first = pages[0].split(',').next().unwrap_or_default().to_owned();
+    flow.enter(&first);
+    let page = flow.top();
+    assert!(!page.rows.is_empty() || !page.controls.is_empty(), "the page {first:?} shows its settings");
+    flow.exit();
+    flow.exit();
+    assert!(flow.lumenna.view.settings.is_none(), "settings close as the last of them goes");
+}
