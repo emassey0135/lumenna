@@ -1,7 +1,5 @@
 [workspace]
 members = ["."]
-# Lumenna's own workspace: its crates are used here by path, each still inheriting from its root.
-exclude = ["lumenna"]
 
 [package]
 name = "lumenna-bread"
@@ -23,11 +21,11 @@ bread-ui = { git = "ssh://git@github.com/LibreBraille/bread-ui.git" }
 jiff = "0.2"
 # The Crux app over this device's store, linked as Rust as the Windows and GTK apps link it, with
 # the network: the reader pairs and syncs over Wi-Fi as any other device does.
-lumenna-ffi = { path = "lumenna/crates/ffi", features = ["network"] }
+lumenna-ffi = { path = "../lumenna/crates/ffi", features = ["network"] }
 # What the app's view model and lines are, and how every line reads.
-lumenna-app = { path = "lumenna/crates/app" }
+lumenna-app = { path = "../lumenna/crates/app" }
 # The records the app's view is made of.
-lumenna-records = { path = "lumenna/crates/records" }
+lumenna-records = { path = "../lumenna/crates/records" }
 
 # `cargo bread package`: the package, its menu row and its D-Bus name (bread-app's cargo-bread).
 [package.metadata.bread]
