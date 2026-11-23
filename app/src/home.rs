@@ -27,6 +27,7 @@ impl Screen<Lumenna> for HomeScreen {
     }
 
     fn on_top(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        crate::log::log("home on top");
         if !self.started {
             self.started = true;
             lumenna.attach(ui.sender());
@@ -53,6 +54,7 @@ impl Screen<Lumenna> for HomeScreen {
     }
 
     fn foreground(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, foreground: bool) {
+        crate::log::log(format!("foreground {foreground}"));
         lumenna.app.in_front(foreground);
         if foreground {
             lumenna.app.tick();

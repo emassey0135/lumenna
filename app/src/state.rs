@@ -135,6 +135,16 @@ impl Lumenna {
             return;
         }
         self.seq = turn.seq;
+        crate::log::log(format!(
+            "turn {} home={} place={:?} asking={:?} dialog={:?} changes={:?} said={:?}",
+            turn.seq,
+            turn.view.home.is_some(),
+            turn.view.place,
+            turn.view.asking.as_ref().map(|a| (a.number, format!("{:?}", a.question).chars().take(40).collect::<String>())),
+            turn.described.dialog.as_ref().map(|d| (d.id.clone(), d.controls.len())),
+            turn.described.changes.len(),
+            turn.said
+        ));
         self.view = turn.view;
         self.lines = turn.lines;
         self.described = turn.described;
@@ -170,6 +180,7 @@ impl Lumenna {
         }
         // On the display for a while, as the readers' own messages are, unless a dialog now asks:
         // then it is said ahead of it, and the dialog keeps the display.
+        crate::log::log(format!("said asking_before={asking} asking_now={:?}", self.asking));
         if !asking && self.asking.is_some() { ui.say(said.join(" ")) } else { ui.message(said.join(" "), Some(MESSAGE_TIME)) }
     }
 
@@ -223,6 +234,7 @@ impl Lumenna {
     /// Shows `screen` over the others.
     pub fn push(&mut self, ui: &mut Ctx<Lumenna>, screen: impl bread_ui::Screen<Lumenna> + 'static) {
         let key = ui.push(screen);
+        crate::log::log(format!("push {key:?} over_home={:?}", self.over_home));
         if self.over_home.is_none() {
             self.over_home = Some(key);
         }
@@ -230,6 +242,7 @@ impl Lumenna {
 
     /// A screen closed: the first over Home no longer is.
     pub fn closed_screen(&mut self, ui: &Ctx<Lumenna>) {
+        crate::log::log(format!("closed {:?} over_home={:?}", ui.this(), self.over_home));
         if ui.this().is_some() && ui.this() == self.over_home {
             self.over_home = None;
         }

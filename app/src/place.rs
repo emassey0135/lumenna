@@ -32,6 +32,11 @@ impl Screen<Lumenna> for PlaceScreen {
         Some(menus::menu_bar(lumenna, row))
     }
 
+    fn back(&mut self, _lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) -> bool {
+        crate::log::log(format!("place back {:?}", ui.this()));
+        false
+    }
+
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
         if let Some(key) = key {
             lumenna.send(ShellEvent::Focus(key.to_owned()));

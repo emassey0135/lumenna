@@ -19,6 +19,7 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
     let inputs: Vec<&ControlShown> = taking.iter().copied().filter(|c| c.kind != ControlType::Button).collect();
     let prompt = join([dialog.title.as_str()].into_iter().chain(texts.iter().copied()));
     lumenna.asking = Some(dialog.id.clone());
+    crate::log::log(format!("ask {} inputs={} answers={} kinds={:?}", dialog.id, inputs.len(), answers(&buttons).len(), dialog.controls.iter().map(|c| format!("{:?}", c.kind)).collect::<Vec<_>>()));
 
     match (inputs.as_slice(), answers(&buttons).as_slice()) {
         // Only buttons, one of them the answer and the other Cancel: the reader's yes or no.

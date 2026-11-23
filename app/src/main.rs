@@ -15,6 +15,7 @@ mod menus;
 mod opened;
 mod settings;
 mod home;
+mod log;
 mod place;
 mod rows;
 mod state;
