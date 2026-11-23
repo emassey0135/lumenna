@@ -1,0 +1,41 @@
+# Lumenna for the braille readers
+
+Lumenna (`lumenna/`, a submodule: its root `CLAUDE.md` holds what every part of Lumenna shares) for
+HumanWare braille readers running Cellshock's Bread runtime: the NLS eReader 3.1.0 and the Braille
+Reader 2.6.0 models (Mantis Q40, Chameleon 20, BrailleOne, Brailliant BI 20X and 40X). Never only
+the eReader: the Mantis has a QWERTY keyboard and no braille keys, and displays are 20 or 40 cells.
+
+**This repository is private** because bread-ui, bread-app and bread-sys (LibreBraille) and Cellshock
+are. When Cellshock is public, `app/` moves into Lumenna as `apps/bread/`, a member of its workspace.
+Until then nothing from here, or naming Cellshock or the Bread runtime, goes into Lumenna's public
+repository: core changes the app needs go there in the readers' terms ("a HumanWare braille reader").
+
+- **`app/` is the crate, beside the submodule, never over it**: Cargo took Lumenna's crates for this
+  workspace's while its root sat above them, and found none of the fields they inherit.
+- **A shell and nothing else**, as every Lumenna app: the Crux app (`lumenna-ffi`, linked as Rust as
+  the Windows and GTK apps link it) decides; this lays its view out on bread-ui's screen stack.
+  Turns come on the app's thread and are handed to bread-ui's through its `Sender` (`state.rs`).
+- **Dialogs are BTSpeak's way** (`dialogs.rs`): the core's `DialogShown` asked with the reader's
+  modal `confirm`, `ask_line`, `choose` or `form`; a form sends only what changed, then presses its
+  default button; a refusal reopens it. Settings pages are rows committing as they change.
+- **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first. Letters are
+  pressed as `braille::reader_letter` says and run through `Event::Letter` on every row.
+- **What the app says after the person's own action is a timed message on the display**; a
+  reminder due is the notification centre's question with its alert (first answer opens Lumenna at
+  it, Exit dismisses); a summary of missed reminders is a toast; a sync says nothing.
+- **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
+  not, taking the hourly automatic backup. It never wakes a sleeping reader.
+- **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), beside
+  cargo-bread's `integration` record; `LUMENNA_PROFILE` names another.
+
+## Building and trying it
+
+```
+cd app && cargo bread package     # on the Mac: nightly with rust-src and llvm-tools, Zig, cargo-zigbuild
+cargo clippy --all-targets && cargo test   # on Linux (bread-sys's stub library does not build on macOS)
+```
+
+cargo-bread rebuilds std for the readers' FPU (no NEON, no d16-d31) and refuses a program that uses
+them; ring's NEON code, which it runs only after checking the CPU, is `checked-simd` in `Cargo.toml`.
+The program needs the runtime's run path (`build.rs`). Install with `opkg install` on the reader;
+the menu row appears after a reboot. The app's log is `/tmp/lumenna.log`.
