@@ -1,0 +1,44 @@
+//! Lumenna for HumanWare braille readers running Cellshock's Bread runtime (the NLS eReader, the
+//! Mantis Q40, the Chameleon 20, the BrailleOne and the Brailliant BI 20X and 40X), drawn from
+//! the Crux app (`lumenna-ffi`, linked as Rust) in the reader's own widgets through bread-ui.
+//!
+//! The screens are bread-ui's stack over [`state::Lumenna`]: what is shown is the app's view,
+//! this decides only how it is laid out on the reader's lists, dialogs and menus.
+
+mod clock;
+mod home;
+mod place;
+mod rows;
+mod state;
+
+use bread_app::{App, Options};
+use std::path::PathBuf;
+
+/// Where the store lives on a reader: Entware's own tree, on the user partition, which a firmware
+/// update leaves alone (the root filesystem is the firmware's).
+const READER_PROFILE: &str = "/opt/var/lib/lumenna";
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--sdk-abi") => {
+            println!("{}", App::sdk_abi());
+            return;
+        }
+        Some("--probe") => std::process::exit(if App::probe() { 0 } else { 3 }),
+        _ => {}
+    }
+    if let Err(error) = run() {
+        eprintln!("lumenna: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let directory = lumenna_ffi::profile::directory(None).unwrap_or_else(|| PathBuf::from(READER_PROFILE));
+    std::fs::create_dir_all(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
+    let options = Options::from_env().ok_or("started outside its menu row: BREAD_APP_NAME, BREAD_SERVICE and BREAD_ACTIVITY are unset")?;
+    let app = App::open(&Options { width: App::cells().or(Some(20)), widgets: true, ..options }).map_err(|e| e.to_string())?;
+    let lumenna = state::Lumenna::open(&directory)?;
+    bread_ui::run(app, lumenna, home::HomeScreen::default()).map_err(|e| e.to_string())
+}
