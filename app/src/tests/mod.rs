@@ -1,0 +1,253 @@
+//! The shell over a real store, on a fake reader: events in as the firmware sends them, and what
+//! the reader then shows, as a person would find it. As Lumenna's own flow tests, but through this
+//! shell's screens; the firmware itself is bread-ui's and Cellshock's to test.
+
+mod reader;
+
+use std::time::Duration;
+
+use bread_app::{Event, ScreenId};
+use bread_ui::{Key, Ui};
+use lumenna_records::places::Place;
+use reader::{Kind, Reader};
+
+use crate::home::HomeScreen;
+use crate::state::Lumenna;
+
+struct Flow {
+    reader: Reader,
+    ui: Ui<Lumenna>,
+    lumenna: Lumenna,
+    /// The row in hand on the reader: its screen, id and index.
+    focused: Option<(ScreenId, u32, usize)>,
+    _dir: tempfile::TempDir,
+}
+
+impl Flow {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().expect("a profile of the test's own");
+        let mut lumenna = Lumenna::open(dir.path(), 2100).expect("the store opens");
+        let mut reader = Reader::new();
+        let mut ui = Ui::new();
+        ui.start(&mut reader, &mut lumenna, HomeScreen::default()).expect("the screens start");
+        let mut flow = Self { reader, ui, lumenna, focused: None, _dir: dir };
+        flow.settle();
+        flow
+    }
+
+    /// Until the app is still and its turns are drawn; a message on the display times out, as a
+    /// person waiting would have it.
+    fn settle(&mut self) {
+        let mut quiet = 0;
+        for _ in 0..500 {
+            for _ in 0..2000 {
+                if self.lumenna.app.is_still() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.ui.receive(&mut self.reader, &mut self.lumenna).expect("turns are drawn");
+            while let Some(message) = self.reader.stack.iter().rev().find(|s| s.kind == Kind::Message).map(|s| s.id) {
+                self.reader.stack.retain(|s| s.id != message);
+                self.event(Event::Closed { screen: message, timed_out: true });
+            }
+            if self.lumenna.app.is_still() {
+                quiet += 1;
+                if quiet >= 3 {
+                    return;
+                }
+            } else {
+                quiet = 0;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the app never settled");
+    }
+
+    fn event(&mut self, event: Event) {
+        self.ui.event(&mut self.reader, &mut self.lumenna, event).expect("the event is handled");
+    }
+
+    fn top(&self) -> &reader::Shown {
+        self.reader.top()
+    }
+
+    /// The rows of the list or choice in front.
+    fn rows(&self) -> Vec<String> {
+        self.top().rows.iter().map(|(_, text)| text.clone()).collect()
+    }
+
+    fn row(&self, starting: &str) -> (usize, u32) {
+        let rows = &self.top().rows;
+        rows.iter()
+            .enumerate()
+            .find(|(_, (_, text))| text.starts_with(starting))
+            .map(|(at, (id, _))| (at, *id))
+            .unwrap_or_else(|| panic!("no row starting {starting:?} in {:?}", self.rows()))
+    }
+
+    /// The person moves to the row starting `starting`.
+    fn focus(&mut self, starting: &str) {
+        let (index, id) = self.row(starting);
+        let screen = self.top().id;
+        self.focused = Some((screen, id, index));
+        self.event(Event::Focused { screen, id, index: Some(index) });
+        self.settle();
+    }
+
+    /// Enter on the row starting `starting`.
+    fn enter(&mut self, starting: &str) {
+        self.focus(starting);
+        let (screen, id, _) = self.focused.expect("a row in hand");
+        self.event(Event::Activated { screen, id });
+        self.settle();
+    }
+
+    /// Exit on the list in front.
+    fn exit(&mut self) {
+        let screen = self.top().id;
+        self.event(Event::Back { screen });
+        self.settle();
+    }
+
+    /// The menu key on the row in hand: the menu's first level.
+    fn menu(&mut self) -> Vec<String> {
+        let (screen, id, index) = self.focused.expect("a row in hand");
+        self.event(Event::Menu { screen, id, index: Some(index) });
+        self.settle();
+        assert_eq!(self.top().kind, Kind::Choice, "the menu opens");
+        self.rows()
+    }
+
+    /// The option starting `starting` chosen from the choice in front.
+    fn choose(&mut self, starting: &str) {
+        assert_eq!(self.top().kind, Kind::Choice);
+        let (index, id) = self.row(starting);
+        let screen = self.top().id;
+        self.reader.stack.pop();
+        self.event(Event::Answered { screen, id, value: i32::try_from(index).unwrap_or(0) });
+        self.settle();
+    }
+
+    /// `text` typed into the line in front, and confirmed.
+    fn type_line(&mut self, text: &str) {
+        assert_eq!(self.top().kind, Kind::Line, "a line is asked");
+        self.reader.value = text.to_owned();
+        let screen = self.top().id;
+        self.reader.stack.pop();
+        self.event(Event::Answered { screen, id: 0, value: 1 });
+        self.settle();
+    }
+
+    /// The form in front's line labelled `label` rewritten.
+    fn fill(&mut self, label: &str, text: &str) {
+        let form = self.top();
+        assert_eq!(form.kind, Kind::Form, "a form is open");
+        let control = form.controls.iter().find(|c| c.label == label).unwrap_or_else(|| panic!("no {label:?} in {:?}", form.controls));
+        self.reader.texts.insert((form.id.0, control.id), text.to_owned());
+    }
+
+    /// The form or question in front confirmed.
+    fn confirm(&mut self) {
+        let screen = self.top().id;
+        assert!(matches!(self.top().kind, Kind::Form | Kind::Ask), "a form or question is open");
+        self.reader.stack.pop();
+        self.event(Event::Answered { screen, id: 0, value: 1 });
+        self.settle();
+    }
+
+    /// `key` pressed on the row in hand.
+    fn key(&mut self, key: Key) {
+        let (screen, id, _) = self.focused.expect("a row in hand");
+        self.event(Event::Key { screen, id, code: key.code() });
+        self.settle();
+    }
+
+    /// A task added as another process would add it.
+    fn seed(&mut self, line: &str) {
+        self.lumenna.device.add_task(line.to_owned()).expect("the task is added");
+        self.lumenna.app.tick();
+        self.settle();
+    }
+}
+
+#[test]
+fn home_lists_the_places_and_enter_opens_one_over_it() {
+    let mut flow = Flow::start();
+    assert!(flow.rows().iter().any(|r| r.starts_with("Today")), "{:?}", flow.rows());
+    flow.enter("Tasks");
+    assert_eq!(flow.lumenna.view.place, Some(Place::Tasks));
+    assert_eq!(flow.reader.stack.len(), 2, "the place is a screen over Home");
+}
+
+#[test]
+fn exit_on_a_place_goes_back_to_home() {
+    let mut flow = Flow::start();
+    flow.enter("Tasks");
+    flow.exit();
+    assert_eq!(flow.reader.stack.len(), 1);
+    assert!(flow.lumenna.view.home.is_some(), "Home is asked for again");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Today")));
+}
+
+#[test]
+fn new_task_on_home_asks_a_line_and_adds_it() {
+    let mut flow = Flow::start();
+    flow.enter("New task");
+    flow.type_line("Buy milk");
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Buy milk")), "{:?}", flow.rows());
+}
+
+#[test]
+fn enter_on_a_task_opens_its_form_and_saving_it_renames_the_task() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    let title = flow.top().controls.iter().find(|c| c.kind == "line").map(|c| c.label.clone()).expect("the form has lines");
+    flow.fill(&title, "Buy oat milk");
+    flow.confirm();
+    assert_eq!(flow.top().kind, Kind::List, "the form is closed");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_form_its_place_took_with_it_does_not_keep_the_next_from_opening() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    assert_eq!(flow.top().kind, Kind::Form);
+    // Exit on the place under the form, as the reader's Exit once reached it: the form goes with it.
+    let place = flow.reader.stack[1].id;
+    flow.reader.stack.truncate(1);
+    flow.event(Event::Back { screen: place });
+    flow.settle();
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    assert_eq!(flow.top().kind, Kind::Form, "the form opens again");
+}
+
+#[test]
+fn the_menu_key_offers_the_row_s_actions_first_named_for_it() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let menu = flow.menu();
+    assert!(menu[0].starts_with("Buy milk"), "{menu:?}");
+    flow.choose("Buy milk");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Mark")), "the row's own actions: {:?}", flow.rows());
+}
+
+#[test]
+fn space_with_c_marks_the_task_in_hand_done_through_the_app() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.key(Key::space('c'));
+    let done = flow.lumenna.view.list.as_ref().is_some_and(|list| list.items.iter().all(|item| item.row.title != "Buy milk" || item.row.checked == Some(true)));
+    assert!(done, "{:?}", flow.rows());
+}

@@ -19,6 +19,8 @@ mod log;
 mod place;
 mod rows;
 mod state;
+#[cfg(test)]
+mod tests;
 
 use bread_app::{App, Options};
 use std::path::PathBuf;
