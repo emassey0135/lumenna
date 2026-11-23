@@ -36,7 +36,9 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let directory = lumenna_ffi::profile::directory(None).unwrap_or_else(|| PathBuf::from(READER_PROFILE));
+    // `LUMENNA_PROFILE` names another (a test's), else the reader's own: never the usual data
+    // directory under /root, which is on the firmware's partition.
+    let directory = std::env::var_os("LUMENNA_PROFILE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from(READER_PROFILE), PathBuf::from);
     std::fs::create_dir_all(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
     let options = Options::from_env().ok_or("started outside its menu row: BREAD_APP_NAME, BREAD_SERVICE and BREAD_ACTIVITY are unset")?;
     let app = App::open(&Options { width: App::cells().or(Some(20)), widgets: true, ..options }).map_err(|e| e.to_string())?;
