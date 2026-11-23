@@ -15,8 +15,9 @@ use bread_app::{App, Options};
 use std::path::PathBuf;
 
 /// Where the store lives on a reader: Entware's own tree, on the user partition, which a firmware
-/// update leaves alone (the root filesystem is the firmware's).
-const READER_PROFILE: &str = "/opt/var/lib/lumenna";
+/// update leaves alone (the root filesystem is the firmware's). In a folder of its own beside the
+/// package's record of its menu integration (`integration`).
+const READER_PROFILE: &str = "/opt/var/lib/lumenna/profile";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
