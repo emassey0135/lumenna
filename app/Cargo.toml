@@ -35,7 +35,7 @@ name = "Lumenna"
 description = "Tasks, and the time blocks you work through them in"
 # ring (Iroh's TLS and QUIC) carries NEON code of its own, which it runs only once it has found the
 # CPU has NEON (`ring_core_*_neon_available`); the readers have none, so it never does.
-checked-simd = ["ring_core_*neon*", "ring_core_*NEON*", "ring_core_*vpaes_*", "ring_core_*bsaes_*"]
+checked-simd = ["ring_core_*neon*", "ring_core_*NEON*", "ring_core_*vpaes_*", "ring_core_*bsaes_*", "_vpaes_*", "_bsaes_*"]
 
 # As Lumenna's own release builds: whole-program, one codegen unit. Symbols stay for cargo-bread,
 # which checks the program for instructions the readers lack and strips it itself.
