@@ -1,0 +1,4 @@
+# bread-app, bread-ui and bread-sys are private repositories fetched over SSH: through git itself,
+# which uses the SSH agent and keys that cargo's own SSH cannot always reach.
+[net]
+git-fetch-with-cli = true
