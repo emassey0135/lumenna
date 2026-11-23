@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The shell over a real store, on a fake reader (`app/src/tests`), and clippy. Nothing here needs
+  # the readers' firmware, which cannot leave the user's own machines.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      # bread-app, bread-ui and bread-sys are private LibreBraille repositories, named in Cargo.toml
+      # by their SSH addresses: fetched over HTTPS with a read-only token instead.
+      - name: Reach the LibreBraille crates
+        env:
+          TOKEN: ${{ secrets.LIBREBRAILLE_TOKEN }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com/LibreBraille/".insteadOf "ssh://git@github.com/LibreBraille/"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Clippy
+        working-directory: app
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        working-directory: app
+        run: cargo test

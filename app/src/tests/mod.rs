@@ -150,7 +150,7 @@ impl Flow {
     /// The form or question in front confirmed.
     fn confirm(&mut self) {
         let screen = self.top().id;
-        assert!(matches!(self.top().kind, Kind::Form | Kind::Ask), "a form or question is open");
+        assert!(matches!(self.top().kind, Kind::Form | Kind::Ask), "a form or question is open, not {:?}", self.top().title);
         self.reader.stack.pop();
         self.event(Event::Answered { screen, id: 0, value: 1 });
         self.settle();
