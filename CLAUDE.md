@@ -28,6 +28,15 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
 - **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), beside
   cargo-bread's `integration` record; `LUMENNA_PROFILE` names another.
 
+## Tests
+
+`app/src/tests`: the shell over a real store on a fake reader (`tests/reader.rs`, bread-ui's `Native`
+kept as the firmware would show it), events in as the firmware sends them, then what the reader
+shows, as Lumenna's own flow tests are. No firmware is needed, so they run in this repository's CI
+(`.github/workflows/ci.yml`, with clippy), the LibreBraille crates fetched over HTTPS with the
+read-only token in the `LIBREBRAILLE_TOKEN` secret. The firmware itself (bread-uitest) is
+bread-ui's and Cellshock's to test, not this repository's.
+
 ## Building and trying it
 
 ```
