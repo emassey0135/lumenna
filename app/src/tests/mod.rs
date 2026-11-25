@@ -279,6 +279,16 @@ fn space_with_d_moves_the_task_in_hand_to_the_trash() {
 }
 
 #[test]
+fn the_export_page_lists_the_store_s_own_actions_once() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    let page = flow.rows().into_iter().find(|row| row.starts_with("Export")).expect("the Export and Import page");
+    flow.enter(page.split(',').next().unwrap_or_default());
+    let erase: Vec<String> = flow.rows().into_iter().filter(|row| row.starts_with("Erase")).collect();
+    assert_eq!(erase.len(), 1, "{:?}", flow.rows());
+}
+
+#[test]
 fn settings_list_the_core_s_pages_and_a_page_shows_its_settings() {
     let mut flow = Flow::start();
     flow.enter("Settings");
