@@ -38,12 +38,12 @@ impl Screen<Lumenna> for ProposalScreen {
         }
         for (index, change) in proposal.changes.iter().enumerate() {
             let at = u32::try_from(index).unwrap_or(u32::MAX);
-            items.push(Item::new(format!("change{index}"), change.line.clone()).check(change.checked, move |lumenna: &mut Lumenna, _, on| {
+            items.push(Item::new(format!("change{index}"), change.read.clone()).check(change.checked, move |lumenna: &mut Lumenna, _, on| {
                 lumenna.send(ShellEvent::Proposal(ProposalEvent::Check { index: at, on }));
             }));
         }
-        for (index, line) in proposal.unfit.iter().enumerate() {
-            items.push(Item::new(format!("unfit{index}"), format!("{}: {line}", words.unfit)));
+        for (index, line) in proposal.unfit_lines.iter().enumerate() {
+            items.push(Item::new(format!("unfit{index}"), line.clone()));
         }
         for (index, other) in proposal.others.iter().enumerate() {
             let at = u32::try_from(index).unwrap_or(u32::MAX);

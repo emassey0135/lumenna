@@ -128,8 +128,8 @@ pub fn run_command(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
         "projects" | "labels" | "filters" => crate::home::open_group(lumenna, ui, id),
         "settings" => crate::settings::open(lumenna, ui),
         "devices" => crate::devices::open(lumenna, ui),
-        "export-import" => crate::settings::open_page(lumenna, ui, "export"),
-        "restore-backup" => crate::settings::open_page(lumenna, ui, "backups"),
+        // A command that is a settings page (Export and Import, Restore from a Backup): that page.
+        _ if let Some(page) = lumenna_app::keys::settings_page_of(id) => crate::settings::open_page(lumenna, ui, page),
         "reminders-due" => crate::due::open(lumenna, ui),
         "filter" => crate::place::filter(lumenna, ui),
         "keyboard-help" => crate::help::open(lumenna, ui),

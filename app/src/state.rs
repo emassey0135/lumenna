@@ -13,9 +13,8 @@ use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
 use lumenna_app::screen::{ScreenChange, ScreenView};
 use lumenna_app::words::{ShellWords, ThisDevice};
-use lumenna_app::{Abilities, Capitals, DetailsEvent, ViewModel};
+use lumenna_app::{Abilities, Capitals, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
-use lumenna_records::actions::{ActionKind, Question, Subject};
 use lumenna_records::proposals::TimeStyle;
 
 /// What this device says it runs, in pairing.
@@ -46,8 +45,6 @@ pub struct Lumenna {
     pub asking: Option<String>,
     /// The dialog last answered, until the app closes it: asked again only once refused.
     answered: Option<String>,
-    /// The question whose task form the details were asked to show.
-    shown_for: u32,
     /// The first screen over Home, which going Home closes with all above it.
     pub over_home: Option<ScreenKey>,
     /// How many settings screens are up: settings close as the last goes.
@@ -100,7 +97,6 @@ impl Lumenna {
             place_shown: false,
             asking: None,
             answered: None,
-            shown_for: 0,
             over_home: None,
             settings_open: 0,
             proposal_shown: false,
@@ -199,17 +195,9 @@ impl Lumenna {
         }
     }
 
-    /// What the app has open that the reader asks: its dialog, once (again only after a refusal);
-    /// a task's form asked for, once the details show that task.
+    /// What the app has open that the reader asks: its dialog, once (again only after a refusal).
+    /// A task's form asked for is the app's dialog too, the app showing the task as it asks.
     fn ask(&mut self, ui: &mut Ctx<Lumenna>) {
-        if let Some(asking) = &self.view.asking
-            && asking.question == Question::Form
-            && asking.number != self.shown_for
-            && let Some(action) = asking.action.as_ref().filter(|a| a.subject == Subject::Task && matches!(a.kind, ActionKind::Edit | ActionKind::EditTask))
-        {
-            self.shown_for = asking.number;
-            self.send(ShellEvent::Details(DetailsEvent::Show(action.target.clone())));
-        }
         let Some(dialog) = self.described.dialog.clone() else {
             // The app closed it: whatever the reader was asking of it is moot.
             self.answered = None;

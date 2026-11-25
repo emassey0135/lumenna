@@ -71,7 +71,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let on = ActingOn::Held(Side::Sidebar, key.clone());
         let opening = key.clone();
         let mut item = Item::new(key.clone(), entry.title.clone())
-            .detail(rows::state(&entry.detail, entry.expanded, entry.level.as_deref()))
+            .detail(lumenna_app::lines::detail_with_state(&rows::entry_line(entry), entry.expanded))
             .open(move |lumenna: &mut Lumenna, _| {
                 lumenna.send(ShellEvent::Hold(Side::Sidebar, opening.clone()));
                 lumenna.send(ShellEvent::Key("open".to_owned()));

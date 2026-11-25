@@ -75,7 +75,7 @@ fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let row = &item.row;
         let key = row.id.to_string();
         let title = line.map_or_else(|| row.title.clone(), |line| line.title.clone());
-        let detail = rows::state(line.map_or("", |line| line.detail.as_str()), row.expanded, item.level.as_deref());
+        let detail = line.map(|line| lumenna_app::lines::detail_with_state(line, row.expanded)).unwrap_or_default();
         let opening = key.clone();
         let offered: Vec<Offered> = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
         let shown = Item::new(key.clone(), title).detail(detail).open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
@@ -91,10 +91,9 @@ fn day(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let line = lumenna.lines.day.get(index);
         let heading = item.kind == DayKind::Summary;
         let offered = if heading { &day.offered } else { &item.offered };
-        let text = line.map_or_else(String::new, |line| line.text.clone());
+        let text = line.map(|line| lumenna_app::lines::with_state(line, item.expanded)).unwrap_or_default();
         let opening = item.key.clone();
         let shown = Item::new(item.key.clone(), text)
-            .detail(rows::state("", item.expanded, item.level.as_deref()))
             .open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
         items.push(menus::with_letters(shown, Some(&ActingOn::Row(item.key.clone())), offered));
     }

@@ -5,7 +5,7 @@
 
 use bread_ui::{Ctx, Item, Picker, Screen, View};
 use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, ControlType, control_event};
-use lumenna_app::{ActingOn, SettingsEvent};
+use lumenna_app::SettingsEvent;
 use lumenna_ffi::ShellEvent;
 
 use crate::state::Lumenna;
@@ -45,9 +45,9 @@ impl Screen<Lumenna> for SettingsScreen {
         let items = pages
             .into_iter()
             .map(|page| {
-                let id = page.id.clone();
+                let (id, devices) = (page.id.clone(), page.devices);
                 Item::new(page.id.clone(), page.title.clone()).detail(page.description.clone()).open(move |lumenna: &mut Lumenna, ui| {
-                    if id == "devices" {
+                    if devices {
                         crate::devices::open(lumenna, ui);
                     } else {
                         lumenna.settings_open += 1;
@@ -74,21 +74,10 @@ struct PageScreen {
 
 impl Screen<Lumenna> for PageScreen {
     fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
+        // Its controls, the store's own actions (Erase Everything Deleted) among them where the
+        // page has them.
         let Some(page) = lumenna.app.settings_page_on(0, self.id.clone()) else { return View::List { items: Vec::new(), empty: String::new() } };
-        let mut items: Vec<Item<Lumenna>> = page.controls.iter().map(row).collect();
-        // The store's own actions (Erase Everything Deleted), on the page that exports and imports.
-        if self.id == "export"
-            && let Some(settings) = &lumenna.view.settings
-        {
-            for offered in &settings.offered {
-                let offered = offered.clone();
-                let item = Item::new(format!("offered:{:?}", offered.kind), offered.sentence.clone())
-                    .detail(settings.offered_caption.clone())
-                    .open(move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::ActOn(ActingOn::Settings, offered.clone())));
-                items.push(item);
-            }
-        }
-        View::List { items, empty: String::new() }
+        View::List { items: page.controls.iter().map(row).collect(), empty: String::new() }
     }
 
     fn loaded(&self, lumenna: &Lumenna) -> bool {
