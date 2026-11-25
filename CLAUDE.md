@@ -25,8 +25,8 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
   it, Exit dismisses); a summary of missed reminders is a toast; a sync says nothing.
 - **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
   not, taking the hourly automatic backup. It never wakes a sleeping reader.
-- **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), beside
-  cargo-bread's `integration` record; `LUMENNA_PROFILE` names another.
+- **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), which
+  removing the package leaves; `LUMENNA_PROFILE` names another.
 
 ## Tests
 
@@ -46,5 +46,6 @@ cargo clippy --all-targets && cargo test   # on Linux (bread-sys's stub library 
 
 cargo-bread rebuilds std for the readers' FPU (no NEON, no d16-d31) and refuses a program that uses
 them; ring's NEON code, which it runs only after checking the CPU, is `checked-simd` in `Cargo.toml`.
-The program needs the runtime's run path (`build.rs`). Install with `opkg install` on the reader;
+The program needs the runtime's run path (`build.rs`). The package registers it with bread-menu
+(`app-id`, an allocated activity, read from `BREAD_ACTIVITY`). Install with `opkg install`;
 the menu row appears after a reboot. The app's log is `/tmp/lumenna.log`.

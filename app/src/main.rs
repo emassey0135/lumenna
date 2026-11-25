@@ -26,8 +26,8 @@ use bread_app::{App, Options};
 use std::path::PathBuf;
 
 /// Where the store lives on a reader: Entware's own tree, on the user partition, which a firmware
-/// update leaves alone (the root filesystem is the firmware's). In a folder of its own beside the
-/// package's record of its menu integration (`integration`).
+/// update leaves alone (the root filesystem is the firmware's). In a folder the package does not
+/// own, so removing it leaves the store.
 const READER_PROFILE: &str = "/opt/var/lib/lumenna/profile";
 
 fn main() {
@@ -51,8 +51,10 @@ fn run() -> Result<(), String> {
     // directory under /root, which is on the firmware's partition.
     let directory = std::env::var_os("LUMENNA_PROFILE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from(READER_PROFILE), PathBuf::from);
     std::fs::create_dir_all(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
-    let options = Options::from_env().ok_or("started outside its menu row: BREAD_APP_NAME, BREAD_SERVICE and BREAD_ACTIVITY are unset")?;
-    let app_activity = options.activity;
+    let options = Options::from_env().ok_or("started outside its launcher: BREAD_SERVICE is unset")?;
+    // The app opens on activity 0, which the runtime takes from `BREAD_ACTIVITY`; a reminder's
+    // answer brings this activity to the front by its own number, bread-menu's allocation.
+    let app_activity = std::env::var("BREAD_ACTIVITY").ok().and_then(|a| a.parse().ok()).unwrap_or(0);
     let app = App::open(&Options { width: App::cells().or(Some(20)), widgets: true, ..options }).map_err(|e| e.to_string())?;
     let lumenna = state::Lumenna::open(&directory, app_activity)?;
     bread_ui::run(app, lumenna, home::HomeScreen::default()).map_err(|e| e.to_string())

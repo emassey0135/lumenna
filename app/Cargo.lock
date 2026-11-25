@@ -459,7 +459,7 @@ dependencies = [
 [[package]]
 name = "bread-app"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-app.git#7cd4d4c047fed13632f61c6847c4293a1daadcb7"
+source = "git+ssh://git@github.com/LibreBraille/bread-app.git#05afb4f00628aa2dc04921fe4891cc1f20164988"
 dependencies = [
  "bread-sys",
  "libc",
@@ -473,7 +473,7 @@ source = "git+ssh://git@github.com/LibreBraille/bread-sys.git#44d7f85516e5b32a6c
 [[package]]
 name = "bread-ui"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#6f7e2378c71ee2142488d7e51a461c91331526bf"
+source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#13404e3a79084e71b61b587724bb8820d53e67f7"
 dependencies = [
  "bread-app",
 ]
@@ -2296,6 +2296,7 @@ dependencies = [
  "lumenna-app",
  "lumenna-ffi",
  "lumenna-records",
+ "tempfile",
 ]
 
 [[package]]
