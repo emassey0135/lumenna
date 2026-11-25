@@ -48,12 +48,21 @@ pub fn with_letters(mut item: Item<Lumenna>, holding: Option<&ActingOn>, offered
         item = item.hotkey(key, move |lumenna: &mut Lumenna, ui| {
             if let Some(on) = on.as_ref() {
                 hold(lumenna, on);
+                // Space-D is the readers' Delete, as on HumanWare's other braille devices: the
+                // app's Delete on the row (`keys::what_runs`), which has no letter of its own.
+                if letter == DELETE {
+                    lumenna.send(ShellEvent::Key("delete".to_owned()));
+                    return;
+                }
             }
             press_letter(lumenna, ui, &letter, own.contains(&letter));
         });
     }
     item
 }
+
+/// The letter whose chord is the readers' Delete key.
+const DELETE: &str = "d";
 
 /// Puts the row `on` names in hand, as the app holds it.
 pub fn hold(lumenna: &Lumenna, on: &ActingOn) {

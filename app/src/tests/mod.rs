@@ -253,6 +253,32 @@ fn space_with_c_marks_the_task_in_hand_done_through_the_app() {
 }
 
 #[test]
+fn the_row_s_menu_offers_every_action_it_has_delete_among_them() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.menu();
+    flow.choose("Buy milk");
+    let wanted: Vec<String> = flow.lumenna.view.list.as_ref().map(|list| list.offered.iter().map(|o| o.sentence.clone()).collect()).unwrap_or_default();
+    let rows = flow.rows();
+    assert!(rows.iter().any(|r| r.starts_with("Move to trash")), "{rows:?}, offered {wanted:?}");
+}
+
+#[test]
+fn space_with_d_moves_the_task_in_hand_to_the_trash() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.key(Key::space('d'));
+    if flow.top().kind == Kind::Ask {
+        flow.confirm();
+    }
+    assert!(!flow.rows().iter().any(|r| r.starts_with("Buy milk")), "{:?}", flow.rows());
+}
+
+#[test]
 fn settings_list_the_core_s_pages_and_a_page_shows_its_settings() {
     let mut flow = Flow::start();
     flow.enter("Settings");
