@@ -139,12 +139,16 @@ impl Flow {
         self.settle();
     }
 
-    /// The form in front's line labelled `label` rewritten.
+    /// The form in front's line labelled `label` rewritten and confirmed, which the reader reports
+    /// as it is.
     fn fill(&mut self, label: &str, text: &str) {
         let form = self.top();
         assert_eq!(form.kind, Kind::Form, "a form is open");
         let control = form.controls.iter().find(|c| c.label == label).unwrap_or_else(|| panic!("no {label:?} in {:?}", form.controls));
-        self.reader.texts.insert((form.id.0, control.id), text.to_owned());
+        let (screen, id) = (form.id, control.id);
+        self.reader.texts.insert((screen.0, id), text.to_owned());
+        self.event(Event::Activated { screen, id });
+        self.settle();
     }
 
     /// The form or question in front confirmed.
@@ -342,4 +346,64 @@ fn a_line_ending_in_a_whole_name_is_added_as_it_is() {
     assert_ne!(flow.top().kind, Kind::Choice, "nothing to finish, nothing offered");
     flow.enter("Tasks");
     assert!(flow.rows().iter().any(|row| row.starts_with("Call the bank")), "{:?}", flow.rows());
+}
+
+/// The task form's line labelled `label`, as the app describes it now.
+fn described(flow: &Flow, key: &str) -> String {
+    let dialog = flow.lumenna.described.dialog.as_ref().expect("a dialog is open");
+    dialog.controls.iter().find(|c| c.key == key).map(|c| c.value.clone()).unwrap_or_else(|| panic!("no {key:?}"))
+}
+
+#[test]
+fn the_task_form_sends_each_line_as_it_is_confirmed() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    assert_eq!(flow.top().rows.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["Save", "Cancel"], "its own buttons' words");
+    flow.fill("Title", "Buy oat milk");
+    assert_eq!(flow.top().kind, Kind::Form, "still open");
+    assert_eq!(described(&flow, "field:title"), "Buy oat milk", "the app has it before Save");
+    flow.confirm();
+    assert_eq!(flow.top().kind, Kind::List, "the form is closed");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_refused_save_leaves_the_form_open_with_its_reason_and_what_was_typed() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    flow.fill("Title", "Buy oat milk");
+    flow.fill("Due", "the thirty-third of never");
+    flow.confirm();
+    let form = flow.top().clone();
+    assert_eq!(form.kind, Kind::Form, "asked again");
+    assert_eq!(form.controls[0].kind, "text");
+    assert!(form.controls[0].label.contains("could not read a date"), "the reason first: {:?}", form.controls[0]);
+    let text = |label: &str| {
+        let id = form.controls.iter().find(|c| c.label == label).expect("the line").id;
+        flow.reader.texts[&(form.id.0, id)].clone()
+    };
+    assert_eq!((text("Title"), text("Due")), ("Buy oat milk".to_owned(), "the thirty-third of never".to_owned()), "kept");
+    flow.fill("Due", "");
+    flow.confirm();
+    assert_eq!(flow.top().kind, Kind::List, "saved");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+}
+
+#[test]
+fn cancelling_the_task_form_undoes_what_it_sent() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    flow.fill("Title", "Buy oat milk");
+    let screen = flow.top().id;
+    flow.reader.stack.pop();
+    flow.event(Event::Answered { screen, id: 0, value: 0 });
+    flow.settle();
+    assert_eq!(flow.top().kind, Kind::List, "closed");
+    assert!(flow.rows().iter().any(|r| r.starts_with("Buy milk")), "unchanged: {:?}", flow.rows());
 }

@@ -16,8 +16,13 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
   the Windows and GTK apps link it) decides; this lays its view out on bread-ui's screen stack.
   Turns come on the app's thread and are handed to bread-ui's through its `Sender` (`state.rs`).
 - **Dialogs are BTSpeak's way** (`dialogs.rs`): the core's `DialogShown` asked with the reader's
-  modal `confirm`, `ask_line`, `choose` or `form`; a form sends only what changed, then presses its
-  default button; a refusal reopens it. Settings pages are rows committing as they change.
+  modal `confirm`, `ask_line` or `choose`, or the reader's form worked live (bread-ui's
+  `LiveForm`): each change sent through `control_event` as it is made, as Orbit's dialog sends it,
+  held until the core describes it (`Lumenna::held`), and the form kept in line with the core's
+  description, so a refusal stays on it among its lines; the confirm row presses the default
+  button. A refused save asks it again, on what the core kept. A field's actions on the menu key
+  wait for a runtime that reports the menu key on forms. Settings pages are rows committing as they
+  change.
 - **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first. Letters are
   pressed as `key_help::letter_press(KeyDevice::Reader, …)` says and run through `Event::Letter` on every
   row. Key help is the core's (`key_help`), worded for a reader.
