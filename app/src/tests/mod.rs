@@ -25,9 +25,15 @@ struct Flow {
 
 impl Flow {
     fn start() -> Self {
+        Self::start_on(false)
+    }
+
+    /// On a runtime whose forms change in place (0.3-5), or not.
+    fn start_on(live_forms: bool) -> Self {
         let dir = tempfile::tempdir().expect("a profile of the test's own");
         let mut lumenna = Lumenna::open(dir.path(), 2100).expect("the store opens");
         let mut reader = Reader::new();
+        reader.live_forms = live_forms;
         let mut ui = Ui::new();
         ui.start(&mut reader, &mut lumenna, HomeScreen::default()).expect("the screens start");
         let mut flow = Self { reader, ui, lumenna, focused: None, _dir: dir };
@@ -356,54 +362,60 @@ fn described(flow: &Flow, key: &str) -> String {
 
 #[test]
 fn the_task_form_sends_each_line_as_it_is_confirmed() {
-    let mut flow = Flow::start();
-    flow.seed("Buy milk");
-    flow.enter("Tasks");
-    flow.enter("Buy milk");
-    assert_eq!(flow.top().rows.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["Save", "Cancel"], "its own buttons' words");
-    flow.fill("Title", "Buy oat milk");
-    assert_eq!(flow.top().kind, Kind::Form, "still open");
-    assert_eq!(described(&flow, "field:title"), "Buy oat milk", "the app has it before Save");
-    flow.confirm();
-    assert_eq!(flow.top().kind, Kind::List, "the form is closed");
-    assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+    for live_forms in [false, true] {
+        let mut flow = Flow::start_on(live_forms);
+        flow.seed("Buy milk");
+        flow.enter("Tasks");
+        flow.enter("Buy milk");
+        assert_eq!(flow.top().rows.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["Save", "Cancel"], "its own buttons' words");
+        flow.fill("Title", "Buy oat milk");
+        assert_eq!(flow.top().kind, Kind::Form, "still open");
+        assert_eq!(described(&flow, "field:title"), "Buy oat milk", "the app has it before Save");
+        flow.confirm();
+        assert_eq!(flow.top().kind, Kind::List, "the form is closed");
+        assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+    }
 }
 
 #[test]
 fn a_refused_save_leaves_the_form_open_with_its_reason_and_what_was_typed() {
-    let mut flow = Flow::start();
-    flow.seed("Buy milk");
-    flow.enter("Tasks");
-    flow.enter("Buy milk");
-    flow.fill("Title", "Buy oat milk");
-    flow.fill("Due", "the thirty-third of never");
-    flow.confirm();
-    let form = flow.top().clone();
-    assert_eq!(form.kind, Kind::Form, "asked again");
-    assert_eq!(form.controls[0].kind, "text");
-    assert!(form.controls[0].label.contains("could not read a date"), "the reason first: {:?}", form.controls[0]);
-    let text = |label: &str| {
-        let id = form.controls.iter().find(|c| c.label == label).expect("the line").id;
-        flow.reader.texts[&(form.id.0, id)].clone()
-    };
-    assert_eq!((text("Title"), text("Due")), ("Buy oat milk".to_owned(), "the thirty-third of never".to_owned()), "kept");
-    flow.fill("Due", "");
-    flow.confirm();
-    assert_eq!(flow.top().kind, Kind::List, "saved");
-    assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+    for live_forms in [false, true] {
+        let mut flow = Flow::start_on(live_forms);
+        flow.seed("Buy milk");
+        flow.enter("Tasks");
+        flow.enter("Buy milk");
+        flow.fill("Title", "Buy oat milk");
+        flow.fill("Due", "the thirty-third of never");
+        flow.confirm();
+        let form = flow.top().clone();
+        assert_eq!(form.kind, Kind::Form, "asked again");
+        assert_eq!(form.controls[0].kind, "text");
+        assert!(form.controls[0].label.contains("could not read a date"), "the reason first: {:?}", form.controls[0]);
+        let text = |label: &str| {
+            let id = form.controls.iter().find(|c| c.label == label).expect("the line").id;
+            flow.reader.texts[&(form.id.0, id)].clone()
+        };
+        assert_eq!((text("Title"), text("Due")), ("Buy oat milk".to_owned(), "the thirty-third of never".to_owned()), "kept");
+        flow.fill("Due", "");
+        flow.confirm();
+        assert_eq!(flow.top().kind, Kind::List, "saved");
+        assert!(flow.rows().iter().any(|r| r.starts_with("Buy oat milk")), "{:?}", flow.rows());
+    }
 }
 
 #[test]
 fn cancelling_the_task_form_undoes_what_it_sent() {
-    let mut flow = Flow::start();
-    flow.seed("Buy milk");
-    flow.enter("Tasks");
-    flow.enter("Buy milk");
-    flow.fill("Title", "Buy oat milk");
-    let screen = flow.top().id;
-    flow.reader.stack.pop();
-    flow.event(Event::Answered { screen, id: 0, value: 0 });
-    flow.settle();
-    assert_eq!(flow.top().kind, Kind::List, "closed");
-    assert!(flow.rows().iter().any(|r| r.starts_with("Buy milk")), "unchanged: {:?}", flow.rows());
+    for live_forms in [false, true] {
+        let mut flow = Flow::start_on(live_forms);
+        flow.seed("Buy milk");
+        flow.enter("Tasks");
+        flow.enter("Buy milk");
+        flow.fill("Title", "Buy oat milk");
+        let screen = flow.top().id;
+        flow.reader.stack.pop();
+        flow.event(Event::Answered { screen, id: 0, value: 0 });
+        flow.settle();
+        assert_eq!(flow.top().kind, Kind::List, "closed");
+        assert!(flow.rows().iter().any(|r| r.starts_with("Buy milk")), "unchanged: {:?}", flow.rows());
+    }
 }
