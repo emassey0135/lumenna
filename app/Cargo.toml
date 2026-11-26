@@ -27,16 +27,9 @@ lumenna-app = { path = "../lumenna/crates/app" }
 # The records the app's view is made of.
 lumenna-records = { path = "../lumenna/crates/records" }
 
-# `cargo bread package`: the package, its menu row and its D-Bus name (bread-app's cargo-bread).
+# For `cargo bread build` (bread-app's cargo-bread), which package.yaml's pipeline runs. The package,
+# its menu row and its D-Bus name are package.yaml's (breadpkg).
 [package.metadata.bread]
-app = "lumenna"
-# Lumenna's own reverse-DNS name, as its Apple bundles and Android packages have it. The activity is
-# bread-menu's to allocate, and the D-Bus name is `app`'s (com.humanware.app.lumenna).
-app-id = "dev.emassey0135.lumenna"
-name = "Lumenna"
-# Above the 0.1.0-1 that registered itself through its own integrate.sh, so opkg upgrades it.
-revision = 2
-description = "Tasks, and the time blocks you work through them in"
 # ring (Iroh's TLS and QUIC) carries NEON code of its own, which it runs only once it has found the
 # CPU has NEON (`ring_core_*_neon_available`); the readers have none, so it never does.
 checked-simd = ["ring_core_*neon*", "ring_core_*NEON*", "ring_core_*vpaes_*", "ring_core_*bsaes_*", "_vpaes_*", "_bsaes_*"]
