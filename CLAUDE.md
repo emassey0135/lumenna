@@ -50,12 +50,15 @@ bread-ui's and Cellshock's to test, not this repository's.
 ## Building and trying it
 
 ```
-cd app && cargo bread package     # on the Mac: nightly with rust-src and llvm-tools, Zig, cargo-zigbuild
+cd app && breadpkg build          # on the Mac: breadpkg, cargo-bread, nightly with rust-src and llvm-tools, Zig, cargo-zigbuild
 cargo clippy --all-targets && cargo test   # on Linux (bread-sys's stub library does not build on macOS)
 ```
 
 cargo-bread rebuilds std for the readers' FPU (no NEON, no d16-d31) and refuses a program that uses
 them; ring's NEON code, which it runs only after checking the CPU, is `checked-simd` in `Cargo.toml`.
-The program needs the runtime's run path (`build.rs`). The package registers it with bread-menu
-(`app-id`, an allocated activity, read from `BREAD_ACTIVITY`). Install with `opkg install`;
+The program needs the runtime's run path (`build.rs`). `app/package.yaml` is the breadpkg recipe: its
+pipeline runs `cargo bread build`, its menu step registers the app with bread-menu (`app_id`, an
+allocated activity), and its boot step starts it at boot. bread-menu's launcher passes the activity,
+name and D-Bus name (`BREAD_ACTIVITY`, `BREAD_APP_NAME`, `BREAD_SERVICE`), which `Options::from_env`
+reads. Install with `opkg install`;
 the menu row appears after a reboot. The app's log is `/tmp/lumenna.log`.
