@@ -1,22 +1,15 @@
-//! Key help: the commands of the screen under it, each by the key that runs it on a reader, under
-//! the core's headings. The keys' names are the reader's own, as its firmware's help names them.
+//! Key help: the core's for a reader (`key_help`), over the screen under it: the reader's own
+//! keys, Home's places, the screen's commands and the rows' actions, each by the keys that press
+//! it here.
 
 use bread_ui::{Ctx, Item, Screen, View};
+use lumenna_app::Capitals;
+use lumenna_app::key_help::{KeyDevice, key_help};
 
-use crate::menus;
 use crate::state::Lumenna;
 
 pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
-    let mut lines = Vec::new();
-    let words = &lumenna.words.braille;
-    lines.push(words.with_space.clone());
-    for action in &lumenna.view.screen_actions {
-        if let Some(key) = menus::key_of(&action.letter) {
-            lines.push(format!("{key}: {}", action.title));
-        }
-    }
-    lines.push(words.letter_alone.clone());
-    lines.push(words.finds_a_row.clone());
+    let lines = key_help(KeyDevice::Reader, &lumenna.view, Capitals::Sentence).lines;
     lumenna.push(ui, HelpScreen { lines });
 }
 

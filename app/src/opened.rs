@@ -38,19 +38,19 @@ impl Screen<Lumenna> for ProposalScreen {
         }
         for (index, change) in proposal.changes.iter().enumerate() {
             let at = u32::try_from(index).unwrap_or(u32::MAX);
-            items.push(Item::new(format!("change{index}"), change.line.clone()).check(change.checked, move |lumenna: &mut Lumenna, _, on| {
+            items.push(Item::new(format!("change{index}"), change.read.clone()).check(change.checked, move |lumenna: &mut Lumenna, _, on| {
                 lumenna.send(ShellEvent::Proposal(ProposalEvent::Check { index: at, on }));
             }));
         }
-        for (index, line) in proposal.unfit.iter().enumerate() {
-            items.push(Item::new(format!("unfit{index}"), format!("{}: {line}", words.unfit)));
+        for (index, line) in proposal.unfit_lines.iter().enumerate() {
+            items.push(Item::new(format!("unfit{index}"), line.clone()));
         }
         for (index, other) in proposal.others.iter().enumerate() {
             let at = u32::try_from(index).unwrap_or(u32::MAX);
             items.push(Item::new(format!("other{index}"), other.clone()).open(move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Take(at)))));
         }
         if !proposal.changes.is_empty() {
-            items.push(Item::new("apply", words.apply.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Apply))));
+            items.push(Item::new("apply", proposal.apply_line.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Apply))));
         }
         items.push(Item::new("close", words.cancel.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Close))));
         View::List { items, empty: String::new() }

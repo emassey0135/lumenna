@@ -2,6 +2,7 @@
 //! the app puts in hand and runs as it has it now.
 
 use bread_ui::Item;
+use lumenna_app::speech::Line;
 use lumenna_app::{ActingOn, Offered};
 use lumenna_ffi::ShellEvent;
 
@@ -19,11 +20,10 @@ pub fn with_actions(mut item: Item<Lumenna>, on: &ActingOn, offered: &[Offered])
     item
 }
 
-/// What a row says after its title: its folding and its level where they apply, as no reader's
-/// own list says either.
-pub fn state(detail: &str, expanded: Option<bool>, level: Option<&str>) -> String {
-    let fold = expanded.map(lumenna_records::words::fold_state);
-    [Some(detail.to_owned()).filter(|d| !d.is_empty()), fold, level.map(str::to_owned)].into_iter().flatten().collect::<Vec<_>>().join(", ")
+/// A sidebar entry as a line, for the core to say with its folding and its level
+/// (`lines::detail_with_state`), as no reader's own list says either.
+pub fn entry_line(entry: &lumenna_records::places::SidebarEntry) -> Line {
+    Line { title: entry.title.clone(), detail: entry.detail.clone(), text: entry.text.clone(), braille: entry.text.clone(), level: entry.level.clone() }
 }
 
 /// Puts `key` in hand in the list shown and runs Enter on it, as the app has Enter.

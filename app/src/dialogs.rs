@@ -13,11 +13,12 @@ use crate::state::Lumenna;
 
 /// Asks `dialog` with the reader's own dialogs; the answer is sent to the app.
 pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
-    let texts: Vec<&str> = dialog.controls.iter().filter(|c| c.kind == ControlType::Text && !c.value.is_empty()).map(|c| c.value.as_str()).collect();
     let taking: Vec<&ControlShown> = dialog.controls.iter().filter(|c| c.kind != ControlType::Text).collect();
     let buttons: Vec<&ControlShown> = taking.iter().copied().filter(|c| c.kind == ControlType::Button).collect();
     let inputs: Vec<&ControlShown> = taking.iter().copied().filter(|c| c.kind != ControlType::Button).collect();
-    let prompt = join([dialog.title.as_str()].into_iter().chain(texts.iter().copied()));
+    // Its title and the lines before its first control, which the reader's dialogs have no
+    // place for but the prompt.
+    let prompt = dialog.prompt.clone();
     lumenna.asking = Some(dialog.id.clone());
     crate::log::log(format!("ask {} inputs={} answers={} kinds={:?}", dialog.id, inputs.len(), answers(&buttons).len(), dialog.controls.iter().map(|c| format!("{:?}", c.kind)).collect::<Vec<_>>()));
 
@@ -41,16 +42,22 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
         }
         // One line, answered by its button: the reader's line, labelled by the question.
         ([line], _) if matches!(line.kind, ControlType::Line | ControlType::Lines) => {
-            let label = if line.label.is_empty() { prompt } else { join([prompt.as_str(), line.label.as_str()]) };
+            let label = lumenna_app::screen::prompt(&[prompt.as_str(), line.label.as_str()]);
             let (line, dialog) = ((*line).clone(), dialog.clone());
             ui.ask_line(label, line.value.clone(), line.kind == ControlType::Lines, move |lumenna: &mut Lumenna, ui, text| match text {
-                Some(text) => submit(lumenna, ui, &dialog, &line, &text),
+                // A line written in the quick-add or filter language is offered what would finish its
+                // last word first, since the reader's line cannot complete as it is typed.
+                Some(text) => {
+                    let syntax = line.syntax;
+                    crate::complete::finished(lumenna, ui, text, syntax, move |lumenna: &mut Lumenna, ui, text| submit(lumenna, ui, &dialog, &line, &text));
+                }
                 None => cancel(lumenna, &dialog),
             });
         }
-        // One list to pick from: the reader's choice, after the question is said.
+        // One list to pick from: the reader's choice, after the question is said, each choice with
+        // why it is offered.
         ([list], _) if list.kind == ControlType::List => {
-            let titles = list.options.iter().map(choice_title).collect();
+            let titles = list.option_lines.clone();
             let selected = list.selected.map_or(0, |at| at as usize);
             let (list, dialog) = ((*list).clone(), dialog.clone());
             ui.say(prompt);
@@ -61,7 +68,8 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
         }
         // Anything else is a form: its lines, choices and checks, then its default button.
         _ => {
-            let fields = dialog.controls.iter().filter_map(field).collect();
+            // The lines before its first control are the prompt's already.
+            let fields = dialog.controls.iter().skip_while(|c| c.kind == ControlType::Text).filter_map(field).collect();
             let dialog = dialog.clone();
             ui.form(prompt, fields, move |lumenna: &mut Lumenna, ui, values| match values {
                 Some(values) => save(lumenna, ui, &dialog, &values),
@@ -82,21 +90,13 @@ fn field(control: &ControlShown) -> Option<Field> {
     Some(match control.kind {
         ControlType::Line | ControlType::Lines => Field::line(key, &control.label, &control.value),
         ControlType::Choice | ControlType::List => {
-            let titles: Vec<String> = control.options.iter().map(choice_title).collect();
+            let titles: Vec<String> = control.options.iter().map(|option| option.title.clone()).collect();
             Field::Choice { key: key.to_owned(), label: control.label.clone(), options: titles, selected: control.selected.map_or(0, |at| at as usize) }
         }
         ControlType::Check => Field::check(key, &control.label, control.checked),
         ControlType::Text => Field::text(key, &control.value),
         ControlType::Button => return None,
     })
-}
-
-/// A choice as a row says it: its title, and what else tells it apart.
-fn choice_title(choice: &lumenna_records::actions::Choice) -> String {
-    match &choice.detail {
-        Some(detail) if !detail.is_empty() => format!("{}, {detail}", choice.title),
-        _ => choice.title.clone(),
-    }
 }
 
 /// A form confirmed: each control the person changed, then its default button.
@@ -165,8 +165,4 @@ fn send_all(lumenna: &Lumenna, events: Vec<ShellEvent>) {
 
 fn same_sends(a: &ControlSends, b: &ControlSends) -> bool {
     std::mem::discriminant(a) == std::mem::discriminant(b) && matches!(a, ControlSends::Answer | ControlSends::Pick | ControlSends::QuickAdd)
-}
-
-fn join<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
-    parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(". ")
 }

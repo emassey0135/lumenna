@@ -57,7 +57,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     if !devices.status.is_empty() {
         items.push(Item::new("status", devices.status.clone()));
     }
-    let sync = lumenna.view.commands.iter().find(|c| c.id == "sync-now").map_or_else(|| "sync now".to_owned(), |c| c.title.clone());
+    let sync = lumenna.words.commands.iter().find(|c| c.id == "sync-now").map(|c| c.title.clone()).unwrap_or_default();
     items.push(Item::new("sync", sync).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Key("sync-now".to_owned()))));
     for (index, device) in devices.list.iter().flat_map(|list| list.devices.iter()).enumerate() {
         let said = lumenna.lines.devices.get(index).map_or_else(|| device.name.clone(), |line| line.text.clone());
@@ -71,12 +71,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     }
     let pairing = devices.pairing.as_ref();
     items.push(Item::new("pairing", words.title.clone()));
-    let status = pairing.and_then(|p| p.problem.clone()).unwrap_or_else(|| match pairing {
-        Some(p) if p.mine.is_some() => words.waiting.clone(),
-        Some(p) if p.running => words.connecting.clone(),
-        _ if words.intro_sentence.is_empty() => words.intro.clone(),
-        _ => words.intro_sentence.clone(),
-    });
+    let status = devices.pairing_status.clone();
     items.push(Item::new("pairing-status", status));
     if let Some(mine) = pairing.and_then(|p| p.mine_line.clone()) {
         items.push(Item::new("mine", mine));
@@ -92,9 +87,8 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
             lumenna.send(pair(PairEvent::Join));
         }));
     }
-    if let Some(three) = pairing.and_then(|p| p.words.clone()) {
-        let matching = pairing.and_then(|p| p.matching.clone()).unwrap_or_else(|| three.join(", "));
-        items.push(Item::new("match", format!("{} {matching}", words.match_title)));
+    if let Some(question) = pairing.and_then(|p| p.question.clone()) {
+        items.push(Item::new("match", question));
         items.push(Item::new("match-yes", words.match_yes.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(pair(PairEvent::Confirm(true)))));
         items.push(Item::new("match-no", words.match_no.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(pair(PairEvent::Confirm(false)))));
     }

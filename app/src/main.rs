@@ -6,6 +6,7 @@
 //! this decides only how it is laid out on the reader's lists, dialogs and menus.
 
 mod clock;
+mod complete;
 mod devices;
 mod dialogs;
 mod due;
