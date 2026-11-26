@@ -1,11 +1,16 @@
 //! A dialog the core describes (`DialogShown`: a question, the task form, the block form, quick
-//! add), asked with the reader's own modal dialogs, as BTSpeak asks with its device's: a yes or no
-//! with `confirm`, a line with `ask_line`, a pick with `choose`, and anything with more than one
-//! control as a `form`. What the person did goes through the core's `control_event`, and a form
-//! sends only the fields that changed, then presses its default button. A refusal is the dialog's
-//! own line, and the app keeps the dialog open: it is asked again with the refusal first.
+//! add), asked with the reader's own dialogs, as BTSpeak asks with its device's: a yes or no with
+//! `confirm`, a line with `ask_line`, a pick with `choose`, and anything with more than one control
+//! as the reader's form, worked live (bread-ui's `LiveForm`). What the person did goes through the
+//! core's `control_event` as they do it, as Orbit's dialog sends it: a line as it is confirmed, a
+//! choice as it is made, a check as it is flipped; the confirm row presses its default button. The
+//! form shows the core's description as it changes, what it was sent held until the core has it,
+//! so a refusal stays on the form among its lines. A refused save leaves the dialog open: it is
+//! asked again, on what the core kept.
 
-use bread_ui::{Ctx, Field, FormValues};
+use std::collections::HashMap;
+
+use bread_ui::{Ctx, Field, FormChange, LiveForm};
 use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, ControlType, DialogShown, control_event};
 use lumenna_ffi::ShellEvent;
 
@@ -19,6 +24,11 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
     // Its title and the lines before its first control, which the reader's dialogs have no
     // place for but the prompt.
     let prompt = dialog.prompt.clone();
+    // A live form still up asking an earlier dialog goes first: closed over what follows, it would
+    // take that with it.
+    if let Some(form) = lumenna.live.take() {
+        ui.close_form(form);
+    }
     lumenna.asking = Some(dialog.id.clone());
     crate::log::log(format!("ask {} inputs={} answers={} kinds={:?}", dialog.id, inputs.len(), answers(&buttons).len(), dialog.controls.iter().map(|c| format!("{:?}", c.kind)).collect::<Vec<_>>()));
 
@@ -66,16 +76,8 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
                 None => cancel(lumenna, &dialog),
             });
         }
-        // Anything else is a form: its lines, choices and checks, then its default button.
-        _ => {
-            // The lines before its first control are the prompt's already.
-            let fields = dialog.controls.iter().skip_while(|c| c.kind == ControlType::Text).filter_map(field).collect();
-            let dialog = dialog.clone();
-            ui.form(prompt, fields, move |lumenna: &mut Lumenna, ui, values| match values {
-                Some(values) => save(lumenna, ui, &dialog, &values),
-                None => cancel(lumenna, &dialog),
-            });
-        }
+        // Anything else is a form, worked live.
+        _ => form(lumenna, ui, dialog),
     }
 }
 
@@ -84,43 +86,114 @@ fn answers<'a>(buttons: &[&'a ControlShown]) -> Vec<&'a ControlShown> {
     buttons.iter().copied().filter(|button| !button.cancel).collect()
 }
 
-/// A control of a form, as the reader's form holds it: a line, a choice or a check; text to read.
-fn field(control: &ControlShown) -> Option<Field> {
+/// The dialog `id` as the core describes it now, while it does.
+fn shown<'a>(lumenna: &'a Lumenna, id: &str) -> Option<&'a DialogShown> {
+    lumenna.described.dialog.as_ref().filter(|dialog| dialog.id == id)
+}
+
+/// `dialog` as the reader's form, worked live: its lines to read, lines, choices and checks, its
+/// default button the confirm row and its Cancel the cancel row, on the control it opens on.
+fn form(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
+    lumenna.held.clear();
+    let id = dialog.id.clone();
+    let button = |which: fn(&ControlShown) -> bool| dialog.controls.iter().find(|c| c.kind == ControlType::Button && which(c)).map(|c| c.label.clone());
+    let mut form = LiveForm::new(dialog.prompt.clone(), {
+        let id = id.clone();
+        move |lumenna: &Lumenna| shown(lumenna, &id).map(|dialog| fields(dialog, &lumenna.held)).unwrap_or_default()
+    })
+    .stands({
+        let id = id.clone();
+        move |lumenna: &Lumenna| shown(lumenna, &id).is_some()
+    })
+    .on_change({
+        let id = id.clone();
+        move |lumenna: &mut Lumenna, _, change| changed(lumenna, &id, change)
+    })
+    .on_confirm({
+        let id = id.clone();
+        move |lumenna: &mut Lumenna, ui| {
+            let Some(dialog) = shown(lumenna, &id).cloned() else { return };
+            match dialog.controls.iter().find(|control| control.default) {
+                Some(default) => press(lumenna, ui, &dialog, default),
+                None => lumenna.answered(&dialog),
+            }
+        }
+    })
+    .on_cancel(move |lumenna: &mut Lumenna, _| match shown(lumenna, &id).cloned() {
+        Some(dialog) => cancel(lumenna, &dialog),
+        None => lumenna.live = None,
+    });
+    if let (Some(confirm), Some(cancel)) = (button(|c| c.default), button(|c| c.cancel)) {
+        form = form.buttons(confirm, cancel);
+    }
+    if let Some(focus) = dialog.controls.get(dialog.focus as usize) {
+        form = form.focus(focus.key.clone());
+    }
+    lumenna.live = Some(ui.live_form(form));
+}
+
+/// The form's fields: each control as the reader's form holds it, with what it was sent and the
+/// core has not described yet. Buttons are its rows; an empty line to read is left out.
+fn fields(dialog: &DialogShown, held: &HashMap<String, (String, String)>) -> Vec<Field> {
+    dialog.controls.iter().filter_map(|control| {
+        // Held until the core has it; a value the core changed underneath wins.
+        let holds = held.get(&control.key).filter(|(from, _)| *from == value(control)).map(|(_, now)| now.as_str());
+        field(control, holds)
+    }).collect()
+}
+
+/// A control as the reader's form holds it, holding `holds` (as `control_event` is sent it) when
+/// given: a line, a choice or a check; text to read.
+fn field(control: &ControlShown, holds: Option<&str>) -> Option<Field> {
     let key = control.key.as_str();
     Some(match control.kind {
-        ControlType::Line | ControlType::Lines => Field::line(key, &control.label, &control.value),
+        ControlType::Line | ControlType::Lines => Field::line(key, &control.label, holds.unwrap_or(&control.value)),
         ControlType::Choice | ControlType::List => {
             let titles: Vec<String> = control.options.iter().map(|option| option.title.clone()).collect();
-            Field::Choice { key: key.to_owned(), label: control.label.clone(), options: titles, selected: control.selected.map_or(0, |at| at as usize) }
+            let held = holds.and_then(|id| control.options.iter().position(|option| option.id == id));
+            let selected = held.or(control.selected.map(|at| at as usize)).unwrap_or(0);
+            Field::Choice { key: key.to_owned(), label: control.label.clone(), options: titles, selected }
         }
-        ControlType::Check => Field::check(key, &control.label, control.checked),
+        ControlType::Check => Field::check(key, &control.label, holds.map_or(control.checked, |on| on == "true")),
+        ControlType::Text if control.value.is_empty() => return None,
         ControlType::Text => Field::text(key, &control.value),
         ControlType::Button => return None,
     })
 }
 
-/// A form confirmed: each control the person changed, then its default button.
-fn save(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: &DialogShown, values: &FormValues) {
-    for control in &dialog.controls {
-        let changed = match control.kind {
-            ControlType::Line | ControlType::Lines => Some(values.text(&control.key).to_owned()).filter(|text| *text != control.value),
-            ControlType::Choice | ControlType::List => {
-                let at = values.choice(&control.key);
-                (Some(at as u32) != control.selected).then(|| control.options.get(at).map(|option| option.id.clone())).flatten()
-            }
-            ControlType::Check => {
-                let on = values.checked(&control.key);
-                (on != control.checked).then(|| on.to_string())
-            }
-            ControlType::Text | ControlType::Button => None,
-        };
-        if let Some(value) = changed {
-            send_all(lumenna, control_event(&control.sends, &value, ControlMove::Set));
+/// What `control` holds as the core describes it, as `control_event` is sent it: a line's text,
+/// an option's id, a check's `true` or `false`.
+fn value(control: &ControlShown) -> String {
+    match control.kind {
+        ControlType::Line | ControlType::Lines => control.value.clone(),
+        ControlType::Choice | ControlType::List => {
+            control.selected.and_then(|at| control.options.get(at as usize)).map(|option| option.id.clone()).unwrap_or_default()
         }
+        ControlType::Check => control.checked.to_string(),
+        ControlType::Text | ControlType::Button => String::new(),
     }
-    if let Some(default) = dialog.controls.iter().find(|control| control.default) {
-        press(lumenna, ui, dialog, default);
-    }
+}
+
+/// What the person did on the form, sent as they did it: a line confirmed, an option chosen, a
+/// check flipped. It is held until the core describes it.
+fn changed(lumenna: &mut Lumenna, id: &str, change: FormChange) {
+    let Some(dialog) = shown(lumenna, id) else { return };
+    let (key, now) = match change {
+        FormChange::Line { key, value } => (key, value),
+        FormChange::Choice { key, index } => {
+            let option = dialog.controls.iter().find(|c| c.key == key).and_then(|c| c.options.get(index));
+            let Some(option) = option else { return };
+            let id = option.id.clone();
+            (key, id)
+        }
+        FormChange::Check { key, checked } => (key, checked.to_string()),
+        FormChange::Focus { .. } => return,
+    };
+    let Some(control) = dialog.controls.iter().find(|c| c.key == key) else { return };
+    let from = lumenna.held.get(&key).map_or_else(|| value(control), |(from, _)| from.clone());
+    let events = control_event(&control.sends, &now, ControlMove::Set);
+    lumenna.held.insert(key, (from, now));
+    send_all(lumenna, events);
 }
 
 /// A line or a list answered: the button that sends what it holds pressed with it, else the

@@ -4,11 +4,12 @@
 //! thread through its `Sender`, in order; the screens read the view again after it, as after
 //! everything that happens.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use bread_ui::{Ctx, ScreenKey, Sender};
+use bread_ui::{Ctx, FormKey, ScreenKey, Sender};
 use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
 use lumenna_app::screen::{ScreenChange, ScreenView};
@@ -45,6 +46,11 @@ pub struct Lumenna {
     pub asking: Option<String>,
     /// The dialog last answered, until the app closes it: asked again only once refused.
     answered: Option<String>,
+    /// The live form asking it, when it is one (`dialogs`).
+    pub live: Option<FormKey>,
+    /// What the live form's fields hold that the app has not described yet, by control key: the
+    /// app's value it changed from, and what it holds now.
+    pub held: HashMap<String, (String, String)>,
     /// The first screen over Home, which going Home closes with all above it.
     pub over_home: Option<ScreenKey>,
     /// How many settings screens are up: settings close as the last goes.
@@ -97,6 +103,8 @@ impl Lumenna {
             place_shown: false,
             asking: None,
             answered: None,
+            live: None,
+            held: HashMap::new(),
             over_home: None,
             settings_open: 0,
             proposal_shown: false,
@@ -175,9 +183,16 @@ impl Lumenna {
             return;
         }
         // On the display for a while, as the readers' own messages are, unless a dialog now asks:
-        // then it is said ahead of it, and the dialog keeps the display.
-        crate::log::log(format!("said asking_before={asking} asking_now={:?}", self.asking));
-        if !asking && self.asking.is_some() { ui.say(said.join(" ")) } else { ui.message(said.join(" "), Some(MESSAGE_TIME)) }
+        // then it is said ahead of it, and the dialog keeps the display. A live form keeps the
+        // display while it asks, and is said first (the refusal is among its lines).
+        crate::log::log(format!("said asking_before={asking} asking_now={:?} live={:?}", self.asking, self.live));
+        if self.live.is_some() {
+            ui.say_after(said.join(" "));
+        } else if !asking && self.asking.is_some() {
+            ui.say(said.join(" "));
+        } else {
+            ui.message(said.join(" "), Some(MESSAGE_TIME));
+        }
     }
 
     /// The row in hand on the screen shown: Home's is the sidebar's.
@@ -199,9 +214,11 @@ impl Lumenna {
     /// A task's form asked for is the app's dialog too, the app showing the task as it asks.
     fn ask(&mut self, ui: &mut Ctx<Lumenna>) {
         let Some(dialog) = self.described.dialog.clone() else {
-            // The app closed it: whatever the reader was asking of it is moot.
+            // The app closed it: whatever the reader was asking of it is moot (a live form closes
+            // itself, as it no longer stands).
             self.answered = None;
             self.asking = None;
+            self.live = None;
             return;
         };
         // Asking this one already. Another (a new question) is asked even if the reader's last dialog
@@ -220,6 +237,7 @@ impl Lumenna {
     /// The reader's dialog for `dialog` was answered or left.
     pub fn answered(&mut self, dialog: &DialogShown) {
         self.asking = None;
+        self.live = None;
         self.answered = Some(dialog.id.clone());
     }
 

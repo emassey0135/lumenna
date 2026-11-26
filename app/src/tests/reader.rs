@@ -217,6 +217,12 @@ impl Native for Reader {
         self.open(screen, Kind::Form, title);
         Ok(())
     }
+    /// Its confirm and cancel rows are its rows, after its controls.
+    fn form_with(&mut self, screen: ScreenId, title: &str, confirm: &str, cancel: &str) -> Result<()> {
+        self.open(screen, Kind::Form, title);
+        self.at(screen).rows = vec![(0, confirm.to_owned()), (0, cancel.to_owned())];
+        Ok(())
+    }
     fn document(&mut self, screen: ScreenId, text: &str) -> Result<()> {
         self.open(screen, Kind::Document, text);
         Ok(())
