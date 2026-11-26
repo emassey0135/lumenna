@@ -302,3 +302,44 @@ fn settings_list_the_core_s_pages_and_a_page_shows_its_settings() {
     flow.exit();
     assert!(flow.lumenna.view.settings.is_none(), "settings close as the last of them goes");
 }
+
+#[test]
+fn key_help_is_the_core_s_for_a_reader_each_command_by_its_keys() {
+    let mut flow = Flow::start();
+    flow.enter("Keyboard shortcuts");
+    let rows = flow.rows();
+    assert_eq!(rows.first(), Some(&flow.lumenna.words.braille.moving), "{rows:?}");
+    assert!(rows.iter().any(|row| row == "Enter+A: New task"), "a command Space keeps for the firmware is pressed with Enter: {rows:?}");
+    assert!(rows.iter().any(|row| row == "Space+D: Delete the row"), "{rows:?}");
+}
+
+#[test]
+fn a_new_task_ending_in_a_project_begun_is_offered_what_would_finish_it() {
+    let mut flow = Flow::start();
+    for name in ["Work", "Workshop"] {
+        flow.lumenna.device.add_project(name.to_owned(), None).expect("the project is made");
+    }
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("New task");
+    flow.type_line("Plan the week #wo");
+    assert_eq!(flow.top().kind, Kind::Choice, "what would finish #wo is offered");
+    let offered = flow.rows();
+    assert_eq!(offered, ["Work, project", "Workshop, project"], "each by the core's line");
+    flow.choose("Workshop");
+    flow.enter("Workshop");
+    assert!(flow.rows().iter().any(|row| row.starts_with("Plan the week")), "it went to the project chosen: {:?}", flow.rows());
+}
+
+#[test]
+fn a_line_ending_in_a_whole_name_is_added_as_it_is() {
+    let mut flow = Flow::start();
+    flow.lumenna.device.add_project("Work".to_owned(), None).expect("the project is made");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("New task");
+    flow.type_line("Call the bank #Work");
+    assert_ne!(flow.top().kind, Kind::Choice, "nothing to finish, nothing offered");
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|row| row.starts_with("Call the bank")), "{:?}", flow.rows());
+}

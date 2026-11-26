@@ -50,7 +50,7 @@ impl Screen<Lumenna> for ProposalScreen {
             items.push(Item::new(format!("other{index}"), other.clone()).open(move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Take(at)))));
         }
         if !proposal.changes.is_empty() {
-            items.push(Item::new("apply", words.apply.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Apply))));
+            items.push(Item::new("apply", proposal.apply_line.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Apply))));
         }
         items.push(Item::new("close", words.cancel.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Proposal(ProposalEvent::Close))));
         View::List { items, empty: String::new() }

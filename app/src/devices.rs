@@ -71,7 +71,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     }
     let pairing = devices.pairing.as_ref();
     items.push(Item::new("pairing", words.title.clone()));
-    let status = pairing.map_or_else(|| words.intro_sentence.clone(), |p| p.status.clone());
+    let status = devices.pairing_status.clone();
     items.push(Item::new("pairing-status", status));
     if let Some(mine) = pairing.and_then(|p| p.mine_line.clone()) {
         items.push(Item::new("mine", mine));

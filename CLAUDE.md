@@ -19,7 +19,12 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
   modal `confirm`, `ask_line`, `choose` or `form`; a form sends only what changed, then presses its
   default button; a refusal reopens it. Settings pages are rows committing as they change.
 - **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first. Letters are
-  pressed as `braille::reader_letter` says and run through `Event::Letter` on every row.
+  pressed as `key_help::letter_press(KeyDevice::Reader, …)` says and run through `Event::Letter` on every
+  row. Key help is the core's (`key_help`), worded for a reader.
+- **A line cannot complete as it is typed** (the firmware's text field hands over only the confirmed
+  line), so a quick-add or filter line that ends in a name begun is offered what would finish it
+  once entered (`complete.rs`, the core's `typing::ends_unfinished`), as BTSpeak's last pass does.
+  No editor of our own.
 - **What the app says after the person's own action is a timed message on the display**; a
   reminder due is the notification centre's question with its alert (first answer opens Lumenna at
   it, Exit dismisses); a summary of missed reminders is a toast; a sync says nothing.

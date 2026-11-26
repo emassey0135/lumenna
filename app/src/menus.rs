@@ -5,7 +5,7 @@
 //! row, then the screen's own menu, then File, Edit, View, Task, Day and Help. What does not apply
 //! now is left out, as the readers' own menus leave theirs.
 //!
-//! A letter is pressed as the core says for the readers (`braille::reader_letter`: Space with it,
+//! A letter is pressed as the core says for the readers (`key_help::letter_press` for a reader: Space with it,
 //! or Enter where the firmware keeps Space), and runs through the app (`Event::Letter`), which
 //! decides what it does on the row in hand and says why when it does nothing; a letter of one of
 //! the screen's actions that is the shell's own runs here.
@@ -13,7 +13,8 @@
 use std::rc::Rc;
 
 use bread_ui::{Ctx, Item, Key, MenuItem};
-use lumenna_app::braille::{self, LetteredMenu, ReaderLetter, RowMenu};
+use lumenna_app::braille::{self, LetteredMenu, RowMenu};
+use lumenna_app::key_help::{KeyDevice, LetterPress, letter_press};
 use lumenna_app::{ActingOn, Offered};
 use lumenna_ffi::ShellEvent;
 
@@ -22,10 +23,10 @@ use crate::state::Lumenna;
 /// The key that presses `letter` on a reader, if one does.
 pub fn key_of(letter: &str) -> Option<Key> {
     let c = letter.chars().next()?;
-    match braille::reader_letter(letter) {
-        ReaderLetter::Space => Some(Key::space(c)),
-        ReaderLetter::Enter => Some(Key::enter(c)),
-        ReaderLetter::Neither => None,
+    match letter_press(KeyDevice::Reader, letter) {
+        LetterPress::Space => Some(Key::space(c)),
+        LetterPress::Enter => Some(Key::enter(c)),
+        LetterPress::Alone | LetterPress::Neither => None,
     }
 }
 

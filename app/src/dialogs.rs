@@ -45,13 +45,19 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
             let label = lumenna_app::screen::prompt(&[prompt.as_str(), line.label.as_str()]);
             let (line, dialog) = ((*line).clone(), dialog.clone());
             ui.ask_line(label, line.value.clone(), line.kind == ControlType::Lines, move |lumenna: &mut Lumenna, ui, text| match text {
-                Some(text) => submit(lumenna, ui, &dialog, &line, &text),
+                // A line written in the quick-add or filter language is offered what would finish its
+                // last word first, since the reader's line cannot complete as it is typed.
+                Some(text) => {
+                    let syntax = line.syntax;
+                    crate::complete::finished(lumenna, ui, text, syntax, move |lumenna: &mut Lumenna, ui, text| submit(lumenna, ui, &dialog, &line, &text));
+                }
                 None => cancel(lumenna, &dialog),
             });
         }
-        // One list to pick from: the reader's choice, after the question is said.
+        // One list to pick from: the reader's choice, after the question is said, each choice with
+        // why it is offered.
         ([list], _) if list.kind == ControlType::List => {
-            let titles = list.options.iter().map(|option| option.title.clone()).collect();
+            let titles = list.option_lines.clone();
             let selected = list.selected.map_or(0, |at| at as usize);
             let (list, dialog) = ((*list).clone(), dialog.clone());
             ui.say(prompt);

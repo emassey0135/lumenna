@@ -108,9 +108,11 @@ pub fn filter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         return;
     }
     let label = lumenna.words.quick_add.filter.clone();
-    ui.ask_line(label, lumenna.view.query.clone(), false, |lumenna: &mut Lumenna, _, text| {
+    ui.ask_line(label, lumenna.view.query.clone(), false, |lumenna: &mut Lumenna, ui, text| {
         if let Some(text) = text {
-            lumenna.send(ShellEvent::Filter(text));
+            // What would finish its last word first, as for any line in the filter language.
+            let filter = lumenna_records::Syntax::Filter;
+            crate::complete::finished(lumenna, ui, text, Some(filter), |lumenna: &mut Lumenna, _, text| lumenna.send(ShellEvent::Filter(text)));
         }
     });
 }
