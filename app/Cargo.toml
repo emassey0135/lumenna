@@ -16,8 +16,9 @@ name = "lumenna"
 path = "src/main.rs"
 
 [dependencies]
-bread-app = { git = "ssh://git@github.com/LibreBraille/bread-app.git" }
-bread-ui = { git = "ssh://git@github.com/LibreBraille/bread-ui.git" }
+# bread-app's and bread-ui's runtime-0.3-5 branches until they are merged: back to main then.
+bread-app = { git = "ssh://git@github.com/LibreBraille/bread-app.git", branch = "runtime-0.3-5" }
+bread-ui = { git = "ssh://git@github.com/LibreBraille/bread-ui.git", branch = "runtime-0.3-5" }
 jiff = "0.2"
 # The Crux app over this device's store, linked as Rust as the Windows and GTK apps link it, with
 # the network: the reader pairs and syncs over Wi-Fi as any other device does.

@@ -56,8 +56,6 @@ pub struct Reader {
     pub toggles: HashMap<(u32, u32), bool>,
     pub value: String,
     pub keys: HashMap<u32, Vec<u32>>,
-    /// A runtime whose forms change in place (0.3-5).
-    pub live_forms: bool,
     next_system: u32,
 }
 
@@ -133,9 +131,6 @@ impl Native for Reader {
             shown.rows.insert(to, row);
         }
         Ok(())
-    }
-    fn live_forms(&self) -> bool {
-        self.live_forms
     }
     fn cursor(&mut self, _screen: ScreenId, _index: usize) -> Result<()> {
         Ok(())
