@@ -56,6 +56,8 @@ pub struct Reader {
     pub toggles: HashMap<(u32, u32), bool>,
     pub value: String,
     pub keys: HashMap<u32, Vec<u32>>,
+    /// A runtime whose forms change in place (0.3-5).
+    pub live_forms: bool,
     next_system: u32,
 }
 
@@ -109,12 +111,31 @@ impl Native for Reader {
         rows.insert(index.min(rows.len()), (id, label.to_owned()));
         Ok(())
     }
+    /// A form's rows by index are its controls.
     fn remove_row(&mut self, screen: ScreenId, index: usize) -> Result<()> {
-        let rows = &mut self.at(screen).rows;
-        if index < rows.len() {
-            rows.remove(index);
+        let shown = self.at(screen);
+        if shown.kind == Kind::Form {
+            if index < shown.controls.len() {
+                shown.controls.remove(index);
+            }
+        } else if index < shown.rows.len() {
+            shown.rows.remove(index);
         }
         Ok(())
+    }
+    fn move_row(&mut self, screen: ScreenId, from: usize, to: usize) -> Result<()> {
+        let shown = self.at(screen);
+        if shown.kind == Kind::Form {
+            let control = shown.controls.remove(from);
+            shown.controls.insert(to, control);
+        } else {
+            let row = shown.rows.remove(from);
+            shown.rows.insert(to, row);
+        }
+        Ok(())
+    }
+    fn live_forms(&self) -> bool {
+        self.live_forms
     }
     fn cursor(&mut self, _screen: ScreenId, _index: usize) -> Result<()> {
         Ok(())
@@ -162,7 +183,10 @@ impl Native for Reader {
         self.control(screen, id, "text", label);
         Ok(())
     }
-    fn set_status(&mut self, _screen: ScreenId, _id: u32, _text: &str, _announce: bool) -> Result<()> {
+    fn set_status(&mut self, screen: ScreenId, id: u32, text: &str, _announce: bool) -> Result<()> {
+        if let Some(control) = self.at(screen).controls.iter_mut().find(|c| c.id == id) {
+            control.label = text.to_owned();
+        }
         Ok(())
     }
     fn add_progress(&mut self, _screen: ScreenId, _id: u32, _label: &str, _step: bool) -> Result<()> {
