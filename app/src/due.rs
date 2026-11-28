@@ -174,6 +174,10 @@ mod tests {
     fn a_timer_run_out_with_no_snooze_is_still_asked_for_its_stop_timer() {
         assert!(super::asked(&due(&["stop", "dismiss"])));
         assert!(super::asked(&due(&["dismiss", "snooze"])));
-        assert!(super::asked(&due(&["low", "dismiss"])), "the energy check-in is asked for its I'm Low Today");
+    }
+
+    #[test]
+    fn the_energy_check_in_is_asked_for_its_low_today_answer() {
+        assert!(super::asked(&due(&["low", "dismiss"])));
     }
 }
