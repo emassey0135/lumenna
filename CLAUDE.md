@@ -33,7 +33,9 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
   No editor of our own.
 - **What the app says after the person's own action is a timed message on the display**; a
   reminder due is the notification centre's question with its alert (first answer opens Lumenna at
-  it, Exit dismisses); a summary of missed reminders is a toast; a sync says nothing.
+  it, Exit dismisses); one offering nothing but Dismiss (a summary of missed reminders) is a toast, told by
+  the core's buttons and never by a missing Snooze, since a timer run out has none but its Stop Timer;
+  a sync says nothing.
 - **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
   not, taking the hourly automatic backup. It never wakes a sleeping reader.
 - **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), which
