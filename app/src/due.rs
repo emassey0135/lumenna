@@ -56,7 +56,7 @@ pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     let new: Vec<_> = lumenna.view.due.iter().filter(|due| !lumenna.notified.contains(&due.id)).cloned().collect();
     for due in new {
         lumenna.notified.push(due.id.clone());
-        if due.snooze.is_none() {
+        if !asked(&due) {
             ui.toast(Notice::new(due.text.clone()).sound(Feedback::Code(3)).log());
             continue;
         }
@@ -75,6 +75,14 @@ pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     // Forget what is no longer due, so the list does not grow.
     let due: Vec<String> = lumenna.view.due.iter().map(|due| due.id.clone()).collect();
     lumenna.notified.retain(|id| due.contains(id));
+}
+
+/// Whether a reminder due is the notification centre's question, rather than a toast: whatever
+/// offers more than Dismiss (Snooze, Carry Forward, Replan, Stop Timer), each a button of the
+/// core's. A summary of what was missed offers Dismiss alone, as does nothing else; a sitting's
+/// planned length run out has no Snooze but its Stop Timer, so it is asked.
+fn asked(due: &lumenna_app::Due) -> bool {
+    due.buttons.iter().any(|button| button.id != "dismiss")
 }
 
 /// The reminders due, looked back for over the last day by the app's own clock as the list opens.
@@ -131,5 +139,39 @@ impl Screen<Lumenna> for DueScreen {
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         lumenna.closed_screen(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenna_app::Due;
+    use lumenna_app::due::DueButton;
+
+    fn due(buttons: &[&str]) -> Due {
+        Due {
+            id: "reminder".to_owned(),
+            title: String::new(),
+            text: String::new(),
+            dismiss: String::new(),
+            snooze: None,
+            carry: None,
+            replan: None,
+            stop: None,
+            sitting: None,
+            block: None,
+            firings: Vec::new(),
+            buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), said: String::new() }).collect(),
+        }
+    }
+
+    #[test]
+    fn a_summary_of_what_was_missed_offering_dismiss_alone_is_a_toast() {
+        assert!(!super::asked(&due(&["dismiss"])));
+    }
+
+    #[test]
+    fn a_timer_run_out_with_no_snooze_is_still_asked_for_its_stop_timer() {
+        assert!(super::asked(&due(&["stop", "dismiss"])));
+        assert!(super::asked(&due(&["dismiss", "snooze"])));
     }
 }

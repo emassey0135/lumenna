@@ -433,3 +433,28 @@ fn cancelling_the_task_form_undoes_what_it_sent() {
     assert_eq!(flow.top().kind, Kind::List, "closed");
     assert!(flow.rows().iter().any(|r| r.starts_with("Buy milk")), "unchanged: {:?}", flow.rows());
 }
+
+#[test]
+fn enter_on_a_day_in_upcoming_shows_that_day_on_the_same_place_screen() {
+    let mut flow = Flow::start();
+    flow.seed("water plants tomorrow");
+    flow.enter("Upcoming");
+    assert_eq!(flow.lumenna.view.place, Some(Place::Upcoming));
+    let rows = flow.rows();
+    assert!(rows.iter().any(|r| r.starts_with("water plants")), "the task due tomorrow is listed: {rows:?}");
+    flow.enter("Tomorrow");
+    assert!(flow.lumenna.view.day.is_some(), "the day is shown");
+    assert_eq!(flow.reader.stack.len(), 2, "the day is drawn on the place's screen, not a new one over it");
+    flow.exit();
+    assert!(flow.lumenna.view.home.is_some(), "Exit goes back to Home");
+}
+
+#[test]
+fn the_time_report_and_the_review_open_from_home_as_any_place() {
+    let mut flow = Flow::start();
+    flow.enter("Time report");
+    assert_eq!(flow.lumenna.view.place, Some(Place::Report));
+    flow.exit();
+    flow.enter("Review");
+    assert_eq!(flow.lumenna.view.place, Some(Place::Review));
+}
