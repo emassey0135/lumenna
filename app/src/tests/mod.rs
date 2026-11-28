@@ -370,6 +370,32 @@ fn the_task_form_sends_each_line_as_it_is_confirmed() {
 }
 
 #[test]
+fn the_task_forms_notes_are_read_on_it_and_written_in_the_editor_from_the_menu_key() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    let form = flow.top().clone();
+    let (index, notes) = form.controls.iter().enumerate().find(|(_, c)| c.label.starts_with("Notes")).expect("a notes row");
+    assert_eq!((notes.kind, notes.label.as_str()), ("text", "Notes"), "read on the form, not a one-line field");
+    flow.focused = Some((form.id, notes.id, index));
+    assert_eq!(flow.menu(), ["Edit notes"]);
+    flow.choose("Edit notes");
+    assert_eq!(flow.top().kind, Kind::Editor, "the firmware's editor, which keeps line breaks");
+    flow.reader.value = "oat, not cow\nfrom the corner shop".to_owned();
+    let editor = flow.top().id;
+    flow.reader.stack.pop();
+    flow.event(Event::Closed { screen: editor, timed_out: false });
+    flow.settle();
+    assert_eq!(flow.top().kind, Kind::Form, "back on the form");
+    assert_eq!(described(&flow, "field:notes"), "oat, not cow\nfrom the corner shop", "the app has it before Save");
+    let row = flow.top().controls.iter().find(|c| c.id == notes.id).expect("the notes row").label.clone();
+    assert_eq!(row, "Notes: oat, not cow / from the corner shop");
+    flow.confirm();
+    assert_eq!(flow.top().kind, Kind::List, "saved");
+}
+
+#[test]
 fn a_refused_save_leaves_the_form_open_with_its_reason_and_what_was_typed() {
     let mut flow = Flow::start();
     flow.seed("Buy milk");

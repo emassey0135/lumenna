@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use bread_app::{Frame, Presented, Result, Row, ScreenId, SurfaceFlags, SystemKind, Text, TextFlags, WaitFlags};
-use bread_ui::{Key, Native, Notice};
+use bread_ui::{Key, Native, Notice, Positions};
 
 /// A system question or message: its id, its text and its two answers.
 pub type SystemDialog = (u32, String, Option<(String, String)>);
@@ -303,5 +303,30 @@ impl Native for Reader {
     }
     fn translate(&mut self, id: &str) -> String {
         id.to_owned()
+    }
+    // Surfaces: Lumenna draws none.
+    fn surface(&mut self, _view: u64, _flags: SurfaceFlags) -> Result<()> {
+        Ok(())
+    }
+    fn frame_serial(&self) -> u64 {
+        0
+    }
+    fn input_frame(&self) -> u64 {
+        0
+    }
+    fn translation_revision(&mut self) -> Result<u32> {
+        Ok(0)
+    }
+    fn lost(&mut self) -> u64 {
+        0
+    }
+    fn braille(&mut self, _text: &str, _computer: bool, _cursor: usize) -> Result<Box<dyn Positions>> {
+        Err(bread_app::Error("no braille in the test reader".into()))
+    }
+    fn backtranslate_cells(&self, _cells: &[u8], _computer: bool) -> Result<String> {
+        Ok(String::new())
+    }
+    fn input_command(&mut self, _context: &str) -> Result<Option<String>> {
+        Ok(None)
     }
 }
