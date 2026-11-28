@@ -158,6 +158,7 @@ mod tests {
             replan: None,
             stop: None,
             sitting: None,
+            low: None,
             block: None,
             firings: Vec::new(),
             buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), said: String::new() }).collect(),
@@ -173,5 +174,6 @@ mod tests {
     fn a_timer_run_out_with_no_snooze_is_still_asked_for_its_stop_timer() {
         assert!(super::asked(&due(&["stop", "dismiss"])));
         assert!(super::asked(&due(&["dismiss", "snooze"])));
+        assert!(super::asked(&due(&["low", "dismiss"])), "the energy check-in is asked for its I'm Low Today");
     }
 }
