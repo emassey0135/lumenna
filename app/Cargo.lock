@@ -473,7 +473,7 @@ source = "git+ssh://git@github.com/LibreBraille/bread-sys.git#64cf8c1ee3f426a76e
 [[package]]
 name = "bread-ui"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#7de3aa5317115824c3266239d59bb676df936136"
+source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#eb294555ef6cee1933fc01c71ada0ae008685b9d"
 dependencies = [
  "bread-app",
 ]
