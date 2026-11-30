@@ -131,8 +131,8 @@ pub fn shell_button(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
     match id {
         "back-up" => lumenna.send(ShellEvent::Key("back-up".to_owned())),
         "pair" => crate::devices::open(lumenna, ui),
-        "import" | "restore-backup" => ui.pick(Picker::file().extensions(&["json", "lumenna", "zip"]), |lumenna: &mut Lumenna, ui, path| {
-            let Some(path) = path else { return };
+        "import" | "restore-backup" => ui.pick(Picker::file().extensions(&["json", "lumenna", "zip"]), |lumenna: &mut Lumenna, ui, picked| {
+            let Some(path) = picked.path else { return };
             match std::fs::read(&path) {
                 Ok(bytes) => {
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -144,8 +144,8 @@ pub fn shell_button(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
         // A folder setting (`backup-dir`): chosen, and set to the folder chosen.
         key => {
             let key = key.to_owned();
-            ui.pick(Picker::folder(), move |lumenna: &mut Lumenna, _, path| {
-                if let Some(path) = path {
+            ui.pick(Picker::folder(), move |lumenna: &mut Lumenna, _, picked| {
+                if let Some(path) = picked.path {
                     lumenna.send(ShellEvent::Settings(SettingsEvent::Set { key: key.clone(), value: path.display().to_string() }));
                 }
             });
