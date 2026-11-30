@@ -98,15 +98,27 @@ impl Native for Reader {
         self.at(screen).rows = rows.iter().map(|row| (row.id, text(&row.label))).collect();
         Ok(())
     }
+    /// A form's rows by index are its controls: an action row among them is an "action".
     fn label(&mut self, screen: ScreenId, index: usize, label: &str) -> Result<()> {
-        if let Some(row) = self.at(screen).rows.get_mut(index) {
+        let shown = self.at(screen);
+        if shown.kind == Kind::Form {
+            if let Some(control) = shown.controls.get_mut(index) {
+                control.label = label.to_owned();
+            }
+        } else if let Some(row) = shown.rows.get_mut(index) {
             row.1 = label.to_owned();
         }
         Ok(())
     }
     fn insert_row(&mut self, screen: ScreenId, index: usize, id: u32, label: &str) -> Result<()> {
-        let rows = &mut self.at(screen).rows;
-        rows.insert(index.min(rows.len()), (id, label.to_owned()));
+        let shown = self.at(screen);
+        if shown.kind == Kind::Form {
+            let at = index.min(shown.controls.len());
+            shown.controls.insert(at, Control { id, kind: "action", label: label.to_owned() });
+        } else {
+            let rows = &mut shown.rows;
+            rows.insert(index.min(rows.len()), (id, label.to_owned()));
+        }
         Ok(())
     }
     /// A form's rows by index are its controls.

@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use bread_ui::{Action, Ctx, Field, FormChange, LiveForm};
+use bread_ui::{Ctx, Field, FormChange, LiveForm};
 use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, ControlType, DialogShown, control_event};
 use lumenna_ffi::ShellEvent;
 
@@ -107,11 +107,10 @@ fn form(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
     })
     .on_change({
         let id = id.clone();
-        move |lumenna: &mut Lumenna, _, change| changed(lumenna, &id, change)
-    })
-    .actions({
-        let id = id.clone();
-        move |lumenna: &Lumenna, key: &str| edit_lines(lumenna, &id, key)
+        move |lumenna: &mut Lumenna, ui, change| match change {
+            FormChange::Pressed { key } => pressed(lumenna, ui, &id, &key),
+            change => changed(lumenna, &id, change),
+        }
     })
     .on_confirm({
         let id = id.clone();
@@ -152,9 +151,9 @@ fn field(control: &ControlShown, holds: Option<&str>) -> Option<Field> {
     let key = control.key.as_str();
     Some(match control.kind {
         ControlType::Line => Field::line(key, &control.label, holds.unwrap_or(&control.value)),
-        // The form's own line keeps one line: lines (a task's notes) are read here and written in
-        // the firmware's editor, from the menu key (`edit_lines`).
-        ControlType::Lines => Field::text(key, &lines_row(&control.label, holds.unwrap_or(&control.value))),
+        // The form's own line keeps one line: lines (a task's notes) are a row that reads them, and
+        // Enter on it writes them in the firmware's editor over the form (`pressed`).
+        ControlType::Lines => Field::button(key, &lines_row(&control.label, holds.unwrap_or(&control.value))),
         ControlType::Choice | ControlType::List => {
             let titles: Vec<String> = control.options.iter().map(|option| option.title.clone()).collect();
             let held = holds.and_then(|id| control.options.iter().position(|option| option.id == id));
@@ -164,7 +163,9 @@ fn field(control: &ControlShown, holds: Option<&str>) -> Option<Field> {
         ControlType::Check => Field::check(key, &control.label, holds.map_or(control.checked, |on| on == "true")),
         ControlType::Text if control.value.is_empty() => return None,
         ControlType::Text => Field::text(key, &control.value),
-        ControlType::Button => return None,
+        // The default and cancel buttons are the confirm and cancel rows; any other is a row.
+        ControlType::Button if control.default || control.cancel => return None,
+        ControlType::Button => Field::button(key, &control.label),
     })
 }
 
@@ -175,21 +176,23 @@ fn lines_row(label: &str, text: &str) -> String {
     if lines.is_empty() { label.to_owned() } else { format!("{label}: {}", lines.join(" / ")) }
 }
 
-/// The menu key on a form's lines control: edit it in the firmware's editor, which keeps its line
-/// breaks; Exit there finishes, and what it holds is sent as a line confirmed on the form is.
-fn edit_lines(lumenna: &Lumenna, id: &str, key: &str) -> Vec<Action<Lumenna>> {
-    let Some(control) = shown(lumenna, id).and_then(|dialog| dialog.controls.iter().find(|c| c.key == key && c.kind == ControlType::Lines)) else {
-        return Vec::new();
-    };
-    let (id, key, label) = (id.to_owned(), key.to_owned(), control.label.clone());
-    vec![Action::new(format!("Edit {}", label.to_lowercase()), move |lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>| {
-        let Some(control) = shown(lumenna, &id).and_then(|dialog| dialog.controls.iter().find(|c| c.key == key)) else { return };
-        let text = lumenna.held.get(&key).map_or_else(|| control.value.clone(), |(_, now)| now.clone());
-        let (id, key) = (id.clone(), key.clone());
-        ui.ask_line(label.clone(), text, true, move |lumenna: &mut Lumenna, _, text| {
-            if let Some(value) = text { changed(lumenna, &id, FormChange::Line { key, value }); }
-        });
-    })]
+/// Enter on a form's row: a button is pressed; lines (a task's notes) are edited in the firmware's
+/// editor, which keeps their line breaks. Exit there finishes, and what it holds is sent as a line
+/// confirmed on the form is; the form stays as the person left it.
+fn pressed(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str, key: &str) {
+    let Some(dialog) = shown(lumenna, id).cloned() else { return };
+    let Some(control) = dialog.controls.iter().find(|c| c.key == key) else { return };
+    match control.kind {
+        ControlType::Button => press(lumenna, ui, &dialog, control),
+        ControlType::Lines => {
+            let text = lumenna.held.get(key).map_or_else(|| control.value.clone(), |(_, now)| now.clone());
+            let (id, key) = (id.to_owned(), key.to_owned());
+            ui.ask_line(control.label.clone(), text, true, move |lumenna: &mut Lumenna, _, text| {
+                if let Some(value) = text { changed(lumenna, &id, FormChange::Line { key, value }); }
+            });
+        }
+        _ => {}
+    }
 }
 
 /// What `control` holds as the core describes it, as `control_event` is sent it: a line's text,
@@ -218,7 +221,7 @@ fn changed(lumenna: &mut Lumenna, id: &str, change: FormChange) {
             (key, id)
         }
         FormChange::Check { key, checked } => (key, checked.to_string()),
-        FormChange::Focus { .. } => return,
+        FormChange::Focus { .. } | FormChange::Pressed { .. } => return,
     };
     let Some(control) = dialog.controls.iter().find(|c| c.key == key) else { return };
     let from = lumenna.held.get(&key).map_or_else(|| value(control), |(from, _)| from.clone());
