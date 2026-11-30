@@ -3,7 +3,7 @@
 package:
   name: lumenna
   # Above the 0.1.0-2 that cargo-bread packaged, so opkg upgrades it.
-  version: "0.1.0-4"
+  version: "0.1.0-5"
   arch: armv7-3.2
   abi: firmware
   description: Tasks, and the time blocks you work through them in
@@ -11,7 +11,7 @@ package:
   license: AGPL-3.0-or-later
   reboot-required: true
   depends:
-    - bread-app-runtime >= 0.3-7
+    - bread-app-runtime >= 0.4-4
     - bread-menuext >= 0.3-2
   targets: [braille-reader-2.6.0, nls-ereader-3.0.1, nls-ereader-3.1.0]
 

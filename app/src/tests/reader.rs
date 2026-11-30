@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use bread_app::{Frame, Presented, Result, Row, ScreenId, SurfaceFlags, SystemKind, Text, TextFlags, WaitFlags};
+use bread_app::{FileChange, Frame, Pick, Picked, Presented, Result, Row, ScreenId, SurfaceFlags, SystemKind, Text, TextFlags, WaitFlags};
 use bread_ui::{Key, Native, Notice, Positions};
 
 /// A system question or message: its id, its text and its two answers.
@@ -245,6 +245,17 @@ impl Native for Reader {
     fn document(&mut self, screen: ScreenId, text: &str) -> Result<()> {
         self.open(screen, Kind::Document, text);
         Ok(())
+    }
+    // The reader's file picker: no test opens it yet.
+    fn pick_file(&mut self, screen: ScreenId, _pick: &Pick) -> Result<()> {
+        self.open(screen, Kind::Document, "file picker");
+        Ok(())
+    }
+    fn picked(&self, _screen: ScreenId) -> Result<Picked> {
+        Ok(Picked::default())
+    }
+    fn file_change(&self, _screen: ScreenId) -> Result<Option<FileChange>> {
+        Ok(None)
     }
     fn message(&mut self, screen: ScreenId, text: &str, _timeout: Option<Duration>) -> Result<()> {
         self.said.push(text.to_owned());
