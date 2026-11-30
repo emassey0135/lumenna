@@ -157,11 +157,18 @@ final class SettingsModel: NSObject, ObservableObject {
 struct SettingsPage: ViewModifier {
     @ObservedObject var model: SettingsModel
 
+    #if os(macOS)
+    /// How wide every page of the Mac's settings window is: wide enough that the toolbar shows
+    /// every page's tab, set by the window as it lists them (`SettingsWindowController`). A tab
+    /// pushed into the toolbar's overflow is a page VoiceOver no longer finds among the tabs.
+    static var width: CGFloat = 520
+    #endif
+
     func body(content: Content) -> some View {
         content
             #if os(macOS)
             .formStyle(.grouped)
-            .frame(width: 520)
+            .frame(width: Self.width)
             .fixedSize(horizontal: false, vertical: true)
             #endif
             .modifier(FailureAlert(failure: $model.failure))

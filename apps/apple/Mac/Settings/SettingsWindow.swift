@@ -12,6 +12,7 @@ final class SettingsWindowController: NSWindowController {
         self.tabs = tabs
         tabs.tabStyle = .toolbar
         let model = SettingsModel(core: core)
+        SettingsPage.width = Self.width(fitting: model.pages.map(\.title))
         // The core's pages, in its order and words; what each draws beyond its settings is this
         // app's: the login item and the shortcuts on General, the device list on Devices.
         tabs.tabViewItems = model.pages.map { page in
@@ -33,6 +34,18 @@ final class SettingsWindowController: NSWindowController {
         window.styleMask = [.titled, .closable]
         super.init(window: window)
         model.window = window
+    }
+
+    /// A page width at which the toolbar shows every tab, never narrower than 520: each tab is
+    /// its label (or its symbol, if wider) with the toolbar's padding around it. The core adds
+    /// pages (Energy made seven), and one the toolbar has no room for goes into an overflow
+    /// menu with no name, where VoiceOver no longer finds it among the tabs.
+    private static func width(fitting titles: [String]) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let tabs = titles.reduce(CGFloat(0)) { sum, title in
+            sum + max(32, (title as NSString).size(withAttributes: [.font: font]).width) + 36
+        }
+        return max(520, ceil(tabs + 40))
     }
 
     /// Each page's toolbar symbol, by what the page is.

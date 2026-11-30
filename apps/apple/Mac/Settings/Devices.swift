@@ -104,7 +104,7 @@ struct DevicesScreen: View {
             }
         }
         .padding(16)
-        .frame(width: 520)
+        .frame(width: SettingsPage.width)
     }
 
     /// Return renames the device in hand, Delete unpairs it, the core's Delete (`ListKeys`).
