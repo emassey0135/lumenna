@@ -21,7 +21,7 @@ repository: core changes the app needs go there in the readers' terms ("a HumanW
   held until the core describes it (`Lumenna::held`), and the form kept in line with the core's
   description, so a refusal stays on it among its lines; the confirm row presses the default
   button. A refused save asks it again, on what the core kept. Lines (a task's notes) are an
-  action row on the form (bread-ui's `Field::button`, bread-app-runtime 0.4-6): Enter opens the
+  action row on the form (bread-ui's `Field::button`, bread-app-runtime 0.4-5): Enter opens the
   firmware's full-screen editor over the form, which keeps their line breaks, and the form stays
   as the person left it; the form's own line is one line. A dialog's other buttons (neither its
   default nor its cancel) are action rows too. Settings pages are rows committing as they
