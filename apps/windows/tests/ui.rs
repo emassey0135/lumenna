@@ -1580,7 +1580,9 @@ fn go_to_day_has_a_calendar_beside_its_line_open_on_the_day_shown_which_fills_th
     app.post(&["up"]);
     let line = app.front().into_iter().find(|l| l.contains("Edit 'Day:'")).unwrap_or_default();
     let day: jiff::civil::Date = value_of(&line).parse().unwrap_or_else(|_| panic!("an ISO day: {line}"));
-    assert!(day > tomorrow, "{day} after {tomorrow}");
+    // Another day, not necessarily a later one: Up moves the field in hand, the month first in
+    // some locales, and December goes on to January of the same year.
+    assert_ne!(day, tomorrow, "the picker changed the day");
     app.post(&["enter"]);
     let gone = automation::wait(Duration::from_secs(5), || {
         (!app.status().starts_with("Tomorrow.") && app.focus().contains("TreeItem")).then_some(())
