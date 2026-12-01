@@ -1268,7 +1268,7 @@ fn a_script_deletes_a_label_without_being_asked() {
 fn a_block_takes_a_reminder_of_its_own_in_place_of_the_default_and_it_comes_up() {
     let lum = Lum::new();
     // The next hour but one: at least an hour off, so its 5-minute reminder is still to come.
-    let start = jiff::Zoned::now().checked_add(jiff::SignedDuration::from_hours(2)).unwrap();
+    let start = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_hours(2)).unwrap();
     let at = format!("{:02}:00", start.hour());
     lum.ok(&["block", "add", "Deep work", "--at", &at, "--minutes", "60", "--date", &start.date().to_string()]);
     lum.ok(&["block", "list"]);
@@ -1558,7 +1558,7 @@ impl Seeded {
         lum.ok(&["task", "add", "Groceries #Home"]);
         lum.ok(&["task", "add", "Laundry"]);
         // A block under way now, so the day's own actions have one to end and extend.
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         let minute = i64::from(now.hour()) * 60 + i64::from(now.minute());
         let start = (minute - 10).max(0);
         let length = (start + 120).min(23 * 60 + 59) - start;

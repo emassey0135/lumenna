@@ -1,7 +1,7 @@
 //! The listings: tasks by query, projects, labels and saved filters, each a function of the
 //! snapshot alone.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::filter::{Context, Expr, Predicate};
 use lumenna_core::model::{Label, Project, SavedFilter};
 use lumenna_core::row::{Role, Row, RowId};
@@ -20,7 +20,7 @@ use crate::words::{count_line, to_u32};
 /// # Errors
 ///
 /// If the query cannot be read; the message says where and what was expected.
-pub fn tasks(snapshot: &Snapshot, query: &str, now: &Zoned) -> Result<Rows> {
+pub fn tasks(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Rows> {
     let (expr, sort) = resolve::list_query(snapshot, query)?;
     let cx = Context::new(snapshot, now);
 
@@ -98,7 +98,7 @@ pub fn tasks(snapshot: &Snapshot, query: &str, now: &Zoned) -> Result<Rows> {
 /// # Errors
 ///
 /// Never; a `Result` as every listing is.
-pub fn search(snapshot: &Snapshot, text: &str, now: &Zoned) -> Result<Rows> {
+pub fn search(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<Rows> {
     let expr = Expr::Predicate(Predicate::Search(text.to_owned()));
     let cx = Context::new(snapshot, now);
     let mut rows = Rows::new(&snapshot.task_rows(&expr, &cx), "task");
@@ -256,7 +256,7 @@ pub const HISTORY_DAYS: i64 = 14;
 /// # Errors
 ///
 /// Never; a `Result` as every listing is.
-pub fn history(snapshot: &Snapshot, now: &Zoned) -> Result<Rows> {
+pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     use std::collections::BTreeMap;
     let today = now.date();
     // Fourteen days, today the last of them: fourteen back from today would be fifteen.
@@ -272,7 +272,7 @@ pub fn history(snapshot: &Snapshot, now: &Zoned) -> Result<Rows> {
         }
     };
     for completion in snapshot.completions.values() {
-        let at = completion.completed_at.to_zoned(zone.clone()).datetime();
+        let at = completion.completed_at.to_zoned_datetime(zone.clone()).datetime();
         if at.date() >= since {
             note(completion.task_id, at, true, None);
         }
@@ -345,7 +345,7 @@ pub const UPCOMING_DAYS: i16 = 7;
 /// # Errors
 ///
 /// If a block's repetition cannot be read.
-pub fn upcoming(snapshot: &Snapshot, now: &Zoned) -> Result<Rows> {
+pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     use lumenna_core::model::Task;
     let today = now.date();
     let cx = Context::new(snapshot, now);

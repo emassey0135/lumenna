@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use crux_core::capability::Operation;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::{Action, Answer, Change, LumennaError};
 
@@ -18,7 +18,7 @@ pub struct Arrival {
     /// The repaired snapshot every listing reads.
     pub snapshot: Arc<Snapshot>,
     /// Now, as the device's clock and zone have it.
-    pub now: Zoned,
+    pub now: ZonedDateTime,
 }
 
 impl PartialEq for Arrival {

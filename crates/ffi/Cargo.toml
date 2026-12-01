@@ -19,8 +19,8 @@ network = ["lumenna-bridge/network", "lumenna-host/sync"]
 rpc = ["network", "lumenna-bridge/rpc", "lumenna-host/rpc", "dep:base64"]
 
 [dependencies]
-base64 = { version = "0.22", optional = true }
-boltffi = "=0.31.1"
+base64 = { version = "0.23", optional = true }
+boltffi = "=0.32.1"
 crux_core = "=0.20.0"
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
 lumenna-app = { path = "../app" }

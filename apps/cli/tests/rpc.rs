@@ -409,7 +409,7 @@ fn hints_that_name_a_lum_command_stay_at_the_terminal() {
 fn upcoming_reminders_come_over_the_pipe_with_what_dismissing_one_takes() {
     let rpc = Rpc::new();
     // The next hour but one: at least an hour off, so its 5-minute reminder is still to come.
-    let start = jiff::Zoned::now().checked_add(jiff::SignedDuration::from_hours(2)).unwrap();
+    let start = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_hours(2)).unwrap();
     let at = format!("{:02}:00", start.hour());
     rpc.cli(&["block", "add", "Deep work", "--at", &at, "--minutes", "60", "--date", &start.date().to_string()]);
     let until = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_hours(3)).unwrap();

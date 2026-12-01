@@ -86,8 +86,8 @@ pub fn instant(date: civil::Date, time: civil::Time, zone: &TimeZone) -> Timesta
     let civil = date.to_datetime(time);
     // Only a date past jiff's range fails; read it in UTC rather than lose the firing.
     civil
-        .to_zoned(zone.clone())
-        .or_else(|_| civil.to_zoned(TimeZone::UTC))
+        .to_zoned_datetime(zone.clone())
+        .or_else(|_| civil.to_zoned_datetime(TimeZone::UTC))
         .map_or(Timestamp::UNIX_EPOCH, |zoned| zoned.timestamp())
 }
 
@@ -357,8 +357,8 @@ pub fn firings(
         .max()
         .unwrap_or(0);
     let margin = SignedDuration::from_mins(reach_mins) + SignedDuration::from_hours(48);
-    let first = from.saturating_sub(margin).unwrap_or(from).to_zoned(local.clone()).date();
-    let last = until.saturating_add(margin).unwrap_or(until).to_zoned(local.clone()).date();
+    let first = from.saturating_sub(margin).unwrap_or(from).to_zoned_datetime(local.clone()).date();
+    let last = until.saturating_add(margin).unwrap_or(until).to_zoned_datetime(local.clone()).date();
     // Snoozes carry a firing past its own window; look across every acknowledged date too.
     let snoozed_dates = snapshot.acks.values().filter_map(|ack| match &ack.action {
         ReminderAction::Snoozed { until: again } if again.timestamp() > from && again.timestamp() <= until => {
@@ -569,7 +569,7 @@ pub fn firings(
                     own: false,
                     target: ReminderTarget::Day,
                     occurrence: date,
-                    trigger: Trigger::at(ReminderAnchor::Absolute(at.to_zoned(local.clone()))),
+                    trigger: Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))),
                     anchor_at: at,
                     at,
                     snoozed: false,
@@ -602,10 +602,10 @@ mod tests {
         let new_york = zone("America/New_York");
         // 8 March 2026: 2:00 becomes 3:00.
         let spring = instant(civil::date(2026, 3, 8), civil::time(2, 30, 0, 0), &new_york);
-        assert_eq!(spring.to_zoned(new_york.clone()).time(), civil::time(3, 30, 0, 0));
+        assert_eq!(spring.to_zoned_datetime(new_york.clone()).time(), civil::time(3, 30, 0, 0));
         // 1 November 2026: 1:00 to 2:00 happens twice; the first is daylight time.
         let autumn = instant(civil::date(2026, 11, 1), civil::time(1, 30, 0, 0), &new_york);
-        assert_eq!(autumn.to_zoned(new_york).offset().seconds(), -4 * 3600);
+        assert_eq!(autumn.to_zoned_datetime(new_york).offset().seconds(), -4 * 3600);
     }
 
     #[test]

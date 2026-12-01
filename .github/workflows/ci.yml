@@ -69,7 +69,7 @@ jobs:
       powershell: ${{ steps.groups.outputs.powershell }}
       clients: ${{ steps.groups.outputs.clients }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: groups
@@ -119,7 +119,7 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.rust) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -154,7 +154,7 @@ jobs:
     steps:
       - name: GTK, a headless GNOME session, AT-SPI and Rust
         run: pacman -Syu --noconfirm --needed base-devel git rust gtk4 mutter dbus at-spi2-core python-gobject gsettings-desktop-schemas ttf-dejavu libadwaita
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - name: UI tests
         run: apps/gtk/tests/ui/run
@@ -167,7 +167,7 @@ jobs:
     # what NVDA and Narrator are given. It needs the runner's interactive desktop.
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build lum, which two of the tests reach the running app through
@@ -181,18 +181,18 @@ jobs:
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.clients == 'true' || needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y emacs-nox
       # The Python the BTSpeak devices run (Debian 12's), not the runner's newer one.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Build lum
         run: cargo build -p lumenna-cli
       - name: BoltFFI
-        run: cargo install boltffi_cli --version 0.31.1 --locked
+        run: cargo install boltffi_cli --version 0.32.1 --locked
       - name: The BTSpeak app's core, as a Python extension
         working-directory: apps/btspeak
         run: ./build-core.sh --debug
@@ -220,7 +220,7 @@ jobs:
           - { name: Linux, os: ubuntu-24.04 }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build lum
@@ -264,7 +264,7 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -276,8 +276,8 @@ jobs:
       # The core's TypeScript bindings and its package (apps/web/scripts/build-core.mjs), at the
       # version the crates use.
       - name: BoltFFI
-        run: cargo install boltffi_cli --version 0.31.1 --locked
-      - uses: actions/setup-node@v5
+        run: cargo install boltffi_cli --version 0.32.1 --locked
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -288,7 +288,7 @@ jobs:
       # The release core just built, for WebKit's run on a Mac (web-webkit), which needs no Rust:
       # taken before the debug core replaces it for Chromium, since the debug build's deeper
       # stack overflowed WebKit's worker ("Maximum call stack size exceeded") at every open.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-core
           path: apps/web/src/core
@@ -304,7 +304,7 @@ jobs:
       # A failed test's trace (playwright.config.ts keeps it): what the page and the worker did,
       # for a failure that only a runner shows.
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-test-results
           path: apps/web/test-results
@@ -327,14 +327,14 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: web-core
           path: apps/web/src/core
@@ -344,7 +344,7 @@ jobs:
         # is a character per test, its reasons only in a file uploaded at the end.
         run: npm run test:webkit -- --retries=1 --reporter=line --max-failures=4
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-webkit-test-results
           path: apps/web/test-results
@@ -356,13 +356,13 @@ jobs:
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.apple == 'true'
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.31.1 --locked
+        run: cargo install boltffi_cli --version 0.32.1 --locked
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -397,13 +397,13 @@ jobs:
     runs-on: xcode-27
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.31.1 --locked
+        run: cargo install boltffi_cli --version 0.32.1 --locked
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -418,7 +418,7 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 test
       - name: Test results, when a test failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mac-test-results
           path: ${{ runner.temp }}/mac.xcresult
@@ -430,13 +430,13 @@ jobs:
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.apple == 'true'
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-watchos-sim
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.31.1 --locked
+        run: cargo install boltffi_cli --version 0.32.1 --locked
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -502,14 +502,14 @@ jobs:
     # no element); iOS 27's judges only what is shown.
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           # The watch's too: the iPhone app embeds the Apple Watch app, core and all.
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-watchos-sim
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.31.1 --locked
+        run: cargo install boltffi_cli --version 0.32.1 --locked
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -524,7 +524,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO build-for-testing
           tar -C "$RUNNER_TEMP/derived/Build" -cf "$RUNNER_TEMP/products.tar" Products
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-products
           path: ${{ runner.temp }}/products.tar
@@ -555,7 +555,7 @@ jobs:
     steps:
       - name: Newest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ios-products
           path: ${{ runner.temp }}
@@ -577,7 +577,7 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300
       - name: Test results, when a test failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-test-results-${{ matrix.name }}
           path: ${{ runner.temp }}/results.xcresult
@@ -592,7 +592,7 @@ jobs:
     steps:
       - name: Newest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ios-products
           path: ${{ runner.temp }}
@@ -622,7 +622,7 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300
       - name: Test results, when a test failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-smoke-results
           path: ${{ runner.temp }}/smoke.xcresult
@@ -634,7 +634,7 @@ jobs:
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # The Orbit and BrailleSense SDKs are submodules, repositories of their own.
           submodules: true
@@ -643,7 +643,7 @@ jobs:
           # 32-bit ARM too: many Wear OS watches run a 32-bit Android.
           targets: aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -656,7 +656,7 @@ jobs:
           yes | sdkmanager --licenses > /dev/null
           yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
           # The core and its Kotlin (crates/ffi), at the version the crates use.
-          cargo install boltffi_cli --version 0.31.1 --locked
+          cargo install boltffi_cli --version 0.32.1 --locked
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - name: Build
         working-directory: apps/android
@@ -688,7 +688,7 @@ jobs:
               [ "$align" = 0x4000 ] || { echo "::error::$lib is not 16 KB aligned"; exit 1; }
             done
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-apks
           # Both apps', under apps/android, as each module builds them.
@@ -732,12 +732,12 @@ jobs:
     env:
       WANTED: ${{ matrix.blocking == true || needs.changes.outputs.full == 'true' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.WANTED == 'true'
         with:
           sparse-checkout: apps/android/run-instrumented-tests.sh
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: env.WANTED == 'true'
         with:
           name: android-apks
@@ -770,7 +770,7 @@ jobs:
           script: APP="${{ matrix.app || 'app' }}" TESTS="${{ matrix.tests }}" ./run-instrumented-tests.sh test-output
       - name: Screenshots at the largest font
         if: env.WANTED == 'true' && (success() || failure())
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-screenshots-${{ matrix.profile }}${{ matrix.blocking && '-smoke' || '' }}
           path: apps/android/test-output

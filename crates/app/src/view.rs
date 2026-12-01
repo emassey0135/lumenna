@@ -3,7 +3,7 @@
 use lumenna_records::reminders::ReminderList;
 use lumenna_records::Syntax;
 use lumenna_records::Offered;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::places::{Place, SidebarEntry, sidebar};
 use lumenna_records::{Action, Choice, Choices, LumennaError, Query, Question, Rows, lists};
@@ -173,7 +173,7 @@ pub struct Asking {
 }
 
 /// The rows a place lists under `query`: tasks, or the block series; `None` for the day.
-pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &Zoned) -> Option<Result<Rows, LumennaError>> {
+pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateTime) -> Option<Result<Rows, LumennaError>> {
     match place {
         Place::Today => None,
         Place::Blocks => Some(lumenna_records::plan::blocks(snapshot, now.date())),

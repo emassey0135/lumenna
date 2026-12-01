@@ -119,7 +119,7 @@ pub fn worded(moment: GlanceMoment, clock: &dyn Clock) -> GlanceEntry {
 /// `clock`: what a widget shows before any glance was written for it.
 #[must_use]
 pub fn empty(clock: &dyn Clock) -> GlanceEntry {
-    worded(lumenna_records::glance::empty(&jiff::Zoned::now()), clock)
+    worded(lumenna_records::glance::empty(&jiff::ZonedDateTime::now()), clock)
 }
 
 /// A block as the day says one: "<start> to <end>, <title>".

@@ -3,7 +3,7 @@
 //! it. Rows like any listing's, so it reads as every list does: a heading for each way it is
 //! summed, the sums beneath, each "<what>, <logged>, <estimated>".
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::report::{REPORT_WEEKS, Total, report as summed};
 use lumenna_core::snapshot::Snapshot;
 
@@ -49,7 +49,7 @@ pub fn week_name(back: usize) -> String {
 /// # Errors
 ///
 /// None yet; a listing's signature, so it is asked for as every place's is.
-pub fn report(snapshot: &Snapshot, now: &Zoned) -> Result<Rows> {
+pub fn report(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     let summed = summed(snapshot, now.date(), REPORT_WEEKS, now.timestamp());
     let span = format!("in the last {}", count_line(REPORT_WEEKS as usize, "week"));
     let mut rows: Vec<RowView> = Vec::new();
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_report_of_nothing_logged_lists_nothing_and_says_so() {
-        let now: Zoned = "2026-11-27T09:00:00[Europe/London]".parse().unwrap();
+        let now: ZonedDateTime = "2026-11-27T09:00:00[Europe/London]".parse().unwrap();
         let rows = report(&Snapshot::default(), &now).unwrap();
         assert!(rows.rows.is_empty());
         assert_eq!((rows.announcement.as_str(), rows.empty.as_str()), ("Nothing logged in the last 4 weeks", "Nothing logged in the last 4 weeks."));

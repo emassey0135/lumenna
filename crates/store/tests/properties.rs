@@ -6,7 +6,7 @@
 //! in one, in any format. That is a privacy guarantee, not formatting, so it is checked as
 //! one: every task's title carries its own identifier, and no export may hold a trashed one's.
 
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::id::TaskId;
 use lumenna_core::model::{Priority, Project, Task};
 use lumenna_core::order::OrderKey;
@@ -121,7 +121,7 @@ proptest! {
             apply(&mut store, &ids, op, step);
         }
         let (snapshot, _) = store.snapshot();
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         let exports = [
             ("JSON", export_json(&snapshot, Timestamp::now())),
             ("Markdown", markdown(&snapshot, &now)),

@@ -5,12 +5,12 @@
 //! that shared grammar produces. Parsing lives in `parse`; the meaning lives here, next to
 //! the model the meaning is about.
 //!
-//! Everything resolves against a caller-supplied [`Zoned`] rather than reading the clock.
+//! Everything resolves against a caller-supplied [`ZonedDateTime`] rather than reading the clock.
 //! Quick add anchors to the user's current zoned datetime, never UTC, and a test that
 //! cannot choose "now" cannot check what happens on the last day of a month.
 
 use jiff::civil::{self, Weekday};
-use jiff::{Span, Zoned};
+use jiff::{Span, ZonedDateTime};
 
 /// Which occurrence of a weekday a phrase means.
 ///
@@ -148,13 +148,13 @@ impl DateSpec {
     /// `None` when the phrase names something that does not exist — the 31st of a month
     /// with thirty days, or an offset that runs past what a date can represent.
     #[must_use]
-    pub fn resolve(&self, now: &Zoned) -> Option<civil::Date> {
+    pub fn resolve(&self, now: &ZonedDateTime) -> Option<civil::Date> {
         self.resolve_in(now, Weekday::Monday)
     }
 
     /// Pins the date down against an anchor, a week starting on `week_start`.
     #[must_use]
-    pub fn resolve_in(&self, now: &Zoned, week_start: Weekday) -> Option<civil::Date> {
+    pub fn resolve_in(&self, now: &ZonedDateTime, week_start: Weekday) -> Option<civil::Date> {
         let today = now.date();
         // This week's first day: today, or the last `week_start` before it.
         let back = i64::from(today.weekday().to_monday_zero_offset()) - i64::from(week_start.to_monday_zero_offset());
@@ -577,7 +577,7 @@ impl DueSpec {
     /// # Errors
     ///
     /// If a repetition was named that cannot be expanded.
-    pub fn resolve(&self, now: &Zoned) -> Result<Option<crate::model::Due>, crate::recur::RecurError> {
+    pub fn resolve(&self, now: &ZonedDateTime) -> Result<Option<crate::model::Due>, crate::recur::RecurError> {
         self.resolve_in(now, Weekday::Monday)
     }
 
@@ -586,7 +586,7 @@ impl DueSpec {
     /// # Errors
     ///
     /// If a repetition was named that cannot be expanded.
-    pub fn resolve_in(&self, now: &Zoned, week_start: Weekday) -> Result<Option<crate::model::Due>, crate::recur::RecurError> {
+    pub fn resolve_in(&self, now: &ZonedDateTime, week_start: Weekday) -> Result<Option<crate::model::Due>, crate::recur::RecurError> {
         let recurrence = self.recurrence.as_ref().map(|spec| crate::model::Recurrence {
             rrule: spec.to_rrule(),
             from_completion: self.from_completion,
@@ -616,7 +616,7 @@ mod tests {
     use jiff::civil::date;
 
     /// Wednesday 2026-05-06, mid-afternoon.
-    fn now() -> Zoned {
+    fn now() -> ZonedDateTime {
         date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
     }
 

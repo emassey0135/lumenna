@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::id::{AssignmentId, FilterId, LabelId, ProjectId, SectionId, TaskId};
 use crate::model::{
@@ -334,7 +334,7 @@ pub fn update_task(before: Task, after: Task) -> Edit {
 /// # Errors
 ///
 /// If the task is not loaded, is already complete, or carries a rule that cannot be expanded.
-pub fn complete_task(snapshot: &Snapshot, id: TaskId, now: &Zoned) -> Result<Edit, EditError> {
+pub fn complete_task(snapshot: &Snapshot, id: TaskId, now: &ZonedDateTime) -> Result<Edit, EditError> {
     let task = snapshot.tasks.get(&id).ok_or(EditError::NotFound { kind: "task" })?;
     let facts = snapshot.facts();
     if facts.is_completed(task) {
@@ -1350,7 +1350,7 @@ pub fn start_timer(
     snapshot: &Snapshot,
     assignment_id: AssignmentId,
     year: i16,
-    now: &Zoned,
+    now: &ZonedDateTime,
 ) -> Result<Edit, EditError> {
     let assignment = snapshot
         .assignments
@@ -1389,7 +1389,7 @@ pub fn stop_timer(
     assignment_id: AssignmentId,
     year: i16,
     cap_mins: Option<u32>,
-    now: &Zoned,
+    now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
     let assignment = snapshot
         .assignments
@@ -1445,7 +1445,7 @@ pub fn pause_timer(
     assignment_id: AssignmentId,
     year: i16,
     cap_mins: Option<u32>,
-    now: &Zoned,
+    now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
     let assignment = snapshot
         .assignments

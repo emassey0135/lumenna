@@ -4,7 +4,7 @@
 //! task not yet in a block, a sitting in the block under way or a block of its own in the
 //! free time. One change, which one undo takes back.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::dayplan::UNESTIMATED_MINS;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::model::{BlockKind, BlockRef, BlockSeries};
@@ -110,7 +110,7 @@ impl Lumenna {
 impl Lumenna {
     /// What to work on now, best first: `sitting:<id>` for a sitting already in the block under
     /// way, `task:<id>` for anything else.
-    pub(crate) fn what_now_choices(&self, now: &Zoned) -> Result<Choices> {
+    pub(crate) fn what_now_choices(&self, now: &ZonedDateTime) -> Result<Choices> {
         self.with(|store| {
             store.load_all_years()?;
             lumenna_records::choices::what_now(&repaired(store), now)
@@ -118,7 +118,7 @@ impl Lumenna {
     }
 
     /// Starts on `choice` (from [`Lumenna::what_now_choices`]) now.
-    pub(crate) fn work_on(&self, choice: &str, now: &Zoned) -> Result<Change> {
+    pub(crate) fn work_on(&self, choice: &str, now: &ZonedDateTime) -> Result<Change> {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);

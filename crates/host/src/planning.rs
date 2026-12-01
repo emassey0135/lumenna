@@ -1,6 +1,6 @@
 //! The day: blocks, what is assigned to them, and the time spent.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
 use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction};
@@ -28,7 +28,7 @@ impl Lumenna {
     ///
     /// If the date cannot be read, or a block's rule cannot be expanded.
     pub fn work_blocks(&self, from: Option<String>, days: Option<u32>) -> Result<WorkBlocks> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         let first = resolve::date(from.as_deref(), &now, self.with(|store| Ok(repaired(store).settings.week_start))?)?;
         self.told(|store| {
             store.load_all_years()?;
@@ -46,7 +46,7 @@ impl Lumenna {
     ///
     /// If the date cannot be read, or a block's rule cannot be expanded.
     pub fn plan(&self, date: Option<String>) -> Result<Plan> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             let day = resolve::date(date.as_deref(), &now, repaired(store).settings.week_start)?;
             // Year documents load only when a year is viewed, which is what keeps the watch
@@ -64,7 +64,7 @@ impl Lumenna {
     ///
     /// If a day's blocks cannot be worked out.
     pub fn glance(&self, hours: u32) -> Result<Vec<lumenna_records::glance::GlanceMoment>> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         let ahead = jiff::SignedDuration::from_hours(i64::from(hours.min(48)));
         let until = now.timestamp().checked_add(ahead).unwrap_or_else(|_| now.timestamp());
         self.with(|store| {
@@ -85,7 +85,7 @@ impl Lumenna {
     ///
     /// If the time, date, kind or repetition cannot be read, or the block is malformed.
     pub fn add_block(&self, block: NewBlock) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         named("block", "a name", &block.title)?;
         self.told(|store| {
             let day = resolve::date(block.date.as_deref(), &now, repaired(store).settings.week_start)?;
@@ -151,7 +151,7 @@ impl Lumenna {
     /// happens on, a single day is asked to repeat differently, or a block that happens once
     /// is asked about a single day.
     pub fn edit_block(&self, id: &str, edit: BlockEdit, scope: BlockScope) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         if let Some(title) = &edit.title {
             named("block", "a name", title)?;
         }
@@ -336,7 +336,7 @@ impl Lumenna {
     /// If no block matches `id`, it does not happen that day, or it happens only once —
     /// which is deleting it.
     pub fn cancel_occurrence(&self, id: &str, date: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
@@ -355,7 +355,7 @@ impl Lumenna {
     ///
     /// If no block matches `id`.
     pub fn restore_occurrence(&self, id: &str, date: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
@@ -384,7 +384,7 @@ impl Lumenna {
     ///
     /// If a year's document cannot be loaded.
     pub fn list_blocks(&self) -> Result<Rows> {
-        let today = Zoned::now().date();
+        let today = ZonedDateTime::now().date();
         self.told(|store| {
             store.load_all_years()?;
             crate::plan::blocks(&repaired(store), today)
@@ -421,7 +421,7 @@ impl Lumenna {
         if minutes == Some(0) {
             return Err(LumennaError::new("a sitting has to be planned for at least a minute"));
         }
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         // An occurrence's own identifier, `<series>@<date>`, names its day — what `lum plan
         // friday` lists — so it is not quietly put into today's instead.
         let date = date.or_else(|| block.split_once('@').map(|(_, day)| day.to_owned()));
@@ -548,7 +548,7 @@ impl Lumenna {
     ///
     /// If no assignment matches `assignment`.
     pub fn start_timer(&self, assignment: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
@@ -572,7 +572,7 @@ impl Lumenna {
     ///
     /// If no assignment matches `assignment`.
     pub fn pause_timer(&self, assignment: &str) -> Result<Timer> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
@@ -629,7 +629,7 @@ impl Lumenna {
     ///
     /// If no assignment matches `assignment`.
     pub fn stop_timer(&self, assignment: &str, minutes: Option<u32>) -> Result<Timer> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
@@ -720,7 +720,7 @@ struct Extras<'a> {
 
 /// Sets what `extras` gives on `series`, after its kind, so a flag given here overrides the
 /// kind's default rather than being reset by it.
-fn apply_extras(snapshot: &Snapshot, series: &mut BlockSeries, extras: &Extras<'_>, now: &Zoned) -> Result<()> {
+fn apply_extras(snapshot: &Snapshot, series: &mut BlockSeries, extras: &Extras<'_>, now: &ZonedDateTime) -> Result<()> {
     if let Some(notes) = extras.notes {
         notes.clone_into(&mut series.notes);
     }

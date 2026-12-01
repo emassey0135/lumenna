@@ -1,7 +1,7 @@
 //! How urgent a task is, and what has happened to it.
 
 use jiff::civil::{date, time};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::history::history;
 use lumenna_core::id::{ProjectId, TaskId};
 use lumenna_core::model::{
@@ -11,7 +11,7 @@ use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::urgency::{Coefficients, Term, urgency};
 
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

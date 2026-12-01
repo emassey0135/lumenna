@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 
 use crate::id::TaskId;
 use crate::model::{AssignmentStatus, BlockAssignment, Due, Task, TaskCompletion};
@@ -205,13 +205,13 @@ impl State {
 /// local wall clock, not against an instant. Only a due date anchored to a real place
 /// resolves to an instant first.
 #[must_use]
-pub fn is_overdue(due: &Due, now: &Zoned) -> bool {
+pub fn is_overdue(due: &Due, now: &ZonedDateTime) -> bool {
     let Some(time) = due.time else {
         return due.date < now.date();
     };
     let civil = due.date.to_datetime(time);
     match due.timezone.as_ref().and_then(|tz| tz.get().ok()) {
-        Some(tz) => match civil.to_zoned(tz) {
+        Some(tz) => match civil.to_zoned_datetime(tz) {
             Ok(zoned) => zoned.timestamp() < now.timestamp(),
             // A zone this device's tzdb has never heard of: fall back to floating rather
             // than declaring the task not-due forever.
@@ -337,7 +337,7 @@ impl<'a> Facts<'a> {
     /// its block was, and so does a sitting whose day cannot be told because its block is
     /// not loaded: wrongly calling a task unscheduled invites planning it twice.
     #[must_use]
-    pub fn has_sitting_ahead(&self, task: TaskId, now: &Zoned) -> bool {
+    pub fn has_sitting_ahead(&self, task: TaskId, now: &ZonedDateTime) -> bool {
         let today = now.date();
         self.assignments_of(task).iter().any(|assignment| {
             assignment.is_running()
@@ -350,7 +350,7 @@ impl<'a> Facts<'a> {
 
     /// Whether one state holds for a task.
     #[must_use]
-    pub fn has_state(&self, task: &Task, state: State, now: &Zoned) -> bool {
+    pub fn has_state(&self, task: &Task, state: State, now: &ZonedDateTime) -> bool {
         let completed = || self.is_completed(task);
         match state {
             State::Completed => completed(),
@@ -388,13 +388,13 @@ impl<'a> Facts<'a> {
 
     /// Every state that holds for a task, in announcement order.
     #[must_use]
-    pub fn states_of(&self, task: &Task, now: &Zoned) -> Vec<State> {
+    pub fn states_of(&self, task: &Task, now: &ZonedDateTime) -> Vec<State> {
         State::ALL.iter().copied().filter(|s| self.has_state(task, *s, now)).collect()
     }
 
     /// The states worth saying on a list row — see [`State::is_notable`].
     #[must_use]
-    pub fn notable_states_of(&self, task: &Task, now: &Zoned) -> Vec<State> {
+    pub fn notable_states_of(&self, task: &Task, now: &ZonedDateTime) -> Vec<State> {
         State::ALL
             .iter()
             .copied()
@@ -470,7 +470,7 @@ impl Snapshot {
 
     /// Whether one state holds for a task. See [`Facts::has_state`].
     #[must_use]
-    pub fn has_state(&self, task: &Task, state: State, now: &Zoned) -> bool {
+    pub fn has_state(&self, task: &Task, state: State, now: &ZonedDateTime) -> bool {
         self.facts().has_state(task, state, now)
     }
 
@@ -504,13 +504,13 @@ impl Snapshot {
 
     /// Every state that holds for a task, in announcement order.
     #[must_use]
-    pub fn states_of(&self, task: &Task, now: &Zoned) -> Vec<State> {
+    pub fn states_of(&self, task: &Task, now: &ZonedDateTime) -> Vec<State> {
         self.facts().states_of(task, now)
     }
 
     /// The states worth saying on a list row — see [`State::is_notable`].
     #[must_use]
-    pub fn notable_states_of(&self, task: &Task, now: &Zoned) -> Vec<State> {
+    pub fn notable_states_of(&self, task: &Task, now: &ZonedDateTime) -> Vec<State> {
         self.facts().notable_states_of(task, now)
     }
 }
@@ -526,7 +526,7 @@ mod tests {
     use crate::{SeriesId, TaskId};
     use jiff::civil::{date, time};
 
-    fn now() -> Zoned {
+    fn now() -> ZonedDateTime {
         date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
     }
 

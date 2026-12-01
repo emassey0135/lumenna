@@ -6,7 +6,7 @@
 //! every field exactly for a document to come back to where it started.
 
 use jiff::civil::date;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{
     MoveTo, ProjectDeletion, assign_task, complete_task, create_task, merge_labels, move_task,
     trash_project, trash_task, uncomplete_task, update_task,
@@ -21,7 +21,7 @@ use lumenna_store::{Documents, Store};
 /// One mutation, deferred so the same list can be replayed against a changing snapshot.
 type Operation = Box<dyn Fn(&Snapshot) -> lumenna_core::edit::Edit>;
 
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

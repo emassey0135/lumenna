@@ -4,7 +4,7 @@
 //! estimate fits your remaining 35 minutes"). Nothing is excluded for not fitting or for being
 //! in a block elsewhere today; it is only ranked lower.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::filter::{Context, Expr};
 use crate::id::TaskId;
@@ -96,7 +96,7 @@ pub fn suggest(
     filter: Option<&Expr>,
     block: BlockRef,
     length: u32,
-    now: &Zoned,
+    now: &ZonedDateTime,
     limit: usize,
 ) -> Vec<Suggestion> {
     let cx = Context::new(snapshot, now);

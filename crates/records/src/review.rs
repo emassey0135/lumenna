@@ -6,7 +6,7 @@
 //! task's details say its question beside the same action. Nothing is announced or notified,
 //! and every answer is an ordinary operation, undone as any other.
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 use lumenna_core::model::{Project, Task};
 use lumenna_core::review::{self, Reconsider};
 use lumenna_core::row::{Role, Row, RowId};
@@ -131,7 +131,7 @@ pub fn reconsider_action(task: &Task, asked: &Reconsider) -> Action {
 
 /// What `task` is asked, and its answer as an action, if the planner asks anything of it now.
 #[must_use]
-pub fn asked_of(snapshot: &Snapshot, task: &Task, now: &Zoned) -> Option<(String, Action)> {
+pub fn asked_of(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> Option<(String, Action)> {
     let facts = snapshot.facts();
     let counts = review::Counts::new(snapshot, &facts, now);
     let asked = review::reconsider(snapshot, &facts, &counts, task, now)?;
@@ -152,7 +152,7 @@ pub fn streak_words(streak: &Streak, today: civil::Date) -> Option<String> {
 
 /// `task`'s streak in words at `now`, if it repeats and has one.
 #[must_use]
-pub fn streak_of(snapshot: &Snapshot, task: &Task, now: &Zoned) -> Option<String> {
+pub fn streak_of(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> Option<String> {
     streak_words(&lumenna_core::streak::streak(snapshot, task, now)?, now.date())
 }
 
@@ -169,7 +169,7 @@ fn past_day(date: civil::Date, today: civil::Date) -> String {
 /// How often `project` is reviewed and when it was last, as its row says it: "last reviewed 9
 /// days ago, every week".
 #[must_use]
-pub fn project_review_words(project: &Project, now: &Zoned) -> String {
+pub fn project_review_words(project: &Project, now: &ZonedDateTime) -> String {
     let every = review::interval_words(review::review_every(project));
     match project.reviewed_at {
         Some(at) => format!("last reviewed {}, {every}", ago_words(now.timestamp().duration_since(at).as_secs() / 86_400)),
@@ -230,7 +230,7 @@ pub fn said(projects: usize, tasks: usize) -> String {
 
 /// The count line of the review at `now`, without its rows.
 #[must_use]
-pub fn count(snapshot: &Snapshot, now: &Zoned) -> String {
+pub fn count(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
     said(review::to_review(snapshot, now).len(), review::to_reconsider(snapshot, now).len())
 }
 
@@ -241,7 +241,7 @@ pub fn count(snapshot: &Snapshot, now: &Zoned) -> String {
 /// # Errors
 ///
 /// Never; a `Result` as every listing is.
-pub fn review(snapshot: &Snapshot, now: &Zoned) -> Result<Rows> {
+pub fn review(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     let projects = review::to_review(snapshot, now);
     let tasks = review::to_reconsider(snapshot, now);
     let total = to_u32(projects.len() + tasks.len());
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn the_review_lists_projects_due_then_tasks_asked_about_each_with_its_answer_first() {
-        let now: Zoned = "2026-11-27T12:00:00[UTC]".parse().unwrap();
+        let now: ZonedDateTime = "2026-11-27T12:00:00[UTC]".parse().unwrap();
         let mut snapshot = Snapshot::default();
         let inbox = Project::inbox();
         let mut home = Project::new("Home", OrderKey::middle());

@@ -24,7 +24,7 @@ fn block(lumenna: &Lumenna, title: &str, date: &str, at: &str) -> String {
 
 /// The local instant of a civil time, as reminders take it.
 fn at(civil: &str) -> String {
-    civil.parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string()
+    civil.parse::<jiff::civil::DateTime>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string()
 }
 
 #[test]

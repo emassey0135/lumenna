@@ -4,7 +4,7 @@
 //! Named for what they are beside the rest of the surface (`SidebarEntry`): a bare `Group`
 //! would shadow SwiftUI's in the Swift bindings.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -257,7 +257,7 @@ pub fn place_quick_add_prefix(place: &Place) -> String {
 ///
 /// A listing that fails leaves its group empty rather than the whole sidebar: the places
 /// that do not depend on it still work.
-pub fn sidebar(snapshot: &Snapshot, now: &Zoned) -> Vec<SidebarEntry> {
+pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
     let place = |place: Place, detail: &str, depth: u32| {
         let title = place.title();
         SidebarEntry::new(SidebarKind::Place(place), &title, detail, depth, Vec::new())

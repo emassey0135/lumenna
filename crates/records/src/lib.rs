@@ -7,6 +7,10 @@
 //! its view models from them over the snapshot it holds. One definition, so a list said by the
 //! command line and the same list on a phone cannot drift apart.
 
+
+// Every BoltFFI crate calls this once at its root; the other macros expand against it.
+boltffi::scaffolding!();
+
 pub mod actions;
 pub mod assistant;
 pub mod automation;

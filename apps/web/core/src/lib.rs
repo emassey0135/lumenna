@@ -10,6 +10,10 @@
 //! The store lives in OPFS through SQLite's sync access handles, which only a dedicated worker
 //! may use: this module is loaded by the app's worker, never by the page itself.
 
+
+// Every BoltFFI crate calls this once at its root; the other macros expand against it.
+boltffi::scaffolding!();
+
 use std::path::Path;
 
 use boltffi::export;

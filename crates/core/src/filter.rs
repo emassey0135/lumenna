@@ -35,7 +35,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::model::{Priority, Task};
 use crate::snapshot::Snapshot;
@@ -126,14 +126,14 @@ pub struct Context<'a> {
     /// The user's current zoned datetime. Never UTC — every relative date is anchored to
     /// where the user actually is, and a filter is evaluated fresh every time precisely so
     /// that `today` keeps meaning today.
-    pub now: &'a Zoned,
+    pub now: &'a ZonedDateTime,
     facts: Facts<'a>,
 }
 
 impl<'a> Context<'a> {
     /// A context for evaluating against `snapshot` as of `now`.
     #[must_use]
-    pub fn new(snapshot: &'a Snapshot, now: &'a Zoned) -> Self {
+    pub fn new(snapshot: &'a Snapshot, now: &'a ZonedDateTime) -> Self {
         Self { snapshot, now, facts: Facts::new(snapshot) }
     }
 

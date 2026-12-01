@@ -1,7 +1,7 @@
 //! Replanning the rest of today: the core's re-flow said in full, and its other options. Making
 //! what is accepted is the host's.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::id::SeriesId;
 use lumenna_core::reflow::{Pin, Proposed, propose_reflow};
 use lumenna_core::snapshot::Snapshot;
@@ -50,7 +50,7 @@ fn joined(sentences: &[String]) -> String {
 
 /// Where a sitting that leaves a block goes: the first block of the week from `day` still to
 /// come whose filter admits its task, other than the one it leaves.
-fn destination_for(snapshot: &Snapshot, task: &str, leaving: SeriesId, day: jiff::civil::Date, now: &Zoned) -> Result<Option<Choice>> {
+fn destination_for(snapshot: &Snapshot, task: &str, leaving: SeriesId, day: jiff::civil::Date, now: &ZonedDateTime) -> Result<Option<Choice>> {
     let offered = crate::choices::blocks_for(snapshot, Some(task), Some(&day.to_string()), Some(7), now)?.choices;
     Ok(offered.into_iter().find(|c| !c.id.starts_with(&leaving.to_string())))
 }
@@ -62,7 +62,7 @@ fn destination_for(snapshot: &Snapshot, task: &str, leaving: SeriesId, day: jiff
 /// # Errors
 ///
 /// If a pinned block cannot be found.
-pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zoned, alternatives: bool) -> Result<Replan> {
+pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &ZonedDateTime, alternatives: bool) -> Result<Replan> {
     let ReplanPins { keep, skip, sittings: kept_sittings, floors } = pins.clone();
     let now = now.clone();
     let (proposal, window_end, starts) = (|| -> Result<_> {
@@ -279,7 +279,7 @@ fn other_options(
     snapshot: &Snapshot,
     style: TimeStyle,
     pins: &ReplanPins,
-    now: &Zoned,
+    now: &ZonedDateTime,
     score: (usize, i64),
 ) -> Result<Vec<ReplanAlternative>> {
     let at = minutes_of(now.time());

@@ -122,7 +122,7 @@ impl Toasts {
         });
     }
 
-    fn show(&self, xml: &str, answered: impl Fn(&str) + Send + 'static) {
+    fn show(&self, xml: &str, answered: impl Fn(&str) + Send + Sync + 'static) {
         let shown = (|| -> windows::core::Result<ToastNotification> {
             let document = XmlDocument::new()?;
             document.LoadXml(&HSTRING::from(xml))?;
@@ -132,7 +132,7 @@ impl Toasts {
                     .as_ref()
                     .and_then(|args| args.cast::<ToastActivatedEventArgs>().ok())
                     .and_then(|args| args.Arguments().ok())
-                    .map(|a| a.to_string())
+                    .map(|a| a.to_string_lossy())
                     .unwrap_or_default();
                 answered(&arguments);
                 Ok(())

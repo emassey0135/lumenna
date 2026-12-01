@@ -1,7 +1,7 @@
 //! Quick add — the highest-leverage feature in the product for a screen reader user.
 
 use jiff::civil::{date, time};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::model::{Label, Priority, Project};
 use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
@@ -9,7 +9,7 @@ use lumenna_core::time::{DateSpec, MonthDay, RecurrenceSpec, RelativeUnit, Which
 use lumenna_parse::quickadd::{Known, Preview, Severity, parse_quick_add};
 
 /// Wednesday 2026-05-06, mid-afternoon.
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

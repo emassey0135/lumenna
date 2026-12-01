@@ -62,6 +62,7 @@ impl lumenna_host::LinkStream for Carried {
 }
 
 /// This device's store, opened.
+#[export]
 pub struct Device {
     pub(crate) lumenna: Arc<Lumenna>,
     /// The right to give this device's reminders, while this process holds it.

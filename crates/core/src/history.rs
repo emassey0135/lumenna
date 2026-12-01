@@ -3,7 +3,7 @@
 //! was done. Repeated putting off says a task is badly defined or secretly unimportant:
 //! support for executive function, asked for, never pushed at someone.
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 
 use crate::model::{AssignmentStatus, Task};
 use crate::snapshot::Snapshot;
@@ -32,7 +32,7 @@ pub struct History {
 
 /// `task`'s history, as of `now`.
 #[must_use]
-pub fn history(snapshot: &Snapshot, task: &Task, now: &Zoned) -> History {
+pub fn history(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> History {
     let today = now.date();
     let mut found = History {
         estimate_mins: task.estimate_mins,

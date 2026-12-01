@@ -180,7 +180,7 @@ fn text(response: &Response, clock: Clock) {
                 let at = notification.at.parse::<jiff::Timestamp>().map_or_else(
                     |_| notification.at.clone(),
                     |at| {
-                        let local = at.to_zoned(jiff::tz::TimeZone::system());
+                        let local = at.to_zoned_datetime(jiff::tz::TimeZone::system());
                         format!("{} {}", local.date(), clock.time(&format!("{:02}:{:02}", local.hour(), local.minute())))
                     },
                 );

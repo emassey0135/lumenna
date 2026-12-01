@@ -36,7 +36,7 @@ pub fn launched_with() -> Vec<String> {
     AppInstance::GetActivatedEventArgs()
         .and_then(|arguments| arguments.cast::<LaunchActivatedEventArgs>())
         .and_then(|launched| launched.Arguments())
-        .map(|arguments| arguments.to_string().split_whitespace().map(str::to_owned).collect())
+        .map(|arguments| arguments.to_string_lossy().split_whitespace().map(str::to_owned).collect())
         .unwrap_or_default()
 }
 

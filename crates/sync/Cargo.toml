@@ -18,7 +18,7 @@ network = [
 
 [dependencies]
 blake3 = { version = "1", optional = true }
-getrandom = { version = "0.3", optional = true }
+getrandom = { version = "0.4", optional = true }
 # Without its metrics, which nothing here reads.
 iroh = { version = "1.3", default-features = false, features = ["fast-apple-datapath", "portmapper", "tls-ring"], optional = true }
 lumenna-core.workspace = true
@@ -39,16 +39,16 @@ libc = { version = "0.2", optional = true }
 
 # Not in a browser, which has no local network to browse: pairing there is by code.
 [target.'cfg(not(any(target_vendor = "apple", all(target_family = "wasm", target_os = "unknown"))))'.dependencies]
-mdns-sd = { version = "0.21", optional = true }
+mdns-sd = { version = "0.22", optional = true }
 
-# The browser's crypto.getRandomValues, for pairing's nonces. getrandom 0.3 also needs the
-# `getrandom_backend` cfg, which `.cargo/config.toml` sets for the browser target.
+# The browser's crypto.getRandomValues, for pairing's nonces: getrandom 0.4 takes it with
+# `wasm_js` alone.
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"], optional = true }
+getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
 
 # Avahi, over D-Bus, where it runs.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5", optional = true }
+zbus = { version = "6", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util"] }

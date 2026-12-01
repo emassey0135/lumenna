@@ -22,7 +22,7 @@ use crux_core::Core;
 use crux_core::middleware::{EffectMiddleware, EffectResolver, HandleEffectLayer, Layer};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
 use lumenna_app::{Arrival, Effect, HostAnswer, HostRequest, NetworkRequest, Watch};
 use lumenna_host::Lumenna;
@@ -94,7 +94,7 @@ fn left(effects: Vec<Effect>, screen: Option<lumenna_app::ScreenId>) -> Vec<Shel
 /// If the store cannot be read.
 pub fn arrival(lumenna: &Lumenna) -> lumenna_host::Result<(Arrival, Vec<ChangeHash>)> {
     let (snapshot, heads) = lumenna.snapshot()?;
-    Ok((Arrival { snapshot: Arc::new(snapshot), now: Zoned::now() }, heads))
+    Ok((Arrival { snapshot: Arc::new(snapshot), now: ZonedDateTime::now() }, heads))
 }
 
 /// What the host answers to one of the app's requests: the whole of the host's part.
@@ -132,7 +132,7 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
             (lumenna_app::SaveFile { name: file.name, bytes: file.bytes, kind: "application/octet-stream".to_owned(), screen: 0 }, said)
         }))),
         HostRequest::Export(format) => HostAnswer::Saved(Box::new(lumenna.export(format, None, false).map(|exported| {
-            let name = lumenna_records::exports::export_name(format, Zoned::now().date());
+            let name = lumenna_records::exports::export_name(format, ZonedDateTime::now().date());
             let said = format!("Exported as {name}");
             let bytes = exported.content.unwrap_or_default().into_bytes();
             (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), screen: 0 }, said)
@@ -359,7 +359,7 @@ impl StoreWorker {
                 let (found, heads) = answer_at(&self.lumenna, *request);
                 if let Some(heads) = heads {
                     // The app has the store as this write left it.
-                    self.sent = Some((heads, Zoned::now().minute()));
+                    self.sent = Some((heads, ZonedDateTime::now().minute()));
                 }
                 resolver.resolve(found);
             }

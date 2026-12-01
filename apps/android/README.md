@@ -12,7 +12,7 @@ at the version the crates use:
 ```
 sdkmanager "ndk;30.0.16248370"            # from the SDK's cmdline-tools
 rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
-cargo install boltffi_cli --version 0.31.1 --locked
+cargo install boltffi_cli --version 0.32.1 --locked
 ```
 
 `LUMENNA_ANDROID_ABIS=arm64-v8a` builds for one ABI only, for a quicker build onto an Arm

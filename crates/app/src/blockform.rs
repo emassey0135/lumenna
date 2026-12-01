@@ -171,7 +171,7 @@ impl Form {
 
     /// The form with `key` set to `value`: a kind brings its flags, and a new day the start the
     /// core offers for it, unless the person has set one.
-    pub fn set(&mut self, key: &str, value: String, snapshot: &Snapshot, now: &jiff::Zoned) {
+    pub fn set(&mut self, key: &str, value: String, snapshot: &Snapshot, now: &jiff::ZonedDateTime) {
         let on = value == "true";
         let fields = &mut self.fields;
         match key {

@@ -2,7 +2,7 @@
 //! store. Which actions a row has, and what each asks, are `lumenna_records::actions`.
 
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::actions::{Action, ActionKind, Answer, Choices, Question, Subject};
 use crate::error::{LumennaError, Result};
@@ -85,7 +85,7 @@ impl Lumenna {
     ///
     /// If the record it acts on cannot be found, or the action picks nothing.
     pub fn choices(&self, action: Action) -> Result<Choices> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| {
             store.load_all_years()?;
             lumenna_records::choices::offered(&repaired(store), &action, &now)
@@ -173,7 +173,7 @@ impl Lumenna {
             (S::Block, K::EndNow) => self.end_block_now(target),
             (S::Block, K::Extend) => self.extend_block(target, crate::day::EXTEND_MINS),
             (S::Block, K::CarryRest) => self.carry_rest_forward(target),
-            (S::Day, K::WhatNow) => self.work_on(&answer_pick(&answer)?.0, &Zoned::now()),
+            (S::Day, K::WhatNow) => self.work_on(&answer_pick(&answer)?.0, &ZonedDateTime::now()),
             (S::Day, K::EndDay) => self.end_day(true),
             (S::Day, K::ClearDay) => self.end_day(false),
             (S::Project, K::Rename) => self.rename_project(target, &answer_text(&answer)?),
@@ -267,7 +267,7 @@ impl Lumenna {
     /// The work blocks of `days` days from `from` still to come, and, for `task`, only those
     /// whose filter admits it: a block that takes #Work tasks is not offered for a call home.
     pub(crate) fn blocks_for(&self, task: Option<&str>, from: Option<String>, days: Option<u32>) -> Result<Choices> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| {
             store.load_all_years()?;
             lumenna_records::choices::blocks_for(&repaired(store), task, from.as_deref(), days, &now)

@@ -7,7 +7,7 @@
 // to build and larger.
 //
 // Needs the wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`),
-// BoltFFI's CLI at the crates' version (`cargo install boltffi_cli --version 0.31.1 --locked`),
+// BoltFFI's CLI at the crates' version (`cargo install boltffi_cli --version 0.32.1 --locked`),
 // and wasm-bindgen-cli at the same version as the wasm-bindgen crate in Cargo.lock, which BoltFFI
 // builds and caches itself when none is on PATH.
 

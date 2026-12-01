@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 
 use crate::model::Task;
 use crate::recur::Rule;
@@ -30,7 +30,7 @@ pub struct Streak {
 
 /// `task`'s streak at `now`, if it repeats and has been done or missed.
 #[must_use]
-pub fn streak(snapshot: &Snapshot, task: &Task, now: &Zoned) -> Option<Streak> {
+pub fn streak(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> Option<Streak> {
     let due = task.due.as_ref()?;
     let recurrence = due.recurrence.as_ref()?;
     let rule = Rule::parse(&recurrence.rrule).ok();
@@ -40,7 +40,7 @@ pub fn streak(snapshot: &Snapshot, task: &Task, now: &Zoned) -> Option<Streak> {
     let mut done: BTreeMap<civil::Date, civil::Date> = BTreeMap::new();
     for completion in snapshot.completions.values().filter(|c| c.task_id == task.id) {
         let Some(occurrence) = completion.occurrence_date else { continue };
-        let on = completion.completed_at.to_zoned(zone.clone()).date();
+        let on = completion.completed_at.to_zoned_datetime(zone.clone()).date();
         let first = done.entry(occurrence).or_insert(on);
         *first = (*first).min(on);
     }
@@ -92,7 +92,7 @@ mod tests {
     use crate::model::{Due, Project, Recurrence, TaskCompletion};
     use crate::order::OrderKey;
 
-    fn now() -> Zoned {
+    fn now() -> ZonedDateTime {
         "2026-11-27T12:00:00[UTC]".parse().unwrap()
     }
 

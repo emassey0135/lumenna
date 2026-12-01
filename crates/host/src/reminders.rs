@@ -7,7 +7,7 @@
 //! what fires over the next while, for a system that schedules notifications itself (iOS,
 //! Android). Delivery is each app's; deciding, wording and acknowledging are here.
 
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use lumenna_core::edit;
 use lumenna_core::id::{NodeId, ReminderId};
 use lumenna_core::model::{
@@ -63,7 +63,7 @@ fn words(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> (String,
         (ReminderAnchor::BlockEnd, Equal) => (format!("{title} is ending"), format!("{title} ended")),
         (ReminderAnchor::BlockEnd, Less) => (format!("{title} ended {span} ago"), format!("{title} ended")),
         (ReminderAnchor::Due, _) if firing.all_day => {
-            let day = lumenna_core::time::day_words(firing.occurrence, firing.at.to_zoned(jiff::tz::TimeZone::system()).date());
+            let day = lumenna_core::time::day_words(firing.occurrence, firing.at.to_zoned_datetime(jiff::tz::TimeZone::system()).date());
             (format!("{title} is due {day}"), format!("{title} was due"))
         }
         (ReminderAnchor::Due, Greater) => (format!("{title} is due in {span}"), format!("{title} was due")),
@@ -88,7 +88,7 @@ fn carry_words(firing: &Firing, snapshot: &Snapshot) -> Option<(String, bool)> {
     if !firing.carry {
         return None;
     }
-    let now = firing.at.to_zoned(jiff::tz::TimeZone::system());
+    let now = firing.at.to_zoned_datetime(jiff::tz::TimeZone::system());
     let offers = crate::carry::offers(snapshot, series, firing.occurrence, &now);
     let words = crate::carry::offer_words(&offers, now.date())?;
     Some((words, offers.iter().any(|o| o.to.is_some())))
@@ -383,7 +383,7 @@ impl Lumenna {
             let snapshot = repaired(store);
             Ok((matches!(reminder_target(&snapshot, &target)?, ReminderTarget::Block(_)), snapshot.settings.week_start))
         })?;
-        let trigger = parse_reminder(&phrase, block, &Zoned::now(), week_start)?;
+        let trigger = parse_reminder(&phrase, block, &ZonedDateTime::now(), week_start)?;
         self.add_trigger(&target, trigger)
     }
 
@@ -472,7 +472,7 @@ impl Lumenna {
         if minutes == 0 {
             return Err(LumennaError::new("a snooze lasts at least a minute"));
         }
-        let until = Zoned::now()
+        let until = ZonedDateTime::now()
             .checked_add(SignedDuration::from_mins(i64::from(minutes)))
             .map_err(|e| LumennaError::new(e.to_string()))?;
         self.acknowledge(&key, &occurrence, ReminderAction::Snoozed { until }, format!("Snoozed for {}", duration(minutes)))
@@ -583,7 +583,7 @@ pub fn trigger_phrase(trigger: &Trigger) -> String {
 /// # Errors
 ///
 /// If it does not read, names an anchor the target lacks, or a moment past or without a time.
-pub fn parse_reminder(text: &str, block: bool, now: &Zoned, week_start: jiff::civil::Weekday) -> Result<Trigger> {
+pub fn parse_reminder(text: &str, block: bool, now: &ZonedDateTime, week_start: jiff::civil::Weekday) -> Result<Trigger> {
     let relative = parse_trigger(text, block);
     if relative.is_ok() {
         return relative;
@@ -602,7 +602,7 @@ pub fn parse_reminder(text: &str, block: bool, now: &Zoned, week_start: jiff::ci
     let at = due
         .date
         .to_datetime(time)
-        .to_zoned(now.time_zone().clone())
+        .to_zoned_datetime(now.time_zone().clone())
         .map_err(|e| LumennaError::new(e.to_string()))?;
     if at.timestamp() <= now.timestamp() {
         return Err(LumennaError::new("that moment has passed; give one still to come"));

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use jiff::civil;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 
 use super::ModelError;
 use crate::id::{NodeId, ReminderId, SeriesId, TaskId};
@@ -36,7 +36,7 @@ pub enum ReminderAnchor {
     /// The end of a block occurrence.
     BlockEnd,
     /// A fixed moment, independent of the target.
-    Absolute(Zoned),
+    Absolute(ZonedDateTime),
 }
 
 impl ReminderAnchor {
@@ -208,7 +208,7 @@ pub enum ReminderAction {
     /// Show it again later.
     Snoozed {
         /// When to show it again.
-        until: Zoned,
+        until: ZonedDateTime,
     },
 }
 

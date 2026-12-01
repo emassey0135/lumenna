@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::model::AssignmentStatus;
 use lumenna_core::snapshot::Snapshot;
 
@@ -15,7 +15,7 @@ pub const EXTEND_MINS: u32 = 15;
 
 /// The sittings of a day that can carry forward: in a block already over, short of their
 /// planned time, their task still open, not already moved on.
-pub fn carries(snapshot: &Snapshot, plan: &Plan, now: &Zoned) -> BTreeSet<String> {
+pub fn carries(snapshot: &Snapshot, plan: &Plan, now: &ZonedDateTime) -> BTreeSet<String> {
     let facts = snapshot.facts();
     let past_day = plan.date.parse::<jiff::civil::Date>().is_ok_and(|d| d < now.date());
     plan.blocks
@@ -35,7 +35,7 @@ pub fn carries(snapshot: &Snapshot, plan: &Plan, now: &Zoned) -> BTreeSet<String
 
 /// What can be done to today itself, while something is left of it.
 pub fn day_actions(plan: &Plan, what_now: bool) -> Vec<Action> {
-    let today = Zoned::now().date().to_string();
+    let today = ZonedDateTime::now().date().to_string();
     // A day still to come, or the rest of today, with a work block still ahead to fill.
     let to_fill = plan.date >= today && plan.blocks.iter().any(|b| b.accepts_tasks && b.when != "past");
     let plan_day = || {

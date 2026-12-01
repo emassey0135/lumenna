@@ -9,7 +9,7 @@
 //! trivia would outrank another's emergency; multiplied, the order within each project holds
 //! and only the scale between projects changes.
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 
 use crate::model::Task;
 use crate::snapshot::Snapshot;
@@ -88,7 +88,7 @@ fn due_scale(days_until: f32) -> f32 {
 
 /// How urgent `task` is at `now`.
 #[must_use]
-pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &Zoned, c: &Coefficients) -> Urgency {
+pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &ZonedDateTime, c: &Coefficients) -> Urgency {
     let mut terms = Vec::new();
     let mut add = |term, value: f32| {
         if value != 0.0 {
@@ -145,7 +145,7 @@ pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &Zoned,
 
 /// Whole days from `now` to a task's due date, negative when overdue: for words about it.
 #[must_use]
-pub fn days_until_due(task: &Task, now: &Zoned) -> Option<i64> {
+pub fn days_until_due(task: &Task, now: &ZonedDateTime) -> Option<i64> {
     let due = task.due.as_ref()?;
     let span = now.date().until(due.date).ok()?;
     Some(i64::from(span.get_days()))

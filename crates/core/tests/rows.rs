@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::{date, time};
 use lumenna_core::filter::{Context, Expr};
 use lumenna_core::id::TaskId;
@@ -19,7 +19,7 @@ use lumenna_core::row::Row;
 use lumenna_core::snapshot::Snapshot;
 
 /// Wednesday 2026-05-06, mid-afternoon.
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

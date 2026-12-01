@@ -27,7 +27,7 @@
 //! # Naming a time you have not resolved yet
 //!
 //! [`DateSpec`] and friends are the other half of this module: *"next friday"*, *"in three
-//! days"*, *"every other monday"* as values, resolved against a [`jiff::Zoned`] only when
+//! days"*, *"every other monday"* as values, resolved against a [`jiff::ZonedDateTime`] only when
 //! someone asks. Quick add and the filter parser both produce them, and must — a saved filter
 //! containing `today` must mean today *at evaluation time*, and one that resolved to a date
 //! range when it was saved silently rots overnight.

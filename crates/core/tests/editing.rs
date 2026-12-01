@@ -1,6 +1,6 @@
 //! Mutations: the rules that no caller should have to remember.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::date;
 use lumenna_core::edit::{
     Change, Edit, EditError, MoveTo, ProjectDeletion, add_dependency, adopt_inbox, assign_task,
@@ -20,7 +20,7 @@ use lumenna_core::{SeriesId, State};
 /// One mutation, deferred so the same list can be replayed against a changing snapshot.
 type Operation = Box<dyn Fn(&Snapshot) -> Edit>;
 
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

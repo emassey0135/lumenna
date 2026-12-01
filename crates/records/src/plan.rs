@@ -1,7 +1,7 @@
 //! The day as it is lived, and the blocks it is made of: a function of the snapshot and the
 //! moment, for every screen that shows a day and for `lum plan`.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::dayplan::SHORTEST_SITTING;
 use lumenna_core::edit::EditError;
 use lumenna_core::model::{AssignmentStatus, BlockAssignment, BlockKind, BlockSeries, ExceptionAction};
@@ -21,7 +21,7 @@ use crate::words::{block_details, count_line, duration, sitting_details, time_te
 /// # Errors
 ///
 /// If a block's rule cannot be expanded.
-pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &Zoned) -> Result<Plan> {
+pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) -> Result<Plan> {
     let occurrences = snapshot.day(day)?;
 
     let mut assignment_row = 0;
@@ -387,7 +387,7 @@ pub enum Now {
 }
 
 /// Where `now` falls in its day.
-pub fn where_now(snapshot: &Snapshot, now: &Zoned) -> Result<Now> {
+pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Now> {
     let at = minutes_of(now.time());
     let mut day = snapshot.day(now.date())?;
     day.sort_by_key(|o| o.start_time);
@@ -406,7 +406,7 @@ pub fn where_now(snapshot: &Snapshot, now: &Zoned) -> Result<Now> {
 }
 
 /// Whether today offers the question now: not inside a block that takes no tasks.
-pub fn what_now_offered(snapshot: &Snapshot, now: &Zoned) -> bool {
+pub fn what_now_offered(snapshot: &Snapshot, now: &ZonedDateTime) -> bool {
     match where_now(snapshot, now) {
         Ok(Now::Block(occurrence, _)) => occurrence.flags.accepts_tasks,
         Ok(Now::Free(minutes, _)) => minutes >= SHORTEST_SITTING,
@@ -419,7 +419,7 @@ pub fn what_now_offered(snapshot: &Snapshot, now: &Zoned) -> bool {
 /// # Errors
 ///
 /// If no task matches `id`.
-pub fn task_shown(snapshot: &Snapshot, id: &str, now: &Zoned) -> Result<TaskShown> {
+pub fn task_shown(snapshot: &Snapshot, id: &str, now: &ZonedDateTime) -> Result<TaskShown> {
     let id = resolve::task_id(snapshot, id)?;
     let task = snapshot.tasks.get(&id).ok_or(EditError::NotFound { kind: "task" })?;
     let task = TaskDetail::of(task, snapshot, now);
@@ -436,7 +436,7 @@ pub const WORK_BLOCK_DAYS: u32 = 7;
 /// # Errors
 ///
 /// If a block's rule cannot be expanded.
-pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now: &Zoned) -> Result<WorkBlocks> {
+pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now: &ZonedDateTime) -> Result<WorkBlocks> {
     let days = days.clamp(1, 31);
     let mut blocks = Vec::new();
     for offset in 0..days {

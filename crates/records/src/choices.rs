@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::dayplan::SHORTEST_SITTING;
 use lumenna_core::filter::Context;
 use lumenna_core::id::TaskId;
@@ -69,7 +69,7 @@ fn listed(choices: Vec<Choice>, noun: &str, none: &str) -> Choices {
 }
 
 /// Open tasks in tree order, as choices, but for those `skip` refuses.
-fn task_choices(snapshot: &Snapshot, query: &str, now: &Zoned, skip: impl Fn(&Task) -> bool) -> Result<Vec<Choice>> {
+fn task_choices(snapshot: &Snapshot, query: &str, now: &ZonedDateTime, skip: impl Fn(&Task) -> bool) -> Result<Vec<Choice>> {
     let expr = resolve::query(snapshot, query)?;
     let cx = Context::new(snapshot, now);
     Ok(snapshot
@@ -104,7 +104,7 @@ fn project_choices(snapshot: &Snapshot, skip: impl Fn(&Project) -> bool) -> Vec<
 /// # Errors
 ///
 /// If what it is done to is not here, or the action picks nothing.
-pub fn offered(snapshot: &Snapshot, action: &Action, now: &Zoned) -> Result<Choices> {
+pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Result<Choices> {
     use ActionKind as K;
     if (action.subject, action.kind) == (Subject::Task, K::PutInBlock) {
         return blocks_for(snapshot, Some(&action.target), None, Some(7), now);
@@ -267,7 +267,7 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &Zoned) -> Result<Choi
 /// # Errors
 ///
 /// If the day cannot be read, or `task` is not here.
-pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, days: Option<u32>, now: &Zoned) -> Result<Choices> {
+pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, days: Option<u32>, now: &ZonedDateTime) -> Result<Choices> {
     let first = resolve::date(from, now, snapshot.settings.week_start)?;
     let blocks = crate::plan::work_blocks(snapshot, first, days.unwrap_or(crate::plan::WORK_BLOCK_DAYS), now)?;
     let task = task
@@ -329,7 +329,7 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
 /// # Errors
 ///
 /// If a block's filter or a day cannot be read.
-pub fn what_now(snapshot: &Snapshot, now: &Zoned) -> Result<Choices> {
+pub fn what_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Choices> {
     let mut offered = Vec::new();
     let (filter, block, left, none) = match where_now(snapshot, now)? {
         Now::Block(occurrence, left) => {

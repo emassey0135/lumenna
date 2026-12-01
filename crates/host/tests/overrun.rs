@@ -30,7 +30,7 @@ fn plan(lumenna: &Lumenna, block: &str, title: &str, minutes: u32) {
 }
 
 fn at(civil: &str) -> String {
-    format!("2026-05-06T{civil}").parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string()
+    format!("2026-05-06T{civil}").parse::<jiff::civil::DateTime>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string()
 }
 
 /// What is said between two times of the day, other than a block's end.

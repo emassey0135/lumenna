@@ -12,7 +12,7 @@
 
 use std::str::FromStr;
 
-use jiff::{Timestamp, Zoned, civil};
+use jiff::{Timestamp, ZonedDateTime, civil};
 use lumenna_core::id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
     TaskId,
@@ -419,7 +419,7 @@ impl TriggerOut {
             "due" => ReminderAnchor::Due,
             "block_start" => ReminderAnchor::BlockStart,
             "block_end" => ReminderAnchor::BlockEnd,
-            "absolute" => ReminderAnchor::Absolute(field::<Zoned>(
+            "absolute" => ReminderAnchor::Absolute(field::<ZonedDateTime>(
                 record,
                 "zoned time",
                 self.at.as_deref().unwrap_or_default(),

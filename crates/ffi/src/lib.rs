@@ -10,6 +10,10 @@
 //! The records cross typed, by BoltFFI's own encoding: no serialisation of ours, so the serde
 //! shapes `lum --json` and the RPC surface keep are no concern here.
 
+
+// Every BoltFFI crate calls this once at its root; the other macros expand against it.
+boltffi::scaffolding!();
+
 mod device;
 #[cfg(not(feature = "network"))]
 mod offline;
@@ -113,6 +117,7 @@ pub trait Shell: Send + Sync {
 }
 
 /// The app over one profile.
+#[export]
 pub struct App {
     lumenna: Arc<Lumenna>,
     stack: Arc<Stack<Network>>,

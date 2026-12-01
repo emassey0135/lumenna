@@ -103,7 +103,7 @@ pairing with `lum`.
 - **A React Aria check box's input is visually hidden**, so Playwright's `check()` waits for
   it forever: tests focus it and press Space.
 - **A browser is an ordinary Iroh peer, always through a relay** (no UDP from a sandbox),
-  and pairs by code. `.cargo/config.toml` sets getrandom's `wasm_js` backend.
+  and pairs by code. Its randomness is the browser's, through getrandom's `wasm_js` feature.
 - **The page's listener reaches the core through the worker**: the core calls a `Listener`
   object (`turn`), which the worker makes around the page's Comlink proxy, never the proxy
   itself, which answers any property.

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::filter::Expr;
 use crate::id::{SeriesId, TaskId};
@@ -85,7 +85,7 @@ fn minutes(time: jiff::civil::Time) -> i64 {
 pub fn propose_day(
     snapshot: &Snapshot,
     day: jiff::civil::Date,
-    now: &Zoned,
+    now: &ZonedDateTime,
     filters: &BTreeMap<SeriesId, Expr>,
     excluded: &BTreeSet<TaskId>,
     declined: &BTreeSet<(TaskId, SeriesId)>,
@@ -281,11 +281,11 @@ fn sittings_today(task: &crate::model::Task, rest: u32, most_room: u32, day: jif
 /// task, and of a repeating one, those after the day it was last done, since an earlier
 /// occurrence's time says nothing about this one's.
 #[must_use]
-pub fn spent_mins(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, task: &crate::model::Task, now: &Zoned) -> u32 {
+pub fn spent_mins(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, task: &crate::model::Task, now: &ZonedDateTime) -> u32 {
     let last_done = facts
         .completions_of(task.id)
         .iter()
-        .map(|c| c.completed_at.to_zoned(now.time_zone().clone()).date())
+        .map(|c| c.completed_at.to_zoned_datetime(now.time_zone().clone()).date())
         .max();
     facts
         .assignments_of(task.id)

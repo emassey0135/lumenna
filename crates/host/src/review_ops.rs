@@ -2,7 +2,7 @@
 //! reviewed, how often it is, and answering the planner's question about a task. Each answer
 //! is an ordinary change, undone as any other.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit;
 use lumenna_records::review::{DROP, KEEP, LESS_OFTEN, NO_DATE};
 
@@ -18,7 +18,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn review(&self) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| lumenna_records::review::review(&repaired(store), &now))
     }
 
@@ -80,7 +80,7 @@ impl Lumenna {
     ///
     /// If no task matches, or the answer is none of those it can take.
     pub fn reconsider(&self, id: &str, answer: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             let snapshot = repaired(store);
             let id = resolve::task_id(&snapshot, id)?;
