@@ -380,7 +380,7 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null
-          yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
+          yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.2" > /dev/null
           cargo install boltffi_cli --version 0.32.1 --locked
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - name: Build

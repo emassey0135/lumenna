@@ -654,7 +654,7 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           # The platform's licence is asked for even when the others are accepted.
           yes | sdkmanager --licenses > /dev/null
-          yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
+          yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.2" > /dev/null
           # The core and its Kotlin (crates/ffi), at the version the crates use.
           cargo install boltffi_cli --version 0.32.1 --locked
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"

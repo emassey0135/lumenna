@@ -10,6 +10,8 @@ plugins {
 android {
     namespace = "dev.emassey0135.lumenna.braille"
     compileSdk = 37
+    // Compose needs the minor release's APIs: 37.1 or later.
+    compileSdkMinor = 2
 
     defaultConfig {
         minSdk = 28
