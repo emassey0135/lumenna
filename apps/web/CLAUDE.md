@@ -225,7 +225,8 @@ pairing with `lum`.
 - **Three engines**, each in CI: `npm test` is Chromium, `npm run test:webkit` Safari's engine and
   `npm run test:firefox` Firefox (whose ephemeral contexts open the store as they are;
   Playwright's Firefox may not start on a Mac, so run it on Windows or Linux). **Playwright stays
-  at 1.64.1**, exactly: 1.65's Firefox crashes the page as axe runs its audit (`frame.evaluate:
+  at 1.64.1**, exactly, and `playwright-core` with it (axe's peer, which npm would otherwise take
+  newest, a second copy whose `Page` the tests' is not): 1.65's Firefox crashes the page as axe runs its audit (`frame.evaluate:
   Page crashed`), in every test that audits, where 1.64.1's Firefox 157 passes; try a newer one
   with `npx playwright test --project=firefox tests/app.spec.ts` before moving it. CI runs WebKit on a
   Mac (`web-webkit`, given the Linux job's core), since Linux's MiniBrowser aborts at every launch
