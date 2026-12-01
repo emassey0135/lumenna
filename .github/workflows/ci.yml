@@ -15,7 +15,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: true
       # bread-app, bread-ui and bread-sys are private LibreBraille repositories, named in Cargo.toml
