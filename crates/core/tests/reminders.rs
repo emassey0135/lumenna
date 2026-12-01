@@ -18,7 +18,7 @@ fn zone() -> TimeZone {
 }
 
 fn at(y: i16, m: i8, d: i8, h: i8, min: i8) -> Timestamp {
-    date(y, m, d).at(h, min, 0, 0).to_zoned(zone()).unwrap().timestamp()
+    date(y, m, d).at(h, min, 0, 0).to_zoned_datetime(zone()).unwrap().timestamp()
 }
 
 struct World {
@@ -128,7 +128,7 @@ fn a_dismissal_stops_one_firing_and_a_snooze_moves_it() {
         target: None,
     };
     world.snapshot.acks.insert((reminder.id, date(2026, 5, 6)), ack(date(2026, 5, 6), ReminderAction::Dismissed));
-    let later = date(2026, 5, 7).at(9, 10, 0, 0).to_zoned(zone()).unwrap();
+    let later = date(2026, 5, 7).at(9, 10, 0, 0).to_zoned_datetime(zone()).unwrap();
     world.snapshot.acks.insert((reminder.id, date(2026, 5, 7)), ack(date(2026, 5, 7), ReminderAction::Snoozed { until: later }));
     let fired = world.fired(at(2026, 5, 6, 0, 0), at(2026, 5, 8, 0, 0));
     assert_eq!(fired, [at(2026, 5, 7, 9, 10)], "the 6th dismissed, the 7th snoozed ten minutes");
@@ -178,7 +178,7 @@ fn a_block_in_the_springs_skipped_hour_starts_after_it_and_keeps_its_length() {
     world.remind(ReminderTarget::Block(early), Trigger::at(ReminderAnchor::BlockEnd));
     // 8 March 2026: 2:00 becomes 3:00 in New York.
     let fired = world.fired(at(2026, 3, 8, 0, 0), at(2026, 3, 8, 12, 0));
-    let local: Vec<_> = fired.iter().map(|t| t.to_zoned(zone()).time()).collect();
+    let local: Vec<_> = fired.iter().map(|t| t.to_zoned_datetime(zone()).time()).collect();
     assert_eq!(local, [time(3, 30, 0, 0), time(4, 30, 0, 0)], "moved past the gap, an hour long");
 }
 
@@ -190,9 +190,9 @@ fn a_block_across_the_autumn_change_lasts_its_real_minutes() {
     // 1 November 2026: 2:00 goes back to 1:00, so two real hours from 0:30 end at 1:30.
     let fired = world.fired(at(2026, 11, 1, 0, 0), at(2026, 11, 1, 12, 0));
     assert_eq!(fired.len(), 1);
-    let start = date(2026, 11, 1).at(0, 30, 0, 0).to_zoned(zone()).unwrap().timestamp();
+    let start = date(2026, 11, 1).at(0, 30, 0, 0).to_zoned_datetime(zone()).unwrap().timestamp();
     assert_eq!(fired[0].duration_since(start), jiff::SignedDuration::from_hours(2));
-    assert_eq!(fired[0].to_zoned(zone()).time(), time(1, 30, 0, 0));
+    assert_eq!(fired[0].to_zoned_datetime(zone()).time(), time(1, 30, 0, 0));
 }
 
 #[test]

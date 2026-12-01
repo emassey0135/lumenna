@@ -8,7 +8,7 @@
 //! Android's AppSearch are made from one call ([`documents`], or [`task_documents`] for the
 //! tasks a listing names) and none goes stale beside its search line.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -104,7 +104,7 @@ pub enum SearchKind {
 /// # Errors
 ///
 /// If the listings cannot be made.
-pub fn documents(snapshot: &Snapshot, now: &Zoned) -> Result<Vec<SearchDocument>> {
+pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchDocument>> {
     let mut found = Vec::new();
     let facts = snapshot.facts();
     for row in crate::lists::tasks(snapshot, "", now)?.rows {
@@ -143,7 +143,7 @@ pub fn documents(snapshot: &Snapshot, now: &Zoned) -> Result<Vec<SearchDocument>
 /// platform makes its entities of for the tasks a listing or an operation answered with, in one
 /// call. An identifier that names no task here is passed over.
 #[must_use]
-pub fn task_documents(snapshot: &Snapshot, ids: &[String], now: &Zoned) -> Vec<SearchDocument> {
+pub fn task_documents(snapshot: &Snapshot, ids: &[String], now: &ZonedDateTime) -> Vec<SearchDocument> {
     let facts = snapshot.facts();
     ids.iter()
         .filter_map(|id| crate::resolve::task_id(snapshot, id).ok())
@@ -158,7 +158,7 @@ pub fn task_documents(snapshot: &Snapshot, ids: &[String], now: &Zoned) -> Vec<S
 /// # Errors
 ///
 /// If the search cannot be made.
-pub fn results(snapshot: &Snapshot, text: &str, now: &Zoned) -> Result<Vec<SearchDocument>> {
+pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<Vec<SearchDocument>> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(Vec::new());
@@ -184,7 +184,7 @@ fn named(kind: SearchKind, prefix: &str, name: &str, line: &str) -> SearchDocume
     SearchDocument { id: id.clone(), kind, title: name.to_owned(), line: line.to_owned(), keywords: Vec::new(), due: None, launch: id, task: None }
 }
 
-fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, task: &lumenna_core::model::Task, now: &Zoned) -> SearchDocument {
+fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, task: &lumenna_core::model::Task, now: &ZonedDateTime) -> SearchDocument {
     let project = snapshot.projects.get(&task.project_id).filter(|p| !p.is_inbox).map(|p| p.name.clone());
     let labels: Vec<String> = snapshot.labels_of(task).iter().map(|l| l.name.clone()).collect();
     let due = task.due.as_ref();
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_tasks_document_carries_what_its_entity_holds_and_the_tasks_named_come_in_one_call() {
-        let now: Zoned = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
         let mut snapshot = Snapshot::default();
         let inbox = Project::inbox();
         let mut open = Task::new(inbox.id, "Call the bank", OrderKey::middle());

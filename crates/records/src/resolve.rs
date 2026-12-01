@@ -1,6 +1,6 @@
 //! Turning what a client sent into what core takes: identifiers, names, and phrases.
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 use lumenna_core::filter::Expr;
 use lumenna_core::id::{AssignmentId, SeriesId, TaskId};
 use lumenna_core::model::{Due, Label, Project};
@@ -152,7 +152,7 @@ pub fn filter<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a lumenna_core
 
 /// A date phrase, resolved against now — `today`, `friday`, `2026-03-01`, `next week` from
 /// the week starting on `week_start` — or today when there is none.
-pub fn date(text: Option<&str>, now: &Zoned, week_start: civil::Weekday) -> Result<civil::Date> {
+pub fn date(text: Option<&str>, now: &ZonedDateTime, week_start: civil::Weekday) -> Result<civil::Date> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
         return Ok(now.date());
     };
@@ -169,7 +169,7 @@ pub fn date(text: Option<&str>, now: &Zoned, week_start: civil::Weekday) -> Resu
 /// The whole text has to be the phrase. Reading `friday blah` as Friday would swallow words
 /// silently, which quick add never does: here there is no title for the rest to land in, so
 /// it is refused.
-pub fn due(text: &str, now: &Zoned, week_start: civil::Weekday) -> Result<Option<Due>> {
+pub fn due(text: &str, now: &ZonedDateTime, week_start: civil::Weekday) -> Result<Option<Due>> {
     if text.trim().eq_ignore_ascii_case("none") {
         return Ok(None);
     }
@@ -182,7 +182,7 @@ pub fn due(text: &str, now: &Zoned, week_start: civil::Weekday) -> Result<Option
 
 /// A day alone, read as a date phrase is (`next monday`, `2026-10-12`), or `none`: a start or a
 /// deadline, which name a day and never a time or a repetition.
-pub fn day(text: &str, now: &Zoned, week_start: civil::Weekday) -> Result<Option<civil::Date>> {
+pub fn day(text: &str, now: &ZonedDateTime, week_start: civil::Weekday) -> Result<Option<civil::Date>> {
     if text.trim().eq_ignore_ascii_case("none") {
         return Ok(None);
     }
@@ -194,7 +194,7 @@ pub fn day(text: &str, now: &Zoned, week_start: civil::Weekday) -> Result<Option
 }
 
 /// When a task may be begun: a day as [`day`] reads one, `someday`, or `none`.
-pub fn start(text: &str, now: &Zoned, week_start: civil::Weekday) -> Result<Option<lumenna_core::model::Start>> {
+pub fn start(text: &str, now: &ZonedDateTime, week_start: civil::Weekday) -> Result<Option<lumenna_core::model::Start>> {
     if text.trim().eq_ignore_ascii_case(lumenna_core::model::Start::SOMEDAY) {
         return Ok(Some(lumenna_core::model::Start::Someday));
     }

@@ -3,7 +3,7 @@
 //! watch's tile button and complication. Which there are, their words, and what the timer's
 //! control shows and does are worked out here once, so no platform decides what a press starts.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -99,7 +99,7 @@ pub const NOTHING_RUNNING: &str = "No timer is running.";
 /// # Errors
 ///
 /// If the day cannot be worked out.
-pub fn timer_now(snapshot: &Snapshot, now: &Zoned) -> Result<crate::Timer> {
+pub fn timer_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<crate::Timer> {
     if let Some(sitting) = snapshot.assignments.values().find(|a| a.running_since.is_some()) {
         let task = snapshot.tasks.get(&sitting.task_id).map(|t| t.title.clone()).unwrap_or_default();
         let since = sitting.running_since.map_or(0, |since| now.timestamp().duration_since(since).as_mins().max(0));
@@ -152,7 +152,7 @@ pub fn timer_now(snapshot: &Snapshot, now: &Zoned) -> Result<crate::Timer> {
 /// # Errors
 ///
 /// If the day cannot be worked out.
-pub fn timer_control(snapshot: &Snapshot, now: &Zoned) -> Result<TimerControl> {
+pub fn timer_control(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<TimerControl> {
     let control = |running: bool, detail: String, action: &str, enabled: bool| TimerControl {
         running,
         detail,
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn the_timer_with_nothing_running_and_nothing_to_start_says_so_and_names_no_sitting() {
         let snapshot = Snapshot::default();
-        let now = jiff::civil::date(2026, 10, 25).at(10, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).unwrap();
+        let now = jiff::civil::date(2026, 10, 25).at(10, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
         let timer = timer_now(&snapshot, &now).unwrap();
         assert!(!timer.running && timer.assignment.is_empty(), "{timer:?}");
         assert!(timer.announcement.starts_with("No timer is running. Nothing would start"), "{}", timer.announcement);
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn with_nothing_running_and_nothing_to_start_the_timer_says_why_and_does_nothing() {
         let snapshot = Snapshot::default();
-        let now = jiff::civil::date(2026, 10, 25).at(10, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).unwrap();
+        let now = jiff::civil::date(2026, 10, 25).at(10, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
         let control = timer_control(&snapshot, &now).unwrap();
         assert!(!control.running && !control.enabled, "{control:?}");
         assert_eq!(control.action, "Start Timer");

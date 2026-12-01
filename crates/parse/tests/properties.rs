@@ -1,7 +1,7 @@
 //! Properties that must hold over inputs nobody thought to write down.
 
 use jiff::civil::date;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::model::{Label, Project};
 use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
@@ -23,7 +23,7 @@ fn store() -> Snapshot {
     snapshot
 }
 
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

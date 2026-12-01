@@ -374,9 +374,9 @@ impl Lumenna {
 }
 
 /// The moment the shell pinned proposals to (`Event::PlanFrom`), in this device's zone.
-fn planned_from(model: &Screen) -> Option<jiff::Zoned> {
+fn planned_from(model: &Screen) -> Option<jiff::ZonedDateTime> {
     let moment = model.plan_from.as_deref()?.parse::<jiff::civil::DateTime>().ok()?;
-    moment.to_zoned(jiff::tz::TimeZone::system()).ok()
+    moment.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()
 }
 
 /// The lines a proposal's screen reads, composed once its words are in the shell's capitals: its

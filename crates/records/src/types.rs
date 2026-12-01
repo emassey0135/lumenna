@@ -582,7 +582,7 @@ pub struct Dependency {
 impl TaskDetail {
     /// Reads one task out of a snapshot, resolving the names it points at.
     #[must_use]
-    pub fn of(task: &Task, snapshot: &Snapshot, now: &jiff::Zoned) -> Self {
+    pub fn of(task: &Task, snapshot: &Snapshot, now: &jiff::ZonedDateTime) -> Self {
         let asked = crate::review::asked_of(snapshot, task, now);
         let mut actions = crate::actions::task(snapshot, task, snapshot.facts().is_completed(task), true);
         let asking = asked.map(|(question, answer)| {

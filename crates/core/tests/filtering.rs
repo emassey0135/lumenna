@@ -1,7 +1,7 @@
 //! The filter language's meaning and its readback.
 
 use jiff::civil::{date, time};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::filter::{Context, DueFilter, Expr, NameKind, Predicate};
 use lumenna_core::id::{ProjectId, TaskId};
 use lumenna_core::model::{
@@ -13,7 +13,7 @@ use lumenna_core::snapshot::Snapshot;
 use lumenna_core::state::State;
 
 /// Wednesday 2026-05-06, mid-afternoon.
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

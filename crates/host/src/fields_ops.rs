@@ -25,7 +25,7 @@ impl Lumenna {
     ///
     /// If `date` cannot be read.
     pub fn new_block_start(&self, date: Option<String>) -> crate::Result<String> {
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         self.with(|store| lumenna_records::fields::new_block_start(&crate::repaired(store), date.as_deref(), &now))
     }
 }

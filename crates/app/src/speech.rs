@@ -41,7 +41,7 @@ impl<F: Formats> Clock for Spoken<F> {
 
     fn day(&self, iso: &str) -> String {
         let Ok(date) = iso.parse::<jiff::civil::Date>() else { return iso.to_owned() };
-        let today = jiff::Zoned::now().date();
+        let today = jiff::ZonedDateTime::now().date();
         if date == today {
             "Today".to_owned()
         } else if today.tomorrow().is_ok_and(|d| d == date) {
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn a_day_near_today_is_said_by_name_and_another_by_the_platform_with_its_year_only_when_another_year() {
-        let today = jiff::Zoned::now().date();
+        let today = jiff::ZonedDateTime::now().date();
         let clock = Spoken(Parts);
         assert_eq!(clock.day(&today.to_string()), "Today");
         assert_eq!(clock.day(&today.tomorrow().unwrap().to_string()), "Tomorrow");

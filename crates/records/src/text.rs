@@ -1,7 +1,7 @@
 //! What is being typed: completion and the quick-add preview, keystroke-rate questions of the
 //! snapshot.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_parse::complete::{self, complete};
 use lumenna_parse::quickadd::{Known, parse_quick_add};
@@ -27,13 +27,13 @@ pub fn completions(snapshot: &Snapshot, text: &str, cursor: u32, syntax: Syntax)
 /// starts with `block`, a block (`lumenna_parse::block`). Its times are said on a 12-hour clock;
 /// [`preview_in`] says them in the person's.
 #[must_use]
-pub fn preview(snapshot: &Snapshot, text: &str, now: &Zoned) -> Preview {
+pub fn preview(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Preview {
     preview_in(snapshot, text, now, crate::proposals::TimeStyle::TwelveHour)
 }
 
 /// [`preview`], its times said in `style`, the clock the app says every other time in.
 #[must_use]
-pub fn preview_in(snapshot: &Snapshot, text: &str, now: &Zoned, style: crate::proposals::TimeStyle) -> Preview {
+pub fn preview_in(snapshot: &Snapshot, text: &str, now: &ZonedDateTime, style: crate::proposals::TimeStyle) -> Preview {
     let twelve_hour = style == crate::proposals::TimeStyle::TwelveHour;
     if let Some(block) = lumenna_parse::block::parse_block_line(text) {
         return block_preview(snapshot, block, now, twelve_hour);
@@ -45,7 +45,7 @@ pub fn preview_in(snapshot: &Snapshot, text: &str, now: &Zoned, style: crate::pr
 
 /// A block line read back: "New block Deep work, 9:00 AM to 11:00 AM, every weekday", or why
 /// it cannot be added.
-fn block_preview(snapshot: &Snapshot, block: Result<lumenna_parse::block::BlockLine, String>, now: &Zoned, twelve_hour: bool) -> Preview {
+fn block_preview(snapshot: &Snapshot, block: Result<lumenna_parse::block::BlockLine, String>, now: &ZonedDateTime, twelve_hour: bool) -> Preview {
     let refused = |message: String| Preview {
         announcement: message.clone(),
         has_errors: true,
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn a_block_line_past_midnight_reads_back_its_real_end_in_the_persons_clock() {
         let snapshot = Snapshot::default();
-        let now: Zoned = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
         let line = "block Late shift 11pm for 2h";
         assert_eq!(preview(&snapshot, line, &now).announcement, "New block Late shift, 11:00 PM to 1:00 AM");
         assert_eq!(preview_in(&snapshot, line, &now, TimeStyle::TwentyFourHour).announcement, "New block Late shift, 23:00 to 01:00");

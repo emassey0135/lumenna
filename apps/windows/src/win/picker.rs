@@ -129,7 +129,7 @@ fn written(kind: Kind, time: &SYSTEMTIME) -> String {
 }
 
 fn parsed(kind: Kind, text: &str) -> Option<SYSTEMTIME> {
-    let today = jiff::Zoned::now().date();
+    let today = jiff::ZonedDateTime::now().date();
     let (date, time) = match kind {
         Kind::Date => (text.parse::<Date>().ok()?, Time::midnight()),
         Kind::Time => (today, text.parse::<Time>().ok()?),

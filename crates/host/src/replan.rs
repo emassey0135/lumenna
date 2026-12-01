@@ -8,7 +8,7 @@
 //! is applied only if the day still matches what it was proposed against; otherwise the
 //! client asks again.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::model::{BlockRef, ExceptionAction};
 
@@ -26,12 +26,12 @@ pub use lumenna_records::proposals::{Replan, ReplanAlternative, ReplanChange, Re
 
 
 /// Now, or for tests the local time given (`2026-05-06T10:40`).
-pub(crate) fn now_or(given: Option<&str>) -> Result<Zoned> {
+pub(crate) fn now_or(given: Option<&str>) -> Result<ZonedDateTime> {
     given.map_or_else(
-        || Ok(Zoned::now()),
+        || Ok(ZonedDateTime::now()),
         |text| {
             text.parse::<jiff::civil::DateTime>()
-                .and_then(|t| t.to_zoned(jiff::tz::TimeZone::system()))
+                .and_then(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()))
                 .map_err(|_| LumennaError::new(format!("'{text}' is not a local date and time")))
         },
     )
@@ -96,7 +96,7 @@ impl Lumenna {
 }
 
 impl Lumenna {
-    fn apply_changes(&self, changes: &[ReplanChange], now: &Zoned) -> Result<Change> {
+    fn apply_changes(&self, changes: &[ReplanChange], now: &ZonedDateTime) -> Result<Change> {
         let day = now.date();
         self.told(|store| {
             store.load_all_years()?;

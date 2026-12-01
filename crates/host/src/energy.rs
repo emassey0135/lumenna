@@ -48,7 +48,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn energy_today(&self) -> Result<EnergyToday> {
-        let today = jiff::Zoned::now().date();
+        let today = jiff::ZonedDateTime::now().date();
         self.with(|store| Ok(energy_today(&repaired(store).settings, today)))
     }
 }

@@ -3,7 +3,7 @@
 //! person's own decision, so none is a proposal; each is one change, which one undo takes back.
 
 
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::SeriesId;
 use lumenna_core::model::ExceptionAction;
@@ -74,7 +74,7 @@ impl Lumenna {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
-            let day = Zoned::now().date();
+            let day = ZonedDateTime::now().date();
             let (start, length) = occurrence_on(&snapshot, series, day)?;
             let ran = u32::try_from(now.duration_since(start).as_mins().max(1)).unwrap_or(1);
             if ran >= length {
@@ -98,7 +98,7 @@ impl Lumenna {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
-            let day = Zoned::now().date();
+            let day = ZonedDateTime::now().date();
             let (_, length) = occurrence_on(&snapshot, series, day)?;
             let change = length_edit(&snapshot, series, day, length + minutes)?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
@@ -116,7 +116,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn end_day(&self, end_current: bool) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);

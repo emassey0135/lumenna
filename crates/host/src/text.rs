@@ -3,7 +3,7 @@
 //! Both are keystroke-rate questions, which is why they are methods on a linked object and
 //! never a process per keystroke.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::error::Result;
 use crate::types::{Completions, Preview, Syntax};
@@ -30,7 +30,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn preview_task(&self, text: &str) -> Result<Preview> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| Ok(lumenna_records::text::preview(&repaired(store), text, &now)))
     }
 }

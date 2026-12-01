@@ -147,6 +147,9 @@ targets:
       # Iroh's network interface and path monitoring.
       - sdk: SystemConfiguration.framework
       - sdk: Network.framework
+      # The system's DNS servers, which Iroh's netdev reads through the resolver on iOS
+      # (`res_9_ninit`); a static library brings no libraries of its own to the link.
+      - sdk: libresolv.tbd
     settings:
       base:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Generated/App/include

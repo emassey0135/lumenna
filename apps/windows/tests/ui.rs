@@ -632,7 +632,7 @@ fn a_task_is_put_in_a_block_from_this_weeks_work_blocks_or_another_days() {
     assert!(app.says(|s| s.starts_with("Scheduled Write report into Deep work")), "{}", app.status());
 
     // A block further off: Another Day asks which, then offers that day's.
-    let later = jiff::Zoned::now().date().checked_add(jiff::Span::new().days(10)).unwrap();
+    let later = jiff::ZonedDateTime::now().date().checked_add(jiff::Span::new().days(10)).unwrap();
     app.post(&[PUT_IN_BLOCK, "end", "enter"]);
     let asked = automation::wait(Duration::from_secs(5), || app.focus().starts_with("Edit").then_some(()));
     assert!(asked.is_some(), "Another Day asks which day: {}", app.focus());
@@ -882,7 +882,7 @@ fn a_reminder_that_comes_due_is_a_windows_notification_with_the_cores_buttons() 
 
     // An identity of the test's own, so it shows and clears nothing of the person's.
     const ID: &str = "dev.emassey0135.Lumenna.UiTest";
-    let due = jiff::Zoned::now().checked_sub(jiff::Span::new().minutes(1)).unwrap();
+    let due = jiff::ZonedDateTime::now().checked_sub(jiff::Span::new().minutes(1)).unwrap();
     let app = App::launch_with(&[("LUMENNA_APP_ID", ID)], |lumenna| {
         lumenna.set_setting("reminders", "true").unwrap();
         lumenna.add_task(&format!("Call the bank {} at {}", due.date(), due.strftime("%H:%M"))).unwrap();
@@ -899,7 +899,7 @@ fn a_reminder_that_comes_due_is_a_windows_notification_with_the_cores_buttons() 
     let history = ToastNotificationManager::History().unwrap();
     let shown = automation::wait(Duration::from_secs(15), || {
         let toasts = history.GetHistoryWithId(&HSTRING::from(ID)).ok()?;
-        (0..toasts.Size().ok()?).find_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string()))
+        (0..toasts.Size().ok()?).find_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string_lossy()))
     });
     let _ = history.ClearWithId(&HSTRING::from(ID));
     // It shows the app's icon, which the identity names as a file.
@@ -1504,12 +1504,12 @@ const END_DAY: &str = "cmd:187";
 /// Today, once the last few minutes of the day are over: a test that seeds today's blocks
 /// and the app it starts must agree on which day that is.
 fn today_clear_of_midnight() -> jiff::civil::Date {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     let left = 24 * 60 - (i32::from(now.hour()) * 60 + i32::from(now.minute()));
     if left <= 3 {
         std::thread::sleep(Duration::from_secs(u64::try_from(left * 60 + 5).unwrap_or(0)));
     }
-    jiff::Zoned::now().date()
+    jiff::ZonedDateTime::now().date()
 }
 
 /// A work block on `date` from `at` for `minutes`, happening once; its identifier.
@@ -1564,7 +1564,7 @@ fn the_next_day_says_itself_and_go_to_day_asks_again_with_a_phrase_it_cannot_rea
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn go_to_day_has_a_calendar_beside_its_line_open_on_the_day_shown_which_fills_the_line() {
     let app = App::launch(|_| {});
-    let tomorrow = jiff::Zoned::now().date().tomorrow().unwrap();
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
     app.post(&[NEXT_DAY]);
     let shown = automation::wait(Duration::from_secs(5), || Some(app.status()).filter(|s| s.starts_with("Tomorrow.")));
     assert!(shown.is_some(), "{}", app.status());
@@ -1580,7 +1580,9 @@ fn go_to_day_has_a_calendar_beside_its_line_open_on_the_day_shown_which_fills_th
     app.post(&["up"]);
     let line = app.front().into_iter().find(|l| l.contains("Edit 'Day:'")).unwrap_or_default();
     let day: jiff::civil::Date = value_of(&line).parse().unwrap_or_else(|_| panic!("an ISO day: {line}"));
-    assert!(day > tomorrow, "{day} after {tomorrow}");
+    // Another day, not necessarily a later one: Up moves the field in hand, the month first in
+    // some locales, and December goes on to January of the same year.
+    assert_ne!(day, tomorrow, "the picker changed the day");
     app.post(&["enter"]);
     let gone = automation::wait(Duration::from_secs(5), || {
         (!app.status().starts_with("Tomorrow.") && app.focus().contains("TreeItem")).then_some(())
@@ -1741,11 +1743,11 @@ fn a_block_that_ended_with_work_short_offers_carry_forward_on_its_notification()
     const ID: &str = "dev.emassey0135.Lumenna.UiTest";
     // A block of a minute that ended a minute ago, so its end is owed now, and one tomorrow
     // with room for what it left short, in this week whatever day it is.
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     if now.hour() == 0 && now.minute() < 3 {
         std::thread::sleep(Duration::from_secs(180));
     }
-    let start = jiff::Zoned::now().checked_sub(jiff::Span::new().minutes(2)).unwrap();
+    let start = jiff::ZonedDateTime::now().checked_sub(jiff::Span::new().minutes(2)).unwrap();
     let today = start.date();
     let app = App::launch_with(&[("LUMENNA_APP_ID", ID)], |lumenna| {
         lumenna.set_setting("reminders", "true").unwrap();
@@ -1764,7 +1766,7 @@ fn a_block_that_ended_with_work_short_offers_carry_forward_on_its_notification()
     let shown = automation::wait(Duration::from_secs(15), || {
         let toasts = history.GetHistoryWithId(&HSTRING::from(ID)).ok()?;
         (0..toasts.Size().ok()?)
-            .filter_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string()))
+            .filter_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string_lossy()))
             .find(|xml| xml.contains("Essay"))
     });
     let _ = history.ClearWithId(&HSTRING::from(ID));
@@ -1782,7 +1784,7 @@ fn a_block_that_ended_with_work_short_offers_carry_forward_on_its_notification()
 /// test laying blocks out from now waits out the end of the day rather than run past it.
 fn minutes_with_room(room: i32) -> (jiff::civil::Date, i32) {
     loop {
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         let minutes = i32::from(now.hour()) * 60 + i32::from(now.minute());
         if minutes + room < 24 * 60 {
             return (now.date(), minutes);
@@ -1867,7 +1869,7 @@ fn a_blocks_work_outrunning_it_is_a_notification_with_the_cores_replan_button() 
     let shown = automation::wait(Duration::from_secs(15), || {
         let toasts = history.GetHistoryWithId(&HSTRING::from(ID)).ok()?;
         (0..toasts.Size().ok()?)
-            .filter_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string()))
+            .filter_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string_lossy()))
             .find(|xml| xml.contains("more than it holds"))
     });
     let _ = history.ClearWithId(&HSTRING::from(ID));

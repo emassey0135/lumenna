@@ -58,8 +58,8 @@ impl World {
         self.snapshot.settings.energy_today = Some(CheckIn { date: DAY, level: Energy::Low });
     }
 
-    fn now(at: &str) -> jiff::Zoned {
-        at.parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::UTC).unwrap()
+    fn now(at: &str) -> jiff::ZonedDateTime {
+        at.parse::<jiff::civil::DateTime>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap()
     }
 
     fn plan(&self) -> lumenna_core::dayplan::DayProposal {

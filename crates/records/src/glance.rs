@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -200,10 +200,10 @@ pub fn watch_tile() -> GlanceWidget {
 /// # Errors
 ///
 /// If a day's blocks cannot be worked out.
-pub fn timeline(snapshot: &Snapshot, now: &Zoned, until: Timestamp) -> Result<Vec<GlanceMoment>> {
+pub fn timeline(snapshot: &Snapshot, now: &ZonedDateTime, until: Timestamp) -> Result<Vec<GlanceMoment>> {
     let mut changes: BTreeSet<Timestamp> = BTreeSet::new();
     let mut day = now.date();
-    while let Ok(start) = day.to_zoned(now.time_zone().clone()) {
+    while let Ok(start) = day.to_zoned_datetime(now.time_zone().clone()) {
         if start.timestamp() > until {
             break;
         }
@@ -229,7 +229,7 @@ pub fn timeline(snapshot: &Snapshot, now: &Zoned, until: Timestamp) -> Result<Ve
     }
     let mut moments = vec![moment(snapshot, now)?];
     for at in changes.into_iter().filter(|at| *at > now.timestamp() && *at <= until) {
-        moments.push(moment(snapshot, &at.to_zoned(now.time_zone().clone()))?);
+        moments.push(moment(snapshot, &at.to_zoned_datetime(now.time_zone().clone()))?);
     }
     Ok(moments)
 }
@@ -238,7 +238,7 @@ pub fn timeline(snapshot: &Snapshot, now: &Zoned, until: Timestamp) -> Result<Ve
 /// widget shows before any glance has been written for it (the app not yet opened, a build with
 /// nowhere to write one), so even that is the core's words, not the platform's.
 #[must_use]
-pub fn empty(now: &Zoned) -> GlanceMoment {
+pub fn empty(now: &ZonedDateTime) -> GlanceMoment {
     GlanceMoment {
         at: now.timestamp().to_string(),
         date: now.date().to_string(),
@@ -254,7 +254,7 @@ pub fn empty(now: &Zoned) -> GlanceMoment {
 }
 
 /// The glance at `now`.
-fn moment(snapshot: &Snapshot, now: &Zoned) -> Result<GlanceMoment> {
+fn moment(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<GlanceMoment> {
     let today = now.date();
     let plan = crate::plan::plan(snapshot, today, now)?;
     let block = |b: &PlanBlock| GlanceBlock {
@@ -327,7 +327,7 @@ fn moment(snapshot: &Snapshot, now: &Zoned) -> Result<GlanceMoment> {
 /// the zone it is held to, else `now`'s, through `remind::instant`, and its end its start plus
 /// its minutes. So one that runs past midnight ends the next day, and one across a change of
 /// the clocks keeps its real length; read from its `HH:MM` end, either ended before it began.
-fn span_of(block: &PlanBlock, day: jiff::civil::Date, now: &Zoned) -> Option<(Timestamp, Timestamp)> {
+fn span_of(block: &PlanBlock, day: jiff::civil::Date, now: &ZonedDateTime) -> Option<(Timestamp, Timestamp)> {
     let start: jiff::civil::Time = block.start.parse().ok()?;
     let held = block.timezone.as_deref().map(lumenna_core::model::TzName::new);
     let zone = lumenna_core::remind::zone_of(held.as_ref(), now.time_zone());
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn an_empty_glance_is_of_the_day_it_is_asked_on_with_nothing_in_it() {
-        let now: Zoned = "2026-10-20T09:30:00[Europe/London]".parse().unwrap();
+        let now: ZonedDateTime = "2026-10-20T09:30:00[Europe/London]".parse().unwrap();
         let moment = empty(&now);
         assert_eq!((moment.date.as_str(), moment.at.as_str()), ("2026-10-20", "2026-10-20T08:30:00Z"));
         assert!(moment.current.is_none() && moment.next.is_none() && moment.timer.is_none() && moment.tasks.is_empty());
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn a_block_past_midnight_ends_the_next_day_and_one_held_to_a_zone_starts_at_its_moment() {
         use lumenna_core::model::{BlockKind, BlockSeries, TzName};
-        let now: Zoned = "2026-10-20T21:30:00[America/New_York]".parse().unwrap();
+        let now: ZonedDateTime = "2026-10-20T21:30:00[America/New_York]".parse().unwrap();
         let mut snapshot = Snapshot::default();
         let late = BlockSeries::one_off("Late shift", BlockKind::Work, now.date(), jiff::civil::time(23, 0, 0, 0), 120).unwrap();
         snapshot.series.insert(late.id, late);
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn a_task_due_this_minute_is_not_yet_overdue() {
         use lumenna_core::model::{Due, Project, Task};
-        let now: Zoned = "2026-10-20T09:00:00[America/New_York]".parse().unwrap();
+        let now: ZonedDateTime = "2026-10-20T09:00:00[America/New_York]".parse().unwrap();
         let mut snapshot = Snapshot::default();
         let inbox = Project::inbox();
         let mut task = Task::new(inbox.id, "Call", lumenna_core::order::OrderKey::middle());

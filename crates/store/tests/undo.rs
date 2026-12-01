@@ -1,7 +1,7 @@
 //! Undo and redo: saved on the device, shared by its processes, never synced, and
 //! always rebased against what the store holds now.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::date;
 use lumenna_core::ProjectId;
 use lumenna_core::edit::{complete_task, create_task, update_task};
@@ -10,7 +10,7 @@ use lumenna_core::order::OrderKey;
 use lumenna_store::Store;
 use lumenna_store::undo::Step;
 
-fn now() -> Zoned {
+fn now() -> ZonedDateTime {
     date(2026, 5, 6).at(14, 30, 0, 0).in_tz("America/New_York").unwrap()
 }
 

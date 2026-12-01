@@ -131,6 +131,7 @@ struct Inner {
 }
 
 /// The app over the store this worker holds.
+#[export]
 pub struct App {
     lumenna: Arc<Lumenna>,
     inner: Local<Rc<Inner>>,

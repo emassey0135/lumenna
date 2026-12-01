@@ -22,6 +22,10 @@
 //! (`day`, `details`, `typing`, `blockform`, `proposal`, `settings`, `network`, `due`), and the
 //! view model is assembled in `view.rs`.
 
+
+// Every BoltFFI crate calls this once at its root; the other macros expand against it.
+boltffi::scaffolding!();
+
 mod asking;
 pub mod arrangement;
 pub mod blockform;

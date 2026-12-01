@@ -89,7 +89,7 @@ impl Shared {
 
     /// A widget the board names, made or shown: drawn at once.
     fn hold(&self, context: &WidgetContext, active: bool) -> windows::core::Result<()> {
-        let id = context.Id()?.to_string();
+        let id = context.Id()?;
         let size = context.Size()?;
         self.change(|state| {
             state.widgets.insert(id, Widget { size, active, drawn: false });
@@ -113,12 +113,12 @@ impl Shared {
                 &empty
             }
         };
-        let data = HSTRING::from(widget::data(entry, now).to_string());
+        let data = widget::data(entry, now).to_string();
         if let Ok(manager) = WidgetManager::GetDefault() {
             for (id, size) in widgets {
                 let template = if *size == WidgetSize::Small { widget::SMALL } else { widget::MEDIUM };
-                let _ = WidgetUpdateRequestOptions::CreateInstance(&HSTRING::from(id)).and_then(|options| {
-                    options.SetTemplate(&HSTRING::from(template))?;
+                let _ = WidgetUpdateRequestOptions::CreateInstance(id).and_then(|options| {
+                    options.SetTemplate(template)?;
                     options.SetData(&data)?;
                     manager.UpdateWidget(&options)
                 });
@@ -188,7 +188,7 @@ impl IWidgetProvider_Impl for Provider_Impl {
     }
 
     fn DeleteWidget(&self, id: &HSTRING, _state: &HSTRING) -> windows::core::Result<()> {
-        let id = id.to_string();
+        let id = id.to_string_lossy();
         self.0.change(|state| {
             state.widgets.remove(&id);
             state.ended = state.widgets.is_empty();
@@ -198,11 +198,11 @@ impl IWidgetProvider_Impl for Provider_Impl {
 
     fn OnActionInvoked(&self, invoked: Ref<WidgetActionInvokedArgs>) -> windows::core::Result<()> {
         let invoked = invoked.ok()?;
-        if let Some(task) = widget::completing(&invoked.Verb()?.to_string(), &invoked.Data()?.to_string()) {
+        if let Some(task) = widget::completing(&invoked.Verb()?, &invoked.Data()?) {
             // The board has nowhere to say a refusal: the card drawn again shows what is so.
             let id = Argument { name: "id".to_owned(), value: ArgumentValue::Text(task) };
             let _ = self.0.device.assist("complete_task".to_owned(), vec![id]);
-        } else if let Some(id) = widget::launching(&invoked.Verb()?.to_string(), &invoked.Data()?.to_string()) {
+        } else if let Some(id) = widget::launching(&invoked.Verb()?, &invoked.Data()?) {
             // As the Jump List starts it: a copy already running takes the id (`tray::claim`).
             // Within the package, so it opens the package's own store.
             if let Ok(exe) = std::env::current_exe() {
@@ -223,7 +223,7 @@ impl IWidgetProvider_Impl for Provider_Impl {
     }
 
     fn Deactivate(&self, id: &HSTRING) -> windows::core::Result<()> {
-        let id = id.to_string();
+        let id = id.to_string_lossy();
         self.0.change(|state| {
             if let Some(widget) = state.widgets.get_mut(&id) {
                 widget.active = false;

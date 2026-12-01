@@ -28,7 +28,7 @@
 //! - **An unknown `@label` is a new label; an unknown `#project` is an error**. Both
 //!   are reported with a nearest match, but only the label proceeds on confirmation.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::model::{Due, Priority};
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::suggest;
@@ -532,7 +532,7 @@ impl Preview {
 impl QuickAdd {
     /// Checks the parse against the store and resolves it against a clock.
     #[must_use]
-    pub fn resolve(&self, snapshot: &Snapshot, now: &Zoned) -> Preview {
+    pub fn resolve(&self, snapshot: &Snapshot, now: &ZonedDateTime) -> Preview {
         let mut diagnostics = Vec::new();
 
         let project = self.project.as_ref().and_then(|spanned| {

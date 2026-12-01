@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::edit;
 use lumenna_store::export::{self, Imported as ExportFile};
 use lumenna_store::{Store, backup};
@@ -184,7 +184,7 @@ impl Lumenna {
         path: Option<String>,
         replace: bool,
     ) -> Result<Exported> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         let content = self.with(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);

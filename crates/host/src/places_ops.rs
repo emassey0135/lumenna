@@ -14,7 +14,7 @@ impl Lumenna {
 
 /// Every place, as the sidebar lists them, as the store has it now (`places::sidebar`).
 pub fn sidebar(lumenna: &Lumenna) -> Vec<SidebarEntry> {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     lumenna.with(|store| Ok(crate::places::sidebar(&crate::repaired(store), &now))).unwrap_or_default()
 }
 

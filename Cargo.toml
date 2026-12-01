@@ -4,7 +4,7 @@ members = ["apps/cli", "apps/gtk", "apps/web/core", "apps/windows", "crates/app"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/emassey0135/lumenna"
 
@@ -24,8 +24,8 @@ id = "dev.emassey0135.Lumenna"
 package_id = "dev.emassey0135.lumenna"
 
 [workspace.dependencies]
-automerge = "0.11"
-anstream = "0.6"
+automerge = "0.12"
+anstream = "1"
 anstyle = "1"
 clap = { version = "4", features = ["derive", "wrap_help"] }
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
@@ -35,16 +35,16 @@ serde_json = "1"
 lumenna-parse = { path = "crates/parse" }
 lumenna-store = { path = "crates/store" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-jiff = "0.2"
+jiff = "1"
 rrule = "0.14"
 uuid = { version = "1", features = ["v7"] }
 thiserror = "2"
 unicode-segmentation = "1"
 proptest = "1"
 tempfile = "3"
-# 0.40 builds for the browser too, on sqlite-wasm-rs; `bundled` applies only where
+# 0.43 builds for the browser too, on sqlite-wasm-rs; `bundled` applies only where
 # the native SQLite is used.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 lumenna-core = { path = "crates/core" }
 lumenna-records = { path = "crates/records" }
 lumenna-host = { path = "crates/host" }

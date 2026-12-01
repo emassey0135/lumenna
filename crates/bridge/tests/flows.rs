@@ -531,7 +531,7 @@ fn go_to_day_says_it_asks_for_a_day_and_which_a_calendar_opens_on() {
     app.send(Event::Open(Place::Today));
     app.send(Event::Day(DayMove::Next));
     app.send(Event::Day(DayMove::Ask));
-    let tomorrow = jiff::Zoned::now().date().tomorrow().unwrap().to_string();
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string();
     assert_eq!(app.view().asking.unwrap().day, Some(tomorrow.clone()), "the day shown");
     // Picked from a calendar: its ISO date is the answer.
     app.send(Event::Answer(Answer::Text { text: tomorrow }));
@@ -546,7 +546,7 @@ fn go_to_day_says_it_asks_for_a_day_and_which_a_calendar_opens_on() {
 #[test]
 fn a_blocks_day_opens_from_anywhere_with_that_block_in_hand_and_lands_there() {
     let mut app = App::new();
-    let date = jiff::Zoned::now().date().checked_add(jiff::Span::new().days(3)).unwrap().to_string();
+    let date = jiff::ZonedDateTime::now().date().checked_add(jiff::Span::new().days(3)).unwrap().to_string();
     block(&mut app, "Deep work", "09:00", &date, None);
     block(&mut app, "Admin", "14:00", &date, None);
     app.send(Event::Day(DayMove::Ask));
@@ -1244,7 +1244,7 @@ fn a_reminder_due_is_listed_once_said_shown_and_dismissed() {
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let moment = |minute| jiff::Zoned::now().date().tomorrow().unwrap().at(8, minute, 0, 0).to_zoned(tz.clone()).unwrap().timestamp().to_string();
+    let moment = |minute| jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, minute, 0, 0).to_zoned_datetime(tz.clone()).unwrap().timestamp().to_string();
     let look = |app: &mut App, now: String| app.send(Event::Due(lumenna_app::DueEvent::Look { since: since.clone(), now: Some(now) }));
     let shell = look(&mut app, moment(56));
     let due = app.view().due;
@@ -1426,7 +1426,7 @@ fn a_reminder_found_on_one_screen_is_due_on_every_screen_and_dismissed_from_any(
     app.send_on(1, Event::Open(Place::Tasks));
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let now = jiff::Zoned::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned(tz).unwrap().timestamp().to_string();
+    let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send_on(1, Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let due = app.view().due;
     assert_eq!(due.len(), 1, "the device's reminders, on the first screen too: {due:?}");
@@ -1440,7 +1440,7 @@ fn a_reminder_found_on_one_screen_is_due_on_every_screen_and_dismissed_from_any(
 fn put_in_a_block_ends_in_another_day_which_asks_the_day_and_offers_its_blocks() {
     let mut app = App::new();
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
-    let far = jiff::Zoned::now().date().checked_add(jiff::Span::new().days(20)).unwrap().to_string();
+    let far = jiff::ZonedDateTime::now().date().checked_add(jiff::Span::new().days(20)).unwrap().to_string();
     block(&mut app, "Far off", "10:00", &far, None);
     app.add("Write the report");
     app.send(Event::Run(vec![ActionKind::PutInBlock]));
@@ -1465,7 +1465,7 @@ fn put_in_a_block_ends_in_another_day_which_asks_the_day_and_offers_its_blocks()
 fn another_days_question_and_the_pick_it_leads_back_to_are_each_a_new_question() {
     let mut app = App::new();
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
-    let far = jiff::Zoned::now().date().checked_add(jiff::Span::new().days(20)).unwrap().to_string();
+    let far = jiff::ZonedDateTime::now().date().checked_add(jiff::Span::new().days(20)).unwrap().to_string();
     block(&mut app, "Far off", "10:00", &far, None);
     app.add("Write the report");
     app.send(Event::Run(vec![ActionKind::PutInBlock]));
@@ -1532,7 +1532,7 @@ fn a_reminder_without_carry_forward_refuses_it_in_the_cores_words() {
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let now = jiff::Zoned::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned(tz).unwrap().timestamp().to_string();
+    let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let id = app.view().due[0].id.clone();
     let shell = app.send(Event::Due(lumenna_app::DueEvent::Carry(id.clone())));
@@ -1886,7 +1886,7 @@ fn a_reminder_dismissed_on_another_device_leaves_the_list_when_the_store_says_so
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let now = jiff::Zoned::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned(tz).unwrap().timestamp().to_string();
+    let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let due = app.view().due;
     assert_eq!(due.len(), 1);
@@ -1903,7 +1903,7 @@ fn snoozing_a_reminder_takes_it_off_the_list_and_puts_what_took_its_place_in_han
     block(&mut app, "Writing", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let now = jiff::Zoned::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned(tz).unwrap().timestamp().to_string();
+    let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let due = app.view().due;
     assert_eq!(due.len(), 2, "{due:?}");
@@ -2267,7 +2267,7 @@ fn a_reminder_dealt_with_elsewhere_leaves_the_list_at_the_next_look_though_the_s
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let at = |minute| jiff::Zoned::now().date().tomorrow().unwrap().at(8, minute, 0, 0).to_zoned(tz.clone()).unwrap().timestamp().to_string();
+    let at = |minute| jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, minute, 0, 0).to_zoned_datetime(tz.clone()).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since: since.clone(), now: Some(at(56)) }));
     let due = app.view().due;
     assert_eq!(due.len(), 1);
@@ -2652,7 +2652,7 @@ fn a_reminders_button_is_pressed_by_its_id() {
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     let since = jiff::Timestamp::now().to_string();
     let tz = jiff::tz::TimeZone::system();
-    let now = jiff::Zoned::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned(tz).unwrap().timestamp().to_string();
+    let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let due = app.view().due;
     assert_eq!(due.len(), 1);
@@ -2663,7 +2663,7 @@ fn a_reminders_button_is_pressed_by_its_id() {
 #[test]
 fn reminders_due_look_back_over_the_last_day_by_the_apps_own_clock() {
     let mut app = App::new();
-    let started = jiff::Zoned::now().checked_sub(jiff::SignedDuration::from_mins(90)).unwrap();
+    let started = jiff::ZonedDateTime::now().checked_sub(jiff::SignedDuration::from_mins(90)).unwrap();
     let at = format!("{:02}:{:02}", started.hour(), started.minute());
     block(&mut app, "Deep work", &at, &started.date().to_string(), None);
     app.send(Event::Due(lumenna_app::DueEvent::LookBack));
@@ -3155,7 +3155,7 @@ fn a_task_put_off_five_times_is_asked_about_in_the_review_and_answered_there_and
     let shell = app.send(Event::Answer(Answer::Picked { id: "no-date".to_owned(), length: None }));
     assert!(said(&shell).iter().any(|s| s.contains("has no due date now")), "{shell:?}");
     assert!(app.view().list.unwrap().items.is_empty(), "answered, it leaves the review");
-    assert_eq!(app.view().list.unwrap().empty, lumenna_records::review::review(&Default::default(), &jiff::Zoned::now()).unwrap().empty);
+    assert_eq!(app.view().list.unwrap().empty, lumenna_records::review::review(&Default::default(), &jiff::ZonedDateTime::now()).unwrap().empty);
 }
 
 #[test]
@@ -3181,7 +3181,7 @@ fn a_repeating_tasks_streak_is_said_in_its_details_and_the_review_is_a_place_of_
 #[test]
 fn a_running_timer_says_once_when_its_planned_length_runs_out_and_its_stop_timer_stops_it() {
     let mut app = App::new();
-    let today = jiff::Zoned::now().date().to_string();
+    let today = jiff::ZonedDateTime::now().date().to_string();
     block(&mut app, "Deep work", "00:00", &today, None);
     app.add("Write report");
     {
@@ -3222,7 +3222,7 @@ fn a_running_timer_says_once_when_its_planned_length_runs_out_and_its_stop_timer
 #[test]
 fn the_time_report_is_a_place_after_history_reading_what_sittings_logged_by_week_project_and_label() {
     let mut app = App::new();
-    let today = jiff::Zoned::now().date().to_string();
+    let today = jiff::ZonedDateTime::now().date().to_string();
     block(&mut app, "Deep work", "00:00", &today, None);
     app.add("Write report");
     {

@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use jiff::civil::{Weekday, date, time};
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::id::{FilterId, LabelId, NodeId, ProjectId, TaskId};
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries,
@@ -107,7 +107,7 @@ fn every_core_record_round_trips() {
         reminder_id: reminder.id,
         occurrence_date: date(2026, 9, 1),
         action: ReminderAction::Snoozed {
-            until: "2026-09-01T15:00:00-04:00[America/New_York]".parse::<Zoned>().unwrap(),
+            until: "2026-09-01T15:00:00-04:00[America/New_York]".parse::<ZonedDateTime>().unwrap(),
         },
         acked_at: now(),
         acked_by: NodeId::from_bytes([9; 32]),

@@ -24,7 +24,7 @@ thiserror.workspace = true
 # The records the Crux app's view reaches, marked for Android's Kotlin (crates/ffi) and the
 # web's TypeScript (apps/web/core). Unconditional: BoltFFI's scanner does not see its marker
 # inside cfg_attr.
-boltffi = "=0.31.1"
+boltffi = "=0.32.1"
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -111,7 +111,7 @@ impl Automation {
         self.dump_elements(window).into_iter().find_map(|element| {
             integer(&element, UIA_LiveSettingPropertyId)
                 .filter(|l| *l != 0)
-                .and_then(|_| unsafe { element.CurrentName() }.ok().map(|n| n.to_string()))
+                .and_then(|_| unsafe { element.CurrentName() }.ok().map(|n| n.display().to_string()))
         })
     }
 
@@ -358,12 +358,12 @@ fn integer(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Option<
 pub fn describe(element: &IUIAutomationElement) -> String {
     unsafe {
         let kind = element.CurrentControlType().map(|t| control_type(t.0)).unwrap_or("?");
-        let name = element.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+        let name = element.CurrentName().map(|n| n.display().to_string()).unwrap_or_default();
         let mut line = format!("{kind} '{name}'");
         if let Ok(value) = element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             && let Ok(value) = value.CurrentValue()
         {
-            line += &format!(" value='{value}'");
+            line += &format!(" value='{}'", value.display());
         }
         let position = integer(element, UIA_PositionInSetPropertyId).unwrap_or(0);
         if position > 0 {
@@ -400,7 +400,7 @@ pub fn describe(element: &IUIAutomationElement) -> String {
         if let Ok(help) = element.CurrentHelpText()
             && !help.is_empty()
         {
-            line += &format!(" help='{help}'");
+            line += &format!(" help='{}'", help.display());
         }
         if let Ok(legacy) = element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId) {
             // What NVDA and JAWS read where UI Automation has no value of its own.
@@ -408,18 +408,18 @@ pub fn describe(element: &IUIAutomationElement) -> String {
                 && let Ok(value) = legacy.CurrentValue()
                 && !value.is_empty()
             {
-                line += &format!(" msaa-value='{value}'");
+                line += &format!(" msaa-value='{}'", value.display());
             }
             if let Ok(description) = legacy.CurrentDescription()
                 && !description.is_empty()
             {
-                line += &format!(" msaa-description='{description}'");
+                line += &format!(" msaa-description='{}'", description.display());
             }
         }
         if let Ok(key) = element.CurrentAccessKey()
             && !key.is_empty()
         {
-            line += &format!(" key={key}");
+            line += &format!(" key={}", key.display());
         }
         if element.CurrentHasKeyboardFocus().is_ok_and(|f| f.as_bool()) {
             line += " FOCUSED";

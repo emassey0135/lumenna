@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit, EditError, MoveTo};
 use lumenna_core::id::LabelId;
 use lumenna_core::model::{Due, Label, Priority, Recurrence, Task};
@@ -83,7 +83,7 @@ impl Lumenna {
                 ..crate::types::NewBlock::default()
             });
         }
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             let snapshot = repaired(store);
             let mut preview =
@@ -173,7 +173,7 @@ impl Lumenna {
     ///
     /// If the query cannot be read; the message says where and what was expected.
     pub fn list_tasks(&self, query: &str) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| crate::lists::tasks(&repaired(store), query, &now))
     }
 
@@ -206,7 +206,7 @@ impl Lumenna {
     ///
     /// Never, as things stand; a `Result` as every listing is.
     pub fn history(&self) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| crate::lists::history(&repaired(store), &now))
     }
 
@@ -217,7 +217,7 @@ impl Lumenna {
     ///
     /// If a block's repetition cannot be read.
     pub fn upcoming(&self) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| crate::lists::upcoming(&repaired(store), &now))
     }
 
@@ -228,7 +228,7 @@ impl Lumenna {
     ///
     /// Never, as things stand; a `Result` as every listing is.
     pub fn report(&self) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             // Sittings live in their year's document: every year the weeks reach is read.
             store.load_all_years()?;
@@ -242,7 +242,7 @@ impl Lumenna {
     ///
     /// If there is nothing to search for.
     pub fn search_tasks(&self, text: &str) -> Result<Rows> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| crate::lists::search(&repaired(store), text, &now))
     }
 
@@ -253,7 +253,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn search_documents(&self) -> Result<Vec<lumenna_records::search::SearchDocument>> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| {
             store.load_all_years()?;
             lumenna_records::search::documents(&repaired(store), &now)
@@ -267,7 +267,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn search_results(&self, text: &str) -> Result<Vec<lumenna_records::search::SearchDocument>> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| {
             store.load_all_years()?;
             lumenna_records::search::results(&repaired(store), text, &now)
@@ -281,7 +281,7 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn task_documents(&self, ids: &[String]) -> Result<Vec<lumenna_records::search::SearchDocument>> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| Ok(lumenna_records::search::task_documents(&repaired(store), ids, &now)))
     }
 
@@ -291,7 +291,7 @@ impl Lumenna {
     ///
     /// If no task matches `id`.
     pub fn show_task(&self, id: &str) -> Result<TaskShown> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| crate::plan::task_shown(&repaired(store), id, &now))
     }
 
@@ -305,7 +305,7 @@ impl Lumenna {
     /// If no task matches `id`, the title is blank, the priority is not 1 to 4, or a field
     /// cannot be read.
     pub fn edit_task(&self, id: &str, edit: TaskEdit) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         if let Some(title) = &edit.title {
             named("task", "a title", title)?;
         }
@@ -468,7 +468,7 @@ impl Lumenna {
     ///
     /// If no task matches `id`.
     pub fn complete_task(&self, id: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             let snapshot = repaired(store);
             let change = edit::complete_task(&snapshot, resolve::task_id(&snapshot, id)?, &now)?;

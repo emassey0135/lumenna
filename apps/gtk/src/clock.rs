@@ -122,7 +122,7 @@ pub fn pinned_now() -> Option<String> {
 /// The pinned now as an instant (RFC 3339), for what takes one: reminders.
 pub fn pinned_instant() -> Option<String> {
     let civil: jiff::civil::DateTime = pinned_now()?.parse().ok()?;
-    Some(civil.to_zoned(jiff::tz::TimeZone::system()).ok()?.timestamp().to_string())
+    Some(civil.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()?.timestamp().to_string())
 }
 
 /// The clock setting as `Locale::twelve` holds it.

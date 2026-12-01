@@ -9,7 +9,7 @@ description = "Lumenna's screens as a Crux app: what is open, what is in hand, w
 
 [dependencies]
 # The view model and events marked for Android's Kotlin and the web's TypeScript.
-boltffi = "=0.31.1"
+boltffi = "=0.32.1"
 crux_core = "0.20.0"
 jiff.workspace = true
 lumenna-core.workspace = true

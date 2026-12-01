@@ -374,7 +374,7 @@ fn a_new_block_starts_at_the_next_hour_today_and_when_the_day_starts_on_another_
     assert_eq!(lumenna.new_block_start(Some("tomorrow".to_owned())).unwrap(), "08:00");
     let today = lumenna.new_block_start(None).unwrap();
     let hour: i8 = today[..2].parse().unwrap();
-    let now = jiff::Zoned::now().hour();
+    let now = jiff::ZonedDateTime::now().hour();
     assert!(hour == (now + 1).min(23) || (hour == 8 && now + 1 < 8), "{today} at {now}");
     assert!(today.ends_with(":00"));
 }
@@ -497,7 +497,7 @@ fn the_block_under_way_ends_now_or_runs_longer_on_this_day_alone() {
 #[test]
 fn ending_the_day_ends_what_is_under_way_and_clears_the_rest_in_one_undoable_change() {
     // A block still to come today needs a minute of today left after now.
-    while jiff::Zoned::now().time() >= jiff::civil::time(23, 58, 0, 0) {
+    while jiff::ZonedDateTime::now().time() >= jiff::civil::time(23, 58, 0, 0) {
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
     let (_directory, lumenna) = open();
@@ -521,7 +521,7 @@ fn ending_the_day_ends_what_is_under_way_and_clears_the_rest_in_one_undoable_cha
 #[test]
 fn a_sitting_left_short_carries_its_remaining_time_to_another_block() {
     let (_directory, lumenna) = open();
-    let yesterday = jiff::Zoned::now().date().yesterday().unwrap().to_string();
+    let yesterday = jiff::ZonedDateTime::now().date().yesterday().unwrap().to_string();
     block_at(&lumenna, "Deep work", "09:00", 120, &yesterday, Some("every day"));
     let essay = add(&lumenna, "essay draft");
     lumenna.assign(&essay, &lumenna.plan(Some(yesterday.clone())).unwrap().blocks[0].id, None, Some(90)).unwrap();

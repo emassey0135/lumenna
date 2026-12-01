@@ -586,7 +586,7 @@ believing anything about merge.
 stripped). **An artifact built beside an `rlib` gets none of it**, so `lumenna-ffi`, which the
 Rust apps link and other platforms load, is built with `cargo rustc --crate-type …` where it
 ships (the Apple and Android scripts; BTSpeak's through BoltFFI's `--cargo-arg`), and the web's
-crate is a `cdylib` alone.
+crate is a `cdylib` with no rlib (its static library is BoltFFI's, for the records it reads).
 
 **`release.yml` builds every app for release, unsigned**, on master, a version tag or when
 asked (`platforms`: `all`, or the jobs to build), and keeps each as an artifact for packaging

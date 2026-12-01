@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::dayplan::propose_day;
 use lumenna_core::snapshot::Snapshot;
 
@@ -32,7 +32,7 @@ fn ordinal(n: u32) -> String {
 /// # Errors
 ///
 /// If the date or a pinned task cannot be read.
-pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: &DayPins, now: &Zoned) -> Result<DayPlan> {
+pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: &DayPins, now: &ZonedDateTime) -> Result<DayPlan> {
     let day = resolve::date(date, now, snapshot.settings.week_start)?;
     let mut excluded = BTreeSet::new();
     for task in &pins.exclude {

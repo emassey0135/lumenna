@@ -8,12 +8,15 @@ repository.workspace = true
 description = "Lumenna's core for the web client: the surface, exported to JavaScript."
 
 [lib]
-# The module the browser loads, alone: the workspace checks and lints it natively as it is, and
-# rustc leaves an artifact built beside an rlib without whole-program optimization.
-crate-type = ["cdylib"]
+# The module the browser loads, and no rlib: the workspace checks and lints it natively as it is,
+# and rustc leaves an artifact built beside an rlib without whole-program optimization. The static
+# library is for BoltFFI, which reads its records from a library built into
+# `target/<target>/<profile>/`: under Cargo 1.100's build directory every rlib is elsewhere, and
+# the module itself keeps none.
+crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-boltffi = "=0.31.1"
+boltffi = "=0.32.1"
 lumenna-host = { path = "../../../crates/host", features = ["sync"] }
 # The screens' state, run beside the store in this worker.
 lumenna-app = { path = "../../../crates/app" }
@@ -36,8 +39,8 @@ js-sys = "0.3"
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
 console_error_panic_hook = "0.1"
 # SQLite's own durable browser storage, OPFS through sync access handles.
-sqlite-wasm-rs = { version = "0.5", default-features = false }
-sqlite-wasm-vfs = "0.2"
+sqlite-wasm-rs = { version = "0.6", default-features = false, features = ["wasm-bindgen"] }
+sqlite-wasm-vfs = { version = "0.3", features = ["sahpool"] }
 
 [lints]
 workspace = true

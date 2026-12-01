@@ -979,7 +979,7 @@ fn export(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage) -> Built 
 /// Asks where an export goes, then has the app make it: the file it makes is saved there
 /// (`save`), and the app says what it did.
 async fn export_to(window: &gtk::Window, format: ExportFormat) {
-    let today = jiff::Zoned::now().date();
+    let today = jiff::ZonedDateTime::now().date();
     let name = lumenna_records::exports::export_name(format, today);
     let dialog = gtk::FileDialog::builder().title(crate::words().files.export.as_str()).initial_name(&name).modal(true).build();
     // The dialog already asked about replacing a file that was there.

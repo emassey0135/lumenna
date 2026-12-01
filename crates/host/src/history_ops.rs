@@ -1,6 +1,6 @@
 //! A task's history and urgency, asked for by identifier.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::urgency::urgency;
 
 use crate::error::{LumennaError, Result};
@@ -15,7 +15,7 @@ impl Lumenna {
     ///
     /// If no task matches `id`.
     pub fn task_history(&self, id: &str) -> Result<TaskHistory> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.with(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);

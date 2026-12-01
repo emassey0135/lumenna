@@ -1,7 +1,7 @@
 //! A task's history and urgency, in words: what a person asks for about one task ("why is
 //! this at the top?", "how has this gone?"), never said unasked.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::history::History;
 use lumenna_core::model::Task;
 use lumenna_core::snapshot::Snapshot;
@@ -100,7 +100,7 @@ pub fn history_words(found: &History, today: jiff::civil::Date) -> Vec<String> {
     parts
 }
 
-fn term_words(term: Term, task: &Task, snapshot: &Snapshot, now: &Zoned) -> (&'static str, String) {
+fn term_words(term: Term, task: &Task, snapshot: &Snapshot, now: &ZonedDateTime) -> (&'static str, String) {
     match term {
         Term::Due => (
             "due",
@@ -131,7 +131,7 @@ pub fn round(value: f32) -> f32 {
 }
 
 /// A task's urgency as words, largest term first.
-pub fn urgency_view(found: &Urgency, task: &Task, snapshot: &Snapshot, now: &Zoned) -> (Vec<UrgencyTerm>, String) {
+pub fn urgency_view(found: &Urgency, task: &Task, snapshot: &Snapshot, now: &ZonedDateTime) -> (Vec<UrgencyTerm>, String) {
     let mut terms: Vec<UrgencyTerm> = found
         .terms
         .iter()

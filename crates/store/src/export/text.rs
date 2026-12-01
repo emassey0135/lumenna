@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::{Date, Time};
 use lumenna_core::id::{ProjectId, TaskId};
 use lumenna_core::model::{Due, Priority, Project, Section, Task};
@@ -167,7 +167,7 @@ fn due_words(due: &Due) -> String {
 
 /// The present state as Markdown: projects as headings, tasks as checklists.
 #[must_use]
-pub fn markdown(snapshot: &Snapshot, now: &Zoned) -> String {
+pub fn markdown(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
     let outline = Outline::new(snapshot);
     let mut out = String::from("# Lumenna\n\n");
     out.push_str(&format!(
@@ -242,7 +242,7 @@ pub fn markdown(snapshot: &Snapshot, now: &Zoned) -> String {
 
 /// The present state as an org file: projects as headings, tasks as TODO items beneath them.
 #[must_use]
-pub fn org(snapshot: &Snapshot, now: &Zoned) -> String {
+pub fn org(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
     let outline = Outline::new(snapshot);
     let mut out = format!(
         "#+TITLE: Lumenna\n#+DATE: {}\n# Current state only: no history, nothing from the \

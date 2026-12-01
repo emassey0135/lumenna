@@ -301,7 +301,7 @@ impl Doc {
     #[must_use]
     pub fn schema_version(&self) -> u32 {
         match self.doc.get(ROOT, "schema") {
-            Ok(Some((Value::Scalar(value), _))) => value.to_i64().and_then(|v| u32::try_from(v).ok()).unwrap_or(0),
+            Ok(Some((Value::Scalar(value), _))) => value.as_i64().and_then(|v| u32::try_from(v).ok()).unwrap_or(0),
             _ => 0,
         }
     }
@@ -1413,7 +1413,7 @@ impl Doc {
     /// A text value at the root, if there is one.
     pub(crate) fn root_text(&self, key: &str) -> Option<String> {
         match self.doc.get(ROOT, key).ok()?? {
-            (Value::Scalar(value), _) => value.to_str().map(str::to_owned),
+            (Value::Scalar(value), _) => value.as_str().map(str::to_owned),
             _ => None,
         }
     }
@@ -1899,7 +1899,7 @@ impl Doc {
         let collection = self.collection_for_read(collection)?;
         let Some((Value::Object(ObjType::Map), obj)) = self.doc.get(&collection, key).ok()? else { return None };
         match self.doc.get(&obj, field).ok()?? {
-            (Value::Scalar(value), _) => value.to_str().map(str::to_owned),
+            (Value::Scalar(value), _) => value.as_str().map(str::to_owned),
             _ => None,
         }
     }
@@ -2259,7 +2259,7 @@ mod unknown_fields {
 
     fn string_at(doc: &Doc, obj: &automerge::ObjId, key: &str) -> Option<String> {
         match doc.doc.get(obj, key).unwrap()? {
-            (Value::Scalar(value), _) => value.to_str().map(str::to_owned),
+            (Value::Scalar(value), _) => value.as_str().map(str::to_owned),
             _ => None,
         }
     }

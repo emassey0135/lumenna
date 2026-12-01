@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::{SignedDuration, Timestamp, Zoned, civil};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil};
 
 use crate::id::{ProjectId, TaskId};
 use crate::model::{AssignmentStatus, Project, Recurrence, Task};
@@ -64,7 +64,7 @@ pub struct Counts {
 impl Counts {
     /// Every task's counts as of `now`.
     #[must_use]
-    pub fn new(snapshot: &Snapshot, facts: &Facts<'_>, now: &Zoned) -> Self {
+    pub fn new(snapshot: &Snapshot, facts: &Facts<'_>, now: &ZonedDateTime) -> Self {
         let today = now.date();
         let zone = now.time_zone();
         let mut counts = Self::default();
@@ -72,7 +72,7 @@ impl Counts {
             let day = snapshot.assignment_date(sitting);
             if sitting.accumulated_mins > 0 || sitting.is_running() {
                 // The day it was worked, at its end: nothing finer is kept of a sitting.
-                if let Some(at) = day.and_then(|d| d.to_datetime(civil::time(23, 59, 0, 0)).to_zoned(zone.clone()).ok()) {
+                if let Some(at) = day.and_then(|d| d.to_datetime(civil::time(23, 59, 0, 0)).to_zoned_datetime(zone.clone()).ok()) {
                     let at = at.timestamp().min(now.timestamp());
                     let last = counts.last_done.entry(sitting.task_id).or_insert(at);
                     *last = (*last).max(at);
@@ -110,7 +110,7 @@ impl Counts {
 /// What the planner asks about `task`, if anything: put off too often first, as the more
 /// telling, then stale.
 #[must_use]
-pub fn reconsider(snapshot: &Snapshot, facts: &Facts<'_>, counts: &Counts, task: &Task, now: &Zoned) -> Option<Reconsider> {
+pub fn reconsider(snapshot: &Snapshot, facts: &Facts<'_>, counts: &Counts, task: &Task, now: &ZonedDateTime) -> Option<Reconsider> {
     if task.is_deleted() || facts.is_completed(task) {
         return None;
     }
@@ -136,7 +136,7 @@ pub fn reconsider(snapshot: &Snapshot, facts: &Facts<'_>, counts: &Counts, task:
 /// Every task the planner asks about, in the order of the task lists' ranking: most urgent
 /// first.
 #[must_use]
-pub fn to_reconsider(snapshot: &Snapshot, now: &Zoned) -> Vec<(TaskId, Reconsider)> {
+pub fn to_reconsider(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<(TaskId, Reconsider)> {
     let facts = snapshot.facts();
     let counts = Counts::new(snapshot, &facts, now);
     let coefficients = snapshot.settings.urgency;
@@ -221,13 +221,13 @@ fn made(id: ProjectId) -> Option<Timestamp> {
 
 /// Whether `project` is due for review at `now`: live, not archived, its review come.
 #[must_use]
-pub fn due_for_review(project: &Project, now: &Zoned) -> bool {
+pub fn due_for_review(project: &Project, now: &ZonedDateTime) -> bool {
     project.deleted_at.is_none() && !project.archived && next_review(project).is_some_and(|at| at <= now.timestamp())
 }
 
 /// The projects due for review, the longest due first.
 #[must_use]
-pub fn to_review<'a>(snapshot: &'a Snapshot, now: &Zoned) -> Vec<&'a Project> {
+pub fn to_review<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime) -> Vec<&'a Project> {
     let mut due: Vec<&Project> = snapshot.projects.values().filter(|p| due_for_review(p, now)).collect();
     due.sort_by_key(|p| (next_review(p), p.id));
     due
@@ -239,7 +239,7 @@ mod tests {
     use crate::model::{Due, TaskCompletion};
     use crate::order::OrderKey;
 
-    fn now() -> Zoned {
+    fn now() -> ZonedDateTime {
         "2026-11-27T12:00:00[UTC]".parse().unwrap()
     }
 
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn a_project_never_reviewed_is_due_a_week_after_it_was_made() {
         let project = Project::new("New", OrderKey::middle());
-        let soon: Zoned = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+        let soon: ZonedDateTime = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
         assert!(!due_for_review(&project, &soon));
         let later = soon.checked_add(SignedDuration::from_hours(24 * 8)).unwrap();
         assert!(due_for_review(&project, &later));

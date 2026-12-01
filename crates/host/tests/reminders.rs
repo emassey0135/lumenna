@@ -1,6 +1,6 @@
 //! Reminders through the surface: what an app is handed, what it says, and dealing with one.
 
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use lumenna_host::{Lumenna, NewBlock};
 
 fn open() -> (tempfile::TempDir, Lumenna) {
@@ -12,7 +12,7 @@ fn open() -> (tempfile::TempDir, Lumenna) {
 /// A one-off block on today `minutes_from_now` from now, as `HH:MM`, so the tests do not
 /// depend on the hour they run.
 fn block_in(lumenna: &Lumenna, title: &str, minutes_from_now: i64, assign: Option<&str>) -> String {
-    let start = Zoned::now().checked_add(SignedDuration::from_mins(minutes_from_now)).unwrap();
+    let start = ZonedDateTime::now().checked_add(SignedDuration::from_mins(minutes_from_now)).unwrap();
     lumenna
         .add_block(NewBlock {
             title: title.to_owned(),
@@ -102,13 +102,13 @@ fn a_dismissed_firing_is_gone_and_a_snoozed_one_comes_back_later() {
 fn what_came_while_nothing_ran_is_one_summary_and_what_is_fresh_is_said_alone() {
     let (_directory, lumenna) = open();
     let task = lumenna.add_task("Call the bank").unwrap().affected.tasks[0].clone();
-    let due = Zoned::now().checked_sub(SignedDuration::from_mins(40)).unwrap();
+    let due = ZonedDateTime::now().checked_sub(SignedDuration::from_mins(40)).unwrap();
     lumenna
         .edit_task(&task, lumenna_host::TaskEdit { due: Some(format!("{} {:02}:{:02}", due.date(), due.hour(), due.minute())), ..Default::default() })
         .unwrap();
     lumenna.add_reminder(task, "due".to_owned(), 0).unwrap();
     let fresh = lumenna.add_task("Water plants").unwrap().affected.tasks[0].clone();
-    let soon = Zoned::now().checked_sub(SignedDuration::from_mins(1)).unwrap();
+    let soon = ZonedDateTime::now().checked_sub(SignedDuration::from_mins(1)).unwrap();
     lumenna
         .edit_task(&fresh, lumenna_host::TaskEdit { due: Some(format!("{} {:02}:{:02}", soon.date(), soon.hour(), soon.minute())), ..Default::default() })
         .unwrap();
@@ -190,7 +190,7 @@ fn a_reminder_at_a_moment_fires_then_and_a_day_alone_or_a_moment_past_is_refused
     let (_directory, lumenna) = open();
     let task = lumenna.add_task("water the plants").unwrap().affected.tasks[0].clone();
     let add = lumenna.reminders_of(task.clone()).unwrap().actions.remove(0);
-    let at = Zoned::now().checked_add(SignedDuration::from_mins(90)).unwrap();
+    let at = ZonedDateTime::now().checked_add(SignedDuration::from_mins(90)).unwrap();
     let phrase = format!("{} at {:02}:{:02}", at.date(), at.hour(), at.minute());
     lumenna.act(add.clone(), lumenna_host::Answer::Text { text: format!("on {phrase}") }).unwrap();
     let list = lumenna.reminders_of(task.clone()).unwrap();
@@ -298,9 +298,9 @@ fn a_task_held_to_a_time_zone_says_so_and_its_reminder_fires_at_that_zones_time(
     assert!(row.value.as_deref().unwrap_or_default().contains("Europe/London time"), "{:?}", row.value);
 
     let held: Timestamp = lumenna.upcoming_reminders(hours(48)).unwrap().due[0].at.parse().unwrap();
-    let tomorrow = Zoned::now().date().tomorrow().unwrap();
+    let tomorrow = ZonedDateTime::now().date().tomorrow().unwrap();
     let london = tomorrow.at(15, 0, 0, 0).in_tz("Europe/London").unwrap().timestamp();
     assert_eq!(held, london, "3pm in London, wherever this device is");
-    let here = tomorrow.at(15, 0, 0, 0).to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp();
+    let here = tomorrow.at(15, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
     assert_eq!(floating, here, "a floating time is this device's");
 }

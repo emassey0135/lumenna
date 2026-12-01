@@ -4,7 +4,7 @@
 //! would overfill says so. Never carried by itself: the question is where "the estimate was
 //! wrong" gets noticed.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::filter::Context;
 use lumenna_core::id::{AssignmentId, SeriesId};
@@ -42,7 +42,7 @@ fn reference(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date) -> 
 
 /// The sittings of `series` on `date` left short with their tasks open, each with the first
 /// later block within a week whose filter admits its task.
-pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date, now: &Zoned) -> Vec<Offer> {
+pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date, now: &ZonedDateTime) -> Vec<Offer> {
     let Some((block, year)) = reference(snapshot, series, date) else { return Vec::new() };
     let facts = snapshot.facts();
     let cx = Context::new(snapshot, now);
@@ -160,7 +160,7 @@ impl Lumenna {
     ///
     /// If the block is gone, or nothing in it can go anywhere.
     pub fn carry_rest_forward(&self, block: &str) -> Result<Change> {
-        let now = Zoned::now();
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);

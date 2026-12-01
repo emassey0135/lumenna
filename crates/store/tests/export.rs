@@ -5,7 +5,7 @@
 //! format forgot reads back as its default and fails the comparison.
 
 use jiff::civil::{Weekday, date, time};
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::id::{NodeId, ProjectId, TaskId};
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries,
@@ -164,7 +164,7 @@ fn populated() -> Populated {
         Reminder::new(ReminderTarget::Task(parent.id), Trigger::before(ReminderAnchor::Due, 30))
             .unwrap();
     reminder.delivery = Delivery::OnlyDevices([NodeId::from_bytes([7; 32])].into_iter().collect());
-    let at: Zoned = "2026-09-01T15:00:00-04:00[America/New_York]".parse().unwrap();
+    let at: ZonedDateTime = "2026-09-01T15:00:00-04:00[America/New_York]".parse().unwrap();
     let absolute =
         Reminder::new(ReminderTarget::Block(series.id), Trigger::at(ReminderAnchor::Absolute(at)))
             .unwrap();
@@ -370,7 +370,7 @@ fn an_export_from_the_future_or_from_elsewhere_is_refused() {
 fn markdown_and_org_lay_out_projects_and_subtasks() {
     let Populated { mut store, .. } = populated();
     let snapshot = everything(&mut store);
-    let local: Zoned = "2026-09-01T09:15:00-04:00[America/New_York]".parse().unwrap();
+    let local: ZonedDateTime = "2026-09-01T09:15:00-04:00[America/New_York]".parse().unwrap();
 
     let md = markdown(&snapshot, &local);
     assert!(md.contains("Exported Tuesday 1 September 2026 at 09:15."), "{md}");
