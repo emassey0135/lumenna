@@ -307,7 +307,7 @@ dependencies = [
 [[package]]
 name = "bread-app"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-app.git#fd0be2fb44a2dddb3040e124e771868b7906ac88"
+source = "git+ssh://git@github.com/LibreBraille/bread-app.git#ebeb4deeaeb73694c540f200e07cef628b05f2df"
 dependencies = [
  "bread-sys",
  "libc",
@@ -316,12 +316,12 @@ dependencies = [
 [[package]]
 name = "bread-sys"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-sys.git#ffe36d9b7812906ccd4f4c8728af1535ca175555"
+source = "git+ssh://git@github.com/LibreBraille/bread-sys.git#26230aae6b30f2e3763b38d63eccc9ecced6531f"
 
 [[package]]
 name = "bread-ui"
 version = "0.1.0"
-source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#c767da154bf62883ad652bd52394cfa876866050"
+source = "git+ssh://git@github.com/LibreBraille/bread-ui.git#09ade3aa7d44e42896d3b593f05d40037e4abc4c"
 dependencies = [
  "bread-app",
 ]
