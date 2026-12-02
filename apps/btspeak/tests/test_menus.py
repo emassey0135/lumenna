@@ -161,6 +161,43 @@ class Menus(unittest.TestCase):
         self.assertEqual(list(fields["project"].choices), ["Inbox", "Old"])
         self.assertEqual(self.task("dusty")["project"], "Old")
 
+    def test_the_edit_form_offers_a_section_after_the_project_only_where_the_project_has_sections(self):
+        self.call("project.add", name="Writing")
+        self.call("section.add", project="Writing", name="Drafts")
+        self.call("task.add", text="outline the essay #Writing")
+        self.call("task.add", text="file taxes")
+        script = self.run_script(
+            [
+                ("context", "file taxes", "Edit"), ("form", {"field:priority": "1"}),
+                ("context", "outline the essay", "Edit"), ("form", {"field:section": "Drafts"}),
+                ("back",),
+            ],
+            lambda: tasks.task_list(self.session),
+        )
+        inbox = [f.key.removeprefix("field:") for f in script.forms[0]]
+        self.assertNotIn("section", inbox, "the Inbox has no sections")
+        keys = [f.key.removeprefix("field:") for f in script.forms[1]]
+        self.assertEqual(keys[keys.index("project") + 1], "section", keys)
+        fields = {f.key.removeprefix("field:"): f for f in script.forms[1]}
+        self.assertEqual(fields["section"].field_type, "choice")
+        # No section first, held as empty, then the project's own.
+        self.assertEqual(list(fields["section"].choices), ["", "Drafts"])
+        self.assertEqual(self.task("outline the essay")["section"], "Drafts")
+
+    def test_the_menu_bars_task_menu_moves_a_task_to_a_section_after_move_to_project(self):
+        self.call("project.add", name="Writing")
+        self.call("section.add", project="Writing", name="Drafts")
+        self.call("task.add", text="outline the essay #Writing")
+        script = self.run_script(
+            # The bar opens on the list's own menu; Shift-Tab goes round to Help, then Task.
+            [("bar",), ("shift-tab",), ("shift-tab",), ("menu", "Move to section"), ("choose", "Drafts"), ("back",)],
+            lambda: tasks.task_list(self.session),
+        )
+        self.assertEqual(script.titles[3], "Task menu")
+        task_menu = script.menus[3]["rows"]
+        self.assertEqual(task_menu.index("Move to section"), task_menu.index("Move to project") + 1, task_menu)
+        self.assertEqual(self.task("outline the essay")["section"], "Drafts")
+
     def test_a_task_can_wait_for_another_and_become_a_subtask(self):
         self.call("task.add", text="paint")
         self.call("task.add", text="buy paint")

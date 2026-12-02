@@ -95,6 +95,7 @@ impl TaskList {
                     expanded: item.row.expanded,
                     swatch: item.row.swatch.clone(),
                     emoji: item.row.emoji.clone(),
+                    heading: item.heading,
                 },
                 row: item.row.clone(),
                 offered: actions::of_row(&list.offered, &item.actions),

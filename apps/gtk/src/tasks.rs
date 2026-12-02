@@ -206,6 +206,8 @@ impl TaskList {
                 expanded: row.row.expanded,
                 swatch: row.row.swatch.clone(),
                 emoji: row.row.emoji.clone(),
+                // A section's or a day's heading, as the app marks it.
+                heading: row.heading,
                 ..Default::default()
             })
             .collect();

@@ -75,6 +75,7 @@ const NUMBERS: &[(&str, u16)] = &[
     ("stop-waiting", 172),
     ("reconsider", 173),
     ("mark-reviewed", 174),
+    ("move-to-section", 175),
     ("previous-day", 180),
     ("next-day", 181),
     ("go-to-now", 182),
@@ -128,6 +129,8 @@ const LETTERS: &[(&str, char)] = &[
     ("save-task", 'S'),
     ("put-in-block", 'B'),
     ("move-to-project", 'P'),
+    // The first letter of "Section" no other Task menu item has.
+    ("move-to-section", 'i'),
     ("make-subtask", 'u'),
     ("move-to-top", 'T'),
     ("wait-for", 'W'),

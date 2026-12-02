@@ -191,7 +191,9 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   `TreeExpander` with `AccessibleRole::TreeItem` is, given its level and position in
   `bind`. Left and Right are ours, and `ListTabBehavior::Item` makes Tab leave the tree
   rather than go through every row. Every list is one, the Devices list and the chooser
-  dialog's included; a `GtkListBox` has no such setting. Type-ahead is ours too
+  dialog's included; a `GtkListBox` has no such setting. A row the app marks `heading` (a
+  section, a day of Upcoming) is bound to a `TreeExpander` made with `AccessibleRole::Heading`
+  instead, its content moved across (a role is fixed as a widget is made). Type-ahead is ours too
   (`Tree::type_ahead`): letters typed within a second are one prefix, one letter again steps
   on, and a space only partway through a prefix, so a pause gives Space back to the row's
   action. A row's `description` (`Item::description`) is how a choice's reason reaches Orca,

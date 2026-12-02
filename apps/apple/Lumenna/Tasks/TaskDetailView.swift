@@ -65,6 +65,7 @@ final class TaskDetailViewController: UIHostingController<TaskDetailView>, TaskF
 
     @objc func putInBlock() { model.key("put-in-block") }
     @objc func moveToProject() { model.key("move-to-project") }
+    @objc func moveToSection() { model.key("move-to-section") }
     @objc func makeSubtask() { model.key("make-subtask") }
     @objc func waitFor() { model.key("wait-for") }
     @objc func reconsider() { model.key("reconsider") }

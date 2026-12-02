@@ -91,6 +91,32 @@ test("an emoji is drawn beside a project's and a task's name, and never in what 
   await axe(page);
 });
 
+test("a task's form offers its project's sections, and a section is a heading over its tasks", async ({ page }) => {
+  await open(page);
+  await placeMenu(page, /^Projects/, "New project");
+  await answer(page, "New project", "Writing", "Add");
+  await add(page, "Outline the essay #Writing");
+  const main = page.getByRole("main");
+  const details = page.getByRole("complementary", { name: "Task details" });
+  await main.getByRole("row", { name: /^Outline the essay/ }).click();
+  // A project with no sections: the app's form has no Section field.
+  await expect(details.getByRole("button", { name: /Project/ })).toBeVisible();
+  await expect(details.getByRole("button", { name: /Section/ })).toHaveCount(0);
+  await main.getByRole("button", { name: "New section" }).click();
+  await answer(page, /^New section/, "Drafts", "Add");
+  // Now it has one, offered after No Section, and the field is there.
+  await main.getByRole("row", { name: /^Outline the essay/ }).click();
+  await details.getByRole("button", { name: /Section/ }).click();
+  await expect(page.getByRole("option")).toHaveText([/^No section$/i, "Drafts"]);
+  await page.getByRole("option", { name: "Drafts" }).click();
+  await details.getByRole("button", { name: "Save" }).click();
+  // The section's row is a heading, as the core marks it, below the list's own; its task is not.
+  await expect(main.getByRole("heading", { name: /^Drafts/, level: 3 })).toBeVisible();
+  await expect(main.getByRole("heading", { name: /^Outline the essay/ })).toHaveCount(0);
+  await expect(main.getByRole("row", { name: /^Outline the essay/ })).toBeVisible();
+  await axe(page);
+});
+
 test("a label and a saved filter are made and changed from the sidebar", async ({ page }) => {
   await open(page);
   await placeMenu(page, /^Labels/, "New label");

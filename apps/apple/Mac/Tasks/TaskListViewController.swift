@@ -136,9 +136,10 @@ struct MacTaskListScreen: View {
                 } label: {
                     RowLabel(row: node.row, model: model)
                 }
-                // A disclosure group makes its label a heading, which no other row is ("Test,
-                // heading, expanded"): a task with subtasks is a row like any other.
-                .accessibilityRemoveTraits(.isHeader)
+                // A disclosure group makes its label a heading, which only the app's headings
+                // are (a section's, Upcoming's day): a task with subtasks is a row like any
+                // other, not "Test, heading, expanded".
+                .accessibilityRemoveTraits(node.row.item.heading ? [] : .isHeader)
                 .tag(node.id)
             }
         }
@@ -182,6 +183,9 @@ struct MacTaskListScreen: View {
             // outline's own to report. Found by its title (the identifier).
             .accessibilityElement(children: .contain)
             .accessibilityLabel(row.line?.text ?? row.row.title)
+            // A heading as the app marks it, so VoiceOver's heading keys move between them;
+            // one with nothing under it is no disclosure group to make it one.
+            .accessibilityAddTraits(row.item.heading ? .isHeader : [])
             .accessibilityIdentifier(row.row.title)
         }
     }

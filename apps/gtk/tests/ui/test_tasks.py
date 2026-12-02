@@ -262,6 +262,53 @@ class TaskListTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[tree item] 'Write the report, priority 1, 0 of 2 subtasks done' level 1 1 of 1 expanded")
 
 
+SECTIONS = [
+    ("project", "add", "Garden"),
+    ("section", "add", "Garden", "Spring"),
+    ("section", "add", "Garden", "Autumn"),
+    ("section", "add-task", "Garden/Spring", "Prune roses"),
+    ("task", "add", "Buy milk"),
+]
+
+
+class SectionsTest(unittest.TestCase):
+    def setUp(self):
+        self.session = Session(SECTIONS)
+        self.session.said()
+
+    def tearDown(self):
+        self.session.close()
+
+    def go_to(self, text):
+        """Moves down the places to the first whose line starts with `text`, which opens it,
+        then into its list."""
+        for _ in range(20):
+            if f"'{text}" in self.session.focus():
+                self.session.press("F6", wait=1)
+                return
+            self.session.press("Down", wait=0.2)
+        self.fail(f"no place {text!r}")
+
+    def test_a_section_is_a_heading_over_its_tasks(self):
+        self.go_to("Garden")
+        self.assertTrue(self.session.focus().startswith("[heading] 'Spring"), self.session.focus())
+        self.session.press("Down")
+        self.assertEqual(self.session.focus(), "[tree item] 'Prune roses' level 2 1 of 1")
+
+    def test_a_tasks_details_offer_its_projects_sections_only_where_it_has_some(self):
+        # The Inbox has none, so its task's details have no Section.
+        self.go_to("Inbox")
+        self.session.press("Return")
+        self.assertEqual(self.session.focus(), "[text] 'Title'")
+        self.assertIsNone(self.session.find("combo box", "Section"), "the Inbox has none")
+        # A task in Garden is offered Garden's.
+        self.session.press("Escape", "Shift+F6")
+        self.go_to("Garden")
+        self.session.press("Down", "Return")
+        self.assertEqual(self.session.focus(), "[text] 'Title'")
+        self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), "Prune roses")
+        self.assertIsNotNone(self.session.find("combo box", "Section"), "Garden has sections")
+
 
 class ClockTest(unittest.TestCase):
     def test_a_due_time_is_said_in_the_desktops_own_clock(self):

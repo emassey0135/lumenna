@@ -29,6 +29,9 @@ final class TaskDetailModel: NSObject, ObservableObject {
     @Published var sittings = "" { didSet { typed("sittings", sittings) } }
     @Published var energy = "" { didSet { typed("energy", energy) } }
     @Published var project = "" { didSet { typed("project", project) } }
+    /// The section of the project it sits under, by name, empty for none. Another project
+    /// chosen, the app clears it and offers that project's (`form`'s Section field).
+    @Published var section = "" { didSet { typed("section", section) } }
     @Published var notes = "" { didSet { typed("notes", notes) } }
     @Published var labels = "" { didSet { typed("labels", labels) } }
     @Published var emoji = "" { didSet { typed("emoji", emoji) } }
@@ -111,6 +114,7 @@ final class TaskDetailModel: NSObject, ObservableObject {
         if sittings != fields.sittings { sittings = fields.sittings }
         if energy != fields.energy { energy = fields.energy }
         if project != fields.project { project = fields.project }
+        if section != fields.section { section = fields.section }
         if notes != fields.notes { notes = fields.notes }
         if labels != fields.labels { labels = fields.labels }
         if emoji != fields.emoji { emoji = fields.emoji }
@@ -178,6 +182,11 @@ struct TaskDetailView: View {
                 namedField(words["estimate"], text: $model.estimate).modifier(Lowercase())
                 namedField(words["sittings"], text: $model.sittings).modifier(Lowercase())
                 project
+                // Only while the project the form holds has sections: the app's form has the
+                // field then and not otherwise, and offers the project chosen now.
+                if let field = model.form.first(where: { $0.key == "section" }) {
+                    section(field)
+                }
                 namedField(words["labels"], text: $model.labels).modifier(Lowercase())
                 // Drawn beside the title and never said: the platform's own picker fills it
                 // (Control-Command-Space on the Mac, the keyboard's on the phone).
@@ -295,10 +304,37 @@ struct TaskDetailView: View {
         }
         #endif
     }
+
+    /// The section it sits under, from its project's (the field's options, the core's, No
+    /// Section first), the chosen one read by its id: drawn as the project is, beside it.
+    @ViewBuilder private func section(_ field: LumennaApp.FormField) -> some View {
+        #if os(iOS) || os(watchOS)
+        NavigationLink {
+            ProjectChoices(name: field.label, choices: field.options, selection: $model.section)
+        } label: {
+            LabeledContent {
+                Text(field.options.first { $0.id == model.section }?.title ?? model.section).foregroundStyle(Color.quietLabel)
+            } label: {
+                Text(field.label)
+            }
+        }
+        .modifier(FieldHint(field.hint))
+        #else
+        Named(field.label) {
+            Picker(field.label, selection: $model.section) {
+                ForEach(field.options, id: \.id) { choice in
+                    Text(choice.title).tag(choice.id)
+                }
+            }
+        }
+        .modifier(FieldHint(field.hint))
+        #endif
+    }
 }
 
-/// The projects to choose from, in tree order. A project's depth is said in words where it
-/// changes, as every list here says it, and indented for sight where the list draws it.
+/// The projects to choose from, in tree order, or a project's sections, which have no levels.
+/// A project's depth is said in words where it changes, as every list here says it, and
+/// indented for sight where the list draws it.
 struct ProjectChoices: View {
     @Environment(\.dismiss) private var dismiss
     let name: String

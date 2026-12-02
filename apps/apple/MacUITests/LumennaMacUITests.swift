@@ -472,6 +472,8 @@ final class LumennaMacUITests: XCTestCase {
         let tasks = window.outlines["Tasks"]
         tasks.staticTexts["outline"].click()
         app.menuBars.menuBarItems["Task"].click()
+        // The core's Task menu, Move to Section among it after Move to Project.
+        XCTAssertTrue(app.menuBars.menuItems["Move to Section…"].exists, app.menuBars.debugDescription)
         app.menuBars.menuItems["Make Subtask Of…"].click()
         pick("essay", with: "Move")
         let triangle = tasks.disclosureTriangles.firstMatch

@@ -36,6 +36,8 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.emassey0135.lumenna.app.Argument
+import dev.emassey0135.lumenna.app.ArgumentValue
 import dev.emassey0135.lumenna.app.TaskEdit
 import java.io.File
 import java.time.LocalDate
@@ -462,6 +464,49 @@ class LumennaTest {
         assertEquals(before, core.device.showTask(core.device.listTasks("").rows.single().id).task.project)
     }
 
+    /** A section of [project] named [name], as an assistant adds one: the device has no call of its own for it. */
+    private fun addSection(project: String, name: String) =
+        seed { it.assist("add_section", listOf(Argument("project", ArgumentValue.Text(project)), Argument("name", ArgumentValue.Text(name)))) }
+
+    private val sectionField = hasText("Section") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+    private fun sectionOption(name: String) = rule.onNode(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+
+    @Test
+    fun aTasksSectionIsChosenAmongItsProjectsSections() {
+        seed { it.addProject("Work", null) }
+        addSection("Work", "Drafts")
+        seed { it.addTask("draft report #Work") }
+        tab("Tasks")
+        row("draft report").performClick()
+        rule.waitForIdle()
+        sectionOption("Drafts").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(true, sectionOption("Drafts").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected))
+        press("Save")
+        assertEquals("Drafts", core.device.showTask(core.device.listTasks("").rows.single().id).task.section)
+    }
+
+    @Test
+    fun anotherProjectWithoutSectionsTakesTheSectionFieldAway() {
+        seed { it.addProject("Work", null) }
+        addSection("Work", "Drafts")
+        seed { it.addTask("draft report #Work /Drafts") }
+        tab("Tasks")
+        row("draft report").performClick()
+        rule.waitForIdle()
+        rule.onNode(sectionField).assertExists()
+        // The app empties the section and drops the field for a project with none; the screen
+        // only follows it.
+        replace("Project", "Inbox")
+        rule.onNode(hasContentDescription("Inbox") and hasAnyAncestor(isPopup())).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(sectionField).fetchSemanticsNodes().isEmpty() }
+        press("Save")
+        val task = core.device.showTask(core.device.listTasks("").rows.single().id).task
+        assertEquals("Inbox", task.project)
+        assertEquals(null, task.section)
+    }
+
     @Test
     fun aRepetitionIsShownInWordsAndKeptThroughANewDate() {
         seed { it.addTask("water plants every monday") }
@@ -715,6 +760,21 @@ class LumennaTest {
         press("Add")
         row("ship it").assertExists()
         assertEquals(listOf("ship it"), titles("#Work"))
+    }
+
+    @Test
+    fun aProjectsSectionIsAHeadingAndItsTasksAreNot() {
+        seed { it.addProject("Work", null) }
+        addSection("Work", "Drafts")
+        seed { it.addTask("draft report #Work /Drafts") }
+        tab("Browse")
+        row("Projects").performClick()
+        rule.waitForIdle()
+        row("Work").performClick()
+        rule.waitForIdle()
+        // The core's `heading`, so TalkBack can jump between the project's sections.
+        row("Drafts").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        row("draft report").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
     }
 
     @Test

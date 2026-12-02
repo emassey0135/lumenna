@@ -25,10 +25,12 @@ fun TaskFields.text(key: String): String? = when (key) {
 
 /**
  * A choice of the task form other than the priority, by the core's key: the option's id it
- * holds now (the energy, empty for not rated), or null for a field that is no such choice.
+ * holds now (the energy, empty for not rated; the section, empty for none), or null for a field
+ * that is no such choice.
  */
 fun TaskFields.chosen(key: String): String? = when (key) {
     "energy" -> energy
+    "section" -> section
     else -> null
 }
 
@@ -43,6 +45,7 @@ fun TaskFields.with(key: String, value: String): TaskFields = when (key) {
     "sittings" -> copy(sittings = value)
     "energy" -> copy(energy = value)
     "project" -> copy(project = value)
+    "section" -> copy(section = value)
     "labels" -> copy(labels = value)
     "emoji" -> copy(emoji = value)
     "notes" -> copy(notes = value)

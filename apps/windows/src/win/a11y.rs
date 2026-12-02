@@ -15,8 +15,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    CLSID_AccPropServices, HelpText_Property_GUID, IAccPropServices, LiveSetting_Property_GUID, Name_Property_GUID, NotifyWinEvent,
-    PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME,
+    CLSID_AccPropServices, HeadingLevel_Property_GUID, HeadingLevel1, HelpText_Property_GUID, IAccPropServices, LiveSetting_Property_GUID,
+    Name_Property_GUID, NotifyWinEvent, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME,
 };
 use windows::Win32::UI::WindowsAndMessaging::{CHILDID_SELF, EVENT_OBJECT_LIVEREGIONCHANGED, OBJID_CLIENT};
 use windows::core::HSTRING;
@@ -90,18 +90,41 @@ pub fn set_item_description(hwnd: HWND, item: u32, description: &str) {
     });
 }
 
-/// Makes a static control a polite live region: whenever [`changed`] is called, its text is
-/// read out.
-pub fn make_live(hwnd: HWND) {
-    let value = VARIANT {
+/// Marks one item of a tree view (its MSAA child id) a heading of `level` (1 to 9), or no
+/// heading with `None`: UI Automation's heading level, which Narrator says and moves by. Its role
+/// stays the tree's item, so its level, position and folding are still the tree's to report:
+/// MSAA has no heading level beside a role, and a heading's role would lose them.
+pub fn set_item_heading(hwnd: HWND, item: u32, level: Option<u32>) {
+    with_services(|services| unsafe {
+        match level {
+            Some(level) => {
+                let level = HeadingLevel1.0 + i32::try_from(level.clamp(1, 9) - 1).unwrap_or(0);
+                let _ = services.SetHwndProp(hwnd, OBJID_CLIENT.0 as u32, item, HeadingLevel_Property_GUID, &integer(level));
+            }
+            None => {
+                let _ = services.ClearHwndProps(hwnd, OBJID_CLIENT.0 as u32, item, &[HeadingLevel_Property_GUID]);
+            }
+        }
+    });
+}
+
+/// A whole number as a property's value.
+fn integer(value: i32) -> VARIANT {
+    VARIANT {
         Anonymous: VARIANT_0 {
             Anonymous: std::mem::ManuallyDrop::new(VARIANT_0_0 {
                 vt: VT_I4,
-                Anonymous: VARIANT_0_0_0 { lVal: POLITE },
+                Anonymous: VARIANT_0_0_0 { lVal: value },
                 ..Default::default()
             }),
         },
-    };
+    }
+}
+
+/// Makes a static control a polite live region: whenever [`changed`] is called, its text is
+/// read out.
+pub fn make_live(hwnd: HWND) {
+    let value = integer(POLITE);
     with_services(|services| unsafe {
         let _ = services.SetHwndProp(hwnd, OBJID_CLIENT.0 as u32, CHILDID_SELF, LiveSetting_Property_GUID, &value);
     });

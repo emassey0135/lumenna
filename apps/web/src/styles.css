@@ -355,9 +355,11 @@ output.readback {
   padding-inline-start: 0.5rem;
 }
 
-/* The day's summary and now rows are where a person finds their place. */
+/* The day's summary and now rows are where a person finds their place, as a list's headings
+   are (a section, a day of Upcoming). */
 .row.summary,
-.row.now {
+.row.now,
+.row [role="heading"] {
   font-weight: bold;
 }
 

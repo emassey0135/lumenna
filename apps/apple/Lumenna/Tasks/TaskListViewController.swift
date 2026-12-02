@@ -140,7 +140,9 @@ struct TaskListScreen: View {
         .accessibilityValue(AppModel.spoken(detail: detail, expanded: row.row.expanded, level: row.item.level))
         // Upcoming's days are shown, and its blocks shown on their day.
         .accessibilityHint(model.trash || model.report ? "" : model.blocks ? Wording.editsEveryOccurrence : row.row.role == "group" ? Wording.showsTheDay : row.row.role == "block" ? Wording.showsItOnItsDay : Wording.showsDetails)
-        .accessibilityAddTraits(.isButton)
+        // A section's heading, Upcoming's day or the report's heading is a heading, as the app
+        // marks it, so VoiceOver's headings rotor steps through them.
+        .accessibilityAddTraits(row.item.heading ? [.isButton, .isHeader] : .isButton)
         .accessibilityFocused($spoken, equals: row.id)
         .swipeActions(edge: .leading) {
             ForEach(leading, id: \.self) { action in
@@ -300,7 +302,7 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
         case #selector(toggleDone as () -> Void), #selector(moveToTrash), #selector(putInBlock), #selector(moveToProject),
-             #selector(makeSubtask), #selector(waitFor), #selector(reconsider), #selector(markReviewed):
+             #selector(moveToSection), #selector(makeSubtask), #selector(waitFor), #selector(reconsider), #selector(markReviewed):
             model.inHand != nil
         case #selector(filterTasks): model.filters
         default: super.canPerformAction(action, withSender: sender)
@@ -315,6 +317,7 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     // The core's commands on the row in hand, or the app says why it has none.
     @objc func putInBlock() { runInHand("put-in-block") }
     @objc func moveToProject() { runInHand("move-to-project") }
+    @objc func moveToSection() { runInHand("move-to-section") }
     @objc func makeSubtask() { runInHand("make-subtask") }
     @objc func waitFor() { runInHand("wait-for") }
     @objc func reconsider() { runInHand("reconsider") }
