@@ -30,6 +30,8 @@ $script:Operations = [ordered]@{
     'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
+    'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
     'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
     'unassign' = @{ Cmdlet = 'Remove-LumennaSitting'; Switch = $null; Title = 'Take a Task out of a Block'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
     'start_timer' = @{ Cmdlet = 'Start-LumennaTimer'; Switch = $null; Title = 'Start a Timer'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
@@ -58,6 +60,7 @@ $script:Completed = [ordered]@{
     'Set-LumennaTask/Labels' = 'label'
     'Move-LumennaTask/Project' = 'project'
     'Add-LumennaSection/Project' = 'project'
+    'Set-LumennaProject/Project' = 'project'
     'Complete-LumennaProjectReview/Project' = 'project'
     'Set-LumennaProjectReview/Project' = 'project'
 }
@@ -994,6 +997,121 @@ function Add-LumennaSection {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'add_section' $PSBoundParameters
+    }
+}
+
+function Set-LumennaProject {
+    <#
+    .SYNOPSIS
+    Edit a Project
+
+    .DESCRIPTION
+    Changes a project's name, colour or emoji: only those given.
+
+    .PARAMETER Project
+    The project, by name.
+
+    .PARAMETER Name
+    A new name.
+
+    .PARAMETER Colour
+    A colour of Lumenna's palette, by name ("teal", "red"), or `none` to take it away. It is drawn beside the name, never in place of it.
+
+    .PARAMETER Emoji
+    One emoji to draw beside its name ("📚"), never read aloud, or `none` to take it off.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Set-LumennaProject is the assistant operation edit_project (lum assist edit_project), also found by: rename, colour, color, emoji, project.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Project,
+
+        [Parameter()]
+        [string]
+        $Name,
+
+        [Parameter()]
+        [string]
+        $Colour,
+
+        [Parameter()]
+        [string]
+        $Emoji,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'edit_project' $PSBoundParameters
+    }
+}
+
+function Set-LumennaBlock {
+    <#
+    .SYNOPSIS
+    Edit a Block
+
+    .DESCRIPTION
+    Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.
+
+    .PARAMETER Block
+    The block's identifier, as the day or the list of blocks names it.
+
+    .PARAMETER Title
+    A new title.
+
+    .PARAMETER Colour
+    A colour of Lumenna's palette, by name ("teal", "red"), or `none` to take it away. It is drawn beside the name, never in place of it.
+
+    .PARAMETER Emoji
+    One emoji to draw beside its title ("☕"), never read aloud, or `none` to take it off.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Set-LumennaBlock is the assistant operation edit_block (lum assist edit_block), also found by: rename, colour, color, emoji, block.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Block,
+
+        [Parameter()]
+        [string]
+        $Title,
+
+        [Parameter()]
+        [string]
+        $Colour,
+
+        [Parameter()]
+        [string]
+        $Emoji,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'edit_block' $PSBoundParameters
     }
 }
 

@@ -4,7 +4,7 @@
 
 use lumenna_records::assistant::{Argument, ArgumentValue, Assisted, ParameterKind, operation};
 use lumenna_records::automation::{self, Automated, AutomationChoice, AutomationGiven};
-use lumenna_records::{ActionKind, LumennaError, MoveTarget, Question, Result, TaskEdit};
+use lumenna_records::{ActionKind, BlockEdit, BlockScope, LumennaError, MoveTarget, Question, Result, TaskEdit};
 
 use crate::Lumenna;
 
@@ -172,6 +172,17 @@ impl Lumenna {
                 Assisted::Change(self.move_task(&task, to)?)
             }
             "add_section" => Assisted::Change(self.add_section(&given.required("project")?, &given.required("name")?)?),
+            "edit_project" => {
+                let project = given.required("project")?;
+                let (name, colour, emoji) = (given.text("name")?, given.text("colour")?, given.text("emoji")?);
+                Assisted::Change(self.edit_project(&project, name.as_deref(), colour.as_deref(), emoji.as_deref())?)
+            }
+            "edit_block" => {
+                let block = given.required("block")?;
+                let edit = BlockEdit { title: given.text("title")?, colour: given.text("colour")?, emoji: given.text("emoji")?, ..BlockEdit::default() };
+                // What it takes is the series' alone, so a repeating block changes every day.
+                Assisted::Change(self.edit_block(&block, edit, BlockScope::Series)?)
+            }
             "assign" => {
                 let (task, block) = (given.required("task")?, given.required("block")?);
                 let (date, minutes) = (given.text("date")?, given.minutes("minutes")?);
@@ -290,6 +301,70 @@ mod tests {
             if let Err(refused) = lumenna.assist(&op.id, Vec::new()) {
                 assert!(!refused.message().contains("this is a bug"), "{}: {}", op.id, refused.message());
             }
+        }
+    }
+
+    fn text(name: &str, text: &str) -> Argument {
+        Argument { name: name.to_owned(), value: ArgumentValue::Text(text.to_owned()) }
+    }
+
+    #[test]
+    fn a_project_is_renamed_coloured_and_given_an_emoji_as_one_change_never_saying_the_emoji() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_project("Work", None).unwrap();
+
+        let given = lumenna.assist("edit_project", vec![text("project", "Work"), text("emoji", "💼")]).unwrap();
+        assert_eq!(given.announcement(), "Gave project Work an emoji");
+        let renamed = lumenna.assist("edit_project", vec![text("project", "Work"), text("name", "Job")]).unwrap();
+        assert_eq!(renamed.announcement(), "Renamed Work to Job");
+
+        let edited = lumenna
+            .assist("edit_project", vec![text("project", "Job"), text("name", "Office"), text("colour", "teal"), text("emoji", "none")])
+            .unwrap();
+        assert!(!edited.announcement().contains('💼'), "{}", edited.announcement());
+        let row = |name: &str| lumenna.list_projects().unwrap().rows.into_iter().find(|r| r.title == name);
+        let office = row("Office").unwrap();
+        assert_eq!((office.emoji.as_deref(), office.swatch.map(|s| s.name)), (None, Some("teal".to_owned())));
+
+        lumenna.undo().unwrap();
+        assert_eq!(row("Job").unwrap().emoji.as_deref(), Some("💼"));
+        assert!(row("Office").is_none());
+    }
+
+    #[test]
+    fn a_project_or_block_given_what_is_no_emoji_or_colour_is_refused_in_the_cores_words() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_project("Work", None).unwrap();
+        let refused = lumenna.assist("edit_project", vec![text("project", "Work"), text("emoji", "🎯🎯")]).unwrap_err();
+        assert_eq!(refused.message(), lumenna_core::emoji::REFUSED);
+        assert!(lumenna.assist("edit_project", vec![text("project", "Work"), text("colour", "plaid")]).is_err());
+
+        lumenna.add_task("block Deep work 9-11am weekdays").unwrap();
+        let block = lumenna.list_blocks().unwrap().rows.into_iter().find(|r| r.title == "Deep work").map(|r| r.id).unwrap();
+        let refused = lumenna.assist("edit_block", vec![text("block", &block), text("emoji", "words")]).unwrap_err();
+        assert_eq!(refused.message(), lumenna_core::emoji::REFUSED);
+    }
+
+    #[test]
+    fn a_repeating_blocks_title_colour_and_emoji_change_every_day_it_happens() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_task("block Deep work 9-11am every day").unwrap();
+        let day = lumenna.plan(None).unwrap();
+        let block = day.blocks.iter().find(|b| b.title == "Deep work").unwrap().id.clone();
+
+        let given = lumenna.assist("edit_block", vec![text("block", &block), text("emoji", "🧠")]).unwrap();
+        assert!(!given.announcement().contains('🧠'), "{}", given.announcement());
+        lumenna
+            .assist("edit_block", vec![text("block", &block), text("title", "Focus"), text("colour", "blue")])
+            .unwrap();
+        for date in [None, Some("tomorrow".to_owned())] {
+            let day = lumenna.plan(date).unwrap();
+            let shown = day.blocks.iter().find(|b| b.title == "Focus").unwrap();
+            assert_eq!(shown.emoji.as_deref(), Some("🧠"));
+            assert_eq!(shown.swatch.as_ref().map(|s| s.name.as_str()), Some("blue"));
         }
     }
 

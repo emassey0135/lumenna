@@ -36,6 +36,8 @@
         'Restore-LumennaTask'
         'Move-LumennaTask'
         'Add-LumennaSection'
+        'Set-LumennaProject'
+        'Set-LumennaBlock'
         'Add-LumennaSitting'
         'Remove-LumennaSitting'
         'Start-LumennaTimer'

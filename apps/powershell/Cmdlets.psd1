@@ -33,6 +33,8 @@
     restore_task             = @{ Cmdlet = 'Restore-LumennaTask' }
     move_task                = @{ Cmdlet = 'Move-LumennaTask' }
     add_section              = @{ Cmdlet = 'Add-LumennaSection' }
+    edit_project             = @{ Cmdlet = 'Set-LumennaProject' }
+    edit_block               = @{ Cmdlet = 'Set-LumennaBlock' }
     assign                   = @{ Cmdlet = 'Add-LumennaSitting' }
     unassign                 = @{ Cmdlet = 'Remove-LumennaSitting'; Parameters = @{ assignment = 'Sitting' } }
     start_timer              = @{ Cmdlet = 'Start-LumennaTimer'; Parameters = @{ assignment = 'Sitting' } }
