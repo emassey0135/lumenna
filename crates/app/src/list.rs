@@ -24,6 +24,11 @@ pub struct Item {
     /// The row's actions, in order, as places in the list's `offered`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<u32>,
+    /// Whether it heads the rows beneath it (a project's section, a day of what is coming, a
+    /// heading of the time report), for a screen reader to name it a heading: the core's, by
+    /// its role, never a shell's test of the row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heading: bool,
 }
 
 /// The actions `items` offer, each once, and each item's as places among them.
@@ -72,9 +77,16 @@ pub fn items(rows: &Rows, folded: &BTreeSet<String>) -> Vec<Item> {
         if !hidden {
             previous = row.depth;
         }
-        items.push(Item { row, hidden, level, actions: Vec::new() });
+        let heading = is_heading(&row.role);
+        items.push(Item { row, hidden, level, actions: Vec::new(), heading });
     }
     items
+}
+
+/// Whether a row of `role` heads the rows beneath it: a section or a group.
+#[must_use]
+pub fn is_heading(role: &str) -> bool {
+    role == lumenna_records::types::role_name(lumenna_core::row::Role::Section) || role == lumenna_records::types::role_name(lumenna_core::row::Role::Group)
 }
 
 /// Expand or Collapse, for a row with something under it.

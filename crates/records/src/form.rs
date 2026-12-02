@@ -31,6 +31,9 @@ pub struct TaskFields {
     pub estimate: String,
     /// The project, by name.
     pub project: String,
+    /// The section of its project it sits under, by name. Empty for none. A new project
+    /// empties it, since a section is one project's (`lumenna_app`'s draft does so).
+    pub section: String,
     /// Label names, separated by commas.
     pub labels: String,
     /// The notes, exactly as typed.
@@ -58,6 +61,7 @@ pub fn task_fields(task: TaskDetail) -> TaskFields {
         priority: task.priority,
         estimate: task.estimate_mins.map(|m| format!("{m}m")).unwrap_or_default(),
         project: task.project.unwrap_or_default(),
+        section: task.section.unwrap_or_default(),
         labels: task.labels.join(", "),
         notes: task.notes,
         sittings: task.sitting_mins.map(|m| format!("{m}m")).unwrap_or_default(),
@@ -75,7 +79,8 @@ pub fn task_fields(task: TaskDetail) -> TaskFields {
 /// last-write-wins race against a concurrent edit from another device — so sending
 /// what the form merely showed would revert someone else's change. Spacing around a field is
 /// not a change; a field emptied means "none"; an emptied project is not a move, since a task
-/// is always in one; a leading `@` typed on a label name out of habit is dropped.
+/// is always in one; a leading `@` typed on a label name out of habit is dropped. A section is
+/// one of the project the task ends up in: with a new project, that project's.
 #[must_use]
 pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
     let before = task_fields(task);
@@ -96,6 +101,7 @@ pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
         notes: (fields.notes != before.notes).then(|| fields.notes.clone()),
         project: (changed(&fields.project, &before.project) && !fields.project.trim().is_empty())
             .then(|| fields.project.trim().to_owned()),
+        section: changed(&fields.section, &before.section).then(|| or_none(&fields.section)),
         labels: (label_names(&fields.labels) != label_names(&before.labels)).then(|| label_names(&fields.labels)),
     };
     (edit != TaskEdit::default()).then_some(edit)
@@ -481,6 +487,24 @@ mod tests {
     fn labels_are_names_without_their_sigil() {
         let fields = TaskFields { labels: "desk, @calls".to_owned(), ..task_fields(task()) };
         assert_eq!(task_edit(task(), fields).unwrap().labels, Some(vec!["desk".to_owned(), "calls".to_owned()]));
+    }
+
+    #[test]
+    fn a_section_is_sent_by_name_and_emptied_as_none() {
+        let fields = TaskFields { section: "Drafts".to_owned(), ..task_fields(task()) };
+        assert_eq!(task_edit(task(), fields).unwrap(), TaskEdit { section: Some("Drafts".to_owned()), ..TaskEdit::default() });
+        let mut under = task();
+        under.section = Some("Drafts".to_owned());
+        assert_eq!(task_fields(under.clone()).section, "Drafts");
+        let out = TaskFields { section: String::new(), ..task_fields(under.clone()) };
+        assert_eq!(task_edit(under, out).unwrap().section.as_deref(), Some("none"));
+    }
+
+    #[test]
+    fn a_new_project_with_one_of_its_sections_sends_both() {
+        let fields = TaskFields { project: "Home".to_owned(), section: "Garden".to_owned(), ..task_fields(task()) };
+        let edit = task_edit(task(), fields).unwrap();
+        assert_eq!((edit.project.as_deref(), edit.section.as_deref()), (Some("Home"), Some("Garden")));
     }
 
     #[test]

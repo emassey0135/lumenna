@@ -44,6 +44,24 @@ pub fn in_tree_order(snapshot: &Snapshot) -> Vec<(&Project, u32)> {
     ordered
 }
 
+/// The choice of no section, in Move to Section's pick and the task form's Section field.
+pub const NO_SECTION: &str = "No Section";
+
+/// What a task's Section field offers when its form holds `project` (by name): No Section
+/// first, held as empty, then the project's sections in their order, `id` each one's name as
+/// `task_edit` takes it. Nothing for a project with no sections, or no project of that name.
+#[must_use]
+pub fn section_options(snapshot: &Snapshot, project: &str) -> Vec<crate::Choice> {
+    let Some(project) = snapshot.project_by_name(project.trim()) else { return Vec::new() };
+    let sections = snapshot.sections_of(project.id);
+    if sections.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(crate::Choice { id: String::new(), title: NO_SECTION.to_owned(), ..crate::Choice::default() })
+        .chain(sections.into_iter().map(|s| crate::Choice { id: s.name.clone(), title: s.name.clone(), ..crate::Choice::default() }))
+        .collect()
+}
+
 /// The projects a task's Project field offers, in tree order: every one not archived, `id` its
 /// name as `task_edit` takes it.
 #[must_use]

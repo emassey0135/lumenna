@@ -86,7 +86,8 @@ pub struct DetailsView {
     pub fields: TaskFields,
     /// Whether anything typed is not yet saved.
     pub dirty: bool,
-    /// The form's fields, in order, in the core's words.
+    /// The form's fields, in order, in the core's words: the Section field offering the
+    /// sections of the project `fields` holds, and left out where that project has none.
     pub form: Vec<FormField>,
     /// The projects the Project field offers.
     pub projects: Vec<Choice>,
@@ -110,6 +111,7 @@ pub fn get(fields: &TaskFields, key: &str) -> String {
         "priority" => fields.priority.to_string(),
         "estimate" => fields.estimate.clone(),
         "project" => fields.project.clone(),
+        "section" => fields.section.clone(),
         "labels" => fields.labels.clone(),
         "notes" => fields.notes.clone(),
         "sittings" => fields.sittings.clone(),
@@ -130,6 +132,10 @@ pub fn field_lines(fields: &TaskFields, form: &[FormField], projects: &[Choice])
         .filter(|field| field.key != "title" && field.key != "emoji")
         .filter_map(|field| {
             let value = get(fields, &field.key);
+            // Nothing held is no line, though a choice names it (No Section, Not Rated).
+            if value.trim().is_empty() {
+                return None;
+            }
             let options = if field.key == "project" { projects } else { &field.options };
             let named = options.iter().find(|option| option.id == value).map_or(value.as_str(), |option| option.title.as_str());
             (!named.trim().is_empty()).then(|| format!("{}: {named}", field.label))
@@ -145,7 +151,14 @@ pub fn set(mut fields: TaskFields, key: &str, value: String) -> TaskFields {
         "repeat" => fields.repeat = value,
         "priority" => fields.priority = value.trim().parse().unwrap_or(fields.priority),
         "estimate" => fields.estimate = value,
-        "project" => fields.project = value,
+        // A section is one project's: another project's form starts under none of its own.
+        "project" => {
+            if value.trim() != fields.project.trim() {
+                fields.section.clear();
+            }
+            fields.project = value;
+        }
+        "section" => fields.section = value,
         "labels" => fields.labels = value,
         "notes" => fields.notes = value,
         "sittings" => fields.sittings = value,

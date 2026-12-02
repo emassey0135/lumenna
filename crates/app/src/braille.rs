@@ -94,6 +94,7 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
     (K::EditTask, "properties"),
     (K::PutInBlock, "put-in-block"),
     (K::MoveToProject, "move-to-project"),
+    (K::MoveToSection, "move-to-section"),
     (K::MakeSubtaskOf, "make-subtask"),
     (K::MoveToTopLevel, "move-to-top"),
     (K::WaitFor, "wait-for"),

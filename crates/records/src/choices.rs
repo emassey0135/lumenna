@@ -155,7 +155,7 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                 // Out of its section first, where it is under one, then its project's others.
                 let mut choices: Vec<Choice> = Vec::new();
                 if at.is_some() {
-                    choices.push(Choice { id: NO_SECTION.to_owned(), title: "No Section".to_owned(), ..Choice::default() });
+                    choices.push(Choice { id: NO_SECTION.to_owned(), title: crate::tree::NO_SECTION.to_owned(), ..Choice::default() });
                 }
                 choices.extend(
                     snapshot

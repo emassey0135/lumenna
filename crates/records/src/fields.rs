@@ -78,7 +78,27 @@ fn field(key: &str, label: &str, kind: FieldKind, hint: &str, example: &str) -> 
     }
 }
 
-/// The task form's fields, in order.
+/// What the task form's Section field says beneath it.
+pub const SECTION_HINT: &str = "Which of its project's headings it sits under. A subtask put under one leaves its parent.";
+
+/// The task form for a task whose form holds `project` (by name): [`task_form`] with the
+/// Section field offering that project's sections (`tree::section_options`), or without the
+/// field where the project has none. What a form for one task shows.
+#[must_use]
+pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, project: &str) -> Vec<FormField> {
+    let sections = crate::tree::section_options(snapshot, project);
+    task_form()
+        .into_iter()
+        .filter_map(|field| match field.key.as_str() {
+            "section" if sections.is_empty() => None,
+            "section" => Some(FormField { options: sections.clone(), ..field }),
+            _ => Some(field),
+        })
+        .collect()
+}
+
+/// The task form's fields, in order. The Section field offers nothing here: a form for one
+/// task is [`task_form_in`] its project.
 #[must_use]
 pub fn task_form() -> Vec<FormField> {
     use FieldKind as K;
@@ -136,6 +156,9 @@ pub fn task_form() -> Vec<FormField> {
         // A list, filled from `Lumenna::project_options`: a task only ever moves to a project
         // that exists, so a list cannot hold a typo, and typing still finds one.
         field("project", "Project", K::Choice, "", ""),
+        // Beside the project whose headings it offers: its options are that project's
+        // (`task_form_in`), and a project with none has no Section field.
+        field("section", "Section", K::Choice, SECTION_HINT, ""),
         field("labels", "Labels", K::Line, "Names separated by commas. A new name becomes a label.", "calls, errands"),
         // Last but the notes: it is only ever seen.
         field("emoji", "Emoji", K::Line, crate::actions::EMOJI, ""),
