@@ -270,6 +270,7 @@ const ID: Param = Param("id", "Task", K::Task, false, "The task's identifier: a 
 const DAY: Param = Param("date", "Day", K::Date, true, "The day, as a person says it (\"tomorrow\", \"friday\", \"2026-11-03\"); today if left out.");
 const SITTING: Param = Param("assignment", "Sitting", K::Sitting, false, "The sitting's identifier: a task's place in a block, as the day lists it.");
 const RUNNING: Param = Param("assignment", "Sitting", K::Sitting, true, "The sitting's identifier, as the day lists it; the sitting whose timer runs when left out.");
+const COLOUR: Param = Param("colour", "Colour", K::Text, true, "A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.");
 const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only once the person has said yes to the question this asks without it.");
 
 const OPERATIONS: &[Op] = &[
@@ -346,6 +347,18 @@ const OPERATIONS: &[Op] = &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),
     ], "Adds a section to a project, after its others: a heading its tasks can sit under."),
+    write("edit_project", "Edit a Project", C::Tasks, &["rename", "colour", "color", "emoji", "project"], &[
+        Param("project", "Project", K::Project, false, "The project, by name."),
+        Param("name", "Name", K::Text, true, "A new name."),
+        COLOUR,
+        Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off."),
+    ], "Changes a project's name, colour or emoji: only those given."),
+    write("edit_block", "Edit a Block", C::Day, &["rename", "colour", "color", "emoji", "block"], &[
+        Param("block", "Block", K::Block, false, "The block's identifier, as the day or the list of blocks names it."),
+        Param("title", "Title", K::Text, true, "A new title."),
+        COLOUR,
+        Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off."),
+    ], "Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens."),
     write("assign", "Put a Task in a Block", C::Day, &["schedule", "block", "time block", "plan"], &[
         Param("task", "Task", K::Task, false, "The task's identifier."),
         Param("block", "Block", K::Block, false, "The block's identifier, as the day lists it."),

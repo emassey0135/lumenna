@@ -394,6 +394,11 @@ struct BlockSeriesEntity: AppEntity {
         title = document.title
     }
 
+    /// The block's own identifier, which an operation takes: its document's without `block:`.
+    var series: String {
+        id.hasPrefix("block:") ? String(id.dropFirst("block:".count)) : id
+    }
+
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(title)", subtitle: document.line.isEmpty ? nil : "\(document.line)")
     }

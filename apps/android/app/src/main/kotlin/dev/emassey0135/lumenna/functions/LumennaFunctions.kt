@@ -249,6 +249,34 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("add_section", Assistant.text("project", project), Assistant.text("name", name)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Changes a project's name, colour or emoji: only those given.")
+    suspend fun editProject(
+        @AppFunctionInstruction("The project, by name.")
+        project: String,
+        @AppFunctionInstruction("A new name.")
+        name: String? = null,
+        @AppFunctionInstruction("A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
+        colour: String? = null,
+        @AppFunctionInstruction("One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off.")
+        emoji: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("edit_project", Assistant.text("project", project), Assistant.text("name", name), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.")
+    suspend fun editBlock(
+        @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
+        block: String,
+        @AppFunctionInstruction("A new title.")
+        title: String? = null,
+        @AppFunctionInstruction("A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
+        colour: String? = null,
+        @AppFunctionInstruction("One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
+        emoji: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Puts a task in a block, as a sitting: one session of work on it there.")
     suspend fun assign(
         @AppFunctionInstruction("The task's identifier.")

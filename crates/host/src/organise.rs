@@ -431,6 +431,46 @@ impl Lumenna {
         })
     }
 
+    /// Changes what of a project is given, as one change to undo: its name (`to`), its colour
+    /// by the palette's name, and its emoji (`none` takes either away). What is not given is
+    /// left as it is, so a concurrent change to it elsewhere stands.
+    ///
+    /// # Errors
+    ///
+    /// If there is no project by that name, already another by the new one, no colour of the
+    /// palette's by that name, or what is given as its emoji is not one emoji.
+    pub fn edit_project(&self, name: &str, to: Option<&str>, colour: Option<&str>, emoji: Option<&str>) -> Result<Change> {
+        if let Some(to) = to {
+            named("project", "a name", to)?;
+        }
+        let colour = colour.map(lumenna_records::colours::colour_named).transpose()?;
+        let emoji = emoji.map(lumenna_records::colours::emoji_given).transpose()?;
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let before = resolve::project(&snapshot, name)?.clone();
+            let mut after = before.clone();
+            if let Some(to) = to {
+                if snapshot.project_by_name(to).is_some_and(|other| other.id != before.id) {
+                    return Err(LumennaError::new(format!("there is already a project '{to}'")));
+                }
+                to.clone_into(&mut after.name);
+            }
+            if let Some(colour) = colour {
+                after.color = colour;
+            }
+            if let Some(emoji) = emoji {
+                after.emoji = emoji;
+            }
+            let renamed_alone = Project { name: before.name.clone(), ..after.clone() } == before && after.name != before.name;
+            let change = edit::update_project(before.clone(), after.clone());
+            if renamed_alone {
+                store.apply_recorded(&change)?;
+                return Ok(Change::announced(format!("Renamed {} to {}", before.name, after.name), &change));
+            }
+            record_or(store, &change, "nothing changed")
+        })
+    }
+
     /// Gives a saved filter a colour, by name, or clears it with `None`.
     ///
     /// # Errors

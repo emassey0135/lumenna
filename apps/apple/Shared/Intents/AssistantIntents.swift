@@ -21,7 +21,8 @@ let assistantIntents: [any OperationIntent.Type] = [
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
-    MoveTaskIntent.self, AddSectionIntent.self, AssignIntent.self, UnassignIntent.self, StartTimerIntent.self,
+    MoveTaskIntent.self, AddSectionIntent.self, EditProjectIntent.self, EditBlockIntent.self, AssignIntent.self,
+    UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
     ApplyReplanIntent.self, ApplyDayPlanIntent.self, CheckInEnergyIntent.self, ShowReviewIntent.self, MarkReviewedIntent.self,
     ReviewEveryIntent.self, ReconsiderTaskIntent.self, UndoIntent.self, RedoIntent.self,
@@ -328,6 +329,36 @@ struct AddSectionIntent: OperationIntent {
     }
 }
 
+struct EditProjectIntent: OperationIntent {
+    static let persistentIdentifier = "edit_project"
+    static let title: LocalizedStringResource = "Edit a Project"
+    static let description: IntentDescription? = IntentDescription(
+        "Changes a project's name, colour or emoji: only those given.",
+        categoryName: "Tasks",
+        searchKeywords: ["rename", "colour", "color", "emoji", "project"]
+    )
+
+    @Parameter(title: "Project", description: "The project, by name.")
+    var project: ProjectEntity
+    @Parameter(title: "Name", description: "A new name.")
+    var name: String?
+    @Parameter(title: "Colour", description: "A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
+    var colour: String?
+    @Parameter(title: "Emoji", description: "One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off.")
+    var emoji: String?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "project": .text(project.name),
+            "name": name.map(ArgumentValue.text),
+            "colour": colour.map(ArgumentValue.text),
+            "emoji": emoji.map(ArgumentValue.text),
+        ]))
+    }
+}
+
 // MARK: - The trash
 
 struct TrashTaskIntent: OperationIntent {
@@ -487,6 +518,37 @@ struct ListBlocksIntent: OperationIntent {
         let series = rows.rows.filter { $0.role == "block" }.compactMap { $0.id.split(separator: "@").first.map(String.init) }
         let blocks = series.compactMap { series in documents.first { $0.id == "block:\(series)" } }
         return .result(value: blocks.map(BlockSeriesEntity.init), dialog: IntentDialog(said: listed.said))
+    }
+}
+
+struct EditBlockIntent: OperationIntent {
+    static let persistentIdentifier = "edit_block"
+    static let title: LocalizedStringResource = "Edit a Block"
+    static let description: IntentDescription? = IntentDescription(
+        "Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.",
+        categoryName: "The Day",
+        searchKeywords: ["rename", "colour", "color", "emoji", "block"]
+    )
+
+    /// Any block, as the Blocks list has it, not only a day's: what changes is every day of it.
+    @Parameter(title: "Block", description: "The block's identifier, as the day or the list of blocks names it.")
+    var block: BlockSeriesEntity
+    @Parameter(title: "Title", description: "A new title.")
+    var title: String?
+    @Parameter(title: "Colour", description: "A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
+    var colour: String?
+    @Parameter(title: "Emoji", description: "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
+    var emoji: String?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "block": .text(block.series),
+            "title": title.map(ArgumentValue.text),
+            "colour": colour.map(ArgumentValue.text),
+            "emoji": emoji.map(ArgumentValue.text),
+        ]))
     }
 }
 
