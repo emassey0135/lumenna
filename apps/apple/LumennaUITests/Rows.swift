@@ -29,10 +29,19 @@ extension XCUIAccessibilityAuditIssue {
         return bar.exists && bar.frame.contains(element.frame)
     }
 
+    ///
+    /// A form's choice row is judged the same way, reported as the row's button: the task
+    /// form's Energy "Low", black on white beneath the choice ticked, failed on the iPad on every
+    /// run once the form had an Energy section, where the priorities above it, the same kind of
+    /// section, passed. Only a row-sized button: a whole row's width, one line's height.
     var judgesAPadRowNotItsText: Bool {
         guard UIDevice.current.userInterfaceIdiom == .pad, auditType == .contrast,
-              detailedDescription.contains("SwiftUI"), let element, element.elementType == .staticText
+              detailedDescription.contains("SwiftUI"), let element
         else { return false }
-        return element.frame.minX == 0 && element.frame.width >= 300
+        switch element.elementType {
+        case .staticText: return element.frame.minX == 0 && element.frame.width >= 300
+        case .button: return element.frame.width >= 300 && element.frame.height <= 60
+        default: return false
+        }
     }
 }

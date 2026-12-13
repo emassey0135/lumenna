@@ -22,6 +22,10 @@ final class SettingsWindowController: NSWindowController {
             case "devices": StatusLineController(content: DevicesViewController(core: core))
             default: HostedForm(page.title, rootView: SettingsPageForm(model: model, id: page.id))
             }
+            // The window takes its size from the page shown. With none, it kept the tab view
+            // controller's own 500 points, narrower than the pages: their controls at the right
+            // lay outside the window, and the tabs overflowed into a menu all the same.
+            controller.preferredContentSize = NSSize(width: SettingsPage.width, height: Self.height)
             let item = NSTabViewItem(viewController: controller)
             item.identifier = page.id
             item.label = page.title
@@ -35,6 +39,9 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
         model.window = window
     }
+
+    /// How tall every page is, as the window always was; a longer page scrolls.
+    private static let height: CGFloat = 500
 
     /// A page width at which the toolbar shows every tab, never narrower than 520: each tab is
     /// its label (or its symbol, if wider) with the toolbar's padding around it. The core adds
