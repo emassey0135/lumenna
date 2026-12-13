@@ -1,0 +1,286 @@
+//! The app over this reader's store, and what it last left to draw.
+//!
+//! Every turn the app leaves comes in on a thread of the app's own and is handed to bread-ui's
+//! thread through its `Sender`, in order; the screens read the view again after it, as after
+//! everything that happens.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bread_ui::{Ctx, FormKey, ScreenKey, Sender};
+use lumenna_app::dialog::DialogShown;
+use lumenna_app::lines::Lines;
+use lumenna_app::screen::{ScreenChange, ScreenView};
+use lumenna_app::words::{ShellWords, ThisDevice};
+use lumenna_app::{Abilities, Capitals, ViewModel};
+use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
+use lumenna_records::proposals::TimeStyle;
+
+/// What this device says it runs, in pairing.
+const PLATFORM: &str = "bread";
+
+/// How long what the app says stays on the display, unless a key takes it away first.
+pub const MESSAGE_TIME: Duration = Duration::from_secs(4);
+
+/// The app, and the turn the screens draw.
+pub struct Lumenna {
+    pub app: App,
+    /// The store, for what runs without the screens: reminders, backups.
+    pub device: Arc<Device>,
+    relay: Arc<Relay>,
+    pub view: ViewModel,
+    pub lines: Lines,
+    pub described: ScreenView,
+    seq: u32,
+    /// The view's `landing` last followed: the app moved the row in hand when it rises.
+    landing: u32,
+    /// Every fixed word the screens show, in sentence case.
+    pub words: ShellWords,
+    /// A place the app showed, over Home: until it is, Home's last place is no move of its own.
+    pub awaiting_home: bool,
+    /// Whether the place screen is up over Home.
+    pub place_shown: bool,
+    /// The dialog the reader is asking now, by the core's id: none is asked over it.
+    pub asking: Option<String>,
+    /// The dialog last answered, until the app closes it: asked again only once refused.
+    answered: Option<String>,
+    /// The live form asking it, when it is one (`dialogs`).
+    pub live: Option<FormKey>,
+    /// What the live form's fields hold that the app has not described yet, by control key: the
+    /// app's value it changed from, and what it holds now.
+    pub held: HashMap<String, (String, String)>,
+    /// The first screen over Home, which going Home closes with all above it.
+    pub over_home: Option<ScreenKey>,
+    /// How many settings screens are up: settings close as the last goes.
+    pub settings_open: u32,
+    /// Whether the proposal and a reminder list are shown.
+    pub proposal_shown: bool,
+    pub reminders_shown: bool,
+    /// Reminders due already shown, by id.
+    pub notified: Vec<String>,
+    /// When reminders were last looked for.
+    pub looked: jiff::Timestamp,
+    /// How many times they have been.
+    pub looks: u32,
+    /// This app's activity, which a reminder's answer brings to the front.
+    pub activity: i32,
+}
+
+impl Lumenna {
+    /// Opens the store in `directory` and starts the app over it; its turns wait until the
+    /// screens are up to take them ([`Lumenna::attach`]).
+    pub fn open(directory: &Path, activity: i32) -> Result<Self, String> {
+        let device = Arc::new(Device::new(directory.display().to_string()).map_err(|e| e.to_string())?);
+        let relay = Arc::new(Relay::default());
+        let clock = crate::clock::Clock { style: TimeStyle::TwelveHour };
+        let app = App::new(&device, PLATFORM.to_owned(), Arc::new(clock), relay.clone()).map_err(|e| e.to_string())?;
+        // Sentence case, as the readers' own menus write theirs: a capital costs a cell.
+        let capitals = Capitals::Sentence;
+        let words = lumenna_app::words::shell_words(capitals, ThisDevice::BrailleReader);
+        app.send(ShellEvent::Clock(TimeStyle::TwelveHour));
+        app.send(ShellEvent::Capitals(capitals));
+        app.send(ShellEvent::PairingAs { called: words.this_device.clone(), nearby: true });
+        app.send(ShellEvent::PlanFrom(None));
+        // It saves and picks files in the reader's own storages, keeps backups in a folder there, and
+        // has its About on Home.
+        app.send(ShellEvent::Abilities(Abilities { files: true, backup_folder: true, own_about: true }));
+        let view = app.view();
+        let lines = app.lines();
+        let described = app.screen_view();
+        Ok(Self {
+            app,
+            device,
+            relay,
+            view,
+            lines,
+            described,
+            seq: 0,
+            landing: 0,
+            words,
+            awaiting_home: true,
+            place_shown: false,
+            asking: None,
+            answered: None,
+            live: None,
+            held: HashMap::new(),
+            over_home: None,
+            settings_open: 0,
+            proposal_shown: false,
+            reminders_shown: false,
+            notified: Vec::new(),
+            looked: jiff::Timestamp::now(),
+            looks: 0,
+            activity,
+        })
+    }
+
+    /// The screens are up: turns go to them from now on, those already left first.
+    pub fn attach(&mut self, sender: Sender<Lumenna>) {
+        let waiting = {
+            let mut relay = self.relay.0.lock().unwrap_or_else(PoisonError::into_inner);
+            relay.sender = Some(sender);
+            std::mem::take(&mut relay.waiting)
+        };
+        for turn in waiting {
+            self.relay.deliver(turn);
+        }
+    }
+
+    /// Sends what the person did.
+    pub fn send(&self, event: ShellEvent) {
+        self.app.send(event);
+    }
+
+    /// Takes a turn, unless a later one is already in: the screens read the view again after it.
+    pub fn take(&mut self, turn: Turn, ui: &mut Ctx<Lumenna>) {
+        if turn.seq <= self.seq {
+            return;
+        }
+        self.seq = turn.seq;
+        crate::log::log(format!(
+            "turn {} home={} place={:?} asking={:?} dialog={:?} changes={:?} said={:?}",
+            turn.seq,
+            turn.view.home.is_some(),
+            turn.view.place,
+            turn.view.asking.as_ref().map(|a| (a.number, format!("{:?}", a.question).chars().take(40).collect::<String>())),
+            turn.described.dialog.as_ref().map(|d| (d.id.clone(), d.controls.len())),
+            turn.described.changes.len(),
+            turn.said
+        ));
+        self.view = turn.view;
+        self.lines = turn.lines;
+        self.described = turn.described;
+        self.follow(ui);
+        crate::opened::follow(self, ui);
+        crate::due::notify(self, ui);
+        for file in turn.files {
+            crate::files::save(ui, file);
+        }
+        for notice in turn.notices {
+            ui.toast(bread_ui::Notice::new(notice.text).log());
+        }
+        if self.view.landing != self.landing {
+            self.landing = self.view.landing;
+            if let Some(key) = self.held() {
+                ui.land(key);
+            }
+        }
+        let refused: Vec<String> = self
+            .described
+            .changes
+            .iter()
+            .filter_map(|change| match change {
+                ScreenChange::Refused { reason, said: false } => Some(reason.clone()),
+                _ => None,
+            })
+            .collect();
+        let said: Vec<String> = turn.said.into_iter().chain(refused).collect();
+        let asking = self.asking.is_some();
+        self.ask(ui);
+        if said.is_empty() {
+            return;
+        }
+        // On the display for a while, as the readers' own messages are, unless a dialog now asks:
+        // then it is said ahead of it, and the dialog keeps the display. A live form keeps the
+        // display while it asks, and is said first (the refusal is among its lines).
+        crate::log::log(format!("said asking_before={asking} asking_now={:?} live={:?}", self.asking, self.live));
+        if self.live.is_some() {
+            ui.say_after(said.join(" "));
+        } else if !asking && self.asking.is_some() {
+            ui.say(said.join(" "));
+        } else {
+            ui.message(said.join(" "), Some(MESSAGE_TIME));
+        }
+    }
+
+    /// The row in hand on the screen shown: Home's is the sidebar's.
+    fn held(&self) -> Option<String> {
+        if self.view.home.is_some() { self.view.sidebar_held.focus.clone() } else { self.view.focus.clone() }
+    }
+
+    /// The app's own moves between Home and a place: a place Home opened is shown over it.
+    fn follow(&mut self, ui: &mut Ctx<Lumenna>) {
+        if self.view.home.is_some() {
+            self.awaiting_home = false;
+        } else if !self.awaiting_home && !self.place_shown && self.view.place.is_some() {
+            self.place_shown = true;
+            self.push(ui, crate::place::PlaceScreen);
+        }
+    }
+
+    /// What the app has open that the reader asks: its dialog, once (again only after a refusal).
+    /// A task's form asked for is the app's dialog too, the app showing the task as it asks.
+    fn ask(&mut self, ui: &mut Ctx<Lumenna>) {
+        let Some(dialog) = self.described.dialog.clone() else {
+            // The app closed it: whatever the reader was asking of it is moot (a live form closes
+            // itself, as it no longer stands).
+            self.answered = None;
+            self.asking = None;
+            self.live = None;
+            return;
+        };
+        // Asking this one already. Another (a new question) is asked even if the reader's last dialog
+        // never answered: Exit can leave one without a word.
+        if self.asking.as_deref() == Some(dialog.id.as_str()) {
+            return;
+        }
+        let refused = self.described.changes.iter().any(|change| matches!(change, ScreenChange::Refused { .. }));
+        if self.answered.as_deref() == Some(dialog.id.as_str()) && !refused {
+            return;
+        }
+        self.answered = None;
+        crate::dialogs::ask(self, ui, dialog);
+    }
+
+    /// The reader's dialog for `dialog` was answered or left.
+    pub fn answered(&mut self, dialog: &DialogShown) {
+        self.asking = None;
+        self.live = None;
+        self.answered = Some(dialog.id.clone());
+    }
+
+    /// Shows `screen` over the others.
+    pub fn push(&mut self, ui: &mut Ctx<Lumenna>, screen: impl bread_ui::Screen<Lumenna> + 'static) {
+        let key = ui.push(screen);
+        crate::log::log(format!("push {key:?} over_home={:?}", self.over_home));
+        if self.over_home.is_none() {
+            self.over_home = Some(key);
+        }
+    }
+
+    /// A screen closed: the first over Home no longer is.
+    pub fn closed_screen(&mut self, ui: &Ctx<Lumenna>) {
+        crate::log::log(format!("closed {:?} over_home={:?}", ui.this(), self.over_home));
+        if ui.this().is_some() && ui.this() == self.over_home {
+            self.over_home = None;
+        }
+    }
+}
+
+/// The app's turns, from its own thread onto bread-ui's, in order; kept until the screens are up.
+#[derive(Default)]
+struct Relay(Mutex<Relaying>);
+
+#[derive(Default)]
+struct Relaying {
+    sender: Option<Sender<Lumenna>>,
+    waiting: Vec<Turn>,
+}
+
+impl Relay {
+    fn deliver(&self, turn: Turn) {
+        let mut relay = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match &relay.sender {
+            Some(sender) => sender.send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui)),
+            None => relay.waiting.push(turn),
+        }
+    }
+}
+
+impl Shell for Relay {
+    fn turn(&self, turn: Turn) {
+        self.deliver(turn);
+    }
+}

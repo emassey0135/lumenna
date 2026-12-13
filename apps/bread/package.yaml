@@ -1,0 +1,30 @@
+# Lumenna for the reader: `breadpkg build` here. cargo-bread (in bread-app's repository) builds the
+# program for the readers' FPU; the menu and boot steps register and start it.
+package:
+  name: lumenna
+  # Above the 0.1.0-2 that cargo-bread packaged, so opkg upgrades it.
+  version: "0.1.0-6"
+  arch: armv7-3.2
+  abi: firmware
+  description: Tasks, and the time blocks you work through them in
+  maintainer: Elijah Massey
+  license: AGPL-3.0-or-later
+  reboot-required: true
+  depends:
+    - bread-app-runtime >= 0.4-5
+    - bread-menuext >= 0.3-2
+  targets: [braille-reader-2.6.0, nls-ereader-3.0.1, nls-ereader-3.1.0]
+
+pipeline:
+  - runs: cargo bread build --manifest-path $workdir/Cargo.toml -o $srcdir/lumenna
+  - uses: install
+    with: {from: $srcdir/lumenna, to: /opt/lib/lumenna/lumenna, mode: "0755"}
+  - uses: menu
+    with:
+      # Lumenna's own reverse-DNS name, as its Apple bundles and Android packages have it. The
+      # activity is bread-menu's to allocate.
+      app_id: dev.emassey0135.lumenna
+      name: Lumenna
+      exec: /opt/bin/bread-app-run /opt/lib/lumenna/lumenna
+      service: lumenna
+  - uses: boot
