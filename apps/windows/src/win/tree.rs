@@ -48,6 +48,9 @@ pub struct Item {
     pub swatch: Option<Swatch>,
     /// Its emoji, drawn after the colour, before the text, and never part of it either.
     pub emoji: Option<String>,
+    /// Whether it heads the rows beneath it, as the app says (`list::Item::heading`): a
+    /// heading to UI Automation (`a11y::set_item_heading`).
+    pub heading: bool,
 }
 
 /// A tree view, and the rows it was last given.
@@ -57,6 +60,8 @@ pub struct Tree {
     handles: RefCell<Vec<HTREEITEM>>,
     busy: Cell<bool>,
     marks: Rc<Marks>,
+    /// The items marked headings, by MSAA child id, with their heading levels.
+    headings: RefCell<Vec<(u32, u32)>>,
 }
 
 impl Tree {
@@ -89,6 +94,7 @@ impl Tree {
             handles: RefCell::new(Vec::new()),
             busy: Cell::new(false),
             marks: Marks::new(hwnd),
+            headings: RefCell::new(Vec::new()),
         }
     }
 
@@ -188,9 +194,38 @@ impl Tree {
                 let _ = InvalidateRect(Some(self.hwnd), None, true);
             }
         }
+        self.mark_headings(&items);
         *self.items.borrow_mut() = items;
         self.busy.set(false);
         !same
+    }
+
+    /// Marks the rows that head others as headings, a level each by how deep they sit, and
+    /// unmarks any marked before that no longer is: a rebuilt tree's items are new, and an old
+    /// mark must not outlive its row. Untouched while the same rows head the same way.
+    fn mark_headings(&self, items: &[Item]) {
+        let headings: Vec<(u32, u32)> = {
+            let handles = self.handles.borrow();
+            items
+                .iter()
+                .zip(handles.iter())
+                .filter(|(item, _)| item.heading)
+                .map(|(item, handle)| {
+                    let child = controls::send(self.hwnd, TVM_MAPHTREEITEMTOACCID, handle.0 as usize, 0);
+                    (child as u32, item.depth + 1)
+                })
+                .collect()
+        };
+        if *self.headings.borrow() == headings {
+            return;
+        }
+        let had = self.headings.replace(headings.clone());
+        for (child, _) in had.iter().filter(|(child, _)| !headings.iter().any(|(still, _)| still == child)) {
+            a11y::set_item_heading(self.hwnd, *child, None);
+        }
+        for (child, level) in headings {
+            a11y::set_item_heading(self.hwnd, child, Some(level));
+        }
     }
 
     pub fn len(&self) -> usize {

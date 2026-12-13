@@ -178,7 +178,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("task.show", &["id"]),
     ("task.history", &["id"]),
     ("task.reconsider", &["id", "answer"]),
-    ("task.edit", &["id", "title", "due", "repeat", "priority", "estimate", "notes", "project", "labels", "sittings", "start", "deadline", "energy", "emoji"]),
+    ("task.edit", &["id", "title", "due", "repeat", "priority", "estimate", "notes", "project", "section", "labels", "sittings", "start", "deadline", "energy", "emoji"]),
     ("task.done", &["id"]),
     ("task.undone", &["id"]),
     ("task.rm", &["id"]),
@@ -720,6 +720,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             estimate: maybe_text(params, "estimate"),
             notes: maybe_text(params, "notes"),
             project: maybe_text(params, "project"),
+            section: maybe_text(params, "section"),
             labels: match params.get("labels") {
                 None | Some(Value::Null) => None,
                 Some(Value::Array(names)) => Some(

@@ -542,6 +542,10 @@ pub(crate) enum TaskCommand {
         /// Move it to a project by name.
         #[arg(long, add = clap_complete::ArgValueCompleter::new(complete::projects))]
         project: Option<String>,
+        /// Put it under a section of its project (of the new one, given `--project`) by
+        /// name, or `none` to take it out of the one it is under.
+        #[arg(long)]
+        section: Option<String>,
         /// The labels it should wear, comma-separated, replacing its own. An empty string
         /// takes them all off. New names become labels.
         #[arg(long)]
@@ -1661,7 +1665,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         }
         TaskCommand::List { query } => Response::new(profile.list_tasks(&query.join(" "))?),
         TaskCommand::Show { id: input } => Response::new(profile.show_task(&id(input)?)?),
-        TaskCommand::Edit { id: input, title, due, repeat, priority, estimate, notes, project, labels, sittings, start, deadline, energy, emoji } => {
+        TaskCommand::Edit { id: input, title, due, repeat, priority, estimate, notes, project, section, labels, sittings, start, deadline, energy, emoji } => {
             Response::new(profile.edit_task(&id(input)?, TaskEdit {
                 title: title.clone(),
                 due: due.clone(),
@@ -1670,6 +1674,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
                 estimate: estimate.clone(),
                 notes: notes.clone(),
                 project: project.clone(),
+                section: section.clone(),
                 labels: labels.as_ref().map(|l| {
                     l.split(',').map(str::trim).filter(|n| !n.is_empty()).map(ToOwned::to_owned).collect()
                 }),

@@ -223,7 +223,7 @@ fun AppTaskRows(
                 speech = spoken(item, line),
                 // A day or a block has no checkbox (`checked` null).
                 done = row.checked,
-                heading = row.role == "group",
+                heading = item.heading,
                 depth = row.depth.toInt(),
                 index = index,
                 actions = core.app.rowActions(row.id, offered, local),

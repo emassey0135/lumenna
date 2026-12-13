@@ -423,13 +423,23 @@ impl Lumenna {
             }
             // A new project goes through the move, so subtasks follow and a parent left
             // behind is let go of. The other fields are laid over the task's half of it.
-            let moved = match &edit.project {
-                Some(project) => {
-                    let project = resolve::project(&snapshot, project)?.id;
-                    Some(edit::move_task(&snapshot, id, MoveTo::Project(project))?)
+            // A section is the project it ends up in's: given one, the move is to it, which
+            // brings its project; given none, a new project's move leaves it under none.
+            let project = edit.project.as_deref().map(|p| resolve::project(&snapshot, p)).transpose()?;
+            let section = match edit.section.as_deref().map(str::trim) {
+                Some(name) if !name.eq_ignore_ascii_case("none") && !name.is_empty() => {
+                    let within = project.map_or(before.project_id, |p| p.id).to_string();
+                    Some(Some(resolve::section(&snapshot, name, Some(&within))?.id))
                 }
-                None => None,
+                Some(_) if project.is_none() => Some(None),
+                _ => None,
             };
+            let to = match (section, project) {
+                (Some(section), _) => Some(MoveTo::Section(section)),
+                (None, Some(project)) => Some(MoveTo::Project(project.id)),
+                (None, None) => None,
+            };
+            let moved = to.map(|to| edit::move_task(&snapshot, id, to)).transpose()?;
             let change = match moved.filter(|m| !m.is_empty()) {
                 Some(mut moved) => {
                     for change in &mut moved.changes {
@@ -437,9 +447,10 @@ impl Lumenna {
                             && let Some(task) = transition.after.as_mut()
                             && task.id == id
                         {
-                            let (project, parent) = (task.project_id, task.parent_id);
+                            let (project, section, parent) = (task.project_id, task.section_id, task.parent_id);
                             *task = after.clone();
                             task.project_id = project;
+                            task.section_id = section;
                             task.parent_id = parent;
                         }
                     }

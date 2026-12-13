@@ -64,7 +64,7 @@ runs the line's action of that kind, so a key does nothing the line does not off
 says what the line does offer instead.
 
 Tasks: `a` add, `/` search, `c` Mark Done or Mark Not Done, `e` Edit Details (one field at
-a time), `b` Put in a Block, `m` Move to Project, `s` Make Subtask Of, `t` Move to Top Level,
+a time), `b` Put in a Block, `m` Move to Project, `M` Move to Section, `s` Make Subtask Of, `t` Move to Top Level,
 `w`/`W` Wait For and Stop Waiting, `d` Move to Trash; in the trash `r` Restore and `d`
 Delete from Trash. Erase Permanently, which takes a task out of every device's history too, is
 no key's: choose it by name with `.`. Adding is one line, written as you would say it (`call the

@@ -79,6 +79,12 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     LaunchedEffect(details?.fields, details?.dirty) {
         if (details != null && !details.dirty) typed = null
     }
+    // The section is the app's even while something is typed: a new project empties it there,
+    // which a copy kept here would otherwise hide.
+    LaunchedEffect(details?.fields?.section) {
+        val section = details?.fields?.section ?: return@LaunchedEffect
+        typed = typed?.copy(section = section)
+    }
     val set = { key: String, value: String, fields: TaskFields ->
         typed = fields
         app.send(ShellEvent.Details(DetailsEvent.Field(key, value)))
@@ -123,7 +129,8 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                     }
                     return@forEach
                 }
-                // Another choice (the energy): its options, the one it holds now chosen.
+                // Another choice (the energy, the section): its options, the one it holds now
+                // chosen. The section is there only while the project has sections: the app's.
                 val chosenNow = form.chosen(field.key)
                 if (chosenNow != null) {
                     Heading(field.label)

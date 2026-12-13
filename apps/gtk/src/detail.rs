@@ -47,6 +47,14 @@ pub struct Detail {
     /// What the core says of each of `projects`: how deep it sits, for indenting it in the
     /// open list, and its description.
     choices: Rc<RefCell<Vec<Choice>>>,
+    /// Which of the project's headings it sits under, and its label: shown only while the
+    /// app's form holds the field (its project has sections).
+    section: gtk::DropDown,
+    section_label: gtk::Label,
+    /// The titles `section` lists, and what the app's form offers there; `None` while the form
+    /// has no Section field.
+    sections: gtk::StringList,
+    section_choices: RefCell<Option<Vec<Choice>>>,
     labels: gtk::Entry,
     emoji: gtk::Entry,
     notes: gtk::TextView,
@@ -150,6 +158,9 @@ impl Detail {
             .build();
         let choices = Rc::new(RefCell::new(Vec::new()));
         project.set_list_factory(Some(&project_rows(&choices)));
+        // Filled from the app's form as it draws, which offers the project's own sections.
+        let sections = gtk::StringList::new(&[]);
+        let section = gtk::DropDown::builder().model(&sections).build();
         let labels = gtk::Entry::new();
         let emoji = gtk::Entry::new();
         // Tab leaves the notes rather than being typed into them, or a keyboard user could
@@ -196,26 +207,33 @@ impl Detail {
         // The sitting length beside the estimate it divides.
         pair(&grid, 6, (words("estimate", 'm'), estimate.upcast_ref()), (words("sittings", 'g'), sittings.upcast_ref()));
         pair(&grid, 8, (words("priority", 'o'), priority.upcast_ref()), (words("project", 'j'), project.upcast_ref()));
+        // Under the project whose headings it offers, a row of its own since it comes and goes:
+        // hidden until the app's form holds it, its rows then taking no room.
+        let section_label = named(section.upcast_ref(), &words("section", 'c'));
+        grid.attach(&section_label, 0, 10, 2, 1);
+        grid.attach(&section, 0, 11, 2, 1);
+        section_label.set_visible(false);
+        section.set_visible(false);
         // The emoji beside the labels, one emoji from GNOME's own picker (Ctrl+.). Every letter
         // of "Emoji" is another field's or a menu's, so it has no mnemonic.
-        pair(&grid, 10, (words("labels", 'L'), labels.upcast_ref()), (words("emoji", '\0'), emoji.upcast_ref()));
+        pair(&grid, 12, (words("labels", 'L'), labels.upcast_ref()), (words("emoji", '\0'), emoji.upcast_ref()));
         // What it takes of the person's energy, a choice of the core's, under them.
         let energy_words = words("energy", 'y');
-        grid.attach(&named(energy.upcast_ref(), &energy_words), 0, 12, 2, 1);
-        grid.attach(&energy, 0, 13, 2, 1);
+        grid.attach(&named(energy.upcast_ref(), &energy_words), 0, 14, 2, 1);
+        grid.attach(&energy, 0, 15, 2, 1);
         let notes_scroll = gtk::ScrolledWindow::builder()
             .child(&notes)
             .min_content_height(96)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .has_frame(true)
             .build();
-        grid.attach(&named(notes.upcast_ref(), &words("notes", 'N')), 0, 14, 2, 1);
-        grid.attach(&notes_scroll, 0, 15, 2, 1);
+        grid.attach(&named(notes.upcast_ref(), &words("notes", 'N')), 0, 16, 2, 1);
+        grid.attach(&notes_scroll, 0, 17, 2, 1);
         let waits_label = label(&lumenna_app::devices::marked(&said.waits, 'W', '_'), &waits.view);
-        grid.attach(&waits_label, 0, 16, 2, 1);
-        grid.attach(&waits.widget, 0, 17, 2, 1);
-        grid.attach(&add_wait, 0, 18, 1, 1);
-        grid.attach(&stop_waiting, 1, 18, 1, 1);
+        grid.attach(&waits_label, 0, 18, 2, 1);
+        grid.attach(&waits.widget, 0, 19, 2, 1);
+        grid.attach(&add_wait, 0, 20, 1, 1);
+        grid.attach(&stop_waiting, 1, 20, 1, 1);
         // What the core says of the task, a read-only line each, named by its label: Tab
         // reaches them, the arrows read a long one a line at a time.
         let about_heading = gtk::Label::builder()
@@ -226,8 +244,8 @@ impl Detail {
             .build();
         about_heading.add_css_class("heading");
         let about = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
-        grid.attach(&about_heading, 0, 19, 2, 1);
-        grid.attach(&about, 0, 20, 2, 1);
+        grid.attach(&about_heading, 0, 21, 2, 1);
+        grid.attach(&about, 0, 22, 2, 1);
         let buttons = gtk::Box::builder().spacing(6).build();
         let bar = gtk::Box::builder().spacing(6).build();
         bar.append(&save);
@@ -268,6 +286,10 @@ impl Detail {
             project,
             projects,
             choices,
+            section,
+            section_label,
+            sections,
+            section_choices: RefCell::new(None),
             labels,
             emoji,
             notes,
@@ -333,6 +355,7 @@ impl Detail {
                     "deadline" => fields.deadline,
                     "energy" => fields.energy,
                     "project" => fields.project,
+                    "section" => fields.section,
                     "labels" => fields.labels,
                     "emoji" => fields.emoji,
                     _ => fields.notes,
@@ -350,6 +373,8 @@ impl Detail {
         self.energy.connect_selected_notify(move |_| send());
         let send = typed(self, "project");
         self.project.connect_selected_notify(move |_| send());
+        let send = typed(self, "section");
+        self.section.connect_selected_notify(move |_| send());
         let send = typed(self, "notes");
         self.notes.buffer().connect_changed(move |_| send());
         // Focus coming in keeps this task shown, whatever the list does meanwhile.
@@ -454,6 +479,7 @@ impl Detail {
         if self.projects.string(self.project.selected()).is_none_or(|s| s != fields.project.as_str()) && !within(&self.project) {
             self.select_project(&fields.project);
         }
+        self.draw_section(details);
         let buffer = self.notes.buffer();
         if buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) != fields.notes.as_str() && !within(&self.notes) {
             buffer.set_text(&fields.notes);
@@ -482,6 +508,36 @@ impl Detail {
         if wanted.as_deref() == Some(task.id.as_str()) {
             self.focus_wanted.take();
             self.focus();
+        }
+    }
+
+    /// The Section field as the app's form has it: shown with the project's sections while the
+    /// form holds it, else hidden, focus going to the project first if it was there. Its value is
+    /// the app's (`fields.section`), which it clears as the project changes. Drawn while the
+    /// fields are being filled, so nothing here is sent back as typed.
+    fn draw_section(&self, details: &lumenna_app::DetailsView) {
+        let offered = details.form.iter().find(|field| field.key == "section").map(|field| field.options.clone());
+        if *self.section_choices.borrow() != offered {
+            let titles: Vec<&str> = offered.iter().flatten().map(|choice| choice.title.as_str()).collect();
+            self.sections.splice(0, self.sections.n_items(), &titles);
+            *self.section_choices.borrow_mut() = offered;
+        }
+        let shown = self.section_choices.borrow().is_some();
+        if self.section.is_visible() != shown {
+            if !shown && within(&self.section) {
+                self.project.grab_focus();
+            }
+            self.section_label.set_visible(shown);
+            self.section.set_visible(shown);
+        }
+        let position = self
+            .section_choices
+            .borrow()
+            .as_ref()
+            .and_then(|choices| choices.iter().position(|choice| choice.id == details.fields.section))
+            .map_or(gtk::INVALID_LIST_POSITION, |at| u32::try_from(at).unwrap_or(gtk::INVALID_LIST_POSITION));
+        if self.section.selected() != position && !within(&self.section) {
+            self.section.set_selected(position);
         }
     }
 
@@ -592,6 +648,13 @@ impl Detail {
             deadline: self.deadline.text().to_string(),
             energy: energy_choices().get(self.energy.selected() as usize).map(|c| c.id.clone()).unwrap_or_default(),
             project: self.projects.string(self.project.selected()).map(|s| s.to_string()).unwrap_or_default(),
+            section: self
+                .section_choices
+                .borrow()
+                .as_ref()
+                .and_then(|choices| choices.get(self.section.selected() as usize))
+                .map(|choice| choice.id.clone())
+                .unwrap_or_default(),
             labels: self.labels.text().to_string(),
             emoji: self.emoji.text().to_string(),
             notes: buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string(),

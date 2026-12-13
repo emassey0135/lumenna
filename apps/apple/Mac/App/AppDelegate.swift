@@ -348,6 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleDone(_:)): "mark-done"
         case #selector(putInBlock(_:)): "put-in-block"
         case #selector(moveToProject(_:)): "move-to-project"
+        case #selector(moveToSection(_:)): "move-to-section"
         case #selector(makeSubtask(_:)): "make-subtask"
         case #selector(waitFor(_:)): "wait-for"
         case #selector(reconsider(_:)): "reconsider"
@@ -369,6 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func toggleDone(_ sender: Any?) { perform(#selector(toggleDone(_:))) }
     @objc func putInBlock(_ sender: Any?) { perform(#selector(putInBlock(_:))) }
     @objc func moveToProject(_ sender: Any?) { perform(#selector(moveToProject(_:))) }
+    @objc func moveToSection(_ sender: Any?) { perform(#selector(moveToSection(_:))) }
     @objc func makeSubtask(_ sender: Any?) { perform(#selector(makeSubtask(_:))) }
     @objc func waitFor(_ sender: Any?) { perform(#selector(waitFor(_:))) }
     @objc func reconsider(_ sender: Any?) { perform(#selector(reconsider(_:))) }

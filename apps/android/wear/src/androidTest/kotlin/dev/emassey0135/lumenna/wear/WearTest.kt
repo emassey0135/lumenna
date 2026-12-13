@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -21,6 +22,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
+import dev.emassey0135.lumenna.app.Argument
+import dev.emassey0135.lumenna.app.ArgumentValue
 import java.io.File
 import java.util.UUID
 import org.junit.After
@@ -187,6 +190,36 @@ class WearTest {
         press("Reports")
         press("Save")
         assertEquals("Reports", core.device.showTask(core.device.listTasks("").rows.single().id).task.project)
+    }
+
+    /** A section of [project] named [name], as an assistant adds one: the device has no call of its own for it. */
+    private fun addSection(project: String, name: String) {
+        core.device.assist("add_section", listOf(Argument("project", ArgumentValue.Text(project)), Argument("name", ArgumentValue.Text(name))))
+    }
+
+    @Test
+    fun aTasksSectionIsChosenAmongItsProjectsSections() {
+        core.device.addProject("Work", null)
+        addSection("Work", "Drafts")
+        core.device.addTask("water plants #Work")
+        core.changed()
+        press("Tasks")
+        press("water plants")
+        press("Drafts")
+        press("Save")
+        assertEquals("Drafts", core.device.showTask(core.device.listTasks("").rows.single().id).task.section)
+    }
+
+    @Test
+    fun aProjectsSectionIsAHeadingAndItsTasksAreNot() {
+        core.device.addProject("Work", null)
+        addSection("Work", "Drafts")
+        core.device.addTask("water plants #Work /Drafts")
+        rule.runOnIdle { core.changed() }
+        press("Work", substring = true)
+        // The core's `heading`, so TalkBack can jump between the project's sections.
+        shown("Drafts").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        shown("water plants").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
     }
 
     @Test

@@ -1078,6 +1078,67 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
       (should (equal (funcall annotate "Work") "")))
     (lumenna-test--goto "Project: Reports")))
 
+(defun lumenna-test--task-id (title)
+  "The identifier of the task called TITLE, as the store lists it."
+  (plist-get (seq-find (lambda (row) (equal (plist-get row :title) title))
+                       (append (plist-get (lumenna-call "task.list") :rows) nil))
+             :id))
+
+(ert-deftest lumenna-a-tasks-section-is-a-field-only-where-its-project-has-sections-chosen-from-them ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Writing")
+    (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
+    (lumenna-test--seed "task.add" :text "outline the essay #Writing")
+    (lumenna-test--seed "task.add" :text "file taxes")
+    (lumenna-tasks)
+    (lumenna-test--goto "file taxes")
+    (lumenna-activate)
+    ;; The Inbox has no sections: the form the app gives has no Section field.
+    (goto-char (point-min))
+    (should-not (search-forward "Section: " nil t))
+    (lumenna-tasks)
+    (lumenna-test--goto "outline the essay")
+    (lumenna-activate)
+    ;; Right after the project whose sections it offers.
+    (lumenna-test--goto "Project: Writing")
+    (forward-line 1)
+    (should (string-prefix-p "Section: " (lumenna-test--line)))
+    (let (offered)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt collection &rest _) (setq offered (mapcar #'car collection)) "Drafts")))
+        (lumenna-activate))
+      (should (equal offered '("No Section" "Drafts"))))
+    (lumenna-test--goto "Section: Drafts")
+    (should (equal (plist-get (lumenna-call "task.show" :id (lumenna-test--task-id "outline the essay")) :section)
+                   "Drafts"))))
+
+(ert-deftest lumenna-move-to-section-is-the-shared-commands-and-a-section-is-a-heading ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Writing")
+    (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
+    (lumenna-test--seed "task.add" :text "outline the essay #Writing")
+    (should (equal (lumenna-word '(command "move-to-section")) "Move to Section"))
+    (lumenna-open-place (list :Project "Writing"))
+    (lumenna-test--goto "outline the essay")
+    (let (offered)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _)
+                   (setq offered (mapcar #'car choices))
+                   (seq-find (lambda (line) (string-match-p "Drafts" line)) offered))))
+        (lumenna-act-move-to-section))
+      (should (seq-find (lambda (line) (string-match-p "Drafts" line)) offered)))
+    (should (equal (plist-get (lumenna-call "task.show" :id (lumenna-test--task-id "outline the essay")) :section)
+                   "Drafts"))
+    ;; The section's row is read as a heading, because the app's item says it is one; the
+    ;; task under it is not.
+    (goto-char (point-min))
+    (while (and (not (eobp)) (not (equal (plist-get (lumenna--row-here) :title) "Drafts")))
+      (forward-line 1))
+    (should-not (eobp))
+    (should (eq (get-text-property (1- (line-end-position)) 'face) 'lumenna-heading))
+    (lumenna-test--goto "outline the essay")
+    (should-not (eq (get-text-property (1- (line-end-position)) 'face) 'lumenna-heading))))
+
 (ert-deftest lumenna-a-task-in-an-archived-project-keeps-it-on-the-project-list ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Old")

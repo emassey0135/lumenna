@@ -3285,3 +3285,123 @@ fn a_tasks_energy_is_rated_from_its_row() {
     let shown = Lumenna::open(app.profile.to_str().unwrap()).unwrap().show_task(&id).unwrap();
     assert_eq!(shown.task.energy.as_deref(), Some("high"));
 }
+
+// ---------------------------------------------------------------------------------------
+// Sections: the task form's field, the menus' command, the headings
+// ---------------------------------------------------------------------------------------
+
+/// A store with Work, sectioned Drafts and Final, and Home with none; "Write report" in Work,
+/// in hand, with Work shown.
+fn sectioned() -> App {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Work", None).unwrap();
+    store.add_project("Home", None).unwrap();
+    store.add_section("Work", "Drafts").unwrap();
+    store.add_section("Work", "Final").unwrap();
+    app.session.tick();
+    app.add("Write report #Work");
+    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Focus(app.id_of("Write report")));
+    app
+}
+
+#[test]
+fn the_task_forms_section_offers_its_projects_sections_and_saves_the_one_chosen() {
+    let mut app = sectioned();
+    let view = app.view();
+    let form = lumenna_app::dialog::task_form(&view, &lumenna_app::lines::lines(&view, &PlainClock)).expect("the task in hand");
+    let section = control(&form, "field:section");
+    assert_eq!((section.kind, section.label.as_str(), section.selected), (ControlType::Choice, "Section", Some(0)), "under none");
+    let offered: Vec<&str> = section.options.iter().map(|option| option.title.as_str()).collect();
+    assert_eq!(offered, ["No Section", "Drafts", "Final"]);
+    let keys: Vec<&str> = form.controls.iter().map(|control| control.key.as_str()).collect();
+    let at = |key: &str| keys.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at("field:section"), at("field:project") + 1, "beside the project whose sections it offers");
+
+    work(&mut app, &section, "Drafts", ControlMove::Set);
+    work(&mut app, &control(&form, "save"), "", ControlMove::Pressed);
+    let details = app.view().details.unwrap();
+    assert_eq!(details.task.section.as_deref(), Some("Drafts"));
+    assert_eq!(details.fields.section, "Drafts");
+    assert!(details.field_lines.contains(&"Section: Drafts".to_owned()), "{:?}", details.field_lines);
+
+    // Another project's form holds none of Work's sections, and Home has none to offer. The
+    // details stay on the task as it leaves the list shown.
+    app.send(Event::Details(DetailsEvent::Show(app.id_of("Write report"))));
+    app.send(Event::Details(DetailsEvent::Field { key: "project".to_owned(), value: "Home".to_owned() }));
+    let details = app.view().details.unwrap();
+    assert_eq!(details.fields.section, "");
+    assert!(!details.form.iter().any(|field| field.key == "section"), "a project with no sections has no Section field");
+    app.send(Event::Details(DetailsEvent::Save));
+    let details = app.view().details.unwrap();
+    assert_eq!((details.task.project.as_deref(), details.task.section.as_deref()), (Some("Home"), None));
+    assert!(!details.field_lines.iter().any(|line| line.starts_with("Section")), "no section is no line");
+}
+
+#[test]
+fn a_new_project_and_one_of_its_sections_saved_together_put_the_task_under_it() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Work", None).unwrap();
+    store.add_section("Work", "Drafts").unwrap();
+    app.session.tick();
+    app.add("Write report");
+    assert!(!app.view().details.unwrap().form.iter().any(|field| field.key == "section"), "the Inbox has no sections");
+    app.send(Event::Details(DetailsEvent::Field { key: "project".to_owned(), value: "Work".to_owned() }));
+    let section = app.view().details.unwrap().form.into_iter().find(|field| field.key == "section").expect("Work's sections offered");
+    assert_eq!(section.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["", "Drafts"]);
+    app.send(Event::Details(DetailsEvent::Field { key: "section".to_owned(), value: "Drafts".to_owned() }));
+    app.send(Event::Details(DetailsEvent::Save));
+    let task = app.view().details.unwrap().task;
+    assert_eq!((task.project.as_deref(), task.section.as_deref()), (Some("Work"), Some("Drafts")));
+}
+
+#[test]
+fn move_to_section_is_on_the_task_menu_and_runs_the_rows_own() {
+    let task_menu = lumenna_app::keys::MENUS.iter().find(|menu| menu.group == lumenna_app::keys::Group::Task).unwrap();
+    let at = |id: &str| task_menu.items.iter().position(|item| *item == id).unwrap();
+    assert_eq!(at("move-to-section"), at("move-to-project") + 1);
+
+    let mut app = sectioned();
+    let state = app.view().commands.into_iter().find(|command| command.id == "move-to-section").expect("its state");
+    assert_eq!((state.title.as_str(), state.enabled), ("Move to Section", true));
+    app.send(Event::Key("move-to-section".to_owned()));
+    let dialog = open_dialog(&app);
+    let list = control(&dialog, "choices");
+    let drafts = list.options.iter().find(|option| option.title.starts_with("Drafts")).expect("Drafts offered").id.clone();
+    work(&mut app, &list, &drafts, ControlMove::Set);
+    assert!(app.view().asking.is_none());
+    assert_eq!(app.view().details.unwrap().task.section.as_deref(), Some("Drafts"));
+
+    // A task in a project with no sections has nothing to move to.
+    app.add("Water the plants #Home");
+    app.send(Event::Open(Place::Project("Home".to_owned())));
+    app.send(Event::Focus(app.id_of("Water the plants")));
+    let state = app.view().commands.into_iter().find(|command| command.id == "move-to-section").unwrap();
+    assert!(!state.enabled);
+}
+
+#[test]
+fn in_sentence_case_the_choice_of_no_section_is_too_and_the_sections_keep_their_names() {
+    let mut app = sectioned();
+    app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
+    let section = app.view().details.unwrap().form.into_iter().find(|field| field.key == "section").unwrap();
+    assert_eq!(section.options.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["No section", "Drafts", "Final"]);
+    let energy = app.view().details.unwrap().form.into_iter().find(|field| field.key == "energy").unwrap();
+    assert_eq!(energy.options[0].title, "Not rated");
+}
+
+#[test]
+fn a_section_heading_is_a_heading_and_its_tasks_are_not() {
+    let mut app = sectioned();
+    app.send(Event::Key("move-to-section".to_owned()));
+    let list = control(&open_dialog(&app), "choices");
+    let drafts = list.options.iter().find(|option| option.title.starts_with("Drafts")).unwrap().id.clone();
+    work(&mut app, &list, &drafts, ControlMove::Set);
+    let headings: Vec<(String, bool)> = app.items().into_iter().map(|item| (item.row.title, item.heading)).collect();
+    assert_eq!(
+        headings,
+        [("Drafts".to_owned(), true), ("Write report".to_owned(), false), ("Final".to_owned(), true)],
+    );
+}

@@ -54,6 +54,8 @@ const MNEMONICS: &[(&str, char)] = &[
     ("save-task", 'S'),
     ("put-in-block", 'B'),
     ("move-to-project", 'P'),
+    // The first letter of "Section" no other Task menu item has.
+    ("move-to-section", 'i'),
     ("make-subtask", 'u'),
     ("move-to-top", 'T'),
     ("wait-for", 'W'),

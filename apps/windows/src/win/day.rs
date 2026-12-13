@@ -77,6 +77,7 @@ impl DayView {
                         DayKind::Sitting => item.sitting.as_ref().and_then(|sitting| sitting.emoji.clone()),
                         _ => None,
                     },
+                    heading: false,
                 },
                 row: item.clone(),
                 offered: item.offered.clone(),

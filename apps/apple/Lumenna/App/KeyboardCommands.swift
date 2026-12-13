@@ -28,6 +28,7 @@ import UIKit
     @objc optional func toggleDone()
     @objc optional func putInBlock()
     @objc optional func moveToProject()
+    @objc optional func moveToSection()
     @objc optional func makeSubtask()
     @objc optional func waitFor()
     @objc optional func reconsider()
@@ -111,6 +112,8 @@ enum KeyboardCommands {
             command(Commands.asking("mark-done"), #selector(CommandActions.toggleDone), "k"),
             command(Commands.asking("put-in-block"), #selector(CommandActions.putInBlock), "b"),
             command(Commands.asking("move-to-project"), #selector(CommandActions.moveToProject), "m", [.command, .shift]),
+            // The core's table gives it no key.
+            item(Commands.asking("move-to-section"), #selector(CommandActions.moveToSection)),
             item(Commands.asking("make-subtask"), #selector(CommandActions.makeSubtask)),
             item(Commands.asking("wait-for"), #selector(CommandActions.waitFor)),
             item(Commands.asking("reconsider"), #selector(CommandActions.reconsider)),

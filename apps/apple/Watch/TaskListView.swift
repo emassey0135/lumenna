@@ -108,6 +108,8 @@ struct TaskListView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.title)
         .accessibilityValue(AppModel.spoken(detail: shown.line?.detail, expanded: row.expanded, level: shown.item.level))
+        // A section's heading, Upcoming's day or the report's heading, as the app marks it.
+        .accessibilityAddTraits(shown.item.heading ? .isHeader : [])
         return Group {
             // A task opens its own screen; Upcoming's day or block the core's Open, which shows it on
             // its day, the list following the app there (`left`); a row that is neither (the Time

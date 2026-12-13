@@ -45,6 +45,30 @@ final class TaskFormTests: XCTestCase {
         XCTAssertEqual(model.project, "Work", "the form shows what was saved")
     }
 
+    func testASectionIsChosenFromItsProjectsAndAnotherProjectWithNoneTakesTheFieldAway() throws {
+        _ = try core.app.device.addProject(name: "Work", parent: nil)
+        _ = try AssistantStore(device: core.app.device).assist("add_section", ["project": .text("Work"), "name": .text("Errands")])
+        let model = try form("draft #Work")
+        settle { model.form.contains { $0.key == "section" } }
+        let keys = model.form.map(\.key)
+        let section = try XCTUnwrap(model.form.first { $0.key == "section" }, "a project with a section offers it: \(keys)")
+        XCTAssertEqual(keys.firstIndex(of: "section"), keys.firstIndex(of: "project").map { $0 + 1 }, "beside the project")
+        XCTAssertEqual(section.options.map(\.id), ["", "Errands"], "No Section first, then the project's")
+        XCTAssertEqual(model.section, "")
+        model.section = "Errands"
+        settle()
+        model.save()
+        settle()
+        let id = try XCTUnwrap(model.task?.id)
+        XCTAssertEqual(try core.app.device.showTask(id: id).task.section, "Errands")
+
+        // The Inbox has no sections: the app clears the one chosen and the field goes.
+        model.project = "Inbox"
+        settle { !model.form.contains { $0.key == "section" } }
+        XCTAssertFalse(model.form.contains { $0.key == "section" })
+        XCTAssertEqual(model.section, "", "the app's cleared section, not the one chosen before")
+    }
+
     func testATitleTypedIsSavedAndNothingElseIsSent() throws {
         let model = try form("water plants tomorrow p2")
         model.title = "water the plants"

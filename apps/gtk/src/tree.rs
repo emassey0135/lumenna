@@ -10,6 +10,10 @@
 //! expander's own state, which GTK keeps right. The `GtkTreeView` that GTK 4 deprecated was no
 //! alternative: it reports no rows at all.
 //!
+//! A row the app marks as heading those beneath it (`Item::heading`: a project's section, a
+//! day of Upcoming) is a heading instead of a tree item, its level its depth's, so Orca says it
+//! as one; GTK fixes a widget's role as it is made, so such a row has a widget of its own.
+//!
 //! What the tree reports is left out of each row's text (`speech`): saying it in words as
 //! well would say it twice. The checked state is not reported — Orca does not read it on a
 //! tree item — so a done task says "completed" in its text.
@@ -55,6 +59,9 @@ pub struct Item {
     pub swatch: Option<lumenna_records::types::Swatch>,
     /// Its emoji, drawn after the colour and before the text, never in the text (`Emoji`).
     pub emoji: Option<String>,
+    /// Whether it heads the rows beneath it, as the app says (`list::Item::heading`): a
+    /// heading to a screen reader rather than a tree item.
+    pub heading: bool,
 }
 
 mod imp {
@@ -84,6 +91,8 @@ mod imp {
         pub emoji: RefCell<String>,
         /// Its accessible description, if any.
         pub description: RefCell<String>,
+        /// Whether it heads the rows beneath it.
+        pub heading: Cell<bool>,
         /// Where it is in the flat list the tree was given.
         pub index: Cell<usize>,
         /// Its position among its siblings, from one, and how many siblings there are.
@@ -119,6 +128,7 @@ impl Row {
             .build();
         row.imp().index.set(index);
         *row.imp().description.borrow_mut() = description.to_owned();
+        row.imp().heading.set(item.heading);
         row
     }
 
@@ -226,6 +236,19 @@ pub fn swatches() {
     style(&provider, manager.is_dark());
     gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     manager.connect_dark_notify(move |manager| style(&provider, manager.is_dark()));
+}
+
+/// A row's focusable widget, of `role`: a tree item, or a heading for a row that heads those
+/// beneath it. GTK fixes a widget's role as it is made, so a row bound to a widget of the other
+/// kind is given one of its own (`connect_bind`). A heading's level is its depth, as a tree
+/// item's is.
+fn row_widget(role: gtk::AccessibleRole) -> gtk::TreeExpander {
+    gtk::TreeExpander::builder().accessible_role(role).focusable(true).build()
+}
+
+/// The role of a row's widget.
+fn role_of(row: &Row) -> gtk::AccessibleRole {
+    if row.imp().heading.get() { gtk::AccessibleRole::Heading } else { gtk::AccessibleRole::TreeItem }
 }
 
 /// Whether a row has to say its level in words: GTK reports a tree item's level to AT-SPI
@@ -355,11 +378,8 @@ impl Tree {
             content.append(&mark);
             content.append(&emoji);
             content.append(&label);
-            let expander = gtk::TreeExpander::builder()
-                .accessible_role(gtk::AccessibleRole::TreeItem)
-                .focusable(true)
-                .child(&content)
-                .build();
+            let expander = row_widget(gtk::AccessibleRole::TreeItem);
+            expander.set_child(Some(&content));
             item.set_child(Some(&expander));
             item.property_expression("item")
                 .chain_property::<gtk::TreeListRow>("item")
@@ -383,9 +403,18 @@ impl Tree {
         factory.connect_bind(|_, item| {
             let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
             let Some(list_row) = item.item().and_downcast::<gtk::TreeListRow>() else { return };
-            let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() else { return };
+            let Some(mut expander) = item.child().and_downcast::<gtk::TreeExpander>() else { return };
+            let row = list_row.item().and_downcast::<Row>();
+            if let Some(role) = row.as_ref().map(role_of).filter(|role| *role != expander.accessible_role()) {
+                // The row's content moves to a widget of the row's own role.
+                let content = expander.child();
+                expander.set_child(gtk::Widget::NONE);
+                expander = row_widget(role);
+                expander.set_child(content.as_ref());
+                item.set_child(Some(&expander));
+            }
             expander.set_list_row(Some(&list_row));
-            let Some(row) = list_row.item().and_downcast::<Row>() else { return };
+            let Some(row) = row else { return };
             let level = i32::try_from(list_row.depth()).unwrap_or(i32::MAX - 1) + 1;
             expander.update_property(&[gtk::accessible::Property::Level(level)]);
             let description = row.imp().description.borrow();
@@ -747,7 +776,8 @@ impl Tree {
     pub fn set(&self, items: Vec<Item>) -> bool {
         let same = {
             let old = self.items.borrow();
-            old.len() == items.len() && old.iter().zip(&items).all(|(a, b)| a.key == b.key && a.depth == b.depth && a.description == b.description)
+            old.len() == items.len()
+                && old.iter().zip(&items).all(|(a, b)| a.key == b.key && a.depth == b.depth && a.description == b.description && a.heading == b.heading)
         };
         if same {
             for (row, item) in self.rows.borrow().iter().zip(&items) {

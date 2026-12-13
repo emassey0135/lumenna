@@ -54,6 +54,7 @@ const START: u16 = 311;
 const DEADLINE: u16 = 312;
 const ENERGY: u16 = 313;
 const EMOJI: u16 = 313;
+const SECTION: u16 = 314;
 
 /// Where a field sits: across the pane, or in one of its two columns.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,9 @@ pub struct Detail {
     start: HWND,
     deadline: HWND,
     project: HWND,
+    /// Which of the project's headings it sits under: shown only while the app's form holds the
+    /// field (its project has sections), offering what that form offers.
+    section: HWND,
     labels: HWND,
     emoji: HWND,
     notes: HWND,
@@ -109,6 +113,9 @@ pub struct Detail {
     shown: RefCell<Option<TaskDetail>>,
     /// What the Project list offers, as the core gives it.
     projects: RefCell<Vec<Choice>>,
+    /// What the Section list offers, as the app's form gives it; `None` while the form has no
+    /// Section field, and it is hidden.
+    sections: RefCell<Option<Vec<Choice>>>,
     /// The fields are being written from the app, not typed.
     filling: Cell<bool>,
 }
@@ -159,6 +166,9 @@ impl Detail {
         let priority = field(&label, WC_COMBOBOXW, list, PRIORITY, Column::Left, 1, &hint);
         let (label, hint) = named("project", 'j');
         let project = field(&label, WC_COMBOBOXW, list, PROJECT, Column::Right, 1, &hint);
+        // Under the project whose headings it offers, a row of its own since it comes and goes.
+        let (label, hint) = named("section", 'c');
+        let section = field(&label, WC_COMBOBOXW, list, SECTION, Column::Full, 1, &hint);
         let (label, hint) = named("labels", 'L');
         let labels = field(&label, WC_EDITW, line, LABELS, Column::Left, 1, &hint);
         // One emoji, from Windows' own picker (Win+.). Every letter of "Emoji" is another
@@ -216,6 +226,7 @@ impl Detail {
             start,
             deadline,
             project,
+            section,
             labels,
             emoji,
             notes,
@@ -229,6 +240,7 @@ impl Detail {
             laid: Cell::new(None),
             shown: RefCell::new(None),
             projects: RefCell::new(Vec::new()),
+            sections: RefCell::new(None),
             filling: Cell::new(false),
         };
         detail.show_fields(false);
@@ -248,6 +260,7 @@ impl Detail {
     fn show_fields(&self, visible: bool) {
         controls::show(self.placeholder, !visible);
         for field in &self.fields {
+            let visible = visible && self.offers(field);
             controls::show(field.label, visible);
             controls::show(field.control, visible);
         }
@@ -255,6 +268,12 @@ impl Detail {
         for button in [self.add_wait, self.stop_wait, self.save, self.more].into_iter().chain(offered) {
             controls::show(button, visible);
         }
+    }
+
+    /// Whether the form holds `field` now: every field but Section, which only while the app's
+    /// form has it.
+    fn offers(&self, field: &Field) -> bool {
+        field.control != self.section || self.sections.borrow().is_some()
     }
 
     /// The buttons after Save: the task's primary actions as it offers them now, made again
@@ -354,6 +373,7 @@ impl Detail {
         if *self.projects.borrow() != details.projects || self.chosen_project() != fields.project {
             self.fill_projects(&details.projects, &lines.projects, &fields.project);
         }
+        self.fill_sections(details);
         held |= controls::write_typed(self.labels, &fields.labels, still);
         held |= controls::write_typed(self.emoji, &fields.emoji, still);
         // An edit control's lines end in CR LF.
@@ -403,6 +423,47 @@ impl Detail {
         controls::send(self.project, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
     }
 
+    /// The Section field as the app's form has it: shown with the project's sections while the
+    /// form holds it, else hidden, focus going to the project first if it was there. Its value
+    /// is the app's (`fields.section`), which it clears as the project changes.
+    fn fill_sections(&self, details: &DetailsView) {
+        let offered = details.form.iter().find(|field| field.key == "section").map(|field| field.options.clone());
+        let shown = self.sections.borrow().is_some();
+        if *self.sections.borrow() != offered {
+            controls::send(self.section, CB_RESETCONTENT, 0, 0);
+            for choice in offered.iter().flatten() {
+                let text = HSTRING::from(choice.title.as_str());
+                controls::send(self.section, CB_ADDSTRING, 0, text.as_ptr() as isize);
+            }
+            if offered.is_none() && controls::focused() == self.section {
+                controls::focus(self.project);
+            }
+            *self.sections.borrow_mut() = offered;
+        }
+        let position = self.sections.borrow().as_ref().and_then(|options| options.iter().position(|c| c.id == details.fields.section));
+        if usize::try_from(controls::send(self.section, CB_GETCURSEL, 0, 0)).ok() != position {
+            controls::send(self.section, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
+        }
+        let showing = self.sections.borrow().is_some();
+        if showing != shown {
+            if let Some(field) = self.fields.iter().find(|field| field.control == self.section) {
+                controls::show(field.label, showing);
+                controls::show(field.control, showing);
+            }
+            // The fields under it move up or down by its row.
+            if let Some((width, height, m)) = self.laid.get() {
+                self.layout(width, height, m);
+            }
+        }
+    }
+
+    /// The section chosen, by name; none chosen is empty.
+    fn chosen_section(&self) -> String {
+        let index = usize::try_from(controls::send(self.section, CB_GETCURSEL, 0, 0)).ok();
+        let sections = self.sections.borrow();
+        index.and_then(|i| sections.as_ref().and_then(|options| options.get(i)).map(|c| c.id.clone())).unwrap_or_default()
+    }
+
     /// The project chosen, by name; none chosen is empty.
     fn chosen_project(&self) -> String {
         let index = usize::try_from(controls::send(self.project, CB_GETCURSEL, 0, 0)).ok();
@@ -438,7 +499,7 @@ impl Detail {
             }
             return true;
         }
-        if control == self.priority || control == self.project || control == self.energy {
+        if [self.priority, self.project, self.section, self.energy].contains(&control) {
             if code == CBN_SELCHANGE && !self.filling.get() {
                 let (key, value) = if control == self.priority {
                     let chosen = usize::try_from(controls::send(self.priority, CB_GETCURSEL, 0, 0)).ok();
@@ -446,6 +507,8 @@ impl Detail {
                 } else if control == self.energy {
                     let chosen = usize::try_from(controls::send(self.energy, CB_GETCURSEL, 0, 0)).ok();
                     ("energy", chosen.and_then(|i| energy_choices().get(i).map(|c| c.id.clone())).unwrap_or_default())
+                } else if control == self.section {
+                    ("section", self.chosen_section())
                 } else {
                     ("project", self.chosen_project())
                 };
@@ -506,7 +569,7 @@ impl Detail {
         let half = (inner - gap) / 2;
         controls::place(self.placeholder, rect(gap, height / 3, inner, m.line * 2));
         let mut y = gap;
-        for field in &self.fields {
+        for field in self.fields.iter().filter(|field| self.offers(field)) {
             let (x, w) = match field.column {
                 Column::Full => (gap, inner),
                 Column::Left => (gap, half),
@@ -515,7 +578,7 @@ impl Detail {
             let tall = if field.lines > 1 { m.line * field.lines + m.px(8) } else { m.field };
             controls::place(field.label, rect(x, y, w, m.line));
             // A drop-down list's height includes its list.
-            let list = if [self.priority, self.project, self.energy].contains(&field.control) { m.line * 8 } else { 0 };
+            let list = if [self.priority, self.project, self.section, self.energy].contains(&field.control) { m.line * 8 } else { 0 };
             controls::place(field.control, rect(x, y + m.line + m.px(2), w, tall + list));
             // A left field shares its row with the right one after it.
             if field.column != Column::Left {

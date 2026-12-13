@@ -354,7 +354,7 @@ fn integer(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Option<
 }
 
 /// One element as a screen reader is given it: control type, name, value, level and
-/// position, states, description and access key.
+/// position, heading level, states, description and access key.
 pub fn describe(element: &IUIAutomationElement) -> String {
     unsafe {
         let kind = element.CurrentControlType().map(|t| control_type(t.0)).unwrap_or("?");
@@ -370,6 +370,9 @@ pub fn describe(element: &IUIAutomationElement) -> String {
             let size = integer(element, UIA_SizeOfSetPropertyId).unwrap_or(0);
             let level = integer(element, UIA_LevelPropertyId).unwrap_or(0);
             line += &format!(" [{position} of {size}, level {level}]");
+        }
+        if let Some(level) = integer(element, UIA_HeadingLevelPropertyId).filter(|level| *level > HeadingLevel_None.0) {
+            line += &format!(" heading {}", level - HeadingLevel_None.0);
         }
         if let Ok(toggle) = element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
             && let Ok(state) = toggle.CurrentToggleState()

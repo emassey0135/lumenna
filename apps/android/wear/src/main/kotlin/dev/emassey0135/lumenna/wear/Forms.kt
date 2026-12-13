@@ -159,7 +159,9 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                 if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 return@forEach
             }
-            // Another choice (the energy): its options, the one it holds now chosen.
+            // Another choice (the energy, the section): its options, the one it holds now chosen.
+            // The section is there only while the project has sections, and empties as the
+            // project changes: both the app's, drawn from the view alone.
             val chosenNow = form.chosen(field.key)
             if (chosenNow != null) {
                 item { Heading(field.label) }

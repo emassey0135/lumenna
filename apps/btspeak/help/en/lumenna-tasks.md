@@ -9,9 +9,10 @@ Press Enter on a task to open its form. Press Z-Chord to leave the list.
 It holds what can be done to the task now, as every Lumenna app offers it, then Task details:
 
 - Mark done, c; or Mark not done, for a finished one.
-- Edit details, e: the title, due date, start, deadline, repetition, priority, estimate, project, labels and notes, one form.
+- Edit details, e: the title, due date, start, deadline, repetition, priority, estimate, project, its section, labels and notes, one form.
 - Put in a block, b: a work block of the coming week, or Another day for any other, and how long the sitting is meant to take.
 - Move to project, m.
+- Move to section, h, in a project with sections: one of them, or No section.
 - Make subtask of, s; Move to top level, t, for a subtask.
 - Wait for, w; Stop waiting for each task it waits for, n.
 - Reminders, r, for a task with a due date. See [Lumenna Reminders](help:lumenna-reminders).
@@ -27,7 +28,7 @@ It holds what can be done to the task now, as every Lumenna app offers it, then 
 
 ## The task form
 
-Edit details, e, or Enter, opens one form: the title, due date, start, deadline, repetition, priority, estimate, sittings, project, labels and notes. Only what you change is saved, so a change made meanwhile on another device to another field is kept.
+Edit details, e, or Enter, opens one form: the title, due date, start, deadline, repetition, priority, estimate, sittings, project, labels and notes, and the section where the project has sections. Only what you change is saved, so a change made meanwhile on another device to another field is kept.
 
 ## Writing a task
 

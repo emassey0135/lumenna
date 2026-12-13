@@ -334,7 +334,8 @@ fn shown(model: &Screen) -> ViewModel {
             let draft = model.details.drafts.get(&task.id);
             let fields = draft.map_or_else(|| lumenna_records::task_fields(task.clone()), |d| d.fields.clone());
             let projects = projects_for(&task, &store.snapshot);
-            let form = lumenna_records::task_form();
+            // The Section field offers the sections of the project the form holds now.
+            let form = lumenna_records::fields::task_form_in(&store.snapshot, &fields.project);
             DetailsView {
                 field_lines: crate::details::field_lines(&fields, &form, &projects),
                 dirty: draft.is_some_and(|d| d.fields != lumenna_records::task_fields(d.original.clone())),

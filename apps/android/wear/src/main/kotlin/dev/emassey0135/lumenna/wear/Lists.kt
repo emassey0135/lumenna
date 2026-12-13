@@ -267,7 +267,7 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
                     focus = focus,
                     swatch = task.swatch,
                     emoji = task.emoji,
-                    heading = task.role == "group",
+                    heading = shown.heading,
                     // A row the core offers nothing on (the time report's) is no task: it opens nothing.
                     onClick = {
                         when {

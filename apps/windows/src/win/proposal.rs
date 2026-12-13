@@ -140,6 +140,7 @@ impl Screen {
                     expanded: None,
                     swatch: None,
                     emoji: None,
+                    heading: false,
                 })
                 .collect();
             tree.set(items);

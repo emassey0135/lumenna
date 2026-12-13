@@ -72,6 +72,7 @@ impl Sidebar {
                 expanded: fold(entry).map(|kind| kind == ActionKind::Collapse),
                 swatch: entry.swatch.clone(),
                 emoji: entry.emoji.clone(),
+                heading: false,
             })
             .collect();
         *self.entries.borrow_mut() = view.sidebar.clone();

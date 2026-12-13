@@ -1440,6 +1440,12 @@ pub struct TaskEdit {
     /// A project to move it to, by name. Subtasks follow.
     #[serde(default)]
     pub project: Option<String>,
+    /// A section to put it under, by name: one of the project it is moved to, else of its own;
+    /// or `none` to take it out of the one it is under. Subtasks follow, and a subtask leaves
+    /// its parent for it, as Move to Section has it. Moved to another project with none given,
+    /// it is under none there.
+    #[serde(default)]
+    pub section: Option<String>,
     /// The labels it should wear, by name, replacing the ones it has. A name that is not a
     /// label yet becomes one, as in quick add.
     #[serde(default)]

@@ -200,7 +200,18 @@ export function TaskList(props: { screen: Screen }) {
                       )}
                       <SwatchMark swatch={node.item.row.swatch} />
                       <EmojiMark emoji={node.item.row.emoji} />
-                      {node.item.text}
+                      {/* A row heading those beneath it (a section, a day of Upcoming, a heading of
+                          the time report) is a heading where the core says so (`item.heading`):
+                          inside the row's cell, since a treegrid's row must stay a row, so the
+                          screen reader's heading keys find it and the tree keeps its keys. Below
+                          the screen's own h2, a level deeper for each level of the tree. */}
+                      {node.item.heading ? (
+                        <span role="heading" aria-level={3 + node.item.row.depth}>
+                          {node.item.text}
+                        </span>
+                      ) : (
+                        node.item.text
+                      )}
                     </div>
                   )}
                 </TreeItemContent>

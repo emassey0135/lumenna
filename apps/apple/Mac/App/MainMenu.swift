@@ -106,6 +106,8 @@ enum MainMenu {
         menu.addItem(item(Commands.asking("mark-done"), #selector(AppDelegate.toggleDone(_:)), "k"))
         menu.addItem(item(Commands.asking("put-in-block"), #selector(AppDelegate.putInBlock(_:)), "b"))
         menu.addItem(item(Commands.asking("move-to-project"), #selector(AppDelegate.moveToProject(_:)), "m", [.command, .shift]))
+        // The core's table gives it no key.
+        menu.addItem(item(Commands.asking("move-to-section"), #selector(AppDelegate.moveToSection(_:))))
         menu.addItem(item(Commands.asking("make-subtask"), #selector(AppDelegate.makeSubtask(_:))))
         menu.addItem(item(Commands.asking("wait-for"), #selector(AppDelegate.waitFor(_:))))
         menu.addItem(item(Commands.asking("reconsider"), #selector(AppDelegate.reconsider(_:))))

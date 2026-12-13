@@ -240,7 +240,20 @@ final class TaskListTests: XCTestCase {
         let logged = shownTasks(.report)
         settle { !logged.shown.isEmpty }
         XCTAssertEqual(logged.shown.first?.row.role, "group", "a heading over its sums")
+        XCTAssertEqual(logged.shown.first?.item.heading, true, "marked a heading for VoiceOver")
         XCTAssertTrue(logged.shown.contains { $0.row.role == "total" })
         XCTAssertTrue(logged.shown.filter { $0.row.role == "total" }.allSatisfy { $0.actions.isEmpty }, "a sum has nothing to do to it")
+    }
+
+    func testAProjectsSectionIsAHeadingRowAndItsTasksAreNot() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        _ = try AssistantStore(device: core.app.device).assist("add_section", ["project": .text("Garden"), "name": .text("Beds")])
+        _ = try core.app.device.addTask(text: "weed #Garden /Beds")
+        let garden = shownTasks(.project("Garden"))
+        settle { garden.shown.contains { $0.row.title == "weed" } }
+        let beds = try XCTUnwrap(garden.shown.first { $0.row.title == "Beds" }, "\(garden.shown.map(\.row.title))")
+        XCTAssertTrue(beds.item.heading, "the app marks a section's heading, which the row's trait follows")
+        let weed = try XCTUnwrap(garden.shown.first { $0.row.title == "weed" })
+        XCTAssertFalse(weed.item.heading)
     }
 }

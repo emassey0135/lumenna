@@ -32,6 +32,12 @@ understood, its count, what it could not find."
                                                       :text (plist-get line :text)
                                                       :actions (mapcar (lambda (at) (aref offered at))
                                                                        (plist-get item :actions)))
+                                                ;; A row heading those beneath it (a section, a
+                                                ;; day of Upcoming, a heading of the report) is
+                                                ;; read in the headings' face and voice: the
+                                                ;; core's say, never a test of its role here.
+                                                (and (lumenna--true (plist-get item :heading))
+                                                     (list :face 'lumenna-heading))
                                                 (plist-get item :row))))
                                     items lines))))
     (setq-local lumenna--empty (plist-get list :empty))
@@ -115,6 +121,8 @@ A buffer that shows it already is shown again."
   "Put the task at point in a work block, for a sitting.")
 (lumenna-define-command lumenna-act-move-to-project "move-to-project"
   "Move the task at point to another project; its subtasks follow.")
+(lumenna-define-command lumenna-act-move-to-section "move-to-section"
+  "Put the task at point under one of its project's sections, or under none.")
 (lumenna-define-command lumenna-act-make-subtask "make-subtask"
   "Put the task at point under another.")
 (lumenna-define-command lumenna-act-wait-for "wait-for"
@@ -155,19 +163,18 @@ The other keys are the task's own actions, wherever point is.
 
 (defun lumenna--field-value (field fields)
   "What FIELD of the form holds in FIELDS, as a line says it.
-A priority is its option's words; an empty field says so."
+A choice of its own options (the priority, the section) is its option's words;
+an empty field says so."
   (let* ((key (plist-get field :key))
-         (value (plist-get fields (intern (concat ":" key)))))
-    (pcase key
-      ("priority" (let ((id (format "%s" value)))
-                    (or (plist-get (seq-find (lambda (o) (equal (plist-get o :id) id))
-                                             (append (plist-get field :options) nil))
-                                   :title)
-                        id)))
-      ;; An empty field is said as the details' own lines say one.
-      (_ (if (or (null value) (and (stringp value) (string-empty-p value)))
-             (lumenna-words :none_value)
-           (format "%s" value))))))
+         (value (plist-get fields (intern (concat ":" key))))
+         (id (format "%s" (or value ""))))
+    (cond
+     ;; An empty field is said as the details' own lines say one.
+     ((string-empty-p id) (lumenna-words :none_value))
+     ((plist-get (seq-find (lambda (o) (equal (plist-get o :id) id))
+                           (append (plist-get field :options) nil))
+                 :title))
+     (t id))))
 
 (defun lumenna--task-rows ()
   "The task's details as rows: each field of its form, then what the details
@@ -249,14 +256,16 @@ name."
   (let ((prompt (lumenna--prompt (plist-get field :hint) (plist-get field :label)))
         (example (plist-get field :example)))
     (pcase (plist-get field :key)
-      ("priority"
-       (let* ((choices (mapcar (lambda (o) (cons (plist-get o :title) (plist-get o :id)))
-                               (append (plist-get field :options) nil)))
-              (default (car (rassoc (format "%s" now) choices))))
-         (cdr (assoc (completing-read (lumenna--with-default prompt default) choices nil t nil nil default)
-                     choices))))
       ("project" (lumenna--read-project prompt now))
       ("labels" (string-join (completing-read-multiple prompt (lumenna--label-names) nil nil now) ", "))
+      ;; A choice of the options the form gives it (the priority, the section of the
+      ;; project the task is in), by their words.
+      ((guard (and (equal (plist-get field :kind) "choice") (> (length (plist-get field :options)) 0)))
+       (let* ((choices (mapcar (lambda (o) (cons (plist-get o :title) (plist-get o :id)))
+                               (append (plist-get field :options) nil)))
+              (default (car (rassoc (format "%s" (or now "")) choices))))
+         (cdr (assoc (completing-read (lumenna--with-default prompt default) choices nil t nil nil default)
+                     choices))))
       (_ (read-from-minibuffer prompt now nil nil nil (and example (not (string-empty-p example)) example))))))
 
 (defun lumenna--label-names ()
@@ -445,6 +454,8 @@ Each heading folds its totals (TAB); a total has no actions.
    ("e" (command "open-task") lumenna-act-edit)
    ("b" (command "put-in-block") lumenna-act-put-in-block)
    ("m" (command "move-to-project") lumenna-act-move-to-project)
+   ;; Beside m: a section is a place within the project m moves to.
+   ("M" (command "move-to-section") lumenna-act-move-to-section)
    ("s" (command "make-subtask") lumenna-act-make-subtask)
    ("t" (command "move-to-top") lumenna-act-move-to-top)
    ("w" (command "wait-for") lumenna-act-wait-for)
@@ -461,6 +472,7 @@ Each heading folds its totals (TAB); a total has no actions.
    ("c" (kinds "mark_done" "mark_not_done") lumenna-act-done)
    ("b" (command "put-in-block") lumenna-act-put-in-block)
    ("m" (command "move-to-project") lumenna-act-move-to-project)
+   ("M" (command "move-to-section") lumenna-act-move-to-section)
    ("s" (command "make-subtask") lumenna-act-make-subtask)
    ("t" (command "move-to-top") lumenna-act-move-to-top)
    ("w" (command "wait-for") lumenna-act-wait-for)

@@ -43,7 +43,8 @@ pub(crate) fn in_sentence_case(view: &mut ViewModel) {
     if let Some(asking) = &mut view.asking {
         asking.question = question(std::mem::replace(&mut asking.question, Question::Immediate), asking.action.as_ref());
         for choice in asking.choices.iter_mut().flat_map(|c| c.choices.iter_mut()) {
-            if choice.id == crate::asking::ANOTHER_DAY {
+            // Fixed words among names: Another Day, No Section.
+            if choice.id == crate::asking::ANOTHER_DAY || choice.id == lumenna_records::choices::NO_SECTION {
                 choice.title = sentence_case(std::mem::take(&mut choice.title));
             }
         }
@@ -81,6 +82,13 @@ pub(crate) fn in_sentence_case(view: &mut ViewModel) {
         }
         // The folder setting's button in the settings page's dialog (`dialog::settings_page`).
         settings.words.use_default_folder = sentence_case(std::mem::take(&mut settings.words.use_default_folder));
+    }
+    // A task form's choice of nothing (No Section, Not Rated) is the core's words, where every
+    // other option is a name or a single word.
+    if let Some(details) = &mut view.details {
+        for option in details.form.iter_mut().flat_map(|field| field.options.iter_mut()).filter(|option| option.id.is_empty()) {
+            option.title = sentence_case(std::mem::take(&mut option.title));
+        }
     }
     // The block form comes worded in the shell's capitals already: its heading names the block,
     // whose capitals are its own.

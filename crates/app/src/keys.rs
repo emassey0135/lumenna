@@ -138,6 +138,7 @@ pub fn what_runs(id: &str) -> Runs {
         "mark-done" => Runs::Row(&[K::MarkDone, K::MarkNotDone]),
         "put-in-block" => Runs::Row(&[K::PutInBlock]),
         "move-to-project" => Runs::Row(&[K::MoveToProject]),
+        "move-to-section" => Runs::Row(&[K::MoveToSection]),
         "make-subtask" => Runs::Row(&[K::MakeSubtaskOf]),
         "move-to-top" => Runs::Row(&[K::MoveToTopLevel]),
         "wait-for" => Runs::Row(&[K::WaitFor]),
@@ -243,6 +244,7 @@ pub const COMMANDS: &[Command] = &[
     command("save-task", "Save Changes", false),
     command("put-in-block", "Put in a Block", true),
     command("move-to-project", "Move to Project", true),
+    command("move-to-section", "Move to Section", true),
     command("make-subtask", "Make Subtask Of", true),
     command("move-to-top", "Move to Top Level", false),
     command("wait-for", "Wait For", true),
@@ -318,7 +320,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         group: Group::Task,
         items: &[
-            "mark-done", "open-task", "save-task", SEPARATOR, "put-in-block", "move-to-project", "make-subtask", "move-to-top",
+            "mark-done", "open-task", "save-task", SEPARATOR, "put-in-block", "move-to-project", "move-to-section", "make-subtask", "move-to-top",
             "wait-for", SEPARATOR, "reconsider", "mark-reviewed", SEPARATOR, "trash-task", "restore-task", "erase-task", "erase-permanently",
         ],
     },

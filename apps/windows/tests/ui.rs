@@ -37,6 +37,7 @@ const GO_HISTORY: &str = "cmd:146";
 const GO_UPCOMING: &str = "cmd:149";
 const PUT_IN_BLOCK: &str = "cmd:169";
 const ERASE_PERMANENTLY: &str = "cmd:171";
+const MOVE_TO_SECTION: &str = "cmd:175";
 
 /// A running app on a store of its own.
 struct App {
@@ -1948,4 +1949,69 @@ fn upcoming_lists_the_tasks_due_and_starting_each_day_with_no_filter() {
     assert!(rows.iter().any(|row| row.contains("Pay rent")), "the task due tomorrow: {rows:#?}");
     assert!(rows.iter().any(|row| row.contains("Draft the essay")), "the task starting tomorrow: {rows:#?}");
     assert!(!lines.iter().any(|l| l.contains("Edit 'Filter")), "Upcoming has no filter: {lines:#?}");
+    // Each day heads its tasks, as the app marks it; a task is no heading.
+    assert!(rows.iter().any(|row| row.contains(" heading ")), "a day is a heading: {rows:#?}");
+    assert!(rows.iter().filter(|row| row.contains("Pay rent") || row.contains("Draft the essay")).all(|row| !row.contains(" heading ")), "{rows:#?}");
+}
+
+/// The rows of the tree called `name` in the main window, once it is shown.
+fn rows_of(app: &App, name: &str) -> Vec<String> {
+    let tree = format!("Tree '{name}'");
+    let lines = automation::wait(Duration::from_secs(5), || {
+        let lines = app.automation.dump(app.window, 10);
+        lines.iter().any(|l| l.trim_start().starts_with(&tree)).then_some(lines)
+    })
+    .unwrap_or_else(|| panic!("{name} is shown"));
+    lines.into_iter().skip_while(|l| !l.trim_start().starts_with(&tree)).skip(1).take_while(|l| l.contains("TreeItem")).collect()
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_task_menu_moves_to_one() {
+    let app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+        add(lumenna, "Buy milk");
+        add(lumenna, "Prune roses #Garden");
+        lumenna.add_section("Garden", "Spring").unwrap();
+        lumenna.add_section("Garden", "Autumn").unwrap();
+        let rows = lumenna.list_tasks("").unwrap().rows;
+        let roses = rows.iter().find(|r| r.title == "Prune roses").unwrap().id.clone();
+        lumenna.move_task_to_section(&roses, Some("Spring")).unwrap();
+    });
+    let section = |lines: &[String]| lines.iter().find(|l| l.trim_start().starts_with("ComboBox 'Section:'")).cloned();
+
+    // The Inbox has no sections, so its task's details have no Section.
+    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down"]);
+    assert!(app.focus().contains("TreeItem 'Inbox"), "{}", app.focus());
+    app.post(&["f6", "home", "f6"]);
+    assert!(app.focus().starts_with("Edit 'Title:'") && app.focus().contains("Buy milk"), "{}", app.focus());
+    let lines = app.automation.dump(app.window, 10);
+    assert_eq!(section(&lines), None, "{lines:#?}");
+
+    // Garden's section heads its task, and is a heading.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
+    assert!(app.focus().contains("TreeItem 'Garden"), "{}", app.focus());
+    let rows = rows_of(&app, "Garden");
+    let spring = rows.iter().find(|row| row.contains("TreeItem 'Spring")).unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(spring.contains(" heading "), "the section is a heading: {spring}");
+    let roses = rows.iter().find(|row| row.contains("TreeItem 'Prune roses")).unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(!roses.contains(" heading "), "its task is not: {roses}");
+
+    // Its task's details offer the project's sections, its own chosen.
+    app.post(&["f6", "home", "down"]);
+    assert!(app.focus().contains("TreeItem 'Prune roses"), "{}", app.focus());
+    app.post(&["f6"]);
+    let shown = automation::wait(Duration::from_secs(5), || section(&app.automation.dump(app.window, 10)));
+    let shown = shown.unwrap_or_else(|| panic!("a Section field: {:#?}", app.automation.dump(app.window, 10)));
+    assert!(shown.contains("Spring"), "its own section chosen: {shown}");
+
+    // Move to Section, the Task menu's, offers the project's other sections.
+    app.post(&["f6", "f6", MOVE_TO_SECTION]);
+    let offered = automation::wait(Duration::from_secs(5), || {
+        let picker = app.front();
+        picker.iter().any(|l| l.trim_start().starts_with("ListItem") && l.contains("Autumn")).then_some(picker)
+    });
+    assert!(offered.is_some(), "Autumn is offered: {:#?}", app.front());
+    app.post(&["esc"]);
 }
