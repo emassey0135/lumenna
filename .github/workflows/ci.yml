@@ -78,10 +78,10 @@ jobs:
           # Where the Rust workspace's tests run, Intel macOS on master alone.
           rust='{ "name": "Linux x86_64", "os": "ubuntu-24.04", "exclude": "" },
             { "name": "Linux arm64", "os": "ubuntu-24.04-arm", "exclude": "" },
-            { "name": "macOS arm64", "os": "macos-15", "exclude": "--exclude lumenna-gtk" },
-            { "name": "Windows x86_64", "os": "windows-2025", "exclude": "--exclude lumenna-gtk" },
-            { "name": "Windows arm64", "os": "windows-11-arm", "exclude": "--exclude lumenna-gtk" }'
-          intel='{ "name": "macOS x86_64", "os": "macos-15-intel", "exclude": "--exclude lumenna-gtk" }'
+            { "name": "macOS arm64", "os": "macos-15", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
+            { "name": "Windows x86_64", "os": "windows-2025", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
+            { "name": "Windows arm64", "os": "windows-11-arm", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
+          intel='{ "name": "macOS x86_64", "os": "macos-15-intel", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
           if [ "$GITHUB_REF" = refs/heads/master ] || [ "$GITHUB_EVENT_NAME" != push ] || ! git rev-parse -q --verify origin/master >/dev/null; then
             for group in $groups full; do echo "$group=true" >> "$GITHUB_OUTPUT"; done
             echo "rust=[$(echo "$rust, $intel" | tr -d '\n')]" >> "$GITHUB_OUTPUT"
@@ -96,7 +96,7 @@ jobs:
           has() { if echo "$changed" | grep -qE "$1"; then echo true; else echo false; fi; }
           {
             echo "core=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)')"
-            echo "rust_apps=$(has '^apps/(windows|gtk|cli|web/core)/')"
+            echo "rust_apps=$(has '^apps/(windows|gtk|cli|web/core|bread)/')"
             echo "apple=$(has '^apps/apple/')"
             echo "android=$(has '^apps/android/')"
             echo "windows=$(has '^apps/windows/')"

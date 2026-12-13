@@ -1,48 +1,42 @@
-[workspace]
-members = ["."]
-
 [package]
 name = "lumenna-bread"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.90"
-license = "AGPL-3.0-or-later"
-description = "Lumenna for HumanWare braille readers running Cellshock's Bread runtime: tasks, and the time blocks you work through them in"
-authors = ["Elijah Massey"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lumenna for HumanWare braille readers unlocked with Leaven, drawing the Crux app through the Bread SDK."
 publish = false
 
+# Not "lumenna", which is the Windows app's program in this workspace. cargo-bread finds it by
+# this name, and package.yaml installs it as `lumenna`.
 [[bin]]
-name = "lumenna"
+name = "lumenna-bread"
 path = "src/main.rs"
 
 [dependencies]
-bread-app = { git = "ssh://git@github.com/LibreBraille/bread-app.git" }
-bread-ui = { git = "ssh://git@github.com/LibreBraille/bread-ui.git" }
-jiff = "1"
+bread-app = { git = "https://git.librebraille.org/LibreBraille/bread-app.git" }
+bread-ui = { git = "https://git.librebraille.org/LibreBraille/bread-ui.git" }
+jiff.workspace = true
 # The Crux app over this device's store, linked as Rust as the Windows and GTK apps link it, with
 # the network: the reader pairs and syncs over Wi-Fi as any other device does.
-lumenna-ffi = { path = "../lumenna/crates/ffi", features = ["network"] }
+lumenna-ffi = { path = "../../crates/ffi", features = ["network"] }
 # What the app's view model and lines are, and how every line reads.
-lumenna-app = { path = "../lumenna/crates/app" }
+lumenna-app = { path = "../../crates/app" }
 # The records the app's view is made of.
-lumenna-records = { path = "../lumenna/crates/records" }
+lumenna-records.workspace = true
 
-# For `cargo bread build` (bread-app's cargo-bread), which package.yaml's pipeline runs. The package,
-# its menu row and its D-Bus name are package.yaml's (breadpkg).
+# For `cargo bread build` (bread-app's cargo-bread), which package.yaml's pipeline runs. It builds
+# with the workspace's release profile, keeping the symbols to check the program for instructions
+# the readers lack, and strips it itself. The package, its menu row and its D-Bus name are
+# package.yaml's (breadpkg).
 [package.metadata.bread]
 # ring (Iroh's TLS and QUIC) carries NEON code of its own, which it runs only once it has found the
 # CPU has NEON (`ring_core_*_neon_available`); the readers have none, so it never does.
 checked-simd = ["ring_core_*neon*", "ring_core_*NEON*", "ring_core_*vpaes_*", "ring_core_*bsaes_*", "_vpaes_*", "_bsaes_*"]
 
-# As Lumenna's own release builds: whole-program, one codegen unit. Symbols stay for cargo-bread,
-# which checks the program for instructions the readers lack and strips it itself.
-[profile.release]
-lto = "fat"
-codegen-units = 1
-
-[profile.dev]
-debug = "line-tables-only"
-incremental = false
+[lints]
+workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true

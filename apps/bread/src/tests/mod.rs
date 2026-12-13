@@ -1,6 +1,6 @@
 //! The shell over a real store, on a fake reader: events in as the firmware sends them, and what
 //! the reader then shows, as a person would find it. As Lumenna's own flow tests, but through this
-//! shell's screens; the firmware itself is bread-ui's and Cellshock's to test.
+//! shell's screens; the firmware itself is bread-ui's and the Bread SDK's to test.
 
 mod reader;
 

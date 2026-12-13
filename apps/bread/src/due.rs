@@ -1,5 +1,5 @@
 //! Reminders: looked for every half minute, whether Lumenna is in front or not (the app runs as a
-//! daemon, as Cellshock's own apps do), and shown over whatever the reader is doing, the phone's
+//! daemon, as the readers' own apps do), and shown over whatever the reader is doing, the phone's
 //! braille terminal included, since a reminder is meant to interrupt.
 //!
 //! Each reminder due is the notification centre's question with its alert (a long beep and a long

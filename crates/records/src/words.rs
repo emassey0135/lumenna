@@ -965,8 +965,15 @@ mod tests {
         let pyproject = repo_file("apps/btspeak/pyproject.toml");
         assert!(has_line(&pyproject, &format!("version = \"{}\"", m.version)), "BTSpeak's version");
         assert!(pyproject.contains(&format!("name = \"{}\"", m.publisher)), "BTSpeak's author");
-        for crate_manifest in ["apps/cli/Cargo.toml", "apps/windows/Cargo.toml", "apps/gtk/Cargo.toml"] {
+        for crate_manifest in ["apps/cli/Cargo.toml", "apps/windows/Cargo.toml", "apps/gtk/Cargo.toml", "apps/bread/Cargo.toml"] {
             assert!(has_line(&repo_file(crate_manifest), &format!("version = \"{}\"", m.version)), "{crate_manifest}'s version");
+        }
+        // The readers' package: the version with the package's own release after it, which opkg
+        // compares, and the description, name and licence.
+        let recipe = repo_file("apps/bread/package.yaml");
+        assert!(recipe.contains(&format!("  version: \"{}-", m.version)), "the readers' package's version");
+        for part in [format!("description: {}", m.description), format!("name: {}", m.name), format!("maintainer: {}", m.publisher), format!("license: {}", m.licence)] {
+            assert!(recipe.contains(&part), "the readers' package says {part}");
         }
         // The Apple apps read it from here as they build (apps/apple/metadata.sh, an xcconfig
         // XcodeGen and every build write afresh), so their files name the setting, not a copy.

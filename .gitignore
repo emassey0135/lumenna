@@ -15,3 +15,6 @@ apps/apple/build/
 
 # Byte-compiled Emacs Lisp, as CI and package.el make it.
 *.elc
+
+# The readers' packages, as breadpkg builds them.
+apps/bread/dist/

@@ -63,6 +63,8 @@ apps/apple/     the iOS, macOS and watchOS apps over the Crux app's Swift bindin
                 between them.
 apps/windows/   the Win32 app, over the Crux app (crates/ffi, linked as Rust).
 apps/gtk/       the Linux app, GTK 4, drawn from the Crux app.
+apps/bread/     the HumanWare braille readers' app (unlocked with Leaven), over the Crux app (crates/ffi,
+                linked as Rust) in the readers' own widgets through LibreBraille's bread-ui.
 apps/web/       the web client: the core in WASM (core/), TypeScript and React Aria over it.
 ```
 
@@ -595,7 +597,8 @@ devices run), `lum` universal on macOS, the Windows installer (the app and `lum`
 Setup), the MSIX for the Store and a `lum` zip, the GTK app as an AppImage and a Flatpak
 bundle, each on both architectures, the iPhone app with
 its watch app for devices, the Mac app for both architectures, `lum` inside it, as a disk image,
-Android's App Bundles and APKs, and the web client. Each is checked as a person would get it
+Android's App Bundles and APKs, the braille readers' package (an `.ipk`, built by breadpkg and
+cargo-bread), and the web client. Each is checked as a person would get it
 (installed, unpacked or started) before it is kept. A new platform's build goes there too.
 
 `[profile.dev]` sets `debug = "line-tables-only"` and `incremental = false` for the BTSpeak's

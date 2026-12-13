@@ -1,6 +1,7 @@
-//! Lumenna for HumanWare braille readers running Cellshock's Bread runtime (the NLS eReader, the
+//! Lumenna for HumanWare braille readers unlocked with Leaven (the NLS eReader, the
 //! Mantis Q40, the Chameleon 20, the BrailleOne and the Brailliant BI 20X and 40X), drawn from
-//! the Crux app (`lumenna-ffi`, linked as Rust) in the reader's own widgets through bread-ui.
+//! the Crux app (`lumenna-ffi`, linked as Rust) in the reader's own widgets through bread-ui, over
+//! the Bread SDK's runtime.
 //!
 //! The screens are bread-ui's stack over [`state::Lumenna`]: what is shown is the app's view,
 //! this decides only how it is laid out on the reader's lists, dialogs and menus.

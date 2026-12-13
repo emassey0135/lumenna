@@ -539,6 +539,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "bread-app"
+version = "0.1.0"
+source = "git+https://git.librebraille.org/LibreBraille/bread-app.git#c979e84f72e115b646010b9d8026311fd37e643f"
+dependencies = [
+ "bread-sys",
+ "libc",
+]
+
+[[package]]
+name = "bread-sys"
+version = "0.1.0"
+source = "git+https://git.librebraille.org/LibreBraille/bread-sys.git#af9dcb27281e80d55947c97b529d644b41aa1041"
+
+[[package]]
+name = "bread-ui"
+version = "0.1.0"
+source = "git+https://git.librebraille.org/LibreBraille/bread-ui.git#a4d34a91aef7cc213861c61013bc5eac969a3d38"
+dependencies = [
+ "bread-app",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2813,6 +2835,19 @@ dependencies = [
  "lumenna-records",
  "serde",
  "serde_bytes",
+]
+
+[[package]]
+name = "lumenna-bread"
+version = "0.1.0"
+dependencies = [
+ "bread-app",
+ "bread-ui",
+ "jiff",
+ "lumenna-app",
+ "lumenna-ffi",
+ "lumenna-records",
+ "tempfile",
 ]
 
 [[package]]
