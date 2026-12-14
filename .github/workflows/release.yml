@@ -495,8 +495,8 @@ jobs:
           breadpkg lint "$ipk"
           unpacked="$RUNNER_TEMP/unpacked"
           mkdir -p "$unpacked" && cd "$unpacked"
-          # opkg reads an ipk made as ar or as a gzipped tar; breadpkg makes the tar.
-          { ar x "$ipk" 2>/dev/null || tar -xzf "$ipk"; } && mkdir data && tar -xzf ./data.tar.gz -C data
+          # An ipk for Entware's opkg, which Leaven installs with, is a gzipped tar, as OpenWrt's are.
+          tar -xzf "$ipk" && mkdir data && tar -xzf ./data.tar.gz -C data
           file data/opt/lib/lumenna/lumenna | tee /dev/stderr | grep -q "ELF 32-bit LSB.*ARM.*EABI5"
           readelf -A data/opt/lib/lumenna/lumenna | grep -q "Tag_ABI_VFP_args: VFP registers"
       - uses: actions/upload-artifact@v7
