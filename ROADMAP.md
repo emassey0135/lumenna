@@ -14,9 +14,10 @@ The order, and why:
 3. **Smaller gaps**, between the larger pieces.
 4. **The watches**: what only a real watch can show.
 5. **Integrations**, once reminders and the planner exist for them to expose.
-6. **Before others use it**: packaging, a relay of our own, installing the web client.
-7. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
-8. **Only when needed**: performance and network extras.
+6. **The timeline and calendars**: the day drawn to scale, and weeks, months and years.
+7. **Before others use it**: packaging, the manual, a relay of our own, installing the web client.
+8. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
+9. **Only when needed**: performance and network extras.
 
 ## 1. Safeguards
 
@@ -163,8 +164,8 @@ Each is a thin adapter over the command surface.
     any cloud assistant.
 
     Call it the *enclave peer*. Being a device that is always awake, it is more than an MCP
-    server: it is the always-on peer for someone without one (section 6), the sender of
-    the web client's reminder wake-ups, at the moment each is due (section 7), and a peer every
+    server: it is the always-on peer for someone without one (section 7), the sender of
+    the web client's reminder wake-ups, at the moment each is due (section 8), and a peer every
     device can reach to sync without two of the person's own being awake at once. It keeps its
     copy of the store in the encrypted store, so a stopped or moved enclave loses nothing and
     the operator still holds only ciphertext.
@@ -221,7 +222,7 @@ Each is a thin adapter over the command surface.
   - With nothing resident, hooks run late over the backlog; there is no ordering across
     devices; an always-on peer is the best host.
 - **Calendar import**, read-only first (so the planner knows about real meetings), through
-  `ExternalRef` (EventKit, CalDAV, ICS URL), which exists in the model only; `lum calendar
+  `ExternalRef` (EventKit, CalDAV, Exchange, ICS URL), which exists in the model only; `lum calendar
   add|list|rm`. Read-only must be enforced on edit. Two-way sync is a separate project.
   Importing an `.ics` file first, which Google Calendar exports and which needs no API.
   Google Calendar's API is open to any project, but its scopes are sensitive: an app used by
@@ -248,7 +249,53 @@ Each is a thin adapter over the command surface.
   as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
   "Only when needed".
 
-## 6. Before others use it
+## 6. The timeline and calendars
+
+- **A visual, proportional timeline** on every platform, Tiimo or Structured style: the day
+  drawn to scale beside the list every day view is now, perhaps the most valuable addition for
+  people with ADHD. A second way to see the day, never in place of the list: a screen reader
+  and the keyboard move through the same rows either way. The layout is the core's, as
+  records (where each block starts and ends as a share of the day, lanes beside each other
+  where blocks overlap, the line for now), so a platform only draws it: SwiftUI's and Compose's
+  own layouts or a canvas, CSS positioning on the web, a custom GTK 4 widget, a Direct2D window
+  on Windows (which already draws emoji with it), a watch's narrow bar, and in Emacs a text
+  timeline of a line per quarter or half hour.
+- **Week, month and year views**: listings of days, each row the core's summary of a day
+  ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved
+  through by day, week and month in words. A platform that draws grids draws one, each cell
+  one stop saying its row; a screen reader is read the listing, as an agenda, which is what
+  blind users of Google Calendar and Thunderbird are pointed to.
+- **What a calendar has that blocks lack**, none of it needing a server:
+  - All-day blocks, and blocks over several days.
+  - A time zone of its own on a block, kept when the person travels.
+  - A location, opened in the platform's maps.
+  - Travel time before a block, kept free as a buffer the planner respects.
+  - A meeting link, opened rather than hosted.
+  - Sets of calendars, shown or hidden together, as filters over blocks and imported events.
+  - Subscribed calendars (holidays, a team's published calendar) and read-only CalDAV, Google
+    and Exchange accounts, through calendar import (Integrations), each device logging in itself.
+
+  Calendar export stays decided against: Lumenna's blocks become the person's calendar, and
+  what others put on theirs comes in read-only.
+
+## 7. Before others use it
+
+- **The manual**: every feature and every platform, written once as Markdown topics (one per
+  file, linked as BTSpeak's help already is), built in CI with Pandoc into each platform's own
+  help, platform passages marked as Pandoc's fenced divs. Every key and command table is made
+  from the core's own (`keys::MENUS`, `key_help`, `ShellWords`), never written by hand, and a
+  test holds the manual to them. Where each goes:
+  - HTML pages in the app, opened in the browser by F1 or Help, on Windows (not CHM: unmaintained,
+    and locked down until its contents break) and GTK (not Mallard and Yelp, which GNOME no
+    longer maintains), and from the web client's Help.
+  - The Mac's own help window over the same HTML (not a Help Book, which now opens in the Tips
+    app, reported barely usable with VoiceOver), and a web view inside the app on the iPhone,
+    the iPad and Android; a watch hands off to its phone.
+  - An Info manual through Texinfo for Emacs (`C-h i`), `man lum` for `lum`, and
+    `about_Lumenna.help.txt` for the PowerShell module.
+  - BTSpeak's help topics (H-Chord); the Orbit devices, the BrailleSense and the braille readers
+    show the same topics as lines.
+  - EPUB 3, and braille-ready BRF through liblouis, to download.
 
 - **Packaging**, platform by platform. `release.yml` builds every app unsigned, each checked
   as a person would get it; nothing is signed or published yet. A command-line user has no app
@@ -357,7 +404,7 @@ Each is a thin adapter over the command surface.
 - **An IndexedDB fallback for the web client**, only for a browser without sync access handles
   someone needs: Chromium, Firefox and WebKit all run the suite in CI.
 
-## 7. The encrypted store and accounts
+## 8. The encrypted store and accounts
 
 Storage for change chunks that are encrypted before they leave a device, addressed by hash
 and served on request. It never runs Automerge and never holds a key, so it is encrypted at
@@ -446,7 +493,7 @@ What the web client gains from it:
 - **Verifiability**: subresource integrity and a published bundle hash, and a one-time plain
   notice at sign-in that a web client is harder to verify than a native one.
 
-## 8. Only when needed
+## 9. Only when needed
 
 - **Watching the WAL** (inotify, FSEvents, `ReadDirectoryChangesW`) instead of polling
   `data_version` every second; keep the poll where watching is unreliable, such as network
@@ -479,8 +526,16 @@ What the web client gains from it:
 ## Open questions
 
 - **Rotating `account_key`** after a device is stolen (above).
-- **A visual, proportional timeline**, Tiimo or Structured style, beside the list every day
-  view is now: perhaps the most valuable addition for people with ADHD.
+- **Project management for one person**, short of teams (decided against): which of these
+  make Lumenna a good project tool, as VantagePM is a team's, without assignees or roles:
+  - Milestones, dated markers inside a project.
+  - Start dates and durations, with the schedule and its critical path said in words in place
+    of a Gantt chart, built on the "waits for" a task already has.
+  - A project's status and health: how much is done, what is overdue, the next milestone.
+  - Templates (below).
+  - CSV import and export.
+  - A daily briefing, beside the glance and Energy Today.
+  - The person's own workload: hours booked in blocks against hours free.
 - **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
   Android's Play review makes it a later submission; impossible on watchOS). Places entered
   by "use my current location", not address search.
