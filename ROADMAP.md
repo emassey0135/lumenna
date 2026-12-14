@@ -255,9 +255,22 @@ Each is a thin adapter over the command surface.
   - **Invitations**: an event the person does not organise is only answered, never changed; one
     they organise sends its updates through the server (Google's and Graph's own, CalDAV's
     scheduling extension), not through Lumenna.
-  - **Knowing what changed** without a server of Lumenna's for push notifications: sync tokens
-    (Google's, Graph's delta, CalDAV's `sync-collection`), polled, over a window of time (the
-    past month and the year ahead) rather than every event ever.
+  - **Knowing what changed**: sync tokens (Google's, Graph's delta, CalDAV's `sync-collection`),
+    over a window of time (the past month and the year ahead) rather than every event ever.
+    Polled at first; once the encrypted store exists, it is the public address Google's watch
+    channels and Graph's change notifications call (answering Graph's validation, the device
+    renewing Graph's subscriptions, which last about three days), passing each on as a wake-up
+    with no content. Neither carries an event, only that a calendar changed, which the store
+    learns of its own syncing anyway. CalDAV has no push of its own, so it stays polled.
+  - **Verification**, the one step that is not implementation. Google: Calendar's scopes are
+    sensitive, not restricted, so no paid security assessment, only Google's review (3 to 5
+    working days, as it says): `lumenna.app` verified as ours, a homepage and a privacy policy
+    on it, each scope's need explained, and an unlisted video of the sign-in and of what each
+    scope is used for; and again whenever a scope is added. Microsoft: an app registration,
+    and publisher verification (free, through a Partner Center account whose email is on
+    `lumenna.app`), without which most organisations' people cannot consent to it themselves;
+    whether an individual developer can hold that account is unchecked. An organisation that
+    blocks outside apps blocks Lumenna too, as it would any.
   - Undo of a synced change writes the other side back to the server like any edit; erasing
     permanently erases Lumenna's copy and offers to delete the server's.
 - **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
