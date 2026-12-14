@@ -273,6 +273,8 @@ Each is a thin adapter over the command surface.
       VantagePM: read-only, never written, since its sync writes the whole file back and either
       would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
       documented export from VantagePM is worth asking for first.
+  - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
+    would read another app's private data; revisit if Cultured Code ships one.
 - **Two-way with the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
   which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
   chose, and its accessibility is the trouble, so this reaches more people than any team tool
@@ -281,8 +283,6 @@ Each is a thin adapter over the command surface.
   own fields (estimate, sittings, energy) stay Lumenna's. Each through its own API and the
   person's own sign-in (OAuth, or a token where the tool gives one), from the device that
   holds the sign-in; a record keyed by the tool's identifier, so devices agree.
-  - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
-    would read another app's private data; revisit if Cultured Code ships one.
 - **Capture from other apps**: an iOS and Mac share extension and an Android share target
   that take a page's or a selection's text as a quick-add line (read back before it is added,
   as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
@@ -582,7 +582,7 @@ What the web client gains from it:
 ## Open questions
 
 - **Rotating `account_key`** after a device is stolen (above).
-- **Project management for one person**, short of teams (decided against): which of these
+- **Project management for one person**, short of a team project manager (decided against): which of these
   make Lumenna a good project tool, as VantagePM is a team's, without assignees or roles:
   - Milestones, dated markers inside a project.
   - Start dates and durations, with the schedule and its critical path said in words in place
