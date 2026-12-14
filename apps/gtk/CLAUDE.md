@@ -122,13 +122,16 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   turned it off in the desktop's settings, the record is forgotten and the setting told it is
   off. A portal that cannot be reached changes nothing.
 - **The Flatpak** (`flatpak/dev.emassey0135.Lumenna.yml`, GNOME 51, `lum` beside the app,
-  `data/…metainfo.xml` for app stores) is for a repository of our own: it fetches crates as it
-  builds, which Flathub refuses. Its store is the sandbox's, `~/.var/app/<id>/data/lumenna`;
+  `data/…metainfo.xml` for app stores) is for a repository of our own: it fetches crates, and Rust
+  through rustup, as it builds, which Flathub refuses (the SDK's rust-stable extension lags
+  the workspace's `rust-version`). Its store is the sandbox's, `~/.var/app/<id>/data/lumenna`;
   its tray serves without a well-known name (`disable_dbus_name`), which a sandbox cannot own.
   `flatpak-builder` needs `--disable-rofiles-fuse` where FUSE mounts are refused (a VM's
   shared folder). `release.yml` builds its bundle in Flatpak's own container (GNOME 51) on each
   architecture's runner, installs it, and has `lum` add a task in the sandbox; uninstalling it
-  there wants a session bus, which a CI container lacks, and the container goes anyway.
+  there wants a session bus, which a CI container lacks, and the container goes anyway. The
+  image's `/var/lib/flatpak` is a volume of the job's, since on the image's overlay updating a
+  runtime it installed fails ("Invalid cross-device link").
 - **The AppImage** (`release.yml`'s GTK job), the release beside the Flatpak. No tarball: the
   AppImage is the program alone with GTK inside, and `install.sh` is for a checkout.
   `linuxdeploy`'s GTK plugin gathers GTK 4 and libadwaita into the AppDir, `appimagetool` packs it with the static runtime, which needs no

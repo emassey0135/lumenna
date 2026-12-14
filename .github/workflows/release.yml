@@ -429,6 +429,12 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
+      # The image's runtimes, on a volume of their own: Docker fills a new volume with what the
+      # image holds there, and a volume is no overlay, where updating a runtime the image
+      # installed fails renaming across its layers ("Invalid cross-device link") whenever
+      # Flathub's is newer than the image's.
+      volumes:
+        - /var/lib/flatpak
     steps:
       - uses: actions/checkout@v7
       - name: Its version, for the bundle's name

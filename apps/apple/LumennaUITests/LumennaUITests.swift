@@ -248,6 +248,7 @@ final class LumennaUITests: XCTestCase {
         if !title.waitForExistence(timeout: 5) {
             XCTFail("no Title field in:\n\(app.debugDescription)")
         }
+        filled(title, with: "draft")
         // A double tap selects the word, so what is typed replaces it wherever the cursor was.
         title.doubleTap()
         title.typeText("draft the essay")
@@ -261,12 +262,23 @@ final class LumennaUITests: XCTestCase {
         row("draft").tap()
         let title = app.textFields["Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
+        filled(title, with: "draft")
         title.doubleTap()
         // Return saves rather than starting a second line.
         title.typeText("draft the essay\n")
         XCTAssertEqual(title.value as? String, "draft the essay")
         goBack()
         XCTAssertTrue(row("draft the essay").waitForExistence(timeout: 5))
+    }
+
+    /// Waits for the form to hold the task's own value. The form takes the app's values once
+    /// the app is still (`TaskForm.fill`), a moment after its fields exist on a slow runner: a
+    /// double tap on the field still empty selected nothing, the value then came in behind the
+    /// cursor, and "draft the essay" was typed in front of it ("draft the essay draft").
+    private func filled(_ field: XCUIElement, with value: String) {
+        let has = NSPredicate(format: "value == %@", value)
+        let filled = expectation(for: has, evaluatedWith: field)
+        wait(for: [filled], timeout: 10)
     }
 
     func testATasksProjectIsChosenFromTheProjects() throws {
