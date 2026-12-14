@@ -268,9 +268,13 @@ Each is a thin adapter over the command surface.
     on it, each scope's need explained, and an unlisted video of the sign-in and of what each
     scope is used for; and again whenever a scope is added. Microsoft: an app registration,
     and publisher verification (free, through a Partner Center account whose email is on
-    `lumenna.app`), without which most organisations' people cannot consent to it themselves;
-    whether an individual developer can hold that account is unchecked. An organisation that
-    blocks outside apps blocks Lumenna too, as it would any.
+    `lumenna.app`), without which most organisations' people cannot consent to it themselves.
+    That account is a business's: Partner Center verifies a legally registered business from
+    its formation documents, and Microsoft documents no path for an individual, so work and
+    school accounts wait on Lumenna having one; a personal Microsoft account (Outlook.com)
+    consents to an unverified app, and an organisation's administrator can approve one for
+    everyone there. An organisation that blocks outside apps blocks Lumenna too, as it would
+    any.
   - Undo of a synced change writes the other side back to the server like any edit; erasing
     permanently erases Lumenna's copy and offers to delete the server's.
 - **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
