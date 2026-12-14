@@ -228,6 +228,28 @@ Each is a thin adapter over the command surface.
   Google Calendar's API is open to any project, but its scopes are sensitive: an app used by
   the public needs Google's OAuth verification (no paid audit), and an unverified one is
   limited to 100 people and warns them. PKCE serves a desktop app that cannot keep a secret.
+- **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
+  subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
+  a personal token (as good as the password, and some schools forbid putting one in an app)
+  or a developer key from each school. What Canvas writes (`app/models/calendar_event.rb`):
+  - Each entry's UID names its kind: `event-assignment-<id>`, `event-assignment-override-<id>`
+    (a date of its own for some students) and `event-sub-assignment-<id>` are assignments, made
+    tasks with a due date and time; `event-calendar-event-<id>` is an event, made an event block
+    (anchored, taking no tasks), all-day where Canvas writes a date alone. Any other feed's
+    entries go by the standard: a `VTODO` is a task, a `VEVENT` an event block.
+  - Each title ends in its course's code (`Lab report 3 [BIOS 101]`): cut from the title, it
+    names a project made the first time it is seen, which the person may rename.
+  - Times come in UTC.
+
+  Each record is keyed by its UID (`ExternalRef`), so two devices fetching the feed at once
+  make one task. Canvas owns only what it says (an assignment's title and due date, an event's
+  time), which a fetch updates through `put` with the version last fetched as `before`; the
+  person's own fields (priority, estimate, sittings, notes, energy, labels) are never touched,
+  and an imported event block is read-only. Done is the person's: the feed says nothing of
+  submissions, and a fetch never undoes it. The feed keeps only 30 days back, so an entry gone
+  from the past is left alone, and one gone from the future goes to the trash, never erased.
+  The address is a secret, kept as a credential and shown only in its own setting. Moodle has
+  a calendar export of the same kind; Blackboard and D2L Brightspace are unchecked.
 - **Imports from other systems**, each from what that system can actually export:
   - **Todoist** first, through its public API and a personal API token the person copies from
     Todoist's settings, so nothing needs registering (check the current API version when
@@ -563,6 +585,11 @@ What the web client gains from it:
   - CSV import and export.
   - A daily briefing, beside the glance and Energy Today.
   - The person's own workload: hours booked in blocks against hours free.
+  - Looking forward across weeks: with the blocks as they are, when a project or a task with
+    its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
+    that admits them and what each waits for, said with the tasks that hold the finish back.
+    The planner's own reckoning carried past today, still only told, never written: no date is
+    set by it.
 - **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
   Android's Play review makes it a later submission; impossible on watchOS). Places entered
   by "use my current location", not address search.
