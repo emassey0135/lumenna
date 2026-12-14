@@ -1,0 +1,183 @@
+//! Reminders: looked for every half minute, whether Lumenna is in front or not (the app runs as a
+//! daemon, as the readers' own apps do), and shown over whatever the reader is doing, the phone's
+//! braille terminal included, since a reminder is meant to interrupt.
+//!
+//! Each reminder due is the notification centre's question with its alert (a long beep and a long
+//! vibration on the eReader): its first answer opens Lumenna on the reminders due, at it, for every
+//! action; Exit (the E chord) or the second answer dismisses it. A summary of what was missed (the
+//! reader was asleep, which Lumenna never wakes it from) is a toast. Reminders due are also a list
+//! of their own, each reminder's buttons its actions, handed back by their ids.
+
+use std::time::Duration;
+
+use bread_ui::{Ctx, Feedback, Item, Notice, Screen, View};
+use lumenna_app::{DueEvent, Side};
+use lumenna_ffi::ShellEvent;
+
+use crate::state::Lumenna;
+
+/// How often to look for what came due.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// How many looks between asking whether an automatic backup is due: hourly.
+const BACKUP_EVERY: u32 = 120;
+
+/// Starts looking, from the moment the screens are up.
+pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.looked = jiff::Timestamp::now();
+    ui.after(LOOK_EVERY, look);
+}
+
+/// What changed elsewhere taken in, and what came due since the last look asked for.
+fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.app.tick();
+    lumenna.looks += 1;
+    if lumenna.looks.is_multiple_of(BACKUP_EVERY) {
+        back_up_if_due(lumenna, ui);
+    }
+    let since = lumenna.looked.to_string();
+    lumenna.looked = jiff::Timestamp::now();
+    lumenna.send(ShellEvent::Due(DueEvent::Look { since, now: None }));
+    ui.after(LOOK_EVERY, look);
+}
+
+/// The automatic backup, if one is due, off the app's thread; said only if it failed.
+fn back_up_if_due(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let device = std::sync::Arc::clone(&lumenna.device);
+    ui.spawn(move || device.back_up_if_due().err().map(|error| error.to_string()), |_, ui, failed| {
+        if let Some(failed) = failed {
+            ui.toast(Notice::new(lumenna_records::words::backup_failed(&failed)).log());
+        }
+    });
+}
+
+/// What came due and was not shown yet, shown: each reminder a question, a summary a toast.
+pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let new: Vec<_> = lumenna.view.due.iter().filter(|due| !lumenna.notified.contains(&due.id)).cloned().collect();
+    for due in new {
+        lumenna.notified.push(due.id.clone());
+        if !asked(&due) {
+            ui.toast(Notice::new(due.text.clone()).sound(Feedback::Code(3)).log());
+            continue;
+        }
+        let notice = Notice::new(due.text.clone()).answers(lumenna.words.braille.open_reminder.clone(), due.dismiss.clone()).sound(Feedback::Alert).log();
+        let id = due.id.clone();
+        ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| match answer {
+            Some(true) => {
+                ui.focus(lumenna.activity);
+                open(lumenna, ui);
+                lumenna.send(ShellEvent::Hold(Side::Due, id.clone()));
+            }
+            Some(false) => lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: "dismiss".to_owned() })),
+            None => {}
+        });
+    }
+    // Forget what is no longer due, so the list does not grow.
+    let due: Vec<String> = lumenna.view.due.iter().map(|due| due.id.clone()).collect();
+    lumenna.notified.retain(|id| due.contains(id));
+}
+
+/// Whether a reminder due is the notification centre's question, rather than a toast: whatever
+/// offers more than Dismiss (Snooze, Carry Forward, Replan, Stop Timer), each a button of the
+/// core's. A summary of what was missed offers Dismiss alone, as does nothing else; a sitting's
+/// planned length run out has no Snooze but its Stop Timer, so it is asked.
+fn asked(due: &lumenna_app::Due) -> bool {
+    due.buttons.iter().any(|button| button.id != "dismiss")
+}
+
+/// The reminders due, looked back for over the last day by the app's own clock as the list opens.
+pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.send(ShellEvent::Due(DueEvent::LookBack));
+    lumenna.push(ui, DueScreen { shown: false });
+}
+
+struct DueScreen {
+    /// Whether any has been shown, so that the last dealt with closes the list.
+    shown: bool,
+}
+
+impl Screen<Lumenna> for DueScreen {
+    fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
+        if !lumenna.view.due.is_empty() {
+            self.shown = true;
+        }
+        let items = lumenna
+            .view
+            .due
+            .iter()
+            .map(|due| {
+                let mut item = Item::new(due.id.clone(), due.text.clone());
+                let buttons: Vec<(String, String)> = due.buttons.iter().map(|b| (b.id.clone(), b.title.clone())).collect();
+                let (id, choices) = (due.id.clone(), buttons.clone());
+                item = item.open(move |_, ui| {
+                    let (id, choices) = (id.clone(), choices.clone());
+                    ui.choose(choices.iter().map(|(_, title)| title.clone()).collect(), 0, move |lumenna: &mut Lumenna, _, at| {
+                        if let Some((button, _)) = at.and_then(|at| choices.get(at)) {
+                            lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() }));
+                        }
+                    });
+                });
+                for (button, title) in buttons {
+                    let id = due.id.clone();
+                    item = item.action(title, move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() })));
+                }
+                item
+            })
+            .collect();
+        View::List { items, empty: lumenna.words.braille.nothing_due.clone() }
+    }
+
+    fn stands(&self, lumenna: &Lumenna) -> bool {
+        !(self.shown && lumenna.view.due.is_empty())
+    }
+
+    fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
+        if let Some(key) = key {
+            lumenna.send(ShellEvent::Hold(Side::Due, key.to_owned()));
+        }
+    }
+
+    fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.closed_screen(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenna_app::Due;
+    use lumenna_app::due::DueButton;
+
+    fn due(buttons: &[&str]) -> Due {
+        Due {
+            id: "reminder".to_owned(),
+            title: String::new(),
+            text: String::new(),
+            dismiss: String::new(),
+            snooze: None,
+            carry: None,
+            replan: None,
+            stop: None,
+            sitting: None,
+            low: None,
+            block: None,
+            firings: Vec::new(),
+            buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), said: String::new() }).collect(),
+        }
+    }
+
+    #[test]
+    fn a_summary_of_what_was_missed_offering_dismiss_alone_is_a_toast() {
+        assert!(!super::asked(&due(&["dismiss"])));
+    }
+
+    #[test]
+    fn a_timer_run_out_with_no_snooze_is_still_asked_for_its_stop_timer() {
+        assert!(super::asked(&due(&["stop", "dismiss"])));
+        assert!(super::asked(&due(&["dismiss", "snooze"])));
+    }
+
+    #[test]
+    fn the_energy_check_in_is_asked_for_its_low_today_answer() {
+        assert!(super::asked(&due(&["low", "dismiss"])));
+    }
+}

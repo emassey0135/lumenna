@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "What to build: all, or any of debian windows gtk apple android flatpak web"
+        description: "What to build: all, or any of debian windows gtk apple android flatpak bread web"
         type: string
         default: all
 
@@ -458,6 +458,52 @@ jobs:
         with:
           name: flatpak-${{ matrix.arch }}
           path: Lumenna-*.flatpak
+          retention-days: 30
+
+  # The HumanWare braille readers' package (apps/bread), as opkg installs it: breadpkg runs the
+  # recipe, whose cargo-bread builds the program for the readers' FPU (std rebuilt on nightly,
+  # through Zig for their glibc) and refuses one using what the FPU lacks.
+  bread:
+    name: Braille readers' package
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' bread ') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src, llvm-tools
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - name: breadpkg, cargo-bread and cargo-zigbuild
+        run: |
+          git clone --depth 1 https://git.librebraille.org/LibreBraille/breadpkg.git "$RUNNER_TEMP/breadpkg"
+          (cd "$RUNNER_TEMP/breadpkg" && go build -o "$HOME/.cargo/bin/breadpkg" ./src)
+          cargo install --locked cargo-zigbuild
+          cargo install --locked --git https://git.librebraille.org/LibreBraille/bread-app.git cargo-bread
+      - name: Build
+        # breadpkg clears the environment but for PATH, HOME and Rust's homes, so the workspace's
+        # -D warnings does not reach it: CI's clippy holds the crate to that.
+        run: breadpkg build apps/bread
+      - name: The package lints, and holds the readers' program
+        run: |
+          ipk=$(realpath apps/bread/dist/*.ipk)
+          breadpkg lint "$ipk"
+          unpacked="$RUNNER_TEMP/unpacked"
+          mkdir -p "$unpacked" && cd "$unpacked"
+          # An ipk for Entware's opkg, which Leaven installs with, is a gzipped tar, as OpenWrt's are.
+          tar -xzf "$ipk" && mkdir data && tar -xzf ./data.tar.gz -C data
+          # 32-bit ARM, linked against the hard-float loader the readers run.
+          file data/opt/lib/lumenna/lumenna | tee /dev/stderr \
+            | grep -q "ELF 32-bit LSB.*ARM, EABI5.*interpreter /lib/ld-linux-armhf.so.3"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bread
+          path: apps/bread/dist/*.ipk
           retention-days: 30
 
   web:

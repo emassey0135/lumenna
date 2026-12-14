@@ -64,7 +64,9 @@ final class TaskFormTests: XCTestCase {
 
         // The Inbox has no sections: the app clears the one chosen and the field goes.
         model.project = "Inbox"
-        settle { !model.form.contains { $0.key == "section" } }
+        // The field goes with the view, the value only once the app is still (`fill`), a moment
+        // later on a slow runner.
+        settle { !model.form.contains { $0.key == "section" } && model.section.isEmpty }
         XCTAssertFalse(model.form.contains { $0.key == "section" })
         XCTAssertEqual(model.section, "", "the app's cleared section, not the one chosen before")
     }
