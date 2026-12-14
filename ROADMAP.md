@@ -273,7 +273,14 @@ Each is a thin adapter over the command surface.
       VantagePM: read-only, never written, since its sync writes the whole file back and either
       would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
       documented export from VantagePM is worth asking for first.
-  - Then Jira, Linear and GitHub, which `ExternalRef` was shaped for.
+- **Two-way with the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
+  which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
+  chose, and its accessibility is the trouble, so this reaches more people than any team tool
+  of Lumenna's would: the tasks assigned to the person come in and are planned into blocks, and
+  done, or a status the tool has, goes back. Only what the tool owns is written back; Lumenna's
+  own fields (estimate, sittings, energy) stay Lumenna's. Each through its own API and the
+  person's own sign-in (OAuth, or a token where the tool gives one), from the device that
+  holds the sign-in; a record keyed by the tool's identifier, so devices agree.
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
 - **Capture from other apps**: an iOS and Mac share extension and an Android share target
@@ -600,6 +607,23 @@ What the web client gains from it:
 - **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
   Android's Play review makes it a later submission; impossible on watchOS). Places entered
   by "use my current location", not address search.
+- **Shared projects, as Todoist has them** (assignees and comments, nothing more), for a
+  household, a partner or a small group, after release and after the encrypted store, which
+  members who are rarely awake together sync through. Lumenna is one person's tasks on that
+  person's devices, and the device list, erasure and the planner assume it, so each would
+  change:
+  - A shared project is an Automerge document of its own, synced with its members' devices
+    alone, its own key wrapped for each member; the person's own documents never leave them.
+  - People, not devices, are its members, each with their devices under one identity, invited
+    by the words compared as pairing compares them.
+  - Removing a member moves what is written after to a new key; what they held stays theirs,
+    as in any end-to-end encrypted system (the group form of rotating `account_key`, above).
+  - Who may change what is checked by every device, from signed changes, since no server can
+    read to enforce it (Ink & Switch's research on access control for Automerge is the work to
+    look at first).
+  - Erasing permanently reaches only the person's own copies; a task assigned to someone
+    appears in their lists and plans into their blocks; telling someone of an assignment needs
+    something awake to send it, a member's device or the enclave peer.
 - **Attachments**, which would rest on the encrypted store as a hash-addressed blob store.
 - **Templates** for tasks and projects; try "duplicate this subtree" first.
 - **Paid hosting** of an encrypted store, and whether any app is ever paid (decide before an
@@ -613,10 +637,11 @@ What the web client gains from it:
 
 ## Decided against
 
-- **Teams** (decided 2026-10-25): shared projects, assignees and comments, as Todoist has.
-  Lumenna is one person's tasks on that person's devices; the trust boundary (the device list),
-  sync, erasure and the planner all assume it, and teams would multiply every one. Imports
-  bring someone's tasks over from a team tool; they do not make Lumenna one.
+- **A team project manager** (decided 2026-10-25, narrowed 2026-12-14): roles, workload across
+  people, reports per member, a project manager of Lumenna's own beside it. Team tools are
+  chosen by organisations, which rarely adopt one from a single developer, so a blind worker is
+  reached through the employer's tool (two-way, under Integrations). Shared projects as
+  Todoist has them are an open question.
 - **Calendar export** (decided 2026-10-25): every block mirrored onto a calendar would bury the
   meetings there, and reminders already do the alerting. Calendar import, for the planner to
   know real meetings, stays (Integrations).
