@@ -4,13 +4,13 @@
 #   flatpak-builder --user --install --force-clean build apps/gtk/flatpak/dev.emassey0135.Lumenna.yml
 #
 # For a repository of our own, not Flathub: the crates are fetched as it builds (`--share=network`
-# below), which Flathub's offline builds would refuse.
+# below), which Flathub's offline builds would refuse. So is Rust, through rustup, rather than
+# the SDK's rust-stable extension, which follows a release a few weeks behind and fell below the
+# workspace's `rust-version` (1.98 against 1.100).
 id: dev.emassey0135.Lumenna
 runtime: org.gnome.Platform
 runtime-version: "51"
 sdk: org.gnome.Sdk
-sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
 command: lumenna-gtk
 finish-args:
   # Syncing over Iroh, and finding devices on the local network (mDNS).
@@ -28,12 +28,15 @@ modules:
   - name: lumenna
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin
+      append-path: /run/build/lumenna/cargo/bin
       build-args:
         - --share=network
       env:
         CARGO_HOME: /run/build/lumenna/cargo
+        RUSTUP_HOME: /run/build/lumenna/rustup
     build-commands:
+      # Stable, as everywhere else: the toolchain is not pinned.
+      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable
       - cargo build --release --locked -p lumenna-gtk -p lumenna-cli
       - install -Dm755 target/release/lumenna-gtk /app/bin/lumenna-gtk
       - install -Dm755 target/release/lum /app/bin/lum
