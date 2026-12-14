@@ -11,13 +11,12 @@ The order, and why:
 
 1. **Safeguards**: what CI still lacks, with packaging.
 2. **Reminders**: what waits on hooks and on the encrypted store.
-3. **The planner**: one question kept for if it is needed.
-4. **Smaller gaps**, between the larger pieces.
-5. **The watches**: what only a real watch can show.
-6. **Integrations**, once reminders and the planner exist for them to expose.
-7. **Before others use it**: packaging, a relay of our own, installing the web client.
-8. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
-9. **Only when needed**: performance and network extras.
+3. **Smaller gaps**, between the larger pieces.
+4. **The watches**: what only a real watch can show.
+5. **Integrations**, once reminders and the planner exist for them to expose.
+6. **Before others use it**: packaging, a relay of our own, installing the web client.
+7. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
+8. **Only when needed**: performance and network extras.
 
 ## 1. Safeguards
 
@@ -30,10 +29,7 @@ The order, and why:
   planner's overrun warning already runs on it.
 - **The web's reminders** wait on the encrypted store (below); today one open tab delivers.
 
-## 3. Planning
-
-
-## 4. Smaller gaps
+## 3. Smaller gaps
 
 A day or less each, for between the larger pieces, except the first.
 
@@ -80,7 +76,7 @@ A day or less each, for between the larger pieces, except the first.
   speechd-el. NVDA (Windows and the web), Orca, VoiceOver on the Mac and iPhone, TalkBack,
   Emacsvox and the BTSpeak have been.
 
-## 5. The watches and the braille devices
+## 4. The watches and the braille devices
 
 - **watchOS**, in this order:
   - **On a real watch**: TN3135 is not enforced in the simulator, nor is memory, and
@@ -104,7 +100,7 @@ A day or less each, for between the larger pieces, except the first.
     once it is; tried on 40 cells alone.
   - Syncing over Iroh on Wi-Fi.
 
-## 6. Integrations
+## 5. Integrations
 
 Each is a thin adapter over the command surface.
 
@@ -167,8 +163,8 @@ Each is a thin adapter over the command surface.
     any cloud assistant.
 
     Call it the *enclave peer*. Being a device that is always awake, it is more than an MCP
-    server: it is the always-on peer for someone without one (section 7), the sender of
-    the web client's reminder wake-ups, at the moment each is due (section 8), and a peer every
+    server: it is the always-on peer for someone without one (section 6), the sender of
+    the web client's reminder wake-ups, at the moment each is due (section 7), and a peer every
     device can reach to sync without two of the person's own being awake at once. It keeps its
     copy of the store in the encrypted store, so a stopped or moved enclave loses nothing and
     the operator still holds only ciphertext.
@@ -252,7 +248,7 @@ Each is a thin adapter over the command surface.
   as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
   "Only when needed".
 
-## 7. Before others use it
+## 6. Before others use it
 
 - **Packaging**, platform by platform. `release.yml` builds every app unsigned, each checked
   as a person would get it; nothing is signed or published yet. A command-line user has no app
@@ -313,6 +309,9 @@ Each is a thin adapter over the command surface.
     inside the sandbox.
   - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
     come: the App Store's package, below.
+  - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
+    linted and checked to hold the readers' ARM hard-float program. Still to come: a feed opkg
+    finds it in, so a reader updates it with `opkg upgrade` rather than from a copied file.
   - **The web client.** Built: the static site. Still to come: serving it, from Cloudflare Pages.
 - **BTSpeak's App Store**, Blazie's, once it ships (nothing of it was in `btspeak-dev` on
   2026-10-23): an ordinary Debian package for arm64 (`Section: btspeak-apps`), named
@@ -358,7 +357,7 @@ Each is a thin adapter over the command surface.
 - **An IndexedDB fallback for the web client**, only for a browser without sync access handles
   someone needs: Chromium, Firefox and WebKit all run the suite in CI.
 
-## 8. The encrypted store and accounts
+## 7. The encrypted store and accounts
 
 Storage for change chunks that are encrypted before they leave a device, addressed by hash
 and served on request. It never runs Automerge and never holds a key, so it is encrypted at
@@ -447,7 +446,7 @@ What the web client gains from it:
 - **Verifiability**: subresource integrity and a published bundle hash, and a one-time plain
   notice at sign-in that a web client is harder to verify than a native one.
 
-## 9. Only when needed
+## 8. Only when needed
 
 - **Watching the WAL** (inotify, FSEvents, `ReadDirectoryChangesW`) instead of polling
   `data_version` every second; keep the poll where watching is unreliable, such as network
