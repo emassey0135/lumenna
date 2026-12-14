@@ -266,7 +266,12 @@ Each is a thin adapter over the command surface.
   one stop saying its row; a screen reader is read the listing, as an agenda, which is what
   blind users of Google Calendar and Thunderbird are pointed to.
 - **What a calendar has that blocks lack**, none of it needing a server:
-  - All-day blocks, and blocks over several days.
+  - All-day blocks, and blocks over several days: a day or days with no start or end, taking
+    no time on the timeline, listed before the day's timed blocks as calendars show all-day
+    events. One can hold sittings as any block does, which is "today, any time" (what a list
+    of the day's own, such as To Do's My Day, would be), so a task is never given a day of its
+    own beside its start date, due date and sittings. Plan the Day weighs one against the
+    day's free time outside its timed blocks, or a length the person gives it.
   - A time zone of its own on a block, kept when the person travels.
   - A location, opened in the platform's maps.
   - Travel time before a block, kept free as a buffer the planner respects.
