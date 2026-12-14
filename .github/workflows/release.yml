@@ -497,8 +497,9 @@ jobs:
           mkdir -p "$unpacked" && cd "$unpacked"
           # An ipk for Entware's opkg, which Leaven installs with, is a gzipped tar, as OpenWrt's are.
           tar -xzf "$ipk" && mkdir data && tar -xzf ./data.tar.gz -C data
-          file data/opt/lib/lumenna/lumenna | tee /dev/stderr | grep -q "ELF 32-bit LSB.*ARM.*EABI5"
-          readelf -A data/opt/lib/lumenna/lumenna | grep -q "Tag_ABI_VFP_args: VFP registers"
+          # 32-bit ARM, linked against the hard-float loader the readers run.
+          file data/opt/lib/lumenna/lumenna | tee /dev/stderr \
+            | grep -q "ELF 32-bit LSB.*ARM, EABI5.*interpreter /lib/ld-linux-armhf.so.3"
       - uses: actions/upload-artifact@v7
         with:
           name: bread
