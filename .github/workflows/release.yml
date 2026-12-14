@@ -491,7 +491,7 @@ jobs:
         run: breadpkg build apps/bread
       - name: The package lints, and holds the readers' program
         run: |
-          ipk=$(ls apps/bread/dist/*.ipk)
+          ipk=$(realpath apps/bread/dist/*.ipk)
           breadpkg lint "$ipk"
           unpacked="$RUNNER_TEMP/unpacked"
           mkdir -p "$unpacked" && cd "$unpacked"
