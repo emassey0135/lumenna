@@ -222,12 +222,44 @@ Each is a thin adapter over the command surface.
   - With nothing resident, hooks run late over the backlog; there is no ordering across
     devices; an always-on peer is the best host.
 - **Calendar import**, read-only first (so the planner knows about real meetings), through
-  `ExternalRef` (EventKit, CalDAV, Exchange, ICS URL), which exists in the model only; `lum calendar
-  add|list|rm`. Read-only must be enforced on edit. Two-way sync is a separate project.
-  Importing an `.ics` file first, which Google Calendar exports and which needs no API.
-  Google Calendar's API is open to any project, but its scopes are sensitive: an app used by
-  the public needs Google's OAuth verification (no paid audit), and an unverified one is
-  limited to 100 people and warns them. PKCE serves a desktop app that cannot keep a secret.
+  `ExternalRef` (EventKit, CalDAV, Exchange, ICS URL), which exists in the model only; `lum
+  calendar add|list|rm`. Read-only must be enforced on edit. Importing an `.ics` file first,
+  which Google Calendar exports and which needs no API. Google Calendar's API is open to any
+  project, but its scopes are sensitive: an app used by the public needs Google's OAuth
+  verification (no paid audit), and an unverified one is limited to 100 people and warns them.
+  PKCE serves a desktop app that cannot keep a secret.
+- **Two-way calendar sync**, after read-only import, on the same accounts: the person's events
+  edited in Lumenna and written back, invitations accepted or declined, and an event block made
+  in Lumenna written to a calendar the person chooses (never every block: calendar export stays
+  decided against). What makes it a project of its own:
+  - **Where the platform syncs, it is the platform's**: EventKit on Apple's devices and Android's
+    calendar provider hand over every account the device already has, protocol, sign-in and
+    invitations included, so those come first. Elsewhere (Windows, GTK, `lum`) each account is
+    three protocols: CalDAV with its scheduling extension (iCloud, Fastmail, Nextcloud), Google
+    Calendar's API and Microsoft Graph, each with its own sign-in (Google's verification above;
+    Microsoft's app registration, which some organisations' administrators must approve).
+  - **Two sources of truth**: the server keeps whole events, last writer winning by ETag, where
+    Lumenna merges field by field. Every device of the person's could talk to the server, so
+    each event is keyed by its UID and the occurrence it changes (`RECURRENCE-ID`), and what a
+    device fetched is written with `put` against the version it fetched before, so two devices
+    syncing at once agree; a server's refusal of a stale ETag is fetched again, never forced.
+  - **Repetition**: an RRULE with exceptions and changed occurrences maps onto a series and
+    its `BlockException`s, but "this and later ones" splits a series in two, time zones and
+    all-day dates must round-trip exactly, and Graph's repetition cannot say every RRULE, so
+    one it cannot is kept read-only and said so.
+  - **Fields each side lacks**: what Lumenna has (kind, accepting tasks, the task filter,
+    energy then, sittings) stays Lumenna's, or rides in the server's own extension fields;
+    what the server has and Lumenna does not (attendees, organiser, alarms, conference data,
+    attachments, free or busy, tentative) is kept untouched and written back as it came, as
+    Lumenna never drops what it cannot read.
+  - **Invitations**: an event the person does not organise is only answered, never changed; one
+    they organise sends its updates through the server (Google's and Graph's own, CalDAV's
+    scheduling extension), not through Lumenna.
+  - **Knowing what changed** without a server of Lumenna's for push notifications: sync tokens
+    (Google's, Graph's delta, CalDAV's `sync-collection`), polled, over a window of time (the
+    past month and the year ahead) rather than every event ever.
+  - Undo of a synced change writes the other side back to the server like any edit; erasing
+    permanently erases Lumenna's copy and offers to delete the server's.
 - **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
   subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
   a personal token (as good as the password, and some schools forbid putting one in an app)
@@ -330,9 +362,19 @@ Each is a thin adapter over the command surface.
   - Sets of calendars, shown or hidden together, as filters over blocks and imported events.
   - Subscribed calendars (holidays, a team's published calendar) and read-only CalDAV, Google
     and Exchange accounts, through calendar import (Integrations), each device logging in itself.
+  - One event block shared as an `.ics` file, through the platform's share sheet or email:
+    every calendar (Google's, Outlook's, Apple's, Fantastical) adds it, and sent again after a
+    change, the same UID updates it there rather than adding another. An `.ics` file opened in
+    Lumenna (an invitation's attachment, any calendar file) is made an event block keyed by its
+    UID, which a later file with that UID updates.
+  - Invitations themselves (attendees, accepting and declining, an organiser's calendar
+    collecting the answers: iTIP, by email as iMIP) are two-way calendar sync's (Integrations),
+    since they need the person's calendar account. Until then an invitation is accepted in
+    the account's own app, and read-only import shows it beside the blocks.
 
-  Calendar export stays decided against: Lumenna's blocks become the person's calendar, and
-  what others put on theirs comes in read-only.
+  Calendar export stays decided against: Lumenna's blocks are not mirrored onto a calendar.
+  What goes out is one meeting the person shares, or an event block they write through
+  two-way sync to a calendar they chose.
 
 ## 7. Before others use it
 
@@ -617,6 +659,10 @@ What the web client gains from it:
     alone, its own key wrapped for each member; the person's own documents never leave them.
   - People, not devices, are its members, each with their devices under one identity, invited
     by the words compared as pairing compares them.
+  - An event block belonging to a shared project (the household's plumber visit) is in its
+    document and shared with it; a day's plan never is: which tasks are in which blocks, the
+    sittings and energy stay in each person's own documents. A meeting with anyone outside
+    Lumenna goes as `.ics` or through two-way calendar sync, not as a shared project.
   - Removing a member moves what is written after to a new key; what they held stays theirs,
     as in any end-to-end encrypted system (the group form of rotating `account_key`, above).
   - Who may change what is checked by every device, from signed changes, since no server can
@@ -645,7 +691,8 @@ What the web client gains from it:
   Todoist has them are an open question.
 - **Calendar export** (decided 2026-10-25): every block mirrored onto a calendar would bury the
   meetings there, and reminders already do the alerting. Calendar import, for the planner to
-  know real meetings, stays (Integrations).
+  know real meetings, stays (Integrations), as do sharing one meeting as `.ics` and two-way
+  sync of the person's events.
 - **Contexts** (decided 2026-10-25), Taskwarrior's or OmniFocus' focus: one filter applied
   everywhere until switched off. Saved filters are views a person chooses, and a block's task
   filter is a context bound to the time it applies; a hidden filter left on would make every
