@@ -589,7 +589,14 @@ What the web client gains from it:
     its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
     that admits them and what each waits for, said with the tasks that hold the finish back.
     The planner's own reckoning carried past today, still only told, never written: no date is
-    set by it.
+    set by it. Two things it would add to waiting:
+    - The earliest a waiting task can start, worked out from when what it waits for is forecast
+      done ("not before about 24 February, after Order Part") and told, never stored as its
+      start date, which would go stale when the other slips.
+    - A gap after a wait ("5 days after Order Part is done"), for what passes without the
+      person's work (a delivery, a reply, paint drying), which a start date cannot say. Such
+      gaps are where a critical path means something to one person, who works one thing at a
+      time: the forecast names the chain of them that holds the finish back.
 - **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
   Android's Play review makes it a later submission; impossible on watchOS). Places entered
   by "use my current location", not address search.
