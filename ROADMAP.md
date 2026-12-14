@@ -269,8 +269,10 @@ Each is a thin adapter over the command surface.
   where blocks overlap, the line for now), so a platform only draws it: SwiftUI's and Compose's
   own layouts or a canvas, CSS positioning on the web, a custom GTK 4 widget, a Direct2D window
   on Windows (which already draws emoji with it), a watch's narrow bar, and in Emacs a text
-  timeline of a line per quarter or half hour.
-- **Week, month and year views**: listings of days, each row the core's summary of a day
+  timeline of a line per quarter or half hour. A block is moved and resized on it by pointer
+  as well, which is the same Move and Length the keyboard's actions are.
+- **Week, month, quarter and year views**, with week numbers where the person turns them on
+  (counted from the `week_start` setting): listings of days, each row the core's summary of a day
   ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved
   through by day, week and month in words. A platform that draws grids draws one, each cell
   one stop saying its row; a screen reader is read the listing, as an agenda, which is what
@@ -283,8 +285,19 @@ Each is a thin adapter over the command surface.
     own beside its start date, due date and sittings. Plan the Day weighs one against the
     day's free time outside its timed blocks, or a length the person gives it.
   - A location, opened in the platform's maps.
-  - Travel time before a block, kept free as a buffer the planner respects.
+  - Travel time before a block, kept free as a buffer the planner respects, with a reminder to
+    leave at the block's start less its travel time. Always entered by the person, never worked
+    out from a route: it varies too widely with how they go (driving, walking, a bus, a ride
+    they book) and how well they know the way, and a route planner's walking time is often too
+    short for someone walking with a cane, so for a blind person a guess is worse than none.
+    The form may offer the times entered before for the same place.
   - A meeting link, opened rather than hosted.
+  - Templates for blocks (an appointment, a class), beside the open question of templates for
+    tasks and projects.
+  - Birthdays and anniversaries from the platform's own contacts, as a read-only calendar of
+    all-day events, where the platform keeps contacts (Apple's, Android's, GNOME's through
+    Evolution's address book).
+  - Printing a day, a week or a month, in print and as a braille-ready file.
   - Sets of calendars, shown or hidden together, as filters over blocks and imported events.
   - Subscribed calendars (holidays, a team's published calendar) and read-only CalDAV, Google
     and Exchange accounts, through calendar import (Integrations), each device logging in itself.
