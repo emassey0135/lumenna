@@ -582,8 +582,9 @@ What the web client gains from it:
 ## Open questions
 
 - **Rotating `account_key`** after a device is stolen (above).
-- **Project management for one person**, short of a team project manager (decided against): which of these
-  make Lumenna a good project tool, as VantagePM is a team's, without assignees or roles:
+- **Project management for one person**, short of a team project manager (decided against):
+  which of these make Lumenna a good project tool, as VantagePM is a team's, without assignees
+  or roles:
   - Milestones, dated markers inside a project.
   - Start dates and durations, with the schedule and its critical path said in words in place
     of a Gantt chart, built on the "waits for" a task already has.
