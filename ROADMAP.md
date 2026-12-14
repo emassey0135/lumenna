@@ -241,6 +241,16 @@ Each is a thin adapter over the command surface.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
     and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` kept in
     the notes), and export one, so Lumenna's tasks reach any plain-text tool and back.
+  - **VantagePM** (Aaron Linson's, for accessible project management in teams), two ways:
+    - Its CSV export imported: status (To Do, In Progress, Done, or a custom one) to done or
+      not, priority (High, Medium, Low) to P1-P3, its projects, due dates and recurrence; its
+      assignee, progress, comments and the time it logged kept in the notes, since Lumenna has
+      no team to give them to.
+    - The tasks the team's file assigns to the person, read through `ExternalRef` from its
+      Google Drive file (`accesspm-data.json`), so they are planned into blocks and done in
+      VantagePM: read-only, never written, since its sync writes the whole file back and either
+      would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
+      documented export from VantagePM is worth asking for first.
   - Then Jira, Linear and GitHub, which `ExternalRef` was shaped for.
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
@@ -272,7 +282,6 @@ Each is a thin adapter over the command surface.
     of the day's own, such as To Do's My Day, would be), so a task is never given a day of its
     own beside its start date, due date and sittings. Plan the Day weighs one against the
     day's free time outside its timed blocks, or a length the person gives it.
-  - A time zone of its own on a block, kept when the person travels.
   - A location, opened in the platform's maps.
   - Travel time before a block, kept free as a buffer the planner respects.
   - A meeting link, opened rather than hosted.
