@@ -3,18 +3,18 @@
 # is made rather than at publishing, and these are what packaging and publishing build on.
 # Signing, packages and the stores come later (ROADMAP.md, Before others use it).
 #
-# Apart from CI (ci.yml), which tests every push: whole-program builds take long, so these run
-# on master, on a version tag, and when asked.
+# Apart from CI (ci.yml), which tests every push: whole-program builds take long, and the Apple
+# ones hold a Mac, so these run each night on master, on a version tag, and when asked.
 name: Release builds
 
 on:
+  # Each night on master, at 4:23 in the morning US Central (5:23 in summer): two hours after
+  # CI's full run, which wants the same few Macs.
+  schedule:
+    - cron: "23 10 * * *"
+  # A version is built whatever it touched.
   push:
-    branches: [master]
     tags: ["v*"]
-    # A commit to the notes for people and for Claude alone builds nothing: it would only rebuild
-    # every app and cancel a run that matters. A tag is built whatever it touched. Markdown that
-    # ships, such as BTSpeak's help topics, is not among these.
-    paths-ignore: ["**/CLAUDE.md", "**/README.md", "ROADMAP.md"]
   # Asked for by hand, a run builds the platforms named (space-separated job names), so a branch
   # checks the one it changed without building every app.
   workflow_dispatch:
@@ -24,9 +24,9 @@ on:
         type: string
         default: all
 
-# A newer push to master replaces the run still going for the one before it, as CI's do.
+# A run asked for replaces one asked for earlier on the same branch, but not the night's.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -34,9 +34,42 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # What this run builds: `all`, `none`, or the platforms asked for. The night's builds nothing
+  # when only notes or CI changed since the last night's that succeeded, whose artifacts stand.
+  # One that failed is tried again, since a runner fails a build where nothing is wrong (hdiutil's
+  # "Resource busy").
+  changes:
+    name: What to build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      platforms: ${{ steps.platforms.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.platforms }}
+        run: |
+          platforms=${ASKED:-all}
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            echo "The last night's build that succeeded was of ${last:-nothing}"
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/ci.yml'; then
+              platforms=none
+            fi
+          fi
+          echo "Building: $platforms"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
   debian:
     name: lum, ${{ matrix.btspeak && 'and the BTSpeak app, ' || '' }}Linux ${{ matrix.arch }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' debian ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' debian ') }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,7 +135,8 @@ jobs:
 
   windows:
     name: Windows installer and MSIX, ${{ matrix.arch }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' windows ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' windows ') }}
     strategy:
       fail-fast: false
       matrix:
@@ -207,7 +241,8 @@ jobs:
 
   gtk:
     name: GTK app as an AppImage, ${{ matrix.arch }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' gtk ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' gtk ') }}
     strategy:
       fail-fast: false
       matrix:
@@ -278,7 +313,8 @@ jobs:
 
   apple:
     name: ${{ matrix.name }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' apple ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' apple ') }}
     strategy:
       fail-fast: false
       matrix:
@@ -361,7 +397,8 @@ jobs:
 
   android:
     name: Android and Wear OS apps
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' android ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' android ') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -417,7 +454,8 @@ jobs:
 
   flatpak:
     name: Flatpak, ${{ matrix.arch }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' flatpak ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' flatpak ') }}
     strategy:
       fail-fast: false
       matrix:
@@ -471,7 +509,8 @@ jobs:
   # through Zig for their glibc) and refuses one using what the FPU lacks.
   bread:
     name: Braille readers' package
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' bread ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' bread ') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -514,7 +553,8 @@ jobs:
 
   web:
     name: Web client
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(format(' {0} ', inputs.platforms), ' web ') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.platforms == 'all' || contains(format(' {0} ', needs.changes.outputs.platforms), ' web ') }}
     runs-on: ubuntu-24.04
     defaults:
       run:

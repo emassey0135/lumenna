@@ -593,8 +593,9 @@ Rust apps link and other platforms load, is built with `cargo rustc --crate-type
 ships (the Apple and Android scripts; BTSpeak's through BoltFFI's `--cargo-arg`), and the web's
 crate is a `cdylib` with no rlib (its static library is BoltFFI's, for the records it reads).
 
-**`release.yml` builds every app for release, unsigned**, on master, a version tag or when
-asked (`platforms`: `all`, or the jobs to build), and keeps each as an artifact for packaging
+**`release.yml` builds every app for release, unsigned**, each night on master (if anything but
+notes or `ci.yml` changed since the last night's that succeeded), on a version tag or when asked
+(`platforms`: `all`, or the jobs to build), and keeps each as an artifact for packaging
 to build on: `lum` and the BTSpeak app on Debian 12 (the oldest glibc and Python the BTSpeak
 devices run), `lum` universal on macOS, the Windows installer (the app and `lum`, Inno
 Setup), the MSIX for the Store and a `lum` zip, the GTK app as an AppImage and a Flatpak
