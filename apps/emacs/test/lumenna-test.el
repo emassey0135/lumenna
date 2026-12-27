@@ -797,7 +797,7 @@ until the app has taken it in."
       (should (string-match-p "\\`Keys in Lumenna: Tasks\\." (lumenna-test--line)))
       ;; The list's own RET, not the one every list has; and each key once.
       (should (= (how-many "^  RET: ") 1))
-      (lumenna-test--goto "RET: Show Details")
+      (lumenna-test--goto "RET: Open It, or Fold a Heading")
       (lumenna-test--goto "Every List")
       (lumenna-test--goto "  u: Undo")
       (lumenna-test--goto "  c: Mark Done or Mark Not Done")
@@ -1114,6 +1114,32 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
 
 ;; No Section, the choice of none, is the core's words and comes first, so a section a person
 ;; gives that name reads the same.  Picked by its words alone, it took the task out of it.
+(ert-deftest lumenna-return-on-a-section-folds-it-and-renames-an-empty-one ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Writing")
+    (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
+    (lumenna-test--seed "section.add" :project "Writing" :name "Ideas")
+    (lumenna-test--seed "task.add" :text "outline the essay #Writing /Drafts")
+    (lumenna-open-place (list :Project "Writing"))
+    (let ((buffer (current-buffer)))
+      (lumenna-test--goto "Drafts")
+      (lumenna-activate)
+      (should (eq (current-buffer) buffer))
+      (should-not (string-match-p "outline the essay" (buffer-string)))
+      (lumenna-test--goto "Drafts")
+      (lumenna-activate)
+      (should (string-match-p "outline the essay" (buffer-string)))
+      (lumenna-test--goto "Ideas")
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Notes")))
+        (lumenna-activate))
+      (should (eq (current-buffer) buffer))
+      (should (string-match-p "Notes" (buffer-string)))
+      (should-not (string-match-p "Ideas" (buffer-string)))
+      ;; A task's is still its details.
+      (lumenna-test--goto "outline the essay")
+      (lumenna-activate)
+      (should (derived-mode-p 'lumenna-task-mode)))))
+
 (ert-deftest lumenna-a-section-named-as-the-choice-of-none-is-still-chosen-and-kept ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Writing")

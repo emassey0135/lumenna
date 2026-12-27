@@ -50,8 +50,9 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   on one of Home's action lines refuses (`lumenna-press`), since it would run on the place the
   app last held.
 - **Enter is the core's `open`** wherever RET was a row's own action: the day, a series in
-  Blocks, the trash (restore), a device (rename), Home. A task list's RET opens the details
-  directly: the core's `open` there is Edit, whose form is this client's.
+  Blocks, the trash (restore), a device (rename), Home, a project's section (folded). A task's
+  RET in a list opens the details directly: the core's `open` there is Edit, whose form is this
+  client's, and a form opened through a question leaves the list's buffer current.
 - **Depth is an outline level**: `outline-level` reads the `lumenna-level` text property, for
   Emacspeak's level announcements; the folding is the app's (TAB runs Collapse or Expand).
 - **Every fixed word is the core's** (`app.words`, asked once as the connection opens, in

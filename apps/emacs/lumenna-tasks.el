@@ -49,12 +49,20 @@ understood, its count, what it could not find."
 
 (define-derived-mode lumenna-tasks-mode lumenna-list-mode "Lumenna Tasks"
   "A list of tasks, subtasks folded under their task.
-RET shows a task; ? shows every command.
+RET shows a task, and folds a project's section; ? shows every command.
 
 \\{lumenna-tasks-mode-map}"
   (lumenna--mode-name '(command "go-tasks"))
   (setq-local lumenna--draw #'lumenna--list-rows)
-  (setq-local lumenna--activate (lambda (row) (lumenna-task-show (plist-get row :id)))))
+  (setq-local lumenna--activate #'lumenna--tasks-activate))
+
+(defun lumenna--tasks-activate (row)
+  "RET on ROW, the core's Enter: a task's details, which are a buffer here.
+Any other row, a project's section, presses it (`open'): the section folds, or
+is renamed with nothing under it."
+  (if (equal (plist-get row :role) "task")
+      (lumenna-task-show (plist-get row :id))
+    (lumenna-press "open")))
 
 (defun lumenna--place-title (place)
   "What PLACE, as the app names it, is called in its buffer's name: the command
@@ -450,7 +458,7 @@ Each heading folds its totals (TAB); a total has no actions.
 
 (lumenna-define-keys lumenna-tasks-mode
   (:task_at_point
-   ("RET" (word :show_details) lumenna-activate)
+   ("RET" :open_or_fold lumenna-activate)
    ("c" (kinds "mark_done" "mark_not_done") lumenna-act-done)
    ("e" (command "open-task") lumenna-act-edit)
    ("b" (command "put-in-block") lumenna-act-put-in-block)
