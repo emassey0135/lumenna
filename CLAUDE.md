@@ -570,13 +570,16 @@ CI (`.github/workflows/ci.yml`) builds each mobile app once and tests it on seve
 parallel jobs that share the build. **Two tiers**: the Rust tests, the builds, the clients, the
 PowerShell module, the GTK and Windows UI tests and a smoke set of iOS and Android UI tests block; the full iOS and
 Android suites report without blocking, since a slow runner fails them where nothing is wrong.
-A test that has only failed for a reason can join the smoke set. **A branch runs only what its
-changes can break** (the `changes` job: a change to `crates/`, `Cargo.*` or `ci.yml` runs
-everything, one to an app its own jobs, and the Rust workspace's for an app written in Rust);
-master, pull requests and runs asked for run everything. A new app's jobs join a group there.
-The suites that only report (the full iOS, Mac UI and Android suites), WebKit, and Rust on Intel
-macOS run on master alone (`full`), since most wait for one of the five macOS runners: a branch
-runs the builds and everything that blocks, Firefox included.
+A test that has only failed for a reason can join the smoke set. **A push runs no job on
+macOS**, since they are the longest and wait for one of five runners: the Apple apps' builds and
+tests, the smoke set's included, WebKit, Rust on macOS and Android's full suites are the full
+run's alone (`full`), each night on master if anything but notes changed since the last, on a
+pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`; ask for one before a
+release). **So a change that can break the Apple apps is built and tested on the Mac before it is
+merged**: nothing on the push says it is broken. **A branch runs only what its changes can break**
+(the `changes` job: a change to `crates/`, `Cargo.*` or `ci.yml` runs every job a push runs, one
+to an app its own, and the Rust workspace's for an app written in Rust); master runs every job a
+push runs. A new app's jobs join a group there.
 
 `crates/core/tests/rows.rs` snapshots the row projection (each row's place, folding, checked
 state and the parts it carries; how a line is joined is the app's, tested there) in

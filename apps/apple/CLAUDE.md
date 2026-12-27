@@ -386,7 +386,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   ⌘3 is. Filter Tasks stays on ⌘F in the Edit menu, and its test skips on iPad.
 - **Three layers of iOS tests.** `LumennaTests` (unit tests hosted in the app) asks each
   list for its swipe actions, custom actions and menu (`AppRowActions`) and runs them: what
-  VoiceOver offers as a row's actions, with no gesture to land, so they block in CI. They seed
+  VoiceOver offers as a row's actions, with no gesture to land, so they block in CI's full run. They seed
   the store through `core.app.device` (`newBlock`, in `Seeds.swift`, since BoltFFI's records
   have no defaults), tick the app to take it in, and wait on `core.app.isStill`.
   `VoiceOverUITests` turns VoiceOver on (`XCUIVoiceOverService`, iOS 27) and checks what it
@@ -882,4 +882,6 @@ code of its own.
 
 `ios-build` runs `build-for-testing` once, then an iPhone, the small "e" and an iPad run
 `test-without-building` from it in parallel jobs that need no Rust, reporting without blocking;
-`ios-smoke` runs the smoke set and `LumennaTests` on an iPhone, and blocks.
+`ios-smoke` runs the smoke set and `LumennaTests` on an iPhone, and blocks. All of the Apple jobs
+run in the full run alone (each night, or when asked for), never on a push, so build and test here
+before merging.

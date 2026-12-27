@@ -1,18 +1,22 @@
-# Builds and tests everything, on every push and pull request: the Rust workspace on Linux,
-# macOS and Windows, each on x86_64 and arm64; the GTK and Windows apps' UI tests; the
-# BTSpeak client on the app in-process and the Emacs client against a real `lum rpc`; the
-# PowerShell module over `lum`; the web client in a browser; the Apple apps; and Android for
-# both its ABIs. Several sessions work on this repository at once, and this is what catches
-# one breaking another. A branch runs only what its changes can break (`changes`, below), so
-# one app's branch does not wait behind another's macOS jobs; master runs everything.
+# Builds and tests everything each night, and on every push what needs no Mac: the Rust
+# workspace on Linux, macOS and Windows, each on x86_64 and arm64; the GTK and Windows apps' UI
+# tests; the BTSpeak client on the app in-process and the Emacs client against a real `lum
+# rpc`; the PowerShell module over `lum`; the web client in a browser; the Apple apps; and
+# Android for both its ABIs. Several sessions work on this repository at once, and this is what catches
+# one breaking another. A push to a branch runs only what its changes can break (`changes`,
+# below), and one to master every job a push runs.
+#
+# A push waits for no Mac. The macOS runners are few and their jobs the longest: a branch whose
+# other jobs took 12 minutes waited 38 for them. So what needs one is tested on the developer's
+# own Mac before merging, and here in the full run: each night if master changed since the last
+# one, on a pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`), as
+# before a release.
 #
 # Two tiers. What blocks is what fails only for a reason: the Rust tests, every build, the
 # clients, the PowerShell module, the GTK and Windows UI tests, and a smoke set of the iOS and
 # Android UI tests. The full iOS and Android suites run too and report, but do not block:
 # they drive simulators and emulators through gestures and timing, and a slow runner fails
-# them where nothing is wrong. They, the Mac's full UI suite, WebKit and Rust on Intel macOS
-# run on master alone, since most wait for one of the few macOS runners a branch would queue
-# for.
+# them where nothing is wrong. They and every job on macOS are the full run's alone.
 name: CI
 
 on:
@@ -24,17 +28,22 @@ on:
     paths-ignore: ["**/CLAUDE.md", "**/README.md", "ROADMAP.md", ".github/workflows/release.yml"]
   pull_request:
     paths-ignore: ["**/CLAUDE.md", "**/README.md", "ROADMAP.md", ".github/workflows/release.yml"]
-  # A run asked for tests everything, as master does (`changes`).
+  # A run asked for tests everything (`changes`).
   workflow_dispatch:
+  # Each night, everything, on master, at 2:23 in the morning US Central (3:23 in summer). Not on
+  # the hour, since GitHub is busiest then and may start a scheduled run late or drop it. GitHub
+  # turns a public repository's schedules off after 60 days without activity.
+  schedule:
+    - cron: "23 8 * * *"
 
 # A newer push replaces the run still going for the one before it, on master as on a pull
 # request: with several sessions pushing, a run per commit piled up and failure mail with
-# it. A commit followed soon by another is tested only as part of the newer one, and a
-# stretch of pushes closer together than the slowest jobs (the Apple apps') finishes them
-# only once it ends.
+# it. A commit followed soon by another is tested only as part of the newer one. Full runs
+# are a group apart, so a push to master does not cancel the night's, and the night's waits
+# for one asked for rather than cancelling it.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || 'full' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -44,23 +53,25 @@ env:
   LUMENNA_BACKUP_DIR: ${{ github.workspace }}/../backups
 
 jobs:
-  # What a push changed, so a branch runs only the jobs its changes can break: a change to the
-  # core runs everything, one to an app its own jobs (and the Rust workspace's, for an app
-  # written in Rust). Master, a pull request and a run asked for test everything, since that
-  # is where branches meet. A job left out by this is skipped, not failed.
+  # What this run tests. A push to a branch runs only the jobs its changes can break: a change
+  # to the core runs everything a push does, one to an app its own jobs (and the Rust
+  # workspace's, for an app written in Rust). Master runs all of those, since that is where
+  # branches meet. A job left out by this is skipped, not failed.
   #
-  # `full` is master's alone (and a pull request's): the suites that only report (iOS, the
-  # Mac's and Android's every test, WebKit) and Rust on Intel macOS, most of which wait for
-  # one of the few macOS runners. A branch runs the builds and what blocks.
+  # `full` is the full run's alone (the night's, a pull request's, one asked for): every job on
+  # macOS, so the Apple apps, WebKit and Rust there, and Android's every test. The night's run
+  # tests nothing when only notes changed since the last full run on master that finished.
   changes:
     name: What changed
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       full: ${{ steps.groups.outputs.full }}
       rust: ${{ steps.groups.outputs.rust }}
       core: ${{ steps.groups.outputs.core }}
       rust_apps: ${{ steps.groups.outputs.rust_apps }}
-      apple: ${{ steps.groups.outputs.apple }}
       android: ${{ steps.groups.outputs.android }}
       windows: ${{ steps.groups.outputs.windows }}
       gtk: ${{ steps.groups.outputs.gtk }}
@@ -73,22 +84,39 @@ jobs:
         with:
           fetch-depth: 0
       - id: groups
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          groups="core rust_apps apple android windows gtk web cli clients powershell"
-          # Where the Rust workspace's tests run, Intel macOS on master alone.
+          groups="core rust_apps android windows gtk web cli clients powershell"
+          # Where the Rust workspace's tests run, macOS in the full run alone.
           rust='{ "name": "Linux x86_64", "os": "ubuntu-24.04", "exclude": "" },
             { "name": "Linux arm64", "os": "ubuntu-24.04-arm", "exclude": "" },
-            { "name": "macOS arm64", "os": "macos-15", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
             { "name": "Windows x86_64", "os": "windows-2025", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
             { "name": "Windows arm64", "os": "windows-11-arm", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
-          intel='{ "name": "macOS x86_64", "os": "macos-15-intel", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
-          if [ "$GITHUB_REF" = refs/heads/master ] || [ "$GITHUB_EVENT_NAME" != push ] || ! git rev-parse -q --verify origin/master >/dev/null; then
-            for group in $groups full; do echo "$group=true" >> "$GITHUB_OUTPUT"; done
-            echo "rust=[$(echo "$rust, $intel" | tr -d '\n')]" >> "$GITHUB_OUTPUT"
+          macos='{ "name": "macOS arm64", "os": "macos-15", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
+            { "name": "macOS x86_64", "os": "macos-15-intel", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
+          all() { for group in $groups; do echo "$group=$1"; done; }
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # A night's run that skipped everything counts as one that finished: it was the
+            # same as the one before it. With none found, or its commit gone, everything runs.
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=completed&per_page=100" --jq \
+              '[.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and (.conclusion == "success" or .conclusion == "failure"))][0].head_sha // ""')
+            echo "The last full run on master was of ${last:-nothing}"
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/release.yml'; then
+              echo "Nothing to test has changed since"
+              { all false; echo "full=false"; echo "rust=[]"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            { all true; echo "full=true"; echo "rust=[$(echo "$rust, $macos" | tr -d '\n')]"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "full=false" >> "$GITHUB_OUTPUT"
-          echo "rust=[$(echo "$rust" | tr -d '\n')]" >> "$GITHUB_OUTPUT"
+          { echo "full=false"; echo "rust=[$(echo "$rust" | tr -d '\n')]"; } >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" = refs/heads/master ] || ! git rev-parse -q --verify origin/master >/dev/null; then
+            all true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Everything the branch changed since it left master, not only its last push: a run
           # cancelled by a newer push tested nothing of the commits before it.
           changed=$(git diff --name-only origin/master...HEAD)
@@ -97,7 +125,6 @@ jobs:
           {
             echo "core=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)')"
             echo "rust_apps=$(has '^apps/(windows|gtk|cli|web/core|bread)/')"
-            echo "apple=$(has '^apps/apple/')"
             echo "android=$(has '^apps/android/')"
             echo "windows=$(has '^apps/windows/')"
             echo "gtk=$(has '^apps/gtk/')"
@@ -114,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux, macOS and Windows, each on x86_64 and arm64; Intel macOS on master alone
+        # Linux, macOS and Windows, each on x86_64 and arm64; macOS in the full run alone
         # (`changes`).
         include: ${{ fromJSON(needs.changes.outputs.rust) }}
     runs-on: ${{ matrix.os }}
@@ -353,7 +380,7 @@ jobs:
   mac:
     name: Mac app, Apple silicon and Intel
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.apple == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
@@ -427,7 +454,7 @@ jobs:
   watch:
     name: Apple Watch app and its tests
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.apple == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
@@ -496,7 +523,7 @@ jobs:
   ios-build:
     name: iOS app and its tests, built once
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.apple == 'true'
+    if: needs.changes.outputs.full == 'true'
     # Xcode 27 and the iOS 27 simulator, which people run. iOS 26's audit judges text faded
     # under the navigation bar's scroll-edge blur as failing contrast (and reports it with
     # no element); iOS 27's judges only what is shown.
@@ -718,7 +745,7 @@ jobs:
           # the large-text screens, each under Google's accessibility checks; Tasker's plugin,
           # whose firings are its only guard against another app running what was not set up;
           # and Gemini's App Functions, which must be the core's assistant table exactly, so an
-          # operation added to the table fails a branch, not master's full run.
+          # operation added to the table fails a branch, not the night's full run.
           - name: "phone, smoke tests"
             profile: medium_phone
             keyboard: false
@@ -727,8 +754,8 @@ jobs:
     runs-on: ubuntu-24.04
     # The full suites report; the smoke set blocks.
     continue-on-error: ${{ matrix.blocking != true }}
-    # A full suite runs on master alone (`changes`): each of its steps is skipped on a
-    # branch, and only the smoke set runs there.
+    # A full suite is the full run's alone (`changes`): each of its steps is skipped on a
+    # push, and only the smoke set runs there.
     env:
       WANTED: ${{ matrix.blocking == true || needs.changes.outputs.full == 'true' }}
     steps:
