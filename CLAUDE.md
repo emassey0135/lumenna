@@ -12,6 +12,10 @@ This file holds what every part shares. Each app, and each crate with rules of i
 `crates/app`, `core`, `host`, `parse`, `store` and `sync`. Read the one for the code being
 changed before changing it.
 
+`AGENTS.md` is for the agents of other makers that review a change (`codex review --commit <sha>`,
+or `--base master`): it sends them to these files and says what weighs most, and holds no rule of
+its own.
+
 ## Standing decisions
 
 - **Rust core, native UI per platform.** Native controls are what give real screen-reader

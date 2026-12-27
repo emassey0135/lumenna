@@ -59,7 +59,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
             echo "The last night's build that succeeded was of ${last:-nothing}"
-            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/ci.yml'; then
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/ci.yml'; then
               platforms=none
             fi
           fi
