@@ -860,7 +860,7 @@ code of its own.
   no list and syncs with no device directly, so nothing is "this device" and a device's
   status says only its version (`device_status(…, direct: false)`).
 - **A row offers its actions when tapped** where the phone has more swipe actions than a
-  watch row holds (a block, a sitting, free time); the place's screen actions, then a project,
+  watch row holds (a block, a sitting, free time, a project's section); the place's screen actions, then a project,
   label or filter's own, are buttons at the foot of its list, as the day's are at its foot. The day's heading, tapped, offers the day's own actions, Plan the
   Day and Replan from Now opening the shared proposal screen in the asker's sheet. Completion
   is offered after the line is entered, beside the field, as BTSpeak offers it: the system's

@@ -10,6 +10,7 @@ import SwiftUI
 /// label or filter's own, as Browse offers them.
 struct TaskListView: View {
     @EnvironmentObject private var core: Core
+    @EnvironmentObject private var asker: WatchAsker
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: TaskListModel
     @State private var adding = false
@@ -91,7 +92,8 @@ struct TaskListView: View {
     private func taskRow(_ shown: TaskListModel.Row) -> some View {
         let row = shown.row
         // Split as the phone splits them (`AppRowActions`): Mark Done from the leading edge,
-        // the rest and Expand or Collapse from the trailing; every one is on the task's screen.
+        // the rest and Expand or Collapse from the trailing; every one is on the task's screen,
+        // or offered as a section is tapped.
         let split = AppRowActions(actions: shown.actions, doneLeads: true) { _ in }
         // The row owns what VoiceOver says: the title as its name, then the rest of its line,
         // whether it is folded and its level as its value, as on the phone.
@@ -112,12 +114,16 @@ struct TaskListView: View {
         .accessibilityAddTraits(shown.item.heading ? .isHeader : [])
         return Group {
             // A task opens its own screen; Upcoming's day or block the core's Open, which shows it on
-            // its day, the list following the app there (`left`); a row that is neither (the Time
-            // Report's sums and their headings) is read where it is, its folding its swipe.
+            // its day, the list following the app there (`left`); a project's section, which has no
+            // screen of its own and can have more actions than swipes, offers them all, as a block does; any
+            // other (the Time Report's sums and their headings) is read where it is, its folding its
+            // swipe.
             if row.role == "task" {
                 NavigationLink(value: TaskOpened(id: row.id)) { line }
             } else if model.place == .upcoming {
                 Button { model.key("open", on: row) } label: { line }
+            } else if row.role == "section" {
+                Button { asker.offer(row.title, shown.actions, on: row.id) } label: { line }
             } else {
                 line
             }

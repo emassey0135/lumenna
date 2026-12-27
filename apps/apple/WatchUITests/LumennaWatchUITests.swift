@@ -58,13 +58,15 @@ final class LumennaWatchUITests: XCTestCase {
     /// back towards the top.
     @discardableResult
     private func reveal(_ element: XCUIElement, form: Bool = false, upward: Bool = false) -> XCUIElement {
-        for _ in 0..<30 {
+        for turn in 1...40 {
             guard !(element.exists && element.isHittable) else { break }
             switch (form, upward) {
             // A short drag held at its end, which cannot fling: a swipe, even a slow one, could
             // carry the form two screens on and past what was looked for.
             case (true, let up): drag(by: up ? 90 : -90)
-            case (false, _): XCUIDevice.shared.rotateDigitalCrown(delta: upward ? -0.15 : 0.15)
+            // Every fourth turn is two rows long: one row's never got past a row taller than the
+            // rest (the Time Report's among the places), the list settling back each time.
+            case (false, _): XCUIDevice.shared.rotateDigitalCrown(delta: (upward ? -1 : 1) * (turn % 4 == 0 ? 0.3 : 0.15))
             }
         }
         XCTAssertTrue(element.exists, "never scrolled to \(element) in:\n\(app.debugDescription)")
@@ -149,12 +151,14 @@ final class LumennaWatchUITests: XCTestCase {
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         try audit("the block form")
+        // First, while the form is at its top: the Crown, which looks for a field, goes to a
+        // picker in focus further down.
+        type("Deep work", into: name)
         // Each picker's name above it, and its parts still named for what each sets.
         for (picker, part) in [("Day", "Month"), ("Starts at", "Hour")] {
             let row = app.cells.containing(.staticText, identifier: picker).containing(NSPredicate(format: "label BEGINSWITH %@", part)).firstMatch
             XCTAssertTrue(row.exists || reveal(row, form: true).exists, "no \(picker) picker: \(app.debugDescription)")
         }
-        type("Deep work", into: name)
         reveal(app.buttons["blockForm.save"], form: true).tap()
         let block = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Deep work'")).firstMatch
         XCTAssertTrue(block.waitForExistence(timeout: 5) || reveal(block).exists)
@@ -257,6 +261,41 @@ final class LumennaWatchUITests: XCTestCase {
         answer?.tap()
         let yard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yard'")).firstMatch
         XCTAssertTrue(reveal(yard).exists, "renamed, and back among the places")
+    }
+
+    /// Adds a section to the project shown, by its New Section at the foot of the list.
+    private func addSection(_ name: String) {
+        reveal(app.buttons["New Section"].firstMatch).tap()
+        type(name, into: app.textFields.firstMatch)
+        reveal(app.buttons["Add"]).tap()
+        reveal(app.buttons[name], upward: true)
+    }
+
+    func testASectionTappedOffersEveryActionItHas() throws {
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
+        reveal(app.buttons["New Project"]).tap()
+        type("Garden", into: app.textFields["New Project"])
+        reveal(app.buttons["Add"]).tap()
+        reveal(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Garden'")).firstMatch).tap()
+        addSection("Beds")
+        addSection("Pond")
+        try audit("a project's sections")
+
+        // Move Up is no swipe's: the tap is the only way to it here.
+        app.buttons["Pond"].tap()
+        reveal(app.buttons["Move Up"], form: true).tap()
+        reveal(app.buttons["Pond"], upward: true)
+        let beds = reveal(app.buttons["Beds"])
+        XCTAssertLessThan(app.buttons["Pond"].frame.minY, beds.frame.minY, "Pond went above Beds")
+    }
+
+    func testUpcomingsDaysAreButtonsThatShowTheDay() throws {
+        add("water plants today")
+        XCTAssertTrue(app.buttons["Upcoming"].waitForExistence(timeout: 10))
+        app.buttons["Upcoming"].tap()
+        XCTAssertTrue(app.buttons["water plants"].waitForExistence(timeout: 5) || reveal(app.buttons["water plants"]).exists)
+        reveal(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today'")).firstMatch, upward: true).tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "the day, shown: \(app.debugDescription)")
     }
 
     func testAHeadingFoldsWhatIsUnderItAndSaysWhichItIs() throws {

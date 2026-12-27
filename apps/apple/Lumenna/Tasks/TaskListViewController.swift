@@ -138,8 +138,7 @@ struct TaskListScreen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.row.title)
         .accessibilityValue(AppModel.spoken(detail: detail, expanded: row.row.expanded, level: row.item.level))
-        // Upcoming's days are shown, and its blocks shown on their day.
-        .accessibilityHint(model.trash || model.report ? "" : model.blocks ? Wording.editsEveryOccurrence : row.row.role == "group" ? Wording.showsTheDay : row.row.role == "block" ? Wording.showsItOnItsDay : Wording.showsDetails)
+        .accessibilityHint(TaskListScreen.hint(of: row, in: model.place))
         // A section's heading, Upcoming's day or the report's heading is a heading, as the app
         // marks it, so VoiceOver's headings rotor steps through them.
         .accessibilityAddTraits(row.item.heading ? [.isButton, .isHeader] : .isButton)
@@ -166,6 +165,20 @@ struct TaskListScreen: View {
             ForEach(actions, id: \.self) { action in
                 Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row.row) }
             }
+        }
+    }
+
+    /// What activating a row does, for VoiceOver's hint: a task shows its details, Upcoming's days
+    /// are shown and its blocks shown on their day, and a project's section is folded, or renamed
+    /// with nothing under it, which the core's Enter names (`keyRunsOn`).
+    static func hint(of row: TaskListModel.Row, in place: LumennaApp.Place) -> String {
+        switch (place, row.row.role) {
+        case (.trash, _), (.report, _): ""
+        case (.blocks, _): Wording.editsEveryOccurrence
+        case (_, "section"): LumennaApp.keyRunsOn(id: "open", offered: row.actions)?.title ?? ""
+        case (_, "group"): Wording.showsTheDay
+        case (_, "block"): Wording.showsItOnItsDay
+        default: Wording.showsDetails
         }
     }
 

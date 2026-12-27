@@ -256,4 +256,24 @@ final class TaskListTests: XCTestCase {
         let weed = try XCTUnwrap(garden.shown.first { $0.row.title == "weed" })
         XCTAssertFalse(weed.item.heading)
     }
+
+    func testASectionsHintIsWhatActivatingItDoesAndNotATasks() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        let assistant = AssistantStore(device: core.app.device)
+        _ = try assistant.assist("add_section", ["project": .text("Garden"), "name": .text("Beds")])
+        _ = try assistant.assist("add_section", ["project": .text("Garden"), "name": .text("Pond")])
+        _ = try core.app.device.addTask(text: "weed #Garden /Beds")
+        let garden = shownTasks(.project("Garden"))
+        func hint(_ title: String) throws -> String {
+            let row = try XCTUnwrap(garden.shown.first { $0.row.title == title }, "\(garden.shown.map(\.row.title))")
+            return TaskListScreen.hint(of: row, in: garden.place)
+        }
+        XCTAssertEqual(try hint("weed"), Wording.showsDetails)
+        XCTAssertEqual(try hint("Beds"), "Collapse")
+        XCTAssertEqual(try hint("Pond"), "Rename", "nothing under it to fold")
+        let beds = try XCTUnwrap(garden.shown.first { $0.row.title == "Beds" })
+        garden.key("open", on: beds.row)
+        settle { !garden.shown.contains { $0.row.title == "weed" } }
+        XCTAssertEqual(try hint("Beds"), "Expand")
+    }
 }
