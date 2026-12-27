@@ -261,8 +261,9 @@ name."
       ;; A choice of the options the form gives it (the priority, the section of the
       ;; project the task is in), by their words.
       ((guard (and (equal (plist-get field :kind) "choice") (> (length (plist-get field :options)) 0)))
-       (let* ((choices (mapcar (lambda (o) (cons (plist-get o :title) (plist-get o :id)))
-                               (append (plist-get field :options) nil)))
+       (let* ((choices (lumenna--unique
+                        (mapcar (lambda (o) (cons (plist-get o :title) (plist-get o :id)))
+                                (append (plist-get field :options) nil))))
               (default (car (rassoc (format "%s" (or now "")) choices))))
          (cdr (assoc (completing-read (lumenna--with-default prompt default) choices nil t nil nil default)
                      choices))))

@@ -1112,6 +1112,42 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (should (equal (plist-get (lumenna-call "task.show" :id (lumenna-test--task-id "outline the essay")) :section)
                    "Drafts"))))
 
+;; No Section, the choice of none, is the core's words and comes first, so a section a person
+;; gives that name reads the same.  Picked by its words alone, it took the task out of it.
+(ert-deftest lumenna-a-section-named-as-the-choice-of-none-is-still-chosen-and-kept ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Writing")
+    (lumenna-test--seed "section.add" :project "Writing" :name "No Section")
+    (lumenna-test--seed "task.add" :text "outline the essay #Writing")
+    (cl-flet ((section () (plist-get (lumenna-call "task.show" :id (lumenna-test--task-id "outline the essay"))
+                                     :section)))
+      (lumenna-tasks)
+      (lumenna-test--goto "outline the essay")
+      (lumenna-activate)
+      (lumenna-test--goto "Section: ")
+      (let (offered)
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_prompt collection &rest _)
+                     (setq offered (mapcar #'car collection))
+                     (cadr offered))))
+          (lumenna-activate))
+        (should (equal offered '("No Section" "No Section (2)"))))
+      (should (equal (section) "No Section"))
+      ;; Return on the field as it stands keeps the section the task is in.
+      (lumenna-test--goto "Section: No Section")
+      (let (default)
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_prompt _collection _predicate _match _initial _history def &rest _)
+                     (setq default def))))
+          (lumenna-activate))
+        (should (equal default "No Section (2)")))
+      (should (equal (section) "No Section"))
+      ;; And the choice of none still takes it out.
+      (lumenna-test--goto "Section: No Section")
+      (cl-letf (((symbol-function 'completing-read) (lambda (_prompt collection &rest _) (caar collection))))
+        (lumenna-activate))
+      (should-not (section)))))
+
 (ert-deftest lumenna-move-to-section-is-the-shared-commands-and-a-section-is-a-heading ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Writing")
