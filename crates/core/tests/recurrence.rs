@@ -349,7 +349,7 @@ fn a_broken_rule_surfaces_rather_than_silently_ending_the_task() {
 fn work_block(on: jiff::civil::Date, rrule: Option<&str>) -> BlockSeries {
     BlockSeries {
         rrule: rrule.map(ToOwned::to_owned),
-        end_date: rrule.map_or_else(|| Some(on), |_| None),
+        end_date: rrule.is_none().then_some(on),
         ..BlockSeries::one_off("Deep work", BlockKind::Work, on, time(9, 0, 0, 0), 90).unwrap()
     }
 }
