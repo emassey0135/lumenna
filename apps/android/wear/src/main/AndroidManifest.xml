@@ -87,6 +87,24 @@
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="0" />
         </service>
+        <!-- The running timer for a watch face (Glance.kt): what is left of its planned length, else
+             how long so far, over its task; the part of the planned length gone as a ranged value. -->
+        <service
+            android:name=".TimerComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_timer"
+            android:label="@string/complication_timer"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
         <!-- New Task and Energy today for a watch face (Controls.kt): the core's controls, each an
              icon with or without its words, opening the app there. They never change, so they are
              never asked for again. -->

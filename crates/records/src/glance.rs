@@ -529,13 +529,17 @@ mod tests {
     }
 
     #[test]
-    fn wear_os_names_its_tile_and_complication_as_the_core_words_them() {
+    fn wear_os_names_its_tile_and_complications_as_the_core_words_them() {
         let wear = |name: &str| android_string("apps/android/wear/src/main/res/values/strings.xml", name);
         let tile = watch_tile();
         assert_eq!(wear(&format!("tile_{}", tile.id)), tile.name);
         assert_eq!(wear(&format!("tile_{}_description", tile.id)), tile.description);
-        let now = watch_complications().into_iter().find(|c| c.id == "now").unwrap();
-        assert_eq!(wear("complication_now"), now.name);
+        let manifest = std::fs::read_to_string(root().join("apps/android/wear/src/main/AndroidManifest.xml")).unwrap();
+        for complication in watch_complications() {
+            let string = format!("complication_{}", complication.id);
+            assert_eq!(wear(&string), complication.name);
+            assert!(manifest.contains(&format!("@string/{string}")), "{} has a service", complication.name);
+        }
     }
 
     #[test]
