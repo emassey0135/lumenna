@@ -4798,6 +4798,113 @@ fn a_command_is_the_details_tasks_where_focus_is_there_and_the_row_in_hands_else
     assert_eq!((done(&essay), done(&letter)), (true, true));
 }
 
+/// A sitting of Write report, in a project with a section, in hand on tomorrow.
+fn a_sitting_in_hand(app: &mut App) -> (Lumenna, String, String) {
+    block(app, "Deep work", "09:00", "tomorrow", None);
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    host.add_project("Work", None).unwrap();
+    host.add_section("Work", "Soon").unwrap();
+    app.session.tick();
+    app.add("Write report #Work");
+    let task = app.id_of("Write report");
+    let block = host.list_blocks().unwrap().rows[0].id.clone();
+    host.assign(&task, &block, Some("tomorrow".to_owned()), None).unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Today));
+    app.send(Event::Day(DayMove::Next));
+    let key = app.view().day.unwrap().items.into_iter().find(|i| i.sitting.is_some()).unwrap().key;
+    app.send(Event::Focus(key.clone()));
+    let host = std::sync::Arc::try_unwrap(host).ok().unwrap();
+    (host, task, key)
+}
+
+#[test]
+fn a_command_a_sitting_lacks_goes_to_its_task_and_a_destructive_one_never_does() {
+    let mut app = App::new();
+    let (store, task, key) = a_sitting_in_hand(&mut app);
+    let state = |app: &App, id: &str| {
+        let state = app.view().commands.into_iter().find(|c| c.id == id).unwrap();
+        (state.title, state.enabled)
+    };
+    let on = |id: &str| Event::KeyOn(ActingOn::Row(key.clone()), id.to_owned());
+    let done = || store.show_task(&task).unwrap().task.state.iter().any(|s| s == "completed");
+
+    assert_eq!(state(&app, "mark-done"), ("Mark Done".to_owned(), true));
+    app.send(on("mark-done"));
+    assert!(done());
+    assert_eq!(app.view().focus.as_deref(), Some(key.as_str()), "the sitting stays in hand");
+    assert_eq!(state(&app, "mark-done"), ("Mark Not Done".to_owned(), true));
+    app.send(Event::Key("mark-done".to_owned()));
+    assert!(!done(), "from a menu as from its key");
+
+    app.send(on("move-to-project"));
+    assert_eq!(app.view().asking.unwrap().action.unwrap().target, task);
+    app.send(Event::Cancel);
+
+    assert!(!state(&app, "trash-task").1);
+    let shell = app.send(on("trash-task"));
+    assert_eq!(said(&shell), ["That does not apply here."]);
+    assert!(!store.show_task(&task).unwrap().task.state.iter().any(|s| s == "deleted"));
+
+    // The sitting's own come first, whatever of its task's the same key runs.
+    app.send(on("toggle"));
+    assert!(!done());
+    let sitting = |app: &App| app.view().day.unwrap().items.into_iter().find(|i| i.key == key).and_then(|i| i.sitting);
+    assert!(sitting(&app).unwrap().running, "Space is its timer");
+    app.send(on("delete"));
+    assert!(sitting(&app).is_none(), "unassigned");
+    assert!(!store.show_task(&task).unwrap().task.state.iter().any(|s| s == "deleted"));
+}
+
+#[test]
+fn a_block_or_free_time_lacks_what_a_task_has_still() {
+    let mut app = App::new();
+    let (_, _, sitting) = a_sitting_in_hand(&mut app);
+    for item in app.view().day.unwrap().items.into_iter().filter(|item| item.key != sitting) {
+        app.send(Event::Focus(item.key.clone()));
+        assert!(!app.view().commands.iter().find(|c| c.id == "mark-done").unwrap().enabled, "{}", item.key);
+        let shell = app.send(Event::KeyOn(ActingOn::Row(item.key.clone()), "mark-done".to_owned()));
+        assert_eq!(said(&shell).len(), 1, "{}: refused, in words: {shell:?}", item.key);
+    }
+}
+
+#[test]
+fn a_letter_a_sitting_lacks_is_its_tasks_but_where_the_sitting_or_the_day_has_one_of_it() {
+    use lumenna_app::braille::{menu_bar, offered_now};
+    use lumenna_app::key_help::{KeyDevice, key_help};
+    let mut app = App::new();
+    let (store, task, key) = a_sitting_in_hand(&mut app);
+    let row = || ActingOn::Row(key.clone());
+    let help = |app: &App| key_help(KeyDevice::BtSpeak, &app.view(), lumenna_app::Capitals::Title).lines;
+    let hot = |app: &App, id: &str| {
+        let bar = offered_now(menu_bar(Some(&Place::Today), false, false), &app.view());
+        bar.into_iter().filter(|menu| menu.id != "screen").flat_map(|menu| menu.items).find(|item| item.id == id).map(|item| item.hot_key)
+    };
+    for (letter, kind, id) in [("b", ActionKind::PutInBlock, "put-in-block"), ("h", ActionKind::MoveToSection, "move-to-section")] {
+        app.send(letter_on(row(), letter));
+        let action = app.view().asking.unwrap().action.unwrap();
+        assert_eq!((action.kind, action.target.as_str()), (kind, task.as_str()));
+        app.send(Event::Cancel);
+        assert!(help(&app).iter().any(|line| line.starts_with(&format!("{letter}: "))), "{:?}", help(&app));
+        assert_eq!(hot(&app, id), Some(true));
+    }
+    app.send(letter_on(row(), "m"));
+    assert_eq!(app.view().asking.unwrap().action.unwrap().kind, ActionKind::LogMinutes, "the sitting's own");
+    app.send(Event::Cancel);
+    // Stop Timer's with none running, and What Should I Work On?'s on another day.
+    for (letter, id) in [("t", "move-to-top"), ("w", "wait-for"), ("m", "move-to-project"), ("s", "make-subtask")] {
+        assert!(matches!(hot(&app, id), None | Some(false)), "{id} is in the menu without {letter}");
+    }
+    app.send(letter_on(row(), "w"));
+    assert!(app.view().asking.is_none());
+    app.send(letter_on(row(), "c"));
+    assert!(store.show_task(&task).unwrap().task.state.iter().any(|s| s == "completed"));
+    assert!(help(&app).contains(&"c: Mark Not Done".to_owned()), "{:?}", help(&app));
+
+    let offered: Vec<ActionKind> = app.view().day.unwrap().items.into_iter().filter(|i| i.sitting.is_some()).flat_map(|i| i.offered).map(|o| o.kind).collect();
+    assert!(offered.iter().all(|kind| lumenna_app::braille::A_SITTINGS.contains(kind)), "{offered:?}");
+}
+
 /// Two blocks of today as long as a length can be, one of them every day, a task as big worked
 /// in each, and reminders as far off as one can be: as another device could have made them, past
 /// everything this one's forms would say.

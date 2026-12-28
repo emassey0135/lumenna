@@ -589,8 +589,7 @@ impl Lumenna {
         // A side list with no row in hand refuses a key as its rows would.
         let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };
-        let found = kinds.iter().find_map(|kind| actions.iter().find(|a| a.kind == *kind));
-        match (found, kinds.first()) {
+        match (crate::keys::first_of(&kinds, &actions, &model.held_task(&actions)), kinds.first()) {
             (Some(action), _) => self.on_row(action.clone(), model),
             (None, Some(kind)) => refuse(*kind, &actions, model),
             (None, None) => Command::done(),
