@@ -492,6 +492,12 @@ class WearTest {
         press("Add reminder")
         assertEquals(listOf("New reminder for Deep work"), asked)
         shown("When it ends").assertExists()
+        // Changed where it stands, by its action.
+        answers += "10m before start"
+        actOnMain("When it ends", "Change time")
+        shown("10 minutes before it starts").assertExists()
+        answers += "at end"
+        actOnMain("10 minutes before it starts", "Change time")
         actOnMain("When it ends", "Remove reminder")
         said("1 reminder, the defaults").assertExists()
     }
