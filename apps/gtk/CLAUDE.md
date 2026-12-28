@@ -62,7 +62,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   the core's form has for its purpose is made once, and shown or hidden as the app lists them
   (Until while it repeats). A refusal is told once, and again when `view.refusals` goes up.
 - **A field being typed in is written only once the app is still** (`fields.rs`, the details' and
-  the block form's alike): before then a turn can come from typing a moment old. Until then it is
+  the block form's alike, and quick add's line): before then a turn can come from typing a moment old. Until then it is
   left and looked at again every 50 ms (`App::draw_forms`), then takes what the app holds, a
   change made elsewhere among it. Another task's fields are all written at once, focus in them or
   not. A field's value is `DetailsView::value` and `BlockFormView::value`, by its key.

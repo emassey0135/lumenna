@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::Typing;
+use lumenna_app::{Typing, ViewModel};
 use lumenna_ffi::ShellEvent;
 
 use crate::prompts;
@@ -60,15 +60,16 @@ pub fn open(app: &App, from_anywhere: bool) {
 }
 
 /// Draws the line the app has open: opens its window when it opens, closes it when the app
-/// closes it — on adding, or on giving up.
-pub fn draw(app: &App) {
-    let view = app.model.view();
+/// closes it — on adding, or on giving up. `still` says the app has caught up with the typing:
+/// until then the line being typed in is left as it is, and this returns whether it differs.
+pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
     let open = OPEN.with_borrow(Clone::clone);
     match (view.line.clone(), open) {
-        (None, None) => {}
+        (None, None) => false,
         (None, Some(dialog)) => {
             OPEN.set(None);
             dialog.window.destroy();
+            false
         }
         (Some(line), open) => {
             let dialog = open.unwrap_or_else(|| {
@@ -76,7 +77,7 @@ pub fn draw(app: &App) {
                 OPEN.set(Some(Rc::clone(&dialog)));
                 dialog
             });
-            dialog.show(&line, view.add_refused.as_deref(), view.refusals);
+            dialog.show(&line, view.add_refused.as_deref(), view.refusals, still)
         }
     }
 }
@@ -88,9 +89,12 @@ pub fn say(text: &str) -> bool {
 }
 
 impl Dialog {
-    fn show(self: &Rc<Self>, line: &lumenna_app::LineView, refused: Option<&str>, refusals: u32) {
+    fn show(self: &Rc<Self>, line: &lumenna_app::LineView, refused: Option<&str>, refusals: u32, still: bool) -> bool {
         let first = !self.window.is_visible();
-        if self.line.text() != line.text {
+        let differs = self.line.text() != line.text;
+        // A line drawn from before the last key would take that key away.
+        let held = differs && !first && !still;
+        if differs && !held {
             self.filling.set(true);
             self.line.set_text(&line.text);
             let chars = line.text.get(..line.cursor as usize).map_or(0, |before| before.chars().count());
@@ -114,6 +118,7 @@ impl Dialog {
         {
             prompts::fail(&self.window, why);
         }
+        held
     }
 }
 

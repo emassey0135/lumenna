@@ -452,21 +452,20 @@ impl App {
         crate::proposal::draw(self);
         crate::settings::draw(self);
         crate::reminders::draw(self);
-        crate::quick_add::draw(self);
         crate::asking::update(self);
     }
 
-    /// Draws the details and the block form. Once the app is still they are drawn as it holds them
-    /// now, a turn queued before the last typing being older; until then a field being typed in is
-    /// left as it is, and looked at again.
+    /// Draws the details, the block form and quick add. Once the app is still they are drawn as it
+    /// holds them now, a turn queued before the last typing being older; until then a field being
+    /// typed in is left as it is, and looked at again.
     fn draw_forms(self: &Rc<Self>) {
         let still = self.model.is_still();
         let held = if still {
             let now = self.model.current().0;
-            self.detail.draw(&now, true) | crate::block_form::draw(self, &now, true)
+            self.detail.draw(&now, true) | crate::block_form::draw(self, &now, true) | crate::quick_add::draw(self, &now, true)
         } else {
             let view = self.model.view().clone();
-            self.detail.draw(&view, false) | crate::block_form::draw(self, &view, false)
+            self.detail.draw(&view, false) | crate::block_form::draw(self, &view, false) | crate::quick_add::draw(self, &view, false)
         };
         if held && !self.settling.replace(true) {
             glib::timeout_add_local(std::time::Duration::from_millis(50), || {

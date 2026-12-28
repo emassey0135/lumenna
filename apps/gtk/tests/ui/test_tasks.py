@@ -167,6 +167,15 @@ class TaskListTest(unittest.TestCase):
         self.session.press("Shift+Tab")
         self.assertEqual(self.session.focus(), "[text] 'Filter'")
 
+    def test_a_line_typed_quickly_in_quick_add_keeps_every_key(self):
+        self.session.press("Control+n")
+        self.session.wait_for_window("New Task")
+        line = "phone the plumber about the kitchen sink and the bathroom tap"
+        self.session.type(line, wait=1)
+        self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), line)
+        self.session.press("Return", wait=1)
+        self.assertIn(line, self.session.lum("task", "list"))
+
     def test_a_chooser_is_a_list_tab_leaves(self):
         self.session.press("Control+Shift+m")
         self.session.wait_for_window("Move Buy milk to")
