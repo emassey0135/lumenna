@@ -248,7 +248,7 @@ fun LumennaApp(
         core.announcements.collectLatest { snackbar.showSnackbar(it) }
     }
 
-    CompositionLocalProvider(LocalShortcuts provides shortcuts) {
+    FilePicking(core) { CompositionLocalProvider(LocalShortcuts provides shortcuts) {
         BoxWithConstraints(Modifier.fillMaxSize().onKeyEvent { shortcuts.handle(it.nativeKeyEvent) }) {
             // Wide, the places are a sidebar, as on the desktop apps and the iPad; narrower,
             // the tabs are a rail, then a bar along the bottom.
@@ -538,7 +538,7 @@ fun LumennaApp(
                 }
             }
         }
-    }
+    } }
 }
 
 /** One of the window's panes: the row focus was last on in it, for F6 to come back to. */

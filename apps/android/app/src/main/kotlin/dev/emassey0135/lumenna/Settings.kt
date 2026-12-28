@@ -18,7 +18,6 @@ import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Side
 import dev.emassey0135.lumenna.app.DevicesEvent
 import dev.emassey0135.lumenna.app.PairEvent
-import dev.emassey0135.lumenna.app.SaveFile
 import dev.emassey0135.lumenna.app.Setting
 import dev.emassey0135.lumenna.app.SettingKind
 import dev.emassey0135.lumenna.app.SettingView
@@ -26,7 +25,6 @@ import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import android.content.Context
 import android.net.Uri
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -39,11 +37,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -55,6 +49,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.emassey0135.lumenna.app.Choice
+import dev.emassey0135.lumenna.app.keyRunsOn
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +145,7 @@ private fun SettingRow(name: String, value: String, hint: String, change: () -> 
 @Composable
 private fun ChooseOne(
     title: String,
-    choices: List<Pair<String, String>>,
+    choices: List<Choice>,
     current: String,
     dismiss: () -> Unit,
     chosen: (String) -> Unit,
@@ -155,21 +154,7 @@ private fun ChooseOne(
         onDismissRequest = dismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.selectableGroup()) {
-                choices.forEach { (name, value) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(value == current, role = Role.RadioButton) { chosen(value) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = value == current, onClick = null)
-                        Text(name, Modifier.padding(start = 12.dp))
-                    }
-                }
-            }
+            RadioChoices(choices, current, chosen)
         },
         confirmButton = {},
         dismissButton = { TextButton(modifier = Target, onClick = dismiss) { Text(appWords.cancel) } },
@@ -196,15 +181,7 @@ private fun SettingControl(core: Core, shown: SettingView, turnedOn: () -> Unit 
     val set = { value: String -> app.send(ShellEvent.Settings(SettingsEvent.Set(setting.key, value))) }
     val words = remember { appWords.settings }
     var asking by remember { mutableStateOf(false) }
-    var sent by remember { mutableStateOf<String?>(null) }
-    // Applied as typed, the dialog closes; refused, it stays with the app's reason.
-    LaunchedEffect(shown) {
-        val value = sent ?: return@LaunchedEffect
-        if (shown.problem == null && shown.setting.value == value) {
-            asking = false
-            sent = null
-        }
-    }
+    val scope = rememberCoroutineScope()
     when (setting.kind) {
         SettingKind.TOGGLE -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             val on = setting.value == "true"
@@ -225,7 +202,7 @@ private fun SettingControl(core: Core, shown: SettingView, turnedOn: () -> Unit 
         SettingKind.CHOICE -> {
             SettingRow(setting.title, setting.said, setting.hint) { asking = true }
             if (asking) {
-                ChooseOne(setting.title, setting.options.map { it.title to it.id }, setting.value, { asking = false }) {
+                ChooseOne(setting.title, setting.options, setting.value, { asking = false }) {
                     asking = false
                     set(it)
                 }
@@ -240,21 +217,25 @@ private fun SettingControl(core: Core, shown: SettingView, turnedOn: () -> Unit 
                     setting.title, setting.title, words.set,
                     initial = setting.value,
                     example = if (time) words.timeExample else "",
-                    hint = shown.problem ?: when (setting.kind) {
+                    refusal = shown.problem,
+                    hint = when (setting.kind) {
                         SettingKind.TIME -> words.timeHint
                         SettingKind.NUMBER -> words.numberHint
                         else -> null
                     },
                     number = setting.kind == SettingKind.NUMBER,
                     time = time,
-                    dismiss = {
-                        asking = false
-                        sent = null
-                    },
-                ) {
-                    val value = it.trim()
-                    sent = value
-                    set(value)
+                    dismiss = { asking = false },
+                ) { typed ->
+                    set(typed.trim())
+                    // Applied, the dialog closes, whatever the app reads the line as ("9am" is
+                    // 09:00, and the value it had already changes nothing); refused, it stays,
+                    // with the app's reason.
+                    scope.launch {
+                        app.settle()
+                        val now = app.view.value?.settings?.settings.orEmpty().firstOrNull { it.setting.key == setting.key }
+                        if (now?.problem == null) asking = false
+                    }
                 }
             }
         }
@@ -364,7 +345,7 @@ fun ReminderSettingsScreen(core: Core, navigator: Navigator, changes: Long) {
 fun BackupsScreen(core: Core, navigator: Navigator) {
     val page = SettingsPages.of("backups")
     val shown = appSettings(core).on(page).filter { it.setting.kind != SettingKind.FOLDER }
-    val restore = rememberImport(core)
+    val restore = LocalImport.current
     ScreenFrame(page?.title.orEmpty(), core, navigator) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             shown.forEach { key(it.setting.key) { SettingControl(core, it) } }
@@ -386,27 +367,34 @@ fun BackupsScreen(core: Core, navigator: Navigator) {
     }
 }
 
+/** Asks for a file to import or restore, which [FilePicking] reads in. */
+val LocalImport = staticCompositionLocalOf<() -> Unit> { {} }
+
 /**
- * Choosing a file to import or restore, through Android's own picker: read off the main thread,
- * since the provider chosen (Drive) can be slow, then handed to the app.
+ * Android's own file picker, for what the app makes and what is read in, so either can be in Drive
+ * or anywhere else a provider offers. Asked for from the root, around every screen ([content]):
+ * the system may close the app while its picker is in front, and only what is there again at once
+ * is given the answer.
  */
 @Composable
-private fun rememberImport(core: Core): () -> Unit {
+fun FilePicking(core: Core, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val resolver = context.contentResolver
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            val name = runCatching {
-                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull() ?: "import"
-            val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@launch
-            core.app.send(ShellEvent.Settings(SettingsEvent.Import(name, bytes)))
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val file = core.toSave
+        core.toSave = null
+        if (file != null && uri != null) Files.save(context, core, file, uri)
+    }
+    // Each file the app makes is saved where the person chooses.
+    LaunchedEffect(core) {
+        core.app.files.collect { file ->
+            core.toSave = file
+            save.launch(file.name)
         }
     }
-    return { open.launch(arrayOf("*/*")) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) Files.import(context, core, uri)
+    }
+    CompositionLocalProvider(LocalImport provides { open.launch(arrayOf("*/*")) }, content = content)
 }
 
 /**
@@ -420,28 +408,9 @@ private fun rememberImport(core: Core): () -> Unit {
 @Composable
 fun ExportScreen(core: Core, navigator: Navigator) {
     val app = core.app
-    val context = LocalContext.current
     val view by app.view.collectAsState()
     LaunchedEffect(Unit) { app.send(ShellEvent.Settings(SettingsEvent.Open)) }
-    var made by remember { mutableStateOf<SaveFile?>(null) }
-    // Files are written and read off the main thread: a backup can be large, and the provider
-    // chosen (Drive) can be slow.
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val resolver = context.contentResolver
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
-        val file = made ?: return@rememberLauncherForActivityResult
-        made = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) { runCatching { resolver.openOutputStream(uri)?.use { it.write(file.bytes) } } }
-    }
-    // Each file the app makes is saved where the person chooses.
-    LaunchedEffect(Unit) {
-        app.files.collect { file ->
-            made = file
-            save.launch(file.name)
-        }
-    }
-    val import = rememberImport(core)
+    val import = LocalImport.current
     val page = SettingsPages.of("export")
     ScreenFrame(page?.title.orEmpty(), core, navigator) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -505,6 +474,7 @@ fun DevicesScreen(core: Core, navigator: Navigator) {
                 // How syncing with it is going, as the core words it for every app.
                 val line = lines?.devices?.getOrNull(index)
                 val detail = line?.detail.orEmpty()
+                val keys = app.rowKeys(device.nodeId, Side.DEVICES)
                 ListRow(
                     title = line?.title ?: device.name,
                     detail = detail,
@@ -512,9 +482,10 @@ fun DevicesScreen(core: Core, navigator: Navigator) {
                     index = index,
                     // The core's: Rename, and Unpair on every row but this device's own.
                     actions = app.rowActions(device.nodeId, device.offered, side = Side.DEVICES),
-                    keys = app.rowKeys(device.nodeId, Side.DEVICES),
-                    open = null,
-                    openLabel = appWords.open,
+                    keys = keys,
+                    // Its Enter, the core's: Rename.
+                    open = { keys.key("open") },
+                    openLabel = keyRunsOn("open", device.offered)?.name ?: appWords.open,
                     focus = focus.requester(device.nodeId),
                     key = device.nodeId,
                     say = core::say,
@@ -541,28 +512,24 @@ fun PairingScreen(core: Core, navigator: Navigator) {
         // What pairing's sentences call this phone ("this phone"), which finds others on its network.
         app.send(ShellEvent.PairingAs(appWords.thisDevice, true))
         app.send(ShellEvent.Devices(DevicesEvent.Show))
-        app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(name))))
+        if (app.view.value?.devices?.pairing == null) app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(name))))
     }
     val pairing = view?.devices?.pairing
     var opened by remember { mutableStateOf(false) }
     // Paired, the app closes the pairing, and the screen goes back.
     LaunchedEffect(pairing == null) { if (pairing != null) opened = true else if (opened) navigator.back() }
     // Leaving the screen gives up, which ends the wait for the other device.
-    DisposableEffect(Unit) { onDispose { app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel))) } }
+    val moving = LocalMoving.current
+    DisposableEffect(Unit) { onDispose { if (!moving()) app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel))) } }
     val pair = { event: PairEvent -> app.send(ShellEvent.Devices(DevicesEvent.Pair(event))) }
     // Pairing's words come with the Devices page, in this phone's capitals.
     val words = view?.devices?.words ?: return
-    var entered by remember { mutableStateOf("") }
+    var entered by remember { mutableStateOf(view?.devices?.pairing?.theirs.orEmpty()) }
 
     ScreenFrame(words.title, core, navigator) {
         if (pairing == null) return@ScreenFrame
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val status = pairing.problem ?: when {
-                pairing.mine != null -> words.waiting
-                pairing.running -> words.connecting
-                else -> words.introSentence.ifEmpty { words.intro }
-            }
-            Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(pairing.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Button(modifier = Target, onClick = { pair(PairEvent.Wait) }, enabled = !pairing.running) { Text(words.wait) }
             pairing.mine?.let { code ->
                 // The core's line for it: "This device's code: 1234-5678".
@@ -592,11 +559,11 @@ fun PairingScreen(core: Core, navigator: Navigator) {
             )
             Button(modifier = Target, onClick = { pair(PairEvent.Join) }) { Text(words.join) }
         }
-        pairing.words?.let { three ->
+        pairing.matching?.let { matching ->
             AlertDialog(
                 onDismissRequest = {},
                 title = { Text(words.matchTitle) },
-                text = { Text(pairing.matching ?: three.joinToString(", ")) },
+                text = { Text(matching) },
                 confirmButton = { TextButton(modifier = Target, onClick = { pair(PairEvent.Confirm(true)) }) { Text(words.matchYes) } },
                 dismissButton = { TextButton(modifier = Target, onClick = { pair(PairEvent.Confirm(false)) }) { Text(words.matchNo) } },
             )
