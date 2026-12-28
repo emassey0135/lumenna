@@ -92,12 +92,29 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     override var keyCommands: [UIKeyCommand]? { KeyboardCommands.all }
 
     /// The Home Screen's New Task (`SceneDelegate`), and ⌘N: quick add, over the task list it
-    /// adds to: the place shown where it takes tasks (a project, a label), else Tasks.
+    /// adds to: the place shown, or being opened, where it takes tasks (a project, a label), else
+    /// Tasks.
     @objc func newTask() {
-        if let shown = (selectedViewController as? UINavigationController)?.topViewController as? TaskListViewController, shown.addsInPlace {
-            shown.addTask()
-        } else {
-            select(.place(.tasks)) { $0.tasks.addTask() }
+        listInFront(offering: "new-task") { tabs, shown in
+            if let shown { shown.addTask() } else { tabs.select(.place(.tasks)) { $0.tasks.addTask() } }
+        }
+    }
+
+    /// The task list on the tab shown, if it offers `id`, once it has come in
+    /// (`TaskListViewController.inFront`). A turn later, as `select` puts a place there a turn
+    /// after its tab.
+    private func listInFront(offering id: String, then: @escaping (RootTabs, TaskListViewController?) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            TaskListViewController.inFront(
+                offering: id, app: core.app,
+                front: { [weak self] in (self?.selectedViewController as? UINavigationController)?.topViewController },
+                // The tab's top screen always comes to the window, unless something covers it.
+                coming: { [weak self] list in
+                    list.viewIfLoaded?.window == nil && self?.presentedViewController?.isBeingDismissed != false
+                },
+                then: { [weak self] list in if let self { then(self, list) } }
+            )
         }
     }
     @objc func newBlock() { select(.place(.today)) { $0.day.newBlock() } }
@@ -130,7 +147,14 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
         }
     }
 
-    @objc func filterTasks() { select(.place(.tasks)) { $0.tasks.focusFilter() } }
+    /// The filter of the place shown, or being opened, where it has one, else of Tasks.
+    @objc func filterTasks() {
+        listInFront(offering: "filter") { tabs, shown in
+            guard let shown else { return tabs.select(.place(.tasks)) { $0.tasks.focusFilter() } }
+            tabs.questions?.clear(tabs)
+            shown.focusFilter()
+        }
+    }
     @objc func goToPlace(_ command: UICommand) {
         if let place = Commands.place(command.id) { go(to: place) }
     }

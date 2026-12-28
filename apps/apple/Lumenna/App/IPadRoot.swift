@@ -123,20 +123,38 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
 
     override var canBecomeFirstResponder: Bool { true }
 
-    /// The Home Screen's New Task, and ⌘N: on the place shown where it takes tasks (a project, a
-    /// label), whatever is open beside it, else on Tasks.
+    /// The Home Screen's New Task, and ⌘N: on the place shown, or being opened, where it takes
+    /// tasks (a project, a label), whatever is open beside it, else on Tasks.
     @objc func newTask() {
-        if let shown = list.topViewController as? TaskListViewController, shown.addsInPlace {
-            shown.addTask()
-        } else {
-            show(.place(.tasks)) { ($0 as? TaskListViewController)?.addTask() }
+        listInFront(offering: "new-task") { root, shown in
+            if let shown { shown.addTask() } else { root.show(.place(.tasks)) { ($0 as? TaskListViewController)?.addTask() } }
         }
+    }
+
+    /// The task list in the middle column, if it offers `id`, once it has come in
+    /// (`TaskListViewController.inFront`).
+    private func listInFront(offering id: String, then: @escaping (IPadRoot, TaskListViewController?) -> Void) {
+        TaskListViewController.inFront(
+            offering: id, app: core.app,
+            front: { [weak self] in self?.list.topViewController },
+            // Not one merely out of the window: the person can hide the column, or narrow the
+            // window to another.
+            coming: { !$0.hasAppeared },
+            then: { [weak self] list in if let self { then(self, list) } }
+        )
     }
     @objc func newBlock() { show(.place(.today)) { ($0 as? DayViewController)?.newBlock() } }
     @objc func newProject() { sidebar.newProject() }
     @objc func newLabel() { sidebar.newLabel() }
     @objc func newFilter() { sidebar.newFilter() }
-    @objc func filterTasks() { show(.place(.tasks)) { ($0 as? TaskListViewController)?.focusFilter() } }
+    /// The filter of the place shown, or being opened, where it has one, else of Tasks.
+    @objc func filterTasks() {
+        listInFront(offering: "filter") { root, shown in
+            guard let shown else { return root.show(.place(.tasks)) { ($0 as? TaskListViewController)?.focusFilter() } }
+            root.questions?.clear(root)
+            shown.focusFilter()
+        }
+    }
     @objc func goToPlace(_ command: UICommand) {
         if let place = Commands.place(command.id) { show(.place(place)) }
     }

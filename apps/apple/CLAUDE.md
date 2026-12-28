@@ -308,7 +308,10 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   through its containers when VoiceOver's element is not a view, as the iPad's is:
   `UIAccessibility.voiceOverView`), else the one open beside the list; the task open beside a
   list answers them itself. **New Task (⌘N) adds to the place shown** where the core offers New
-  Task there (a project, a label), else in Tasks. **Every command is the core's by its id** (`Event::Key`, and
+  Task there (a project, a label), else in Tasks, and Filter Tasks (⌘F) goes to its filter the
+  same way. **A place still being opened counts as shown**
+  (`TaskListViewController.inFront(offering:)`): judged by the window alone, a key pressed as a
+  project slid in left it for Tasks. **Every command is the core's by its id** (`Event::Key`, and
   `DetailsEvent::Key` for the task the details show: "mark-done", "put-in-block", "plan-day"),
   on every Apple app, a row's tap and Return ("open") and the Mac's menus included: what an id
   runs, and why a row has none, are the core's, so no app keeps a list of action kinds. The

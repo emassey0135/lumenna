@@ -70,9 +70,13 @@ final class KeyboardCommandTests: XCTestCase {
     }
 
     /// Waits for `done`, the turns of the app and the screens' own drawn meanwhile.
-    private func wait(_ done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline { settle(0.05) }
+    private func wait(file: StaticString = #filePath, line: UInt = #line, _ done: () -> Bool) {
+        waitUntil(done, file: file, line: line)
+    }
+
+    /// The list on the tab shown, on the screen or still on its way there.
+    private func front(_ root: RootTabs) -> TaskListViewController? {
+        (root.selectedViewController as? UINavigationController)?.topViewController as? TaskListViewController
     }
 
     /// Sends `id` as its menu item or key does: to whatever answers it, from the first responder.
@@ -88,12 +92,62 @@ final class KeyboardCommandTests: XCTestCase {
         core.app.send(.open(.project("Garden")))
         wait { core.app.view.place == .project("Garden") }
         root.showAppPlace(opening: nil)
-        wait { core.app.view.place == .project("Garden") && core.app.view.list?.items.isEmpty == false }
-        settle(0.5)
+        // The project's own screen, not only the app's place, which was the project before it.
+        wait { front(root)?.place == .project("Garden") && front(root)?.offers("new-task") == true }
         XCTAssertTrue(choose("new-task"))
         wait { core.app.view.line != nil }
         XCTAssertEqual(core.app.view.place, .project("Garden"), "the project left for Tasks")
         XCTAssertEqual(core.app.view.line?.text.contains("#Garden"), true, "\(String(describing: core.app.view.line?.text))")
+    }
+
+    /// Pressed as soon as a project is chosen, before its screen has come in or the app's list for
+    /// it been drawn, which on a slow device is long enough to press a key in.
+    func testNewTaskPressedWhileAProjectIsOpeningAddsToIt() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        _ = try core.app.device.addTask(text: "weed #Garden")
+        let root = try showRoot()
+        XCTAssertTrue(choose("go-report"))
+        wait { front(root)?.place == .report && core.app.view.place == .report }
+        let browse = try XCTUnwrap((root.selectedViewController as? UINavigationController)?.viewControllers.first as? BrowseViewController)
+        _ = browse.show(.place(.project("Garden")))
+        XCTAssertEqual(front(root)?.offers("new-task"), false, "not there yet")
+        XCTAssertTrue(choose("new-task"))
+        wait { core.app.view.line != nil }
+        XCTAssertEqual(core.app.view.place, .project("Garden"), "the project left for Tasks")
+        XCTAssertEqual(core.app.view.line?.text, "#Garden ")
+        XCTAssertEqual(front(root)?.place, .project("Garden"))
+        XCTAssertNotNil(front(root)?.presentedViewController, "quick add, over it")
+    }
+
+    /// The same of Filter Tasks: the filter of the project opening, not of all tasks.
+    func testFilterTasksPressedWhileAProjectIsOpeningFiltersIt() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        let root = try showRoot()
+        XCTAssertTrue(choose("go-report"))
+        wait { front(root)?.place == .report && core.app.view.place == .report }
+        let browse = try XCTUnwrap((root.selectedViewController as? UINavigationController)?.viewControllers.first as? BrowseViewController)
+        _ = browse.show(.place(.project("Garden")))
+        root.filterTasks()
+        wait { UIResponder.first is UITextInput }
+        XCTAssertEqual(core.app.view.place, .project("Garden"), "the project left for Tasks")
+        XCTAssertEqual(front(root)?.place, .project("Garden"))
+    }
+
+    /// The iPad's columns, whose place is set at once and drawn a moment later.
+    func testNewTaskPressedAsTheIPadsPlaceChangesAddsToIt() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the iPhone has tabs")
+        let root = IPadRoot(core: core)
+        window = UIWindow(windowScene: scene)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        wait { core.app.view.place == .today && core.app.isStill }
+        root.show(.place(.project("Garden")))
+        root.newTask()
+        wait { core.app.view.line != nil }
+        XCTAssertEqual(core.app.view.place, .project("Garden"), "the project left for Tasks")
+        XCTAssertEqual(core.app.view.line?.text, "#Garden ")
     }
 
     func testDevicesAndPairingOpensItsSettingsPage() throws {
@@ -106,9 +160,7 @@ final class KeyboardCommandTests: XCTestCase {
     func testGoToTimeReportFromTodayOpensItInBrowse() throws {
         let root = try showRoot()
         XCTAssertTrue(choose("go-report"))
-        let deadline = Date().addingTimeInterval(5)
-        while core.app.view.place != .report, Date() < deadline { settle(0.05) }
-        XCTAssertEqual(core.app.view.place, .report)
+        wait { front(root)?.place == .report && core.app.view.place == .report }
     }
 
     func testFilterTasksFromTodayOpensTheTasksWithTheFilterInHand() throws {
@@ -116,15 +168,11 @@ final class KeyboardCommandTests: XCTestCase {
         XCTAssertEqual(root.selectedIndex, 0)
         // Sent as a key command sends it: to whatever answers it, from the first responder.
         XCTAssertTrue(UIApplication.shared.sendAction(#selector(CommandActions.filterTasks), to: nil, from: nil, for: nil))
-        var field: UIView?
-        for _ in 0..<50 {
-            guard field == nil else { break }
-            settle(0.1)
-            // The Tasks tab's one text field, SwiftUI's, whose name is on SwiftUI's own element.
-            let tasks = root.selectedViewController?.view
-            field = (UIResponder.first as? UIView).flatMap { ($0 is UITextView || $0 is UITextField) && tasks.map($0.isDescendant) == true ? $0 : nil }
+        // The Tasks tab's one text field, SwiftUI's, whose name is on SwiftUI's own element.
+        wait {
+            guard let field = UIResponder.first as? UIView, field is UITextView || field is UITextField else { return false }
+            return root.selectedViewController?.view.map(field.isDescendant) == true
         }
         XCTAssertEqual(root.selectedIndex, 1)
-        XCTAssertNotNil(field, "the Filter is first responder")
     }
 }

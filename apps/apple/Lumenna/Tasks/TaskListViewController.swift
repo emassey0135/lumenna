@@ -264,6 +264,11 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
         model.appear()
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        hasAppeared = true
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         takeKeyboardCommands()
@@ -289,10 +294,34 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     @objc func undoChange() { undoInStore(core) }
     @objc func redoChange() { redoInStore(core) }
 
-    /// Whether New Task adds to this place: the core's own actions for it have New Task, and it is
-    /// on the screen, where quick add can come up over it.
-    var addsInPlace: Bool {
-        viewIfLoaded?.window != nil && core.app.view.place == place && model.screenActions.contains { $0.id == "new-task" }
+    /// Whether the app's place is this one, and it has drawn what the core offers there.
+    private var drawn: Bool { model.here && !model.screenActions.isEmpty }
+
+    /// Whether the place has the core's screen action `id` of its own (New Task, Filter Tasks),
+    /// and is on the screen, where quick add can come up over it and its filter take focus.
+    func offers(_ id: String) -> Bool {
+        viewIfLoaded?.window != nil && drawn && model.screenActions.contains { $0.id == id }
+    }
+
+    /// Whether it has ever been on the screen: one just made to be opened is on its way there.
+    private(set) var hasAppeared = false
+
+    /// Hands `then` the task list in `front` if it `offers` the action `id`, else nil, for a
+    /// command that acts on the place shown, or on Tasks where that has nothing for it. A place
+    /// just chosen is waited for, `coming` saying a list is still on its way to the screen: a key
+    /// pressed while a project slides in, or before the app's list for it is drawn, is meant for
+    /// the project. `front` is asked again at each look, so whatever has come to the front
+    /// meanwhile is what answers.
+    static func inFront(
+        offering id: String, app: AppModel, front: @escaping () -> UIViewController?,
+        coming: @escaping (TaskListViewController) -> Bool, then: @escaping (TaskListViewController?) -> Void
+    ) {
+        guard let list = front() as? TaskListViewController else { return then(nil) }
+        if list.offers(id) { return then(list) }
+        guard coming(list) || (!list.drawn && !app.isStill) else { return then(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            inFront(offering: id, app: app, front: front, coming: coming, then: then)
+        }
     }
 
     /// Quick add, or in Blocks the block form for a new one: the keyboard's New Task.
