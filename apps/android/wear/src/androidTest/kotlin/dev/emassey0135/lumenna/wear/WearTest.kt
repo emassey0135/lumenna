@@ -414,6 +414,22 @@ class WearTest {
     }
 
     @Test
+    fun aBlockLongerThanADayIsRefusedInTheCoresWordsWithWhatWasSaidKept() {
+        press("Today")
+        press("New block")
+        answers += "Conference"
+        press("Name")
+        answers += "1500"
+        press("Lasts, in minutes")
+        press(rule.runOnIdle { core.app.view.value!!.blockForm!!.yes })
+        val refusal = rule.runOnIdle { core.app.view.value!!.blockForm!!.refusal!! }
+        assertTrue(refusal, "24 hours" in refusal)
+        said(refusal).assertExists()
+        assertTrue(valueOf("Lasts, in minutes"), valueOf("Lasts, in minutes").startsWith("1500"))
+        assertEquals(emptyList<Any>(), core.device.plan(null).blocks)
+    }
+
+    @Test
     fun aBlocksDayIsFilledByTheWatchsOwnCalendarBesideItsLine() {
         press("Today")
         press("New block")
