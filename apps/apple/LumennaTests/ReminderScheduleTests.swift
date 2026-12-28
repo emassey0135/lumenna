@@ -32,6 +32,11 @@ final class ReminderScheduleTests: XCTestCase {
             done()
         }
         func cancel(_ identifiers: [String]) { cancelled += identifiers }
+        /// What is showing, and what was taken away.
+        var shown: [(identifier: String, info: [AnyHashable: Any])] = []
+        var takenAway: [String] = []
+        func showing(_ done: @escaping ([(identifier: String, info: [AnyHashable: Any])]) -> Void) { done(shown) }
+        func takeAway(_ identifiers: [String]) { takenAway += identifiers }
         func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) { done(categories) }
         func useCategories(_ categories: Set<UNNotificationCategory>) { self.categories = categories }
         func authorization(_ done: @escaping (UNAuthorizationStatus) -> Void) { done(status) }
@@ -131,6 +136,24 @@ final class ReminderScheduleTests: XCTestCase {
         centre.scheduled = []
         rearm()
         XCTAssertTrue(centre.scheduled.isEmpty, "dismissed, on every device")
+    }
+
+    func testAReminderShowingIsTakenAwayOnceItIsDealtWithElsewhereAndTheOthersStay() throws {
+        // Both fired a few minutes ago, five minutes before their blocks, and are showing.
+        try block("Deep work", inMinutes: 2)
+        try block("Garden", inMinutes: 3)
+        let due = try core.app.device.remindersDue(since: Instant.rfc3339(Date().addingTimeInterval(-600)), now: nil).due
+        let deep = try XCTUnwrap(due.first { $0.title == "Deep work" })
+        let garden = try XCTUnwrap(due.first { $0.title == "Garden" })
+        centre.shown = [deep, garden].map { (Reminders.identifier($0), Reminders.content($0).userInfo) }
+        // A summary of what was missed names no firing, so it stays.
+        centre.shown.append(("\(Reminders.prefix)missed 2 x", [:]))
+        rearm()
+        XCTAssertEqual(centre.takenAway, [], "each is still due")
+        // As a sync brings it from the other device.
+        _ = try core.app.device.dismissReminder(key: deep.key, occurrence: deep.occurrence)
+        rearm()
+        XCTAssertEqual(centre.takenAway, [Reminders.identifier(deep)])
     }
 
     func testSnoozeFromTheNotificationSchedulesItAgainTenMinutesFromNow() throws {

@@ -34,7 +34,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   alone (`cargo rustc --crate-type staticlib`), the Mac's and the phone's with the `rpc`
   feature, then has BoltFFI generate the Swift (`Generated/App`, the watch's
   `Generated/Watch/App`). What it makes is named as the build phase's output, or a fresh
-  checkout looks for the Swift before the phase has run. The clean environment passes on the
+  checkout looks for the Swift before the phase has run. A watch simulator build that cannot
+  find a function the core just gained is linking against Xcode's stub of the framework as it was:
+  delete `LumennaApp.tbd` under the build's `EagerLinkingTBDs/Debug-watchsimulator`. The clean environment passes on the
   deployment targets Xcode gives it from project.yml (`IPHONEOS_DEPLOYMENT_TARGET` and the rest),
   or C objects target the SDK's own version; heed that linker warning. The Swift is generated
   afresh and put in place only when it differs, so an unchanged core compiles nothing again;
@@ -210,7 +212,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   `Core.changed` (the foreground's included), and in `BackgroundSync`'s leaving round and
   refresh, before the task ends. On launch, the foreground and a refresh it first catches up
   (`reminders_missed`, `kept: true`): what fired past the last window is shown at once, the
-  older as one summary. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
+  older as one summary. After it, what is showing and dealt with elsewhere (dismissed or snoozed on
+  another device, its task done, its timer stopped) is taken away (`Reminders.takeAwayDealtWith`,
+  over `Device.remindersDealtWith`), as the Mac does at each look. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
   one table (`Reminders.buttons`), a category for each set of them; answered by
   `ReminderResponder`, set as delegate before launch finishes, through `Device.answerReminder`,
   which does all a button means in one change (Carry Forward dismisses what it carries; Stop Timer

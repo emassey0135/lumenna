@@ -199,6 +199,9 @@ protocol NotificationCentre: AnyObject {
     /// `done` once the system has them all: a process about to be suspended waits for it.
     func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void)
     func cancel(_ identifiers: [String])
+    /// What is still showing: each notification's identifier and what it was sent with.
+    func showing(_ done: @escaping ([(identifier: String, info: [AnyHashable: Any])]) -> Void)
+    func takeAway(_ identifiers: [String])
     func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void)
     func useCategories(_ categories: Set<UNNotificationCategory>)
     func authorization(_ done: @escaping (UNAuthorizationStatus) -> Void)
@@ -226,6 +229,17 @@ extension UNUserNotificationCenter: NotificationCentre {
         removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
+    func showing(_ done: @escaping ([(identifier: String, info: [AnyHashable: Any])]) -> Void) {
+        getDeliveredNotifications { shown in
+            let requests = shown.map(\.request)
+            DispatchQueue.main.async { done(requests.map { ($0.identifier, $0.content.userInfo) }) }
+        }
+    }
+
+    func takeAway(_ identifiers: [String]) {
+        removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
     func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) {
         getNotificationCategories { categories in DispatchQueue.main.async { done(categories) } }
     }
@@ -250,6 +264,34 @@ extension UNUserNotificationCenter: NotificationCentre {
 
 // What follows is the apps' own: a widget extension arms only what one press left (`arm`).
 #if !LUMENNA_WIDGETS
+extension Reminders {
+    /// The firing a notification was sent for, if it is one reminder's: a summary of several is not.
+    static func firing(_ info: [AnyHashable: Any]) -> LumennaApp.ReminderFiring? {
+        guard let key = info["key"] as? String, let occurrence = info["occurrence"] as? String else { return nil }
+        return LumennaApp.ReminderFiring(
+            key: key, occurrence: occurrence, target: info["target"] as? String ?? "", sitting: info["sitting"] as? String ?? ""
+        )
+    }
+
+    /// Takes away what `centre` still shows and the core says is dealt with: dismissed or snoozed
+    /// on another device, its task done, its timer stopped. The core is asked on `work`, never the
+    /// main thread, and only when something is showing.
+    static func takeAwayDealtWith(_ device: LumennaApp.Device, centre: NotificationCentre, on work: DispatchQueue, then done: @escaping () -> Void = {}) {
+        centre.showing { shown in
+            let ours = shown.compactMap { shown in firing(shown.info).map { (shown.identifier, $0) } }
+            guard !ours.isEmpty else { return done() }
+            work.async {
+                let gone = (try? device.remindersDealtWith(shown: ours.map(\.1), now: nil)) ?? []
+                DispatchQueue.main.async {
+                    let identifiers = ours.filter { gone.contains($0.1) }.map(\.0)
+                    if !identifiers.isEmpty { centre.takeAway(identifiers) }
+                    done()
+                }
+            }
+        }
+    }
+}
+
 /// Keeps the system's pending notifications to what the core says fires next (iOS, watchOS).
 final class ReminderSchedule {
     private let device: LumennaApp.Device
@@ -330,9 +372,12 @@ final class ReminderSchedule {
             // What is handed over is the notification center's to do, quickly, on the main
             // thread, where its answers come back too.
             DispatchQueue.main.async {
-                self?.show(missed)
+                guard let self else { return done() }
+                self.show(missed)
                 guard let upcoming else { return done() }
-                self?.arm(upcoming, now: now, asking: asking, then: done)
+                self.arm(upcoming, now: now, asking: asking) { [centre = self.centre, work = self.work] in
+                    Reminders.takeAwayDealtWith(device, centre: centre, on: work, then: done)
+                }
             }
         }
     }
@@ -429,7 +474,11 @@ final class ReminderDelivery {
             let device = device
             work.async { [weak self] in
                 let found = try? device.deliverReminders(now: nil)
-                DispatchQueue.main.async { self?.show(found) }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.show(found)
+                    Reminders.takeAwayDealtWith(device, centre: self.centre, on: self.work)
+                }
             }
         }
     }
@@ -509,11 +558,10 @@ final class ReminderResponder: NSObject, UNUserNotificationCenterDelegate {
     /// what the answer left to fire has been handed over: told sooner, the system may suspend the
     /// app before a snooze is scheduled, or while the store is read for it.
     func answer(_ action: String, info: [AnyHashable: Any], then done: @escaping () -> Void = {}) {
-        guard let key = info["key"] as? String, let occurrence = info["occurrence"] as? String else { return done() }
-        let target = info["target"] as? String ?? ""
+        guard let firing = Reminders.firing(info) else { return done() }
         let button = Reminders.button(action)
         if button == Reminders.replan {
-            open(.replan(key: key, occurrence: occurrence))
+            open(.replan(key: firing.key, occurrence: firing.occurrence))
             return done()
         }
         guard let button else {
@@ -521,14 +569,13 @@ final class ReminderResponder: NSObject, UNUserNotificationCenterDelegate {
                 switch info["kind"] as? String {
                 // The day's energy check-in: Today, with its question asked.
                 case "day": open(.core("energy-today"))
-                case "task": open(.core("task:\(target)"))
-                default: open(.block(series: target, day: occurrence))
+                case "task": open(.core("task:\(firing.target)"))
+                default: open(.block(series: firing.target, day: firing.occurrence))
                 }
             }
             return done()
         }
         do {
-            let firing = LumennaApp.ReminderFiring(key: key, occurrence: occurrence, target: target, sitting: info["sitting"] as? String ?? "")
             let change = try device.answerReminder(button: button, firings: [firing])
             // Every view reads the store again, the schedule follows, and the watch sends it on.
             NotificationCenter.default.post(name: Core.changed, object: nil)
