@@ -184,8 +184,9 @@ fn a_reminder_is_added_and_removed_through_the_actions_every_app_offers() {
     assert!(lumenna.act(add, lumenna_host::Answer::Text { text: "when it feels right".to_owned() }).is_err());
     let list = lumenna.reminders_of(series.clone()).unwrap();
     assert_eq!(list.reminders[0].words, "10 minutes after it ends");
-    let remove = list.reminders[0].actions[0].clone();
-    assert_eq!(remove.title, "Remove Reminder");
+    let titles: Vec<&str> = list.reminders[0].actions.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["Change Time", "Remove Reminder"]);
+    let remove = list.reminders[0].actions[1].clone();
     lumenna.act(remove, lumenna_host::Answer::Yes).unwrap();
     assert_eq!(lumenna.reminders_of(series).unwrap().announcement, "1 reminder, the defaults");
 }
@@ -542,4 +543,101 @@ fn a_reminder_too_fresh_to_be_called_missed_is_caught_up_at_the_next_look() {
     assert_eq!(found.due.len() + found.missed.len(), 1, "never given, so said now");
     let found = look(400);
     assert_eq!(found.due.len() + found.missed.len(), 0, "and once");
+}
+
+/// The only reminder `target` has.
+fn only(lumenna: &Lumenna, target: &str) -> lumenna_host::ReminderView {
+    let mut list = lumenna.reminders_of(target.to_owned()).unwrap().reminders;
+    assert_eq!(list.len(), 1, "{list:?}");
+    list.remove(0)
+}
+
+/// What Change Time asks of `reminder`, and the line it starts from.
+fn changing(reminder: &lumenna_host::ReminderView) -> (lumenna_host::Action, String) {
+    let action = reminder.actions.iter().find(|a| a.kind == lumenna_host::ActionKind::Edit).unwrap().clone();
+    let lumenna_host::Question::Text { initial, .. } = action.question.clone() else { panic!("{action:?}") };
+    (action, initial)
+}
+
+#[test]
+fn a_reminders_time_is_changed_where_it_stands_and_the_line_starts_from_what_it_is_set_for() {
+    let (_directory, lumenna) = open();
+    let task = lumenna.add_task("call the bank tomorrow 3pm").unwrap().affected.tasks[0].clone();
+    let block = block_in(&lumenna, "Deep work", 90, None);
+    let say = |action: lumenna_host::Action, text: &str| lumenna.act(action, lumenna_host::Answer::Text { text: text.to_owned() });
+    let tomorrow = ZonedDateTime::now().date().tomorrow().unwrap();
+    let moment = format!("on {tomorrow} at 09:30");
+    let of_task = ["30m before due", "at due", "1h5m after due", "2h before due", &moment];
+    let of_block = ["5m before start", "at end", "10m after end", &moment, "at start"];
+    for (target, phrases) in [(&task, of_task), (&block, of_block)] {
+        lumenna.add_reminder_saying(target.clone(), "1m before".to_owned()).unwrap();
+        let first = only(&lumenna, target);
+        for phrase in phrases {
+            let (action, _) = changing(&only(&lumenna, target));
+            assert!(say(action, phrase).unwrap().announcement.starts_with("Now reminding of "));
+            let now = only(&lumenna, target);
+            assert_eq!(now.id, first.id);
+            let (action, starts) = changing(&now);
+            assert_eq!(starts, phrase);
+            // Read back, it is the same: nothing changes.
+            assert_eq!(say(action, &starts).unwrap().announcement, "it goes off then already");
+        }
+        lumenna.undo().unwrap();
+        assert_eq!(changing(&only(&lumenna, target)).1, phrases[3], "one undo gives back the one before");
+    }
+    let (action, _) = changing(&only(&lumenna, &task));
+    for wrong in ["at end", "gibberish", "on 2020-01-01 at 09:00", ""] {
+        assert!(say(action.clone(), wrong).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn a_moment_already_past_still_reads_back_as_itself() {
+    let (_directory, lumenna) = open();
+    let task = lumenna.add_task("call the bank").unwrap().affected.tasks[0].clone();
+    let soon = ZonedDateTime::now().checked_add(SignedDuration::from_mins(30)).unwrap();
+    lumenna.add_reminder_saying(task.clone(), soon.strftime("on %Y-%m-%d at %H:%M").to_string()).unwrap();
+    let reminder = only(&lumenna, &task);
+    let exported = lumenna.export(lumenna_host::ExportFormat::Json, None, false).unwrap().content.unwrap();
+    let year_before = ZonedDateTime::now().year() - 1;
+    let then = soon.with().year(year_before).build().unwrap();
+    let past = exported.replace(&soon.strftime("%Y-%m-%dT%H:%M").to_string(), &then.strftime("%Y-%m-%dT%H:%M").to_string());
+    let (_elsewhere, other) = open();
+    other.import_bytes("past.json", past.into_bytes()).unwrap();
+    let there = only(&other, &task);
+    let (action, starts) = changing(&there);
+    assert_eq!((there.id, starts.as_str()), (reminder.id, then.strftime("on %Y-%m-%d at %H:%M").to_string().as_str()));
+    let unchanged = other.act(action, lumenna_host::Answer::Text { text: starts }).unwrap();
+    assert_eq!(unchanged.announcement, "it goes off then already");
+}
+
+#[test]
+fn a_reminder_dismissed_and_then_set_for_later_is_given_again_and_undoing_that_leaves_it_dismissed() {
+    let (_directory, lumenna) = open();
+    let block = block_in(&lumenna, "Deep work", 20, None);
+    lumenna.add_reminder_saying(block.clone(), "25m before start".to_owned()).unwrap();
+    let due = || {
+        let found = lumenna.reminders_due(hours(-1), Some(hours(1))).unwrap();
+        found.due.into_iter().chain(found.missed).collect::<Vec<_>>()
+    };
+    let given = due().remove(0);
+    lumenna.dismiss_reminder(given.key.clone(), given.occurrence.clone()).unwrap();
+    assert!(due().is_empty());
+    lumenna.change_reminder(given.key.clone(), Some("5m before start"), None).unwrap();
+    let again = due();
+    assert_eq!((again.len(), &again[0].key), (1, &given.key));
+    assert!(again[0].text.starts_with("Deep work starts in 5 minutes"));
+    lumenna.undo().unwrap();
+    assert!(due().is_empty());
+}
+
+#[test]
+fn a_default_reminder_is_not_changed_from_one_task_and_says_why() {
+    let (_directory, lumenna) = open();
+    lumenna.set_setting("default-task-reminders", "10m before").unwrap();
+    let task = lumenna.add_task("call the bank tomorrow 3pm").unwrap().affected.tasks[0].clone();
+    let default = only(&lumenna, &task);
+    assert!(!default.own && default.actions.is_empty(), "{default:?}");
+    let refused = lumenna.change_reminder(default.id, Some("at due"), None).unwrap_err().to_string();
+    assert_eq!(refused, "It is a default reminder, changed in Settings. A reminder of its own takes the place of the defaults.");
 }

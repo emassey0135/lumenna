@@ -2,6 +2,7 @@ package dev.emassey0135.lumenna.orbit
 
 import dev.emassey0135.lumenna.app.LetteredItem
 import dev.emassey0135.lumenna.app.LetteredMenu
+import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.settingsPageOf
 import dev.emassey0135.lumenna.SettingsPages
@@ -30,9 +31,10 @@ fun menuBarItems(
 
 /**
  * A command of the menu bar: what is this app's own to run (a screen action marked `shell`, a
- * heading's places, a settings page, leaving), else the core's `Key(id)`.
+ * heading's places, a settings page, leaving), else the core's `Key(id)`, sent as one of Home's own
+ * actions' where the menu was opened [on] one, so that no row's command is run.
  */
-fun Ui.runMenuCommand(id: String) {
+fun Ui.runMenuCommand(id: String, on: ActingOn?) {
     view.screenActions.firstOrNull { it.id == id && it.shell }?.let {
         runScreenAction(it)
         return
@@ -49,7 +51,7 @@ fun Ui.runMenuCommand(id: String) {
         }
         "close-window", "quit" -> quit()
         // A command that opens a settings page (Devices, Export and Import, Restore from a Backup) is the core's to name.
-        else -> settingsPageOf(id)?.let { openSettingsPage(it) } ?: send(ShellEvent.Key(id))
+        else -> settingsPageOf(id)?.let { openSettingsPage(it) } ?: send(if (on == ActingOn.ScreenAction) ShellEvent.KeyOn(on, id) else ShellEvent.Key(id))
     }
 }
 

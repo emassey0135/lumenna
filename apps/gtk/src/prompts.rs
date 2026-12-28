@@ -32,9 +32,10 @@ fn response_label(text: &str) -> String {
     text.replace('_', "__")
 }
 
-/// Says something went wrong, with a Close button.
+/// Says something went wrong, with a Close button: a sentence, though the core gives a reason in
+/// lower case, for putting in one.
 pub fn fail(parent: &impl IsA<gtk::Widget>, message: &str) {
-    let dialog = alert(message, "");
+    let dialog = alert(&lumenna_app::speech::sentence(message), "");
     dialog.add_response("close", &marked(&crate::words().close, 'C', '_'));
     dialog.set_default_response(Some("close"));
     dialog.set_close_response("close");
@@ -43,7 +44,7 @@ pub fn fail(parent: &impl IsA<gtk::Widget>, message: &str) {
 
 /// Says something went wrong, and waits for Close.
 pub async fn tell(parent: &impl IsA<gtk::Widget>, message: &str) {
-    let dialog = alert(message, "");
+    let dialog = alert(&lumenna_app::speech::sentence(message), "");
     dialog.add_response("close", &marked(&crate::words().close, 'C', '_'));
     dialog.set_default_response(Some("close"));
     dialog.set_close_response("close");

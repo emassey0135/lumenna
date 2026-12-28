@@ -189,7 +189,7 @@ class OrbitActivity : ComponentActivity() {
     //
     // Chosen in Orbit's own File Manager (the SDK's `FilePicker`), which the keypad works and which
     // reads itself: Android's own picker is one Orbit's screen reader clicks through by itself. The
-    // File Manager grants the file it answers with, so no storage permission is needed.
+    // File Manager grants the file it answers with, for reading and for writing it in place.
 
     /** Asks the File Manager for [asked]; refused where it cannot be asked. */
     private fun pick(asked: Choosing) {
@@ -224,32 +224,30 @@ class OrbitActivity : ComponentActivity() {
     /** Each file the app makes is saved where the person chooses, written off the main thread. */
     private suspend fun saveFile(file: SaveFile) {
         val core = core ?: return
-        Files.stage(this, core, file)?.let { pick(Choosing(Choosing.What.SAVE, it)) }
+        Files.stage(this, core, file)?.let { withFileAccess(Choosing(Choosing.What.SAVE, it)) }
     }
 
-    /**
-     * A folder setting set to the folder chosen, starting where it is now. The core writes backups
-     * into it by its path, which Android lets an app without all-files access do only in folders such
-     * as Documents and Download, and only for files it made there: so the person is sent once to allow
-     * all-files access first, as the BrailleSense app sends them. A file chosen needs none, the File
-     * Manager granting it.
-     */
-    private fun chooseFolder(key: String, current: String) {
-        choosing = Choosing(Choosing.What.FOLDER, key, current)
-        withFolderAccess { choosing?.let(::pick) }
-    }
+    /** A folder setting set to the folder chosen, starting where it is now. */
+    private fun chooseFolder(key: String, current: String) = withFileAccess(Choosing(Choosing.What.FOLDER, key, current))
 
     // Back from Android's all-files access screen, whatever was chosen there: on with the pick.
     private val access = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { choosing?.let(::pick) }
 
-    /** Runs [then], first sending the person to allow all-files access if they never were. */
-    private fun withFolderAccess(then: () -> Unit) {
-        val asked = getSharedPreferences(FILES, MODE_PRIVATE)
-        if (android.os.Environment.isExternalStorageManager() || asked.getBoolean(ASKED_ACCESS, false)) return then()
-        asked.edit().putBoolean(ASKED_ACCESS, true).apply()
-        val sent = runCatching {
+    /**
+     * Asks the File Manager for [asked], where the core is to write by its path, first sending the
+     * person to allow all-files access if they never were, as the BrailleSense app does. A folder's
+     * backups Android lets an app without it write only in folders such as Documents and Download,
+     * and an exported file it cannot write whole or not at all. A file to read needs none, the File
+     * Manager granting it.
+     */
+    private fun withFileAccess(asked: Choosing) {
+        val sent = getSharedPreferences(FILES, MODE_PRIVATE)
+        if (android.os.Environment.isExternalStorageManager() || sent.getBoolean(ASKED_ACCESS, false)) return pick(asked)
+        choosing = asked
+        sent.edit().putBoolean(ASKED_ACCESS, true).apply()
+        val shown = runCatching {
             access.launch(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:$packageName")))
         }.isSuccess
-        if (!sent) then()
+        if (!shown) pick(asked)
     }
 }

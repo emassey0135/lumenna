@@ -12,7 +12,8 @@ writes nothing, so every rule is testable against plain structs.
   one step of it (`Store::import`).
 - **Undo never rewinds**: Automerge gives history, not undo, and rewinding would discard
   concurrent remote changes. **Rebased**: only fields still holding what the edit set go back;
-  the rest are kept and reported, so the stack never jams on a conflict.
+  the rest are kept and reported, so the stack never jams on a conflict. What another device put in
+  the trash too still holds it, whichever moment the merge kept, so undo brings it back.
 - **The undo history is per device and never syncs**: an `undo` table in the profile's
   SQLite file, so `lum undo` undoes what the BTSpeak app did too. The change an undo makes
   syncs like any other. Entries are the model serialised with serde; one a later version
@@ -134,7 +135,16 @@ surface's `reminders.rs` words them and answers the apps.
   "Reminders on this device" in local storage: a browser has no device-settings file.
 - **A reminder of its own can fire on some devices only** (`Delivery`, `delivery_choices`,
   `deliver_reminder`): every device, only one, or all but one. The delivery is one nested map,
-  replaced whole, so two devices changing it at once leave one whole choice, never a mix.
+  replaced whole, so two devices changing it at once leave one whole choice, never a mix. So is
+  when it goes off (`Trigger`): set for another time (`edit::change_reminder`), a reminder keeps
+  its identifier and its devices.
+- **A reminder set for another time leaves what was done with the old behind**, in the same change
+  and so in one undo: an acknowledgement of a day whose new time is still to come is taken away,
+  since an older build reads any it finds as the day's, and one of a day whose new time has gone by
+  is a dismissal of that, so neither comes due at once nor a snooze ends at the old time
+  (`settle_acks`). A dismissal made meanwhile where the change was not known is told by its
+  `set_for`, which a moment of its own has too (in UTC). A snooze made so is told only where the
+  new time is a moment: one counted from its target may have moved with it instead, and stands.
 - **Dismissing and snoozing write a `ReminderAck`**, which syncs: best effort, since a sleeping
   device may still show it. It names the reminder and the day, so a dismissal answers only what
   had gone off by its `acked_at` (`ReminderAck::answers`, a few minutes over for a clock
@@ -142,7 +152,7 @@ surface's `reminders.rs` words them and answers the apps.
   later that day is said again. It names too what the firing was set for on the clock
   (`ReminderAck::set_for`, `remind::set_for`), so one dealt with stays so in a zone where that
   time comes later; one from a build before that is told by `acked_at` alone. An overrun, a length used up and the check-in, whose moments
-  move by themselves, are dismissed for the day; a snooze stands. "Reminders on this device" is
+  move by themselves, are dismissed for the day; a snooze stands though its task or block moves. "Reminders on this device" is
   a device setting and never syncs.
 
 ## The planner's rules

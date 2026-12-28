@@ -22,7 +22,8 @@ use crate::tree::{Item, Landing, Tree};
 use crate::window::App;
 
 pub struct TaskList {
-    pub place: Place,
+    /// The place, under the name it was last drawn with.
+    place: RefCell<Place>,
     /// Whether it has a filter to change: whether the core offers the filter among the place's
     /// own actions (`ViewModel::screen_actions`), which the trash, History and Blocks do not.
     filtered: Cell<bool>,
@@ -69,7 +70,7 @@ impl TaskList {
         widget.append(&readback);
         widget.append(&tree.widget);
         let list = Rc::new(Self {
-            place,
+            place: RefCell::new(place),
             filtered: Cell::new(filtered),
             widget,
             filter_label: label,
@@ -130,7 +131,7 @@ impl TaskList {
     /// when the app moved it — if focus is in the list, or nowhere — and stays put for a redraw.
     pub fn draw(&self, app: &App) {
         let view = app.model.view();
-        if !view.ready || view.place.as_ref() != Some(&self.place) {
+        if !view.ready || view.place.as_ref().is_none_or(|place| place.id() != self.place.borrow().id()) {
             return;
         }
         let Some(list) = &view.list else { return };
@@ -168,6 +169,17 @@ impl TaskList {
         *self.offered.borrow_mut() = list.offered.clone();
         let rebuilt = self.tree.set(items);
         self.landing.land(&self.tree, app.window.upcast_ref(), view.focus.as_deref(), view.landing, rebuilt);
+    }
+
+    /// The place it lists.
+    pub fn place(&self) -> Place {
+        self.place.borrow().clone()
+    }
+
+    /// Calls the list by its place's name now.
+    pub fn rename(&self, place: Place) {
+        self.tree.rename(&place.title());
+        *self.place.borrow_mut() = place;
     }
 
     /// Whether it has a filter to change.

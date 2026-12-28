@@ -66,7 +66,7 @@ async function axe(page: Page) {
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
-test("a block's reminders are listed, a phrase the core cannot read stays in its dialog, and one is removed", async ({ page }) => {
+test("a block's reminders are listed, a phrase the core cannot read stays in its dialog, and one is changed and removed", async ({ page }) => {
   await open(page);
   await place(page, /^Blocks/);
   await addBlock(page, "Deep work", "9am");
@@ -86,8 +86,18 @@ test("a block's reminders are listed, a phrase the core cannot read stays in its
   await field.press("Enter");
   const own = page.getByRole("dialog", { name: "1 reminder", exact: true });
   await expect(own.getByText("10 minutes after it ends", { exact: true })).toBeVisible();
+  // Its time is changed where it stands, from what it is set for.
+  const change = own.getByRole("button", { name: "Change time" });
+  await expect(change).toHaveAccessibleDescription("10 minutes after it ends");
+  await change.click();
+  const when = page.getByRole("dialog").getByRole("textbox", { name: "When" });
+  await expect(when).toHaveValue("10m after end");
+  await when.fill("at end");
+  await when.press("Enter");
+  await expect(own.getByText("When it ends", { exact: true })).toBeVisible();
+  await expect(change).toBeFocused();
   const remove = own.getByRole("button", { name: "Remove reminder" });
-  await expect(remove).toHaveAccessibleDescription("10 minutes after it ends");
+  await expect(remove).toHaveAccessibleDescription("When it ends");
   await remove.click();
   await expect(page.getByRole("dialog", { name: "1 reminder, the defaults" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "1 reminder, the defaults" }).getByRole("button", { name: "Add reminder" })).toBeFocused();
@@ -172,7 +182,7 @@ test("a reminder due opens the task it is about, with its details", async ({ pag
   await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Title" })).toHaveValue("Call the bank");
 });
 
-test("reminders turned off stay off where the browser refuses to keep the choice", async ({ page }) => {
+test("reminders turned off stay off where the browser refuses to keep the choice, and it says for how long", async ({ page }) => {
   await record(page);
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {
@@ -188,6 +198,9 @@ test("reminders turned off stay off where the browser refuses to keep the choice
   await settings.getByRole("tab", { name: "Reminders" }).click();
   await settings.getByRole("checkbox", { name: "Reminders on this device" }).focus();
   await page.keyboard.press("Space");
+  const unkept = "Reminders are off in this browser, but only until Lumenna is closed: the choice could not be saved.";
+  await expect.poll(() => announced(page)).toContain(unkept);
+  await expect(settings.getByText(unkept)).toBeVisible();
   await settings.getByRole("button", { name: "Close" }).click();
   await later(page, "06:00");
   await page.waitForTimeout(300);
@@ -196,6 +209,12 @@ test("reminders turned off stay off where the browser refuses to keep the choice
   await page.getByRole("button", { name: "Settings" }).click();
   await settings.getByRole("tab", { name: "Reminders" }).click();
   await expect(settings.getByRole("checkbox", { name: "Reminders on this device" })).not.toBeChecked();
+  await expect(settings.getByText(unkept)).toBeVisible();
+  // On is what this browser gives when it keeps nothing, so on again is as it will be next time.
+  await settings.getByRole("checkbox", { name: "Reminders on this device" }).focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => announced(page)).toContain("Reminders are on in this browser");
+  await expect(settings.getByText(unkept)).toBeHidden();
 });
 
 test("with reminders off in this browser nothing is said, and a default the core refuses stays at its field", async ({ page }) => {

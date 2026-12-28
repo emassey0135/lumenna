@@ -338,7 +338,10 @@ Refused, the core's reason is said and a field asked for again."
    ("s" (kinds "start_timer" "pause_timer" "resume_timer") lumenna-act-timer)
    ("S" (kinds "stop_timer") lumenna-act-stop-timer)
    ("l" (kinds "planned_length") lumenna-act-planned-length)
-   ("m" (kinds "log_minutes") lumenna-act-log-minutes)))
+   ("m" (kinds "log_minutes") lumenna-act-log-minutes)
+   ;; Its task's own, which the core passes on.
+   ("c" (kinds "mark_done" "mark_not_done") lumenna-act-done)
+   ("b" (command "put-in-block") lumenna-act-put-in-block)))
 
 (lumenna-define-keys lumenna-blocks-mode
   (:block_at_point

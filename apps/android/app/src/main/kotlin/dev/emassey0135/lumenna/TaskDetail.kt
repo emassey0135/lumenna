@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.FieldKind
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.ShellEvent
 
 /**
@@ -58,7 +59,11 @@ import dev.emassey0135.lumenna.app.ShellEvent
 fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(screen.id) { app.send(ShellEvent.Details(DetailsEvent.Show(screen.id))) }
+    // Its task erased while the screen was beneath another, there is nothing to show.
+    LaunchedEffect(screen.id) {
+        app.send(ShellEvent.Details(DetailsEvent.Show(screen.id)))
+        if (app.isGone(Route.Task(screen.id))) navigator.back()
+    }
     val details = view?.details?.takeIf { it.task.id == screen.id }
     var shown by remember(screen.id) { mutableStateOf(false) }
     // Gone from under it — deleted here or elsewhere — the screen goes back.
@@ -81,10 +86,12 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     FollowReminders(core, navigator)
 
     Offer(Command.SAVE) { save() }
-    // A row's commands, with no row focused, are the details' task's: the core's to run.
+    // A row's commands, with no row focused, are this task's while focus is in its details; else
+    // whose they are is the app's (the row in hand's, or this task's where there is none).
+    val inDetails = LocalInDetails.current
     for (command in listOf(Command.MARK_DONE, Command.PUT_IN_BLOCK, Command.MOVE_TO_PROJECT, Command.DELETE)) {
         androidx.compose.runtime.key(command) {
-            Offer(command) { command.runs?.let { app.send(ShellEvent.Details(DetailsEvent.Key(it))) } }
+            Offer(command) { command.runs?.let { app.send(if (inDetails()) ShellEvent.KeyOn(ActingOn.Details, it) else ShellEvent.Key(it)) } }
         }
     }
 

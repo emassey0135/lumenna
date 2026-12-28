@@ -17,6 +17,8 @@ import dev.emassey0135.lumenna.app.Line
 import dev.emassey0135.lumenna.app.Offered
 import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.Place
+import dev.emassey0135.lumenna.app.Route
+import dev.emassey0135.lumenna.isPlace
 import dev.emassey0135.lumenna.app.ProposalEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Side
@@ -102,14 +104,17 @@ class HomeScreen : AppList() {
 
 /** One of the app's places as a list of tasks or block series: Select shows or opens a row. */
 class PlaceScreen(override val place: Place, private val name: String) : AppList(), ShowsPlace {
-    override fun loaded(view: ViewModel): Boolean = view.place == place && view.list != null
+    override fun loaded(view: ViewModel): Boolean = view.place isPlace place && view.list != null
 
     override val title: String get() = heading(host.mainShown, name)
 
     override val lands: Lands get() = Lands.MAIN
 
     override fun resumed() {
-        if (host.view.place != place) host.send(ShellEvent.Open(place))
+        if (host.view.place isPlace place) return
+        host.send(ShellEvent.Open(place))
+        // Gone while another screen was over it: the app says so, and there is nothing to come back to.
+        if (host.app.isGone(Route.Place(place))) host.remove(this)
     }
 
     override fun inHand(): String? = host.view.focus
@@ -347,7 +352,7 @@ class DueScreen : AppList() {
 
     // A reminder's buttons are its menu, Orbit's own kind, each handed back by its id.
     override fun rows(): List<Row> = host.view.due.map { due ->
-        Row(due.id, due.text, open = {
+        Row(due.id, due.text, on = ActingOn.Held(Side.DUE, due.id), open = {
             host.stack.menu(buttonCommands(due.id).map { MenuItem(it.text, it.letter?.singleOrNull(), value = it.run) }) { run -> run?.invoke() }
         })
     }

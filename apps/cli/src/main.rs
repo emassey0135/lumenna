@@ -728,7 +728,8 @@ pub(crate) enum ProjectCommand {
     },
     /// Fold one project into another, for two of one name made on two devices.
     ///
-    /// Its tasks, sections and subprojects move into the one kept.
+    /// Its tasks, sections and subprojects move into the one kept. Of two of one name, the older
+    /// keeps its identifier whichever is given, and looks as the one given to keep did.
     Merge {
         /// The project to retire.
         #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]
@@ -822,6 +823,13 @@ pub(crate) enum ReminderCommand {
         /// How long after, such as 5m.
         #[arg(long)]
         after: Option<String>,
+    },
+    /// Change when one of a task's or block's own reminders goes off.
+    Edit {
+        /// Its identifier, from `lum reminder list`.
+        id: String,
+        /// When instead: "10m before start", "at due", or a moment such as "tomorrow at 9am".
+        when: String,
     },
     /// Remove one of a task's or block's own reminders.
     Rm {
@@ -1637,6 +1645,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     Response::new(profile.add_reminder(target, at.clone(), offset)?)
                 }
             }
+            ReminderCommand::Edit { id, when } => Response::new(profile.change_reminder(id.clone(), Some(when), None)?),
             ReminderCommand::Rm { id } => Response::new(profile.remove_reminder(id.clone())?),
             ReminderCommand::Deliver { id, on } => Response::new(profile.deliver_reminder(id.clone(), on.clone())?),
             ReminderCommand::Upcoming { hours } => {

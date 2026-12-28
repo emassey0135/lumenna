@@ -1237,6 +1237,14 @@ pub fn needs_asking_again(this_device: &str, folder: &str) -> String {
     format!("{} needs asking again before it backs up to {folder}.", crate::words::capitalised(this_device))
 }
 
+/// A folder whose backups an erasure was to remove and could not, `this_device` being how the
+/// device calls itself: said once, and shown while it is so. A folder deleted cannot be told from
+/// one on a drive taken out, so it only may hold them.
+#[must_use]
+pub fn erased_may_be_in(this_device: &str, folder: &str) -> String {
+    format!("The folder {folder} may still hold backups of what was erased, which {this_device} could not remove. Choose that folder again, or delete them yourself.")
+}
+
 /// The button that allows backups into a folder again: "Allow Backups to Documents".
 #[must_use]
 pub fn allow_backups_to(folder: &str, sentence: bool) -> String {

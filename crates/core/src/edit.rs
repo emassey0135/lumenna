@@ -110,6 +110,10 @@ pub enum EditError {
     /// A stored recurrence rule could not be used.
     #[error(transparent)]
     Recurrence(#[from] recur::RecurError),
+
+    /// A record that could not be: a reminder counted from what its target has not got.
+    #[error(transparent)]
+    Model(#[from] crate::model::ModelError),
 }
 
 /// One record's transition. `None` on either side means it did not exist.
@@ -1100,6 +1104,9 @@ pub fn trash_label(snapshot: &Snapshot, id: LabelId) -> Result<Edit, EditError> 
 /// sets and soft-deletes the loser — cheap with records, and impossible with plain strings,
 /// where the two tags were never distinguishable from intent in the first place.
 ///
+/// Of two of one name the older is kept, whichever was chosen ([`one_of_a_name`]), looking as the
+/// chosen one did, with the other's colour where that had none.
+///
 /// # Errors
 ///
 /// If either label is not loaded.
@@ -1111,22 +1118,39 @@ pub fn merge_labels(snapshot: &Snapshot, from: LabelId, into: LabelId) -> Result
     }
 
     let mut builder = Builder::new(merged("label", &loser.name, &winner.name));
+    let namesakes = crate::suggest::same_name(&loser.name, &winner.name);
+    let (gone, kept) = if namesakes { one_of_a_name(loser, winner, |l| l.id) } else { (loser, winner) };
     for task in snapshot.tasks.values() {
-        if !task.labels.contains(&from) {
+        if !task.labels.contains(&gone.id) {
             continue;
         }
         let mut changed = task.clone();
-        changed.labels.remove(&from);
-        changed.labels.insert(into);
+        changed.labels.remove(&gone.id);
+        changed.labels.insert(kept.id);
         builder.task(Transition::updated(task.clone(), changed));
     }
 
-    let mut trashed = loser.clone();
+    let mut trashed = gone.clone();
     trashed.deleted_at = Some(time::now());
-    builder
-        .changes
-        .push(Change::Label(Box::new(Transition::updated(loser.clone(), trashed))));
+    let mut looks = vec![(gone, trashed)];
+    if namesakes {
+        let color = winner.color.clone().or_else(|| loser.color.clone());
+        looks.push((kept, Label { id: kept.id, color, deleted_at: kept.deleted_at, ..winner.clone() }));
+    }
+    for (before, after) in looks {
+        if *before != after {
+            builder.changes.push(Change::Label(Box::new(Transition::updated(before.clone(), after))));
+        }
+    }
     Ok(builder.finish())
+}
+
+/// Which of two of one name goes and which is kept, in that order: the older is kept, whichever
+/// of them was chosen, so two devices that each merge the pair, one each way, retire the same one
+/// and lose nothing. Kept as chosen, each would retire what the other had moved everything to. It
+/// is also the one the name alone already finds, on a device yet to hear of the merge.
+fn one_of_a_name<'a, T, K: Ord>(loser: &'a T, winner: &'a T, id: fn(&T) -> K) -> (&'a T, &'a T) {
+    if id(loser) < id(winner) { (winner, loser) } else { (loser, winner) }
 }
 
 /// What a merge is said as: of two of one name, which is kept is the other.
@@ -1143,6 +1167,10 @@ fn merged(kind: &str, loser: &str, winner: &str) -> String {
 ///
 /// One the other is inside takes its place first, so neither ends up inside itself.
 ///
+/// Of two of one name the older is kept, whichever was chosen ([`one_of_a_name`]). It is the
+/// chosen one to anybody looking: its spelling, place, colour, emoji, weight and review, with the
+/// other's colour, emoji, weight and review interval where the chosen one had none.
+///
 /// # Errors
 ///
 /// If either project is not loaded, or is the Inbox.
@@ -1153,6 +1181,26 @@ pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> 
         return Ok(Edit::nothing());
     }
     let mut builder = Builder::new(merged("project", &loser.name, &winner.name));
+    // Where what is kept goes: the chosen one's place, or the other's where it was inside that.
+    let place = if snapshot.is_within(into, from) { loser } else { winner };
+    let (gone, after) = if crate::suggest::same_name(&loser.name, &winner.name) {
+        let (gone, kept) = one_of_a_name(loser, winner, |p| p.id);
+        let looks = Project {
+            id: kept.id,
+            parent_id: place.parent_id,
+            order: place.order.clone(),
+            color: winner.color.clone().or_else(|| loser.color.clone()),
+            emoji: winner.emoji.clone().or_else(|| loser.emoji.clone()),
+            weight: winner.weight.or(loser.weight),
+            review_every_days: winner.review_every_days.or(loser.review_every_days),
+            deleted_at: kept.deleted_at,
+            ..winner.clone()
+        };
+        (gone, looks)
+    } else {
+        (loser, Project { parent_id: place.parent_id, ..winner.clone() })
+    };
+    let (from, into) = (gone.id, after.id);
 
     let mut folded: BTreeMap<SectionId, SectionId> = BTreeMap::new();
     let kept = snapshot.sections_of(into);
@@ -1174,13 +1222,12 @@ pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> 
         moved.section_id = task.section_id.map(|section| folded.get(&section).copied().unwrap_or(section));
         builder.task(Transition::updated(task.clone(), moved));
     }
-    let nested = snapshot.is_within(into, from);
     for project in snapshot.projects.values() {
         let mut moved = project.clone();
         if project.id == from {
             moved.deleted_at = Some(time::now());
-        } else if project.id == into && nested {
-            moved.parent_id = loser.parent_id;
+        } else if project.id == into {
+            moved = after.clone();
         } else if project.parent_id == Some(from) {
             moved.parent_id = Some(into);
         }
@@ -1961,24 +2008,65 @@ pub fn trash_reminder(snapshot: &Snapshot, id: crate::id::ReminderId, descriptio
     Ok(Edit { description, changes: vec![Change::Reminder(Box::new(Transition::updated(reminder.clone(), trashed)))] })
 }
 
-/// Changes which devices a reminder fires on, said as `description`.
+/// Changes a reminder to `after`: when it goes off, which devices it goes off on. Said as
+/// `description`.
+///
+/// Set for another time, what was done with the time it was set for goes with that time, in the
+/// same change: what was dismissed or snoozed goes off at the new one, and a snooze never ends at
+/// the old. Only where the new time has gone by already does a reminder dealt with stay so,
+/// rather than come due at once.
 ///
 /// # Errors
 ///
-/// If the reminder is not loaded.
-pub fn deliver_reminder(
+/// If the reminder is not loaded, or `after` counts from what its target has not got.
+pub fn change_reminder(
     snapshot: &Snapshot,
-    id: crate::id::ReminderId,
-    delivery: crate::model::Delivery,
+    after: crate::model::Reminder,
+    now: &ZonedDateTime,
     description: String,
 ) -> Result<Edit, EditError> {
-    let reminder = snapshot.reminders.get(&id).ok_or(EditError::NotFound { kind: "reminder" })?;
-    if reminder.delivery == delivery {
+    let before = snapshot.reminders.get(&after.id).ok_or(EditError::NotFound { kind: "reminder" })?;
+    if *before == after {
         return Ok(Edit::nothing());
     }
-    let mut after = reminder.clone();
-    after.delivery = delivery;
-    Ok(Edit { description, changes: vec![Change::Reminder(Box::new(Transition::updated(reminder.clone(), after)))] })
+    // One no device could read back: the reminder would be gone.
+    if !after.trigger.anchor.applies_to(&after.target) {
+        return Err(crate::model::ModelError::AnchorNotApplicable { anchor: after.trigger.anchor }.into());
+    }
+    let mut changes = Vec::new();
+    if before.trigger != after.trigger {
+        changes = settle_acks(snapshot, &after, now);
+    }
+    changes.insert(0, Change::Reminder(Box::new(Transition::updated(before.clone(), after))));
+    Ok(Edit { description, changes })
+}
+
+/// What becomes of the acknowledgements of the reminder `after` was, now it is set for its new time.
+fn settle_acks(snapshot: &Snapshot, after: &crate::model::Reminder, now: &ZonedDateTime) -> Vec<Change> {
+    use crate::model::ReminderAction;
+    let acks: Vec<&ReminderAck> = snapshot.acks.values().filter(|ack| ack.reminder_id == after.id).collect();
+    if acks.is_empty() {
+        return Vec::new();
+    }
+    let mut changed = snapshot.clone();
+    changed.reminders.insert(after.id, after.clone());
+    let days: Vec<_> = acks.iter().map(|ack| ack.occurrence_date).collect();
+    let moments = crate::remind::set_moments(&changed, after.id, &days, now.time_zone());
+    // Nothing looks for a reminder further back than a day.
+    let since = now.timestamp().saturating_sub(jiff::SignedDuration::from_hours(24)).unwrap_or(jiff::Timestamp::MIN);
+    acks.into_iter()
+        .filter_map(|ack| {
+            let (at, set_for) = moments.get(&ack.occurrence_date)?;
+            let settled = if *at > now.timestamp() {
+                None
+            } else if *at < since || (ack.action == ReminderAction::Dismissed && ack.answers(*at, set_for.as_ref())) {
+                return None;
+            } else {
+                Some(ReminderAck { action: ReminderAction::Dismissed, acked_at: time::truncate(now.timestamp()), set_for: set_for.clone(), ..ack.clone() })
+            };
+            Some(Change::Ack(Box::new(Transition { before: Some(ack.clone()), after: settled })))
+        })
+        .collect()
 }
 
 /// Records what was done with one firing of a reminder, replacing what was done before: a

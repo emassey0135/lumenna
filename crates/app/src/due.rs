@@ -277,8 +277,7 @@ fn not_offered(kind: ActionKind) -> String {
 fn acknowledged(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminder) -> bool {
     let (Ok(id), Ok(date)) = (firing.key.trim().parse(), firing.occurrence.parse::<jiff::civil::Date>()) else { return false };
     let Some(ack) = snapshot.acks.get(&(id, date)) else { return false };
-    let moves_itself = !firing.replan.is_empty() || !firing.stop.is_empty() || !firing.low.is_empty();
-    moves_itself
+    moves_itself(firing)
         || firing.at.parse::<jiff::Timestamp>().map_or(true, |at| {
             let snooze_ended =
                 matches!(&ack.action, lumenna_core::model::ReminderAction::Snoozed { until } if until.timestamp() == at);
@@ -286,13 +285,42 @@ fn acknowledged(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminde
         })
 }
 
+/// Whether the reminder that went off as `firing` is set for later now: its own time changed, or
+/// its task or block moved. It comes again then, and listed still, what is done with this one would
+/// be done with that.
+fn set_for_later(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminder, now: &jiff::ZonedDateTime) -> bool {
+    use lumenna_core::model::ReminderAnchor;
+    let (Ok(id), Ok(date), Ok(at)) =
+        (firing.key.trim().parse(), firing.occurrence.parse::<jiff::civil::Date>(), firing.at.parse::<jiff::Timestamp>())
+    else {
+        return false;
+    };
+    if moves_itself(firing) {
+        return false;
+    }
+    match lumenna_core::remind::set_moments(snapshot, id, &[date], now.time_zone()).get(&date) {
+        Some((set, _)) => *set > at && *set > now.timestamp(),
+        // A moment of its own, on another day.
+        None => snapshot.reminders.get(&id).is_some_and(|reminder| {
+            reminder.deleted_at.is_none() && matches!(&reminder.trigger.anchor, ReminderAnchor::Absolute(moment) if moment.date() != date)
+        }),
+    }
+}
+
+/// Whether `firing`'s moment moves by itself, as the day goes: an overrun's, a length used up, the
+/// day's question.
+fn moves_itself(firing: &DueReminder) -> bool {
+    !firing.replan.is_empty() || !firing.stop.is_empty() || !firing.low.is_empty()
+}
+
 impl Screen {
     /// Takes off the list every reminder due whose firings have all been dealt with, here or on
-    /// another device: the store says so, whoever dealt with it.
+    /// another device, or are set for later now: the store says so, whoever did it.
     pub(crate) fn drop_acknowledged(&mut self) {
         let Some(store) = &self.store else { return };
-        let snapshot = std::sync::Arc::clone(&store.snapshot);
-        self.due.retain(|due| due.firings.is_empty() || !due.firings.iter().all(|firing| acknowledged(&snapshot, firing)));
+        let (snapshot, now) = (std::sync::Arc::clone(&store.snapshot), store.now.clone());
+        let gone = |firing: &DueReminder| acknowledged(&snapshot, firing) || set_for_later(&snapshot, firing, &now);
+        self.due.retain(|due| due.firings.is_empty() || !due.firings.iter().all(gone));
     }
 }
 

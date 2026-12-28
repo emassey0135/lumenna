@@ -184,7 +184,9 @@ pub struct KeySection {
 
 /// `device`'s key help over what `view` shows, in `capitals`: the device's own keys; on
 /// Home its places; the screen's own commands; then what the rows shown offer, each by the keys
-/// that press its letter. A part with nothing in it is left out.
+/// that press its letter. A task's or block's reminder list open over them has its own rows' keys and
+/// its own actions, and of the screen's commands only Undo and Redo, as its letters run
+/// (`Event::Letter`). A part with nothing in it is left out.
 #[must_use]
 pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyHelp {
     let words = &shell_words(capitals, ThisDevice::Device);
@@ -193,13 +195,14 @@ pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyH
     let pressed = |letter: &str, what: &str| press_name(device, letter).map(|keys| DeviceKey::new(keys, what.to_owned()));
     // Letters Home takes from the rows on it: a row's action of one is no key there.
     let mut taken: Vec<&str> = Vec::new();
-    if let Some(home) = &view.home {
+    if let Some(home) = view.home.as_ref().filter(|_| view.reminders.is_none()) {
         let keys = home.places.iter().filter_map(|place| pressed(&place.letter, &place.entry.title)).collect();
         sections.push(KeySection { heading: words.places.clone(), keys });
         taken.extend(home.places.iter().map(|place| place.letter.as_str()));
         taken.extend(home.actions.iter().map(|action| action.letter.as_str()));
     }
-    let commands = view.screen_actions.iter().filter_map(|action| pressed(&action.letter, &action.title)).collect();
+    let here = |action: &&crate::ScreenAction| view.reminders.is_none() || matches!(action.id.as_str(), "undo" | "redo");
+    let commands = view.screen_actions.iter().filter(here).filter_map(|action| pressed(&action.letter, &action.title)).collect();
     sections.push(KeySection { heading: words.screen_actions.clone(), keys: commands });
     sections.push(KeySection { heading: braille.row_actions.clone(), keys: row_actions(device, view, &taken, capitals == Capitals::Sentence) });
     sections.retain(|section| !section.keys.is_empty());
@@ -210,12 +213,14 @@ pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyH
 /// The actions the rows shown offer, by letter in the alphabet's order, each letter's names
 /// together: "Space+C: Mark done, Mark not done".
 fn row_actions(device: KeyDevice, view: &ViewModel, taken: &[&str], sentence: bool) -> Vec<DeviceKey> {
-    let offered = if view.home.is_some() {
+    let offered = if let Some(reminders) = &view.reminders {
+        reminders.reminders.iter().flat_map(|reminder| &reminder.offered).chain(&reminders.offered).collect::<Vec<_>>()
+    } else if view.home.is_some() {
         view.sidebar.iter().flat_map(|entry| &entry.offered).collect::<Vec<_>>()
     } else {
         let list = view.list.iter().flat_map(|list| &list.offered);
         let day = view.day.iter().flat_map(|day| day.offered.iter().chain(day.items.iter().flat_map(|item| &item.offered)));
-        list.chain(day).collect()
+        list.chain(day).chain(held_task(view)).collect()
     };
     let mut lettered: Vec<(&str, Vec<&str>)> = Vec::new();
     for offered in offered {
@@ -233,6 +238,16 @@ fn row_actions(device: KeyDevice, view: &ViewModel, taken: &[&str], sentence: bo
     }
     lettered.sort_by_key(|(letter, _)| *letter);
     lettered.into_iter().filter_map(|(letter, titles)| press_name(device, letter).map(|keys| DeviceKey::new(keys, titles.join(", ")))).collect()
+}
+
+/// What a sitting in hand has from its task, which the details show, by a letter of its own there
+/// (`braille::held_letter`).
+fn held_task(view: &ViewModel) -> impl Iterator<Item = &lumenna_records::Offered> {
+    let sitting = view.day_row_in_hand().and_then(|item| item.sitting.as_ref());
+    let held = view.details.as_ref().filter(|details| sitting.is_some_and(|sitting| sitting.task == details.task.id));
+    held.into_iter()
+        .flat_map(|details| &details.task.offered)
+        .filter(|offered| !offered.destructive && crate::braille::held_letter(offered.kind).is_some())
 }
 
 /// The device's own keys: how it moves, opens, goes back, deletes and types, as its own apps and

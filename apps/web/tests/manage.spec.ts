@@ -65,6 +65,100 @@ test("a project is made, renamed, and deleted keeping its tasks, from the sideba
     .toBe(true);
 });
 
+/** The projects' ids of `twins`, made two years ago on two devices. */
+const [FIRST, SECOND] = ["0190a000-0000-7000-8000-000000000001", "0190a000-0000-7000-8000-000000000002"];
+
+/** Two projects called Work, as two devices each making one leave them once synced, each with a
+ * task: taken in as an export. */
+async function twins(page: Page) {
+  const file = {
+    format: "lumenna-export",
+    version: 1,
+    exported_at: "2026-12-28T20:03:04.458384Z",
+    projects: [
+      { id: FIRST, name: "Work", order: "V" },
+      { id: SECOND, name: "Work", order: "k" },
+    ],
+  };
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Export and import" }).click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import or restore" }).click();
+  await (await choosing).setFiles({ name: "work.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(page.locator('[aria-live="polite"]')).toContainText(/^Imported/, { timeout: 20_000 });
+  await page.getByRole("button", { name: "Close" }).click();
+  return [FIRST, SECOND].map((id) => places(page).locator(`[role="row"][data-key="place:project:${id}"]`));
+}
+
+test("two projects of one name are each opened, marked as shown and added to on their own, and made one by Merge into", async ({ page }) => {
+  await open(page);
+  const [first, second] = await twins(page);
+  const row = (name: RegExp) => page.getByRole("main").getByRole("row", { name });
+  // Typed after what the line starts with, which puts it in the project shown.
+  const addHere = async (title: string) => {
+    await page.getByRole("button", { name: "New task" }).click();
+    await expect(page.getByRole("combobox", { name: "Task" })).toHaveValue(/Work/);
+    await page.keyboard.type(title);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeHidden();
+  };
+  await second.click();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(first).toHaveAttribute("aria-selected", "false");
+  // A filter typed in one is not the other's.
+  await page.getByRole("combobox", { name: "Filter" }).fill("search: bill");
+  await first.click();
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  await expect(second).toHaveAttribute("aria-selected", "false");
+  await expect(page.getByRole("combobox", { name: "Filter" })).toHaveValue("#Work");
+  await addHere("Ship it");
+  await second.click();
+  // Gone back to, it has the filter typed there; emptied, it is all of the project again.
+  await expect(page.getByRole("combobox", { name: "Filter" })).toHaveValue("search: bill");
+  await page.getByRole("combobox", { name: "Filter" }).fill("");
+  await expect(row(/^Ship it/)).toHaveCount(0);
+  await addHere("Bill it");
+  await expect(row(/^Bill it/)).toBeVisible();
+  await first.click();
+  await expect(row(/^Bill it/)).toHaveCount(0);
+  await expect(row(/^Ship it/)).toBeVisible();
+
+  // Merge into is an action of each while they share the name, and asks which. The older of the
+  // two is the one kept, whichever is chosen, and the page goes where the app went.
+  await first.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Merge into" }).click();
+  const pick = page.getByRole("dialog");
+  await pick.getByRole("combobox").press("ArrowDown");
+  await page.getByRole("option", { name: /^Work/ }).click();
+  await pick.getByRole("button", { name: "Merge", exact: false }).click();
+  await expect(second).toHaveCount(0);
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  await expect(row(/^Ship it/)).toBeVisible();
+  await expect(row(/^Bill it/)).toBeVisible();
+});
+
+test("a command acts on the details' task while focus is in the details, and on the list's row once focus is back there", async ({ page }) => {
+  await open(page);
+  await add(page, "Water plants");
+  await add(page, "Buy milk");
+  const main = page.getByRole("main");
+  const details = page.getByRole("complementary", { name: "Task details" });
+  await main.getByRole("row", { name: /^Water plants/ }).click();
+  // By way of the places, whose row is then the last one held.
+  await places(page).getByRole("row", { name: /^Tasks/ }).focus();
+  await details.getByRole("button", { name: "Save" }).focus();
+  await page.keyboard.press("Alt+Shift+KeyK");
+  await expect(main.getByRole("row", { name: /^Water plants/ })).toHaveCount(0);
+
+  // Back into the list, on the row in hand already.
+  await places(page).getByRole("row", { name: /^Tasks/ }).focus();
+  await page.keyboard.press("Alt+Shift+Period");
+  await expect(main.getByRole("row", { name: /^Buy milk/ })).toBeFocused();
+  await page.keyboard.press("Alt+Shift+KeyK");
+  await expect(main.getByRole("row", { name: /^Buy milk/ })).toHaveCount(0);
+});
+
 test("an emoji is drawn beside a project's and a task's name, and never in what its row is called", async ({ page }) => {
   await open(page);
   await placeMenu(page, /^Projects/, "New project");

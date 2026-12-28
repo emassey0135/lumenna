@@ -16,7 +16,7 @@ import options
 from actions import L
 import core
 from rows import Row, items
-from session import Command, Session, choose, command_title, empty_then, heading, live_menu, screen
+from session import Command, Session, choose, command_title, empty_then, heading, live_menu, place_key, screen
 
 
 # ---------------------------------------------------------------------------------------
@@ -92,8 +92,7 @@ def task_list(session: Session, place=None, title: str = "", query: str | None =
     there), the filter, New project inside on a project's list, undo and redo.
     """
     place = place or L.PlaceTasks()
-    title = title or L.place_title(place)
-    state = {"heading": title}
+    state = {"heading": title or L.place_title(place)}
 
     def enter(row) -> str:
         # Enter is `Key("open")`, as on every row: a task's form, a trashed task restored, a
@@ -101,14 +100,16 @@ def task_list(session: Session, place=None, title: str = "", query: str | None =
         # the app goes on to another place itself, this screen closes for Home's loop to show it.
         said = actions.press(session, "open", row)
         view = session.view()
-        if view.home is None and view.place is not None and view.place != place:
+        if view.home is None and view.place is not None and place_key(view.place) != place_key(place):
             session.went_on()
         return said
 
     def build():
-        session.show(place, query)
+        if not session.show(place, query):
+            return ""
         rows = list_rows(session)
-        state["heading"] = heading(title, readback(session), bool(rows))
+        # Under its name now: one shown may be renamed on another device.
+        state["heading"] = heading(title or L.place_title(session.view().place), readback(session), bool(rows))
         return items(rows, fold=lambda row, open_: actions.fold(session, row, open_))
 
     with screen("lumenna-tasks"):
@@ -119,7 +120,7 @@ def task_list(session: Session, place=None, title: str = "", query: str | None =
             app=lambda: place_commands(session),
             bar=(place, False),
             empty=empty_then(session, lambda: readback(session), "new-task"),
-            app_title=L.menu_of(title),
+            app_title=L.menu_of(state["heading"]),
             focus=session.view,
         )
     return ""

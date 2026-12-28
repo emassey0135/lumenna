@@ -1,7 +1,7 @@
 // Which of a row's actions a key runs. The actions, their questions and running them are the
 // app's (session.ts asks each question the web's way).
 
-import type { ActingOn, ShellEvent, ShortAction } from "./core";
+import type { ActingOn, Place, ShellEvent, ShortAction } from "./core";
 import { ActionKind, Side } from "./core";
 import { mac } from "./Keys";
 
@@ -49,6 +49,10 @@ export const keyPressed = (id: string): ShellEvent => ({ tag: "Key", value0: id 
 /** The same pressed on the row it names (`Event::KeyOn`), which the app puts in hand first: a row
  *  gone since it was drawn is refused, never the key run on the one that took its place. */
 export const keyOn = (on: ActingOn, id: string): ShellEvent => ({ tag: "KeyOn", value0: on, value1: id });
+
+/** What tells a place from every other: a project, a label or a saved filter by its identifier,
+ *  since two can share a name, and one renamed is the same place. */
+export const placeId = (place: Place): string => ("id" in place ? `${place.tag}:${place.id}` : place.tag);
 
 /** What a key press on a row needs to say which key it is. */
 interface Pressed {

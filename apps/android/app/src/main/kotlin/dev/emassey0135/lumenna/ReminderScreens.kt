@@ -5,6 +5,7 @@ import dev.emassey0135.lumenna.app.ActionKind
 import androidx.compose.material3.TextButton
 import dev.emassey0135.lumenna.app.Side
 import dev.emassey0135.lumenna.app.ShellEvent
+import dev.emassey0135.lumenna.app.keyRunsOn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.CollectionInfo
@@ -32,7 +33,7 @@ import androidx.compose.ui.unit.dp
 /**
  * A task's or a block's reminders: the app's list (`ViewModel.reminders`), open while it has
  * one: its announcement as the list's heading ("1 reminder, the defaults"), each reminder in
- * the core's words, and its actions — Remove reminder on one of its own, and the list's Add
+ * the core's words, and its actions — Change time and Remove reminder on one of its own, and the list's Add
  * reminder, a phrase the core reads, whose refusal stays in its dialog with the core's sentence.
  */
 @Composable
@@ -72,15 +73,18 @@ fun RemindersScreen(core: Core, navigator: Navigator) {
             itemsIndexed(rows, key = { _, reminder -> reminder.id }) { index, reminder ->
                 val line = lines?.reminders?.getOrNull(index)
                 val detail = line?.detail.orEmpty()
+                val keys = app.rowKeys(reminder.id, Side.REMINDERS)
+                // A tap is Enter, where that does something: a default has no time of its own to change.
+                val opens = keyRunsOn("open", reminder.offered)
                 ListRow(
                     title = line?.title ?: reminder.words,
                     detail = detail,
                     speech = detail,
                     index = index,
                     actions = app.rowActions(reminder.id, reminder.offered, side = Side.REMINDERS),
-                    keys = app.rowKeys(reminder.id, Side.REMINDERS),
-                    open = null,
-                    openLabel = appWords.open,
+                    keys = keys,
+                    open = opens?.let { { keys.key("open") } },
+                    openLabel = opens?.name ?: appWords.open,
                     focus = focus.requester(reminder.id),
                     key = reminder.id,
                     say = core::say,

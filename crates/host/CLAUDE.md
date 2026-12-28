@@ -49,7 +49,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
 - **`reminder.give` gives this device's reminders** (`deliver_reminders`, taking the reminder
   lock for the connection); `reminder.deliver {id, on}` is `lum reminder deliver`'s, which
   devices one fires on. `reminder.deliver` without an `id` still gives them, its name before
-  `reminder.give`, for clients built before it (Emacs's).
+  `reminder.give`, for clients built before it (Emacs's). `reminder.edit {id, when, on}` changes
+  when one goes off, or where, or both in one change (`Lumenna::change_reminder`).
 - **`assist {operation, args}` runs an operation of the assistant table** through
   `Lumenna::assist`, its arguments read by `rpc::assist` (`arguments_of`, which `lum mcp` and
   `lum assist` read theirs with too) and a name the operation does not take refused. One that
@@ -91,8 +92,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   (`lumenna_ffi::rpc`, given by whoever serves: `lum rpc`, the daemon, a desktop app,
   `Device::keep_in_sync`), each of the client's buffers a screen. `app.send {screen, event}`
   takes a `ShellEvent` in its serde shape; every turn comes back as a `lumenna/turn`
-  notification (`screen`, `seq`, `view`, `lines`, `said`, `files` with base64 `data`,
-  `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
+  notification (`screen`, `seq`, `view`, `lines`, `said`, `refused` where that says why something was
+  refused, `files` with base64 `data`, `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
   `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front` and `app.complete` (at
   keystroke rate, straight from the store) answer the rest. A client keeps no copy of any rule
   and writes no word of its own: there are no form helpers over RPC, since the app's own forms,

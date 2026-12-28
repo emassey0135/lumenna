@@ -1,7 +1,7 @@
 //! A task's or a block's reminders, drawn from the app's open reminder list
 //! (`view.reminders`): its own or the defaults it takes, with what the list offers (Add
-//! Reminder) and what the reminder chosen offers (Deliver On, Remove Reminder) as buttons, run as the
-//! app's, the reminder held first so the change lands back on the list. Every word in it and
+//! Reminder) and what the reminder chosen offers (Change Time, Deliver On, Remove Reminder) as
+//! buttons, run as the app's, the reminder held first so the change lands back on the list. Every word in it and
 //! every action it runs are the core's; what the app says while it is open goes to its own
 //! status line.
 
@@ -17,8 +17,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_PUSHBUTTON, EndDialog, IDCANCEL, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
-    LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
+    BN_CLICKED, BS_PUSHBUTTON, EndDialog, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
+    LBN_DBLCLK, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -34,7 +34,7 @@ const LIST: u16 = 102;
 /// The chosen reminder's own actions, a button each, each with a letter clear of the list's and
 /// Add Reminder's.
 const ITS: u16 = 103;
-const ITS_BUTTONS: [(ActionKind, char); 2] = [(ActionKind::DeliverOn, 'D'), (ActionKind::Delete, 'm')];
+const ITS_BUTTONS: [(ActionKind, char); 3] = [(ActionKind::Edit, 'T'), (ActionKind::DeliverOn, 'D'), (ActionKind::Delete, 'm')];
 /// The list's actions, from here on.
 const LISTS: u16 = 110;
 
@@ -139,6 +139,13 @@ impl Reminders {
         controls::focus(dialog::item(hwnd, first));
     }
 
+    /// Does to the chosen reminder what Enter does, which is the core's (`keys::runs`): Change Time.
+    fn open(&self, hwnd: HWND) {
+        if let Some(reminder) = self.chosen(hwnd) {
+            app::send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, reminder.id), "open".into()));
+        }
+    }
+
     /// Runs the chosen reminder's action of `kind`, or has the app say why it has none.
     fn act(&self, hwnd: HWND, kind: ActionKind) {
         let Some(reminder) = self.chosen(hwnd) else { return };
@@ -154,9 +161,9 @@ impl Dialog for Reminders {
         let list = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_WANTKEYBOARDINPUT) as u32 | WS_VSCROLL.0 | WS_BORDER.0 | WS_TABSTOP.0;
         let button = BS_PUSHBUTTON as u32 | WS_TABSTOP.0;
         // The status line first, so Windows does not name it after the label before it.
-        let mut template = Template::new(&self.title, 260, 192)
-            .footer(148)
-            .item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, 148, 246, 18)
+        let mut template = Template::new(&self.title, 260, 210)
+            .footer(166)
+            .item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, 166, 246, 18)
             .item(Class::Static, &self.first.announcement, ANNOUNCED, SS_NOPREFIX.0, 7, 7, 246, 9)
             .item(Class::Static, &format!("&{}:", super::words().notifications.channel), u16::MAX, 0, 7, 20, 246, 9)
             .item(Class::ListBox, "", LIST, list, 7, 30, 246, 90);
@@ -165,12 +172,12 @@ impl Dialog for Reminders {
             template = template.item(Class::Button, &devices::marked(&actions::label(action), 'A', '&'), LISTS + index as u16, button, x, 126, 80, 14);
             x += 84;
         }
+        // The chosen reminder's own, on a row of theirs.
         for index in 0..ITS_BUTTONS.len() as u16 {
-            template = template.item(Class::Button, "", ITS + index, button, x, 126, 80, 14);
-            x += 84;
+            template = template.item(Class::Button, "", ITS + index, button, 7 + 84 * index as i16, 144, 78, 14);
         }
         template
-            .item(Class::Button, &super::words().close, IDCANCEL.0 as u16, button, 203, 172, 50, 14)
+            .item(Class::Button, &super::words().close, IDCANCEL.0 as u16, button, 203, 190, 50, 14)
     }
 
     fn init(&self, hwnd: HWND) -> bool {
@@ -199,7 +206,19 @@ impl Dialog for Reminders {
             self.closed.set(true);
             return Some(0);
         }
+        // As a double-click does in every other list.
+        if id == LIST && u32::from(code) == LBN_DBLCLK {
+            self.open(hwnd);
+            return None;
+        }
         if u32::from(code) != BN_CLICKED {
+            return None;
+        }
+        // Enter in the list, which has no default button to press.
+        if i32::from(id) == IDOK.0 {
+            if controls::focused() == dialog::item(hwnd, LIST) {
+                self.open(hwnd);
+            }
             return None;
         }
         if let Some((kind, _)) = id.checked_sub(ITS).and_then(|index| ITS_BUTTONS.get(usize::from(index))) {

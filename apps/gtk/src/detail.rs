@@ -37,7 +37,7 @@ pub struct Detail {
     /// Each field by its key in the core's form, a project before its section.
     fields: Vec<(&'static str, Rc<Control>)>,
     title: gtk::Entry,
-    /// The projects to choose from, by name, and what each choice says of itself.
+    /// The projects to choose from, by identifier, and what each choice says of itself.
     projects: gtk::StringList,
     choices: Rc<RefCell<Vec<Choice>>>,
     /// The chosen project's sections, while the form has any to offer.
@@ -65,9 +65,15 @@ pub struct Detail {
     focus_wanted: RefCell<Option<String>>,
 }
 
+/// The choice of `choices` with this identifier, and where it is: the drop-down's items are the
+/// identifiers, since two projects can share a name.
+fn choice_of(choices: &[Choice], item: &str) -> Option<(usize, Choice)> {
+    choices.iter().position(|choice| choice.id == item).map(|at| (at, choices[at].clone()))
+}
+
 /// The open project list's rows: each name, indented as deep as it sits in the tree, and
-/// described as the core describes its choice, since Orca hears no indent. The names are
-/// unique, and a row's name is what is read.
+/// described as the core describes its choice, since Orca hears no indent. A row's name is what
+/// is read.
 fn project_rows(choices: &Rc<RefCell<Vec<Choice>>>) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -83,17 +89,14 @@ fn project_rows(choices: &Rc<RefCell<Vec<Choice>>>) -> gtk::SignalListItemFactor
         else {
             return;
         };
-        let name = text.string();
-        // Found by name: a search filters the list, so positions no longer match.
         let choices = choices.borrow();
-        let at = choices.iter().position(|choice| choice.id == name);
-        let choice = at.and_then(|at| choices.get(at)).cloned().unwrap_or_default();
-        label.set_label(&name);
+        let Some((at, choice)) = choice_of(&choices, &text.string()) else { return };
+        label.set_label(&choice.title);
         label.set_margin_start(i32::try_from(choice.depth * 16).unwrap_or(0));
         // The level in the core's words where it changes, which the indent alone never says:
         // against the list as a whole, since the drop-down's search does not say what it shows.
         let depths: Vec<u32> = choices.iter().map(|choice| choice.depth).collect();
-        let level = at.and_then(|at| lumenna_app::lines::levels(&depths).swap_remove(at));
+        let level = lumenna_app::lines::levels(&depths).swap_remove(at);
         item.set_accessible_description(choice.reason.as_deref().or(choice.detail.as_deref()).or(level.as_deref()).unwrap_or_default());
     });
     factory
@@ -136,14 +139,22 @@ impl Detail {
         let start = gtk::Entry::new();
         let deadline = gtk::Entry::new();
         let projects = gtk::StringList::new(&[]);
+        let choices = Rc::new(RefCell::new(Vec::new()));
+        let called = Rc::clone(&choices);
+        // What the closed list shows, and what a search looks at: the project's name.
+        let name = gtk::ClosureExpression::new::<String>(
+            &[gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")],
+            glib::closure_local!(move |_: Option<glib::Object>, id: &str| {
+                choice_of(&called.borrow(), id).map(|(_, choice)| choice.title).unwrap_or_default()
+            }),
+        );
         // Chosen from the projects there are, so a typo cannot make one; typing finds one.
         let project = gtk::DropDown::builder()
             .model(&projects)
             .enable_search(true)
             .search_match_mode(gtk::StringFilterMatchMode::Substring)
-            .expression(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string"))
+            .expression(name)
             .build();
-        let choices = Rc::new(RefCell::new(Vec::new()));
         project.set_list_factory(Some(&project_rows(&choices)));
         // Filled from the app's form as it draws, which offers the project's own sections.
         let sections = gtk::StringList::new(&[]);
@@ -410,14 +421,12 @@ impl Detail {
         let task = &details.task;
         let other = self.task_id().as_deref() != Some(task.id.as_str());
         self.filling.set(true);
-        let names: Vec<&str> = details.projects.iter().map(|o| o.title.as_str()).collect();
-        let listed: Vec<String> = (0..self.projects.n_items()).filter_map(|i| self.projects.string(i).map(|s| s.to_string())).collect();
-        // Kept before the list is spliced, which binds its rows again.
-        self.choices.borrow_mut().clone_from(&details.projects);
-        // What each choice sends is not its name alone: two projects can share one.
-        self.offer("project", &details.projects);
-        if listed != names {
-            self.projects.splice(0, self.projects.n_items(), &names);
+        if *self.choices.borrow() != details.projects {
+            // Kept before the list is spliced, which binds its rows again.
+            self.choices.borrow_mut().clone_from(&details.projects);
+            self.offer("project", &details.projects);
+            let ids: Vec<&str> = details.projects.iter().map(|project| project.id.as_str()).collect();
+            self.projects.splice(0, self.projects.n_items(), &ids);
         }
         self.draw_section(details);
         let filling = Filling::new(still || other);

@@ -30,6 +30,14 @@ test with a newer one (`PYTHON=…`).
   its row in hand the sidebar's. Opening a place (Enter, `Key("open")`, or a letter) leaves Home in
   the app; the place's screen is shown (`menus.place_screen`) until left, then Home is asked for
   again. No main menu of this app's own, and no screen per heading.
+- **Places are compared by key** (`session.place_key`, the core's `sidebar_key`), never whole: a
+  place holds its record's name, which another device can change while it is shown. A list says its
+  place's name as it is now. `Session.show` opens a place and says whether it is shown: one
+  deleted elsewhere is refused by the app, which has gone on, so its screens close for Home to show
+  where the app is, with why said once. `Session.open` is the same without closing anything.
+- **This app shows a task's details only while its form is open**, so a letter pressed or the menu
+  bar opened with no row under the cursor sends `DetailsEvent::Close` first: otherwise the app would act
+  on the task whose form was last open.
 - **M-Chord on a place's screen and on Home is the core's menu bar**, holding only what applies
   now, under the names it has there (`App::braille_menu_bar_on`, the row under the cursor put in
   hand first; `session.menu_bar`), as the device's editor has one (`Editor/Source/src/
@@ -56,7 +64,9 @@ test with a newer one (`PYTHON=…`).
   marks `shell` (the filter, Key help, About, Reminders due) and Sync now's wait, which
   `tasks.own_commands` runs. Home's letters come before a row's (`live_menu(screen_first=True)`),
   as the core's do, so a row's action whose letter Home takes says none in its context menu. The
-  day's own actions (`day.day_commands`) are its hot keys too. A key the app answers by opening
+  day's own actions (`day.day_commands`) are its hot keys too. Every other letter on a place's screen or
+  Home goes to the app as well (`keys(every=True)`), which runs it (a sitting's `c`, its task's Mark
+  Done, which the sitting does not offer itself) or says why not. A key the app answers by opening
   something (the quick-add line, settings) is followed by `actions.follow`.
 - **A row's context menu is its actions in short** (`actions.py`): the rows' actions merged into
   one list of commands that keeps each row's order, each offered where its row has it, with

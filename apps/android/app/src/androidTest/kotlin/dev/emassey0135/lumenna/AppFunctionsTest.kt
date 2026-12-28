@@ -7,6 +7,7 @@ import dev.emassey0135.lumenna.app.assistantOperations
 import dev.emassey0135.lumenna.functions.Assistant
 import java.io.File
 import java.util.UUID
+import java.time.LocalDate
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -128,8 +129,17 @@ class AppFunctionsTest {
         Assistant.run(core, "cancel_block_day", Assistant.text("block", block), tomorrow)
         val cancelled = Assistant.dayShown(Assistant.run(core, "day", tomorrow))
         assertEquals(emptyList<Any>(), cancelled.blocks)
+        assertEquals(LocalDate.now().plusDays(1).toString(), cancelled.cancelled.single().date)
         Assistant.run(core, "restore_block_day", Assistant.text("block", cancelled.cancelled.single().block), tomorrow)
         assertEquals(listOf("09:00"), Assistant.dayShown(Assistant.run(core, "day", tomorrow)).blocks.map { it.start })
+    }
+
+    @Test
+    fun aBlockOfLastNightStillUnderWayIsAnsweredWithTheDayItStarted() {
+        val core = Core(directory)
+        Assistant.run(core, "add_task", Assistant.text("text", "block Night shift 11:59pm for 24h yesterday"))
+        val block = Assistant.dayShown(Assistant.run(core, "day")).blocks.single()
+        assertEquals("Night shift" to LocalDate.now().minusDays(1).toString(), block.title to block.date)
     }
 
     @Test

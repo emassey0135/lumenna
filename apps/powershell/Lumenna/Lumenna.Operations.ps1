@@ -33,7 +33,7 @@ $script:Operations = [ordered]@{
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
-    'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change Where a Reminder Goes Off'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'Devices' = 'devices' } }
+    'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'When' = 'when'; 'Devices' = 'devices' } }
     'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
     'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
     'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
@@ -1160,13 +1160,16 @@ function Add-LumennaReminder {
 function Set-LumennaReminder {
     <#
     .SYNOPSIS
-    Change Where a Reminder Goes Off
+    Change a Reminder
 
     .DESCRIPTION
-    Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.
+    Changes when one of a task's or a block's own reminders goes off, which of the person's devices it goes off on, or both: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place.
 
     .PARAMETER Reminder
     The identifier of a task's or a block's own reminder, whole, as Get-LumennaReminder gives it.
+
+    .PARAMETER When
+    When it goes off instead, as Add-LumennaReminder takes it: "1h before", "at end", "tomorrow at 9am".
 
     .PARAMETER Devices
     `all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.
@@ -1175,7 +1178,7 @@ function Set-LumennaReminder {
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
 
     .NOTES
-    Set-LumennaReminder is the assistant operation edit_reminder (lum assist edit_reminder), also found by: reminder, device, notify, only on.
+    Set-LumennaReminder is the assistant operation edit_reminder (lum assist edit_reminder), also found by: reminder, time, earlier, later, device, only on.
 
     .LINK
     Get-LumennaOperation
@@ -1187,7 +1190,11 @@ function Set-LumennaReminder {
         [string]
         $Reminder,
 
-        [Parameter(Mandatory = $true, Position = 1)]
+        [Parameter()]
+        [string]
+        $When,
+
+        [Parameter()]
         [string]
         $Devices,
 

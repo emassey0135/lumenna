@@ -27,7 +27,9 @@ much a whole area does.")
 (lumenna-define-action lumenna-act-archive ("archive" "unarchive")
   "Archive the project at point, or unarchive an archived one.")
 (lumenna-define-action lumenna-act-merge ("merge_into")
-  "Fold the label at point into another, for a near-duplicate a typo made.")
+  "Fold the label or project at point into another.
+A label into any other, for a near-duplicate a typo made; a project into one of
+its own name, as two devices each make one.")
 (lumenna-define-action lumenna-act-colour ("colour")
   "Give the project, label or saved filter at point a colour, or none.
 The name always shows too.")
@@ -169,6 +171,7 @@ A filter is kept as typed, so \"today\" means today whenever it is opened.
    ("N" (kinds "new_inside") lumenna-act-new-inside)
    ("r" (kinds "rename") lumenna-act-rename)
    ("m" (kinds "move_under") lumenna-act-move-under)
+   ("M" (kinds "merge_into") lumenna-act-merge)
    ("T" (kinds "move_to_top_level") lumenna-act-move-to-top)
    ("M-p" (kinds "move_up") lumenna-act-move-up)
    ("M-n" (kinds "move_down") lumenna-act-move-down)

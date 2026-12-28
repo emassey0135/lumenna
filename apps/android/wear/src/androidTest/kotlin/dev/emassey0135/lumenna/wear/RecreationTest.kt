@@ -4,7 +4,9 @@ import android.app.Activity
 import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
+import dev.emassey0135.lumenna.app.Answer
 import java.io.File
 import java.util.UUID
 import org.junit.After
@@ -50,6 +54,9 @@ class RecreationTest {
     private var core by mutableStateOf<Core?>(null)
     private val app get() = core!!.app
 
+    /** The system's back, which a swipe does too. */
+    private var back: OnBackPressedDispatcher? = null
+
     /** What the screens saved, given to the next made. */
     private var saved by mutableStateOf(SaveableStateRegistry(null) { true })
 
@@ -72,6 +79,7 @@ class RecreationTest {
         })
         Clock.update(context)
         rule.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             core?.let { core ->
                 CompositionLocalProvider(LocalSaveableStateRegistry provides saved, LocalActivityResultRegistryOwner provides system) {
                     androidx.wear.compose.material3.MaterialTheme { WearApp(core) }
@@ -157,5 +165,111 @@ class RecreationTest {
         rule.waitUntil(5_000) { app.still }
         press("Save")
         rule.waitUntil(5_000) { app.still && core!!.device.listTasks("").rows.any { it.title == "call the bank back" } }
+    }
+
+    /** The Garden's task's form, over the Garden. */
+    private fun openWeeding() {
+        core!!.device.addProject("Garden", null)
+        core!!.device.addTask("weed #Garden")
+        rule.runOnIdle { core!!.changed() }
+        press("Garden", substring = true)
+        press("weed", substring = true)
+        assertForm()
+    }
+
+    private fun assertForm() = assertShown("Save")
+
+    /** Something to press named [text], scrolled to first. */
+    private fun assertShown(text: String, substring: Boolean = false) {
+        val matcher = hasText(text, substring = substring) and hasClickAction()
+        runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(matcher) }
+        rule.onAllNodes(matcher).onFirst().assertExists()
+    }
+
+    private fun assertHeading(title: String) {
+        runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(title) and isHeading()) }
+        rule.onAllNodes(hasText(title) and isHeading()).onFirst().assertExists()
+    }
+
+    private fun back() {
+        rule.runOnIdle { back!!.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    private fun assertPlaces() = assertShown("Settings")
+
+    @Test
+    fun theScreensOpenAreOpenAgainOnceTheAppWasClosed() {
+        openWeeding()
+        recreate(Core(directory))
+        assertForm()
+        back()
+        assertHeading("Garden")
+        assertShown("weed", substring = true)
+        back()
+        assertPlaces()
+    }
+
+    @Test
+    fun theScreensOpenAreOpenAgainAsTheActivityIsMadeAgain() {
+        openWeeding()
+        recreate()
+        assertForm()
+        back()
+        assertShown("weed", substring = true)
+    }
+
+    @Test
+    fun aProjectRenamedWhileTheAppWasClosedIsOpenUnderItsNewName() {
+        openWeeding()
+        recreate(Core(directory)) { rule.elsewhere(directory, "Garden", "rename") { Answer.Text("Allotment") } }
+        assertForm()
+        back()
+        assertHeading("Allotment")
+        assertShown("weed", substring = true)
+    }
+
+    @Test
+    fun aScreenWhoseProjectWasDeletedWhileTheAppWasClosedIsNotOpenedNorWhatWasOverIt() {
+        openWeeding()
+        recreate(Core(directory)) { rule.elsewhere(directory, "Garden", "delete", ::confirming) }
+        assertPlaces()
+        assertEquals(0, rule.onAllNodes(hasText("Save") or hasText("Garden", substring = true)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aScreenWhoseProjectWasDeletedWhileOnlyTheScreensWereClosedIsNotOpened() {
+        openWeeding()
+        recreate { rule.elsewhere(directory, "Garden", "delete", ::confirming) }
+        assertPlaces()
+    }
+
+    /** Deleted on another device while its task is open, then gone back to. */
+    @Test
+    fun aListLeftForATaskClosesWhereItsProjectWentMeanwhile() {
+        openWeeding()
+        rule.elsewhere(directory, "Garden", "delete", ::confirming)
+        rule.runOnIdle { core!!.changed() }
+        rule.waitForIdle()
+        assertPlaces()
+    }
+
+    @Test
+    fun aSettingsPageIsOpenAgainOnceTheAppWasClosed() {
+        press("Settings")
+        press("Planning", substring = true)
+        recreate(Core(directory))
+        assertHeading("Planning")
+        back()
+        assertHeading("Settings")
+    }
+
+    @Test
+    fun quickAddLeftOpenIsNotOpenedAgainOnceTheAppWasClosed() {
+        press("New task")
+        recreate(Core(directory))
+        assertPlaces()
+        assertEquals(null, app.view.value?.line)
+        assertEquals("not asked again", 1, system.asked.size)
     }
 }

@@ -104,8 +104,8 @@ pub struct ViewModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminders_heading: Option<String>,
     /// Every row and day command of the shared table (`keys::COMMANDS`) as it stands: its name now
-    /// (Mark Not Done on a task done) and whether what a `Key` would act on offers it, for a menu to
-    /// draw; `DetailsView::commands` while focus is in the details.
+    /// (Mark Not Done on a task done) and whether what a `Key` would act on offers it, a sitting's
+    /// own task answering for what the sitting lacks, for a menu to draw; `DetailsView::commands` while focus is in the details.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandState>,
     /// What the screen shown offers of its own beside its rows, in order (`screen_actions`): the
@@ -250,6 +250,14 @@ fn whole(model: &Screen) -> ViewModel {
     view
 }
 
+impl ViewModel {
+    /// The day's row in hand, where the day is what is shown.
+    pub(crate) fn day_row_in_hand(&self) -> Option<&crate::DayItem> {
+        let day = self.day.as_ref().filter(|_| self.home.is_none())?;
+        day.items.iter().find(|item| Some(&item.key) == self.focus.as_ref())
+    }
+}
+
 /// Every row's actions in short (`Offered`), and none carried whole: a shell hands one back with
 /// `Event::ActOn`, naming its row, and the app runs that row's own as it has it then. A list's rows
 /// name theirs by place in the list (`ListView::offered`, made with the list). The reminder list's own Add
@@ -326,7 +334,7 @@ fn shown(model: &Screen) -> ViewModel {
     // The row and day commands as a menu draws them, for what a row's would act on.
     let commands = |row: &[lumenna_records::Action]| {
         let day = model.day_view().filter(|_| model.place() == Place::Today).map(|day| day.actions).unwrap_or_default();
-        let mut states = crate::keys::states(row, &day, model.capitals == crate::Capitals::Sentence);
+        let mut states = crate::keys::states(row, &model.held_task(row), &day, model.capitals == crate::Capitals::Sentence);
         // What Should I Work On? and Energy Today go to today from anywhere: each applies
         // wherever today offers it.
         for state in &mut states {

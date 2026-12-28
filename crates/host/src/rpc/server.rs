@@ -165,6 +165,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("reminder.upcoming", &["until"]),
     ("reminder.list", &["target"]),
     ("reminder.add", &["target", "anchor", "offset_mins", "saying"]),
+    ("reminder.edit", &["id", "when", "on"]),
     ("reminder.rm", &["id"]),
     ("reminder.dismiss", &["key", "occurrence"]),
     ("reminder.snooze", &["key", "occurrence", "minutes"]),
@@ -947,6 +948,9 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             };
             Response::new(l.add_reminder(text_of(params, "target")?, text_of(params, "anchor")?, offset)?)
         }
+        // When one of a target's own goes off, as a phrase, or where, as `reminder.deliver` has it,
+        // or both in one change.
+        "reminder.edit" => Response::new(l.change_reminder(id()?, maybe_text(params, "when")?.as_deref(), maybe_text(params, "on")?)?),
         "reminder.rm" => Response::new(l.remove_reminder(id()?)?),
         "reminder.dismiss" => Response::new(l.dismiss_reminder(text_of(params, "key")?, text_of(params, "occurrence")?)?),
         "reminder.snooze" => Response::new(l.snooze_reminder(
