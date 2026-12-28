@@ -233,7 +233,9 @@ move made by the change that completed a repeating task is not counted).
   low (`Proposed::Lighten`, the most demanding sitting first, then the latest), to a block from
   tomorrow or back to the list, said as a `sitting` change. The check-in's daily question is a
   firing of the day itself (`ReminderTarget::Day`, `check_in_key`, `Firing::check_in`), at
-  `energy_check_in` until the person says, never a reminder record's.
+  `energy_check_in` until the person says, never a reminder record's. A filter asks for a rating
+  as it was given (`energy: low`, `Predicate::Energy`), so `energy: medium` leaves out the
+  unrated, which are `no energy`.
 - **A task's history is said only when asked about that task** (`task_history`,
   `TaskDetail::history`), never in a list or a live region.
 - **History is a place** (`Place::History`, `lists::history`, `lum history`): each task once,

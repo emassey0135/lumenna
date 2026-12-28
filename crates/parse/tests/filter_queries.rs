@@ -1,6 +1,7 @@
 //! The filter query language, read from text.
 
 use jiff::civil::Weekday;
+use lumenna_core::energy::Energy;
 use lumenna_core::filter::{DueFilter, Expr, Predicate};
 use lumenna_core::model::{Label, Priority, Project};
 use lumenna_core::order::OrderKey;
@@ -310,4 +311,30 @@ fn a_date_glued_to_its_key_goes_on_into_the_words_after_it() {
     assert!(fails("due:in 99999999999 days").message.contains("further off than any date"));
     // What could not be read is named, never the word after it.
     assert!(fails("due:purple friday").message.contains("found 'purple'"));
+}
+
+#[test]
+fn a_tasks_energy_is_filtered_on_by_its_level_or_by_having_none() {
+    let energy = |level| Expr::Predicate(Predicate::Energy(level));
+    for input in ["energy: high", "energy:high", "Energy: HIGH", "energy high"] {
+        assert_eq!(parse(input), energy(Some(Energy::High)), "{input}");
+    }
+    assert_eq!(parse("energy: low"), energy(Some(Energy::Low)));
+    assert_eq!(parse("energy: medium"), energy(Some(Energy::Medium)));
+    for input in ["no energy", "energy: none"] {
+        assert_eq!(parse(input), energy(None), "{input}");
+    }
+    assert_eq!(parse("#work & !energy: high").describe(), "tasks in work, and not taking high energy");
+    assert_eq!(parse("energy: low | no energy").describe(), "tasks either taking low energy or with no energy rated");
+}
+
+#[test]
+fn an_energy_that_is_no_level_is_refused_naming_the_three() {
+    let error = fails("#work & energy: huge");
+    assert_eq!(error.message, "expected an energy (low, medium or high) after 'energy' at position 17, found 'huge'");
+    assert_eq!((error.start, error.expected), (16, vec![Expected::Energy]));
+    let error = fails("energy:huge");
+    assert_eq!(error.message, "expected an energy (low, medium or high) after 'energy' at position 1, found 'huge'");
+    assert_eq!(fails("energy:").message, "the query ends too early; expected an energy: low, medium or high");
+    assert!(fails("enrgy: low").message.contains("did you mean 'energy:'?"), "{}", fails("enrgy: low").message);
 }

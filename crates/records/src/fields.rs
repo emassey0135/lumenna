@@ -928,7 +928,7 @@ pub fn quick_add_words(sentence: bool) -> QuickAddWords {
         add: c("Add"),
         cancel: c("Cancel"),
         filter: c("Filter"),
-        filter_hint: "#Work & overdue, or search: words".to_owned(),
+        filter_hint: "#Work & overdue, energy: low, or search: words".to_owned(),
         nothing_to_complete: "Nothing to complete here.".to_owned(),
         show_completions: c("Show Completions"),
         completes: "Down arrow offers what could come next.".to_owned(),

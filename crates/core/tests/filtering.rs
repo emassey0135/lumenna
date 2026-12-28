@@ -401,6 +401,20 @@ fn every_predicate_shape_reads_back() {
 }
 
 #[test]
+fn energy_selects_what_the_person_rated_and_an_unrated_task_only_by_having_none() {
+    use lumenna_core::energy::Energy;
+    let mut world = World::new();
+    for (title, energy) in [("Report", Some(Energy::High)), ("Email", Some(Energy::Medium)), ("Filing", Some(Energy::Low)), ("Call", None)] {
+        let id = world.add(world.work, title);
+        world.snapshot.tasks.get_mut(&id).unwrap().energy = energy;
+    }
+    let energy = |level| Expr::Predicate(Predicate::Energy(level));
+    assert_eq!(world.titles(&energy(Some(Energy::High))), expect(&["Report"]));
+    assert_eq!(world.titles(&energy(Some(Energy::Medium))), expect(&["Email"]), "unrated is no rating of medium");
+    assert_eq!(world.titles(&energy(None)), expect(&["Call"]));
+}
+
+#[test]
 fn every_state_is_selectable_and_describable() {
     // The rule: adding a computed state means adding a State variant, and anything a
     // filter can select on is something a screen reader can announce. This fails loudly if

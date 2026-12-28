@@ -173,3 +173,12 @@ fn a_word_that_is_a_keyword_and_a_date_is_offered_once() {
     let offered = texts("tod", 3, Syntax::Filter);
     assert_eq!(offered.iter().filter(|t| *t == "today").count(), 1, "{offered:?}");
 }
+
+#[test]
+fn a_filter_offers_energy_and_after_its_key_the_levels() {
+    let found = texts("#work & ener", 12, Syntax::Filter);
+    assert_eq!(found, vec!["energy: high", "energy: low", "energy: medium"]);
+    assert!(texts("#work & no", 10, Syntax::Filter).contains(&"no energy".to_owned()));
+    assert_eq!(texts("energy: ", 8, Syntax::Filter), vec!["high", "low", "medium"]);
+    assert_eq!(texts("energy: h", 9, Syntax::Filter), vec!["high"]);
+}

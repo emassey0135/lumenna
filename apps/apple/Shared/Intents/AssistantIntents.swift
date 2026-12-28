@@ -44,7 +44,7 @@ struct ListTasksIntent: OperationIntent {
         searchKeywords: ["tasks", "to do", "overdue", "due"]
     )
 
-    @Parameter(title: "Filter", description: "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, or `search: words`; empty for every open task.")
+    @Parameter(title: "Filter", description: "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.")
     var query: String?
 
     @AppDependency private var store: AssistantStore
