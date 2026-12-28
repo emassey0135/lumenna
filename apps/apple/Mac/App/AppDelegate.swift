@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // search result chosen) goes where every way in goes, which shows the window.
         Assistant.serve(core.app.device) { Launches.shared.ask($0) }
         NSApp.mainMenu = MainMenu.build()
+        menuTracking = [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)].map { name, open in
+            NotificationCenter.default.addObserver(forName: name, object: NSApp.mainMenu, queue: nil) { [weak self] _ in self?.menuOpen = open }
+        }
         showMainWindow(nil)
         // A widget's or a control's launch (`NewTaskControlIntent`), and any that came first.
         Launches.shared.handle { [weak self] in self?.launch($0) }
@@ -337,14 +340,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         go(.today) { [weak self] in self?.core.app.key(id) }
     }
 
-    /// A Task menu command: on the details' task where the day or Blocks shows it beside a row that
-    /// is not a task, else on the row in hand; the core says why where there is none. The key that
-    /// deletes is the core's Delete, which is Delete from Trash on a trashed task.
+    /// A Task menu command: on the details' task while focus is in the details, else on the row
+    /// focus is on, else on what the app has in hand; the core says why where it has none. The key
+    /// that deletes is the core's Delete, which is Delete from Trash on a trashed task.
     private func runOnTask(_ id: String) {
         let id = id == "trash-task" ? "delete" : id
-        let view = core.app.view
-        let onDetails = view.details != nil && (view.place == .today || view.place == .blocks)
-        core.app.send(onDetails ? .details(.key(id)) : .key(id))
+        core.app.send(main?.actingOn.map { .keyOn(field0: $0, field1: id) } ?? .key(id))
     }
 
     /// Goes to `place`, then `then` on its pane once the window shows it (`MainWindowController.go`).
@@ -371,13 +372,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// Whether the menu bar is open, and what hears it open and close.
+    private var menuOpen = false
+    private var menuTracking: [NSObjectProtocol] = []
+
+    /// A row's or the day's command as it stands, the app's: of the details' task while focus is in
+    /// them, else of what is in hand.
+    private func state(of id: String) -> LumennaApp.CommandState? {
+        let view = core.app.view
+        let states = main?.inDetails == true ? view.details?.commands ?? view.commands : view.commands
+        return states.first { $0.id == id }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.representedObject as? String {
-        case "mark-done":
-            // Named for what it would do, the app's ("Mark Not Done" on a done task); kept on
-            // even where the task has no such action, so choosing it has the app say why.
-            item.title = core.app.view.commands.first { $0.id == "mark-done" }?.title ?? item.title
-            return true
+        let id = item.representedObject as? String
+        if let id, let state = state(of: id) {
+            // Named for what it would do ("Mark Not Done" on a done task).
+            item.title = Commands.asking(id, named: state.title)
+            // Dimmed where it would do nothing, but only in the open menu: its key, which does
+            // nothing at all while its item is dimmed, still has the app say why. The day's own
+            // go to today first, so from anywhere else they are never judged by the day.
+            let elsewhere = Commands.ids("day").contains(id) && core.app.view.place != .today
+            return state.enabled || !menuOpen || elsewhere
+        }
+        switch id {
         case "previous-day", "next-day":
             return main?.day != nil
         case "undo":

@@ -39,8 +39,8 @@ final class ScreenActionTests: XCTestCase {
     }
 
     func testAProjectsBarIsItsOwnActionsInTheCoresOrderTheRestInPlaceActions() throws {
-        _ = try core.app.device.addProject(name: "Garden", parent: nil)
-        let list = TaskListViewController(core: core, place: .project("Garden"))
+        let garden = try core.app.device.projectPlace("Garden")
+        let list = TaskListViewController(core: core, place: garden)
         shown(list)
         XCTAssertEqual(core.app.view.screenActions.map(\.id), ["new-task", "filter", "new-project-inside", "new-section", "undo", "redo"])
         XCTAssertEqual(names(list.navigationItem.leftBarButtonItems), ["Undo", "Redo"])

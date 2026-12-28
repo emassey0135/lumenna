@@ -254,6 +254,21 @@ final class DayViewController: UIHostingController<DayScreen> {
         model.appear()
         core.app.send(.block(.new(start: nil, minutes: nil)))
     }
+    // The Task menu's commands act on the row in hand, the app's, as on any list.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(runOnTask(_:)) ? model.inHand != nil : super.canPerformAction(action, withSender: sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        command.named(by: core.app.view.commands)
+    }
+
+    @objc func runOnTask(_ command: UICommand) {
+        guard let row = model.inHand else { return }
+        model.key(command.id == "trash-task" ? "delete" : command.id, on: row)
+    }
+
     // The day's own actions, from the Day menu: the core's commands on the day shown.
     @objc func runOnDay(_ command: UICommand) { runDay(command.id) }
 

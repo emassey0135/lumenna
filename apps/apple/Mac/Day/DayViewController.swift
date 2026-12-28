@@ -151,6 +151,8 @@ final class DayViewController: NSViewController {
     private let model: DayModel
     private weak var main: MainWindowController?
     private var screen: MacDayScreen!
+    /// The row in hand, by its key.
+    var inHand: String? { model.inHand?.key }
 
     init(core: Core, window: MainWindowController) {
         self.core = core

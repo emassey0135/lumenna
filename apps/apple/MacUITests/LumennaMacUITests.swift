@@ -100,11 +100,19 @@ final class LumennaMacUITests: XCTestCase {
         app.typeKey("n", modifierFlags: [.command, .shift])
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        // Its day and start are pickers named for what they set.
-        for picker in ["Day", "Starts at"] {
+        // Its day and start are lines, each with a picker beside it that shows what it says.
+        for (line, picker) in [("Day", "Choose a Day"), ("Starts at", "Choose a Time")] {
+            XCTAssertTrue(app.sheets.textFields[line].exists, "no \(line) line: \(app.debugDescription)")
             XCTAssertTrue(app.datePickers[picker].exists, "no \(picker) picker: \(app.debugDescription)")
         }
+        let start = app.sheets.textFields["Starts at"]
+        enter("quarter past nowhere", into: start)
         enter("Deep work", into: name)
+        app.sheets.buttons["Add"].firstMatch.click()
+        XCTAssertTrue(text(containing: "quarter past nowhere", in: app.sheets.firstMatch).waitForExistence(timeout: 5), "refused, saying why")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(start.waitForValue("quarter past nowhere"), "and kept to be put right")
+        enter("9:30pm", into: start)
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].click()
         let day = window.outlines["The Day"]
@@ -696,6 +704,62 @@ final class LumennaMacUITests: XCTestCase {
         if let repeating { enter(repeating, into: app.textFields["Repeats"]) }
         sheetButton("Add")
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// Whether the Task menu's `item`, as it opens, may be chosen; the menu is closed after.
+    private func offers(_ item: String) -> Bool {
+        app.menuBars.menuBarItems["Task"].click()
+        let found = app.menuBars.menuItems[item]
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "no \(item): \(app.menuBars.debugDescription)")
+        let enabled = found.isEnabled
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+        return enabled
+    }
+
+    /// The Task menu goes where focus is: the sidebar's place, the list's row, the details' task.
+    func testTheTaskMenuIsThatOfWhatFocusIsOn() {
+        menu(sidebarRow("Projects"), "New Project…")
+        answer("Garden", with: "Add")
+        XCTAssertTrue(sidebarRow("Garden").waitForExistence(timeout: 5))
+        place("Tasks")
+        addTask("weed the beds")
+        let task = window.outlines["Tasks"].staticTexts["weed the beds"]
+        task.click()
+        XCTAssertTrue(offers("Mark Done"), "the task's")
+        sidebarRow("Garden").click()
+        XCTAssertFalse(offers("Mark Done"), "a project has none")
+        // Delete is the project's, which asks; the task keeps.
+        app.typeKey(.delete, modifierFlags: .command)
+        sheetButton("Cancel")
+        place("Tasks")
+        XCTAssertTrue(task.waitForExistence(timeout: 5), "the task beside it was never deleted")
+        task.click()
+        let due = window.textFields["Due"]
+        XCTAssertTrue(due.waitForExistence(timeout: 5))
+        due.click()
+        XCTAssertTrue(offers("Mark Done"), "the details' task's")
+        app.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(task.waitForNonExistence(timeout: 5), "done from its details")
+    }
+
+    /// A sitting's row has no Mark Done of its own: the command is its task's, from the list.
+    func testMarkDoneWithASittingInHandCompletesItsTask() {
+        place("Tasks")
+        addTask("write")
+        place("Today")
+        addBlock("Writing")
+        let day = window.outlines["The Day"]
+        menu(text(containing: "Writing", in: day), "Assign a Task…")
+        pick("write", with: "Assign")
+        XCTAssertTrue(app.sheets.textFields["Planned length"].waitForExistence(timeout: 5))
+        sheetButton("Save")
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        day.staticTexts["write"].click()
+        XCTAssertTrue(offers("Mark Done"))
+        app.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(text(containing: "completed", in: day).waitForExistence(timeout: 5), day.debugDescription)
+        XCTAssertTrue(offers("Mark Not Done"), "and named for what it would do now")
     }
 
     // MARK: - Reminders

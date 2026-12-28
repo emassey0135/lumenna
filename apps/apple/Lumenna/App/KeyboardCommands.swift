@@ -36,6 +36,15 @@ import UIKit
 extension UICommand {
     /// Which of the core's commands this is, by its id.
     var id: String { propertyList as? String ?? "" }
+
+    /// Named for what it would do where it goes now, the app's ("Mark Not Done" on a done task).
+    /// Never dimmed where that has no such action: its key would do nothing at all, where it has
+    /// the app say why.
+    func named(by states: [LumennaApp.CommandState]) {
+        guard let state = states.first(where: { $0.id == id }) else { return }
+        title = Commands.asking(id, named: state.title)
+        discoverabilityTitle = title
+    }
 }
 
 /// Every keyboard command, once: the core's menus (`Commands`), in its order and words, "…" after

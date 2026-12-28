@@ -156,7 +156,7 @@ final class LumennaWatchUITests: XCTestCase {
         // picker in focus further down.
         type("Deep work", into: name)
         // Each picker's name above it, and its parts still named for what each sets.
-        for (picker, part) in [("Day", "Month"), ("Starts at", "Hour")] {
+        for (picker, part) in [("Choose a Day", "Month"), ("Choose a Time", "Hour")] {
             let row = app.cells.containing(.staticText, identifier: picker).containing(NSPredicate(format: "label BEGINSWITH %@", part)).firstMatch
             XCTAssertTrue(row.exists || reveal(row, form: true).exists, "no \(picker) picker: \(app.debugDescription)")
         }
@@ -286,8 +286,10 @@ final class LumennaWatchUITests: XCTestCase {
         }
         XCTAssertNotNil(answer, "the question answers with Rename")
         answer?.tap()
+        XCTAssertTrue(app.navigationBars["Yard"].waitForExistence(timeout: 5), "its list stays, by its new name: \(app.debugDescription)")
+        back()
         let yard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yard'")).firstMatch
-        XCTAssertTrue(reveal(yard).exists, "renamed, and back among the places")
+        XCTAssertTrue(reveal(yard).exists, "and so among the places")
     }
 
     /// Adds a section to the project shown, by its New Section at the foot of the list.
@@ -354,7 +356,7 @@ final class LumennaWatchUITests: XCTestCase {
         // the rows on screen.
         XCTAssertTrue(app.textFields["Day"].waitForExistence(timeout: 5))
         // The picker's name above it, and its parts still named for what each sets.
-        let picker = app.cells.containing(.staticText, identifier: "Day").containing(NSPredicate(format: "label BEGINSWITH 'Month'")).firstMatch
+        let picker = app.cells.containing(.staticText, identifier: "Choose a Day").containing(NSPredicate(format: "label BEGINSWITH 'Month'")).firstMatch
         XCTAssertTrue(picker.exists || reveal(picker).exists, "the day's picker is unnamed: \(app.debugDescription)")
         try audit("go to day")
         reveal(app.buttons["Go"]).tap()

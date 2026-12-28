@@ -72,7 +72,7 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     func show(_ destination: Destination, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
         if following { questions?.clear(self, keepingWhat: asker, sheets) } else { questions?.clear(self) }
         let screen = screen(for: destination)
-        empty = destination == .settings ? Wording.noSettingsPage : Wording.details.none
+        empty = if case .settings = destination { Wording.noSettingsPage } else { Wording.details.none }
         list.setViewControllers([screen], animated: false)
         sidebar.current = destination
         close()
@@ -169,6 +169,25 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     @objc func undoChange() { undoInStore(core) }
     @objc func redoChange() { redoInStore(core) }
     @objc func syncNow() { syncAndSay(core) }
+
+    // A list with no row in hand passes its command on: the task open beside it takes it.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(runOnTask(_:))
+            ? openTask?.canPerformAction(action, withSender: sender) ?? false
+            : super.canPerformAction(action, withSender: sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if command.action == #selector(runOnTask(_:)) { openTask?.validate(command) }
+    }
+
+    @objc func runOnTask(_ command: UICommand) { openTask?.runOnTask(command) }
+
+    /// The task open beside the place, if one is.
+    private var openTask: TaskDetailViewController? {
+        (viewController(for: .secondary) as? UINavigationController)?.topViewController as? TaskDetailViewController
+    }
 
     // The day's own actions from anywhere else: today's, on the day.
     @objc func runOnDay(_ command: UICommand) {

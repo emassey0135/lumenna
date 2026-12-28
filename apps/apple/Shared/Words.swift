@@ -23,8 +23,12 @@ enum Commands {
     /// Its name in a menu or on a button, "…" after one that asks something first, as Apple's
     /// platforms mark it.
     static func asking(_ id: String) -> String {
-        let item = items.first { $0.id == id }
-        return (item?.title ?? id) + (item?.asks == true ? "…" : "")
+        asking(id, named: title(id))
+    }
+
+    /// The same, where what it would act on names it otherwise (`CommandState`: Mark Not Done).
+    static func asking(_ id: String, named title: String) -> String {
+        title + (items.first { $0.id == id }?.asks == true ? "…" : "")
     }
 
     /// A menu's commands by id, in the core's order, "" for a separator between them.

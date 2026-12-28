@@ -24,6 +24,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var observer: NSObjectProtocol?
     /// The place the middle pane shows.
     private var shown: LumennaApp.Place?
+    /// The pane with focus at the last look, and what looks again as focus moves.
+    private var focused: Pane?
+    private var focusObserver: NSKeyValueObservation?
 
     init(core: Core) {
         self.core = core
@@ -75,6 +78,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         observer = NotificationCenter.default.addObserver(forName: AppModel.shown, object: core.app, queue: .main) { [weak self] _ in
             self?.follow()
         }
+        focusObserver = window.observe(\.firstResponder) { [weak self] _, _ in
+            // A turn later: a click gives a list focus before the list selects the row clicked,
+            // which is the one to put in hand.
+            DispatchQueue.main.async { self?.focusMoved() }
+        }
         // The window opens on the day, as it always has: the app's own first place is Tasks.
         core.app.send(.open(.today))
         follow()
@@ -93,9 +101,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// pane shows it. The pane changes only when the app's turn comes back (`follow`), so a
     /// command that goes somewhere and acts there acted on the pane it left.
     func go(_ place: LumennaApp.Place, then: (() -> Void)? = nil) {
-        if core.app.current.view.place != place { core.app.send(.open(place)) }
+        if !place.isSame(as: core.app.current.view.place) { core.app.send(.open(place)) }
         guard let then else { return }
-        if shown == place, core.app.view.place == place { return then() }
+        if place.isSame(as: shown), place.isSame(as: core.app.view.place) { return then() }
         arriving.append((place, then))
     }
 
@@ -105,7 +113,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The panes as the app has them: the place shown in the middle, the task in hand beside it.
     private func follow() {
         let view = core.app.view
-        if let place = view.place, place != shown {
+        if let place = view.place, !place.isSame(as: shown) {
             shown = place
             let controller: NSViewController = switch place {
             case .today: DayViewController(core: core, window: self)
@@ -118,9 +126,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // What waited for the place now shown, once the pane has laid it out. What waits for a
         // place the app has since left is dropped.
         if let shown, !arriving.isEmpty {
-            let ready = arriving.filter { $0.place == shown }.map(\.then)
+            let ready = arriving.filter { $0.place.isSame(as: shown) }.map(\.then)
             let now = core.app.current.view.place
-            arriving.removeAll { $0.place == shown || $0.place != now }
+            arriving.removeAll { $0.place.isSame(as: shown) || !$0.place.isSame(as: now) }
             if !ready.isEmpty { DispatchQueue.main.async { ready.forEach { $0() } } }
         }
     }
@@ -168,6 +176,47 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             } else if tries > 0 {
                 self.focusList(tries: tries - 1)
             }
+        }
+    }
+
+    // MARK: - Where a command goes
+
+    private enum Pane { case sidebar, list, details }
+
+    /// The pane focus is in: its list's outline, or a field in it, whose editor AppKit puts inside
+    /// the field.
+    private var pane: Pane? {
+        guard let view = window?.firstResponder as? NSView else { return nil }
+        if view.isDescendant(of: sidebar.view) { return .sidebar }
+        if view.isDescendant(of: content.view) { return .list }
+        return view.isDescendant(of: detail.view) ? .details : nil
+    }
+
+    /// Focus came to another pane: the app is told of the row it came to, so that a command with no
+    /// row named, and the Task menu's names, are of the list the person is in and not the one they
+    /// left.
+    private func focusMoved() {
+        let pane = self.pane
+        guard pane != focused else { return }
+        focused = pane
+        switch (pane, actingOn) {
+        case let (.sidebar, .held(side, key)?): core.app.send(.hold(field0: side, field1: key))
+        case let (.list, .row(key)?): core.app.send(.focus(key))
+        default: break
+        }
+    }
+
+    /// Whether focus is in the details, whose task a command is then on.
+    var inDetails: Bool { pane == .details && core.app.view.details != nil }
+
+    /// What a command chosen now is on: the details' task while focus is in them, else the row
+    /// focus is on in the sidebar or the list. With none, the app decides.
+    var actingOn: LumennaApp.ActingOn? {
+        switch pane {
+        case .details: inDetails ? .details : nil
+        case .sidebar: sidebar.inHand.map { .held(field0: .sidebar, field1: $0) }
+        case .list: (taskList?.inHand ?? day?.inHand).map { .row($0) }
+        case nil: nil
         }
     }
 

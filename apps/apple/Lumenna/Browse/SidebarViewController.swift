@@ -3,7 +3,7 @@ import UIKit
 
 /// Somewhere the iPad's sidebar goes: one of the app's places, or Settings, which the Mac
 /// keeps in a window of its own.
-enum Destination: Equatable {
+enum Destination {
     case place(LumennaApp.Place)
     case settings
 }
@@ -34,7 +34,7 @@ final class SidebarViewController: AppListViewController {
     override var side: LumennaApp.Side? { .sidebar }
     override var selectedKey: String? {
         switch current {
-        case let .place(place): LumennaApp.sidebarKey(kind: .place(place))
+        case let .place(place): place.key
         case .settings: "settings"
         }
     }
