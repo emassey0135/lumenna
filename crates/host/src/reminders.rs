@@ -477,6 +477,30 @@ impl Lumenna {
         self.add_trigger(&target, trigger)
     }
 
+    /// Every reminder set on a task or a block itself, by what each is for.
+    ///
+    /// # Errors
+    ///
+    /// If a year's document cannot be loaded.
+    pub fn reminders_set(&self) -> Result<ReminderList> {
+        self.with(|store| {
+            store.load_all_years()?;
+            Ok(lumenna_records::reminders::reminders_set(&repaired(store)))
+        })
+    }
+
+    /// As [`Self::deliver_reminder`], the devices as a person or an assistant says them: `all`,
+    /// `only Kitchen iPad` or `except Kitchen iPad`, or as a reminder's list words them.
+    ///
+    /// # Errors
+    ///
+    /// If no reminder of its own matches `id`, or `devices` does not read or names no paired
+    /// device, or two.
+    pub fn deliver_reminder_saying(&self, id: String, devices: &str) -> Result<Change> {
+        let choice = self.with(|store| delivery_choice(&repaired(store), devices))?;
+        self.deliver_reminder(id, choice)
+    }
+
     /// Sets which devices one of a task's or block's own reminders fires on: `all`,
     /// `only:<device>` or `except:<device>`, a device by its identifier.
     ///
@@ -734,6 +758,42 @@ pub fn trigger_phrase(trigger: &Trigger) -> String {
         n if n < 0 => format!("{span} before {anchor}"),
         _ => format!("{span} after {anchor}"),
     }
+}
+
+/// Which devices a phrase names, as [`Lumenna::deliver_reminder`] takes them: a device by its
+/// name, whatever its capitals, or its identifier.
+pub(crate) fn delivery_choice(snapshot: &lumenna_core::snapshot::Snapshot, phrase: &str) -> Result<String> {
+    let phrase = phrase.trim();
+    let after = |start: &str| {
+        let (head, rest) = phrase.split_at_checked(start.len())?;
+        (head.eq_ignore_ascii_case(start) && rest.starts_with([' ', ':'])).then(|| rest[1..].trim())
+    };
+    if ["all", "every device", "on every device"].iter().any(|all| phrase.eq_ignore_ascii_case(all)) {
+        return Ok("all".to_owned());
+    }
+    // The longer first, since "only" starts "only on" too.
+    let ways = [("only on", "only"), ("only", "only"), ("on every device but", "except"), ("every device but", "except"), ("except", "except")];
+    let named = ways.iter().filter_map(|(start, way)| after(start).map(|name| (*way, name))).filter(|(_, name)| !name.is_empty());
+    let mut readings = named.peekable();
+    if readings.peek().is_none() {
+        return Err(LumennaError::new(format!("'{phrase}' is not all, or only or except and a device's name")));
+    }
+    let mut unknown = "";
+    for (way, name) in readings {
+        let found: Vec<_> =
+            snapshot.devices.values().filter(|d| d.name.to_lowercase() == name.to_lowercase() || d.node_id.to_string() == name).collect();
+        match found.as_slice() {
+            [device] => return Ok(format!("{way}:{}", device.node_id)),
+            [] => unknown = name,
+            _ => return Err(LumennaError::new(format!("more than one device is called {name}; rename one first"))),
+        }
+    }
+    let names: Vec<String> = snapshot.devices.values().map(|d| d.name.clone()).collect();
+    Err(LumennaError::new(if names.is_empty() {
+        format!("no device here is called {unknown}: none is paired")
+    } else {
+        format!("no device here is called {unknown}; there is {}", lumenna_records::words::listed(&names))
+    }))
 }
 
 /// A reminder as a person types it: "5m before start", "at end", "1h after" (for a task the

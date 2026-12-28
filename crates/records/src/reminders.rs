@@ -134,6 +134,12 @@ impl DueReminders {
 pub struct ReminderView {
     /// Its identifier: what removing it takes. A default's cannot be removed alone.
     pub id: String,
+    /// The task or block it is for, by identifier.
+    #[serde(default)]
+    pub target: String,
+    /// What that is called.
+    #[serde(default)]
+    pub about: String,
     /// Whether it is the target's own, rather than a default from settings.
     pub own: bool,
     /// `due`, `start`, `end` or `absolute`.
@@ -162,6 +168,14 @@ pub struct ReminderView {
     /// empty outside a view, where `actions` are whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offered: Vec<crate::actions::Offered>,
+}
+
+impl ReminderView {
+    /// When it goes off, whole: its `words`, with the time of a moment of its own.
+    #[must_use]
+    pub fn when(&self) -> String {
+        self.time.as_ref().map_or_else(|| self.words.clone(), |time| format!("{} at {time}", self.words))
+    }
 }
 
 /// The reminders a task or block has.
@@ -263,8 +277,17 @@ pub fn delivery_choices(snapshot: &Snapshot, delivery: &Delivery) -> Vec<crate::
     choices
 }
 
-/// One reminder as its list shows it.
-pub fn view(snapshot: &Snapshot, id: ReminderId, trigger: &Trigger, delivery: Option<&Delivery>) -> ReminderView {
+/// A target's identifier; empty for the day, which has none.
+fn target_id(target: ReminderTarget) -> String {
+    match target {
+        ReminderTarget::Task(id) => id.to_string(),
+        ReminderTarget::Block(id) => id.to_string(),
+        ReminderTarget::Day => String::new(),
+    }
+}
+
+/// One reminder of `target`'s as its list shows it.
+pub fn view(snapshot: &Snapshot, target: ReminderTarget, id: ReminderId, trigger: &Trigger, delivery: Option<&Delivery>) -> ReminderView {
     let words = listed_words(trigger);
     let own = delivery.is_some();
     let devices = snapshot.devices.len() > 1;
@@ -273,6 +296,8 @@ pub fn view(snapshot: &Snapshot, id: ReminderId, trigger: &Trigger, delivery: Op
         offered: Vec::new(),
         delivery: delivery.map(|d| delivery_words(snapshot, d)).unwrap_or_default(),
         id: id.to_string(),
+        target: target_id(target),
+        about: target_name(snapshot, target),
         own,
         anchor: anchor_word(&trigger.anchor).to_owned(),
         offset_mins: trigger.offset_mins,
@@ -322,6 +347,39 @@ pub fn target_name(snapshot: &Snapshot, target: ReminderTarget) -> String {
     .unwrap_or_default()
 }
 
+/// Where a reminder of its own comes among a target's: in the order they fire, a block's start
+/// before its end, each by its offset, then the moments of their own. By offset alone, "at end"
+/// came before "10 minutes before it starts".
+fn firing_order(reminder: &Reminder) -> (u8, i32, Option<jiff::Timestamp>) {
+    match &reminder.trigger.anchor {
+        ReminderAnchor::Due | ReminderAnchor::BlockStart => (0, reminder.trigger.offset_mins, None),
+        ReminderAnchor::BlockEnd => (1, reminder.trigger.offset_mins, None),
+        ReminderAnchor::Absolute(at) => (2, 0, Some(at.timestamp())),
+    }
+}
+
+/// Every reminder set on a task or a block itself, by what each is for: those of one in the
+/// trash left out, as their list is.
+#[must_use]
+pub fn reminders_set(snapshot: &Snapshot) -> ReminderList {
+    let listed = |target: ReminderTarget| match target {
+        ReminderTarget::Task(id) => snapshot.tasks.get(&id).is_some_and(|t| !t.is_deleted()),
+        ReminderTarget::Block(id) => snapshot.series.get(&id).is_some_and(|s| s.deleted_at.is_none()),
+        ReminderTarget::Day => false,
+    };
+    let mut set: Vec<&Reminder> = snapshot.reminders.values().filter(|r| r.deleted_at.is_none() && listed(r.target)).collect();
+    set.sort_by_cached_key(|r| (target_name(snapshot, r.target).to_lowercase(), target_id(r.target), firing_order(r)));
+    ReminderList {
+        announcement: match set.len() {
+            0 => "No task or block has a reminder of its own".to_owned(),
+            n => format!("{} set on tasks and blocks", capitalised(&count_line(n, "reminder"))),
+        },
+        notices: Vec::new(),
+        reminders: set.iter().map(|r| view(snapshot, r.target, r.id, &r.trigger, Some(&r.delivery))).collect(),
+        actions: Vec::new(),
+        offered: Vec::new(),
+    }
+}
 
 /// The reminders a task or block has: its own, or the defaults it takes.
 ///
@@ -335,13 +393,7 @@ pub fn reminders_of(snapshot: &Snapshot, target: &str) -> Result<ReminderList> {
         .values()
         .filter(|r| r.target == target && r.deleted_at.is_none())
         .collect();
-    // In the order they fire: a block's start before its end, each by its offset, then the
-    // moments of their own. By offset alone, "at end" came before "10 minutes before it starts".
-    own.sort_by_key(|r| match &r.trigger.anchor {
-        ReminderAnchor::Due | ReminderAnchor::BlockStart => (0, r.trigger.offset_mins, None),
-        ReminderAnchor::BlockEnd => (1, r.trigger.offset_mins, None),
-        ReminderAnchor::Absolute(at) => (2, 0, Some(at.timestamp())),
-    });
+    own.sort_by_key(|r| firing_order(r));
     // A task with no due date has nothing for the defaults to count from.
     let due = match target {
         ReminderTarget::Task(id) => snapshot.tasks.get(&id).is_some_and(|t| t.due.is_some()),
@@ -358,17 +410,12 @@ pub fn reminders_of(snapshot: &Snapshot, target: &str) -> Result<ReminderList> {
         };
         defaults
             .iter()
-            .map(|trigger| view(snapshot, lumenna_core::remind::default_key(&target, trigger), trigger, None))
+            .map(|trigger| view(snapshot, target, lumenna_core::remind::default_key(&target, trigger), trigger, None))
             .collect()
     } else {
-        own.iter().map(|r| view(snapshot, r.id, &r.trigger, Some(&r.delivery))).collect()
+        own.iter().map(|r| view(snapshot, r.target, r.id, &r.trigger, Some(&r.delivery))).collect()
     };
     let mine = views.first().is_some_and(|v| v.own);
-    let target_id = match target {
-        ReminderTarget::Task(id) => id.to_string(),
-        ReminderTarget::Block(id) => id.to_string(),
-        ReminderTarget::Day => String::new(),
-    };
     let block = matches!(target, ReminderTarget::Block(_));
     Ok(ReminderList {
         offered: Vec::new(),
@@ -383,7 +430,7 @@ pub fn reminders_of(snapshot: &Snapshot, target: &str) -> Result<ReminderList> {
             vec!["It has no due date, so a reminder for it is a moment of its own, such as tomorrow at 9am.".to_owned()]
         },
         reminders: views,
-        actions: crate::actions::add_reminder(&target_id, &target_name(snapshot, target), block, due),
+        actions: crate::actions::add_reminder(&target_id(target), &target_name(snapshot, target), block, due),
     })
 }
 

@@ -17,6 +17,7 @@ $ExecutionContext.SessionState.Module.OnRemove = { Stop-LumennaServers }
 $script:Listings = @{
     rows       = @{ Property = 'rows'; Type = 'Lumenna.Row' }
     filters    = @{ Property = 'filters'; Type = 'Lumenna.Filter' }
+    reminders  = @{ Property = 'reminders'; Type = 'Lumenna.Reminder' }
     choices    = @{ Property = 'choices'; Type = 'Lumenna.Choice' }
     operations = @{ Property = 'operations'; Type = 'Lumenna.Operation' }
 }
@@ -97,8 +98,31 @@ function Write-LumennaRecord($Cmdlet, $Response) {
     $Cmdlet.WriteObject($Response)
 }
 
-# What a generated cmdlet does: its parameters as the operation's, by the table's names; -WhatIf
-# and -Confirm on whatever writes, `confirm` given once -Confirm is answered; then the operation.
+# Whether an operation goes ahead: -WhatIf and -Confirm on whatever writes, asking as its own
+# impact says, with `confirm` put into what is given (`$Given`) once that is answered. `confirm`
+# given already is the person's answer: true, it asks as any other that removes; false, it is
+# refused by the core. An operation this module does not know, of a newer `lum`, is taken to write.
+function Test-LumennaGoAhead($Cmdlet, [string] $Operation, [hashtable] $Given, [string] $Target, $Bound) {
+    $op = $script:Operations[$Operation]
+    if (-not $op) { $op = @{ Title = $Operation; Writes = $true; Confirms = $false; Impact = 'Low' } }
+    if (-not $op.Writes) { return $true }
+    $answered = $Given.ContainsKey('confirm')
+    $impact = if ($op.Confirms -and $answered) { 'Medium' } else { $op.Impact }
+    # A cmdlet has one ConfirmImpact, whichever operation it runs, so one that would ask by its own
+    # is asked about whatever the cmdlet's: at Low, every ConfirmImpact asks.
+    if ($ConfirmPreference -ne 'None' -and $ConfirmPreference -le $impact) { $ConfirmPreference = 'Low' }
+    # A function run with -WhatIf tells what it calls by a variable in its own scope, which a
+    # module's functions do not see: read from there, or its dry run would write here.
+    if (-not $Bound.ContainsKey('WhatIf') -and $Cmdlet.SessionState.PSVariable.GetValue('WhatIfPreference')) {
+        $WhatIfPreference = $true
+    }
+    $asked = if ($Target) { $Cmdlet.ShouldProcess($Target, $op.Title) } else { $Cmdlet.ShouldProcess($op.Title) }
+    if ($asked -and $op.Confirms -and -not $answered) { $Given['confirm'] = $true }
+    $asked
+}
+
+# What a generated cmdlet does: its parameters as the operation's, by the table's names; whether
+# it goes ahead; then the operation.
 function Invoke-LumennaAssist($Cmdlet, [string] $Operation, $Bound) {
     $op = $script:Operations[$Operation]
     $given = @{}
@@ -107,16 +131,7 @@ function Invoke-LumennaAssist($Cmdlet, [string] $Operation, $Bound) {
         Set-LumennaArgument $given $op.Names[$name] $Bound[$name]
     }
     $target = if ($op.Target -and $Bound.ContainsKey($op.Target)) { [string] $Bound[$op.Target] } else { $null }
-    if ($op.Writes) {
-        # A function run with -WhatIf tells what it calls by a variable in its own scope, which a
-        # module's functions do not see: read from there, or its dry run would write here.
-        if (-not $Bound.ContainsKey('WhatIf') -and $Cmdlet.SessionState.PSVariable.GetValue('WhatIfPreference')) {
-            $WhatIfPreference = $true
-        }
-        $asked = if ($target) { $Cmdlet.ShouldProcess($target, $op.Title) } else { $Cmdlet.ShouldProcess($op.Title) }
-        if (-not $asked) { return }
-    }
-    if ($op.Confirms) { $given['confirm'] = $true }
+    if (-not (Test-LumennaGoAhead $Cmdlet $Operation $given $target $Bound)) { return }
     $record = Invoke-LumennaRequest -Cmdlet $Cmdlet -Method assist -Params @{ operation = $Operation; args = $given } `
         -ProfileDirectory (Resolve-LumennaProfile $Cmdlet.SessionState.Path $Bound['Profile']) -ErrorId "Lumenna.$Operation" -Target $target
     if ($record) { Write-LumennaRecord $Cmdlet $record }
@@ -200,8 +215,9 @@ function Invoke-LumennaOperation {
     .DESCRIPTION
     What each of this module's cmdlets does, for an operation by its id: the parameters are the
     table's own names (`Get-LumennaOperation` lists them), and the record comes back as the
-    cmdlets' do. Nothing asks first: an operation that erases permanently runs only with
-    confirm = $true among its arguments.
+    cmdlets' do. What writes takes -WhatIf and -Confirm, as they do, and an operation that erases
+    permanently asks first, unless confirm = $true is among its arguments or -Confirm:$false is
+    given.
 
     .PARAMETER Operation
     The operation's id, such as list_tasks.
@@ -218,7 +234,7 @@ function Invoke-LumennaOperation {
     .LINK
     Get-LumennaOperation
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
     param(
         [Parameter(Mandatory = $true, Position = 0)]
         [string] $Operation,
@@ -231,6 +247,9 @@ function Invoke-LumennaOperation {
     )
     $given = @{}
     foreach ($name in $Arguments.Keys) { Set-LumennaArgument $given $name $Arguments[$name] }
+    $known = $script:Operations[$Operation]
+    $target = if ($known -and $known.Target) { [string] $given[$known.Names[$known.Target]] } else { $null }
+    if (-not (Test-LumennaGoAhead $PSCmdlet $Operation $given $target $PSBoundParameters)) { return }
     $record = Invoke-LumennaRequest -Cmdlet $PSCmdlet -Method assist -Params @{ operation = $Operation; args = $given } `
         -ProfileDirectory (Resolve-LumennaProfile $PSCmdlet.SessionState.Path $Profile) -ErrorId "Lumenna.$Operation" -Target $Operation
     if ($record) { Write-LumennaRecord $PSCmdlet $record }

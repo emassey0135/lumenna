@@ -103,8 +103,7 @@ $types = @{
     day_plan_sittings = '[psobject[]]'
 }
 $completers = @{ line = 'line'; query = 'filter'; project = 'project'; labels = 'label' }
-$identifiers = @('task', 'sitting', 'choice', 'block')
-$impacts = @{ None = 0; Low = 1; Medium = 2; High = 3 }
+$identifiers = @('task', 'sitting', 'choice', 'block', 'series', 'reminder')
 
 function Get-Impact($op) {
     if ($op.confirms) { 'High' } elseif ($op.destructive) { 'Medium' } elseif ($op.writes) { 'Low' } else { 'None' }
@@ -115,15 +114,17 @@ function Get-Taken($op) {
     @($op.parameters | Where-Object { $_.name -ne 'confirm' })
 }
 
-# What an operation acts on: its first required parameter; with none required, its first when
-# that names a record (a sitting left out meaning the timer running), so a record still pipes in.
+# What an operation acts on: its first required parameter that names a record, else its first
+# that does (a sitting left out meaning the timer running; a reminder's task, beside when it goes
+# off), so a record pipes in; else, with none, its first required one.
 function Get-Acted($op) {
     # Wrapped, since a function's one result comes back unrolled, and strict mode refuses
     # indexing it.
     $taken = @(Get-Taken $op)
     $required = @($taken | Where-Object { -not $_.optional })
+    $records = @($required + $taken | Where-Object { $identifiers -contains $_.kind })
+    if ($records.Count) { return $records[0] }
     if ($required.Count) { return $required[0] }
-    if ($taken.Count -and $identifiers -contains $taken[0].kind) { return $taken[0] }
     $null
 }
 
@@ -146,7 +147,7 @@ foreach ($op in $operations) {
     $switch = if ($naming[$op.id]['Switch']) { ConvertTo-Literal $naming[$op.id]['Switch'] } else { '$null' }
     Add-Line ("    $(ConvertTo-Literal $op.id) = @{ Cmdlet = $(ConvertTo-Literal $naming[$op.id].Cmdlet); Switch = $switch; " +
         "Title = $(ConvertTo-Literal $op.title); Writes = `$$($op.writes.ToString().ToLowerInvariant()); " +
-        "Confirms = `$$($op.confirms.ToString().ToLowerInvariant()); Target = $targetName; Names = @{$names} }")
+        "Confirms = `$$($op.confirms.ToString().ToLowerInvariant()); Impact = $(ConvertTo-Literal (Get-Impact $op)); Target = $targetName; Names = @{$names} }")
 }
 Add-Line '}'
 Add-Line
@@ -288,14 +289,6 @@ foreach ($name in $cmdlets.Keys) {
         Add-Line "        `$operation = $(ConvertTo-Literal $base.id)"
         foreach ($other in $others) {
             Add-Line "        if (`$$($naming[$other.id].Switch)) { `$operation = $(ConvertTo-Literal $other.id) }"
-        }
-        foreach ($other in $others) {
-            $raised = Get-Impact $other
-            if ($impacts[$raised] -gt $impacts[$impact]) {
-                # Asks as ConfirmImpact would for this operation alone: the cmdlet's own is the base's.
-                Add-Line "        # $($other.title) asks first as ConfirmImpact '$raised' would."
-                Add-Line "        if (`$operation -eq $(ConvertTo-Literal $other.id) -and `$ConfirmPreference -ne 'None' -and `$ConfirmPreference -le '$raised') { `$ConfirmPreference = '$impact' }"
-            }
         }
         Add-Line '        Invoke-LumennaAssist $PSCmdlet $operation $PSBoundParameters'
     } else {

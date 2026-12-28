@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::proposals::{DayPlan, DayPlanned, ProposedSitting, Replan, ReplanChange, Replanned};
+use crate::reminders::ReminderList;
 use crate::{Change, Choices, Filters, Plan, Rows, TaskShown, Timer};
 
 /// One thing an assistant can do.
@@ -120,8 +121,12 @@ pub enum ParameterKind {
     Task,
     /// A block on a day, by identifier, as the day lists it.
     Block,
+    /// A block, every day of it, by identifier, as the list of blocks or a day names it.
+    Series,
     /// A sitting (a task's place in a block), by identifier.
     Sitting,
+    /// A task's or a block's own reminder, by identifier.
+    Reminder,
     /// A project, by name.
     Project,
     /// Labels, each by name.
@@ -185,6 +190,8 @@ pub enum Assisted {
     Plan(Plan),
     /// The saved filters.
     Filters(Filters),
+    /// The reminders a task or a block has.
+    Reminders(ReminderList),
     /// What to work on.
     Choices(Choices),
     /// A replan proposed.
@@ -210,6 +217,7 @@ impl Assisted {
             Self::Task(x) => x.announcement(),
             Self::Plan(x) => x.announcement(),
             Self::Filters(x) => x.announcement(),
+            Self::Reminders(x) => x.announcement(),
             Self::Choices(x) => x.announcement(),
             Self::Replan(x) => x.announcement(),
             Self::DayPlan(x) => x.announcement(),
@@ -273,6 +281,10 @@ const DAY: Param = Param("date", "Day", K::Date, true, "The day, as a person say
 const SITTING: Param = Param("assignment", "Sitting", K::Sitting, false, "The sitting's identifier: a task's place in a block, as the day lists it.");
 const RUNNING: Param = Param("assignment", "Sitting", K::Sitting, true, "The sitting's identifier, as the day lists it; the sitting whose timer runs when left out.");
 const COLOUR: Param = Param("colour", "Colour", K::Text, true, "A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.");
+const REMINDED_TASK: Param = Param("task", "Task", K::Task, true, "The task's identifier, for a task's reminders. Give this or `block`, not both.");
+const REMINDED_BLOCK: Param = Param("block", "Block", K::Series, true, "The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.");
+const REMINDER: Param = Param("reminder", "Reminder", K::Reminder, false, "The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.");
+const BLOCK: Param = Param("block", "Block", K::Series, false, "The block's identifier, as the day or the list of blocks names it.");
 const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only once the person has said yes to the question this asks without it.");
 
 const OPERATIONS: &[Op] = &[
@@ -296,6 +308,8 @@ const OPERATIONS: &[Op] = &[
     ], "A project's sections, the headings its tasks sit under, in order, each with how many open tasks it holds."),
     read("list_labels", "List Labels", C::Tasks, &["labels", "tags"], &[], "Every label."),
     read("list_filters", "List Saved Filters", C::Tasks, &["filters", "views"], &[], "Every saved filter, with its query."),
+    read("list_reminders", "List Reminders", C::Tasks, &["reminders", "alerts", "notifications"], &[REMINDED_TASK, REMINDED_BLOCK],
+        "The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself."),
     read("what_should_i_work_on", "What Should I Work On?", C::Planning, &["next", "focus", "now", "suggest"], &[],
         "What to work on now, ranked, each choice with the reason it is offered: in a block under way its own unfinished sittings, then its suggestions; in free time, what fits before the next block. Starting on one is `start_on`."),
     read("propose_replan", "Propose a Replan of Today", C::Planning, &["replan", "behind", "reschedule", "running late"], &[],
@@ -355,12 +369,35 @@ const OPERATIONS: &[Op] = &[
         COLOUR,
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off."),
     ], "Changes a project's name, colour or emoji: only those given."),
-    write("edit_block", "Edit a Block", C::Day, &["rename", "colour", "color", "emoji", "block"], &[
-        Param("block", "Block", K::Block, false, "The block's identifier, as the day or the list of blocks names it."),
+    write("add_reminder", "Add a Reminder", C::Tasks, &["remind", "alert", "notify", "reminder"], &[
+        Param("when", "When", K::Text, false, "When it goes off: counted from a task's due time (\"30m before\", \"at due\", \"1h after\") or a block's start or end (\"5m before start\", \"at end\"), or a day and a time (\"tomorrow at 9am\"), the only kind for a task with no due date."),
+        REMINDED_TASK,
+        REMINDED_BLOCK,
+    ], "Gives a task or a block a reminder of its own. The first it has replaces the defaults it took from settings."),
+    write("edit_reminder", "Change Where a Reminder Goes Off", C::Tasks, &["reminder", "device", "notify", "only on"], &[
+        REMINDER,
+        Param("devices", "Devices", K::Text, false, "`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other."),
+    ], "Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old."),
+    write("remove_reminder", "Remove a Reminder", C::Tasks, &["reminder", "stop reminding", "delete"], &[REMINDER],
+        "Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.").destructive(),
+    write("edit_block", "Edit a Block", C::Day, &["rename", "time", "length", "longer", "shorter", "colour", "color", "emoji", "block"], &[
+        BLOCK,
         Param("title", "Title", K::Text, true, "A new title."),
+        Param("at", "Starts at", K::Text, true, "A new time to start, such as \"9am\" or \"14:30\"."),
+        Param("minutes", "Length in Minutes", K::Minutes, true, "How long it lasts, in minutes."),
+        Param("date", "Only on This Day", K::Date, true, "For a block that repeats: the one day whose title, time or length changes, the others staying as they are."),
+        Param("every_day", "Every Day", K::Flag, true, "For a block that repeats: true to change every day it happens."),
         COLOUR,
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off."),
-    ], "Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens."),
+    ], "Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's."),
+    write("cancel_block_day", "Cancel a Day of a Block", C::Day, &["cancel", "skip", "day off", "block"], &[
+        BLOCK,
+        Param("date", "Day", K::Date, false, "The day to cancel, as a person says it (\"friday\", \"2026-11-03\")."),
+    ], "Cancels one day of a block that repeats, every other day staying as it is. `restore_block_day` brings it back.").idempotent(),
+    write("restore_block_day", "Bring Back a Day of a Block", C::Day, &["restore", "uncancel", "bring back", "block"], &[
+        BLOCK,
+        Param("date", "Day", K::Date, false, "The day to bring back, as a person says it (\"friday\", \"2026-11-03\")."),
+    ], "Puts one day of a block that repeats back as its other days are: a day cancelled (`day` lists those), or one whose title, time or length was changed alone.").idempotent(),
     write("assign", "Put a Task in a Block", C::Day, &["schedule", "block", "time block", "plan"], &[
         Param("task", "Task", K::Task, false, "The task's identifier."),
         Param("block", "Block", K::Block, false, "The block's identifier, as the day lists it."),
@@ -524,6 +561,7 @@ pub fn entities() -> Vec<AssistantEntity> {
             &[("task", "Task"), ("block", "Block"), ("running", "Running"), ("minutes", "Minutes Worked")],
             None,
         ),
+        entity("reminder", "Reminder", &[("about", "About"), ("when", "When")], None),
         entity("choice", "Choice", &[("title", "Title"), ("reason", "Reason")], None),
         entity("replan_change", "Replan Change", &[("sentence", "Change")], None),
         entity("proposed_sitting", "Proposed Sitting", &[("sentence", "Sitting"), ("reason", "Reason")], None),

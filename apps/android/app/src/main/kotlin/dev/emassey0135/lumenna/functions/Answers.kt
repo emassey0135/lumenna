@@ -90,12 +90,21 @@ internal object Assistant {
                     block.details,
                 )
             },
+            plan.cancelled.map { DayCancelled(it.series, it.title, it.start) },
         )
     }
 
     fun savedFilters(answer: Assisted): SavedFilters {
         val filters = (answer as? Assisted.Filters)?.field0 ?: unexpected(answer)
         return SavedFilters(filters.announcement, filters.notices, filters.filters.map { SavedFilter(it.id, it.name, it.query) }, filters.empty)
+    }
+
+    fun remindersSet(answer: Assisted): RemindersSet {
+        val list = (answer as? Assisted.Reminders)?.field0 ?: unexpected(answer)
+        return RemindersSet(
+            list.announcement, list.notices,
+            list.reminders.map { ReminderSet(it.id, it.own, it.target, it.about, it.words, it.day, it.time, it.delivery) },
+        )
     }
 
     fun workChoices(answer: Assisted): WorkChoices {

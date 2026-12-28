@@ -247,8 +247,10 @@ crosses the FFI.
   tools are built from it; App Intents (Siri, Shortcuts, Apple Intelligence) and Android App
   Functions (Gemini) are declared from it and checked against `assistant_operations()` (and App
   Intents' entities, their properties and Open intents against `assistant_entities()`), so an
-  operation added there reaches every assistant and none is worded twice. What another app sets
-  up once and runs unattended (Tasker's actions) is `records::automation` over the same table:
+  operation added there reaches every assistant and none is worded twice. **Which days a change to
+  a repeating block is for is asked, never guessed**: `edit_block` refuses a title, time or
+  length with neither `date` nor `every_day`, and cancelling or restoring a day always names it.
+  What another app sets up once and runs unattended (Tasker's actions) is `records::automation` over the same table:
   never an operation that `confirms`, every value as text the core types, and the answer as
   variables, so a platform words nothing. `lum assist` runs one from the command line and RPC's
   `assist` for a client that stays; the PowerShell module's cmdlets are written from

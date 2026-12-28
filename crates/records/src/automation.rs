@@ -155,8 +155,9 @@ fn choose(kind: ParameterKind) -> Option<&'static str> {
         ParameterKind::Labels => "Choose a Label",
         ParameterKind::Priority => "Choose a Priority",
         ParameterKind::Flag => "Choose Yes or No",
-        ParameterKind::Block => "Choose a Block",
+        ParameterKind::Block | ParameterKind::Series => "Choose a Block",
         ParameterKind::Sitting => "Choose a Sitting",
+        ParameterKind::Reminder => "Choose a Reminder",
         ParameterKind::Choice => "Choose What to Work On",
         _ => return None,
     })
@@ -292,6 +293,8 @@ pub enum Answers {
     Plan,
     /// The saved filters.
     Filters,
+    /// The reminders a task or a block has.
+    Reminders,
     /// What to work on.
     Choices,
     /// A replan proposed.
@@ -316,6 +319,7 @@ impl Answers {
             Assisted::Task(_) => Answers::Task,
             Assisted::Plan(_) => Answers::Plan,
             Assisted::Filters(_) => Answers::Filters,
+            Assisted::Reminders(_) => Answers::Reminders,
             Assisted::Choices(_) => Answers::Choices,
             Assisted::Replan(_) => Answers::Replan,
             Assisted::DayPlan(_) => Answers::DayPlan,
@@ -335,6 +339,7 @@ impl Answers {
             "show_task" => Answers::Task,
             "day" => Answers::Plan,
             "list_filters" => Answers::Filters,
+            "list_reminders" => Answers::Reminders,
             "what_should_i_work_on" => Answers::Choices,
             "propose_replan" => Answers::Replan,
             "propose_day_plan" => Answers::DayPlan,
@@ -343,7 +348,7 @@ impl Answers {
             "apply_day_plan" => Answers::DayPlanned,
             "add_task" | "edit_task" | "complete_task" | "uncomplete_task" | "trash_task" | "erase_task_permanently"
             | "erase_everything_deleted" | "restore_task" | "move_task" | "add_section" | "edit_project" | "edit_block" | "assign" | "unassign" | "start_timer" | "start_on"
-            | "toggle_timer" | "mark_reviewed" | "review_every" | "reconsider_task" | "check_in_energy" | "undo" | "redo" => Answers::Change,
+            | "add_reminder" | "edit_reminder" | "remove_reminder" | "cancel_block_day" | "restore_block_day" | "toggle_timer" | "mark_reviewed" | "review_every" | "reconsider_task" | "check_in_energy" | "undo" | "redo" => Answers::Change,
             _ => return None,
         })
     }
@@ -356,6 +361,7 @@ impl Answers {
             Answers::Task => &[TASK_ID, TASK_TITLE],
             Answers::Plan => &[SUMMARY, BLOCK_IDS, BLOCK_TITLES, SITTING_IDS, SITTING_TITLES],
             Answers::Filters => &[IDS, NAMES, QUERIES],
+            Answers::Reminders => &[COUNT, IDS, TITLES, TIMES],
             Answers::Choices => &[IDS, TITLES, REASONS],
             Answers::Replan | Answers::DayPlan => &[SENTENCES],
             Answers::Timer => &[SITTING_ID, MINUTES, LEFT],
@@ -376,6 +382,7 @@ const TITLES: Output = Output("titles", "Titles", "Each one's title, in the orde
 const VALUES: Output = Output("values", "Values", "What each one says after its title, in the order listed: a report's time logged and estimated.", true);
 const NAMES: Output = Output("names", "Names", "Each saved filter's name, in the order listed.", true);
 const QUERIES: Output = Output("queries", "Queries", "Each saved filter's query, in the order listed.", true);
+const TIMES: Output = Output("times", "Times", "When each reminder goes off, in words, in the order listed.", true);
 const REASONS: Output = Output("reasons", "Reasons", "Why each is offered, in the order listed.", true);
 const SUMMARY: Output = Output("summary", "Summary", "The day in a sentence.", false);
 const BLOCK_IDS: Output = Output("block_ids", "Block Identifiers", "Each block's identifier, in time order.", true);
@@ -499,6 +506,14 @@ pub fn automated(answer: &Assisted) -> Automated {
             (&NAMES, x.filters.iter().map(|f| f.name.clone()).collect()),
             (&QUERIES, x.filters.iter().map(|f| f.query.clone()).collect()),
         ]),
+        Assisted::Reminders(x) => {
+            one(&COUNT, Some(x.reminders.len().to_string()));
+            (x.notices.clone(), vec![
+                (&IDS, x.reminders.iter().map(|r| r.id.clone()).collect()),
+                (&TITLES, x.reminders.iter().map(|r| r.about.clone()).collect()),
+                (&TIMES, x.reminders.iter().map(crate::reminders::ReminderView::when).collect()),
+            ])
+        }
         Assisted::Choices(x) => (x.notices.clone(), vec![
             (&IDS, x.choices.iter().map(|c| c.id.clone()).collect()),
             (&TITLES, x.choices.iter().map(|c| c.title.clone()).collect()),

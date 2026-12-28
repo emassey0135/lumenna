@@ -114,6 +114,25 @@ class AppFunctionsTest {
     }
 
     @Test
+    fun aBlocksRemindersAndItsCancelledDayAreAnsweredWithWhatChangesThem() {
+        val core = Core(directory)
+        Assistant.run(core, "add_task", Assistant.text("text", "block Deep work 9-11am every day"))
+        val block = Assistant.listing(Assistant.run(core, "list_blocks")).rows.single().id
+        Assistant.run(core, "add_reminder", Assistant.text("block", block), Assistant.text("when", "5m before start"))
+        val reminder = Assistant.remindersSet(Assistant.run(core, "list_reminders")).reminders.single()
+        assertEquals("Deep work" to "5 minutes before it starts", reminder.about to reminder.words)
+        Assistant.run(core, "remove_reminder", Assistant.text("reminder", reminder.id))
+        assertEquals(emptyList<Any>(), Assistant.remindersSet(Assistant.run(core, "list_reminders")).reminders)
+
+        val tomorrow = Assistant.text("date", "tomorrow")
+        Assistant.run(core, "cancel_block_day", Assistant.text("block", block), tomorrow)
+        val cancelled = Assistant.dayShown(Assistant.run(core, "day", tomorrow))
+        assertEquals(emptyList<Any>(), cancelled.blocks)
+        Assistant.run(core, "restore_block_day", Assistant.text("block", cancelled.cancelled.single().block), tomorrow)
+        assertEquals(listOf("09:00"), Assistant.dayShown(Assistant.run(core, "day", tomorrow)).blocks.map { it.start })
+    }
+
+    @Test
     fun aReplanProposedGoesBackToTheCoreWhole() {
         val core = Core(directory)
         val proposed = Assistant.replanProposed(Assistant.run(core, "propose_replan"))

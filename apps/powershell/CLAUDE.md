@@ -41,19 +41,24 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   `-Permanently` erases). The switch's value picks the operation, never the parameter set, which
   `-Permanently:$false` picks too. Nothing else about a cmdlet is decided here.
 - **The record a cmdlet acts on comes down the pipeline by its id**: an operation's first
-  required identifier (a task, sitting, choice or block), or with nothing required its first
-  parameter when that is one (`Stop-LumennaTimer`'s sitting, the timer running when left out),
+  required identifier (a task, sitting, choice, block or reminder), or with none required its first
+  that is one (`Stop-LumennaTimer`'s sitting, the timer running when left out; the task
+  `Add-LumennaReminder` reminds of),
   binds `ValueFromPipelineByPropertyName`, aliased `Id`, so a listing's rows, the day's sittings and What Should I Work On?'s choices pipe
   into what acts on them. No other parameter binds from the pipeline: a row's `title` piped into
   `Set-LumennaTask -Title` would send an unchanged field, which reverts a concurrent edit.
 - **Whatever writes has `-WhatIf` and `-Confirm`**: `ConfirmImpact` Low for a change, Medium for
   one that removes (`destructive`), High for one that `confirms`, which then gets `confirm` once
-  ShouldProcess has answered. A cmdlet has one `ConfirmImpact`, the first operation's, so
-  `-Permanently` raises `$ConfirmPreference` in the cmdlet's own scope to ask as High would; a
-  test checks it asks where no one can answer, and that trashing does not. A calling
+  ShouldProcess has answered. Whether one goes ahead is one function's (`Test-LumennaGoAhead`),
+  the generated cmdlets' and `Invoke-LumennaOperation`'s alike. A cmdlet has one `ConfirmImpact`,
+  its first operation's, so that function asks by the operation's own (`$script:Operations`'
+  `Impact`), lowering `$ConfirmPreference` in its own scope (`-Permanently`, and anything run by
+  its id); tests check it asks where no one can answer, and that trashing does not. `confirm`
+  given among `Invoke-LumennaOperation`'s arguments is an answer already, true or false. A calling
   function's own `-WhatIf` is read from its session state (`$WhatIfPreference`), since a module's
   functions do not see it and its dry run would write.
-- **A listing's items are written one by one** (`rows`, `filters`, `choices`, `operations`), so
+- **A listing's items are written one by one** (`rows`, `filters`, `reminders`, `choices`,
+  `operations`), so
   the pipeline binds each; anything else is the record whole, without `version` and `result`.
   Each is named `Lumenna.<Kind>` for `Lumenna.Format.ps1xml`. Notices are warnings; a listing's
   announcement and a filter's readback are verbose. Nothing here composes a sentence of its own.

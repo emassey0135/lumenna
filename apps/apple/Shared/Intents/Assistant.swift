@@ -127,6 +127,12 @@ final class AssistantStore: @unchecked Sendable {
         return plan
     }
 
+    /// The reminders a listing names, as entities.
+    func reminders(_ assisted: LumennaApp.Assisted) -> [ReminderEntity] {
+        guard case let .reminders(list) = assisted else { return [] }
+        return list.reminders.map(ReminderEntity.init)
+    }
+
     /// What What Should I Work On? offers now.
     func choices() throws -> [LumennaApp.Choice] {
         guard case let .choices(choices) = try assist("what_should_i_work_on") else { return [] }
@@ -185,6 +191,7 @@ extension LumennaApp.Assisted {
         case let .task(x): (x.announcement, x.notices)
         case let .plan(x): (x.announcement, x.notices)
         case let .filters(x): (x.announcement, x.notices)
+        case let .reminders(x): (x.announcement, x.notices)
         case let .choices(x): (x.announcement, x.notices)
         case let .replan(x): (x.announcement, x.notices)
         case let .dayPlan(x): (x.announcement, x.notices)

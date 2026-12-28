@@ -225,6 +225,7 @@ impl From<lumenna_records::assistant::Assisted> for Outcome {
             A::Task(x) => Self::Task(x),
             A::Plan(x) => Self::Plan(x),
             A::Filters(x) => Self::Filters(x),
+            A::Reminders(x) => Self::Reminders(x),
             A::Choices(x) => Self::Choices(x),
             A::Replan(x) => Self::Replan(x),
             A::DayPlan(x) => Self::DayPlan(x),
