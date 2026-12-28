@@ -516,6 +516,31 @@ fn assist_runs_an_assistants_operation_and_erasing_needs_confirm_as_it_does_ever
 }
 
 #[test]
+fn a_confirm_given_as_anything_but_true_erases_nothing() {
+    let rpc = Rpc::new();
+    let out = rpc.talk(&[r#"{"jsonrpc":"2.0","id":1,"method":"assist","params":{"operation":"add_task","args":{"text":"keep me"}}}"#]);
+    let id = replies(&out)[&1]["result"]["task"]["id"].as_str().unwrap().to_owned();
+    rpc.cli(&["task", "rm", &id]);
+    let mut asked = Vec::new();
+    for confirm in ["false", "null", "\"false\"", "\"true\"", "0", "1", "[]"] {
+        for (operation, id) in [("erase_task_permanently", format!(r#""id":"{id}","#)), ("erase_everything_deleted", String::new())] {
+            asked.push(format!(r#""method":"assist","params":{{"operation":"{operation}","args":{{{id}"confirm":{confirm}}}}}"#));
+        }
+        asked.push(format!(r#""method":"task.erase","params":{{"id":"{id}","confirm":{confirm}}}"#));
+        asked.push(format!(r#""method":"task.erase_permanently","params":{{"id":"{id}","confirm":{confirm}}}"#));
+        asked.push(format!(r#""method":"erase_everything_deleted","params":{{"confirm":{confirm}}}"#));
+    }
+    let lines: Vec<String> = asked.iter().enumerate().map(|(n, what)| format!(r#"{{"jsonrpc":"2.0","id":{},{what}}}"#, n + 1)).collect();
+    let out = rpc.talk(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let said = replies(&out);
+    for (n, what) in (1..).zip(&asked) {
+        assert!(said[&n]["error"]["message"].as_str().is_some_and(|why| why.contains("confirm")), "{what}: {out}");
+    }
+    let out = rpc.talk(&[r#"{"jsonrpc":"2.0","id":1,"method":"assist","params":{"operation":"list_tasks","args":{"query":"deleted"}}}"#]);
+    assert_eq!(replies(&out)[&1]["result"]["count"], 1, "{out}");
+}
+
+#[test]
 fn complete_says_what_could_come_next_in_a_line_a_filter_or_a_name() {
     let rpc = Rpc::new();
     rpc.cli(&["task", "add", "phone @calls"]);

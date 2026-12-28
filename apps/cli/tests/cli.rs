@@ -1397,6 +1397,13 @@ fn assist_erases_permanently_only_with_confirm_and_otherwise_says_the_question()
 
     let asked = lum.fails(&["assist", "erase_task_permanently", &id]);
     assert!(asked.contains("go ahead with confirm only once they say yes"), "{asked}");
+    // One given as no is one not given.
+    let bare = id.trim_start_matches("id=");
+    lum.fails(&["assist", "erase_task_permanently", &id, "confirm=false"]);
+    lum.fails(&["assist", "erase_task_permanently", &id, "confirm="]);
+    lum.fails(&["assist", "erase_task_permanently", &id, "--args", r#"{"confirm":null}"#]);
+    lum.fails(&["assist", "erase_everything_deleted", "confirm=no"]);
+    lum.fails(&["task", "erase", bare, "--permanently=false", "--yes"]);
     assert!(lum.ok(&["task", "list", "deleted"]).contains("erase me"));
 
     lum.ok(&["assist", "erase_task_permanently", &id, "confirm=true"]);

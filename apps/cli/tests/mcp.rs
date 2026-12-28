@@ -223,6 +223,10 @@ fn erasing_a_task_permanently_without_confirm_answers_with_the_cores_question_an
     assert!(error, "{refused}");
     let said = refused.as_str().unwrap();
     assert!(said.starts_with("Erase the secret permanently? Permanently erase — rebuilds your database"), "{said}");
+    for confirm in [json!(false), json!(null), json!("true"), json!(1)] {
+        let (refused, error) = mcp.tool("erase_task_permanently", json!({ "id": &id, "confirm": &confirm }));
+        assert!(error, "{confirm}: {refused}");
+    }
     assert_eq!(mcp.read("lumenna://tasks/deleted")["count"], 1, "nothing was erased");
     let (erased, error) = mcp.tool("erase_task_permanently", json!({ "id": &id, "confirm": true }));
     assert!(!error, "{erased}");
