@@ -515,6 +515,18 @@ pub fn offered_now(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<Lette
         .collect()
 }
 
+/// [`offered_now`] while focus is in the task's details, a page of their own over the place: what
+/// its commands are for is that task (`DetailsView::commands`), whatever row is in hand beneath.
+#[must_use]
+pub fn offered_in_details(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<LetteredMenu> {
+    let mut view = view.clone();
+    view.focus = None;
+    if let Some(details) = &view.details {
+        view.commands.clone_from(&details.commands);
+    }
+    offered_now(bar, &view)
+}
+
 fn command_for(kind: ActionKind) -> Option<&'static str> {
     ACTION_COMMANDS.iter().find(|(lettered, _)| *lettered == kind).map(|(_, id)| *id)
 }

@@ -243,6 +243,12 @@ impl App {
         braille::offered_now(bar, &self.view_on(screen))
     }
 
+    /// `braille_offered_now` while the task's details are in front (`braille::offered_in_details`):
+    /// the commands are that task's, each sent as `KeyOn(ActingOn::Details, id)`.
+    pub fn braille_offered_in_details(&self, screen: u32, bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+        braille::offered_in_details(bar, &self.view_on(screen))
+    }
+
     /// What the screens open when the app last ended are now, from the texts [`route_id`] gave, the
     /// first opened first: each place under its name now, up to the first whose record has gone. A
     /// platform that ends an app in the background (Android) opens each in turn, a place with
