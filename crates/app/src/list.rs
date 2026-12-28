@@ -13,6 +13,13 @@ pub struct Item {
     /// The row, `expanded` set when something is under it. In a view its `actions` are empty:
     /// they are `actions`, in short.
     pub row: RowView,
+    /// What names this row in the list: its record's `row.id`, and where the list has the record
+    /// again (a task that starts one day and is due another, in Upcoming) `<id>@<day>` for each
+    /// after its first, `<day>` being the heading it is under. A list keys its rows by this and hands it back as the row in hand
+    /// (`Event::Focus`, `ActingOn::Row`), which `ViewModel::focus` holds too; `row.id` is what the
+    /// row is of.
+    #[serde(default)]
+    pub key: String,
     /// Folded away under a collapsed row. A tree control that folds by itself takes every row
     /// and the expanded states; a flat list shows only the rows not hidden.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -58,7 +65,13 @@ pub fn items(rows: &Rows, folded: &BTreeSet<String>) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::with_capacity(rows.rows.len());
     let mut hidden_below: Option<u32> = None;
     let mut previous = 0;
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut under = "";
     for (index, row) in rows.rows.iter().enumerate() {
+        if row.depth == 0 {
+            under = &row.id;
+        }
+        let key = if seen.insert(&row.id) { row.id.clone() } else { format!("{}@{under}", row.id) };
         if hidden_below.is_some_and(|depth| row.depth <= depth) {
             hidden_below = None;
         }
@@ -79,9 +92,15 @@ pub fn items(rows: &Rows, folded: &BTreeSet<String>) -> Vec<Item> {
             previous = row.depth;
         }
         let heading = is_heading(&row.role);
-        items.push(Item { row, hidden, level, actions: Vec::new(), heading });
+        items.push(Item { row, key, hidden, level, actions: Vec::new(), heading });
     }
     items
+}
+
+/// What the row `key` ([`Item::key`]) is of: its record's own identifier, whichever of its rows
+/// in the list it is.
+pub(crate) fn record_of(key: &str) -> &str {
+    key.split_once('@').map_or(key, |(record, _)| record)
 }
 
 /// Whether a row of `role` heads the rows beneath it: a section or a group.

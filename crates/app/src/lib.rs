@@ -498,6 +498,7 @@ impl Lumenna {
     /// the tasks, Today the day, What Should I Work On? the day with its question asked. One
     /// this build does not know does nothing.
     fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
+        use lumenna_records::resolve;
         model.open = None;
         model.went += 1;
         match id {
@@ -528,25 +529,33 @@ impl Lumenna {
                     }
                     render().and(self.details(DetailsEvent::Show(id.to_owned()), model))
                 }
-                Some(("project", name)) => {
-                    model.go(Place::Project(name.to_owned()));
+                // By its identifier where it shares its name, else by its name.
+                Some((kind @ ("project" | "label" | "filter"), name)) => {
+                    let Some(store) = &model.store else {
+                        // Opened from outside before the store has come: the place, by its name.
+                        match kind {
+                            "project" => model.go(Place::Project(name.to_owned())),
+                            "label" => model.go(Place::Label(name.to_owned())),
+                            _ => return Command::done(),
+                        }
+                        return render();
+                    };
+                    let found = match kind {
+                        "project" => resolve::project(&store.snapshot, name).map(|p| (Place::Project(p.name.clone()), p.id.to_string())),
+                        "label" => resolve::label(&store.snapshot, name).map(|l| (Place::Label(l.name.clone()), l.id.to_string())),
+                        _ => resolve::filter(&store.snapshot, name)
+                            .map(|f| (Place::Filter { name: f.name.clone(), query: f.query.clone() }, f.id.to_string())),
+                    };
+                    let Ok((place, id)) = found else { return refused(lumenna_records::no_longer_here()) };
+                    model.go_to(place, &id);
                     render()
                 }
-                Some(("label", name)) => {
-                    model.go(Place::Label(name.to_owned()));
-                    render()
-                }
-                Some(("filter", name)) => {
-                    let query = model.store.as_ref().and_then(|store| {
-                        store.snapshot.saved_filters.values().find(|f| f.deleted_at.is_none() && f.name == name).map(|f| f.query.clone())
-                    });
-                    let Some(query) = query else { return Command::done() };
-                    model.go(Place::Filter { name: name.to_owned(), query });
-                    render()
-                }
+                // The Blocks list names a block's row by its series and first day.
                 Some(("block", series)) => {
                     model.go(Place::Blocks);
-                    model.hold(series);
+                    let row = model.rows().and_then(|rows| rows.shown.into_iter().map(|(key, _)| key).find(|key| list::record_of(key) == series));
+                    let Some(row) = row else { return render().and(refused(lumenna_records::no_longer_here())) };
+                    model.hold(&row);
                     render()
                 }
                 _ => Command::done(),
