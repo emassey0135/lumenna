@@ -109,7 +109,7 @@ struct TaskListScreen: View {
         return Button {
             // The core's Open, as Return is on every app: a task's details (its form, which the
             // window opens beside the list), a block's Edit Block, a trashed task restored.
-            model.key("open", on: row.row)
+            model.key("open", on: row)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 if model.checks(row.row) {
@@ -145,12 +145,12 @@ struct TaskListScreen: View {
         .accessibilityFocused($spoken, equals: row.id)
         .swipeActions(edge: .leading) {
             ForEach(leading, id: \.self) { action in
-                Button(action.title) { model.run(action, on: row.row) }.tint(.green).listedOnce()
+                Button(action.title) { model.run(action, on: row) }.tint(.green).listedOnce()
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             ForEach(trailing, id: \.self) { action in
-                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row.row) }
+                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row) }
                     .tint(folds.contains(action) ? Color.lumennaTint : nil)
                     .listedOnce()
             }
@@ -158,12 +158,12 @@ struct TaskListScreen: View {
         .accessibilityActions {
             // Only what is not swiped: the row's cell offers the swipe actions to VoiceOver.
             ForEach(others, id: \.self) { action in
-                Button(action.title) { model.run(action, on: row.row) }
+                Button(action.title) { model.run(action, on: row) }
             }
         }
         .contextMenu {
             ForEach(actions, id: \.self) { action in
-                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row.row) }
+                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row) }
             }
         }
     }

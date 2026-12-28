@@ -22,7 +22,7 @@ use lumenna_records::automation::{Automated, AutomationChoice, AutomationGiven};
 use lumenna_records::controls::TimerControl;
 use lumenna_records::energy::EnergyToday;
 use lumenna_records::search::SearchDocument;
-use lumenna_records::reminders::{DueReminders, ReminderFiring};
+use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring};
 use lumenna_records::{
     BackupDone, Change, DeviceList, Filters, LumennaError, MoveTarget, NewBlock, Plan, Rows, SettingList, TaskEdit,
     TaskShown, Timer,
@@ -133,6 +133,13 @@ impl Device {
     /// What fires before `until` (RFC 3339), for a system that schedules its own alarms.
     pub fn upcoming_reminders(&self, until: String) -> Result<DueReminders, LumennaError> {
         self.lumenna.upcoming_reminders(until)
+    }
+
+    /// The system holds every reminder until `until` but those `left` out, past the most it takes
+    /// or refused by it: said by one that keeps what it is handed (iOS, watchOS), for
+    /// `reminders_missed` to know what it never gave.
+    pub fn reminders_handed_over(&self, until: String, left: Vec<DueReminder>) -> Result<(), LumennaError> {
+        self.lumenna.reminders_handed_over(until, left)
     }
 
     /// What came due after `since` until `now` (RFC 3339; now when none).

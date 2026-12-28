@@ -114,18 +114,22 @@ enum TimerControlSource {
         guard let container = AppGroup.container else { throw CocoaError(.fileNoSuchFile) }
         try WidgetRequests.hand(.init(operation: WidgetRequests.toggleTimer, arguments: [:]), into: container)
         #else
+        let until = Instant.rfc3339(Date().addingTimeInterval(Reminders.window))
         let pressed: LumennaApp.DueReminders?? = try GlanceStore.visit(AppGroup.store) { device -> LumennaApp.DueReminders? in
             _ = try device.toggleTimer()
             try? GlanceFile(device: device)?.writeNow()
             #if os(macOS)
             return nil
             #else
-            return try? device.upcomingReminders(until: Instant.rfc3339(Date().addingTimeInterval(Reminders.window)))
+            return try? device.upcomingReminders(until: until)
             #endif
         }
         guard let pressed else { throw CocoaError(.fileNoSuchFile) }
         #if !os(macOS)
-        if let upcoming = pressed { await Reminders.arm(upcoming) }
+        if let upcoming = pressed {
+            let left = await Reminders.arm(upcoming)
+            _ = try? GlanceStore.visit(AppGroup.store) { try $0.remindersHandedOver(until: until, left: left) }
+        }
         #endif
         #endif
         GlanceFile.reload()

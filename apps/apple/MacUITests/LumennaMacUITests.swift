@@ -570,6 +570,22 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(tasks.staticTexts["outline"].waitForExistence(timeout: 5), "expanding shows it again")
     }
 
+    /// It starts one day and is due another, so it is on both, a row of its own on each.
+    func testATaskOnTwoDaysOfUpcomingIsARowOnEachAndTheOneChosenIsInHand() throws {
+        place("Tasks")
+        addTask("essay from tomorrow in 3 days")
+        place("Upcoming")
+        let upcoming = window.outlines["Upcoming"]
+        let rows = upcoming.outlineRows.containing(NSPredicate(format: "identifier == 'essay'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(rows.count, 2, upcoming.debugDescription)
+        rows.element(boundBy: 1).staticTexts["essay"].click()
+        XCTAssertTrue(window.textFields["Title"].waitForValue("essay"), "the task's details beside it")
+        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.isSelected), [false, true], upcoming.debugDescription)
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "done, it is off both days")
+    }
+
     // MARK: - Organising, from the sidebar
 
     func testAProjectIsMadeRenamedArchivedAndDeletedFromTheSidebar() {
@@ -742,6 +758,59 @@ final class LumennaMacUITests: XCTestCase {
         stepper.incrementArrows.firstMatch.click()
         XCTAssertEqual(stepper.value as? String, "1 hour 5 minutes", "and follows a change")
         sheetButton("Cancel")
+    }
+
+    /// Minutes to type take any number: one too great for a length is refused, and stays.
+    func testALengthNoBlockCanHaveIsRefusedAndStaysToBePutRight() {
+        place("Today")
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        let minutes = app.sheets.textFields["Lasts, in minutes"]
+        XCTAssertTrue(minutes.waitForExistence(timeout: 5), app.debugDescription)
+        for wrong in ["4294967296", "-5"] {
+            minutes.click()
+            minutes.typeKey("a", modifierFlags: .command)
+            minutes.typeText(wrong)
+            enter("Deep work", into: name)
+            app.sheets.buttons["Add"].firstMatch.click()
+            XCTAssertTrue(text(containing: "whole number of minutes", in: app).waitForExistence(timeout: 5), app.debugDescription)
+            app.typeKey(.return, modifierFlags: [])
+            XCTAssertTrue(minutes.waitForExistence(timeout: 5), "the form stays")
+        }
+        minutes.click()
+        minutes.typeKey("a", modifierFlags: .command)
+        minutes.typeText("45")
+        name.click()
+        XCTAssertEqual(app.sheets.steppers["Length"].value as? String, "45 minutes")
+        app.sheets.buttons["Add"].firstMatch.click()
+        XCTAssertTrue(minutes.waitForNonExistence(timeout: 5), "put right, it is added")
+    }
+
+    /// Projects in a tree, picked from a flat table: how deep each sits is said, not only drawn.
+    func testAPickSaysTheLevelWhereItChangesAndAgainOnceNarrowed() {
+        menu(sidebarRow("Projects"), "New Project…")
+        answer("Work", with: "Add")
+        XCTAssertTrue(sidebarRow("Work").waitForExistence(timeout: 5))
+        for inside in ["Reports", "Research"] {
+            menu(sidebarRow("Work"), "New Project Inside…")
+            answer(inside, with: "Add")
+        }
+        place("Tasks")
+        addTask("draft")
+        menu(window.outlines["Tasks"].staticTexts["draft"], "Move to Project…")
+        let rows = app.sheets.tables.firstMatch.tableRows
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        let said = { rows.allElementsBoundByIndex.map { row in
+            row.cells.firstMatch.label
+        } }
+        XCTAssertEqual(said().filter { $0.contains("Work") || $0.contains("Re") }.map { $0.contains("level") }, [false, true, false], "\(said())")
+        XCTAssertTrue(said().contains("Reports, level 2"), "\(said())")
+        // Narrowed, the first shown is the one a level is said on.
+        enter("Research", into: app.sheets.searchFields.firstMatch)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(said()[0].contains("level 2"), "\(said())")
+        app.sheets.buttons["Cancel"].firstMatch.click()
     }
 
     func testASettingsNumberStepperSaysItsNumberAndFollowsAChange() {

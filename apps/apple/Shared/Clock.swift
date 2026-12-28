@@ -43,8 +43,14 @@ enum Clock {
     }
 
     /// How long, in the core's words: "1 hour 30 minutes".
-    static func length(_ minutes: UInt32) -> String {
-        LumennaApp.durationWords(minutes: minutes)
+    static func length(_ minutes: Int) -> String {
+        LumennaApp.durationWords(minutes: self.minutes(minutes))
+    }
+
+    /// Minutes typed, as the core counts them: any number can be typed, and one it cannot hold is
+    /// shown as the nearest it can until the core refuses it.
+    static func minutes(_ typed: Int) -> UInt32 {
+        UInt32(clamping: typed)
     }
 
     /// A day as the core reads it back: an ISO date in the phone's own time zone.
@@ -56,6 +62,15 @@ enum Clock {
     /// the day the core gives.
     static func day(_ iso: String) -> Date? {
         try? isoDays.parse(iso)
+    }
+
+    /// The moment `parts` name in this device's time zone. The core's years, months and days are
+    /// the Gregorian calendar's, whatever calendar the person has set: read in a Buddhist one,
+    /// 2026 is 1483. How a date is written stays theirs.
+    static func moment(_ parts: DateComponents) -> Date? {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        return gregorian.date(from: parts)
     }
 
     private static var isoDays: Date.ISO8601FormatStyle {
@@ -72,11 +87,8 @@ final class Writing: LumennaApp.Locale, @unchecked Sendable {
     }
 
     func date(year: Int16, month: Int8, day: Int8, withYear: Bool) -> String {
-        var parts = DateComponents()
-        parts.year = Int(year)
-        parts.month = Int(month)
-        parts.day = Int(day)
-        guard let date = Calendar.current.date(from: parts) else { return "\(year)-\(month)-\(day)" }
+        let parts = DateComponents(year: Int(year), month: Int(month), day: Int(day))
+        guard let date = Clock.moment(parts) else { return "\(year)-\(month)-\(day)" }
         let style = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
         return withYear ? date.formatted(style.year()) : date.formatted(style)
     }

@@ -265,9 +265,51 @@ fn a_system_that_keeps_what_it_was_given_misses_only_what_came_past_its_window()
     block_in(&lumenna, "Review", 120, None);
     assert!(lumenna.missed_at(Vec::new(), true, later(0)).unwrap().due.is_empty(), "the first time, nothing");
     // Handed an hour ahead: Deep work's reminder, not Review's.
-    let handed = lumenna.upcoming_reminders(later(60).to_string()).unwrap();
+    let until = later(60).to_string();
+    let handed = lumenna.upcoming_reminders(until.clone()).unwrap();
     assert_eq!(handed.due.len(), 1);
+    lumenna.reminders_handed_over(until, Vec::new()).unwrap();
     // Unopened for three hours: Review's came past the window, so it was never shown.
+    let missed = lumenna.missed_at(Vec::new(), true, later(180)).unwrap();
+    assert_eq!(missed.missed_summary, "1 reminder missed: Review started.");
+}
+
+/// More than a system holds, the last few firing at one moment: the cut falls among them.
+#[test]
+fn what_is_past_the_most_a_system_holds_is_missed_once_and_only_what_it_was_not_handed() {
+    let (_directory, lumenna) = open();
+    for hour in 1..4 {
+        for name in ["a", "b", "c"] {
+            block_in(&lumenna, &format!("{name}{hour}"), hour * 60, None);
+        }
+    }
+    lumenna.missed_at(Vec::new(), true, later(0)).unwrap();
+    let until = later(48 * 60).to_string();
+    let mut all = lumenna.upcoming_reminders(until.clone()).unwrap().due;
+    all.sort_by(|a, b| a.at.cmp(&b.at));
+    assert_eq!(all.len(), 9);
+    let left = all.split_off(7);
+    assert_eq!(left[0].at, all[6].at, "a tie at the cut");
+    lumenna.reminders_handed_over(until, left.clone()).unwrap();
+    // Asking again, as another client may, hands nothing over.
+    lumenna.upcoming_reminders(later(72 * 60).to_string()).unwrap();
+
+    // The first of them handed is given; a window handed over later still leaves these two.
+    assert_eq!(lumenna.missed_at(Vec::new(), true, later(100)).unwrap().missed, []);
+    lumenna.handed_over_at(&later(50 * 60).to_string(), &[], later(4 * 60)).unwrap();
+    let missed = lumenna.missed_at(Vec::new(), true, later(5 * 60)).unwrap();
+    assert_eq!(missed.missed, left);
+    assert_eq!(lumenna.missed_at(Vec::new(), true, later(6 * 60)).unwrap().missed, [], "said once");
+}
+
+/// The Timer control arms without looking for what was missed first.
+#[test]
+fn what_fired_after_a_window_ran_out_is_still_missed_once_another_is_handed_over() {
+    let (_directory, lumenna) = open();
+    block_in(&lumenna, "Review", 120, None);
+    lumenna.missed_at(Vec::new(), true, later(0)).unwrap();
+    lumenna.reminders_handed_over(later(60).to_string(), Vec::new()).unwrap();
+    lumenna.handed_over_at(&later(50 * 60).to_string(), &[], later(150)).unwrap();
     let missed = lumenna.missed_at(Vec::new(), true, later(180)).unwrap();
     assert_eq!(missed.missed_summary, "1 reminder missed: Review started.");
 }

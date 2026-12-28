@@ -27,9 +27,16 @@ final class ReminderScheduleTests: XCTestCase {
         var status: UNAuthorizationStatus = .authorized
 
         func pendingIdentifiers(_ done: @escaping ([String]) -> Void) { done(pending) }
-        func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void) {
+        /// Whether it is slow to take what it is handed, and what it has yet to take.
+        var holds = false
+        var held: [() -> Void] = []
+        /// Whether it takes nothing, as the system does until notifications are allowed.
+        var refuses: () -> Bool = { false }
+        func schedule(_ requests: [UNNotificationRequest], _ done: @escaping (_ refused: [String]) -> Void) {
+            if holds { return held.append { [weak self] in self?.holds = false; self?.schedule(requests, done) } }
+            guard !refuses() else { return done(requests.map(\.identifier)) }
             scheduled += requests
-            done()
+            done([])
         }
         func cancel(_ identifiers: [String]) { cancelled += identifiers }
         /// What is showing, and what was taken away.
@@ -40,7 +47,10 @@ final class ReminderScheduleTests: XCTestCase {
         func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) { done(categories) }
         func useCategories(_ categories: Set<UNNotificationCategory>) { self.categories = categories }
         func authorization(_ done: @escaping (UNAuthorizationStatus) -> Void) { done(status) }
-        func ask(_ done: @escaping (Bool) -> Void) { done(true) }
+        func ask(_ done: @escaping (Bool) -> Void) {
+            status = .authorized
+            done(true)
+        }
     }
 
     /// A one-off block starting `minutes` from now, on whatever day that is; its series.
@@ -126,6 +136,49 @@ final class ReminderScheduleTests: XCTestCase {
         let requests = Reminders.requests(Array(due), after: now)
         XCTAssertEqual(requests.count, Reminders.most)
         XCTAssertEqual(requests.first?.identifier, "\(Reminders.prefix)key0 2026-10-10", "the earliest still to come; past ones have fired")
+    }
+
+    /// What the device keeps under `key` in its own settings.
+    private func deviceSetting(_ key: String) throws -> String? {
+        let file = try Core.profileDirectory().appendingPathComponent("device-settings")
+        return try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            .first { $0.hasPrefix("\(key)\t") }.map { String($0.dropFirst(key.count + 1)) }
+    }
+
+    func testWhatIsPastTheMostTheSystemHoldsIsNotCountedAsHandedOver() throws {
+        for number in 0...Reminders.most {
+            try block("Block \(number)", inMinutes: 60)
+        }
+        rearm()
+        XCTAssertEqual(centre.scheduled.count, Reminders.most)
+        let left = try XCTUnwrap(deviceSetting("reminders-left-out"), "the core is told of the one left out")
+        XCTAssertEqual(left.split(separator: " ").count, 1)
+        XCTAssertFalse(centre.scheduled.contains { left.hasPrefix("\($0.content.userInfo["key"] as? String ?? "")@") }, "the one not scheduled")
+    }
+
+    func testWhatTheSystemRefusesIsNotCountedAsHandedOverAndIsHandedOverOnceAllowed() throws {
+        try block("Deep work", inMinutes: 60)
+        centre.status = .notDetermined
+        centre.refuses = { [centre] in centre!.status != .authorized }
+        let schedule = ReminderSchedule(device: core.app.device, centre: centre)
+        schedule.follow()
+        // A test's process is never let ask, but the system here is a stand-in.
+        let profile = String(cString: getenv("LUMENNA_TEST_PROFILE"))
+        unsetenv("LUMENNA_TEST_PROFILE")
+        defer { setenv("LUMENNA_TEST_PROFILE", profile, 1) }
+        let done = expectation(description: "asked")
+        schedule.rearm(asking: true) { done.fulfill() }
+        wait(for: [done], timeout: 5)
+        setenv("LUMENNA_TEST_PROFILE", profile, 1)
+        XCTAssertEqual(centre.scheduled.count, 0, "refused, the person not asked yet")
+        XCTAssertNotNil(try deviceSetting("reminders-left-out"), "so the core is told")
+
+        let deadline = Date().addingTimeInterval(5)
+        while try deviceSetting("reminders-left-out") != nil, Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        XCTAssertEqual(centre.scheduled.map(\.content.title), ["Deep work"], "allowed, it is handed over at once")
+        XCTAssertNil(try deviceSetting("reminders-left-out"))
     }
 
     func testDismissFromTheNotificationIsTheCoresAndThatFiringIsNoLongerScheduled() throws {
@@ -276,11 +329,17 @@ final class ReminderScheduleTests: XCTestCase {
         centre.scheduled = []
         let schedule = ReminderSchedule(device: core.app.device, centre: centre)
         let done = expectation(description: "answered")
-        var scheduled: [String] = []
+        var scheduled: [String]?
+        centre.holds = true
         ReminderResponder(device: core.app.device, schedule: schedule) { _ in }.answer(Reminders.action("snooze"), info: request.content.userInfo) { [centre] in
             scheduled = centre!.scheduled.map(\.identifier)
             done.fulfill()
         }
+        let deadline = Date().addingTimeInterval(5)
+        while centre.held.isEmpty, Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertNil(scheduled, "the system has not taken it yet")
+        centre.held.forEach { $0() }
         wait(for: [done], timeout: 5)
         XCTAssertEqual(scheduled, [request.identifier], "the snoozed reminder, handed over before the app may be suspended")
     }

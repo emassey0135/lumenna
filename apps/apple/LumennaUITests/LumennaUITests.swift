@@ -321,6 +321,31 @@ final class LumennaUITests: XCTestCase {
         wait(for: [filled], timeout: 10)
     }
 
+    /// It starts one day and is due another, so it is on both, a row of its own on each.
+    func testATaskOnTwoDaysOfUpcomingIsARowOnEach() throws {
+        add("essay from tomorrow in 3 days")
+        if pad {
+            tab("Upcoming")
+        } else {
+            tab("Browse")
+            cell(containing: "Upcoming").tap()
+        }
+        let rows = app.buttons.matching(NSPredicate(format: "label == 'essay'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(rows.count, 2, app.debugDescription)
+        let (starts, due) = (rows.element(boundBy: 0), rows.element(boundBy: 1))
+        XCTAssertLessThan(starts.frame.maxY, due.frame.minY)
+        // The second opens the task, and coming back finds both as they were.
+        due.tap()
+        if !pad { goBack() }
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 2)
+        reveal(actionsOf: due, leading: true)
+        let done = app.buttons["Mark Done"].firstMatch
+        if done.exists { done.tap() }
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "done, it is off both days")
+    }
+
     func testATasksProjectIsChosenFromTheProjects() throws {
         tab("Browse")
         cell(containing: "Projects").tap()

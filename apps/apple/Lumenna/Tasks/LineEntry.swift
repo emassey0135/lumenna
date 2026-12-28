@@ -65,8 +65,15 @@ final class LineEntry: UITextView, UITextViewDelegate {
     func textView(
         _ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
-        guard text.contains("\n") else { return true }
-        submitted()
+        guard text.contains(where: \.isNewline) else { return true }
+        guard text != "\n" else {
+            submitted()
+            return false
+        }
+        // Pasted with line breaks in it: joined into the one line this holds, to be looked over
+        // before Return, rather than lost with what was there submitted in its place.
+        selectedRange = range
+        insertText(text.split(whereSeparator: \.isNewline).joined(separator: " "))
         return false
     }
 

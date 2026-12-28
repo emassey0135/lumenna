@@ -188,6 +188,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **`TZ` is set from `TimeZone.current`** at launch and on returning to the foreground: jiff
   finds the zone through `TZ` or `/etc/localtime`, and the sandbox is no place to rely on
   the second.
+- **The core's dates are the Gregorian calendar's**: a year, month and day become a `Date` through
+  `Clock.moment` alone, never `Calendar.current`, which may be the Buddhist or the Japanese one;
+  how a date is written is the person's.
 - **`Core.changed` is what follows a change outside the screens** (reminders re-armed, the
   watch told): `Core` looks at the store's heads once a second (`Device.heads`, which move
   for the app's own writes too) and posts it, marked `arrived` unless the person did
@@ -208,10 +211,14 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **Reminders are scheduled, not delivered** (`Shared/Reminders.swift`): `ReminderSchedule`
   hands `UNUserNotificationCenter` what `upcoming_reminders` says fires in the next 48 hours,
   the earliest 60 (iOS keeps 64), identified `reminder <key> <occurrence>` so re-arming
-  replaces and what is no longer listed is cancelled. It re-arms at launch, on every
+  replaces and what is no longer listed is cancelled. Only what the system took counts as handed
+  over: what was past the 60, or refused (all of it, until the person allows notifications), is
+  told to the core (`Device.remindersHandedOver(until:left:)`, the Timer control's press too), which
+  then has it missed once it has fired; and once they are allowed all is handed over again
+  (`Reminders.allowed`). It re-arms at launch, on every
   `Core.changed` (the foreground's included), and in `BackgroundSync`'s leaving round and
   refresh, before the task ends. On launch, the foreground and a refresh it first catches up
-  (`reminders_missed`, `kept: true`): what fired past the last window is shown at once, the
+  (`reminders_missed`, `kept: true`): what fired without the system holding it is shown at once, the
   older as one summary. After it, what is showing and dealt with elsewhere (dismissed or snoozed on
   another device, its task done, its timer stopped) is taken away (`Reminders.takeAwayDealtWith`,
   over `Device.remindersDealtWith`), as the Mac does at each look. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
@@ -505,7 +512,8 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   is done there, the day's go to Today first, and every other is `Event::Key`. None is dimmed for
   what the row in hand lacks: chosen, the core says why. The day's own actions are also a Day
   Actions menu beside the day's buttons. The proposal screen is a `HostedForm` sheet with its own Cancel and default
-  button. A picker sheet's reason is its row's second line and VoiceOver help.
+  button. A picker sheet's reason is its row's second line and VoiceOver help, and an item's level is said
+  where it changes among those shown (`levels`), in its row's label: the table hands on no value.
 - **The app's questions are asked where the person is** (`FrontAsker`): over Settings while it
   is in front, else over the main window, so what Settings offers (Erase Everything Deleted,
   a device's Unpair) asks there. Asked over the main window, they opened behind Settings. The

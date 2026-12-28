@@ -17,7 +17,7 @@ private func moment(_ day: String, _ time: String? = nil) -> Date? {
         components.hour = clock[0]
         components.minute = clock[1]
     }
-    return Calendar.current.date(from: components)
+    return Clock.moment(components)
 }
 
 /// `entities` in the order the core's search found them for `text` (`Device.searchResults`),
