@@ -151,6 +151,20 @@ final class SharedScreensTests: XCTestCase {
         XCTAssertEqual(said, pairing.words.needCode, "asked for a code, not paired with nothing")
     }
 
+    func testPairingOpensAgainOnTheScreenOpenedAfterOneHasEnded() throws {
+        core.app.send(.devices(.show))
+        settle { core.app.view.devices != nil }
+        for turn in ["first", "second"] {
+            let pairing = PairingModel(core: core, thisDevice: "this iPhone", name: "Test iPhone")
+            pairing.open()
+            settle { core.app.view.devices?.pairing != nil }
+            XCTAssertNotNil(core.app.view.devices?.pairing, "nothing to wait or join with on the \(turn) screen")
+            pairing.cancel()
+            settle { core.app.view.devices?.pairing == nil }
+            XCTAssertNil(core.app.view.devices?.pairing)
+        }
+    }
+
     func testAnExportGoesToTheLatestRequestAlone() throws {
         // Once the app holds the store: asked sooner, on a slow runner, there was nothing yet
         // to export.

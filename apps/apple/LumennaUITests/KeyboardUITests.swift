@@ -60,6 +60,7 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(text)
         app.buttons["Add"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "quick add closes once the task is added")
         XCTAssertTrue(row(text).waitForExistence(timeout: 5))
     }
 
