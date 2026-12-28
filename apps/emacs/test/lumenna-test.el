@@ -238,6 +238,12 @@ identifier of its own."
     (should (equal (lumenna-test--line) "1 reminder, the defaults"))
     (forward-line 1)
     (should (equal (lumenna-test--line) "5 minutes before it starts, a default"))
+    ;; A default is refused by either key, saying where it is changed.
+    (dolist (key '("RET" "e"))
+      (let (said)
+        (let ((lumenna-announce-function (lambda (text _) (setq said text))))
+          (call-interactively (keymap-lookup (current-local-map) key)))
+        (should (string-match-p "Settings" said))))
     (let ((answers '("when it feels right" "10m after end")) prompts)
       (cl-letf (((symbol-function 'read-string) (lambda (prompt &rest _) (push prompt prompts) (pop answers))))
         (lumenna-reminders-add))

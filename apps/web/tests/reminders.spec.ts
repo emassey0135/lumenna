@@ -66,7 +66,7 @@ async function axe(page: Page) {
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
-test("a block's reminders are listed, a phrase the core cannot read stays in its dialog, and one is removed", async ({ page }) => {
+test("a block's reminders are listed, a phrase the core cannot read stays in its dialog, and one is changed and removed", async ({ page }) => {
   await open(page);
   await place(page, /^Blocks/);
   await addBlock(page, "Deep work", "9am");
@@ -86,8 +86,18 @@ test("a block's reminders are listed, a phrase the core cannot read stays in its
   await field.press("Enter");
   const own = page.getByRole("dialog", { name: "1 reminder", exact: true });
   await expect(own.getByText("10 minutes after it ends", { exact: true })).toBeVisible();
+  // Its time is changed where it stands, from what it is set for.
+  const change = own.getByRole("button", { name: "Change time" });
+  await expect(change).toHaveAccessibleDescription("10 minutes after it ends");
+  await change.click();
+  const when = page.getByRole("dialog").getByRole("textbox", { name: "When" });
+  await expect(when).toHaveValue("10m after end");
+  await when.fill("at end");
+  await when.press("Enter");
+  await expect(own.getByText("When it ends", { exact: true })).toBeVisible();
+  await expect(change).toBeFocused();
   const remove = own.getByRole("button", { name: "Remove reminder" });
-  await expect(remove).toHaveAccessibleDescription("10 minutes after it ends");
+  await expect(remove).toHaveAccessibleDescription("When it ends");
   await remove.click();
   await expect(page.getByRole("dialog", { name: "1 reminder, the defaults" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "1 reminder, the defaults" }).getByRole("button", { name: "Add reminder" })).toBeFocused();
