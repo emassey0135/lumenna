@@ -43,16 +43,13 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
         .day(date)
         .ok()
         .and_then(|day| day.into_iter().find(|o| o.series_id == series))
-        .map_or((date, jiff::civil::time(23, 59, 0, 0)), |o| {
-            let end = o.date.to_datetime(o.start_time) + jiff::SignedDuration::from_mins(i64::from(o.duration_mins));
-            (end.date(), end.time())
-        });
+        .map_or(date.at(23, 59, 0, 0), |o| o.ends());
     let last = date.checked_add(jiff::Span::new().days(DAYS_AHEAD)).unwrap_or(date);
     let mut later: Vec<_> = snapshot
         .occurrences(&(date..=last))
         .unwrap_or_default()
         .into_iter()
-        .filter(|o| o.flags.accepts_tasks && (o.date, o.start_time) >= ends)
+        .filter(|o| o.flags.accepts_tasks && o.starts() >= ends)
         .filter(|o| snapshot.series.get(&o.series_id).is_some_and(|s| s.deleted_at.is_none()))
         .collect();
     later.sort_by_key(|o| (o.date, o.start_time, o.series_id));

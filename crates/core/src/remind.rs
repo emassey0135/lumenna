@@ -11,14 +11,15 @@
 //! is its start plus its minutes, not a civil time read again. Expansion itself stays in UTC
 //! ([`crate::recur`]); only here does an occurrence become an instant.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, civil};
 use uuid::Uuid;
 
 use crate::id::{NodeId, ReminderId};
-use crate::model::{Delivery, ReminderAction, ReminderAnchor, ReminderTarget, Trigger};
+use crate::model::{Delivery, ExceptionAction, ReminderAction, ReminderAnchor, ReminderTarget, Trigger};
 use crate::snapshot::Snapshot;
 
 /// One time a reminder goes off.
@@ -114,11 +115,9 @@ pub const FEW_MINS: i64 = 5;
 pub fn instant(date: civil::Date, time: civil::Time, zone: &TimeZone) -> Timestamp {
     // jiff's `to_zoned` is the "compatible" disambiguation: later in a gap, earlier in a fold.
     let civil = date.to_datetime(time);
-    // Only a date past jiff's range fails; read it in UTC rather than lose the firing.
-    civil
-        .to_zoned_datetime(zone.clone())
-        .or_else(|_| civil.to_zoned_datetime(TimeZone::UTC))
-        .map_or(Timestamp::UNIX_EPOCH, |zoned| zoned.timestamp())
+    // Only a day past either end of what an instant can say fails: it is that end.
+    let end = if date.year() < 0 { Timestamp::MIN } else { Timestamp::MAX };
+    civil.to_zoned_datetime(zone.clone()).map_or(end, |zoned| zoned.timestamp())
 }
 
 /// The zone a due time or a block is held to, else the device's own: what every instant
@@ -289,20 +288,62 @@ pub fn falls_short(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, block: 
     })
 }
 
-/// How far from its day a firing can be: the largest offset, and a day either side for zones
-/// and blocks that run past midnight, and a snooze's reach.
-fn reach(snapshot: &Snapshot) -> SignedDuration {
-    let settings = &snapshot.settings;
-    let mins = snapshot
+/// The days whose blocks can fire in `(from, until]`: for each offset a block's reminder has, the
+/// days that far from the window, with two either side for zones and blocks that run past
+/// midnight, and as far again before it as each block longer than a day is long, for its end; and
+/// each day a snooze carries into it. Runs of days that never meet, not one run from the first to
+/// the last: one offset of a thousand years, or one old snooze, would otherwise have every
+/// repeating block expanded across all of them, past what a rule may be.
+fn days_to_look(snapshot: &Snapshot, from: Timestamp, until: Timestamp, local: &TimeZone) -> Vec<RangeInclusive<civil::Date>> {
+    const DAY_MINS: u32 = 24 * 60;
+    let day = |at: Timestamp| at.to_zoned_datetime(local.clone()).date();
+    let slack = SignedDuration::from_hours(48);
+    let offsets: BTreeSet<i32> = snapshot
         .reminders
         .values()
+        .filter(|r| r.deleted_at.is_none() && matches!(r.target, ReminderTarget::Block(_)))
         .map(|r| &r.trigger)
-        .chain(&settings.default_task_reminders)
-        .chain(&settings.default_block_reminders)
-        .map(|t| i64::from(t.offset_mins).abs())
-        .max()
-        .unwrap_or(0);
-    SignedDuration::from_mins(mins) + SignedDuration::from_hours(48)
+        .chain(&snapshot.settings.default_block_reminders)
+        .map(|t| t.offset_mins)
+        // What a block's end says by itself, and the day's check-in.
+        .chain([0])
+        .collect();
+    let changed = snapshot.exceptions.values().filter_map(|e| match &e.action {
+        ExceptionAction::Modified { duration_mins, .. } => *duration_mins,
+        ExceptionAction::Cancelled => None,
+    });
+    let lengths: BTreeSet<u32> = snapshot
+        .series
+        .values()
+        .filter(|s| s.deleted_at.is_none())
+        .map(|s| s.duration_mins)
+        .chain(changed)
+        .filter(|mins| *mins > DAY_MINS)
+        .chain([0])
+        .collect();
+    let after_start = offsets.iter().flat_map(|offset| lengths.iter().map(|length| i64::from(*offset) + i64::from(*length)));
+    let within = after_start.map(|mins| {
+        let offset = SignedDuration::from_mins(mins);
+        let first = from.saturating_sub(offset + slack).unwrap_or(Timestamp::MIN);
+        let last = until.saturating_sub(offset - slack).unwrap_or(Timestamp::MAX);
+        (day(first), day(last))
+    });
+    let snoozed = snapshot.acks.values().filter_map(|ack| match &ack.action {
+        ReminderAction::Snoozed { until: again } if again.timestamp() > from && again.timestamp() <= until => {
+            Some((ack.occurrence_date, ack.occurrence_date))
+        }
+        _ => None,
+    });
+    let mut runs: Vec<(civil::Date, civil::Date)> = within.chain(snoozed).collect();
+    runs.sort_unstable();
+    let mut days: Vec<RangeInclusive<civil::Date>> = Vec::new();
+    for (first, last) in runs {
+        match days.last_mut() {
+            Some(run) if first <= *run.end() => *run = *run.start()..=last.max(*run.end()),
+            _ => days.push(first..=last),
+        }
+    }
+    days
 }
 
 /// The moment to record for dealing `now` with `key`'s firing on `occurrence`
@@ -318,14 +359,12 @@ pub fn dealt_with_at(
     device: Option<NodeId>,
 ) -> Timestamp {
     let before = snapshot.acks.get(&(key, occurrence)).map(|ack| ack.acked_at);
-    let last = instant(occurrence, civil::Time::midnight(), local).saturating_add(reach(snapshot)).unwrap_or(now);
-    let ahead = (last > now)
-        .then(|| firings(snapshot, now, last, local, device).firings)
+    let ahead = firings_of(snapshot, now, Timestamp::MAX, &[occurrence..=occurrence], local, device)
+        .firings
         .into_iter()
-        .flatten()
         .find(|firing| firing.key == key && firing.occurrence == occurrence)
         // As set, before any snooze.
-        .and_then(|firing| firing.anchor_at.checked_add(SignedDuration::from_mins(i64::from(firing.trigger.offset_mins))).ok());
+        .and_then(|firing| firing.anchor_at.saturating_add(SignedDuration::from_mins(i64::from(firing.trigger.offset_mins))).ok());
     [before, ahead].into_iter().flatten().fold(now, std::cmp::Ord::max)
 }
 
@@ -354,6 +393,18 @@ pub fn firings(
     snapshot: &Snapshot,
     from: Timestamp,
     until: Timestamp,
+    local: &TimeZone,
+    device: Option<NodeId>,
+) -> Firings {
+    firings_of(snapshot, from, until, &days_to_look(snapshot, from, until, local), local, device)
+}
+
+/// [`firings`], those of the blocks on `days` alone.
+fn firings_of(
+    snapshot: &Snapshot,
+    from: Timestamp,
+    until: Timestamp,
+    days: &[RangeInclusive<civil::Date>],
     local: &TimeZone,
     device: Option<NodeId>,
 ) -> Firings {
@@ -406,24 +457,10 @@ pub fn firings(
         }
     };
     let offset = |trigger: &Trigger| SignedDuration::from_mins(i64::from(trigger.offset_mins));
-    let margin = reach(snapshot);
-    let first = from.saturating_sub(margin).unwrap_or(from).to_zoned_datetime(local.clone()).date();
-    let last = until.saturating_add(margin).unwrap_or(until).to_zoned_datetime(local.clone()).date();
-    // Snoozes carry a firing past its own window; look across every acknowledged date too.
-    let snoozed_dates = snapshot.acks.values().filter_map(|ack| match &ack.action {
-        ReminderAction::Snoozed { until: again } if again.timestamp() > from && again.timestamp() <= until => {
-            Some(ack.occurrence_date)
-        }
-        _ => None,
-    });
-    let first = snoozed_dates.fold(first, std::cmp::Ord::min);
 
     // Tasks: each open one with a due date, at its current occurrence.
     for task in snapshot.tasks.values().filter(|t| !t.is_deleted() && !facts.is_completed(t)) {
         let Some(due) = &task.due else { continue };
-        if due.date < first || due.date > last {
-            continue;
-        }
         let zone = zone_of(due.timezone.as_ref(), local);
         let (time, all_day) = due.time.map_or((snapshot.settings.all_day_reminder_hour, true), |t| (t, false));
         let anchor_at = instant(due.date, time, &zone);
@@ -442,8 +479,20 @@ pub fn firings(
         }
     }
 
-    // Blocks: every occurrence in reach; a cancelled one is not expanded at all.
-    let (occurrences, unreadable) = crate::recur::expand_readable(&snapshot.series, &snapshot.exceptions, &(first..=last));
+    // Blocks: every occurrence on the days looked at; a cancelled one is not expanded at all.
+    let mut occurrences = Vec::new();
+    // Named only where none of its days can be worked out: a rule that cannot be followed to a
+    // reminder's day thousands of years off still has those about now.
+    let mut unreadable: Option<BTreeSet<crate::id::SeriesId>> = None;
+    for run in days {
+        let (found, unread) = crate::recur::expand_readable(&snapshot.series, &snapshot.exceptions, run);
+        occurrences.extend(found);
+        let unread: BTreeSet<_> = unread.into_iter().map(|(id, _)| id).collect();
+        unreadable = Some(match unreadable {
+            Some(before) => &before & &unread,
+            None => unread,
+        });
+    }
     for occurrence in &occurrences {
         let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
         if series.deleted_at.is_some() {
@@ -479,12 +528,12 @@ pub fn firings(
         // Planned work outrunning its time is said before the clock says it, unless the
         // overrun fits in the free time after the block, or is only a few minutes.
         if series.flags.accepts_tasks {
-            let ends = occurrence.date.to_datetime(occurrence.start_time)
-                + SignedDuration::from_mins(i64::from(occurrence.duration_mins));
+            let ends = occurrence.ends();
             let next = occurrences
                 .iter()
-                .filter(|o| o.date == occurrence.date && o.date.to_datetime(o.start_time) >= ends)
-                .map(|o| o.date.to_datetime(o.start_time))
+                .filter(|o| o.date == occurrence.date)
+                .map(crate::recur::Occurrence::starts)
+                .filter(|start| *start >= ends)
                 .min();
             let day_end = occurrence.date.to_datetime(snapshot.settings.day_window.1);
             let gap = next.unwrap_or(day_end).duration_since(ends).as_mins().max(0);
@@ -540,8 +589,7 @@ pub fn firings(
 
     // The day's energy check-in, at its time each day, until the person says for that day.
     if let Some(time) = snapshot.settings.energy_check_in {
-        let mut date = first;
-        while date <= last {
+        for date in days.iter().flat_map(|run| run.start().series(jiff::Span::new().days(1)).take_while(|date| date <= run.end())) {
             if crate::energy::checked_in(&snapshot.settings, date).is_none() {
                 let at = instant(date, time, local);
                 consider(Firing {
@@ -549,13 +597,11 @@ pub fn firings(
                     ..Firing::new(check_in_key(), ReminderTarget::Day, date, Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))), at)
                 });
             }
-            let Some(next) = date.tomorrow().ok() else { break };
-            date = next;
         }
     }
 
     found.sort_by_key(|f| (f.at, f.key));
-    Firings { firings: found, unreadable: unreadable.into_iter().map(|(id, _)| id).collect() }
+    Firings { firings: found, unreadable: unreadable.into_iter().flatten().collect() }
 }
 
 #[cfg(test)]

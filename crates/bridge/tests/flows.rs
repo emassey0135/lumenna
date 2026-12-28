@@ -4527,3 +4527,99 @@ fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand(
     assert_eq!(app.titles(), ["Two", "Four", "Five"]);
     assert_eq!(app.view().focus, Some(app.id_of("Five")), "third, as Three was");
 }
+
+/// Two blocks of today as long as a length can be, one of them every day, a task as big worked
+/// in each, and reminders as far off as one can be: as another device could have made them, past
+/// everything this one's forms would say.
+fn the_longest_blocks_there_can_be(app: &App) {
+    use lumenna_core::model::{BlockAssignment, BlockKind, BlockRef, BlockSeries, ReminderAnchor, Task, Trigger};
+    use lumenna_core::order::OrderKey;
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let today = jiff::ZonedDateTime::now().date();
+    let block = |title: &str| BlockSeries::one_off(title, BlockKind::Work, today, jiff::civil::Time::midnight(), u32::MAX).unwrap();
+    let once = block("Once");
+    let daily = BlockSeries { rrule: Some("FREQ=DAILY".to_owned()), end_date: None, ..block("Daily") };
+    let task = |title: &str| Task {
+        estimate_mins: Some(u32::MAX),
+        ..Task::new(lumenna_core::id::ProjectId::INBOX, title, OrderKey::middle())
+    };
+    let (essay, thesis) = (task("Essay"), task("Thesis"));
+    let sitting = |block: BlockRef, task: &Task| BlockAssignment {
+        planned_mins: Some(u32::MAX),
+        accumulated_mins: u32::MAX - 1,
+        ..BlockAssignment::new(block, task.id, OrderKey::middle())
+    };
+    let year = today.year();
+    let every = BlockRef::Occurrence(daily.id, today);
+    let sittings = [&essay, &thesis].map(|task| [sitting(BlockRef::OneOff(once.id), task), sitting(every, task)]).concat();
+    store
+        .store()
+        .write(|docs| {
+            for task in [&essay, &thesis] {
+                docs.put_task(task, None)?;
+            }
+            for series in [&once, &daily] {
+                docs.put_series(series, None)?;
+            }
+            for sitting in &sittings {
+                docs.put_assignment(year, sitting, None)?;
+            }
+            let before = docs.snapshot().0.settings;
+            let mut settings = before.clone();
+            settings.default_block_reminders = [i32::MIN + 1, 0, i32::MAX].map(|mins| Trigger::after(ReminderAnchor::BlockEnd, mins)).to_vec();
+            settings.default_task_reminders = vec![Trigger::after(ReminderAnchor::Due, i32::MAX)];
+            settings.energy_check_in = Some(jiff::civil::Time::midnight());
+            docs.put_settings(&settings, Some(&before))
+        })
+        .unwrap();
+    app.session.tick();
+}
+
+#[test]
+fn a_block_as_long_as_a_length_can_be_keeps_no_device_from_starting_and_is_deleted_like_any_other() {
+    let mut app = App::new();
+    the_longest_blocks_there_can_be(&app);
+    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let now = jiff::ZonedDateTime::now();
+    let days = |n: i64| now.checked_add(jiff::SignedDuration::from_hours(24 * n)).unwrap().timestamp().to_string();
+    // What a device asks as it starts, of its own store, before anybody can do a thing about it.
+    let coming = lumenna.upcoming_reminders(days(7)).unwrap();
+    assert!(!coming.due.is_empty(), "the check-in still comes: {coming:?}");
+    lumenna.reminders_due(days(-1), None).unwrap();
+    lumenna.reminders_missed(Vec::new(), false).unwrap();
+    assert!(!lumenna.glance(48).unwrap().is_empty());
+    assert_eq!(lumenna.plan(None).unwrap().blocks.len(), 2);
+    let style = lumenna_records::proposals::TimeStyle::TwelveHour;
+    lumenna.replan(style, Default::default(), None).unwrap();
+    lumenna.propose_day_plan(None, style, Default::default(), None).unwrap();
+    lumenna.what_should_i_work_on(None).unwrap();
+    lumenna.report().unwrap();
+
+    for place in [Place::Today, Place::Tasks, Place::Upcoming, Place::History, Place::Review, Place::Report, Place::Blocks] {
+        app.send(Event::Open(place.clone()));
+        assert_eq!(app.view().refusals, 0, "{place:?}");
+    }
+    for _ in 0..2 {
+        assert!(!app.view().list.unwrap().items.is_empty());
+        app.send(Event::Key("delete".to_owned()));
+        if app.view().asking.is_some() {
+            app.send(Event::Answer(Answer::Yes));
+        }
+    }
+    assert_eq!(app.view().list.unwrap().items.len(), 0, "both deleted from their list");
+}
+
+#[test]
+fn the_days_own_commands_work_on_a_block_as_long_as_a_length_can_be() {
+    let app = App::new();
+    the_longest_blocks_there_can_be(&app);
+    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let blocks = lumenna.plan(None).unwrap().blocks;
+    for block in &blocks {
+        lumenna.extend_block(&block.id, 15).unwrap();
+        lumenna.carry_rest_forward(&block.id).expect_err("no block comes after it, and it says so");
+    }
+    lumenna.end_day(true).unwrap();
+    let left = lumenna.plan(None).unwrap().blocks;
+    assert!(left.iter().all(|block| block.duration_mins <= 24 * 60), "each under way ends now: {left:?}");
+}

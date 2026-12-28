@@ -343,6 +343,19 @@ impl Occurrence {
         series.reference(self.date)
     }
 
+    /// When it starts, on the clock of wherever it is held.
+    #[must_use]
+    pub const fn starts(&self) -> civil::DateTime {
+        self.date.to_datetime(self.start_time)
+    }
+
+    /// When it ends, on the same clock: its start plus its minutes, on a later day where it runs
+    /// past midnight, and the last moment there is where it runs past that.
+    #[must_use]
+    pub fn ends(&self) -> civil::DateTime {
+        self.starts().saturating_add(jiff::SignedDuration::from_mins(i64::from(self.duration_mins)))
+    }
+
     /// When it ends, as a civil time. Wraps past midnight for a block that runs over.
     #[must_use]
     pub fn end_time(&self) -> civil::Time {

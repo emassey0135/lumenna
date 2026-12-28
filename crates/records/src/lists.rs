@@ -284,7 +284,7 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
             continue;
         }
         let (minutes, sittings) = worked.entry(sitting.task_id).or_default();
-        *minutes += sitting.accumulated_mins;
+        *minutes = minutes.saturating_add(sitting.accumulated_mins);
         *sittings += 1;
         // The block as it was that day, renamed or moved for it alone or not.
         let (start, title) = match snapshot.exceptions.get(&(series.id, day)).map(|e| &e.action) {

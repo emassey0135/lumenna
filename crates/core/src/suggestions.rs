@@ -74,16 +74,15 @@ pub struct Suggestion {
 /// the time already gone.
 #[must_use]
 pub fn remaining(snapshot: &Snapshot, block: BlockRef, length: u32, now: Timestamp) -> u32 {
-    let owed: u32 = snapshot
+    let owed = snapshot
         .assignments
         .values()
         .filter(|a| a.block_ref == block && matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
         .filter_map(|a| {
             let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted() && !snapshot.is_completed(t))?;
             Some(a.planned_mins.or(task.estimate_mins).unwrap_or(0).saturating_sub(crate::edit::time_had(snapshot, a, now).mins))
-        })
-        .sum();
-    length.saturating_sub(owed)
+        });
+    length.saturating_sub(crate::time::total_mins(owed))
 }
 
 /// The tasks to suggest for `block` (of `length` minutes), best first, at most `limit`:

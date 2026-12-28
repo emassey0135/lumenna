@@ -306,11 +306,15 @@ fn timeline(
     items.into_iter().map(|(_, item)| item).collect()
 }
 
+/// The length of the blocks that count as work. The flag, not the kind: a kind only presets it,
+/// and any block can be set apart.
+fn work_mins(blocks: &[PlanBlock]) -> u32 {
+    lumenna_core::time::total_mins(blocks.iter().filter(|b| b.counts_capacity).map(|b| b.duration_mins))
+}
+
 /// The day's opening summary row, in words.
 fn summary(blocks: &[PlanBlock], overdue: Option<usize>, energy: Option<lumenna_core::energy::Energy>) -> String {
-    // The flag, not the kind: a kind only presets it, and any block can be set apart.
-    let work: u32 =
-        blocks.iter().filter(|b| b.counts_capacity).map(|b| b.duration_mins).sum();
+    let work = work_mins(blocks);
     let assigned: usize = blocks.iter().map(|b| b.assignments.len()).sum();
     if blocks.is_empty() {
         return "No blocks".to_owned();
@@ -340,7 +344,7 @@ fn summary_braille(blocks: &[PlanBlock], overdue: Option<usize>) -> String {
     if blocks.is_empty() {
         return format!("0 {}", Role::Block.abbreviation());
     }
-    let work: u32 = blocks.iter().filter(|b| b.counts_capacity).map(|b| b.duration_mins).sum();
+    let work = work_mins(blocks);
     let assigned: usize = blocks.iter().map(|b| b.assignments.len()).sum();
     let mut parts = vec![format!("{} {}", blocks.len(), Role::Block.abbreviation())];
     if work > 0 {

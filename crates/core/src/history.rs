@@ -43,7 +43,7 @@ pub fn history(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> History
     };
     for sitting in facts.assignments_of(task.id) {
         found.sittings += 1;
-        found.worked_mins += sitting.accumulated_mins;
+        found.worked_mins = found.worked_mins.saturating_add(sitting.accumulated_mins);
         let day = snapshot.assignment_date(sitting);
         if sitting.accumulated_mins > 0 {
             found.last_worked = found.last_worked.max(day);

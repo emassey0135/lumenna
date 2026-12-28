@@ -261,7 +261,7 @@ fn moment(snapshot: &Snapshot, spans: &[Span<'_>], now: &ZonedDateTime) -> Resul
         .collect();
     let timer = snapshot.assignments.values().find_map(|a| {
         let since = a.running_since?;
-        let counting_from = since.checked_sub(jiff::SignedDuration::from_mins(i64::from(a.accumulated_mins))).ok()?;
+        let counting_from = since.saturating_sub(jiff::SignedDuration::from_mins(i64::from(a.accumulated_mins))).ok()?;
         let in_block = spans.iter().find(|span| span.block == a.block_ref);
         Some(GlanceTimer {
             sitting: a.id.to_string(),
@@ -335,9 +335,7 @@ fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Result<
         .into_iter()
         .filter_map(|occurrence| {
             let series = snapshot.series.get(&occurrence.series_id)?;
-            let zone = lumenna_core::remind::zone_of(series.timezone.as_ref(), now.time_zone());
-            let starts = lumenna_core::remind::instant(occurrence.date, occurrence.start_time, &zone);
-            let ends = starts.checked_add(jiff::SignedDuration::from_mins(i64::from(occurrence.duration_mins))).ok()?;
+            let (starts, ends) = snapshot.span(&occurrence, now.time_zone());
             Some(Span { series, block: occurrence.block_ref(series), occurrence, starts, ends })
         })
         .collect();

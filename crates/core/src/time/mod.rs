@@ -85,6 +85,13 @@ fn month_name(month: i8) -> Option<&'static str> {
     MONTHS.get(usize::try_from(month).ok()?.checked_sub(1)?).copied()
 }
 
+/// Lengths added up. One stored can be as long as its field holds, so a sum stops at the most
+/// there is: every device adds these up at every start, and none may fall over on one.
+#[must_use]
+pub fn total_mins(lengths: impl IntoIterator<Item = u32>) -> u32 {
+    lengths.into_iter().fold(0, u32::saturating_add)
+}
+
 /// *"1 minute"*, *"45 minutes"*: a count of minutes as a sentence says it.
 #[must_use]
 pub fn minutes_words(minutes: u32) -> String {

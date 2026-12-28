@@ -2862,6 +2862,7 @@ dependencies = [
  "lumenna-host",
  "lumenna-records",
  "lumenna-store",
+ "proptest",
  "tempfile",
 ]
 

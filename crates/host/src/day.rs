@@ -113,7 +113,7 @@ impl Lumenna {
             let series = resolve::series_id(&snapshot, id)?;
             let day = day_named(id)?.unwrap_or_else(|| ZonedDateTime::now().date());
             let (_, length) = occurrence_on(&snapshot, series, day)?;
-            let change = length_edit(&snapshot, series, day, length + minutes)?;
+            let change = length_edit(&snapshot, series, day, length.saturating_add(minutes))?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
             let change = Edit { description: format!("Gave {title} {} more", crate::words::duration(minutes)), ..change };
             store.apply_recorded(&change)?;
@@ -140,7 +140,7 @@ impl Lumenna {
             for occurrence in snapshot.day(day)? {
                 let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
                 let (start, length) = occurrence_on(&snapshot, series.id, day)?;
-                let end = start.checked_add(SignedDuration::from_mins(i64::from(length))).unwrap_or(start);
+                let end = start.saturating_add(SignedDuration::from_mins(i64::from(length))).unwrap_or(start);
                 if start > now.timestamp() {
                     edits.push(if series.is_recurring() {
                         edit::except_occurrence(&snapshot, series.id, day, ExceptionAction::Cancelled)?

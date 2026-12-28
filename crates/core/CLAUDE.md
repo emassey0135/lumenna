@@ -33,6 +33,16 @@ writes nothing, so every rule is testable against plain structs.
 - Every operation returns `Edit::nothing()` when nothing differs, so the undo stack does not
   fill with entries that appear to do nothing.
 
+## Lengths and dates
+
+**A length, an offset or a day can be anything its field holds**: nothing validates what merge or
+another build brings, and every device works from it at every start, so a panic there locks the
+person out of the app that could delete it. A sum of lengths is `time::total_mins` (or
+`saturating_*`), a block's ends `Occurrence::starts`/`ends` and `Snapshot::span`, a civil time an
+instant only by `remind::instant`: each stops at the last moment there is. Never `+` on a civil
+date, a moment or stored minutes. `crates/bridge/tests/extremes.rs` asks everything a device works
+out by itself of stores holding the worst: a new one joins its `reads`.
+
 ## Recurrence
 
 Recurring **tasks** are one task whose due date advances: no generated series. Recurring
@@ -71,7 +81,9 @@ surface's `reminders.rs` words them and answers the apps.
   occurrence at its start or end, a cancelled one never; snoozed at the snooze's end;
   dismissed never, unless moved later since. Windows are `(from, until]`, so checks in any
   steps fire each once, across the spring change too. A series whose rule cannot be expanded fires nothing and is named
-  (`Firings::unreadable`), which the host says; every other block's reminders still fire.
+  (`Firings::unreadable`), which the host says; every other block's reminders still fire. Blocks
+  are looked for only on the days each offset and each snooze reaches (`days_to_look`), never on
+  all between, so one reminder thousands of years off costs the rest nothing.
 - **The text is the whole message** ("Deep work starts in 5 minutes — 3 tasks assigned, first
   is Review PR"). `missed` is the same said of the past, for the one summary of what came
   while nothing ran (`STALE_MINS`).

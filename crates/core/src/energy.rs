@@ -94,7 +94,12 @@ pub fn of(task: &Task) -> Energy {
 /// What `minutes` of `task` count against a day's capacity.
 #[must_use]
 pub fn cost(task: &Task, minutes: u32) -> u32 {
-    minutes.saturating_mul(of(task).weight_percent()) / 100
+    percent(minutes, of(task).weight_percent())
+}
+
+/// `percent` of `minutes`, however many there are of them.
+fn percent(minutes: u32, percent: u32) -> u32 {
+    u32::try_from(u64::from(minutes) * u64::from(percent) / 100).unwrap_or(u32::MAX)
 }
 
 /// When a person's energy is good or bad: a block, or a time of day, so marked.
@@ -232,9 +237,9 @@ pub fn capacity(settings: &Settings, day: civil::Date, work_mins: u32) -> Option
     let level = checked_in(settings, day);
     let usual = settings.energy_capacity.filter(|m| *m > 0);
     let minutes = match (level, usual) {
-        (Some(Energy::Low), Some(usual)) => usual * LOW_PERCENT / 100,
-        (Some(Energy::Low), None) => work_mins * LOW_PERCENT / 100,
-        (Some(Energy::High), Some(usual)) => usual * HIGH_PERCENT / 100,
+        (Some(Energy::Low), Some(usual)) => percent(usual, LOW_PERCENT),
+        (Some(Energy::Low), None) => percent(work_mins, LOW_PERCENT),
+        (Some(Energy::High), Some(usual)) => percent(usual, HIGH_PERCENT),
         (Some(Energy::Medium) | None, Some(usual)) => usual,
         (Some(Energy::High | Energy::Medium) | None, None) => return None,
     };
@@ -246,7 +251,7 @@ pub fn capacity(settings: &Settings, day: civil::Date, work_mins: u32) -> Option
 /// spent nothing.
 #[must_use]
 pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
-    snapshot
+    let costs = snapshot
         .assignments
         .values()
         .filter(|a| snapshot.assignment_date(a) == Some(day))
@@ -264,8 +269,8 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
                 _ => return None,
             };
             Some(cost(task, minutes))
-        })
-        .sum()
+        });
+    crate::time::total_mins(costs)
 }
 
 /// The length of `day`'s blocks that take tasks, for a low day with no usual amount.
@@ -274,7 +279,7 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
 ///
 /// If a block's rule cannot be expanded.
 pub fn work_mins(snapshot: &Snapshot, day: civil::Date) -> Result<u32, crate::recur::RecurError> {
-    Ok(snapshot.day(day)?.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins).sum())
+    Ok(crate::time::total_mins(snapshot.day(day)?.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins)))
 }
 
 /// Whether a block starting at `start` is in the person's best or worst hours: its own mark,

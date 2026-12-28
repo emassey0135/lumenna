@@ -203,7 +203,7 @@ pub fn propose_day(
                 }
                 energy_left = Some(room - cost);
             }
-            proposal.planned += cost;
+            proposal.planned = proposal.planned.saturating_add(cost);
             left -= length;
             given.insert(task.id, (sittings + 1, planned + length));
             let reasons = suggestion
@@ -286,5 +286,5 @@ fn sittings_today(task: &crate::model::Task, rest: u32, most_room: u32, day: jif
 /// occurrence's time says nothing about this one's.
 #[must_use]
 pub fn spent_mins(facts: &crate::state::Facts<'_>, task: &crate::model::Task, now: &ZonedDateTime) -> u32 {
-    facts.sittings_since_done(task, now).map(|a| a.accumulated_mins).sum()
+    crate::time::total_mins(facts.sittings_since_done(task, now).map(|a| a.accumulated_mins))
 }

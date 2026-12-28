@@ -352,7 +352,7 @@ fn other_options(
                 "Let {name} shorten from {} to {}: {} less break",
                 duration(occurrence.duration_mins),
                 duration(to),
-                duration(occurrence.duration_mins - to)
+                duration(occurrence.duration_mins.saturating_sub(to))
             )
         } else {
             format!("Let {name} shorten to {}, under its minimum of {}", duration(to), duration(occurrence.min_duration_mins))
