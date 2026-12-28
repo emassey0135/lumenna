@@ -7,8 +7,10 @@
 # Dot-sourced by the module and by Write-Operations.ps1. Windows PowerShell 5.1 and PowerShell 7.
 
 # Each running server, by the profile it serves ('' for the platform's own), and the lock every
-# request takes, so two threads using this module never interleave on one pipe.
-$script:Servers = @{}
+# request takes, so two threads using this module never interleave on one pipe. By the path to the
+# letter, which @{} would not be: Work and work are two profiles on Linux, and where they are one,
+# a second server on it does no harm.
+$script:Servers = New-Object System.Collections.Hashtable ([System.StringComparer]::Ordinal)
 $script:ServersLock = New-Object System.Object
 $script:NextRequest = 0
 # How long a request waits for its answer. Every operation answers in well under a second; this

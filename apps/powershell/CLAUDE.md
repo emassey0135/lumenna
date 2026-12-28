@@ -10,7 +10,8 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
 
 - **One `lum rpc` per profile, for the module's session** (`Lumenna.Rpc.ps1`), never a process
   per call: started at the first request, keyed by the profile it serves (`-Profile`, else
-  `$env:LUMENNA_PROFILE` as it is at that request, else the platform's own), started again if it
+  `$env:LUMENNA_PROFILE` as it is at that request, else the platform's own; to the letter, since
+  `Work` and `work` are two on Linux and `@{}` would make them one), started again if it
   has stopped, and stopped with the module (`OnRemove`). Newline-delimited JSON-RPC, as UTF-8
   bytes whatever the console's code page; what it pushes unasked (`lumenna/changed`) is passed
   over. A request whose server stops mid-way is not sent again, since it may have been done; one

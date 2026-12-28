@@ -319,6 +319,28 @@ Describe 'Round trips' {
         }
     }
 
+    It 'keeps a server for each of two profiles whose names differ only in their capitals' {
+        $parent = New-Profile
+        try {
+            $upper = Join-Path $parent 'Work'
+            $lower = Join-Path $parent 'work'
+            Add-LumennaTask 'the capital''s' -Profile $upper | Out-Null
+            $first = Get-ServerIds
+            Add-LumennaTask 'the small one''s' -Profile $lower | Out-Null
+            $both = @(Get-ServerIds | Sort-Object)
+            $both.Count | Should -Be 2
+            $both | Should -Contain $first[0]
+            # Two folders only where the file system tells them apart, as Linux's do.
+            if (@(Get-ChildItem -LiteralPath $parent).Count -eq 2) {
+                @(Get-LumennaTask -Profile $upper | ForEach-Object { $_.title }) | Should -Be @('the capital''s')
+                @(Get-LumennaTask -Profile $lower | ForEach-Object { $_.title }) | Should -Be @('the small one''s')
+            }
+            @(Get-ServerIds | Sort-Object) | Should -Be $both
+        } finally {
+            Remove-Profile $parent
+        }
+    }
+
     It 'puts a task in a block and takes it out again, the day''s sittings down the pipeline' {
         $task = (Add-LumennaTask 'deep work on the draft').task.id
         Add-LumennaTask 'block Writing 9am to 10am every day' | Out-Null
