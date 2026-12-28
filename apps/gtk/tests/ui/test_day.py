@@ -205,7 +205,7 @@ class DayTest(unittest.TestCase):
         self.session.press("Control+a")
         self.session.type("1441")
         self.session.press("Alt+v")
-        self.assertEqual(self.session.wait_for_alert(), "a block can last at most 24 hours")
+        self.assertEqual(self.session.wait_for_alert(), "A block can last at most 24 hours")
         self.session.press("Return")
         self.session.wait_for_window("Change All day")
         self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
