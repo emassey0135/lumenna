@@ -241,9 +241,9 @@ fn a_local_only_sync_request_never_uses_an_internet_enabled_holder_unrestricted(
     served.stop();
 }
 
-/// The automatic backups `lumenna` has beside its profile.
-fn backups(dir: &std::path::Path, profile: &str) -> usize {
-    lumenna_store::backup::list(&dir.join(format!("{profile}-backups"))).unwrap().len()
+/// How many backups are in `directory`.
+fn backups(directory: &std::path::Path) -> usize {
+    lumenna_store::backup::list(directory).unwrap().len()
 }
 
 #[test]
@@ -251,8 +251,11 @@ fn a_daemon_receiving_an_erasure_removes_its_old_automatic_backups_without_anoth
     let (dir, a, b) = paired();
     // None taken by itself from now on, which must not stop the old ones from going.
     b.set_setting("backup-every", "off").unwrap();
+    // Said outright, wherever the environment has them kept.
+    let kept = dir.path().join("kept");
+    b.set_setting("backup-dir", kept.to_str().unwrap()).unwrap();
     b.backup(None).unwrap();
-    assert_eq!(backups(dir.path(), "b"), 1);
+    assert_eq!(backups(&kept), 1);
     let secret = a.add_task("the secret").unwrap().affected.tasks[0].clone();
     a.trash_task(&secret).unwrap();
     a.erase_task_permanently(&secret).unwrap();
@@ -260,7 +263,7 @@ fn a_daemon_receiving_an_erasure_removes_its_old_automatic_backups_without_anoth
     let service_a = a.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
     let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
     assert!(
-        eventually(Duration::from_secs(40), || backups(dir.path(), "b") == 0),
+        eventually(Duration::from_secs(40), || backups(&kept) == 0),
         "the backups from before the erasure stayed until something else was asked of the store"
     );
     service_a.stop();

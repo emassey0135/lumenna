@@ -539,6 +539,8 @@ impl Lumenna {
 /// A sync loop's handle: asks it for a round, or stops it. Dropping every handle stops it too.
 #[derive(Clone)]
 pub struct SyncLoop {
+    /// What its endpoint is open to, for a request kept to less: a browser makes none.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     reach: Reach,
     requests: tokio::sync::mpsc::Sender<tokio::sync::oneshot::Sender<SyncReport>>,
     stop: Arc<tokio::sync::watch::Sender<bool>>,
@@ -547,6 +549,7 @@ pub struct SyncLoop {
 impl SyncLoop {
     /// Refuses a round kept to the local network where the loop's endpoint is open to the
     /// internet too: a relay is the endpoint's, so no round on it can be kept from one.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     fn honours(&self, reach: Reach) -> Result<()> {
         if (self.reach, reach) == (Reach::Internet, Reach::LocalOnly) {
             return Err(LumennaError::new(
@@ -608,7 +611,13 @@ async fn keep_in_sync<F: Fn()>(
     let node = Node::bind(lumenna.shared(), network(reach)).await?;
     let (requests, asked) = tokio::sync::mpsc::channel(8);
     let (stop, stopping) = tokio::sync::watch::channel(false);
-    Ok((SyncLoop { reach, requests, stop: Arc::new(stop) }, run(node, lumenna, changed, asked, stopping)))
+    let handle = SyncLoop {
+        #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+        reach,
+        requests,
+        stop: Arc::new(stop),
+    };
+    Ok((handle, run(node, lumenna, changed, asked, stopping)))
 }
 
 /// How often a service waiting its turn tries for the endpoint again.
