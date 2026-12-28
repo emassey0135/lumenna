@@ -25,7 +25,7 @@ pub fn finished(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, text: String, synt
     ui.say(said);
     ui.choose(lines, 0, move |lumenna: &mut Lumenna, ui, chosen| {
         let text = match chosen.and_then(|at| found.candidates.get(at)) {
-            Some(candidate) => lumenna_app::typing::splice(&lumenna_app::typing::Line { text, cursor: 0 }, found.start, found.end, &candidate.text).text,
+            Some(candidate) => lumenna_app::typing::splice(&lumenna_app::typing::Line { text, ..Default::default() }, found.start, found.end, &candidate.text).text,
             None => text,
         };
         then(lumenna, ui, text);

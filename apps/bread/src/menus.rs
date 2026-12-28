@@ -65,13 +65,15 @@ fn press_letter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, letter: &str, on: 
 }
 
 /// The menu key's menu on a place, the day or Home: the core's menu bar, the row in hand's
-/// actions first.
+/// actions first. On one of Home's own actions (`ActingOn::ScreenAction`) it holds nothing done to a
+/// row, the place last in hand being no longer the one the cursor is on.
 pub fn menu_bar(lumenna: &Lumenna, row: Option<(&str, &ActingOn, &[Offered])>) -> Vec<MenuItem<Lumenna>> {
     let home = lumenna.view.home.is_some();
     let place = if home { None } else { lumenna.view.place.as_ref() };
     let row_menu = row.map(|(title, _, offered)| RowMenu { title, offered });
     let on = row.map(|(_, on, _)| on.clone());
     let bar = braille::offered_now(braille::menu_bar_on_row(place, home, true, row_menu), &lumenna.view);
+    let bar = if on == Some(ActingOn::ScreenAction) { braille::off_the_rows(bar) } else { bar };
     bar.into_iter().map(|menu| menu_of(menu, on.as_ref())).collect()
 }
 

@@ -31,7 +31,10 @@ is the SDK's to reach.
   default nor its cancel) are action rows too. Settings pages are rows committing as they
   change.
 - **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first, holding what
-  applies now (`braille::offered_now`). Letters are pressed as
+  applies now (`braille::offered_now`), and on one of Home's own actions nothing done to a row
+  (`braille::off_the_rows`). The app shows a task's details here only while its form is open, so
+  with no row in hand they are closed (`DetailsEvent::Close`) as a turn comes, or a command of the
+  menu's would act on a task shown nowhere. Letters are pressed as
   `key_help::letter_press(KeyDevice::Reader, …)` says, send what `key_help::letter_event` says and run
   on the row they were pressed on (`ActingOn::ScreenAction` for one of Home's own actions, where
   Space with D is refused), as Enter does (`KeyOn`), on every list: a row gone since it was
@@ -109,7 +112,7 @@ runtime's run path (`build.rs`). `package.yaml` is the breadpkg recipe: its pipe
 `cargo bread build`, its menu step registers the app with bread-menu (`app_id`, an allocated
 activity), and its boot step starts it at boot. bread-menu's launcher passes the activity, name and
 D-Bus name (`BREAD_ACTIVITY`, `BREAD_APP_NAME`, `BREAD_SERVICE`), which `Options::from_env` reads.
-Its version is the workspace's with the package's own release after it (`0.1.0-8`), raised for every
+Its version is the workspace's with the package's own release after it (`0.1.0-9`), raised for every
 package built from a change, so opkg upgrades it; `records`' metadata test holds the rest of it to
 the workspace's. Install with `opkg install`; the menu row appears after a reboot. The app's log is
 `/tmp/lumenna-shell.log`.

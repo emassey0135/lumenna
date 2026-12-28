@@ -434,7 +434,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
   having sent `Focus` or `Hold` as focus moved in a list. **What a sitting lacks goes to its own
   task** (`Screen::held_task`: Mark Done, Put in a Block, Move to Project), as `commands` names and
   greys it, the sitting's own first (Space is its timer) and a destructive one never (Delete
-  unassigns, Move to Trash is refused); its row's `offered` stays its own.
+  unassigns, Move to Trash is refused); its row's `offered` stays its own. A shell that shows the
+  details only while their form is open (a braille device) says they are put away
+  (`DetailsEvent::Close`) before a command with no row in hand, or it is done to the task shown last.
 - **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
   to Day's answer, a reminder's block shown (`ShowBlock`), a launch, and New Block, which from any place but Today and Blocks goes to today
   first. When it goes up a shell puts focus in the list, wherever focus was, though the place was
@@ -504,7 +506,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   its `action_letter` and its `action` to hand back with `ActOn`, the menu's letter the first of the
   row's name the others leave free; on a place an item of another menu whose letter the row's
   action takes is no hot key (but the shared command that is that action), and on Home a row's
-  action of one of Home's letters is none. The screen's own menu follows it. The bar holds
+  action of one of Home's letters is none. The screen's own menu follows it. Over one of Home's own
+  actions, listed among its rows, nothing done to a row is offered (`braille::off_the_rows`). The bar holds
   every one of the screen's own actions (Home's on Home), each with its letter as a real hot key,
   and everything the menu bar offers but a window's or a pane's own is reachable without it: on
   Home, among a place's actions, as a row's or the day's, on a heading, or as a settings page or

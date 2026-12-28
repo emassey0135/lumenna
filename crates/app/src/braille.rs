@@ -527,6 +527,19 @@ pub fn offered_in_details(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Ve
     offered_now(bar, &view)
 }
 
+/// `bar` without the commands done to a row, for a cursor on none: one of the screen's own actions
+/// listed among its rows ([`ActingOn::ScreenAction`](crate::ActingOn::ScreenAction)). `offered_now`
+/// goes by the row last in hand, which is no longer the one the person is on.
+#[must_use]
+pub fn off_the_rows(bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+    bar.into_iter()
+        .filter_map(|mut menu| {
+            menu.items.retain(|item| item.action.is_none() && crate::keys::runs(&item.id).is_none());
+            (!menu.items.is_empty()).then_some(menu)
+        })
+        .collect()
+}
+
 fn command_for(kind: ActionKind) -> Option<&'static str> {
     ACTION_COMMANDS.iter().find(|(lettered, _)| *lettered == kind).map(|(_, id)| *id)
 }
@@ -796,6 +809,17 @@ mod tests {
             assert_eq!(braille_letter(bits), Some(letter));
             assert!(seen.insert(bits), "{letter} shares its dots");
         }
+    }
+
+    #[test]
+    fn off_the_rows_no_command_done_to_a_row_is_left_and_every_other_is() {
+        let ids = |bar: &[LetteredMenu]| bar.iter().flat_map(|menu| &menu.items).map(|item| item.id.clone()).collect::<Vec<_>>();
+        let bar = menu_bar(None, true, true);
+        let rows: Vec<String> = ids(&bar).into_iter().filter(|id| crate::keys::runs(id).is_some()).collect();
+        assert!(rows.contains(&"mark-done".to_owned()) && rows.contains(&"trash-task".to_owned()), "{rows:?}");
+        let left = off_the_rows(bar.clone());
+        assert_eq!(ids(&left), ids(&bar).into_iter().filter(|id| !rows.contains(id)).collect::<Vec<_>>());
+        assert!(!left.iter().any(|menu| menu.title == "Task"), "a menu left with nothing goes");
     }
 
     #[test]
