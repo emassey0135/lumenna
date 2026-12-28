@@ -200,6 +200,13 @@ async function land(key: string | undefined, anywhere: boolean, before: Element 
   await landOn(mainTree, screen?.focus ?? key, free);
 }
 
+/** Puts focus back on the row in hand once the page is drawn again after an error, or leaves it to
+ * the dialog that is open. */
+export function returnToList(): void {
+  const free = () => !dialogOpen() && (!document.activeElement || document.activeElement === document.body);
+  void landOn(mainTree, screen?.focus ?? undefined, free);
+}
+
 /** Each list beside the main one: its row in hand, the element it lives in, and its row by key
  * (with nothing in hand, what focus goes to instead: a reminder list's Add Reminder). */
 function sides(s: Screen): [Side, HeldView, HTMLElement | null, (key: string | undefined) => HTMLElement | null][] {

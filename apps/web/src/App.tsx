@@ -17,6 +17,7 @@ import { KeyboardShortcuts, asksForKeys, commandFor } from "./Keys";
 import { defer, movePane, runCommand, useCommand } from "./commands";
 import { Details } from "./Details";
 import type { DetailsHandle } from "./Details";
+import { Drawn, Stopped } from "./Drawn";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderLists, RemindersDue, useDelivery } from "./Reminders";
 import { say, useSaid } from "./say";
@@ -68,6 +69,9 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<string | undefined>();
   const [stopped, setStopped] = useState(false);
+  // The page is not drawn, an error having taken it away: its keys would act unseen.
+  const [undrawn, setUndrawn] = useState(false);
+  const keyed = ready && !undrawn;
   const [notice, setNotice] = useState<string | undefined>();
   // The core's words once its module has loaded, which may be before the store opens or fails to.
   const [said, setSaid] = useState<Words | undefined>();
@@ -148,7 +152,7 @@ export function App() {
   // undo typing as they do in the desktop apps' fields, or a dialog, whose question is not the
   // store's. Command for Ctrl on a Mac.
   useEffect(() => {
-    if (!ready) return;
+    if (!keyed) return;
     const keys = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -161,12 +165,12 @@ export function App() {
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [ready]);
+  }, [keyed]);
 
   // "?" opens the keyboard shortcuts from anywhere but a field or a dialog. Taken before a
   // list sees it, where it would find a row by typing.
   useEffect(() => {
-    if (!ready) return;
+    if (!keyed) return;
     const keys = (event: KeyboardEvent) => {
       if (!asksForKeys(event)) return;
       event.preventDefault();
@@ -175,13 +179,13 @@ export function App() {
     };
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
-  }, [ready]);
+  }, [keyed]);
 
   // The shared commands, on the web's keys (Keys.tsx), from anywhere but a dialog, whose keys
   // are its own. The screen shown answers first; what it cannot, the window does here.
   useEffect(() => {
     let commands: Promise<void> = Promise.resolve();
-    if (!ready) return;
+    if (!keyed) return;
     const keys = (event: KeyboardEvent) => {
       const id = commandFor(event);
       if (!id) return;
@@ -196,7 +200,7 @@ export function App() {
     };
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
-  }, [ready]);
+  }, [keyed]);
 
   // Goes to `to` first, where the screen there runs command `id`.
   const thenRun = (to: Place, id: string) => defer(id, send({ tag: "Open", value0: to }));
@@ -248,19 +252,7 @@ export function App() {
   useCommand("save-task", () => say(words().details.none), -1);
 
   // The core stopped: nothing typed from here on would be kept, so nothing is left to type in.
-  if (stopped && said) {
-    return (
-      <main className="app">
-        <h1>{said.metadata.name}</h1>
-        <p role="alert">{said.stoppedResponding}</p>
-        <div className="buttons">
-          <Button autoFocus onPress={() => location.reload()}>
-            {said.startAgain}
-          </Button>
-        </div>
-      </main>
-    );
-  }
+  if (stopped) return <Stopped onStartAgain={() => location.reload()} />;
   if (failure) {
     return (
       <main className="app">
@@ -274,63 +266,65 @@ export function App() {
   }
 
   return (
-    <div className="app">
-      <header>
-        <h1>{words().metadata.name}</h1>
-        {/* The screen's own actions are the screen's, above its rows (ScreenActions.tsx). These two
-            are the app's, which a desktop's menu bar holds and a page has no menu bar for: the
-            core lists them only on Home, which a browser does not show. */}
-        <Button onPress={openSettings}>{commandTitle("settings")}</Button>
-        <Button onPress={() => setKeysOpen(true)}>{commandTitle("keyboard-help")}</Button>
-        {/* In the banner, so landmark navigation does not skip it. */}
-        {notice && (
-          <p className="notice" role="note">
-            {notice}
-          </p>
-        )}
-        <RemindersDue due={screen.due ?? []} />
-      </header>
-      <nav aria-label={words().places}>
-        <Sidebar entries={screen.sidebar} place={place} onPlace={(to) => void send({ tag: "Open", value0: to })} />
-      </nav>
-      <main aria-label={screen.title}>
-        {place.tag === "Today" ? (
-          <Day screen={screen} />
-        ) : place.tag === "Blocks" ? (
-          <Blocks screen={screen} />
-        ) : (
-          <TaskList screen={screen} />
-        )}
-      </main>
-      <aside aria-label={words().details.title}>
-        <Details ref={details} screen={screen} />
-      </aside>
-      <StatusLine />
-      <Settings
-        isOpen={settingsOpen}
-        onClose={() => {
-          setSettingsOpen(false);
-          void send({ tag: "Settings", value0: { tag: "Close" } });
-        }}
-        settings={screen.settings}
-        devices={screen.devices}
-        held={screen.devicesHeld}
-      />
-      <KeyboardShortcuts isOpen={keysOpen} onClose={() => setKeysOpen(false)} />
-      <ReminderLists list={screen.reminders} />
-      <PairingQuestion devices={screen.devices} />
-      <Questions
-        asking={screen.asking}
-        form={(action) => {
-          // A task's form is its details, beside the list; a sitting's, its task's.
-          const opened = action.kind === ActionKind.EditTask ? send({ tag: "Details", value0: { tag: "Show", value0: action.target } }) : Promise.resolve();
-          void opened.then(() => requestAnimationFrame(() => details.current?.focus()));
-        }}
-      />
-      <Proposals proposal={screen.proposal} />
-      <BlockForms form={screen.blockForm} refusals={screen.refusals} />
-      <QuickAdd line={screen.line} opening={opening} onClose={() => setOpening(false)} />
-    </div>
+    <Drawn onStopped={setUndrawn}>
+      <div className="app">
+        <header>
+          <h1>{words().metadata.name}</h1>
+          {/* The screen's own actions are the screen's, above its rows (ScreenActions.tsx). These two
+              are the app's, which a desktop's menu bar holds and a page has no menu bar for: the
+              core lists them only on Home, which a browser does not show. */}
+          <Button onPress={openSettings}>{commandTitle("settings")}</Button>
+          <Button onPress={() => setKeysOpen(true)}>{commandTitle("keyboard-help")}</Button>
+          {/* In the banner, so landmark navigation does not skip it. */}
+          {notice && (
+            <p className="notice" role="note">
+              {notice}
+            </p>
+          )}
+          <RemindersDue due={screen.due ?? []} />
+        </header>
+        <nav aria-label={words().places}>
+          <Sidebar entries={screen.sidebar} place={place} onPlace={(to) => void send({ tag: "Open", value0: to })} />
+        </nav>
+        <main aria-label={screen.title}>
+          {place.tag === "Today" ? (
+            <Day screen={screen} />
+          ) : place.tag === "Blocks" ? (
+            <Blocks screen={screen} />
+          ) : (
+            <TaskList screen={screen} />
+          )}
+        </main>
+        <aside aria-label={words().details.title}>
+          <Details ref={details} screen={screen} />
+        </aside>
+        <StatusLine />
+        <Settings
+          isOpen={settingsOpen}
+          onClose={() => {
+            setSettingsOpen(false);
+            void send({ tag: "Settings", value0: { tag: "Close" } });
+          }}
+          settings={screen.settings}
+          devices={screen.devices}
+          held={screen.devicesHeld}
+        />
+        <KeyboardShortcuts isOpen={keysOpen} onClose={() => setKeysOpen(false)} />
+        <ReminderLists list={screen.reminders} />
+        <PairingQuestion devices={screen.devices} />
+        <Questions
+          asking={screen.asking}
+          form={(action) => {
+            // A task's form is its details, beside the list; a sitting's, its task's.
+            const opened = action.kind === ActionKind.EditTask ? send({ tag: "Details", value0: { tag: "Show", value0: action.target } }) : Promise.resolve();
+            void opened.then(() => requestAnimationFrame(() => details.current?.focus()));
+          }}
+        />
+        <Proposals proposal={screen.proposal} />
+        <BlockForms form={screen.blockForm} refusals={screen.refusals} />
+        <QuickAdd line={screen.line} opening={opening} onClose={() => setOpening(false)} />
+      </div>
+    </Drawn>
   );
 }
 

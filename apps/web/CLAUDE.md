@@ -57,7 +57,7 @@ pairing with `lum`.
   here. What the tasks', the day's and the blocks' trees do with their rows is one hook
   (`useRows`, `rows.ts`). A row is known by `Item::key`, never `row.id`: a task is on two days of
   Upcoming, and two rows of one key are an error React Aria throws, which takes the whole page
-  away, leaving it blank. A Mac's Delete key is
+  away (`Drawn`, below). A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
   `KeyOn(Details, "mark-done")` and the rest while focus is in the details, `Key("mark-done")`
@@ -257,6 +257,14 @@ pairing with `lum`.
   may never answer, so the worker, which alone hears of it, posts `STOPPED` (`stopped.ts`), and
   the page shows the core's Lumenna Stopped Responding with a Start Again button, a reload, and
   nothing left to type in. An event sent that fails is the same.
+- **An error while drawing is said the same way** (`Drawn.tsx`, an error boundary around the page
+  within `App`, so the reminders, the ticks and the backups go on, and another around `App`): the
+  app is alive in the worker, holding the drafts, the lines and the dialogs, so nothing is loaded
+  again. The page is drawn again only as Start Again is pressed, never by itself, and each press
+  the error comes straight back from does more: the page as it was, then from Tasks, then loaded
+  afresh, which alone loses what was typed. Each time it is a new alert, or it would not be said.
+  The page's keys do nothing meanwhile (`keyed`), since an undo would be neither seen nor heard.
+  `tests/stopped.spec.ts` throws in a component by name (`window.breaks`).
 - **The page's title says the running timer** (`App::timer_line`, the menu bar item's own words),
   from any place and in another tab's strip, and is the app's name with none running.
 - **A build's page has a policy** (`policy()` in `vite.config.ts`, a meta tag: this origin's own
