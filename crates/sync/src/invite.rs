@@ -71,8 +71,9 @@ const LOOK_ANSWER_WAIT: Duration = Duration::from_secs(12);
 /// session to everyone.
 const SPACED: [u64; 4] = [1, 2, 4, 8];
 
-/// How long a session that did not answer is left before it is dialled again.
-const RETRY_AFTER: Duration = Duration::from_secs(5);
+/// How long a session that did not answer is left before it is dialled again: short, since it may be
+/// the person's own, just woken.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
 
 /// How long a device whose words were refused is left before it may be met again: long enough to
 /// meet another first, and short enough that a no by mistake is put right by waiting.
@@ -1210,6 +1211,60 @@ mod tests {
         tries.iter().for_each(tokio::task::JoinHandle::abort);
         let answered = answered.load(std::sync::atomic::Ordering::Relaxed);
         assert!((3..=4).contains(&answered), "{answered} tries in twelve seconds");
+    }
+
+    /// How long two that look take to meet once the second begins, the first having begun `sooner`.
+    async fn time_to_meet(service: &str, sooner: Duration, first_dials: bool) -> Duration {
+        let first = looking_to_dial(service, first_dials).await;
+        let second = async {
+            tokio::time::sleep(sooner).await;
+            let started = Instant::now();
+            let second = looking(service).await;
+            let met = second.meet(|_| {}).await.unwrap();
+            (started, second, met)
+        };
+        // Each keeps what it met, as while its person compares the words: a connection let go of at
+        // once may take the last of the exchange with it.
+        let (one, (started, _second, other)) = soon(async { tokio::join!(first.meet(|_| {}), second) }).await;
+        let took = started.elapsed();
+        assert_eq!(one.unwrap().words, other.words);
+        took
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_that_look_meet_in_seconds_however_far_apart_they_begin() {
+        let mut slowest = (Duration::ZERO, String::new());
+        for (round, sooner) in [0, 30, 100, 250, 500, 800, 1_200, 2_000, 3_500].into_iter().enumerate() {
+            let one = |test: char, first_dials| {
+                let service = service(&format!("{test}{round}"));
+                async move { time_to_meet(&service, Duration::from_millis(sooner), first_dials).await }
+            };
+            let (first, second) = tokio::join!(one('q', true), one('t', false));
+            for (took, dials) in [(first, "first"), (second, "second")] {
+                slowest = slowest.max((took, format!("{sooner} ms apart, the {dials} dialling")));
+            }
+        }
+        let (took, which) = slowest;
+        println!("the slowest took {took:?}, {which}");
+        assert!(took < Duration::from_secs(8), "the slowest took {took:?}, {which}");
+    }
+
+    #[tokio::test]
+    async fn two_that_look_still_meet_in_seconds_when_the_first_dial_fails() {
+        let service = service("s");
+        let first = looking_to_dial(&service, true).await;
+        // Announced, and not there to answer, as one just woken may be.
+        let second = looking(&service).await;
+        let late = async {
+            while !first.is_for_later(second.endpoint.id()) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let started = Instant::now();
+            (second.meet(|_| {}).await, started.elapsed())
+        };
+        let (one, (other, took)) = soon(async { tokio::join!(first.meet(|_| {}), late) }).await;
+        assert_eq!(one.unwrap().words, other.unwrap().words);
+        assert!(took < Duration::from_secs(4), "it took {took:?}");
     }
 
     fn charged(spacing: &Spacing) -> usize {

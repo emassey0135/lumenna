@@ -170,6 +170,8 @@ from the key. On one stream, opened by whoever dials, inside a connection both k
 - **One is met at a time, dialled or answered, and the two take turns** (`next_to_meet`), so that
   strangers of one kind leave room for a device of the other, though they share the waits. Those who
   dial meanwhile are heard out, or the person's own would give up dialling a session busy with a stranger.
+- **Whoever lets go of a meeting as soon as it has the words may take them from the other device**: the
+  last of the exchange may still be on its way. A test of two that meet keeps both.
 - **Nobody is shut out by silence**: another that dials takes the place of the one silent longest
   (`AT_ONCE`), one answered while looking has three seconds to finish (`LOOK_WAIT`; ten by code, for a
   slow relay, where only a device with the code gets so far), and of those waiting, one heard to be
