@@ -594,3 +594,33 @@ fn a_project_and_a_saved_filter_take_a_colour_as_a_label_does_said_in_words() {
     lumenna.act(find(&filter.actions, "Colour"), Answer::Text { text: "none".to_owned() }).unwrap();
     assert_eq!(lumenna.list_filters().unwrap().filters[0].colour, None);
 }
+
+#[test]
+fn what_a_projects_row_does_is_said_by_its_name_never_its_identifier() {
+    let (_directory, lumenna) = open();
+    lumenna.add_project("Work", None).unwrap();
+    lumenna.add_project("Reports", Some("Work".to_owned())).unwrap();
+    let on = |name: &str, title: &str| {
+        let rows = lumenna.list_projects().unwrap().rows;
+        find(&rows.into_iter().find(|r| r.title == name).unwrap().actions, title)
+    };
+    let said = |name: &str, title: &str, answer: Answer| lumenna.act(on(name, title), answer).unwrap().announcement;
+    let text = |text: &str| Answer::Text { text: text.to_owned() };
+    assert_eq!(said("Work", "Rename", text("Job")), "Renamed Work to Job");
+    assert_eq!(said("Job", "Weight", text("2")), "Job now weighs 2");
+    assert_eq!(said("Reports", "Weight", text("3")), "Reports now weighs 3");
+    assert_eq!(said("Reports", "Weight", text("inherit")), "Reports now inherits its weight, which is 2");
+    assert_eq!(said("Job", "Archive", Answer::Yes), "Archived Job");
+    assert_eq!(said("Job", "Unarchive", Answer::Yes), "Unarchived Job");
+}
+
+#[test]
+fn the_inbox_keeps_its_name_and_place_whichever_way_it_is_asked() {
+    let (_directory, lumenna) = open();
+    lumenna.add_project("Work", None).unwrap();
+    let refused = |done: lumenna_host::Result<lumenna_host::Change>| done.unwrap_err().to_string();
+    assert_eq!(refused(lumenna.rename_project("Inbox", "Everything")), "the Inbox cannot be renamed");
+    assert_eq!(refused(lumenna.edit_project("Inbox", Some("Everything"), None, None)), "the Inbox cannot be renamed");
+    assert_eq!(refused(lumenna.archive_project("Inbox")), "the Inbox cannot be archived");
+    assert_eq!(refused(lumenna.move_project("Inbox", Some("Work".to_owned()))), "the Inbox cannot be moved");
+}
