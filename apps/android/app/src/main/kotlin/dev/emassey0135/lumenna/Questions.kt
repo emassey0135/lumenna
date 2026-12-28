@@ -38,7 +38,9 @@ fun AppQuestions(core: Core, form: (Action) -> Unit) {
         when (val question = asking.question) {
             Question.Immediate -> {}
             Question.Form -> LaunchedEffect(Unit) {
-                if (action != null && action.kind == ActionKind.EDIT_TASK) form(action)
+                // Only a task's is the shell's to open (Edit, and a sitting's Edit task): the app
+                // opens the others itself.
+                if (action != null) form(action)
                 cancel()
             }
             is Question.Confirm -> Confirm(
@@ -49,7 +51,9 @@ fun AppQuestions(core: Core, form: (Action) -> Unit) {
                 question.title, question.label, question.yes,
                 initial = question.initial,
                 // A refused answer stays, with what was typed, and the app's reason beneath it.
-                hint = asking.refusal ?: question.hint.ifEmpty { null },
+                hint = question.hint.ifEmpty { null },
+                refusal = asking.refusal,
+                refusals = view?.refusals ?: 1u,
                 // A question that asks for a day has a calendar beside its line.
                 day = asking.day,
                 // One in the filter language completes, as the filter does.
@@ -75,7 +79,10 @@ fun AppQuestions(core: Core, form: (Action) -> Unit) {
                     Column(horizontalAlignment = Alignment.End) {
                         question.answers.forEach { choice ->
                             TextButton(modifier = Target, onClick = { answer(Answer.Picked(choice.id, null)) }) {
-                                Text(choice.title, color = if (action?.destructive == true) MaterialTheme.colorScheme.error else Color.Unspecified)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(choice.title, color = if (action?.destructive == true) MaterialTheme.colorScheme.error else Color.Unspecified)
+                                    choice.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
+                                }
                             }
                         }
                         TextButton(modifier = Target, onClick = cancel) { Text(appWords.cancel) }

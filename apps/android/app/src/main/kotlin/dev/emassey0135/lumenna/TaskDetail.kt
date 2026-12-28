@@ -129,47 +129,12 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                     }
                     return@forEach
                 }
-                // Another choice (the energy, the section): its options, the one it holds now
-                // chosen. The section is there only while the project has sections: the app's.
-                val chosenNow = form.chosen(field.key)
-                if (chosenNow != null) {
-                    Heading(field.label)
-                    Column(Modifier.selectableGroup()) {
-                        field.options.forEach { option ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .selectable(chosenNow == option.id, role = Role.RadioButton) { set(field.key, option.id, form.with(field.key, option.id)) }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = chosenNow == option.id, onClick = null)
-                                Text(option.title, Modifier.padding(start = 12.dp))
-                            }
-                        }
-                    }
-                    if (field.hint.isNotEmpty()) Text(field.hint, color = quiet())
-                    return@forEach
-                }
+                // A choice (the priority, the energy, the section): its options, the one it
+                // holds now chosen. The section is there only while the project has sections.
+                val chosen = form.chosen(field.key) ?: return@forEach
                 Heading(field.label)
-                Column(Modifier.selectableGroup()) {
-                    field.options.forEach { option ->
-                        val level = option.id.toUByte()
-                        val chosen = form.priority == level
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .selectable(chosen, role = Role.RadioButton) { set("priority", option.id, form.copy(priority = level)) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = chosen, onClick = null)
-                            Text(option.title, Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
+                RadioChoices(field.options, chosen) { set(field.key, it, form.with(field.key, it)) }
+                if (field.hint.isNotEmpty()) Text(field.hint, color = quiet())
             }
 
             // What it is, the core's lines: its state, the rule it repeats by, what it waits for,
@@ -291,8 +256,6 @@ fun Heading(text: String) {
         modifier = Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() },
     )
 }
-
-/** The task details' words, the core's, in sentence case. */
 
 /** One of the details' lines: its label, then what it says, one stop for TalkBack. */
 @Composable

@@ -35,6 +35,12 @@ import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import dev.emassey0135.lumenna.AppModel
+import dev.emassey0135.lumenna.app.Candidate
+import dev.emassey0135.lumenna.app.Choice
+import dev.emassey0135.lumenna.app.Syntax
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.material3.MaterialTheme
 import dev.emassey0135.lumenna.Option
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
@@ -87,16 +93,7 @@ fun AddTaskScreen(core: Core, navigator: Navigator) {
             }
         }
         line?.offer?.candidates.orEmpty().take(appWords.completionsShown.toInt()).forEachIndexed { index, candidate ->
-            item {
-                Button(
-                    onClick = { app.send(ShellEvent.Typing(Typing.Choose(index.toUInt()))) },
-                    // Named as the core says it, name first: "Work, project", not "#Work".
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = completeWith(candidate)
-                    },
-                    label = { Text(candidate.text) },
-                )
-            }
+            item { CompletionButton(candidate) { app.send(ShellEvent.Typing(Typing.Choose(index.toUInt()))) } }
         }
         // What will be saved, before anything is: a misheard date is caught here.
         line?.readback?.takeIf { it.isNotEmpty() }?.let { readback ->
@@ -159,36 +156,13 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                 if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 return@forEach
             }
-            // Another choice (the energy, the section): its options, the one it holds now chosen.
-            // The section is there only while the project has sections, and empties as the
+            // A choice (the priority, the energy, the section): its options, the one it holds now
+            // chosen. The section is there only while the project has sections, and empties as the
             // project changes: both the app's, drawn from the view alone.
-            val chosenNow = form.chosen(field.key)
-            if (chosenNow != null) {
-                item { Heading(field.label) }
-                field.options.forEach { option ->
-                    item {
-                        RadioButton(
-                            selected = chosenNow == option.id,
-                            onSelect = { set(field.key, option.id) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(option.title) },
-                        )
-                    }
-                }
-                if (field.hint.isNotEmpty()) item { Text(field.hint) }
-                return@forEach
-            }
+            val chosen = form.chosen(field.key) ?: return@forEach
             item { Heading(field.label) }
-            field.options.forEach { option ->
-                item {
-                    RadioButton(
-                        selected = form.priority == option.id.toUByte(),
-                        onSelect = { set("priority", option.id) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(option.title) },
-                    )
-                }
-            }
+            choices(field.options, chosen) { set(field.key, it) }
+            if (field.hint.isNotEmpty()) item { Text(field.hint) }
         }
         item { Button(onClick = { app.send(ShellEvent.Details(DetailsEvent.Save)) }, modifier = Modifier.fillMaxWidth(), label = { Text(appWords.details.save) }) }
 
@@ -219,33 +193,32 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
     val view by app.view.collectAsState()
     val form = view?.blockForm
     ShowingBlockForm(app, navigator::back)
+    // Why it was refused, said wherever its line is by now, each time.
+    val refusals = view?.refusals ?: 0u
+    var refused by remember { mutableStateOf(refusals) }
+    LaunchedEffect(refusals) {
+        if (refusals != refused) form?.refusal?.let(core::say)
+        refused = refusals
+    }
     val set = { key: String, value: String -> app.send(ShellEvent.Block(BlockEvent.Field(key, value))) }
     WearList {
         if (form == null) return@WearList
         val fields = form.values
         item { Heading(form.heading) }
-        form.refusal?.let { item { Text(it) } }
+        form.refusal?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
         // The app's fields, in the core's order, as the phone has them.
         form.fields.forEach { field ->
             when (field.kind) {
                 FieldKind.CHOICE -> {
                     item { Heading(field.label) }
                     // The kind's options, or the colours, each with its swatch.
-                    val chosen = fields.text(field.key)
-                    field.options.forEach { option ->
-                        item {
-                            RadioButton(
-                                selected = chosen == option.id,
-                                onSelect = { set(field.key, option.id) },
-                                modifier = Modifier.fillMaxWidth(),
-                                icon = option.swatch?.let { { SwatchDot(it) } },
-                                label = { Text(option.title) },
-                            )
-                        }
-                    }
+                    choices(field.options, fields.text(field.key)) { set(field.key, it) }
                     field.hint.ifEmpty { null }?.let { item { Text(it) } }
                 }
-                FieldKind.TOGGLE -> item { Flag(field.label, fields.flag(field.key)) { set(field.key, it.toString()) } }
+                FieldKind.TOGGLE -> {
+                    item { Flag(field.label, fields.flag(field.key)) { set(field.key, it.toString()) } }
+                    if (field.hint.isNotEmpty()) item { Text(field.hint) }
+                }
                 else -> {
                     item {
                         // A new block's day is the form's; the length is said in words beside it.
@@ -262,7 +235,9 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                         FieldKind.TIME -> item { ChooseTime(fields.text(field.key)) { set(field.key, it) } }
                         else -> {}
                     }
-                    if (field.key == "repeat") field.hint.ifEmpty { null }?.let { item { Text(it) } }
+                    field.syntax?.let { syntax -> completions(finishing(app, fields.text(field.key), syntax)) { set(field.key, it) } }
+                    // What the field takes, the core's words beneath it, as the phone shows them.
+                    if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 }
             }
         }
@@ -270,10 +245,46 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
     }
 }
 
+/** A choice's options, a radio button each, a colour's with its swatch. */
+private fun ScalingLazyListScope.choices(options: List<Choice>, chosen: String, choose: (String) -> Unit) = options.forEach { option ->
+    item {
+        RadioButton(
+            selected = chosen == option.id,
+            onSelect = { choose(option.id) },
+            modifier = Modifier.fillMaxWidth(),
+            icon = option.swatch?.let { { SwatchDot(it) } },
+            label = { Text(option.title) },
+        )
+    }
+}
+
+/**
+ * What could finish the last word of [text], a line of [syntax] outside the app's quick add, each
+ * with the line it makes: the app's, as many as it shows.
+ */
+internal fun finishing(app: AppModel, text: String, syntax: Syntax): List<Pair<Candidate, String>> {
+    if (text.isBlank()) return emptyList()
+    val offer = app.complete(text, TextOffsets.bytes(text.length, text), syntax)
+    val span = TextOffsets.utf16(offer.start, text) until TextOffsets.utf16(offer.end, text)
+    return offer.candidates.take(appWords.completionsShown.toInt()).map { it to text.replaceRange(span, it.text) }
+}
+
+/** Those, a button each beneath the line, as quick add's: pressing one puts it there ([set]). */
+internal fun ScalingLazyListScope.completions(offered: List<Pair<Candidate, String>>, set: (String) -> Unit) =
+    offered.forEach { (candidate, line) -> item { CompletionButton(candidate) { set(line) } } }
+
+/** One completion, named as the core says it, name first: "Work, project", not "#Work". */
+@Composable
+private fun CompletionButton(candidate: Candidate, choose: () -> Unit) {
+    Button(
+        onClick = choose,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = completeWith(candidate) },
+        label = { Text(candidate.text) },
+    )
+}
+
 /** A flag of the block, as a switch: one TalkBack stop that says it and whether it is on. */
 @Composable
 private fun Flag(name: String, on: Boolean, changed: (Boolean) -> Unit) {
     SwitchButton(checked = on, onCheckedChange = changed, modifier = Modifier.fillMaxWidth(), label = { Text(name) })
 }
-
-/** The task details' words, the core's, in sentence case. */

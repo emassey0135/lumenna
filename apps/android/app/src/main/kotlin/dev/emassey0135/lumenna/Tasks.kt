@@ -170,17 +170,18 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
             core,
             shownRows(list?.items.orEmpty(), lines?.list.orEmpty()),
             list,
-            open = if (trash) null else { row ->
-                if (row.role == "task") {
+            open = { row ->
+                if (row.role == "task" && !trash) {
                     app.send(ShellEvent.Focus(row.id))
                     navigator.push(Screen.Task(row.id))
                 } else {
-                    // A day or a block of the days ahead: its Enter, the core's (Show the day).
+                    // Its Enter, the core's: a day or a block of the days ahead shown, a task in
+                    // the trash restored.
                     app.rowKeys(row.id).key("open")
                 }
             },
             openLabelOf = { item ->
-                if (item.row.role == "task") null else list?.let { keyRunsOn("open", it.offeredOf(item))?.name }
+                if (item.row.role == "task" && !trash) null else list?.let { keyRunsOn("open", it.offeredOf(item))?.name }
             },
         )
     }
@@ -196,7 +197,7 @@ fun AppTaskRows(
     core: Core,
     items: List<Pair<Item, Line?>>,
     list: dev.emassey0135.lumenna.app.ListView?,
-    open: ((RowView) -> Unit)?,
+    open: (RowView) -> Unit,
     openLabel: String = appWords.showDetails,
     local: (dev.emassey0135.lumenna.app.Offered) -> Boolean = { false },
     openLabelOf: (Item) -> String? = { null },
@@ -228,7 +229,7 @@ fun AppTaskRows(
                 index = index,
                 actions = core.app.rowActions(row.id, offered, local),
                 keys = core.app.rowKeys(row.id),
-                open = open?.takeIf { offered.isNotEmpty() }?.let { { it(row) } },
+                open = { open(row) }.takeIf { offered.isNotEmpty() },
                 openLabel = openLabelOf(item) ?: openLabel,
                 focus = focus.requester(row.id),
                 key = row.id,

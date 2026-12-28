@@ -36,10 +36,8 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import dev.emassey0135.lumenna.Option
 import dev.emassey0135.lumenna.Core
-import dev.emassey0135.lumenna.Launched
 import dev.emassey0135.lumenna.Reminded
 import dev.emassey0135.lumenna.Said
-import dev.emassey0135.lumenna.launch
 import dev.emassey0135.lumenna.replan
 import dev.emassey0135.lumenna.sayInTurn
 import dev.emassey0135.lumenna.app.Place
@@ -211,26 +209,15 @@ fun WearApp(
             is Reminded.Task -> navigator.open(Screen.Task(reminded.id))
             is Reminded.Block -> navigator.open(Screen.Day(reminded.on))
             is Reminded.Replan -> core.app.replan(reminded)
-            // The day's energy check-in: today, its question asked by the app over it.
-            is Reminded.Launch -> {
-                core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Launch(reminded.id))
-                navigator.open(Screen.Day(null))
-            }
+            // The day's energy check-in: the app goes to today and asks its question (`Follow`).
+            is Reminded.Launch -> core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Launch(reminded.id))
             null -> {}
         }
     }
     // A way in from outside the app (the tile, a complication): the app does what it says, and
-    // the screens follow it there once it is still, with quick add when the app opened its line.
+    // the screens follow it there (`Follow`).
     val launch = launched?.collectAsState()?.value
-    LaunchedEffect(launch) {
-        val id = launch?.second ?: return@LaunchedEffect
-        when (val went = core.app.launch(id)) {
-            // Unless the app's line opening has shown quick add already (`Follow`).
-            Launched.QuickAdd -> if (navigator.current() != Screen.AddTask) navigator.open(Screen.AddTask)
-            is Launched.At -> went.place?.let { navigator.open(placeScreen(it)) }
-            null -> {}
-        }
-    }
+    LaunchedEffect(launch) { launch?.second?.let { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Launch(it)) } }
     val changes by core.changes.collectAsState()
     // The moment proposals are made against: a test's, or now.
     val plannerNow = dev.emassey0135.lumenna.LocalPlannerNow.current
@@ -288,9 +275,10 @@ fun WearApp(
                     }
                 }
                 Confirmation(navigator)
-                // The question the app has open, and the screens it opens, followed here.
-                WearQuestions(core, navigator, LocalTextEntry.current)
+                // The screens the app opens, then the question it has open, which is asked over
+                // them: opened after its question, a screen would cover it and give it up.
                 Follow(core, navigator)
+                WearQuestions(core, navigator, LocalTextEntry.current)
             // What changes say, read by TalkBack as a polite live region. Not shown: on a
                 // watch's screen it covered the rows beneath it, and the accessibility check found
                 // a button only a third visible.
@@ -307,7 +295,8 @@ fun WearApp(
 }
 
 /**
- * The screens the app opens itself — its block form, a proposal, a reminder list, quick add's
+ * The screens the app opens itself — the place a command or a launch went to
+ * ([went][dev.emassey0135.lumenna.app.ViewModel.went]), its block form, a proposal, a reminder list, quick add's
  * line (New task, a screen's action) — opened over whatever is shown while the app has one open;
  * each goes back when the app closes it.
  */
@@ -318,6 +307,18 @@ private fun Follow(core: Core, navigator: Navigator) {
     val proposal = view?.proposal != null
     val reminders = view?.reminders != null
     val line = view?.line != null
+    val went = view?.went ?: 0u
+    var followed by remember { mutableStateOf(went) }
+    LaunchedEffect(went) {
+        val place = view?.place?.takeIf { went != followed && !line } ?: return@LaunchedEffect
+        followed = went
+        val current = navigator.current()
+        val shown = when (current) {
+            is Screen.Day -> place == Place.Today
+            else -> current == placeScreen(place)
+        }
+        if (!shown) navigator.open(placeScreen(place))
+    }
     LaunchedEffect(form) { if (form) navigator.open(Screen.BlockForm) }
     // Quick add opens the line itself as it is shown: only a line the app opened is followed.
     LaunchedEffect(line) { if (line && navigator.current() != Screen.AddTask) navigator.open(Screen.AddTask) }

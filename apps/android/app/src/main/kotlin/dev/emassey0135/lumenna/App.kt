@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import dev.emassey0135.lumenna.app.ShellEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.text.BasicText
@@ -153,6 +154,18 @@ private fun TabKind.root(): Screen = when (this) {
     TabKind.Settings -> Screen.Settings
 }
 
+/** What a wide window's sidebar has chosen while this is shown, or null for one opened from there. */
+private fun Screen.destination(): Destination? = when (this) {
+    is Screen.Day -> Destination.At(Place.Today)
+    is Screen.Tasks -> Destination.At(place)
+    Screen.Blocks -> Destination.At(Place.Blocks)
+    Screen.Settings -> Destination.Settings
+    else -> null
+}
+
+/** Whether this screen draws the app's [place]. */
+private fun Screen.shows(place: Place): Boolean = destination() == Destination.At(place)
+
 /** What names a tab across a recreation: its place's key, else what it is. */
 private fun TabKind.key(): String = when (this) {
     is TabKind.Place -> placeKey(field0)
@@ -208,7 +221,6 @@ fun LumennaApp(
     val sidebar = shownView?.sidebar.orEmpty()
     val tabs = remember(sidebar) { arrangement(sidebar).tabs }
     var tabKey by rememberSaveable { mutableStateOf(TODAY.key()) }
-    val tab = tabs.firstOrNull { it.kind.key() == tabKey }?.kind ?: TODAY
     val stacks = remember { mutableMapOf<String, SnapshotStateList<Screen>>() }
     fun stackOf(kind: TabKind) = stacks.getOrPut(kind.key()) { mutableStateListOf(kind.root()) }
     // A wide window's: the place the sidebar chose, and what was opened from it.
@@ -220,12 +232,12 @@ fun LumennaApp(
     val saved = rememberSaveableStateHolder()
     // The moment proposals are made against: a test's, or now.
     val plannerNow = LocalPlannerNow.current
-    LaunchedEffect(plannerNow) { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.PlanFrom(plannerNow)) }
+    LaunchedEffect(plannerNow) { core.app.send(ShellEvent.PlanFrom(plannerNow)) }
     // What this phone can do that settings depend on: it saves and picks files, keeps backups on
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     LaunchedEffect(core) {
-        core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Abilities(dev.emassey0135.lumenna.app.Abilities(files = true, backupFolder = true, ownAbout = false)))
+        core.app.send(ShellEvent.Abilities(dev.emassey0135.lumenna.app.Abilities(files = true, backupFolder = true, ownAbout = false)))
     }
 
     // The core's sentence for each change, said politely: a snackbar is a live region, and
@@ -242,6 +254,40 @@ fun LumennaApp(
             // the tabs are a rail, then a bar along the bottom.
             val wide = maxWidth >= SplitWidth
             val rail = !wide && maxWidth >= RailWidth
+            // Turned, unfolded or resized across the two, what is shown is shown the other way,
+            // with whatever is half typed in it.
+            val layout = remember { arrayOf(wide) }
+            val moving = remember { arrayOf(false) }
+            if (layout[0] != wide) {
+                layout[0] = wide
+                moving[0] = true
+                if (wide) {
+                    val from = stackOf(tabs.firstOrNull { it.kind.key() == tabKey }?.kind ?: TODAY)
+                    val at = from.indexOfFirst { it.destination() != null }
+                    if (at >= 0) {
+                        destination = from[at].destination()!!
+                        placeStack.clear()
+                        placeStack.addAll(from.drop(at))
+                    }
+                } else {
+                    val own = when (val from = destination) {
+                        Destination.Settings -> TabKind.Settings
+                        is Destination.At -> TabKind.Place(from.place).takeIf { kind -> tabs.any { it.kind == kind } }
+                    }
+                    tabKey = (own ?: TabKind.Browse).key()
+                    stackOf(own ?: TabKind.Browse).apply {
+                        clear()
+                        if (own == null) add(Screen.Browse)
+                        addAll(placeStack)
+                    }
+                }
+            }
+            LaunchedEffect(wide) {
+                withFrameNanos {}
+                withFrameNanos {}
+                moving[0] = false
+            }
+            val tab = tabs.firstOrNull { it.kind.key() == tabKey }?.kind ?: TODAY
             val stack = if (wide) placeStack else stackOf(tab)
 
             /** The sidebar's [place], with [screens] opened from it. */
@@ -258,9 +304,17 @@ fun LumennaApp(
             // day or block) goes over the list rather than in its place, so Back comes back to it.
             val appPlace = shownView?.place
             var lastPlace by remember { mutableStateOf(appPlace) }
-            LaunchedEffect(appPlace) {
+            // Where a command went, and a way in from outside (`ViewModel.went`), is shown from
+            // whatever screen it was given.
+            val went = shownView?.went ?: 0u
+            var lastWent by remember { mutableStateOf(went) }
+            var followedWent by remember { mutableStateOf(went) }
+            LaunchedEffect(appPlace, went) {
                 val was = lastPlace
+                val gone = went != lastWent
                 lastPlace = appPlace
+                lastWent = went
+                if (gone) return@LaunchedEffect
                 if (appPlace == null || was == null || was == appPlace) return@LaunchedEffect
                 val to = Destination.At(appPlace)
                 val day = appPlace == Place.Today
@@ -282,46 +336,69 @@ fun LumennaApp(
             /** A tab at its root, with [screens] opened on it; wide, the sidebar's place for it. */
             fun go(to: TabKind, vararg screens: Screen) {
                 if (wide) {
-                    val first = screens.firstOrNull()
-                    when {
-                        to == TODAY -> show(Destination.At(Place.Today), *screens)
-                        to == TabKind.Settings -> show(Destination.Settings, *screens)
-                        first == Screen.Blocks -> show(Destination.At(Place.Blocks))
-                        first is Screen.Tasks && (first.place == Place.Trash || first.place == Place.History || first.place == Place.Upcoming || first.place == Place.Review || first.place == Place.Report) -> show(Destination.At(first.place))
-                        else -> show(Destination.At(Place.Tasks), *screens)
-                    }
+                    if (to == TabKind.Settings) show(Destination.Settings, *screens)
+                    else show(Destination.At((to as? TabKind.Place)?.field0 ?: Place.Tasks), *screens)
                     return
                 }
                 tabKey = to.key()
                 stackOf(to).apply {
                     while (size > 1) removeAt(lastIndex)
+                    // A day the app went to was the root's; this is today again.
+                    if (first() != to.root()) this[0] = to.root()
                     addAll(screens)
+                }
+            }
+
+            /**
+             * [place], which the app went to itself, shown as its own tab, inside Browse, or chosen
+             * in the sidebar. It is open already, so its screen does not open it again: opening
+             * it closes the question it was gone to for (Energy Today's).
+             */
+            fun follow(place: Place, vararg screens: Screen) {
+                val screen = if (place == Place.Today) Screen.Day(followed = true) else Destination.At(place).screen()
+                if (wide) {
+                    destination = Destination.At(place)
+                    placeStack.clear()
+                    placeStack.add(screen)
+                    placeStack.addAll(screens)
+                    return
+                }
+                val own = TabKind.Place(place).takeIf { kind -> tabs.any { it.kind == kind } }
+                go(own ?: TabKind.Browse)
+                val root = stackOf(own ?: TabKind.Browse)
+                if (own == null) root.add(screen) else root[0] = screen
+                root.addAll(screens)
+            }
+
+            /** The launch shortcut last done, for the details a search result's asks for. */
+            val launching = remember { arrayOfNulls<String>(1) }
+
+            LaunchedEffect(went) {
+                val now = shownView?.takeIf { went != followedWent } ?: return@LaunchedEffect
+                followedWent = went
+                val place = now.place ?: return@LaunchedEffect
+                // A task found by a search, over whichever place lists it. The details follow
+                // the row in hand too, so those of any other going are not asked for.
+                val task = now.details?.task?.id?.takeIf { launching[0] == "task:$it" }
+                launching[0] = null
+                when {
+                    // Its line opened: quick add, over the tasks.
+                    now.line != null -> go(TASKS, Screen.QuickAdd)
+                    task != null -> follow(place, Screen.Task(task))
+                    !stack.last().shows(place) -> follow(place)
                 }
             }
 
             BackHandler(enabled = stack.size > 1) { Navigator(stack).back() }
 
             // A way in from outside the app (the icon's shortcuts, the Quick Settings tile, a
-            // widget, a search result): the app does what it says, and the screens follow it
-            // there once it is still: quick add when it opened its line, else its place, with a
-            // task's details over the tasks when it shows one.
+            // widget, a search result): the app does what it says, and the screens follow it.
             val launch = launched?.collectAsState()?.value
-            LaunchedEffect(launch) {
-                val id = launch?.second ?: return@LaunchedEffect
-                when (val went = core.app.launch(id)) {
-                    Launched.QuickAdd -> go(TASKS, Screen.QuickAdd)
-                    is Launched.At -> {
-                        val (place, task) = went
-                        when {
-                            place == Place.Today -> go(TODAY)
-                            place == Place.Tasks && task != null -> go(TASKS, Screen.Task(task))
-                            place == null || place == Place.Tasks -> go(TASKS)
-                            else -> go(TabKind.Browse, Destination.At(place).screen())
-                        }
-                    }
-                    null -> {}
-                }
+            val open = { id: String ->
+                launching[0] = id
+                core.app.send(ShellEvent.Launch(id))
             }
+            LaunchedEffect(launch) { launch?.second?.let(open) }
 
             // A reminder's notification, tapped: its task, or its block's day; its Replan button, Replan from Now.
             val tapped = opened?.collectAsState()?.value
@@ -334,47 +411,44 @@ fun LumennaApp(
                         core.app.replan(reminded)
                     }
                     // The day's energy check-in: Today, its question asked by the app.
-                    is Reminded.Launch -> {
-                        core.app.launch(reminded.id)
-                        go(TODAY)
-                    }
+                    is Reminded.Launch -> open(reminded.id)
                     null -> {}
                 }
             }
 
             // The commands any screen answers; a screen offering one of its own answers instead.
             Offer(Command.NEW_TASK) { go(TASKS, Screen.QuickAdd) }
+            // On the day or the blocks shown, or today where the app goes for it: shown already, the
+            // app goes nowhere, so a screen over it is left here.
             Offer(Command.NEW_BLOCK) {
-                go(TODAY)
-                core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("new-block"))
+                val place = core.app.view.value?.place
+                if ((place == Place.Today || place == Place.Blocks) && !stack.last().shows(place)) follow(place)
+                core.app.send(ShellEvent.Key("new-block"))
             }
             Offer(Command.FILTER) {
                 go(TASKS)
                 shortcuts.filterAsked.value = true
             }
-            Offer(Command.UNDO) { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("undo")) }
-            Offer(Command.REDO) { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("redo")) }
-            Offer(Command.GO_TODAY) { go(TODAY) }
-            Offer(Command.GO_UPCOMING) { go(TabKind.Browse, Screen.Tasks(Place.Upcoming)) }
-            Offer(Command.GO_TASKS) { go(TASKS) }
-            Offer(Command.GO_BLOCKS) { go(TabKind.Browse, Screen.Blocks) }
-            Offer(Command.GO_TRASH) { go(TabKind.Browse, Screen.Tasks(Place.Trash)) }
-            Offer(Command.GO_HISTORY) { go(TabKind.Browse, Screen.Tasks(Place.History)) }
-            Offer(Command.GO_REVIEW) { go(TabKind.Browse, Screen.Tasks(Place.Review)) }
-            Offer(Command.GO_REPORT) { go(TabKind.Browse, Screen.Tasks(Place.Report)) }
-            // How much of the running sitting is left, from any screen: the core's to say.
-            Offer(Command.TIME_LEFT) { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("time-left")) }
-            // The day's energy check-in, asked on today, from anywhere.
-            Offer(Command.ENERGY_TODAY) {
-                go(TODAY)
-                core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("energy-today"))
+            Offer(Command.UNDO) { core.app.send(ShellEvent.Key("undo")) }
+            Offer(Command.REDO) { core.app.send(ShellEvent.Key("redo")) }
+            // The app goes to each place, and asks on today what Energy today asks; the screens
+            // follow it. How much of the running sitting is left is said from any screen.
+            for (command in listOf(
+                Command.GO_TODAY, Command.GO_UPCOMING, Command.GO_TASKS, Command.GO_BLOCKS, Command.GO_TRASH,
+                Command.GO_HISTORY, Command.GO_REVIEW, Command.GO_REPORT, Command.ENERGY_TODAY, Command.TIME_LEFT,
+            )) {
+                androidx.compose.runtime.key(command) { Offer(command) { command.id?.let { core.app.send(ShellEvent.Key(it)) } } }
             }
             Offer(Command.SETTINGS) { go(TabKind.Settings) }
             Offer(Command.SYNC_NOW) { core.app.syncNow() }
 
             // The app has one question open at a time, asked once over whatever is shown; a
             // task's form is its details.
-            AppQuestions(core) { action -> Navigator(stack).push(Screen.Task(action.target)) }
+            AppQuestions(core) { action ->
+                val form = Screen.Task(action.target)
+                // Beside its list, another task's details take the place of the one shown.
+                if (stack.last() is Screen.Task) stack[stack.lastIndex] = form else stack.add(form)
+            }
             HeldBackAsk()
 
             val split = wide && stack.size > 1
@@ -439,10 +513,9 @@ fun LumennaApp(
                     @Composable
                     fun Pane(depth: Int, modifier: Modifier, region: Int) {
                         val screen = stack[depth]
-                        val owner = if (wide) "place" else tab.key()
                         Box(modifier.fillMaxHeight().region(region)) {
-                            CompositionLocalProvider(LocalPane provides panes[region]) {
-                                saved.SaveableStateProvider("$owner $depth $screen") {
+                            CompositionLocalProvider(LocalPane provides panes[region], LocalMoving provides { moving[0] }) {
+                                saved.SaveableStateProvider("$depth $screen") {
                                     Screens(core, Navigator(stack, depth), screen, changes)
                                 }
                             }
@@ -557,10 +630,10 @@ fun ScreenFrame(
                     },
                     actions = {
                         if (screen == null) {
-                            IconButton(onClick = { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("undo")) }) {
+                            IconButton(onClick = { core.app.send(ShellEvent.Key("undo")) }) {
                                 Icon(Glyphs.undo, contentDescription = Command.UNDO.title)
                             }
-                            IconButton(onClick = { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("redo")) }) {
+                            IconButton(onClick = { core.app.send(ShellEvent.Key("redo")) }) {
                                 Icon(Glyphs.redo, contentDescription = Command.REDO.title)
                             }
                         }

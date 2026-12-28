@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
         front?.created()
         enableEdgeToEdge()
         Clock.update(this)
-        handle(intent)
+        handle(Launching.unanswered(intent, savedInstanceState))
         setContent {
             LumennaTheme {
                 core.fold(
@@ -79,6 +79,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /**
+     * The window turned, resized, or in the other appearance: Compose lays the screens out again
+     * where they are (`configChanges`), what was typed in them kept. The bars' icons follow the
+     * appearance, which the activity made again would have done.
+     */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
     }
 
     override fun onResume() {

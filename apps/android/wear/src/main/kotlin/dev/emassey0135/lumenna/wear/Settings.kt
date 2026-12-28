@@ -179,12 +179,7 @@ private fun PairingButtons(core: Core) {
     DisposableEffect(Unit) { onDispose { pair(PairEvent.Cancel) } }
     androidx.compose.foundation.layout.Column {
         Heading(words.title)
-        val status = pairing?.problem ?: when {
-            pairing?.mine != null -> words.waiting
-            pairing?.running == true -> words.connecting
-            else -> words.introSentence.ifEmpty { words.intro }
-        }
-        Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(view?.devices?.pairingStatus.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         pairing?.mineLine?.let { Text(it) }
         Button(onClick = { pair(PairEvent.Wait) }, enabled = pairing?.running != true, modifier = Modifier.fillMaxWidth(), label = { Text(words.wait) })
         if (pairing?.running != true || pairing.waiting) {
@@ -193,8 +188,8 @@ private fun PairingButtons(core: Core) {
                 pair(PairEvent.Join)
             }
         }
-        pairing?.words?.let { three ->
-            Text("${words.matchTitle} ${pairing.matching ?: three.joinToString(", ")}", Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        pairing?.question?.let { question ->
+            Text(question, Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             Button(onClick = { pair(PairEvent.Confirm(true)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchYes) })
             Button(onClick = { pair(PairEvent.Confirm(false)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchNo) })
         }

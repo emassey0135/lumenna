@@ -32,21 +32,12 @@ object Launching {
      * action, since a tile's launch names no action of its own.
      */
     fun id(intent: Intent?): String? = intent?.getStringExtra(ID)
-}
 
-/** Where the screens follow the app once it has done a launch shortcut, on the phone and the watch alike. */
-sealed interface Launched {
-    /** It opened its line: quick add. */
-    data object QuickAdd : Launched
-
-    /** It went to [place], with the details of [task] where it shows a task's. */
-    data class At(val place: Place?, val task: String?) : Launched
-}
-
-/** Has the app do the launch shortcut [id], and once it is still, says where it went. */
-suspend fun AppModel.launch(id: String): Launched? {
-    send(ShellEvent.Launch(id))
-    settle()
-    val shown = view.value ?: return null
-    return if (shown.line != null) Launched.QuickAdd else Launched.At(shown.place, shown.details?.task?.id)
+    /**
+     * What an activity was opened with ([intent]), the first time it is created with it. One the
+     * system makes again after closing it ([saved]) or opens again from Recents still carries the
+     * last intent, already answered: a launch shortcut done again, a reminder's button pressed again.
+     */
+    fun unanswered(intent: Intent?, saved: android.os.Bundle?): Intent? =
+        intent?.takeIf { saved == null && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
 }

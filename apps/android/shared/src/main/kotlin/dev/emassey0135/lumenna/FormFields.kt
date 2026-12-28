@@ -24,11 +24,11 @@ fun TaskFields.text(key: String): String? = when (key) {
 }
 
 /**
- * A choice of the task form other than the priority, by the core's key: the option's id it
- * holds now (the energy, empty for not rated; the section, empty for none), or null for a field
- * that is no such choice.
+ * A choice of the task form, by the core's key: the option's id it holds now (the energy, empty
+ * for not rated; the section, empty for none), or null for a field that is no choice.
  */
 fun TaskFields.chosen(key: String): String? = when (key) {
+    "priority" -> priority.toString()
     "energy" -> energy
     "section" -> section
     else -> null
@@ -43,6 +43,7 @@ fun TaskFields.with(key: String, value: String): TaskFields = when (key) {
     "repeat" -> copy(repeat = value)
     "estimate" -> copy(estimate = value)
     "sittings" -> copy(sittings = value)
+    "priority" -> value.toUByteOrNull()?.let { copy(priority = it) } ?: this
     "energy" -> copy(energy = value)
     "project" -> copy(project = value)
     "section" -> copy(section = value)

@@ -57,6 +57,9 @@ class WearTest {
     private val opened = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, dev.emassey0135.lumenna.ReminderOpened>?>(null)
     private val asked = mutableListOf<String>()
 
+    /** What the tile or a complication launched, as the activity hands it over. */
+    private val launched = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, String>?>(null)
+
     /** What Wear OS allows reminders, as a test says it; the system's answer when null. */
     private var access: dev.emassey0135.lumenna.ReminderAccess? = null
 
@@ -78,7 +81,7 @@ class WearTest {
                 dev.emassey0135.lumenna.LocalReminderAccess provides { context -> access ?: dev.emassey0135.lumenna.Reminders.access(context) },
                 dev.emassey0135.lumenna.LocalPlannerNow provides plannerNow.value,
             ) {
-                androidx.wear.compose.material3.MaterialTheme { WearApp(core, entry, opened) }
+                androidx.wear.compose.material3.MaterialTheme { WearApp(core, entry, opened, launched) }
             }
         }
     }
@@ -610,5 +613,53 @@ class WearTest {
         rule.runOnIdle { opened.value = 1L to dev.emassey0135.lumenna.ReminderOpened(dev.emassey0135.lumenna.Reminders.REPLAN, "", "") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lunch moves from", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(checked("Lunch moves from"))
+    }
+
+    @Test
+    fun energyTodayLaunchedStaysAskedOverToday() {
+        rule.runOnIdle { launched.value = 1L to "energy-today" }
+        rule.waitForIdle()
+        val question = rule.runOnIdle { core.app.view.value?.asking }!!.question as dev.emassey0135.lumenna.app.Question.Choose
+        said(question.title).assertExists()
+        press(question.answers.first().title)
+        rule.runOnIdle { assertEquals(null, core.app.view.value?.asking) }
+        assertTrue("the answer was taken", core.device.energyToday().level.isNotEmpty())
+    }
+
+    @Test
+    fun aRowsEditDetailsOpensTheTasksOwnScreen() {
+        core.device.addTask("call the bank")
+        rule.runOnIdle { core.changed() }
+        press("Tasks")
+        actOnMain("call the bank", "Edit details")
+        shown("Title").assertExists()
+    }
+
+    @Test
+    fun aLengthNoneOfTheUsualOnesIsSaidOrTyped() {
+        core.device.addTask("call the bank")
+        core.device.addBlock(newBlock(title = "All day", at = "00:00", minutes = 1440u, date = "today", kind = "work", repeat = null))
+        rule.runOnIdle { core.changed() }
+        press("Tasks")
+        actOnMain("call the bank", "Put in a block")
+        press("All day", substring = true)
+        val question = rule.runOnIdle { core.app.view.value?.asking }!!.question as dev.emassey0135.lumenna.app.Question.Text
+        answers += "35"
+        press(question.label)
+        rule.runOnIdle { assertEquals(null, core.app.view.value?.asking) }
+        assertEquals(35u, core.device.plan(null).blocks.single().assignments.single().plannedMins)
+    }
+
+    @Test
+    fun theDaysRowSaysItsDetailsAndWhetherItIsFolded() {
+        core.device.addTask("call the bank")
+        core.device.addBlock(newBlock(title = "All day", at = "00:00", minutes = 1440u, date = "today", kind = "work", repeat = null))
+        rule.runOnIdle { core.changed() }
+        val block = core.device.plan(null).blocks.single()
+        core.device.assign(core.device.listTasks("").rows.single().id, block.id, null, null)
+        rule.runOnIdle { core.changed() }
+        press("Today")
+        val said = stateOf("All day", substring = true)
+        assertTrue(said, "work block" in said && "expanded" in said)
     }
 }

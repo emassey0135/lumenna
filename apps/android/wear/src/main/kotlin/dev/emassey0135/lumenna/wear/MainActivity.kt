@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handle(intent)
+        handle(Launching.unanswered(intent, savedInstanceState))
         front?.created()
         Clock.update(this)
         setContent {

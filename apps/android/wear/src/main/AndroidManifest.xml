@@ -31,8 +31,11 @@
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
+        <!-- Not made again as the text size, a keyboard or the language changes: the screens lay
+             themselves out again, and what was being said or chosen stays. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|fontScale|density|locale|layoutDirection|fontWeightAdjustment|colorMode"
             android:exported="true"
             android:taskAffinity="">
             <intent-filter>
