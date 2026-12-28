@@ -192,7 +192,8 @@ pairing with `lum`.
   which may be another device's. **A folder an erasure could not be followed in is said to hold,
   perhaps, what was erased** (`erased_may_be_in`): not allowed, out of reach, a removal that
   failed, or left for another with the erasure still owed (`owed`). It is said once, when that is
-  found (`told`, kept with the folder), and shown on the Backups page until it is no longer so.
+  found (`told`, kept with the folder), and shown on the Backups page until it is no longer so, or
+  until the person has a folder no longer backed up to forgotten, which one gone for good needs.
 - **Whether reminders are on is kept in the browser's storage**, which can refuse it: the choice
   then stands for the page alone (`remindersUnkept`), which is said, and shown in Settings, only
   where opened again the browser would give the other.

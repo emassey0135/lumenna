@@ -267,10 +267,19 @@ export function onErased(then: () => void): () => void {
   return () => void listening.delete(then);
 }
 
-/** The folders said to hold, perhaps, backups of what was erased, by name. */
-export async function holdingErased(): Promise<string[]> {
+/** The folders said to hold, perhaps, backups of what was erased, by name. One no longer backed up
+ * to can be forgotten, as one gone for good has to be: nothing there is looked for or said again. */
+export async function holdingErased(): Promise<{ name: string; forget?: () => Promise<void> }[]> {
   const { chosen, before } = await given();
-  return [...(chosen ? [chosen] : []), ...before].filter((one) => one.told).map((one) => one.folder.name);
+  const forget = (one: Given) => () =>
+    inTurn(async () => {
+      const now = await given();
+      now.before = now.before.filter((other) => other !== one);
+      await keep();
+    });
+  return [...(chosen ? [chosen] : []), ...before]
+    .filter((one) => one.told)
+    .map((one) => ({ name: one.folder.name, forget: one === chosen ? undefined : forget(one) }));
 }
 
 /** Says of each folder an erasure could not be followed in that it may still hold what was erased,
