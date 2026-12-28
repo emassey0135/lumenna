@@ -1140,7 +1140,7 @@ final class LumennaUITests: XCTestCase {
     // MARK: - Reminders
 
     /// A block's Reminders lists the default, takes a phrase the core reads, asks again with
-    /// the core's reason when it cannot read one, and an own reminder swipes Remove Reminder.
+    /// the core's reason when it cannot read one, and an own reminder swipes Change Time and Remove Reminder.
     func testABlocksRemindersTakeAPhraseAndARefusedOneIsAskedAgainWithTheReason() throws {
         addBlock("Deep work")
         choose("Reminders", fromMenuOf: cell(containing: "Deep work"))
@@ -1161,7 +1161,18 @@ final class LumennaUITests: XCTestCase {
         let own = cell(containing: "10 minutes after it ends")
         XCTAssertTrue(own.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(cell(containing: "5 minutes before it starts").exists, "its own replaces the default")
+        // Its time is changed over its own words, and the list stays.
         reveal(actionsOf: own)
+        app.buttons["Change Time"].tap()
+        let time = app.alerts.textFields.firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), "asked over the list")
+        XCTAssertEqual(time.value as? String, "10m after end", "from what it is set for")
+        time.buttons["Clear text"].tap()
+        time.typeText("at end")
+        press(alertButton: "Save")
+        let changed = cell(containing: "When it ends")
+        XCTAssertTrue(changed.waitForExistence(timeout: 5), app.debugDescription)
+        reveal(actionsOf: changed)
         app.buttons["Remove Reminder"].tap()
         XCTAssertTrue(cell(containing: "5 minutes before it starts").waitForExistence(timeout: 5), "the default again")
     }

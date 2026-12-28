@@ -785,7 +785,14 @@ final class LumennaMacUITests: XCTestCase {
         sheet.buttons["Add Reminder"].click()
         XCTAssertTrue(text(containing: "When it ends", in: sheet).waitForExistence(timeout: 5))
         XCTAssertFalse(text(containing: "is not a reminder", in: sheet).exists)
-        sheet.buttons["Remove Reminder, When it ends"].click()
+        // Its time is asked over the sheet, from what it is set for, and the sheet stays.
+        sheet.buttons["Change Time, When it ends"].click()
+        let time = app.sheets.textFields.matching(NSPredicate(format: "value == 'at end'")).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
+        enter("10m after end", into: time)
+        time.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(text(containing: "10 minutes after it ends", in: sheet).waitForExistence(timeout: 5), app.debugDescription)
+        sheet.buttons["Remove Reminder, 10 minutes after it ends"].click()
         XCTAssertTrue(text(containing: "5 minutes before it starts", in: sheet).waitForExistence(timeout: 5), "the default again")
         sheetButton("Close")
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))

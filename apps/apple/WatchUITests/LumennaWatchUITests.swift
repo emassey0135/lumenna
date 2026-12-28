@@ -240,6 +240,15 @@ final class LumennaWatchUITests: XCTestCase {
         reveal(app.buttons["Add Reminder"], form: true).tap()
         let own = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'when it ends'")).firstMatch
         XCTAssertTrue(own.waitForExistence(timeout: 5) || reveal(own, form: true, upward: true).exists, app.debugDescription)
+        // Tapped, it offers its actions; its time is asked from what it is set for.
+        reveal(own, form: true, upward: true).tap()
+        reveal(app.buttons["Change Time"]).tap()
+        let time = app.textFields.matching(NSPredicate(format: "value == 'at end'")).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
+        type("10m after end", into: time, clearing: "at end".count)
+        reveal(app.buttons["Save"]).tap()
+        let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS '10 minutes after it ends'")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 5) || reveal(changed, form: true, upward: true).exists, app.debugDescription)
     }
 
     func testSettingsShowWhatSyncsAndPassAnAudit() throws {
