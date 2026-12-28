@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit, EditError, MoveTo};
+use lumenna_core::filter::Named;
 use lumenna_core::id::LabelId;
 use lumenna_core::model::{Due, Label, Priority, Recurrence, Task};
 use lumenna_core::order::OrderKey;
@@ -71,12 +72,22 @@ impl Lumenna {
     /// If the text is empty, or names a project that does not exist. An unknown label is
     /// not an error: it becomes a new label.
     pub fn add_task(&self, text: &str) -> Result<Change> {
-        self.add_task_into(text, None)
+        self.add_task_named(text, Named::default())
+    }
+
+    /// [`add_task`](Self::add_task), typed in a place: a project's or label's name two records
+    /// share is the place's own.
+    ///
+    /// # Errors
+    ///
+    /// As `add_task`.
+    pub fn add_task_named(&self, text: &str, named: Named) -> Result<Change> {
+        self.add_task_into(text, named, None)
     }
 
     /// Adds a task from a quick-add line, under `into` unless the line names a project or a
     /// section of its own.
-    pub(crate) fn add_task_into(&self, text: &str, into: Option<lumenna_core::id::SectionId>) -> Result<Change> {
+    pub(crate) fn add_task_into(&self, text: &str, named: Named, into: Option<lumenna_core::id::SectionId>) -> Result<Change> {
         if text.trim().is_empty() {
             return Err(LumennaError::new("nothing to add"));
         }
@@ -97,7 +108,7 @@ impl Lumenna {
         self.told(|store| {
             let snapshot = repaired(store);
             let mut preview =
-                parse_quick_add(text, &Known::from_snapshot(&snapshot)).resolve(&snapshot, &now);
+                parse_quick_add(text, &Known::from_snapshot(&snapshot)).resolve_named(&snapshot, &now, named);
 
             // An unknown project is an error; an unknown label is a new label. A mistyped
             // project would file the task somewhere unexpected, while a label is cheap to make.
@@ -426,7 +437,16 @@ impl Lumenna {
                 // Named twice, a new one is still one label.
                 let mut made: Vec<&str> = Vec::new();
                 for name in names.iter().map(|n| n.trim().trim_start_matches('@')).filter(|n| !n.is_empty()) {
-                    if let Some(label) = snapshot.label_by_name(name) {
+                    // Of two of one name, the one it wears already.
+                    let worn: Vec<LabelId> = snapshot
+                        .labels_of(&before)
+                        .iter()
+                        .filter(|label| lumenna_core::suggest::same_name(&label.name, name))
+                        .map(|label| label.id)
+                        .collect();
+                    if !worn.is_empty() {
+                        wearing.extend(worn);
+                    } else if let Some(label) = snapshot.label_by_name(name) {
                         wearing.insert(label.id);
                     } else if !made.iter().any(|made| lumenna_core::suggest::same_name(made, name)) {
                         made.push(name);

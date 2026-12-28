@@ -41,9 +41,10 @@ contract with every shell; this is how the app keeps it.
   those fields changed, a new block's form the form of the block made. The same Save or Add
   pressed twice sends once. `host` is for reads alone.
 - **A place shown follows its record** (`Screen::take`, which every new store goes through): a
-  place is held by its name, so when the store moves, one renamed, or a filter given another
-  query, here, on another device or by Undo, is shown by what it is called now with its row and
-  its filter kept, and one deleted goes to the tasks. Only what a person goes on to (a place
+  place is held by its record's identifier with its name and query beside it, so when the store
+  moves, one renamed, or a filter given another query, here, on another device or by Undo, is
+  read again (`Place::found`) with its row and its filter kept, and one deleted goes to the
+  tasks, never to another of its name. Opening one already gone is refused. Only what a person goes on to (a place
   renamed or made from the sidebar) is `after_place`'s.
 - **What a turn reads again is read once per store** (`Screen::worked`): the listing of the
   place shown and the day's plan, kept with the store they were read from until it, the place or

@@ -561,7 +561,7 @@ pub fn ends_unfinished(text: String, found: Completions) -> bool {
 /// `text` with `choice` put in over `start..end` (UTF-8 byte offsets, a completion's span).
 #[export]
 pub fn put_in(text: String, start: u32, end: u32, choice: String) -> String {
-    lumenna_app::typing::splice(&lumenna_app::typing::Line { text, cursor: 0 }, start, end, &choice).text
+    lumenna_app::typing::splice(&lumenna_app::typing::Line { text, ..Default::default() }, start, end, &choice).text
 }
 
 /// What doing `how` to a dialog's control that sends `sends`, holding `value`, sends, in order

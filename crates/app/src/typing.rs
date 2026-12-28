@@ -2,6 +2,7 @@
 
 use crux_core::Command;
 use crux_core::render::render;
+use lumenna_core::filter::Named;
 use lumenna_records::types::{Completions, Preview};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,9 @@ pub struct Line {
     pub text: String,
     /// The cursor, in UTF-8 bytes.
     pub cursor: u32,
+    /// What a name two records share names in it: the record of the place it was opened over,
+    /// whichever is shown since.
+    pub named: Named,
 }
 
 /// The line as shown, with what it will add and what fits at the cursor.
@@ -71,7 +75,7 @@ pub fn splice(line: &Line, start: u32, end: u32, text: &str) -> Line {
     out.push_str(text);
     out.push_str(&line.text[end..]);
     let cursor = u32::try_from(start + text.len()).unwrap_or(u32::MAX);
-    Line { text: out, cursor }
+    Line { text: out, cursor, named: line.named }
 }
 
 /// Whether `text`, entered whole, ends in a name begun and not finished (`#wo`, when the project
@@ -84,6 +88,14 @@ pub fn ends_unfinished(text: &str, found: &Completions) -> bool {
     !partial.is_empty() && !found.candidates.is_empty() && !found.candidates.iter().any(|candidate| candidate.text.to_lowercase() == partial)
 }
 
+impl Screen {
+    /// What a name two records share names in a line typed now: the place shown's own record, but
+    /// none from Home, which is no place.
+    pub(crate) fn named_here(&self) -> Named {
+        if self.home { Named::default() } else { self.place().named() }
+    }
+}
+
 impl Lumenna {
     pub(crate) fn typing(&self, event: Typing, model: &mut Screen) -> Command<Effect, Event> {
         match event {
@@ -91,7 +103,7 @@ impl Lumenna {
                 // From Home, the Inbox: Home is no place, whatever it was opened over.
                 let text = if model.home { String::new() } else { model.place().quick_add_prefix() };
                 let cursor = u32::try_from(text.len()).unwrap_or(u32::MAX);
-                model.line = Some(Line { text, cursor });
+                model.line = Some(Line { text, cursor, named: model.named_here() });
                 model.add_refused = None;
                 model.adding = None;
             }
@@ -100,7 +112,8 @@ impl Lumenna {
                 if model.line.as_ref().is_some_and(|line| line.text != text) {
                     model.adding = None;
                 }
-                model.line = Some(Line { text, cursor });
+                let named = model.line.as_ref().map_or_else(|| model.named_here(), |line| line.named);
+                model.line = Some(Line { text, cursor, named });
             }
             Typing::Choose(index) => {
                 let (Some(line), Some(store)) = (&model.line, &model.store) else { return Command::done() };

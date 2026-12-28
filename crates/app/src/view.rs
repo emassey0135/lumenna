@@ -191,7 +191,7 @@ pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateT
         Place::Upcoming => Some(lumenna_records::lists::upcoming(snapshot, now)),
         Place::Review => Some(lumenna_records::review::review(snapshot, now)),
         Place::Report => Some(lumenna_records::report::report(snapshot, now)),
-        _ => Some(lists::tasks(snapshot, query, now)),
+        _ => Some(lists::tasks_in(snapshot, place, query, now)),
     }
 }
 
@@ -374,7 +374,7 @@ fn shown(model: &Screen) -> ViewModel {
         reminders_heading: None,
         line: model.line.as_ref().map(|line| {
             let style = model.style.unwrap_or(crate::proposal::default_style());
-            let preview = lumenna_records::text::preview_in(&store.snapshot, &line.text, &store.now, style);
+            let preview = lumenna_records::text::preview_named(&store.snapshot, &line.text, &store.now, style, line.named);
             crate::typing::LineView {
                 text: line.text.clone(),
                 cursor: line.cursor,
@@ -475,10 +475,11 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
 /// task's own when it is archived, so the field does not lose it.
 fn projects_for(task: &lumenna_records::types::TaskDetail, snapshot: &lumenna_core::snapshot::Snapshot) -> Vec<lumenna_records::Choice> {
     let mut projects = lumenna_records::tree::project_options(snapshot);
-    if let Some(own) = &task.project
+    if let Some(name) = &task.project
+        && let own = task.project_choice.as_ref().unwrap_or(name)
         && !projects.iter().any(|project| &project.id == own)
     {
-        projects.push(lumenna_records::Choice { id: own.clone(), title: own.clone(), ..lumenna_records::Choice::default() });
+        projects.push(lumenna_records::Choice { id: own.clone(), title: name.clone(), ..lumenna_records::Choice::default() });
     }
     projects
 }

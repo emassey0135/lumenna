@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crux_core::Command;
 use crux_core::render::render;
 use jiff::civil::Date;
-use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
 use lumenna_records::places::Place;
 
@@ -17,27 +16,6 @@ use crate::{Announce, DayView, Effect, Event, Item, blockform, day, details, due
 
 /// A screen's identifier: the window, buffer or tab showing it. Screen 0 is every shell's first.
 pub type ScreenId = u32;
-
-/// Where `place` is in the store `new`, having been named by the store `old`: a project, label or
-/// saved filter is held by its name (a filter by its query too), and this is what its record has
-/// now, whoever changed it. None once its record is gone and nothing else took the name.
-fn followed(place: &Place, old: &Snapshot, new: &Snapshot) -> Option<Place> {
-    /// The record called `name`: its own, whatever it is called now, else one that has the name.
-    fn record<'a, K: Ord, R>(name: &str, old: &BTreeMap<K, R>, new: &'a BTreeMap<K, R>, called: impl Fn(&R) -> Option<&str>) -> Option<&'a R> {
-        old.iter()
-            .find(|(_, record)| called(record) == Some(name))
-            .and_then(|(id, _)| new.get(id))
-            .filter(|record| called(record).is_some())
-            .or_else(|| new.values().find(|record| called(record) == Some(name)))
-    }
-    match place {
-        Place::Project(name) => record(name, &old.projects, &new.projects, |p| p.deleted_at.is_none().then_some(p.name.as_str())).map(|p| Place::Project(p.name.clone())),
-        Place::Label(name) => record(name, &old.labels, &new.labels, |l| l.deleted_at.is_none().then_some(l.name.as_str())).map(|l| Place::Label(l.name.clone())),
-        Place::Filter { name, .. } => record(name, &old.saved_filters, &new.saved_filters, |f| f.deleted_at.is_none().then_some(f.name.as_str()))
-            .map(|f| Place::Filter { name: f.name.clone(), query: f.query.clone() }),
-        other => Some(other.clone()),
-    }
-}
 
 /// Everything the app holds: its screens, each over what the device holds alike.
 #[derive(Debug)]
@@ -383,46 +361,24 @@ impl Screen {
         }
     }
 
-    /// Takes the store as it now is. The place shown, and each left to be gone back to, is
-    /// followed to where its record now is ([`followed`]): renamed here or on another device,
-    /// or put back by Undo, its row in hand and its filter stay; one deleted leaves the tasks.
+    /// Takes the store as it now is. The place shown, and each left to be gone back to, is its
+    /// record's, whatever that is called now ([`Place::found`]): renamed here or on another
+    /// device, or put back by Undo, its row in hand and its filter stay; one deleted leaves the
+    /// tasks.
     pub(crate) fn take(&mut self, store: Arrival) {
-        let Some(old) = self.store.replace(store.clone()) else { return };
-        let (old, new) = (&old.snapshot, &store.snapshot);
-        if Arc::ptr_eq(old, new) {
+        let new = Arc::clone(&store.snapshot);
+        if self.store.replace(store).is_some_and(|old| Arc::ptr_eq(&old.snapshot, &new)) {
             return;
         }
-        // The sidebar's row in hand is its record's, whatever the record is called now, and whichever
-        // of two of one name it is.
-        if let Some(held) = &mut self.sidebar_held.key
-            && let Some((id, _)) = lumenna_records::places::record_keys(old).iter().find(|(_, key)| *key == held)
-            && let Some(key) = lumenna_records::places::record_keys(new).remove(id)
-        {
-            *held = key;
-        }
-        self.left = std::mem::take(&mut self.left).into_iter().filter_map(|(place, left)| Some((followed(&place, old, new)?, left))).collect();
+        self.left = std::mem::take(&mut self.left).into_iter().filter_map(|(place, left)| Some((place.found(&new).ok()?, left))).collect();
         let Some(shown) = self.place.clone() else { return };
-        match followed(&shown, old, new) {
-            Some(place) => self.place = Some(place),
-            None => {
+        match shown.found(&new) {
+            Ok(place) => self.place = Some(place),
+            Err(_) => {
                 self.follow(Place::Tasks);
                 self.left.remove(&shown);
             }
         }
-    }
-
-    /// Goes to `place`, the record `id`'s: of two of one name, its own row is in hand in the
-    /// sidebar, so what is done to the place shown is done to it.
-    pub(crate) fn go_to(&mut self, place: Place, id: &str) {
-        use lumenna_records::places::{is_key_of, record_keys};
-        let keys = self.store.as_ref().map(|store| record_keys(&store.snapshot)).unwrap_or_default();
-        if keys.values().filter(|key| is_key_of(key, &place)).count() > 1
-            && let Some(key) = keys.get(id)
-        {
-            let shown = self.side_keys(crate::Side::Sidebar);
-            self.sidebar_held.hold(key, &shown);
-        }
-        self.go(place);
     }
 
     /// Goes to `place` as what was done to it leads there, the person staying where they act: in
@@ -498,7 +454,7 @@ impl Screen {
     pub(crate) fn reveal(&mut self, id: &str) -> bool {
         let Some(snapshot) = self.store.as_ref().map(|store| Arc::clone(&store.snapshot)) else { return false };
         let Some(task) = lumenna_records::resolve::task_id(&snapshot, id).ok().and_then(|id| snapshot.tasks.get(&id)) else { return false };
-        let project = snapshot.projects.get(&task.project_id).map(|project| Place::Project(project.name.clone()));
+        let project = snapshot.projects.get(&task.project_id).map(Place::project);
         let key = task.id.to_string();
         let mut over = task.parent_id;
         for _ in 0..snapshot.tasks.len() {

@@ -13,6 +13,7 @@ use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::places::Place;
 
 /// One thing a platform's search can find.
 #[boltffi::data]
@@ -112,20 +113,14 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
             found.push(task_document(snapshot, &facts, task, now));
         }
     }
-    let projects: Vec<_> = snapshot.projects.values().filter(|p| p.deleted_at.is_none()).collect();
-    for project in projects.iter().filter(|p| !p.archived && !p.is_inbox) {
-        let launch = launch_of("project", &project.id.to_string(), &project.name, projects.iter().map(|p| p.name.as_str()));
-        found.push(named(SearchKind::Project, launch, &project.name, "Project"));
+    for project in snapshot.projects.values().filter(|p| p.deleted_at.is_none() && !p.archived && !p.is_inbox) {
+        found.push(named(SearchKind::Project, &Place::project(project), "Project"));
     }
-    let labels: Vec<_> = snapshot.labels.values().filter(|l| l.deleted_at.is_none()).collect();
-    for label in &labels {
-        let launch = launch_of("label", &label.id.to_string(), &label.name, labels.iter().map(|l| l.name.as_str()));
-        found.push(named(SearchKind::Label, launch, &label.name, "Label"));
+    for label in snapshot.labels.values().filter(|l| l.deleted_at.is_none()) {
+        found.push(named(SearchKind::Label, &Place::label(label), "Label"));
     }
-    let filters: Vec<_> = snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()).collect();
-    for filter in &filters {
-        let launch = launch_of("filter", &filter.id.to_string(), &filter.name, filters.iter().map(|f| f.name.as_str()));
-        found.push(named(SearchKind::Filter, launch, &filter.name, &filter.query));
+    for filter in snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()) {
+        found.push(named(SearchKind::Filter, &Place::filter(filter), &filter.query));
     }
     for series in snapshot.series.values().filter(|s| s.deleted_at.is_none()) {
         let id = format!("block:{}", series.id);
@@ -185,15 +180,9 @@ pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<V
     Ok(found)
 }
 
-/// What opens the record `id` called `name`: `project:<name>`, which stays its own wherever a
-/// platform keeps it, or by its identifier where another of `names`, its kind's, is the same.
-fn launch_of<'a>(prefix: &str, id: &str, name: &str, names: impl Iterator<Item = &'a str>) -> String {
-    let shared = names.filter(|other| lumenna_core::suggest::same_name(other, name)).nth(1).is_some();
-    format!("{prefix}:{}", if shared { id } else { name })
-}
-
-fn named(kind: SearchKind, launch: String, name: &str, line: &str) -> SearchDocument {
-    SearchDocument { id: launch.clone(), kind, title: name.to_owned(), line: line.to_owned(), keywords: Vec::new(), due: None, launch, task: None }
+/// A place's document, named by its record's identifier: a rename leaves it the same document.
+fn named(kind: SearchKind, place: &Place, line: &str) -> SearchDocument {
+    SearchDocument { id: place.id(), kind, title: place.title(), line: line.to_owned(), keywords: Vec::new(), due: None, launch: place.id(), task: None }
 }
 
 fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, task: &lumenna_core::model::Task, now: &ZonedDateTime) -> SearchDocument {

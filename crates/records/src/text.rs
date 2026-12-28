@@ -2,6 +2,7 @@
 //! snapshot.
 
 use jiff::ZonedDateTime;
+use lumenna_core::filter::Named;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_parse::complete::{self, complete};
 use lumenna_parse::quickadd::{Known, parse_quick_add};
@@ -34,11 +35,18 @@ pub fn preview(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Preview 
 /// [`preview`], its times said in `style`, the clock the app says every other time in.
 #[must_use]
 pub fn preview_in(snapshot: &Snapshot, text: &str, now: &ZonedDateTime, style: crate::proposals::TimeStyle) -> Preview {
+    preview_named(snapshot, text, now, style, Named::default())
+}
+
+/// [`preview_in`] of a line typed in a place, whose own record a name two share names
+/// ([`crate::places::Place::named`]).
+#[must_use]
+pub fn preview_named(snapshot: &Snapshot, text: &str, now: &ZonedDateTime, style: crate::proposals::TimeStyle, named: Named) -> Preview {
     let twelve_hour = style == crate::proposals::TimeStyle::TwelveHour;
     if let Some(block) = lumenna_parse::block::parse_block_line(text) {
         return block_preview(snapshot, block, now, twelve_hour);
     }
-    let mut resolved = parse_quick_add(text, &Known::from_snapshot(snapshot)).resolve(snapshot, now);
+    let mut resolved = parse_quick_add(text, &Known::from_snapshot(snapshot)).resolve_named(snapshot, now, named);
     resolved.twelve_hour = twelve_hour;
     Preview::of(&resolved, snapshot)
 }

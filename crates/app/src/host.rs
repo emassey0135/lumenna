@@ -50,6 +50,8 @@ pub enum HostRequest {
     AddTask {
         /// The line as typed, a place's own start included.
         text: String,
+        /// What a name two records share names in it.
+        named: lumenna_core::filter::Named,
     },
     /// Save a task's details: only what changed.
     EditTask {

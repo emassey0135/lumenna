@@ -9,7 +9,7 @@ use lumenna_app::{
 };
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::Lumenna;
-use lumenna_records::places::Place;
+use lumenna_records::places::{Place, SidebarKind};
 use lumenna_records::{ActionKind, Answer, Question};
 
 /// A request of the network: its id, what it asks, and the way to answer it until answered.
@@ -157,6 +157,13 @@ impl App {
     /// The titles of the rows shown, folded rows left out.
     fn titles(&self) -> Vec<String> {
         self.items().into_iter().filter(|item| !item.hidden).map(|item| item.row.title).collect()
+    }
+
+    /// The place called `name`, as the sidebar lists it: the first of two of one name.
+    fn place(&self, name: &str) -> Place {
+        let entry = self.view().sidebar.into_iter().find(|entry| entry.title == name).unwrap_or_else(|| panic!("no place called {name}"));
+        let SidebarKind::Place(place) = entry.kind else { panic!("{name} is a heading") };
+        place
     }
 
     fn id_of(&self, title: &str) -> String {
@@ -904,16 +911,16 @@ fn a_label_merged_from_its_place_and_a_filter_requeried_follow_to_the_place_by_i
     app.session.tick();
     app.add("Call the bank @cals");
     app.add("Call home @calls");
-    app.send(Event::Open(Place::Label("cals".to_owned())));
+    app.send(Event::Open(app.place("cals")));
     app.send(sidebar_action(&app, "cals", ActionKind::MergeInto));
     let choices = app.view().asking.expect("the pick").choices.expect("what it offers");
     let calls = choices.choices.iter().find(|c| c.title == "calls").expect("calls is offered");
     app.send(Event::Answer(Answer::Picked { id: calls.id.clone(), length: None }));
-    assert_eq!(app.view().place, Some(Place::Label("calls".to_owned())), "named, though the pick answered by identifier");
+    assert_eq!(app.view().place, Some(app.place("calls")), "named, though the pick answered by identifier");
 
     app.send(sidebar_action(&app, "Urgent", ActionKind::ChangeQuery));
     app.send(Event::Answer(Answer::Text { text: "p2".to_owned() }));
-    assert!(matches!(app.view().place, Some(Place::Filter { name, query }) if name == "Urgent" && query == "p2"));
+    assert!(matches!(app.view().place, Some(Place::Filter { name, query, .. }) if name == "Urgent" && query == "p2"));
 }
 
 #[test]
@@ -948,7 +955,7 @@ fn renaming_a_project_goes_to_it_and_deleting_it_goes_to_tasks() {
     app.session.tick();
     app.send(sidebar_action(&app, "Work", ActionKind::Rename));
     app.send(Event::Answer(Answer::Text { text: "Office".to_owned() }));
-    assert_eq!(app.view().place, Some(Place::Project("Office".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("Office")));
     app.send(sidebar_action(&app, "Office", ActionKind::Delete));
     app.send(Event::Answer(Answer::Picked { id: "keep".to_owned(), length: None }));
     assert_eq!(app.view().place, Some(Place::Tasks));
@@ -1022,7 +1029,7 @@ fn a_new_saved_filter_asks_its_name_then_its_query_and_goes_to_it() {
     assert_eq!(label, "Query");
     app.send(Event::Answer(Answer::Text { text: "p1".to_owned() }));
     assert_eq!(app.view().asking, None);
-    assert_eq!(app.view().place, Some(Place::Filter { name: "Urgent".to_owned(), query: "p1".to_owned() }));
+    assert_eq!(app.view().place, Some(app.place("Urgent")));
 }
 
 #[test]
@@ -1508,7 +1515,8 @@ fn another_days_question_and_the_pick_it_leads_back_to_are_each_a_new_question()
 #[test]
 fn a_key_a_side_lists_row_does_not_offer_is_refused_there_in_the_cores_words() {
     let mut app = App::new();
-    app.send(Event::Hold(lumenna_app::Side::Sidebar, "place:Project(\"Inbox\")".to_owned()));
+    let inbox = sidebar_key(&app, "Inbox");
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, inbox));
     let shell = app.send(Event::Run(vec![ActionKind::Rename]));
     assert!(said(&shell).iter().any(|s| s.starts_with("The Inbox keeps its name")), "{shell:?}");
 }
@@ -2054,9 +2062,9 @@ fn a_launch_opens_what_it_names_and_what_now_asks_its_question_on_today() {
     app.session.tick();
     app.add("Buy milk @errands");
     app.send(Event::Launch("project:Work".to_owned()));
-    assert_eq!(app.view().place, Some(Place::Project("Work".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("Work")));
     app.send(Event::Launch("label:errands".to_owned()));
-    assert_eq!(app.view().place, Some(Place::Label("errands".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("errands")));
     app.send(Event::Launch("filter:Urgent".to_owned()));
     assert!(matches!(app.view().place, Some(Place::Filter { name, .. }) if name == "Urgent"));
     store.delete_filter("Urgent").unwrap();
@@ -2665,14 +2673,14 @@ fn a_place_renamed_or_made_from_home_leaves_home_shown_its_row_in_hand() {
     let mut app = App::new();
     Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Wrok", None).unwrap();
     app.session.tick();
-    app.send(Event::Open(Place::Project("Wrok".to_owned())));
+    app.send(Event::Open(app.place("Wrok")));
     app.send(Event::Home);
     app.send(sidebar_action(&app, "Wrok", ActionKind::Rename));
     app.send(Event::Answer(Answer::Text { text: "Work".to_owned() }));
     let view = app.view();
     assert!(view.home.is_some(), "renaming a place on Home is not opening it");
-    assert_eq!(view.place, Some(Place::Project("Work".to_owned())), "the place beneath follows it");
-    let work = lumenna_records::places::SidebarEntry::key_of(&lumenna_records::places::SidebarKind::Place(Place::Project("Work".to_owned())));
+    assert_eq!(view.place, Some(app.place("Work")), "the place beneath follows it");
+    let work = lumenna_records::places::SidebarEntry::key_of(&lumenna_records::places::SidebarKind::Place(app.place("Work")));
     assert_eq!(view.sidebar_held.focus.as_ref(), Some(&work), "its row in hand follows it");
     let heading = app.view().sidebar.into_iter().find(|e| e.title == "Projects").unwrap();
     let new = heading.offered.into_iter().find(|a| a.kind == ActionKind::New).unwrap();
@@ -2697,7 +2705,7 @@ fn new_project_inside_is_the_project_shown_offering_it() {
     let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     store.add_project("Work", None).unwrap();
     app.session.tick();
-    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Open(app.place("Work")));
     let action = app.view().screen_actions.into_iter().find(|action| action.id == "new-project-inside").expect("offered");
     assert!(action.enabled && action.asks && !action.shell);
     app.send(Event::Key("new-project-inside".to_owned()));
@@ -2828,7 +2836,7 @@ fn a_question_that_asks_for_a_line_answers_with_what_is_typed_when_pressed() {
     let yes = control(&dialog, "yes");
     assert_eq!(yes.sends, ControlSends::Answer, "its button answers with the line's text");
     work(&mut app, &yes, "Office", ControlMove::Pressed);
-    assert_eq!(app.view().place, Some(Place::Project("Office".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("Office")));
 }
 
 #[test]
@@ -2845,7 +2853,7 @@ fn a_pick_is_a_list_of_its_choices_answered_by_the_one_chosen() {
     let work_id = list.options.iter().find(|option| option.title.starts_with("Work")).expect("Work is offered").id.clone();
     work(&mut app, &list, &work_id, ControlMove::Set);
     assert!(app.view().asking.is_none());
-    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Open(app.place("Work")));
     assert_eq!(app.titles(), ["Buy milk"]);
 }
 
@@ -3036,7 +3044,7 @@ fn new_task_from_home_starts_in_the_inbox_whatever_place_is_beneath() {
     let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     store.add_project("Work", None).unwrap();
     app.session.tick();
-    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Open(app.place("Work")));
     app.send(Event::Home);
     assert_eq!(app.view().quick_add, "");
     app.send(Event::Letter("a".to_owned()));
@@ -3153,7 +3161,7 @@ fn a_task_not_yet_started_or_someday_is_left_out_of_tasks_but_kept_in_its_projec
     app.add("Buy milk");
     app.send(Event::Open(Place::Tasks));
     assert_eq!(app.titles(), ["Buy milk"]);
-    app.send(Event::Open(Place::Project("Inbox".to_owned())));
+    app.send(Event::Open(app.place("Inbox")));
     let titles = app.titles();
     assert!(titles.contains(&"Draft the essay".to_owned()) && titles.contains(&"Learn the cello".to_owned()), "{titles:?}");
     let cello = app.items().into_iter().find(|i| i.row.title == "Learn the cello").unwrap();
@@ -3372,7 +3380,7 @@ fn sectioned() -> App {
     store.add_section("Work", "Final").unwrap();
     app.session.tick();
     app.add("Write report #Work");
-    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Open(app.place("Work")));
     app.send(Event::Focus(app.id_of("Write report")));
     app
 }
@@ -3447,7 +3455,7 @@ fn move_to_section_is_on_the_task_menu_and_runs_the_rows_own() {
 
     // A task in a project with no sections has nothing to move to.
     app.add("Water the plants #Home");
-    app.send(Event::Open(Place::Project("Home".to_owned())));
+    app.send(Event::Open(app.place("Home")));
     app.send(Event::Focus(app.id_of("Water the plants")));
     let state = app.view().commands.into_iter().find(|command| command.id == "move-to-section").unwrap();
     assert!(!state.enabled);
@@ -3612,9 +3620,9 @@ fn undoing_a_rename_follows_the_project_shown_back_to_its_name() {
     app.session.tick();
     app.send(sidebar_action(&app, "Work", ActionKind::Rename));
     app.send(Event::Answer(Answer::Text { text: "Office".to_owned() }));
-    assert_eq!(app.view().place, Some(Place::Project("Office".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("Office")));
     app.send(Event::Undo);
-    assert_eq!(app.view().place, Some(Place::Project("Work".to_owned())));
+    assert_eq!(app.view().place, Some(app.place("Work")));
 }
 
 #[test]
@@ -3626,25 +3634,25 @@ fn a_place_renamed_requeried_or_deleted_elsewhere_is_followed_and_keeps_its_row_
     store.add_filter("Soon", "p1").unwrap();
     app.add("Buy milk #Work p1");
     app.add("Call Sam #Work p1");
-    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Open(app.place("Work")));
     app.send(Event::Filter("#Work p1".to_owned()));
     let last = app.items()[1].row.id.clone();
     app.send(Event::Focus(last.clone()));
-    app.send_on(1, Event::Open(Place::Project("Work".to_owned())));
+    app.send_on(1, Event::Open(app.place("Work")));
 
     store.rename_project("Work", "Office").unwrap();
     app.session.tick();
     let view = app.view();
-    assert_eq!(view.place, Some(Place::Project("Office".to_owned())));
+    assert_eq!(view.place, Some(app.place("Office")));
     assert_eq!((view.focus, view.title.as_str()), (Some(last), "Office"));
-    assert_eq!(app.view_on(1).place, Some(Place::Project("Office".to_owned())), "on every screen");
+    assert_eq!(app.view_on(1).place, Some(app.place("Office")), "on every screen");
     assert_eq!(app.view_on(1).list.unwrap().items.len(), 2);
 
     // Left while another is shown, it opens again as it was left.
     app.send(Event::Open(Place::Blocks));
     store.rename_project("Office", "Studio").unwrap();
     app.session.tick();
-    app.send(Event::Open(Place::Project("Studio".to_owned())));
+    app.send(Event::Open(app.place("Studio")));
     assert_eq!(app.view().query, "#Work p1", "its filter kept");
 
     let soon = |app: &App| app.view().sidebar.into_iter().find(|e| e.title == "Soon").unwrap().kind;
@@ -3970,7 +3978,7 @@ fn a_key_names_its_row_without_a_word_first_of_which_is_in_hand() {
     assert_eq!(renames, Some((ActionKind::Rename, lumenna_records::Subject::Project)));
     app.send(Event::Cancel);
     app.send(key_on(ActingOn::Held(lumenna_app::Side::Sidebar, garden), "open"));
-    assert_eq!(app.view().place, Some(Place::Project("Garden".to_owned())), "Enter opens it");
+    assert_eq!(app.view().place, Some(app.place("Garden")), "Enter opens it");
     let shell = app.send(key_on(ActingOn::Held(lumenna_app::Side::Sidebar, "place:gone".to_owned()), "delete"));
     assert_eq!(said(&shell), [GONE]);
 }
@@ -4377,48 +4385,136 @@ fn the_place_in_hand_in_the_sidebar_stays_its_own_though_an_older_one_of_its_nam
     assert_eq!(live(&app, &[older.id.to_string(), mine]), [true, false], "the one in hand");
 }
 
+/// The two places called `name`, in the order the sidebar has them.
+fn twin_places(app: &App, name: &str) -> [Place; 2] {
+    let places: Vec<Place> = called(app, name)
+        .into_iter()
+        .map(|entry| match entry.kind {
+            SidebarKind::Place(place) => place,
+            SidebarKind::Group(_) => panic!("{name} is a heading"),
+        })
+        .collect();
+    places.try_into().unwrap()
+}
+
 #[test]
-fn a_search_result_of_a_name_two_places_have_puts_its_own_in_hand_and_one_of_a_name_alone_is_as_it_was() {
+fn a_search_result_opens_its_own_of_two_places_of_one_name_and_an_old_one_of_a_name_alone_still_opens() {
     let mut app = App::new();
     let ids = twins(&app);
     let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     store.add_project("Garden", None).unwrap();
     app.session.tick();
     let mut seen = std::collections::BTreeSet::new();
-    for ((title, ids), place) in ["Work", "calls", "Urgent"].into_iter().zip(&ids).zip([
-        Place::Project("Work".to_owned()),
-        Place::Label("calls".to_owned()),
-        Place::Filter { name: "Urgent".to_owned(), query: "p1".to_owned() },
-    ]) {
-        for (found, id) in store.search_results(title).unwrap().into_iter().zip(ids) {
+    for (title, ids) in ["Work", "calls", "Urgent"].into_iter().zip(&ids) {
+        let places = twin_places(&app, title);
+        for ((found, id), place) in store.search_results(title).unwrap().into_iter().zip(ids).zip(places) {
             assert!(seen.insert(found.id.clone()), "{} is one document alone", found.id);
             assert_eq!(found.title, title);
+            assert!(found.launch.ends_with(id.as_str()), "by its identifier: {}", found.launch);
             app.send(Event::Launch(found.launch));
-            assert_eq!(app.view().place, Some(place.clone()));
-            app.send(Event::KeyOn(ActingOn::Held(lumenna_app::Side::Sidebar, app.view().sidebar_held.focus.unwrap()), "delete".to_owned()));
-            assert_eq!(app.view().asking.unwrap().action.unwrap().target, *id, "its own row in the sidebar");
-            app.send(Event::Cancel);
+            assert_eq!(app.view().place, Some(place));
         }
     }
     assert_eq!(seen.len(), 6);
-    assert_eq!(store.search_results("Garden").unwrap()[0].launch, "project:Garden");
-    // One given out while its name was its own still opens the place.
-    app.send(Event::Launch("project:Work".to_owned()));
-    assert_eq!(app.view().place, Some(Place::Project("Work".to_owned())));
+    // What an older build gave out or kept holds the name: one record has it, and it opens.
+    app.send(Event::Launch("project:Garden".to_owned()));
+    assert_eq!(app.view().place, Some(app.place("Garden")));
+    // Two have it: neither is guessed at.
+    let shell = app.send(Event::Launch("project:Work".to_owned()));
+    assert_eq!(app.view().place, Some(app.place("Garden")));
+    assert_eq!(said(&shell), ["More than one project is called Work. Open the one you mean from the list of places."]);
 }
 
 #[test]
-fn a_new_section_goes_to_the_one_in_hand_of_two_projects_of_the_name_shown() {
+fn each_of_two_places_of_one_name_shows_only_its_own_and_a_task_added_there_lands_there() {
+    let mut app = App::new();
+    twins(&app);
+    for name in ["Work", "calls"] {
+        let [first, second] = twin_places(&app, name);
+        for (place, title) in [(&second, "Second"), (&first, "First")] {
+            app.send(Event::Open(place.clone()));
+            let start = app.view().quick_add;
+            app.send(Event::QuickAdd(format!("{start}{title} {name}")));
+        }
+        for (place, title) in [(&first, "First"), (&second, "Second")] {
+            app.send(Event::Open(place.clone()));
+            assert_eq!(app.titles(), [format!("{title} {name}")], "{title} of {name} shows only its own");
+        }
+        app.send(Event::Open(Place::Tasks));
+        app.send(Event::Filter(first.query()));
+        assert_eq!(app.titles().len(), 2, "elsewhere a filter's name is every record's that has it");
+    }
+}
+
+#[test]
+fn a_new_section_goes_to_the_one_shown_of_two_projects_of_one_name_and_heads_only_its_list() {
     let mut app = App::new();
     let [projects, ..] = twins(&app);
-    let rows = called(&app, "Work");
-    for (row, id) in rows.iter().zip(&projects) {
-        app.send(Event::Hold(lumenna_app::Side::Sidebar, row.key.clone()));
-        app.send(Event::Open(Place::Project("Work".to_owned())));
+    for (place, id) in twin_places(&app, "Work").iter().zip(&projects) {
+        app.send(Event::Open(place.clone()));
         app.send(Event::Key("new-section".to_owned()));
         assert_eq!(app.view().asking.unwrap().action.unwrap().target, *id);
-        app.send(Event::Cancel);
+        app.send(Event::Answer(Answer::Text { text: format!("Of {id}") }));
+        assert_eq!(app.titles(), [format!("Of {id}")], "its own section, not the other's");
     }
+}
+
+#[test]
+fn a_task_in_the_second_of_two_projects_of_one_name_is_shown_in_it_and_moves_between_them_by_its_form() {
+    let mut app = App::new();
+    let [projects, ..] = twins(&app);
+    let [first, second] = twin_places(&app, "Work");
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_section(&projects[1], "Drafts").unwrap();
+    app.session.tick();
+    app.send(Event::Open(second));
+    app.send(Event::QuickAdd("#Work Letter".to_owned()));
+    let letter = app.id_of("Letter");
+    app.send(Event::Focus(letter));
+    let details = app.view().details.unwrap();
+    assert_eq!(details.projects.iter().filter(|p| p.title == "Work").count(), 2);
+    let held = details.projects.iter().find(|p| p.id == details.fields.project).unwrap();
+    assert_eq!((held.id.as_str(), held.title.as_str()), (projects[1].as_str(), "Work"));
+    assert!(details.form.iter().any(|field| field.key == "section"), "the sections of its own project");
+    assert!(!details.dirty);
+    app.send(Event::Details(DetailsEvent::Field { key: "project".to_owned(), value: "Work".to_owned() }));
+    app.send(Event::Details(DetailsEvent::Save));
+    app.send(Event::Open(first));
+    assert_eq!(app.titles(), ["Letter"]);
+}
+
+#[test]
+fn the_second_of_two_labels_of_one_name_stays_worn_when_the_form_changes_another() {
+    let mut app = App::new();
+    twins(&app);
+    let [_, second] = twin_places(&app, "calls");
+    app.send(Event::Open(second.clone()));
+    app.send(Event::QuickAdd("@calls Ring Sam".to_owned()));
+    let task = app.id_of("Ring Sam");
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store
+        .edit_task(&task, lumenna_host::TaskEdit { labels: Some(vec!["calls".to_owned(), "soon".to_owned()]), ..Default::default() })
+        .unwrap();
+    app.session.tick();
+    app.send(Event::Open(second));
+    assert_eq!(app.titles(), ["Ring Sam"]);
+}
+
+#[test]
+fn a_place_stays_its_own_records_though_another_takes_its_name_and_one_gone_is_refused() {
+    let mut app = App::new();
+    twins(&app);
+    let [first, second] = twin_places(&app, "Work");
+    app.send(Event::Open(second.clone()));
+    let action = short(&called(&app, "Work")[1].offered, ActionKind::Delete);
+    app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, called(&app, "Work")[1].key.clone()), action));
+    app.send(Event::Answer(Answer::Picked { id: "trash".to_owned(), length: None }));
+    assert_eq!(app.view().place, Some(Place::Tasks), "never the other of its name");
+    let shell = app.send(Event::Open(second));
+    assert_eq!(app.view().place, Some(Place::Tasks));
+    assert_eq!(said(&shell), [lumenna_records::no_longer_here()]);
+    app.send(Event::Open(first.clone()));
+    assert_eq!(app.view().place, Some(first));
 }
 
 #[test]

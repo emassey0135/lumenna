@@ -44,18 +44,20 @@ class SearchTest(unittest.TestCase):
     def test_gnome_shell_finds_tasks_and_projects_and_reads_each_as_the_core_words_it(self):
         (found,) = self.call(PROVIDER, "GetInitialResultSet", GLib.Variant("(as)", (["milk"],)))
         self.assertTrue(found[0].startswith("task:"), found)
-        self.assertIn("project:Milkround", found)
+        projects = [result for result in found if result.startswith("project:")]
+        self.assertEqual(len(projects), 1, found)
         self.assertFalse(any("bank" in result for result in found))
         (metas,) = self.call(PROVIDER, "GetResultMetas", GLib.Variant("(as)", (found,)))
         names = [meta["name"] for meta in metas]
         self.assertEqual(names[0], "Buy milk")
         self.assertIn("tomorrow", metas[0]["description"])
         (narrowed,) = self.call(PROVIDER, "GetSubsearchResultSet", GLib.Variant("(asas)", (found, ["milkr"])))
-        self.assertEqual(narrowed, ["project:Milkround"])
+        self.assertEqual(narrowed, projects)
 
     def test_activating_a_result_opens_it_in_the_app(self):
         self.session.press("Control+1", wait=1)
-        self.call(PROVIDER, "ActivateResult", GLib.Variant("(sasu)", ("project:Milkround", ["milk"], 0)))
+        (found,) = self.call(PROVIDER, "GetInitialResultSet", GLib.Variant("(as)", (["milkround"],)))
+        self.call(PROVIDER, "ActivateResult", GLib.Variant("(sasu)", (found[0], ["milkround"], 0)))
         self.session.wait_for_window("Milkround – Lumenna")
 
     def test_krunner_finds_the_same_and_runs_a_match(self):
@@ -68,7 +70,7 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(relevance, sorted(relevance, reverse=True), "most fitting first")
         (actions,) = self.call(RUNNER, "Actions")
         self.assertEqual(actions, [])
-        self.call(RUNNER, "Run", GLib.Variant("(ss)", ("project:Milkround", "")))
+        self.call(RUNNER, "Run", GLib.Variant("(ss)", (next(id for id in ids if id.startswith("project:")), "")))
         self.session.wait_for_window("Milkround – Lumenna")
 
 

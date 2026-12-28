@@ -747,8 +747,8 @@ pub fn none_value() -> String {
 pub fn place_heading(place: &crate::places::Place, sentence: bool) -> Option<String> {
     use crate::places::Place;
     let heading = match place {
-        Place::Project(_) => "Project",
-        Place::Label(_) => "Label",
+        Place::Project { .. } => "Project",
+        Place::Label { .. } => "Label",
         Place::Filter { .. } => "Saved Filter",
         _ => return None,
     };

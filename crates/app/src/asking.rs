@@ -106,29 +106,21 @@ impl Open {
 /// Where a place made, renamed or changed is now, from the question that did it, or the action
 /// that did it unasked: what the person goes on to, whichever place was shown. The place shown
 /// follows its own record by itself (`Screen::take`), a deleted one to the tasks.
-fn after_place(open: &Open, store: &Arrival) -> Option<Place> {
-    let answered = open.answered.clone();
-    let filter_named = |name: &str| {
-        store.snapshot.saved_filters.values().find(|f| f.deleted_at.is_none() && f.name == name).map(|f| f.query.clone())
-    };
+fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
+    let named = |place: fn(String) -> Place, id: &str| place(id.to_owned()).found(&store.snapshot).ok();
+    let project = |id| Place::Project { id, name: String::new() };
+    let label = |id| Place::Label { id, name: String::new() };
+    let filter = |id| Place::Filter { id, name: String::new(), query: String::new() };
     match &open.purpose {
-        Purpose::NewFilter(Some(name)) => Some(Place::Filter { name: name.clone(), query: answered? }),
+        Purpose::NewFilter(Some(_)) => named(filter, change.affected.filters.first()?),
         Purpose::Action(action) => match (action.subject, action.kind) {
-            (Subject::Project, ActionKind::New | ActionKind::NewInside | ActionKind::Rename) => Some(Place::Project(answered?)),
-            (Subject::Label, ActionKind::New | ActionKind::Rename) => Some(Place::Label(answered?)),
-            // A pick answers with the label's identifier; the place is named by its name.
-            (Subject::Label, ActionKind::MergeInto) => {
-                Some(Place::Label(lumenna_records::resolve::label(&store.snapshot, &answered?).ok()?.name.clone()))
-            }
-            (Subject::Filter, ActionKind::Rename) => {
-                let name = answered?;
-                Some(Place::Filter { query: filter_named(&name)?, name })
-            }
-            // Its row's actions name the filter by identifier.
-            (Subject::Filter, ActionKind::ChangeQuery) => Some(Place::Filter {
-                name: lumenna_records::resolve::filter(&store.snapshot, &action.target).ok()?.name.clone(),
-                query: answered?,
-            }),
+            (Subject::Project, ActionKind::New | ActionKind::NewInside) => named(project, change.affected.projects.first()?),
+            (Subject::Label, ActionKind::New) => named(label, change.affected.labels.first()?),
+            (Subject::Project, ActionKind::Rename) => named(project, &action.target),
+            (Subject::Label, ActionKind::Rename) => named(label, &action.target),
+            (Subject::Filter, ActionKind::Rename | ActionKind::ChangeQuery) => named(filter, &action.target),
+            // The one it was merged into, as the pick answered.
+            (Subject::Label, ActionKind::MergeInto) => named(label, open.answered.as_deref()?),
             _ => None,
         },
         _ => None,
@@ -151,12 +143,12 @@ impl Lumenna {
             }
             // Opening a project the review lists is the app's: it goes there.
             ActionKind::OpenProject => {
-                let name = model.store.as_ref().and_then(|store| {
-                    lumenna_records::resolve::project(&store.snapshot, &action.target).ok().map(|p| p.name.clone())
-                });
-                let Some(name) = name else { return refused(lumenna_records::no_longer_here()) };
+                let place = Place::Project { id: action.target, name: String::new() };
+                let Some(place) = model.store.as_ref().and_then(|store| place.found(&store.snapshot).ok()) else {
+                    return refused(lumenna_records::no_longer_here());
+                };
                 model.open = None;
-                model.go_to(Place::Project(name), &action.target);
+                model.go(place);
                 return render();
             }
             // Folding is the app's: nothing stored changes.
@@ -429,7 +421,7 @@ impl Lumenna {
                 if model.open.as_ref().is_some_and(|shown| shown.writing == Some(number)) {
                     model.open = None;
                 }
-                if change.changed && let Some(place) = model.store.as_ref().and_then(|store| after_place(&open, store)) {
+                if change.changed && let Some(place) = model.store.as_ref().and_then(|store| after_place(&open, change, store)) {
                     // From the sidebar, its row in hand follows the place it acted on to where it
                     // now is.
                     if model.acting == Some(crate::Side::Sidebar) {

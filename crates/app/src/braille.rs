@@ -821,7 +821,7 @@ mod tests {
 
     #[test]
     fn no_two_items_of_a_menu_and_no_two_menus_share_a_letter() {
-        for place in [Some(Place::Today), Some(Place::Blocks), Some(Place::Tasks), Some(Place::Project("x".to_owned())), None] {
+        for place in [Some(Place::Today), Some(Place::Blocks), Some(Place::Tasks), Some(Place::Project { id: "x".to_owned(), name: "x".to_owned() }), None] {
             let menus = bar(place.as_ref(), place.is_none());
             let mut tops = std::collections::BTreeSet::new();
             for menu in menus {

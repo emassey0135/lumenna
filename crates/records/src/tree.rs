@@ -47,12 +47,23 @@ pub fn in_tree_order(snapshot: &Snapshot) -> Vec<(&Project, u32)> {
 /// The choice of no section, in Move to Section's pick and the task form's Section field.
 pub const NO_SECTION: &str = "No Section";
 
-/// What a task's Section field offers when its form holds `project` (by name): No Section
+/// What names `project` among the Project field's choices: its name, or its identifier where one
+/// made before it has that name, which the name finds.
+#[must_use]
+pub fn project_choice(snapshot: &Snapshot, project: &Project) -> String {
+    match snapshot.project_by_name(&project.name) {
+        Some(first) if first.id != project.id => project.id.to_string(),
+        _ => project.name.clone(),
+    }
+}
+
+/// What a task's Section field offers when its form holds `project` (as [`project_choice`] names
+/// it, or typed): No Section
 /// first, held as empty, then the project's sections in their order, `id` each one's name as
 /// `task_edit` takes it. Nothing for a project with no sections, or no project of that name.
 #[must_use]
 pub fn section_options(snapshot: &Snapshot, project: &str) -> Vec<crate::Choice> {
-    let Some(project) = snapshot.project_by_name(project.trim()) else { return Vec::new() };
+    let Ok(project) = crate::resolve::project(snapshot, project.trim()) else { return Vec::new() };
     let sections = snapshot.sections_of(project.id);
     if sections.is_empty() {
         return Vec::new();
@@ -62,13 +73,13 @@ pub fn section_options(snapshot: &Snapshot, project: &str) -> Vec<crate::Choice>
         .collect()
 }
 
-/// The projects a task's Project field offers, in tree order: every one not archived, `id` its
-/// name as `task_edit` takes it.
+/// The projects a task's Project field offers, in tree order: every one not archived, `id` as
+/// [`project_choice`] names it and `task_edit` takes it.
 #[must_use]
 pub fn project_options(snapshot: &Snapshot) -> Vec<crate::Choice> {
     in_tree_order(snapshot)
         .into_iter()
         .filter(|(project, _)| !project.archived)
-        .map(|(project, depth)| crate::Choice { id: project.name.clone(), title: project.name.clone(), depth, ..crate::Choice::default() })
+        .map(|(project, depth)| crate::Choice { id: project_choice(snapshot, project), title: project.name.clone(), depth, ..crate::Choice::default() })
         .collect()
 }

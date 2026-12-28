@@ -292,8 +292,7 @@ crosses the FFI.
 - **What a platform's search finds is the core's** (`records::search`: `search_documents` for an
   index such as Spotlight's or AppSearch, `search_results(text)` for one that asks as the person
   types, such as GNOME Shell or KRunner): each a `SearchDocument` opened by its `launch`
-  (`task:<id>`, `project:<name>`, or its identifier where another has its name, …) through
-  `Event::Launch`. No platform decides what matches.
+  (`task:<id>`, `project:<id>`, …) through `Event::Launch`. No platform decides what matches.
 - **The ways in from outside are the core's** (`records::launch`, `Event::Launch(id)`): the
   icon's shortcuts, the Dock's menu, the Jump List, the desktop entry's actions, the manifest's
   shortcuts, in its order and words; the files written ahead are checked against it.
@@ -534,9 +533,18 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **So is whether its list has checkboxes** (`Event::Checkboxes`): the list's lines then leave
   "completed" to the checkbox.
 - **A sidebar entry carries its `title` and `detail` beside its one line** (`SidebarEntry`,
-  `text`), so a sidebar that shows two lines never cuts the line apart; `SidebarEntry::key_of`
-  names a row by its kind alone, which is the first made where two places share a name (two
-  devices can each make a project called Work): a row is acted on by its own entry's `key`.
+  `text`), so a sidebar that shows two lines never cuts the line apart, and its `key`
+  (`SidebarEntry::key_of`, `sidebar_key` over the FFI), which names its place or heading and a
+  shell hands back.
+- **A project, a label and a saved filter are places by identifier** (`Place`, its `name` beside
+  it): two devices can each make a project called Work, and each is a place of its own, listing,
+  counting and taking new tasks for itself alone. A shell never finds a place by its name and
+  never makes a `Place` of one: it hands back the one a sidebar entry, a tab or the view gave it,
+  and keeps one as its text (`Place::id`, "project:<id>"; `Place::of_id` back). A text an older
+  build kept holds the name, which opens the one record that has it. The filter language and quick
+  add still go by name, as a person types them: in a place a shared name is that place's own
+  (`Place::named`, `filter::Named`), and elsewhere a query's is every record's, a line's the first
+  made's.
 - **A list's rows are named by `Item::key`**, not `row.id`: Upcoming has a task on each day it
   falls on, and each row is its own. `ViewModel::focus`, `Event::Focus` and `ActingOn::Row` are
   this key; `row.id` is the record's.
