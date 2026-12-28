@@ -44,9 +44,15 @@ pub use error::{Result, SyncError};
 #[cfg(feature = "network")]
 pub const ALPN_SYNC: &[u8] = b"lumenna/sync/0";
 
-/// The protocol a pairing session speaks.
+/// The protocol a pairing session speaks ([`pairing`]).
 #[cfg(feature = "network")]
-pub const ALPN_PAIR: &[u8] = b"lumenna/pair/0";
+pub const ALPN_PAIR: &[u8] = b"lumenna/pair/1";
+
+/// The one before it, where a device said who it was before the other person had confirmed the
+/// words, and one with a code met whichever device came first. Never spoken now: only to tell a
+/// session that still does to be updated.
+#[cfg(feature = "network")]
+const ALPN_PAIR_BEFORE: &[u8] = b"lumenna/pair/0";
 
 /// The store, shared between the tasks of one process.
 ///

@@ -19,6 +19,30 @@
 //!   between — can choose its contribution after seeing the other's, so an attacker gets one
 //!   guess per pairing attempt at a 1 in 16,777,216 chance, and a person sees each attempt.
 //!
+//! # What goes across, in order
+//!
+//! On one stream, which the dialler opens, over a connection both ends have authenticated:
+//!
+//! 1. The dialler proves it has the code ([`Code::proof`]), where the other answers only its code;
+//!    else an empty message. The answerer sends nothing before this, and nothing at all to one
+//!    whose proof is wrong.
+//! 2. The dialler's commitment to its nonce, the answerer's nonce, then the dialler's
+//!    ([`compare`]). Both show the words.
+//! 3. Each side's yes, once its own person has said the words match ([`agree`]). A no closes the
+//!    connection instead.
+//! 4. Each side's [`Identity`], sent only by one that has said yes **and** read the other's yes.
+//!
+//! The device key in an identity is public, as it is on the local network while the device syncs:
+//! it goes last because nobody has a use for it sooner, and the name and platform with it.
+//!
+//! # The code
+//!
+//! A [`Code`] is a secret, not an address. The key of the session that shows it is made from it, so
+//! whoever has the code can find that session and know it for the one with the code; whoever only
+//! hears that key announced, or sees it dialled, cannot make the code from it, and without the code
+//! no proof. The proof is made with the connection's own secret, so one recorded is good on no
+//! other connection.
+//!
 //! # The words
 //!
 //! The PGP word list, which magic-wormhole also uses: two lists of 256, alternating, chosen
@@ -29,7 +53,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::{Result, SyncError};
-use crate::framing::{read_frame, write_frame};
+use crate::framing::{read_frame_within, write_frame};
 use crate::{SharedStore, lock};
 
 /// Writes both devices into `devices`, through the undo history: unpairing by mistake, or
@@ -60,6 +84,101 @@ pub(crate) fn enroll(store: &SharedStore, me: &Identity, peer: &Identity) -> Res
 
 /// How many words a person compares.
 pub const WORDS: usize = 3;
+
+/// The most a message holds before the two devices have paired: an identity, its name as long as
+/// anyone would give one.
+const MOST: usize = 16 * 1024;
+
+/// How many letters a code has, and how many go together.
+const LETTERS: usize = 24;
+const GROUP: usize = 4;
+
+/// What a code is written in. Letters alone, since a digit costs a braille display a sign before
+/// it. No vowel, so that none spells a word; no `l`, which looks like a one; and no `h` or `s`,
+/// which make contractions with their neighbours (`ch`, `st`) that a braille display may write as
+/// one cell. A doubled letter does too (`cc`, `ff`), so none follows itself.
+const ALPHABET: &[u8; 18] = b"bcdfgjkmnpqrtvwxyz";
+
+/// The code one device shows and the other is given: some 98 bits nobody else has, good for one
+/// session.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Code(String);
+
+/// Never the code itself, which is a secret.
+impl std::fmt::Debug for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Code")
+    }
+}
+
+/// As shown: "bcdf-gjkm-npqr-tvwx-yzbc-dfgj".
+impl std::fmt::Display for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (n, letter) in self.0.chars().enumerate() {
+            if n > 0 && n % GROUP == 0 {
+                f.write_str("-")?;
+            }
+            write!(f, "{letter}")?;
+        }
+        Ok(())
+    }
+}
+
+/// What was typed for a code, read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typed {
+    /// A code.
+    Code(Code),
+    /// The code a build from before these shows: its session's key, whole.
+    Older(iroh::EndpointId),
+}
+
+impl Code {
+    /// A new one.
+    ///
+    /// # Errors
+    ///
+    /// If there is no randomness to be had.
+    pub fn fresh() -> Result<Self> {
+        let mut code = String::with_capacity(LETTERS);
+        while code.len() < LETTERS {
+            for byte in nonce()? {
+                let byte = usize::from(byte);
+                let letter = char::from(ALPHABET[byte % ALPHABET.len()]);
+                // Past the last whole run of the alphabet, its first letters would come up more.
+                let fair = byte < 256 - 256 % ALPHABET.len();
+                if fair && !code.ends_with(letter) && code.len() < LETTERS {
+                    code.push(letter);
+                }
+            }
+        }
+        Ok(Self(code))
+    }
+
+    /// Reads one as typed: in either case, in groups or not, whatever stands between them.
+    #[must_use]
+    pub fn read(typed: &str) -> Option<Typed> {
+        let bare: String = typed.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        if bare.len() == 64
+            && let Ok(id) = bare.parse()
+        {
+            return Some(Typed::Older(id));
+        }
+        let reads = bare.len() == LETTERS && bare.bytes().all(|letter| ALPHABET.contains(&letter));
+        reads.then_some(Typed::Code(Self(bare)))
+    }
+
+    /// The key of the session that shows it.
+    pub(crate) fn key(&self) -> iroh::SecretKey {
+        iroh::SecretKey::from_bytes(&blake3::derive_key("lumenna pairing key v1", self.0.as_bytes()))
+    }
+
+    /// What shows, on the one connection whose secret is `channel_secret`, that its sender has the
+    /// code.
+    pub(crate) fn proof(&self, channel_secret: &[u8; 32]) -> blake3::Hash {
+        blake3::keyed_hash(&blake3::derive_key("lumenna pairing proof v1", self.0.as_bytes()), channel_secret)
+    }
+}
 
 /// Which end of the connection this is. The dialler commits first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +233,7 @@ where
             (mine, theirs)
         }
         Role::Answered => {
-            let committed = read_frame(reader).await?;
+            let committed = read_frame_within(reader, 32).await?;
             let mine = nonce()?;
             write_frame(writer, &mine).await?;
             let theirs = read_nonce(reader).await?;
@@ -131,54 +250,45 @@ where
     Ok(words(channel_secret, &dialler, &answerer))
 }
 
-/// Exchanges each side's decision, and, if both agreed, each side's identity.
+/// What says a person confirmed the words.
+const YES: &[u8] = b"yes";
+
+/// Tells the other side that the person here says the words match, waits for its own person's yes,
+/// and only then swaps identities.
 ///
-/// Both sides always send, whatever they decided, so a "no" on either device ends the pairing
-/// on both with a sentence saying which one said no.
+/// Called only once this side's person has said yes. A no is said by closing the connection, so the
+/// other side reads the end of it here, and this side has sent no more than its yes.
 ///
 /// # Errors
 ///
-/// [`SyncError::NotPaired`] if either person said the words did not match; a network or
-/// protocol error otherwise.
-pub async fn decide<R, W>(
-    reader: &mut R,
-    writer: &mut W,
-    accepted: bool,
-    me: &Identity,
-) -> Result<Identity>
+/// If the connection ends first, or what comes back is not a yes and an identity.
+pub async fn agree<R, W>(reader: &mut R, writer: &mut W, me: &Identity) -> Result<Identity>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    #[derive(Serialize, Deserialize)]
-    struct Decision {
-        accepted: bool,
-        identity: Option<Identity>,
+    write_frame(writer, YES).await?;
+    if read_frame_within(reader, MOST).await? != YES {
+        return Err(SyncError::Protocol("something other than whether the words match".to_owned()));
     }
-    let mine = Decision { accepted, identity: accepted.then(|| me.clone()) };
-    let encoded = serde_json::to_vec(&mine)
-        .map_err(|e| SyncError::Local(format!("could not write a decision: {e}")))?;
-    write_frame(writer, &encoded).await?;
-    let theirs: Decision = serde_json::from_slice(&read_frame(reader).await?)
-        .map_err(|e| SyncError::Protocol(format!("a decision that does not read: {e}")))?;
-
-    if !accepted {
-        return Err(SyncError::NotPaired(
-            "you said the words did not match, so nothing was paired".to_owned(),
+    let mine = serde_json::to_vec(me)
+        .map_err(|e| SyncError::Local(format!("could not write who this device is: {e}")))?;
+    // A name longer than the other side will read is this device's own doing.
+    if mine.len() > MOST {
+        return Err(SyncError::Local("this device's name is too long to pair with".to_owned()));
+    }
+    write_frame(writer, &mine).await?;
+    let theirs: Identity = serde_json::from_slice(&read_frame_within(reader, MOST).await?)
+        .map_err(|e| SyncError::Protocol(format!("who it is, but it does not read: {e}")))?;
+    if theirs.node_id.parse::<lumenna_core::id::NodeId>().is_err() {
+        return Err(SyncError::Protocol(format!("'{}' is not a device key", theirs.node_id)));
+    }
+    if theirs.node_id == me.node_id {
+        return Err(SyncError::Local(
+            "that is this device: the same store opened twice, so there is nothing to pair".to_owned(),
         ));
     }
-    if !theirs.accepted {
-        return Err(SyncError::NotPaired(
-            "the other device said the words did not match, so nothing was paired".to_owned(),
-        ));
-    }
-    let identity = theirs
-        .identity
-        .ok_or_else(|| SyncError::Protocol("it agreed but did not say who it is".to_owned()))?;
-    if identity.node_id.parse::<lumenna_core::id::NodeId>().is_err() {
-        return Err(SyncError::Protocol(format!("'{}' is not a device key", identity.node_id)));
-    }
-    Ok(identity)
+    Ok(theirs)
 }
 
 /// The words for a connection secret and the two nonces.
@@ -188,12 +298,12 @@ pub fn words(channel_secret: &[u8; 32], dialler: &[u8; 32], answerer: &[u8; 32])
     input.extend_from_slice(channel_secret);
     input.extend_from_slice(dialler);
     input.extend_from_slice(answerer);
-    let digest = blake3::derive_key("lumenna pairing words v0", &input);
+    let digest = blake3::derive_key("lumenna pairing words v1", &input);
     pgp_words::to_words(&digest[..WORDS]).into_iter().map(ToOwned::to_owned).collect()
 }
 
 fn commitment(nonce: &[u8; 32]) -> blake3::Hash {
-    blake3::keyed_hash(blake3::hash(b"lumenna pairing commitment v0").as_bytes(), nonce)
+    blake3::keyed_hash(blake3::hash(b"lumenna pairing commitment v1").as_bytes(), nonce)
 }
 
 fn nonce() -> Result<[u8; 32]> {
@@ -204,7 +314,7 @@ fn nonce() -> Result<[u8; 32]> {
 }
 
 async fn read_nonce<R: AsyncRead + Unpin>(reader: &mut R) -> Result<[u8; 32]> {
-    read_frame(reader)
+    read_frame_within(reader, 32)
         .await?
         .try_into()
         .map_err(|_| SyncError::Protocol("a nonce of the wrong length".to_owned()))
@@ -213,6 +323,7 @@ async fn read_nonce<R: AsyncRead + Unpin>(reader: &mut R) -> Result<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::framing::read_frame;
 
     fn identity(name: &str) -> Identity {
         Identity { node_id: "ab".repeat(32), name: name.to_owned(), platform: "linux".to_owned(), schema: 1 }
@@ -287,21 +398,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_no_on_either_side_ends_it_on_both_and_says_which() {
+    async fn a_device_says_who_it_is_only_once_the_other_side_has_said_yes_too() {
         let (left, right) = tokio::io::duplex(1024);
-        let (a, b) = both(
-            async move {
-                let (mut r, mut w) = tokio::io::split(left);
-                decide(&mut r, &mut w, true, &identity("laptop")).await
-            },
-            async move {
-                let (mut r, mut w) = tokio::io::split(right);
-                decide(&mut r, &mut w, false, &identity("phone")).await
-            },
-        )
-        .await;
-        assert!(matches!(a, Err(SyncError::NotPaired(m)) if m.contains("other device")));
-        assert!(matches!(b, Err(SyncError::NotPaired(m)) if m.starts_with("you said")));
+        let me = tokio::spawn(async move {
+            let (mut r, mut w) = tokio::io::split(left);
+            agree(&mut r, &mut w, &identity("laptop")).await
+        });
+        // The other side takes everything sent and says neither yes nor no, then goes.
+        let (mut r, mut w) = tokio::io::split(right);
+        assert_eq!(read_frame(&mut r).await.unwrap(), YES);
+        let mut more = [0u8; 1];
+        let waited = tokio::time::timeout(std::time::Duration::from_millis(200), tokio::io::AsyncReadExt::read(&mut r, &mut more)).await;
+        assert!(waited.is_err(), "nothing followed the yes");
+        // Nor for anything that is not a yes.
+        write_frame(&mut w, b"no").await.unwrap();
+        assert!(matches!(me.await.unwrap(), Err(SyncError::Protocol(_))));
+        assert_eq!(tokio::io::AsyncReadExt::read(&mut r, &mut more).await.unwrap(), 0, "it ended there");
     }
 
     #[tokio::test]
@@ -310,16 +422,54 @@ mod tests {
         let (a, b) = both(
             async move {
                 let (mut r, mut w) = tokio::io::split(left);
-                decide(&mut r, &mut w, true, &identity("laptop")).await.unwrap()
+                agree(&mut r, &mut w, &Identity { node_id: "cd".repeat(32), ..identity("laptop") }).await.unwrap()
             },
             async move {
                 let (mut r, mut w) = tokio::io::split(right);
-                decide(&mut r, &mut w, true, &identity("phone")).await.unwrap()
+                agree(&mut r, &mut w, &identity("phone")).await.unwrap()
             },
         )
         .await;
         assert_eq!(a.name, "phone");
         assert_eq!(b.name, "laptop");
+    }
+
+    #[test]
+    fn a_code_reads_back_however_it_is_typed_and_nothing_else_reads_as_one() {
+        let code = Code::fresh().unwrap();
+        let shown = code.to_string();
+        assert_eq!(shown.len(), LETTERS + LETTERS / GROUP - 1);
+        for typed in [shown.clone(), shown.to_uppercase(), shown.replace('-', " "), format!(" {}\n", shown.replace('-', ""))] {
+            assert_eq!(Code::read(&typed), Some(Typed::Code(code.clone())), "{typed}");
+        }
+        assert_eq!(Code::read(&shown[1..]), None);
+        assert_eq!(Code::read("not-a-code"), None);
+        assert_eq!(Code::read(""), None);
+        assert_eq!(format!("{code:?}"), "Code", "a log never holds it");
+    }
+
+    #[test]
+    fn a_code_holds_no_letter_twice_running_and_none_it_should_not() {
+        for _ in 0..200 {
+            let Code(letters) = Code::fresh().unwrap();
+            assert_eq!(letters.len(), LETTERS);
+            assert!(letters.bytes().all(|letter| ALPHABET.contains(&letter)), "{letters}");
+            assert!(letters.as_bytes().windows(2).all(|two| two[0] != two[1]), "{letters}");
+        }
+    }
+
+    #[test]
+    fn the_code_an_older_build_shows_is_known_for_what_it_is() {
+        let id = iroh::SecretKey::generate().public();
+        assert_eq!(Code::read(&id.to_string()), Some(Typed::Older(id)));
+    }
+
+    #[test]
+    fn a_proof_is_good_for_one_code_on_one_connection() {
+        let (code, other) = (Code::fresh().unwrap(), Code::fresh().unwrap());
+        assert_ne!(code.proof(&[1; 32]), code.proof(&[2; 32]), "one recorded is no use on another connection");
+        assert_ne!(code.proof(&[1; 32]), other.proof(&[1; 32]));
+        assert_ne!(code.key().public(), other.key().public());
     }
 
     #[test]

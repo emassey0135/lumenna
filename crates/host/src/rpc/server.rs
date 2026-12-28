@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::{
-    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, Reach, SyncReport,
+    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, PairBy, PairingNote, Reach, SyncReport,
     TaskEdit,
 };
 use serde::Serialize;
@@ -150,7 +150,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("config.set", &["key", "value"]),
     ("undo", &[]),
     ("redo", &[]),
-    ("pair", &["code", "local_only", "name"]),
+    ("pair", &["code", "find", "local_only", "name"]),
     ("pair.confirm", &["match"]),
     ("pair.cancel", &[]),
     ("sync", &["local_only"]),
@@ -1133,6 +1133,8 @@ struct RpcPrompt {
     server: Arc<Server>,
     pairing: Arc<Pairing>,
     name: String,
+    /// Whether it looks on this network, rather than waiting with a code.
+    finding: bool,
 }
 
 impl crate::PairingPrompt for RpcPrompt {
@@ -1145,6 +1147,10 @@ impl crate::PairingPrompt for RpcPrompt {
     }
 
     fn confirm(&self, words: Vec<String>) -> bool {
+        // An answer to the words before these is not one to these.
+        if let Ok(mut answer) = self.pairing.answer.lock() {
+            *answer = None;
+        }
         self.server.send(&json!({
             "jsonrpc": "2.0",
             "method": PAIRING,
@@ -1155,6 +1161,19 @@ impl crate::PairingPrompt for RpcPrompt {
             answer.is_none() && !self.pairing.cancelled.load(Ordering::Relaxed)
         });
         waited.ok().and_then(|(answer, _)| *answer).unwrap_or(false)
+    }
+
+    fn note(&self, note: PairingNote) {
+        // Given up, which answers no to words shown: it goes on no more.
+        if self.pairing.cancelled.load(Ordering::Relaxed) {
+            return;
+        }
+        let words = crate::pairing_words(self.name.clone(), true);
+        self.server.send(&json!({
+            "jsonrpc": "2.0",
+            "method": PAIRING,
+            "params": { "note": lumenna_records::fields::pairing_note(&words, &note, self.finding) },
+        }));
     }
 
     fn is_cancelled(&self) -> bool {
@@ -1168,6 +1187,12 @@ fn current_pairing(server: &Server) -> std::result::Result<Arc<Pairing>, RpcErro
 
 /// Starts `pair` on a thread of its own, which sends the reply when the pairing ends.
 fn start_pairing(server: &Arc<Server>, id: Value, params: &Value) -> std::result::Result<(), RpcError> {
+    let by = match (maybe_text(params, "code")?, flag(params, "find")?) {
+        (Some(_), true) => return Err(failed("find looks on this network without a code; give one or the other")),
+        (Some(code), false) => PairBy::Join(code),
+        (None, true) => PairBy::Find,
+        (None, false) => PairBy::Wait,
+    };
     let pairing = Arc::new(Pairing::default());
     {
         let mut current = server.pairing.lock().map_err(|_| failed("store is wedged"))?;
@@ -1177,14 +1202,13 @@ fn start_pairing(server: &Arc<Server>, id: Value, params: &Value) -> std::result
         *current = Some(Arc::clone(&pairing));
     }
     let lumenna = Arc::clone(&server.lumenna);
-    let code = maybe_text(params, "code")?;
     let reach = reach(params)?;
     let name = maybe_text(params, "name")?.unwrap_or_else(|| server.host.device_name.clone());
     let platform = server.host.platform.clone();
     let server = Arc::clone(server);
     std::thread::spawn(move || {
-        let prompt = Arc::new(RpcPrompt { server: Arc::clone(&server), pairing, name: name.clone() });
-        let result = lumenna.pair(code, reach, name, platform, prompt);
+        let prompt = Arc::new(RpcPrompt { server: Arc::clone(&server), pairing, name: name.clone(), finding: by == PairBy::Find });
+        let result = lumenna.pair(by, reach, name, platform, prompt);
         if let Ok(mut current) = server.pairing.lock() {
             *current = None;
         }

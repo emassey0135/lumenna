@@ -29,7 +29,7 @@ use futures::channel::oneshot;
 use lumenna_app::{Effect, Event, NetworkAnswer, NetworkRequest, Notice, SaveFile, ShellEvent, ViewModel};
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::{Lumenna, Reach, SyncLoop};
-use lumenna_records::LumennaError;
+use lumenna_records::{LumennaError, PairBy};
 use lumenna_records::words::spoken;
 use wasm_bindgen_futures::spawn_local;
 
@@ -243,10 +243,10 @@ impl Runner {
                     Err(error) => NetworkAnswer::Said(error.message().to_owned()),
                 }
             }
-            NetworkRequest::Pair { code, name } => {
+            NetworkRequest::Pair { by, name } => {
                 // A pairing answers more than once: its code, its words, how it ended.
                 let resolver = Rc::new(RefCell::new(resolver));
-                let answer = self.pair(Rc::clone(&resolver), code, name).await;
+                let answer = self.pair(Rc::clone(&resolver), by, name).await;
                 resolver.borrow_mut().resolve(answer);
                 return;
             }
@@ -306,17 +306,17 @@ impl Runner {
     async fn pair(
         self: &Rc<Self>,
         resolver: Rc<RefCell<EffectResolver<NetworkAnswer>>>,
-        code: Option<String>,
+        by: PairBy,
         name: String,
     ) -> NetworkAnswer {
         self.syncing.cancelled.set(false);
-        let showing = Rc::clone(&resolver);
+        let (showing, noting) = (Rc::clone(&resolver), Rc::clone(&resolver));
         let asking = Rc::clone(self);
-        let watching = Rc::clone(&self.syncing);
+        let (watching, giving_up) = (Rc::clone(&self.syncing), Rc::clone(&self.syncing));
         let paired = self
             .lumenna
             .pair_async(
-                code,
+                by,
                 Reach::Internet,
                 name,
                 "web".to_owned(),
@@ -326,11 +326,17 @@ impl Runner {
                         n0_future::time::sleep(Duration::from_millis(250)).await;
                     }
                 },
-                move |words| async move {
+                move |words| {
                     let (answer, answered) = oneshot::channel();
                     *asking.confirm.borrow_mut() = Some(answer);
                     resolver.borrow_mut().resolve(NetworkAnswer::Words(words));
-                    answered.await.unwrap_or(false)
+                    async move { answered.await.unwrap_or(false) }
+                },
+                // Given up, which answers no to words shown: it goes on no more.
+                move |note| {
+                    if !giving_up.cancelled.get() {
+                        noting.borrow_mut().resolve(NetworkAnswer::Note(note));
+                    }
                 },
             )
             .await;

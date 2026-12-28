@@ -91,6 +91,7 @@ use n0_future::boxed::BoxStream;
 use tokio::sync::broadcast;
 
 use txt::{Announcement, service_type};
+pub use txt::Pairing;
 
 /// What the lookup reports as the source of an address, in Iroh's diagnostics.
 const PROVENANCE: &str = "lumenna-dnssd";
@@ -102,6 +103,19 @@ pub struct Found {
     pub id: EndpointId,
     /// Where it listens.
     pub addrs: Vec<SocketAddr>,
+    /// What it is open to, for a pairing session of a build that says.
+    pub pairing: Option<Pairing>,
+}
+
+/// What an endpoint says of itself on the local network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announce {
+    /// Nothing: it only listens.
+    Nothing,
+    /// That it is a device, where it is.
+    Device,
+    /// That it is a pairing session, and what it is open to.
+    Session(Pairing),
 }
 
 /// What a responder heard: an instance found with what it announces, or an instance gone.
@@ -119,7 +133,7 @@ pub(crate) type Hearing = Arc<dyn Fn(Heard) + Send + Sync>;
 
 struct Shared {
     me: EndpointId,
-    advertise: bool,
+    announce: Announce,
     /// Instance name to what it announced.
     heard: Mutex<HashMap<String, Found>>,
     events: broadcast::Sender<Found>,
@@ -144,14 +158,14 @@ impl std::fmt::Debug for LocalLookup {
 }
 
 impl LocalLookup {
-    /// Starts browsing for `service`'s instances, and announcing `me` among them if
-    /// `advertise`. A network that forbids multicast leaves it hearing nothing, not failing.
+    /// Starts browsing for `service`'s instances, and announcing `me` among them as
+    /// `announce` says. A network that forbids multicast leaves it hearing nothing, not failing.
     #[must_use]
-    pub fn start(me: EndpointId, service: &str, advertise: bool) -> Self {
+    pub fn start(me: EndpointId, service: &str, announce: Announce) -> Self {
         let (events, _) = broadcast::channel(64);
         let shared = Arc::new(Shared {
             me,
-            advertise,
+            announce,
             heard: Mutex::default(),
             events,
             responder: Mutex::new(None),
@@ -189,7 +203,7 @@ impl Shared {
         let mut cache = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
         match heard {
             Heard::Found(instance, announced) if announced.id != self.me => {
-                let found = Found { id: announced.id, addrs: announced.addrs };
+                let found = Found { id: announced.id, addrs: announced.addrs, pairing: announced.pairing };
                 cache.insert(instance, found.clone());
                 let _ = self.events.send(found);
             }
@@ -210,11 +224,13 @@ fn item(found: &Found) -> LookupItem {
 
 impl AddressLookup for LocalLookup {
     fn publish(&self, data: &EndpointData) {
-        if !self.shared.advertise {
-            return;
-        }
+        let pairing = match self.shared.announce {
+            Announce::Nothing => return,
+            Announce::Device => None,
+            Announce::Session(pairing) => Some(pairing),
+        };
         let addrs: Vec<SocketAddr> = data.ip_addrs().copied().collect();
-        let announced = Announcement { id: self.shared.me, addrs };
+        let announced = Announcement { id: self.shared.me, addrs, pairing };
         if let Some(responder) =
             self.shared.responder.lock().unwrap_or_else(PoisonError::into_inner).as_ref()
         {

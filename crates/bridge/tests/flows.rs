@@ -10,7 +10,7 @@ use lumenna_app::{
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::Lumenna;
 use lumenna_records::places::{Place, SidebarKind};
-use lumenna_records::{ActionKind, Answer, Question};
+use lumenna_records::{ActionKind, Answer, PairBy, PairingNote, Question};
 
 /// A request of the network: its id, what it asks, and the way to answer it until answered.
 type Request = (u64, NetworkRequest, Option<EffectResolver<NetworkAnswer>>);
@@ -132,7 +132,7 @@ impl App {
     /// Answers the network's request `id`, as the platform's runner would; a pairing's stream
     /// stays open until it ends.
     fn answer_network(&mut self, id: u64, answer: NetworkAnswer) -> Vec<Shell> {
-        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words(_));
+        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words(_) | NetworkAnswer::Note(_));
         let taken = self.asked.0.lock().unwrap()[id as usize].2.take();
         let Some(mut resolver) = taken else { panic!("request {id} was answered already") };
         resolver.resolve(answer);
@@ -1234,7 +1234,7 @@ fn pairing_shows_its_code_then_asks_about_the_words_and_ends_closed() {
     app.network();
     pair(&mut app, PairEvent::Wait);
     let asked = app.network();
-    let [(id, NetworkRequest::Pair { code: None, name })] = &asked[..] else { panic!("{asked:?}") };
+    let [(id, NetworkRequest::Pair { by: PairBy::Wait, name })] = &asked[..] else { panic!("{asked:?}") };
     let id = *id;
     assert_eq!(name, "Test browser");
     let devices = app.view().devices.unwrap();
@@ -1272,8 +1272,90 @@ fn a_code_typed_while_waiting_gives_up_the_wait_and_then_dials_it() {
     assert!(matches!(app.network()[..], [(_, NetworkRequest::CancelPairing)]));
     app.answer_network(wait, NetworkAnswer::Paired(Err("The pairing was given up.".to_owned())));
     let dialled = app.network();
-    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { code: Some(code), .. })] if code == "cd34"), "{dialled:?}");
+    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { by: PairBy::Join(code), .. })] if code == "cd34"), "{dialled:?}");
     assert!(app.view().devices.unwrap().pairing.unwrap().problem.is_none());
+}
+
+#[test]
+fn finding_a_device_shows_no_code_and_goes_on_looking_after_a_no() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    let shell = pair(&mut app, PairEvent::Find);
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(said(&shell), [words.looking.as_str()]);
+    let asked = app.network();
+    let [(id, NetworkRequest::Pair { by: PairBy::Find, .. })] = &asked[..] else { panic!("{asked:?}") };
+    let id = *id;
+    let shown = |app: &mut App| app.view().devices.unwrap().pairing.unwrap();
+    let pairing = shown(&mut app);
+    assert!(pairing.finding && pairing.waiting && pairing.running && pairing.mine.is_none(), "{pairing:?}");
+    assert_eq!(pairing.status, words.looking);
+
+    // More than one device about: said, and where it stands.
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Several));
+    assert!(said(&shell)[0].starts_with(&words.several), "{shell:?}");
+    let three = || NetworkAnswer::Words(vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()]);
+    app.answer_network(id, three());
+    let asked = shown(&mut app).matching.unwrap();
+    assert!(asked.starts_with(&words.match_message_found) && asked.ends_with(" apple, river, stone."), "{asked}");
+    let shell = pair(&mut app, PairEvent::Confirm(false));
+    assert_eq!(said(&shell), [words.refusing.as_str()]);
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Refused));
+    assert_eq!(said(&shell), [words.still_looking.as_str()], "why was said already");
+    let pairing = shown(&mut app);
+    assert!(pairing.running && pairing.words.is_none(), "{pairing:?}");
+    assert_eq!(pairing.status, format!("{} {}", words.refusing, words.still_looking));
+
+    // Yes here and no there: waiting for the answer, then why it goes on.
+    app.answer_network(id, three());
+    pair(&mut app, PairEvent::Confirm(true));
+    assert_eq!(shown(&mut app).status, words.finishing);
+    let why = "the other device said the words did not match, so nothing was paired";
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Again(why.to_owned())));
+    assert_eq!(said(&shell), ["The other device said the words did not match, so nothing was paired. Still looking."]);
+    assert_eq!(shown(&mut app).status, said(&shell)[0]);
+}
+
+#[test]
+fn choosing_the_other_way_to_pair_gives_up_the_one_under_way_but_never_words_being_asked_about() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    pair(&mut app, PairEvent::Find);
+    let find = app.network()[0].0;
+    pair(&mut app, PairEvent::Find);
+    assert!(app.network().is_empty(), "the same way again does nothing");
+    pair(&mut app, PairEvent::Wait);
+    assert!(matches!(app.network()[..], [(_, NetworkRequest::CancelPairing)]));
+    app.answer_network(find, NetworkAnswer::Paired(Err("pairing was cancelled".to_owned())));
+    let asked = app.network();
+    let [(wait, NetworkRequest::Pair { by: PairBy::Wait, .. })] = &asked[..] else { panic!("{asked:?}") };
+    assert!(!app.view().devices.unwrap().pairing.unwrap().finding);
+    app.answer_network(*wait, NetworkAnswer::Words(vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()]));
+    pair(&mut app, PairEvent::Find);
+    assert!(app.network().is_empty());
+    assert!(app.view().devices.unwrap().pairing.unwrap().words.is_some(), "the question stands");
+}
+
+#[test]
+fn a_browser_offers_no_looking_and_every_button_reads_in_the_shells_capitals() {
+    let mut app = App::new();
+    app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(words.find.as_deref(), Some("Find a device on this network"));
+    assert_eq!(words.wait, "Wait with a code");
+    assert!(words.intro_sentence.contains("choose Find a device on this network on both"), "{}", words.intro_sentence);
+    assert!(words.intro_sentence.contains("choose Wait with a code on one"), "{}", words.intro_sentence);
+    app.send(Event::PairingAs { called: "this browser".to_owned(), nearby: false });
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(words.find, None);
+    assert!(!words.intro_sentence.contains("network"), "{}", words.intro_sentence);
 }
 
 #[test]
@@ -1560,9 +1642,9 @@ fn pairings_words_come_with_the_devices_as_the_shell_is_called_in_them() {
     app.send(Event::PairingAs { called: "this watch".to_owned(), nearby: true });
     app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
     let words = app.view().devices.unwrap().words;
-    assert!(words.waiting.contains("this watch"), "{}", words.waiting);
+    assert!(words.match_message_found.contains("this watch looks again"), "{}", words.match_message_found);
     app.send(Event::PairingAs { called: "this browser".to_owned(), nearby: false });
-    assert!(!app.view().devices.unwrap().words.waiting.contains("On this network"), "by code alone");
+    assert!(!app.view().devices.unwrap().words.intro.contains("network"), "by code alone");
 }
 
 #[test]
@@ -2805,7 +2887,7 @@ fn a_pairing_code_typed_with_spaces_is_dialled_as_one() {
     pair(&mut app, PairEvent::Code("ab12 cd34\tef56 ".to_owned()));
     pair(&mut app, PairEvent::Join);
     let dialled = app.network();
-    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { code: Some(code), .. })] if code == "ab12cd34ef56"), "{dialled:?}");
+    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { by: PairBy::Join(code), .. })] if code == "ab12cd34ef56"), "{dialled:?}");
 }
 
 // ---------------------------------------------------------------------------------------

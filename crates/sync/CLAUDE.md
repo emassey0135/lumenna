@@ -32,8 +32,9 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
 - **A session is timed by silence, not by length** (`moving.rs`): given up once no byte has
   moved either way for its limit, so a device catching up on months over a slow relay finishes.
   Reaching a device is bounded as a whole.
-- **Pairing never uses the device key.** It runs on a key minted per pairing, so it needs no
-  daemon and no IPC; device keys are exchanged only after the words are confirmed.
+- **Pairing never uses the device key.** It runs on a key of that one pairing, so it needs no
+  daemon and no IPC; device keys are exchanged only after the words are confirmed. The exchange
+  is written out below.
 - **The words** come from the connection's TLS exporter secret plus a commit-then-reveal
   nonce exchange: three PGP words. Without the commitment, 24 bits could be ground offline.
 - **One endpoint per device**, decided by an advisory lock on `<profile>/sync.lock`. A
@@ -87,7 +88,8 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   a newer generation in. An edit made as the last message crossed, or written into that
   generation, is still to be sent.
 - **Local discovery is standard DNS-SD** (`discovery/`): `_lumenna._udp` (devices) and
-  `_lumenna-pair._udp` (pairing), TXT `id` plus `a0`… addresses. Apple uses the system
+  `_lumenna-pair._udp` (pairing), TXT `id` plus `a0`… addresses, and a pairing's `pair` (`look`
+  or `code`; none is a build from before the two were told apart). Apple uses the system
   responder (on iOS, Bonjour, needing only `NSBonjourServices`, no multicast entitlement).
   Linux uses Avahi over D-Bus when it runs: beside Avahi, `mdns-sd` hears nothing, not even
   itself. `mdns-sd` covers Windows and Linux without Avahi. Iroh's own mDNS is not used: no
@@ -99,14 +101,70 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
 - **Bonjour reports an instance once per interface**, and a gone device's record can
   linger. So an instance is resolved once, on its own thread, and lost only when gone from
   every interface; dials to heard pairing sessions give up after three seconds.
-- **A session joining by code does not advertise.** Otherwise the waiting session dials it
-  back and two connections each wait for the other to speak.
-- **Tests that pair take turns** (`ONE_PAIRING_AT_A_TIME`, `crates/host/tests/sync.rs`):
-  waiting sessions on one network find each other. Tests use `Network::LocalOnly` with explicit
-  addresses.
+- **Only a session that looks dials what it hears**, the smaller key of the two dialling. One
+  waiting with a code dials nobody, and one joining by code announces nothing.
+- **Tests that look do so under a service name of their own** (`Invitation::look_under`), or two of
+  them, or a person pairing on this network, would meet. Tests by code need none.
 - Device records are inline (`Record::INLINE`): both sides of a pairing write them.
 - Iroh is built without its default features, metrics among them, which nothing reads.
 - `lum daemon install` (`service.rs`) writes a systemd user unit plus linger on Linux (a
   BTSpeak the same without linger, since it logs its person in at every start), a LaunchAgent
   on macOS, a logon task on Windows, always with `--profile`. macOS and Linux have been run
   for real; Windows' is unit-tested only.
+
+## Pairing's exchange
+
+What protects the data is who is in `devices`, and nobody is there without both people having said
+that the words match. **A device's public key is no secret**: `_lumenna._udp` announces it on the
+network whenever the device syncs, as Syncthing announces its device IDs, and knowing it gets nobody
+in, since only its owner has the private key and only a paired key is answered. Do not build
+anything to hide it. The key, the name and the platform go last in a pairing because nobody has a
+use for them sooner.
+
+A person chooses between two ways, `PairBy` in the core:
+
+- **Find a Device on This Network** (`Invitation::look`): both look, on this network alone, and
+  nothing is shown or typed. Any other device looking there may be the one met, which the words tell.
+- **Wait with a Code** (`Invitation::wait`) on one, and its code given to the other
+  (`Invitation::join`), on this network or another. It meets only a device that has the code.
+
+The code is a secret of 24 letters, some 98 bits, and the waiting session's key is made from it
+(`Code::key`): the one joining finds that key and knows it for the code's, and nobody makes the code
+from the key. On one stream, opened by whoever dials, inside a connection both keys authenticate
+(ALPN `lumenna/pair/1`):
+
+| | From | What | What it gives away |
+|-|------|------|--------------------|
+| 0 | both | TLS 1.3, raw public keys | To the other end, this pairing's key; to the network, the dialled key (it is the server name) |
+| 1 | dialler | The code's proof, keyed by the code over the connection's exporter secret; empty when looking | That it has the code, to a device that has it too; replayed on another connection it is wrong |
+| 2 | dialler | The commitment to its nonce | Nothing |
+| 3 | answerer | Its nonce | Nothing |
+| 4 | dialler | Its nonce; both show the words | The words, to the two ends |
+| 5 | each | `yes`, once its own person said so; a no closes the connection (code 2) | The answer |
+| 6 | each | `Identity`: device key, name, platform, schema. Only after its own yes **and** the other's | Who it is |
+| 7 | both | Both enrolled, then a first sync on the same stream | The store |
+
+- **The answerer sends nothing before message 1**, and closes without a word on one that is wrong,
+  so a stranger with no code cannot put words on the screen of a device waiting with one.
+- **A no, or the other device going, puts nobody out**: a session that looks or waits goes on, the
+  code the same, and the device refused is left for thirty seconds (`REFUSED_FOR`) while others are
+  met first. Another device's pairing ends with why, which its person may start again.
+- **More than two looking at once**: they meet in pairs, one dial out at a time and nobody answered
+  meanwhile, so no device shows words for a meeting the other has left. The person is told once that
+  there are others (`Nearby::Several`); two that belong to different people show the same words as
+  each other, so what the words must be compared with is the person's own other device.
+- **What a stranger can still do**, left so because stopping it would cost more than it is worth.
+  On the network: see that a device is pairing, which way, its addresses and its host's name (the
+  DNS-SD record needs one). Looking too: have its words shown, again after each no if it takes a new
+  key each time; the way out is a code. Dialling over and over: slow a pairing (`AT_ONCE`,
+  `EXCHANGE_WAIT`), never join it. Away from this network, n0's lookup service and relay see the
+  pairing's key and addresses.
+- **There is no going back to the old exchange** (`lumenna/pair/0`), which said who a device was
+  before the other person had answered, and whose code was the key it announced. A build from before
+  is told why instead: a session of one heard, or whose code was typed, is dialled the old way and
+  closed with `UPDATE` as the reason, which it shows ("closed by peer: the other device has a newer
+  Lumenna. Update Lumenna on this one, then pair again (code 3)"). A new code typed there gets its
+  own "is not a pairing code", which nothing here can change. Devices already paired are not
+  touched: syncing knows nothing of this.
+- **A browser cannot look**, hearing no network, and the Apple Watch pairs through its phone; every
+  other device can do both.
