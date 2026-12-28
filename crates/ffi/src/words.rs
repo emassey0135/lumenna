@@ -18,7 +18,7 @@ use lumenna_app::braille::{LetteredMenu, MenuShortcut};
 use lumenna_app::key_help::{KeyDevice, LetterPress};
 use lumenna_records::fields::SettingsPage;
 use lumenna_records::words::PhoneSync;
-use lumenna_records::{ActionKind, Candidate, Completions, Offered};
+use lumenna_records::{ActionKind, BlockFields, Candidate, Completions, Offered, TaskFields};
 
 /// `text` in sentence case: for a platform whose convention it is, and for braille.
 #[export]
@@ -562,6 +562,20 @@ pub fn put_in(text: String, start: u32, end: u32, choice: String) -> String {
 #[export]
 pub fn control_event(sends: ControlSends, value: String, how: ControlMove) -> Vec<ShellEvent> {
     lumenna_app::dialog::control_event(&sends, &value, how)
+}
+
+/// What the field `key` of the task form holds, as `DetailsEvent::Field` is sent it: text, or a
+/// choice's option by its id (`DetailsView::value`).
+#[export]
+pub fn task_field_value(fields: TaskFields, key: String) -> String {
+    lumenna_app::details::get(&fields, &key)
+}
+
+/// What the field `key` of the block form holds, as `BlockEvent::Field` is sent it: text, a choice's
+/// option by its id, a switch's `true` or `false`, a new block's day as `date` (`BlockFormView::value`).
+#[export]
+pub fn block_field_value(fields: BlockFields, date: String, key: String) -> String {
+    lumenna_app::blockform::get(&fields, &date, &key)
 }
 
 /// What a dialog's control holds as it is shown, as [`control_event`] is given it: a line's text, an

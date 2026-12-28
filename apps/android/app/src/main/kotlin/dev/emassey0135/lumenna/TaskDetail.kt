@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -43,7 +44,6 @@ import androidx.compose.runtime.collectAsState
 import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.FieldKind
 import dev.emassey0135.lumenna.app.ShellEvent
-import dev.emassey0135.lumenna.app.TaskFields
 
 /**
  * One task, its fields edited and saved together: the app's details (`ViewModel.details`) of
@@ -65,20 +65,16 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     LaunchedEffect(details == null) {
         if (details != null) shown = true else if (shown) navigator.back()
     }
-    var typed by remember(screen.id) { mutableStateOf<TaskFields?>(null) }
-    val form = typed ?: details?.fields
+    // Each line keeps its own text while typing is on its way.
+    val typed = remember(screen.id) { mutableStateMapOf<String, String>() }
     // The app's fields once nothing typed is on its way.
     LaunchedEffect(details?.fields, details?.dirty) {
-        if (details != null && !details.dirty) typed = null
+        if (details != null && !details.dirty) typed.clear()
     }
-    // The section is the app's even while something is typed: a new project empties it there,
-    // which a copy kept here would otherwise hide.
-    LaunchedEffect(details?.fields?.section) {
-        val section = details?.fields?.section ?: return@LaunchedEffect
-        typed = typed?.copy(section = section)
-    }
-    val set = { key: String, value: String, fields: TaskFields ->
-        typed = fields
+    val set = { key: String, value: String ->
+        // The section is the app's even while something is typed: a new project empties it there,
+        // which a copy kept here would otherwise hide.
+        if (key != "section") typed[key] = value
         app.send(ShellEvent.Details(DetailsEvent.Field(key, value)))
     }
     val save = { app.send(ShellEvent.Details(DetailsEvent.Save)) }
@@ -97,7 +93,7 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
             IconButton(onClick = { save() }) { Icon(Icons.Filled.Check, contentDescription = appWords.details.save) }
         }
     }) {
-        if (details == null || form == null) {
+        if (details == null) {
             Text(if (shown) appWords.details.gone else "", Modifier.padding(16.dp), color = quiet())
             return@ScreenFrame
         }
@@ -106,26 +102,25 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
             // The app's fields, in the core's order: the priority a choice among the core's
             // options, the project one of the projects, the rest text.
             details.form.forEach { field ->
-                val text = form.text(field.key)
+                val value = typed[field.key] ?: details.value(field.key)
                 if (field.key == "project") {
-                    ProjectField(field.label, form.project, details.projects.map(::option)) { set("project", it, form.copy(project = it)) }
+                    ProjectField(field.label, value, details.projects.map(::option)) { set(field.key, it) }
                     return@forEach
                 }
-                if (text != null) {
+                if (field.kind != FieldKind.CHOICE) {
                     // Prose is corrected as it is typed; a date, a duration or a name is not.
                     val prose = isProse(field.key)
                     // A field of one line saves on Enter, as a form's line does.
                     val line = field.kind != FieldKind.LINES
-                    Field(field.label, text, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) save else null) {
-                        set(field.key, it, form.with(field.key, it))
+                    Field(field.label, value, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) save else null) {
+                        set(field.key, it)
                     }
                     return@forEach
                 }
                 // A choice (the priority, the energy, the section): its options, the one it
                 // holds now chosen. The section is there only while the project has sections.
-                val chosen = form.chosen(field.key) ?: return@forEach
                 Heading(field.label)
-                RadioChoices(field.options, chosen) { set(field.key, it, form.with(field.key, it)) }
+                RadioChoices(field.options, value) { set(field.key, it) }
                 if (field.hint.isNotEmpty()) Text(field.hint, color = quiet())
             }
 

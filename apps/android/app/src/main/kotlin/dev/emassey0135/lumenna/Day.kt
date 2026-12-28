@@ -212,7 +212,6 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
         if (form != null) IconButton(onClick = { save() }) { Icon(Icons.Filled.Check, contentDescription = form.yes) }
     }) {
         if (form == null) return@ScreenFrame
-        val fields = form.values
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             form.refusal?.let { Refusal(it, view?.refusals ?: 1u) }
             // The app's fields, in the core's order: the kind a choice among its options, the
@@ -222,14 +221,14 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                     FieldKind.CHOICE -> {
                         Heading(field.label)
                         // The kind's options, or the colours, each with its swatch.
-                        val chosen = fields.text(field.key)
+                        val chosen = form.value(field.key)
                         RadioChoices(field.options, chosen) { set(field.key, it) }
                         field.hint.ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
                     }
-                    FieldKind.TOGGLE -> Flag(field.label, fields.flag(field.key)) { set(field.key, it.toString()) }
+                    FieldKind.TOGGLE -> Flag(field.label, form.value(field.key) == "true") { set(field.key, it.toString()) }
                     else -> {
                         val minutes = field.kind == FieldKind.MINUTES
-                        val value = typed[field.key] ?: if (field.key == "date") form.date else fields.text(field.key)
+                        val value = typed[field.key] ?: form.value(field.key)
                         // The length is read back as it is typed.
                         val help = if (field.key == "minutes") {
                             value.trim().toUIntOrNull()?.let { durationWords(it).replaceFirstChar(Char::uppercase) } ?: field.hint.ifEmpty { null }
@@ -256,7 +255,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                         } else BlockField(
                             field.label, value, field.example, help,
                             number = minutes,
-                            prose = field.key == "title" || field.key == "notes",
+                            prose = isProse(field.key),
                             lines = if (field.kind == FieldKind.LINES) 3 else 1,
                             changed = change,
                         )

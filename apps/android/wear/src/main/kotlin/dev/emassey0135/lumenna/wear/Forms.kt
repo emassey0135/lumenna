@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna.wear
 
+import dev.emassey0135.lumenna.value
 import dev.emassey0135.lumenna.appWords
 import dev.emassey0135.lumenna.app.completeWith
 import androidx.compose.ui.semantics.semantics
@@ -7,9 +8,6 @@ import dev.emassey0135.lumenna.app.durationWords
 import dev.emassey0135.lumenna.leveled
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.ShowingBlockForm
-import dev.emassey0135.lumenna.chosen
-import dev.emassey0135.lumenna.text
-import dev.emassey0135.lumenna.flag
 import dev.emassey0135.lumenna.option
 import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.app.Typing
@@ -124,7 +122,6 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
             return@WearList
         }
         val current = details.task
-        val form = details.fields
         item { Heading(current.title) }
         // The core's fields, in its order, as the phone has them: the priority a choice among
         // the core's options, the project one of the projects, the rest lines from the
@@ -138,14 +135,13 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                         onClick = { navigator.choose(field.label, details.projects.map(::option).leveled()) { set("project", it.key) } },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(field.label) },
-                        secondaryLabel = { Text(form.project) },
+                        secondaryLabel = { Text(details.value(field.key)) },
                     )
                 }
                 return@forEach
             }
-            val text = form.text(field.key)
-            if (text != null) {
-                item { TextFieldButton(field.label, text, field.example, emoji = field.key == "emoji") { set(field.key, it) } }
+            if (field.kind != FieldKind.CHOICE) {
+                item { TextFieldButton(field.label, details.value(field.key), field.example, emoji = field.key == "emoji") { set(field.key, it) } }
                 // What the field takes, the core's words beneath it, as the phone shows them.
                 if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 return@forEach
@@ -153,9 +149,8 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
             // A choice (the priority, the energy, the section): its options, the one it holds now
             // chosen. The section is there only while the project has sections, and empties as the
             // project changes: both the app's, drawn from the view alone.
-            val chosen = form.chosen(field.key) ?: return@forEach
             item { Heading(field.label) }
-            choices(field.options, chosen) { set(field.key, it) }
+            choices(field.options, details.value(field.key)) { set(field.key, it) }
             if (field.hint.isNotEmpty()) item { Text(field.hint) }
         }
         item { Button(onClick = { app.send(ShellEvent.Details(DetailsEvent.Save)) }, modifier = Modifier.fillMaxWidth(), label = { Text(appWords.details.save) }) }
@@ -197,7 +192,6 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
     val set = { key: String, value: String -> app.send(ShellEvent.Block(BlockEvent.Field(key, value))) }
     WearList {
         if (form == null) return@WearList
-        val fields = form.values
         item { Heading(form.heading) }
         form.refusal?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
         // The app's fields, in the core's order, as the phone has them.
@@ -206,30 +200,27 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                 FieldKind.CHOICE -> {
                     item { Heading(field.label) }
                     // The kind's options, or the colours, each with its swatch.
-                    choices(field.options, fields.text(field.key)) { set(field.key, it) }
+                    choices(field.options, form.value(field.key)) { set(field.key, it) }
                     field.hint.ifEmpty { null }?.let { item { Text(it) } }
                 }
                 FieldKind.TOGGLE -> {
-                    item { Flag(field.label, fields.flag(field.key)) { set(field.key, it.toString()) } }
+                    item { Flag(field.label, form.value(field.key) == "true") { set(field.key, it.toString()) } }
                     if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 }
                 else -> {
+                    val value = form.value(field.key)
                     item {
-                        // A new block's day is the form's; the length is said in words beside it.
-                        val value = when (field.key) {
-                            "date" -> form.date
-                            "minutes" -> fields.minutes.trim().toUIntOrNull()?.let { "${fields.minutes}, ${durationWords(it)}" } ?: fields.minutes
-                            else -> fields.text(field.key)
-                        }
-                        TextFieldButton(field.label, value, field.example, emoji = field.key == "emoji") { set(field.key, if (field.key == "minutes") it.trim() else it) }
+                        // The length is said in words beside it.
+                        val shown = value.trim().takeIf { field.key == "minutes" }?.toUIntOrNull()?.let { "$value, ${durationWords(it)}" } ?: value
+                        TextFieldButton(field.label, shown, field.example, emoji = field.key == "emoji") { set(field.key, if (field.key == "minutes") it.trim() else it) }
                     }
                     // A day or a time has the watch's own picker beside its line, filling it.
                     when (field.kind) {
-                        FieldKind.DATE -> item { ChooseDay(form.date) { set(field.key, it) } }
-                        FieldKind.TIME -> item { ChooseTime(fields.text(field.key)) { set(field.key, it) } }
+                        FieldKind.DATE -> item { ChooseDay(value) { set(field.key, it) } }
+                        FieldKind.TIME -> item { ChooseTime(value) { set(field.key, it) } }
                         else -> {}
                     }
-                    field.syntax?.let { syntax -> completions(finishing(app, fields.text(field.key), syntax)) { set(field.key, it) } }
+                    field.syntax?.let { syntax -> completions(finishing(app, value, syntax)) { set(field.key, it) } }
                     // What the field takes, the core's words beneath it, as the phone shows them.
                     if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 }

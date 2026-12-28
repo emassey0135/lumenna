@@ -156,13 +156,13 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   dark value by `isSystemInDarkTheme()` on the phone and always dark on the watch, whose
   backgrounds are. It is outside the row's semantics, so TalkBack says the name and the
   colour's word the line already holds, nothing more. The block form reads each choice's
-  value by its key (`BlockFields.text`), the kind and the colour alike.
+  value by its key (`BlockFormView.value`), the kind and the colour alike.
 - **An emoji is drawn before its name, never said** (shared's `EmojiMark`, cleared from TalkBack;
   `withEmoji` where only text is drawn: a widget's line, the tile, a complication, each named by
   the glance's `spoken`): a row's, a sidebar entry's, a day's block's and sitting's, the glance's
   `headlineEmoji` and its moment's `next` and `tasks`. No line, description or notification holds
-  it. Its field in the task and block forms is a line like any other (`FormFields.kt`: a key that
-  mapping lacks is drawn as the priority's choice); the watch's input screen offers emoji only for
+  it. Its field in the task and block forms is a line like any other (`FormFields.kt`: what each
+  field holds is the core's, by its key: `value` over `task_field_value` and `block_field_value`); the watch's input screen offers emoji only for
   it and a project's Emoji (`TextEntry.askEmoji`), every other line keeping them off.
 - **Nested lists fold, as the app folds them**: a row with something under it has the app's
   Collapse or Expand among its actions and says which it is. The level is the app's, said
@@ -221,6 +221,10 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   checks them in the wide layout for real. The desktop system images end at API 34:
   `desktop_medium` on 36 is a large screen without freeform windows. A real Googlebook
   (Android 17) has those, a title bar per window, and no menu bar.
+- **A device paired closes the app's pairing**, which then takes neither a wait nor a code: a
+  screen that stays open past one (the watch's Settings, the BrailleSense's devices page) sends
+  them through shared's `pairing`, which opens another first. The phone's and the Orbit's pairing
+  screens close with it and open one each time.
 - **Pairing is tested against a `lum pair`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
   takes its code as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
   the first sync, which brings a task called "written on the mac"), and
@@ -502,8 +506,10 @@ its T9 and its cell buffer over its own service, and its menus are described to 
   Reminders page adds about Android's permissions, exact alarms among them), out of `ownControl` and
   `ownText`, their buttons `OwnButtons`. Each device says only which control is in hand first.
 - **`ComingRing`** holds a reminder that went off until the app holds it, 15 seconds at most.
-- **`menuBarNow`** is the core's braille menu bar less what does not apply now, each item named as
-  the view names it; each device draws it as its own menus are.
+
+The menu bar as it stands, less what does not apply now, is the core's (`braille::offered_now`,
+shared's `AppModel.offeredNow`, over `braille_menu_bar` or `braille_menu_bar_on_row`); each device
+draws it as its own menus are.
 
 **Neither has the system's search, a widget, a Quick Settings tile, a launcher shortcut or an
 assistant's functions**: these devices' own launchers and screen readers show the person none of

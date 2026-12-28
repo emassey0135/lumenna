@@ -185,7 +185,7 @@ class FollowTest {
         tab("Today")
         rule.runOnIdle { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Key("new-block")) }
         rule.waitForIdle()
-        field("Title").performTextInput("Deep work")
+        field("Name").performTextInput("Deep work")
         rule.waitForIdle()
         resize(1000)
         rule.onNode(hasSetTextAction() and hasText("Deep work")).assertExists()
