@@ -123,7 +123,8 @@ test("two projects of one name are each opened, marked as shown and added to on 
   await expect(row(/^Bill it/)).toHaveCount(0);
   await expect(row(/^Ship it/)).toBeVisible();
 
-  // Merge into is an action of each while they share the name, and asks which.
+  // Merge into is an action of each while they share the name, and asks which. The older of the
+  // two is the one kept, whichever is chosen, and the page goes where the app went.
   await first.focus();
   await page.keyboard.press("Shift+F10");
   await page.getByRole("menuitem", { name: "Merge into" }).click();
@@ -131,8 +132,8 @@ test("two projects of one name are each opened, marked as shown and added to on 
   await pick.getByRole("combobox").press("ArrowDown");
   await page.getByRole("option", { name: /^Work/ }).click();
   await pick.getByRole("button", { name: "Merge", exact: false }).click();
-  await expect(first).toHaveCount(0);
-  await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(second).toHaveCount(0);
+  await expect(first).toHaveAttribute("aria-selected", "true");
   await expect(row(/^Ship it/)).toBeVisible();
   await expect(row(/^Bill it/)).toBeVisible();
 });

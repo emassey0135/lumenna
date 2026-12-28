@@ -172,7 +172,7 @@ test("a reminder due opens the task it is about, with its details", async ({ pag
   await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Title" })).toHaveValue("Call the bank");
 });
 
-test("reminders turned off stay off where the browser refuses to keep the choice", async ({ page }) => {
+test("reminders turned off stay off where the browser refuses to keep the choice, and it says for how long", async ({ page }) => {
   await record(page);
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {
@@ -188,6 +188,9 @@ test("reminders turned off stay off where the browser refuses to keep the choice
   await settings.getByRole("tab", { name: "Reminders" }).click();
   await settings.getByRole("checkbox", { name: "Reminders on this device" }).focus();
   await page.keyboard.press("Space");
+  const unkept = "Reminders are off in this browser, but only until Lumenna is closed: the choice could not be saved.";
+  await expect.poll(() => announced(page)).toContain(unkept);
+  await expect(settings.getByText(unkept)).toBeVisible();
   await settings.getByRole("button", { name: "Close" }).click();
   await later(page, "06:00");
   await page.waitForTimeout(300);
@@ -196,6 +199,12 @@ test("reminders turned off stay off where the browser refuses to keep the choice
   await page.getByRole("button", { name: "Settings" }).click();
   await settings.getByRole("tab", { name: "Reminders" }).click();
   await expect(settings.getByRole("checkbox", { name: "Reminders on this device" })).not.toBeChecked();
+  await expect(settings.getByText(unkept)).toBeVisible();
+  // On is what this browser gives when it keeps nothing, so on again is as it will be next time.
+  await settings.getByRole("checkbox", { name: "Reminders on this device" }).focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => announced(page)).toContain("Reminders are on in this browser");
+  await expect(settings.getByText(unkept)).toBeHidden();
 });
 
 test("with reminders off in this browser nothing is said, and a default the core refuses stays at its field", async ({ page }) => {

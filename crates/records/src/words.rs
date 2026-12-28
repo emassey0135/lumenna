@@ -638,6 +638,13 @@ pub fn reminders_on_here(on: bool, this_device: &str) -> String {
     format!("Reminders are {} in {this_device}", if on { "on" } else { "off" })
 }
 
+/// The same where the choice could not be kept, so it goes with the page: "Reminders are off in
+/// this browser, but only until Lumenna is closed: the choice could not be saved."
+#[must_use]
+pub fn reminders_on_until_closed(on: bool, this_device: &str) -> String {
+    format!("{}, but only until Lumenna is closed: the choice could not be saved.", reminders_on_here(on, this_device))
+}
+
 /// Where reminders come only while Lumenna is open: what a browser tab adds to the setting's hint.
 #[must_use]
 pub fn reminders_while_open() -> String {

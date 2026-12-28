@@ -184,7 +184,13 @@ pairing with `lum`.
   stopped (`folders-before`), so what is left is retried there, never in the folder chosen since,
   and a folder gone back to is not taken for new. A folder newly chosen starts at the store's
   generation as it is: an erasure from before is nothing to do with the backups already in it,
-  which may be another device's.
+  which may be another device's. **A folder an erasure could not be followed in is said to hold,
+  perhaps, what was erased** (`erased_may_be_in`): not allowed, out of reach, a removal that
+  failed, or left for another with the erasure still owed (`owed`). It is said once, when that is
+  found (`told`, kept with the folder), and shown on the Backups page until it is no longer so.
+- **Whether reminders are on is kept in the browser's storage**, which can refuse it: the choice
+  then stands for the page alone (`remindersUnkept`), which is said, and shown in Settings, only
+  where opened again the browser would give the other.
 - **What is done to the store as a whole is Settings'** (`SettingsView::offered`: Erase
   Everything Deleted), a destructive button each on the Backups page, `offered_caption` beneath
   and describing each (`aria-describedby`), handed back as `ActOn(ActingOn::Settings, …)`; its

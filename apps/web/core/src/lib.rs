@@ -86,6 +86,12 @@ pub fn needs_asking_again(folder: String) -> String {
     lumenna_records::fields::needs_asking_again(lumenna_app::words::ThisDevice::Browser.itself(), &folder)
 }
 
+/// A folder whose backups of what was erased this browser could not remove.
+#[export]
+pub fn erased_may_be_in(folder: String) -> String {
+    lumenna_records::fields::erased_may_be_in(lumenna_app::words::ThisDevice::Browser.itself(), &folder)
+}
+
 /// The button that allows backups into `folder` again, in sentence case.
 #[export]
 pub fn allow_backups_to(folder: String) -> String {
@@ -102,6 +108,12 @@ pub fn backing_up_to(folder: String) -> String {
 #[export]
 pub fn reminders_on_here(on: bool) -> String {
     lumenna_records::words::reminders_on_here(on, lumenna_app::words::ThisDevice::Browser.itself())
+}
+
+/// The same where this browser would not keep the choice.
+#[export]
+pub fn reminders_on_until_closed(on: bool) -> String {
+    lumenna_records::words::reminders_on_until_closed(on, lumenna_app::words::ThisDevice::Browser.itself())
 }
 
 /// The field naming this browser for pairing.
