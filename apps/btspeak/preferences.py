@@ -393,8 +393,55 @@ def pair(session: Session) -> str:
     return pairing_screen(session)
 
 
+def ask_words(session: Session, pairing) -> bool | None:
+    """Whether the words of `pairing` match, the core's one line asked over its two answers; leaving
+    it is a no. A menu and not the device's confirmation, which nothing but the person closes: this one
+    closes by itself, None, once its question is no longer asked (the other device's person said
+    no, or it has gone), which the app says."""
+    words = pairing_words(session)
+    answered = []
+
+    def taken_back() -> bool:
+        session.restless()
+        now = pairing_view(session)
+        return now is None or not now.words or now.number != pairing.number
+
+    def answer(matched: bool):
+        def run(menu) -> None:
+            answered.append(matched)
+            menu.close()
+
+        return run
+
+    dialogs.dynamic_menu(
+        [
+            dialogs.DynamicMenuItem(title=words.match_yes, action=answer(True)),
+            dialogs.DynamicMenuItem(title=words.match_no, action=answer(False)),
+        ],
+        title=pairing.question or "",
+        exit_condition=taken_back,
+        refresh_interval=REFRESH,
+        # On the no, so that Enter alone never pairs.
+        default=1,
+    )
+    if answered:
+        return answered[0]
+    return None if taken_back() else False
+
+
 def pairing_screen(session: Session) -> str:
-    """The pairing the app has under way, until it ends: what is said at its end."""
+    """The pairing the app has under way, until it ends: what is said at its end. However this is left,
+    none goes on unseen."""
+    try:
+        return follow_pairing(session)
+    finally:
+        pairing = pairing_view(session)
+        if pairing is not None and pairing.running:
+            session.send(L.ShellEventDevices(L.DevicesEventPair(L.PairEventCancel())))
+
+
+def follow_pairing(session: Session) -> str:
+    """`pairing_screen`, but for a pairing left running as something fails."""
     words = pairing_words(session)
 
     def send(event) -> str:
@@ -443,9 +490,8 @@ def pairing_screen(session: Session) -> str:
         return run
 
     def other_way(pairing) -> list:
-        """The other of the two ways, while this one still looks or waits: not once there are words
-        to answer, or an answer to wait for."""
-        if not (pairing.running and pairing.waiting) or pairing.status == words.finishing:
+        """The other of the two ways, while this one still looks or waits."""
+        if not (pairing.running and pairing.waiting):
             return []
         if pairing.finding:
             way, title, event = "wait", words.wait, L.PairEventWait()
@@ -470,16 +516,12 @@ def pairing_screen(session: Session) -> str:
             # for, since a turn may show the pairing gone and the next one say so.
             return session.wait_said(PAIRED_FOR)
         if pairing.words:
-            # The question about the words, the core's one line: its title, then the words. Asked
-            # each time they come, since a pairing that looks or waits goes on after a no.
-            matched = dialogs.request_confirmation(pairing.question or "", default=False)
-            now = pairing_view(session)
-            if now is None or now.words != pairing.words:
-                # Another pairing's words, or none, by the time it was answered: the answer was not
-                # to those.
-                continue
-            # Said now, as it finishes: how it ended is said once it has.
-            announce(send(L.PairEventConfirm(bool(matched))))
+            # Asked for each new number, since a pairing that looks or waits goes on after a no, and
+            # may come to the same words again. The answer is to the words shown, by theirs.
+            matched = ask_words(session, pairing)
+            if matched is not None:
+                # Said now, as it finishes: how it ended is said once it has.
+                announce(send(L.PairEventAnswer(pairing.number, matched)))
             continue
         if not pairing.running and not pairing.problem:
             # Nothing under way and nothing went wrong: the screen was let go of.

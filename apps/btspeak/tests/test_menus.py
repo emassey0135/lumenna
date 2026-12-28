@@ -1679,11 +1679,13 @@ class Menus(unittest.TestCase):
             if not left:
                 return None
             made = dict(name="this", theirs="", mine=None, running=True, waiting=True, finding=False, words=None,
-                        problem=None, going_on=None, mine_line=None, matching=None, question=None, status=words.looking)
+                        problem=None, going_on=None, mine_line=None, matching=None, question=None, status=words.looking, number=0)
             return types.SimpleNamespace(**{**made, **left[0]})
 
         def send(event, *_):
-            sent.append(type(event.field_0.field_0).__name__)
+            event = event.field_0.field_0
+            answer = (event.number, event.matched) if hasattr(event, "matched") else ()
+            sent.append((type(event).__name__, *answer) if answer else type(event).__name__)
             if left:
                 left.pop(0)
             return ""
@@ -1708,31 +1710,54 @@ class Menus(unittest.TestCase):
         self.assertEqual(rows[1], words.wait, "the other way, while it looks")
         self.assertNotIn(words.find, rows)
 
-    def test_words_that_come_again_are_asked_again_and_an_answer_goes_only_to_its_own(self):
+    def words_asked(self, number, *words):
+        return {"finding": True, "waiting": False, "number": number, "words": list(words), "question": ", ".join(words)}
+
+    def test_each_question_about_the_words_is_answered_by_the_number_it_was_shown_with(self):
         self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
-        first = {"finding": True, "words": ["apple", "river", "stone"], "question": "apple, river, stone"}
-        second = {"finding": True, "words": ["cloud", "lamp", "tiger"], "question": "cloud, lamp, tiger"}
-        sent, left = self.pairing_as(first, second)
-        script = play([("confirm", False), ("confirm", True)])
+        words = self.session.view().devices.words
+        # The same words again are another question.
+        first, again = (self.words_asked(number, "apple", "river", "stone") for number in (4, 5))
+        sent, _ = self.pairing_as(first, again)
+        script = play([("menu", words.match_no), ("menu", words.match_yes)])
         self.assertEqual(preferences.pairing_screen(self.session), "Paired with laptop")
-        self.assertEqual([asked for asked, _ in script.confirmations], ["apple, river, stone", "cloud, lamp, tiger"])
-        self.assertEqual(sent, ["PairEventConfirm", "PairEventConfirm"])
-        # Others came while the first were being read: the answer was not to those, and they are asked.
+        self.assertEqual(script.titles, ["apple, river, stone"] * 2)
+        self.assertEqual([menu["rows"] for menu in script.menus], [[words.match_yes, words.match_no]] * 2)
+        self.assertEqual(sent, [("PairEventAnswer", 4, False), ("PairEventAnswer", 5, True)])
+
+    def test_leaving_the_question_about_the_words_says_they_differ(self):
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        sent, _ = self.pairing_as(self.words_asked(4, "apple", "river", "stone"))
+        play([("back",)])
+        preferences.pairing_screen(self.session)
+        self.assertEqual(sent, [("PairEventAnswer", 4, False)])
+
+    def test_words_taken_back_close_their_question_which_answers_nothing(self):
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        looking = {"finding": True, "number": 4}
+        ended = {"running": False, "waiting": False, "problem": "Pairing was given up."}
+        sent, left = self.pairing_as(self.words_asked(4, "apple", "river", "stone"), looking, ended)
+        # The other person says no while the question is up, then this one leaves.
+        script = play([("do", lambda: left.pop(0)), ("back",)])
+        preferences.pairing_screen(self.session)
+        self.assertTrue(script.finished(), script.steps)
+        self.assertEqual(script.titles[0], "apple, river, stone")
+        self.assertNotEqual(script.titles[-1], "apple, river, stone")
+        self.assertEqual(sent, ["PairEventCancel", "PairEventCancel"], "neither yes nor no")
+
+    def test_a_pairing_screen_left_any_way_leaves_no_pairing_running(self):
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        sent, _ = self.pairing_as({"finding": True}, {"running": False, "problem": "Pairing was given up."})
+        play([("back",)])
+        preferences.pairing_screen(self.session)
+        self.assertEqual(sent, ["PairEventCancel", "PairEventCancel"], "given up, then put away")
+        # A dialog of the device's failing under it.
         sent.clear()
-        left.extend([first, second])
-        script = play([("confirm", True), ("confirm", True)])
-        ask = preferences.dialogs.request_confirmation
-
-        def late(prompt, **how):
-            answer = ask(prompt, **how)
-            if prompt == "apple, river, stone":
-                left.pop(0)
-            return answer
-
-        with mock.patch.object(preferences.dialogs, "request_confirmation", late):
-            preferences.pairing_screen(self.session)
-        self.assertEqual([asked for asked, _ in script.confirmations], ["apple, river, stone", "cloud, lamp, tiger"])
-        self.assertEqual(sent, ["PairEventConfirm"])
+        sent, _ = self.pairing_as({"finding": True})
+        with mock.patch.object(preferences.dialogs, "dynamic_menu", side_effect=OSError("no keyboard")):
+            with self.assertRaises(OSError):
+                preferences.pairing_screen(self.session)
+        self.assertEqual(sent, ["PairEventCancel"])
 
     # The two find each other by DNS-SD. On a Mac that needs the Local Network permission for the
     # Python running it: without it the system answers nothing, and they never meet.
@@ -1757,7 +1782,7 @@ class Menus(unittest.TestCase):
                 ("input", code.replace("-", "").upper()),
                 # However long the two take to meet: the page is drawn again at each tick meanwhile.
                 ("wait", lambda: self.pairing() is None or bool(self.pairing().words)),
-                ("confirm", True),
+                ("menu", "Yes, they match"),
                 ("wait", lambda: self.pairing() is None),
             ])
             said = preferences.pair(self.session)
