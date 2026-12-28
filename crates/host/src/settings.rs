@@ -421,7 +421,9 @@ pub fn parse_every(text: &str) -> Result<Option<jiff::SignedDuration>> {
         .parse::<i64>()
         .ok()
         .filter(|n| *n > 0)
-        .map(|n| Some(jiff::SignedDuration::from_hours(n * hours_per)))
+        .and_then(|n| n.checked_mul(hours_per))
+        .and_then(jiff::SignedDuration::try_from_hours)
+        .map(Some)
         .ok_or_else(|| {
             LumennaError::new(format!(
                 "'{text}' is not an interval; say something like 24h, 7d, or off"

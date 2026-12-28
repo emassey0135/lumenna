@@ -294,6 +294,15 @@ fn a_changed_setting_is_said_by_its_name_and_an_options_own_words() {
 }
 
 #[test]
+fn an_interval_between_backups_longer_than_time_itself_is_refused_in_words() {
+    let (_directory, lumenna) = open();
+    for longer_than_time in ["9223372036854775807d", "9223372036854775807h"] {
+        let refused = lumenna.set_setting("backup-every", longer_than_time).unwrap_err().to_string();
+        assert!(refused.contains("is not an interval"), "refused in words: {refused}");
+    }
+}
+
+#[test]
 fn a_device_cannot_unpair_itself_and_says_so_when_asked() {
     assert!(lumenna_host::not_offered(ActionKind::Unpair, Subject::Device, true).starts_with("This is the device you are using"));
     let actions = lumenna_host::actions::device("Phone", "ab12", true);
