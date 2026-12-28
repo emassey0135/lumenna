@@ -4778,6 +4778,10 @@ fn a_command_with_no_row_in_hand_acts_on_the_task_the_details_show() {
     let details = app.view().details.unwrap();
     assert_eq!((details.task.id.as_str(), details.task.state.iter().any(|s| s == "completed")), (essay.as_str(), true), "done, and still shown");
     assert!(commands(&app).contains(&"Mark Not Done".to_owned()), "{:?}", commands(&app));
+    // Put away, by a shell that shows them on a screen of their own, they show nothing to act on.
+    app.send(Event::Details(DetailsEvent::Close));
+    assert_eq!(app.view().details, None);
+    assert!(!commands(&app).contains(&"Mark Not Done".to_owned()), "{:?}", commands(&app));
 }
 
 #[test]

@@ -1216,3 +1216,150 @@ fn what_lumenna_says_behind_another_app_waits_until_it_is_in_front() {
     flow.behind(false);
     assert!(flow.reader.said.is_empty(), "once: {:?}", flow.reader.said);
 }
+
+/// Two projects called Work, as two devices each making one leave them: this reader's holds one
+/// task, the other's two.
+fn twins(flow: &mut Flow) {
+    let mut elsewhere = Flow::start();
+    let files = tempfile::tempdir().expect("a folder of the test's own");
+    let theirs = files.path().join("theirs.json");
+    elsewhere.lumenna.device.add_project("Work".to_owned(), None).expect("a project");
+    elsewhere.seed("Theirs #Work");
+    elsewhere.seed("Theirs too #Work");
+    elsewhere.settings_page("Export");
+    elsewhere.enter("Export JSON");
+    elsewhere.pick(&theirs);
+    flow.lumenna.device.add_project("Work".to_owned(), None).expect("a project");
+    flow.seed("Mine #Work");
+    let bytes = std::fs::read(&theirs).expect("the export");
+    let import = lumenna_app::SettingsEvent::Import { name: "theirs.json".to_owned(), bytes };
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Settings(lumenna_app::SettingsEvent::Open));
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Settings(import));
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Settings(lumenna_app::SettingsEvent::Close));
+    flow.settle();
+    if flow.reader.stack.len() > 1 {
+        flow.exit();
+    }
+    assert_eq!(flow.rows().iter().filter(|row| row.starts_with("Work")).count(), 2, "{:?}", flow.rows());
+}
+
+#[test]
+fn two_projects_of_one_name_each_show_and_act_on_their_own() {
+    let mut flow = Flow::start();
+    twins(&mut flow);
+    let works: Vec<String> = flow.rows().into_iter().filter(|row| row.starts_with("Work")).collect();
+    let two = works.iter().find(|row| row.contains('2')).expect("the other device's").clone();
+    let one = works.iter().find(|row| **row != two).expect("this reader's").clone();
+    flow.enter(&one);
+    assert_eq!(flow.rows().len(), 1, "{:?}", flow.rows());
+    assert!(flow.rows()[0].starts_with("Mine"), "{:?}", flow.rows());
+    flow.exit();
+    flow.enter(&two);
+    assert_eq!(flow.rows().len(), 2, "{:?}", flow.rows());
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("new-task".to_owned()));
+    flow.settle();
+    let begun = flow.reader.value.clone();
+    flow.type_line(&format!("{begun}A third"));
+    assert_eq!(flow.rows().len(), 3, "a task added there lands there: {:?}", flow.rows());
+}
+
+#[test]
+fn enter_with_m_on_a_project_that_can_be_merged_asks_whether_to_move_or_merge_it() {
+    let mut flow = Flow::start();
+    twins(&mut flow);
+    let two = flow.rows().into_iter().find(|row| row.starts_with("Work") && row.contains('2')).expect("the other device's");
+    flow.focus(&two);
+    flow.key(Key::enter('m'));
+    assert_eq!(flow.rows().len(), 2, "{:?}", flow.rows());
+    flow.choose("Merge into");
+    flow.choose("Work");
+    assert_eq!(flow.rows().iter().filter(|row| row.starts_with("Work")).count(), 1, "{:?}", flow.rows());
+    flow.enter("Work");
+    assert_eq!(flow.rows().len(), 3, "{:?}", flow.rows());
+}
+
+#[test]
+fn a_block_over_a_day_long_is_refused_on_its_form() {
+    let mut flow = Flow::start();
+    flow.enter("Today");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("new-block".to_owned()));
+    flow.settle();
+    let labels: Vec<String> = flow.top().controls.iter().map(|c| c.label.clone()).collect();
+    let label = |starting: &str| labels.iter().find(|l| l.starts_with(starting)).unwrap_or_else(|| panic!("no {starting} in {labels:?}")).clone();
+    flow.fill(&label("Name"), "Retreat");
+    flow.fill(&label("Lasts"), "2160");
+    flow.confirm();
+    assert_eq!(flow.top().kind, Kind::Form, "asked again");
+    let refused: Vec<&String> = flow.top().controls.iter().map(|c| &c.label).filter(|l| l.contains("24 hours")).collect();
+    assert_eq!(refused.len(), 1, "why, on the form: {:?}", flow.top().controls);
+}
+
+#[test]
+fn last_nights_block_is_on_today_and_enter_edits_it() {
+    let mut flow = Flow::start();
+    let yesterday = jiff::ZonedDateTime::now().date().yesterday().expect("a day before");
+    let night = lumenna_records::NewBlock {
+        title: "Night shift".to_owned(),
+        at: "23:00".to_owned(),
+        minutes: 24 * 60 - 30,
+        date: Some(yesterday.to_string()),
+        kind: "work".to_owned(),
+        ..lumenna_records::NewBlock::default()
+    };
+    flow.lumenna.device.add_block(night).expect("the block is added");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("Today");
+    let row = flow.rows().into_iter().find(|row| row.contains("Night shift")).expect("on today");
+    flow.enter(&row);
+    flow.fill("Name", "Nights");
+    flow.confirm();
+    assert!(flow.rows().iter().any(|row| row.contains("Nights")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_command_with_no_row_in_hand_does_nothing_to_a_task_shown_nowhere() {
+    let mut flow = Flow::start();
+    flow.lumenna.device.add_project("Garden".to_owned(), None).expect("a project");
+    flow.lumenna.device.add_project("Office".to_owned(), None).expect("a project");
+    flow.seed("Weed #Garden");
+    flow.enter("Garden");
+    flow.enter("Weed");
+    // Moved to the other project on its form, which leaves this list with nothing in hand.
+    let form = flow.top().clone();
+    let field = form.controls.iter().find(|c| c.label.starts_with("Project")).expect("its project").id;
+    let dialog = flow.lumenna.described.dialog.clone().expect("the task's form");
+    let project = dialog.controls.iter().find(|c| c.label.starts_with("Project")).expect("its project");
+    let office = project.options.iter().position(|o| o.title.contains("Office")).expect("the other project");
+    flow.reader.choices.insert((form.id.0, field), office);
+    flow.event(Event::Activated { screen: form.id, id: field });
+    flow.settle();
+    flow.confirm();
+    assert!(!flow.rows().iter().any(|row| row.starts_with("Weed")), "{:?}", flow.rows());
+    let empty = flow.top().rows[0].0;
+    flow.focus_at(0, empty);
+    let menus = flow.menu();
+    if let Some(task) = menus.iter().position(|menu| menu == "Task") {
+        flow.answer(task);
+        assert!(!flow.rows().iter().any(|row| row.starts_with("Mark done")), "{:?}", flow.rows());
+    }
+}
+
+#[test]
+fn the_menu_on_one_of_homes_own_actions_offers_nothing_of_the_place_last_in_hand() {
+    let mut flow = Flow::start();
+    flow.lumenna.device.add_project("Work".to_owned(), None).expect("a project");
+    flow.seed("Essay #Work");
+    flow.enter("Tasks");
+    flow.exit();
+    for before in ["Work", "Tasks"] {
+        flow.focus(before);
+        flow.focus("New task");
+        let menus = flow.menu();
+        assert!(!menus.iter().any(|menu| menu == "Task" || menu.starts_with("Work")), "{menus:?}");
+        let menu = flow.top().id;
+        flow.reader.stack.pop();
+        flow.event(Event::Closed { screen: menu, timed_out: false });
+        flow.settle();
+    }
+}

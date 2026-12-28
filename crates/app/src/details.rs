@@ -24,6 +24,10 @@ use crate::{Effect, Event, Lumenna, say, write};
 pub enum DetailsEvent {
     /// Show this task's details, whatever is in hand: a sitting's task opened from the day.
     Show(String),
+    /// The details are put away, by a shell that shows them on a screen of their own (a braille
+    /// device): they follow the row in hand again, so with none in hand no command goes to a task
+    /// the person no longer sees. What was typed and not saved is kept.
+    Close,
     /// A field typed or chosen, by its key in the core's task form: the priority as its number.
     Field {
         /// The field's key: `title`, `due`, `priority`, ….
@@ -207,6 +211,10 @@ impl Lumenna {
         match event {
             DetailsEvent::Show(task) => {
                 model.details.shown = Some(task);
+                render()
+            }
+            DetailsEvent::Close => {
+                model.details.shown = None;
                 render()
             }
             DetailsEvent::Run(kinds) => {
