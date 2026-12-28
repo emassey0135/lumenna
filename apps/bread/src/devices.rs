@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use bread_ui::{Ctx, Item, Screen, View};
+use bread_ui::{Ctx, Field, Item, LiveForm, Screen, View};
 use lumenna_app::braille::button_letter;
 use lumenna_app::words::ThisDevice;
 use lumenna_app::{ActingOn, DevicesEvent, PairEvent, Side};
@@ -18,8 +18,22 @@ use crate::state::{List, Lumenna};
 /// The devices, from anywhere: pairing opened as this reader calls itself.
 pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.send(ShellEvent::Devices(DevicesEvent::Show));
-    lumenna.send(pair(PairEvent::Open(device_name())));
+    // Shown before pairing is opened: another devices screen under this one gives up its own.
     lumenna.push(ui, DevicesScreen);
+    lumenna.devices_open += 1;
+    lumenna.send(pair(PairEvent::Open(device_name())));
+}
+
+/// Another screen comes over those shown: a pairing on the devices is given up, as when they close,
+/// so that none goes on unseen. The form asking about its words goes first, unanswered: closed later,
+/// it would take the new screen off the display with it.
+pub fn covered(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    if lumenna.devices_open > 0 {
+        if let Some((_, form)) = lumenna.words_form.take() {
+            ui.close_form(form);
+        }
+        lumenna.send(pair(PairEvent::Cancel));
+    }
 }
 
 /// `event` of a pairing, one begun first where none is open: the last ended as it paired.
@@ -30,32 +44,42 @@ fn pairing(lumenna: &Lumenna, event: PairEvent) {
     lumenna.send(pair(event));
 }
 
-/// The words being asked about, while they are.
-fn words_shown(lumenna: &Lumenna) -> Option<&Vec<String>> {
-    lumenna.view.devices.as_ref()?.pairing.as_ref()?.words.as_ref()
+/// Whether the words of question `number` match: the number it was shown with, so that the app takes
+/// the answer for no other.
+fn answer(lumenna: &Lumenna, number: u32, matched: bool) {
+    lumenna.send(pair(PairEvent::Answer { number, matched }));
 }
 
-/// Whether the words match, said of `words`: nothing where they are no longer what is asked, since
-/// one pairing can ask about others after a no, and the answer was not to those.
-fn answer(lumenna: &Lumenna, words: &[String], matched: bool) {
-    if words_shown(lumenna).is_some_and(|shown| shown == words) {
-        lumenna.send(pair(PairEvent::Confirm(matched)));
-    }
-}
-
-/// The words the two devices show, asked about over whatever is shown as they come: the other
-/// device waits for the answer. Each time they come, since a pairing that looks or waits goes on
-/// after a no.
+/// The words the two devices show, asked about over whatever is shown as they come, once for each
+/// question: the other device waits for the answer, and a pairing that looks or waits goes on after
+/// a no. A form and not `confirm`, which only the person closes: once its question is no longer asked
+/// it is closed, answering nothing, before what the app says of why is shown.
 pub fn ask_words(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
-    let question = lumenna.view.devices.as_ref().and_then(|devices| devices.pairing.as_ref()).and_then(|pairing| pairing.question.clone());
-    let Some(question) = question else {
-        lumenna.words_asked = None;
+    let asked = lumenna.view.devices.as_ref().and_then(|devices| {
+        let pairing = devices.pairing.as_ref()?;
+        Some((pairing.number, pairing.question.clone()?, devices.words.match_yes.clone(), devices.words.match_no.clone()))
+    });
+    let now = asked.as_ref().map(|(number, ..)| *number);
+    if let Some((_, form)) = lumenna.words_form.take_if(|(number, _)| Some(*number) != now) {
+        ui.close_form(form);
+    }
+    let Some((number, question, yes, no)) = asked else { return };
+    if lumenna.words_asked == Some(number) {
         return;
-    };
-    let words = words_shown(lumenna).cloned().unwrap_or_default();
-    if lumenna.words_asked.as_ref() != Some(&words) {
-        lumenna.words_asked = Some(words.clone());
-        ui.confirm(question, move |lumenna: &mut Lumenna, _, matched| answer(lumenna, &words, matched));
+    }
+    lumenna.words_asked = Some(number);
+    let form = LiveForm::new(question.clone(), move |_: &Lumenna| vec![Field::text("words", &question)])
+        .buttons(yes, no)
+        .on_confirm(move |lumenna: &mut Lumenna, _| answered(lumenna, number, true))
+        .on_cancel(move |lumenna: &mut Lumenna, _| answered(lumenna, number, false));
+    lumenna.words_form = Some((number, ui.live_form(form)));
+}
+
+/// The form asking question `number` answered: nothing where it closed with the devices under it,
+/// which gave the pairing up.
+fn answered(lumenna: &mut Lumenna, number: u32, matched: bool) {
+    if lumenna.words_form.take_if(|(asked, _)| *asked == number).is_some() {
+        answer(lumenna, number, matched);
     }
 }
 
@@ -99,6 +123,8 @@ impl Screen<Lumenna> for DevicesScreen {
     }
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.devices_open = lumenna.devices_open.saturating_sub(1);
+        lumenna.words_form = None;
         lumenna.send(pair(PairEvent::Cancel));
         lumenna.left(List::Side(Side::Devices));
         lumenna.closed_screen(ui);
@@ -113,9 +139,8 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     let shown = devices.pairing.as_ref();
     let running = shown.is_some_and(|p| p.running);
     let finding = shown.is_some_and(|p| p.finding);
-    // While it looks or waits the other way may be chosen instead, until there are words to answer
-    // or an answer to wait for.
-    let either = shown.is_some_and(|p| p.waiting && p.words.is_none() && p.status != words.finishing);
+    // While it looks or waits the other way may be chosen instead, or a code entered.
+    let either = shown.is_some_and(|p| p.waiting);
     let find = words.find.clone().filter(|_| !running || either && !finding);
     let wait = (!running || either && finding).then(|| words.wait.clone());
     let mut letters: Vec<(String, Pressed)> = Vec::new();
@@ -156,7 +181,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     if let Some(wait) = wait {
         items.push(Item::new("wait", wait).open(|lumenna: &mut Lumenna, _| pairing(lumenna, PairEvent::Wait)));
     }
-    if !running || shown.is_some_and(|p| p.waiting) {
+    if !running || either {
         let theirs = shown.map(|p| p.theirs.clone()).unwrap_or_default();
         // A letter a cell, whatever braille the person types: contracted, some of a code's letters
         // together are a word ("qk", quick).
@@ -169,8 +194,8 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     if let Some(question) = shown.and_then(|p| p.question.clone()) {
         items.push(Item::new("match", question));
         for (key, title, matched) in [("match-yes", &words.match_yes, true), ("match-no", &words.match_no, false)] {
-            let asked = shown.and_then(|p| p.words.clone()).unwrap_or_default();
-            items.push(Item::new(key, title.clone()).open(move |lumenna: &mut Lumenna, _| answer(lumenna, &asked, matched)));
+            let number = shown.map_or(0, |p| p.number);
+            items.push(Item::new(key, title.clone()).open(move |lumenna: &mut Lumenna, _| answer(lumenna, number, matched)));
         }
     }
     // On a device's row its own come after these, a key pressing the first it has.

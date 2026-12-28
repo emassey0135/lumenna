@@ -47,6 +47,8 @@ pub struct Shown {
 pub struct Reader {
     pub stack: Vec<Shown>,
     pub said: Vec<String>,
+    /// The messages taken off the display with a screen closed under them, before their time.
+    pub lost: Vec<String>,
     pub toasts: Vec<String>,
     /// System questions and messages, by id: the text and the two answers.
     pub system: Vec<SystemDialog>,
@@ -233,7 +235,8 @@ impl Native for Reader {
     }
     fn pop(&mut self, screen: ScreenId) -> Result<()> {
         if let Some(at) = self.stack.iter().position(|s| s.id == screen) {
-            self.stack.truncate(at);
+            let gone = self.stack.split_off(at);
+            self.lost.extend(gone.into_iter().skip(1).filter(|s| s.kind == Kind::Message).map(|s| s.title));
         }
         Ok(())
     }

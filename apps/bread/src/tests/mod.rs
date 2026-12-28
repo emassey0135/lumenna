@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use bread_app::{Event, Input, ScreenId};
 use bread_ui::{Key, Ui};
+use lumenna_app::{DevicesEvent, PairEvent};
+use lumenna_ffi::ShellEvent;
 use lumenna_records::places::Place;
 use reader::{Kind, Reader};
 
@@ -251,6 +253,11 @@ impl Flow {
     /// The app's next turn as it would come, but with `change` made to its view: what only another
     /// device, or a sync, would bring.
     fn turn(&mut self, change: impl FnOnce(&mut lumenna_app::ViewModel)) {
+        self.turn_saying(change, None);
+    }
+
+    /// [`turn`](Self::turn), the app saying `said` in it.
+    fn turn_saying(&mut self, change: impl FnOnce(&mut lumenna_app::ViewModel), said: Option<&str>) {
         self.turns += 1;
         let mut view = self.lumenna.app.view();
         change(&mut view);
@@ -260,7 +267,7 @@ impl Flow {
             view,
             lines,
             described,
-            said: Vec::new(),
+            said: said.map(str::to_owned).into_iter().collect(),
             files: Vec::new(),
             notices: Vec::new(),
             background: None,
@@ -686,7 +693,12 @@ fn the_words_to_compare_are_asked_as_they_come() {
         });
     };
     flow.turn(asked);
-    assert_eq!((flow.top().kind, flow.top().title.as_str()), (Kind::Ask, "Do the words match? apple, river, stone"), "asked over the list");
+    let form = flow.top();
+    assert_eq!((form.kind, form.title.as_str()), (Kind::Form, "Do the words match? apple, river, stone"), "asked over the list");
+    // The question is what it opens on, with the two answers under it.
+    assert_eq!(form.controls.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Do the words match? apple, river, stone"]);
+    let words = &flow.lumenna.view.devices.as_ref().expect("the devices").words;
+    assert_eq!(flow.rows(), [words.match_yes.clone(), words.match_no.clone()]);
 }
 
 #[test]
@@ -1443,35 +1455,107 @@ fn a_device_is_found_or_waited_for_and_one_way_goes_over_to_the_other() {
     assert_eq!((flow.top().kind, flow.top().title.as_str()), (Kind::Document, code));
 }
 
+/// The words `words`, asked about as question `number`.
+fn asking(flow: &mut Flow, number: u32, words: &str) {
+    pairing_as(flow, |pairing| {
+        (pairing.number, pairing.waiting) = (number, false);
+        pairing.words = Some(words.split(' ').map(str::to_owned).collect());
+        pairing.question = Some(words.to_owned());
+    });
+}
+
+/// The questions about words on the reader, the one in front last.
+fn asked(flow: &Flow) -> Vec<String> {
+    flow.reader.stack.iter().filter(|screen| matches!(screen.kind, Kind::Ask | Kind::Form)).map(|screen| screen.title.clone()).collect()
+}
+
+/// What was sent of the pairing since this was last asked.
+fn sent_of_pairing(flow: &Flow) -> Vec<PairEvent> {
+    let sent = flow.lumenna.sent.take();
+    sent.into_iter().filter_map(|event| match event { ShellEvent::Devices(DevicesEvent::Pair(event)) => Some(event), _ => None }).collect()
+}
+
 #[test]
-fn words_that_come_again_are_asked_again_and_an_answer_goes_only_to_its_own() {
+fn each_question_about_the_words_is_asked_once_and_answered_by_the_number_it_was_shown_with() {
     let mut flow = Flow::start();
     flow.enter("Settings");
     flow.enter("Devices");
-    let ask = |flow: &mut Flow, words: &str| {
-        pairing_as(flow, |pairing| {
-            pairing.words = Some(words.split(' ').map(str::to_owned).collect());
-            pairing.question = Some(words.to_owned());
-        });
-    };
-    let asked = |flow: &Flow| flow.reader.stack.iter().filter(|screen| screen.kind == Kind::Ask).map(|screen| screen.title.clone()).collect::<Vec<_>>();
-    ask(&mut flow, "apple river stone");
-    ask(&mut flow, "apple river stone");
+    asking(&mut flow, 4, "apple river stone");
+    asking(&mut flow, 4, "apple river stone");
     assert_eq!(asked(&flow), ["apple river stone"], "once, however often it is drawn");
-    ask(&mut flow, "cloud lamp tiger");
-    assert_eq!(asked(&flow), ["apple river stone", "cloud lamp tiger"]);
-    // The first, answered late: nothing is said of the second.
-    let first = flow.reader.stack.iter().find(|screen| screen.kind == Kind::Ask).expect("the first").id;
-    flow.reader.stack.retain(|screen| screen.id != first);
-    let agreed = |flow: &Flow| {
-        let devices = flow.lumenna.app.view().devices.expect("the devices");
-        devices.pairing.expect("a pairing").status == devices.words.finishing
-    };
-    flow.event(Event::Answered { screen: first, id: 0, value: 1 });
-    flow.settle();
-    assert!(!agreed(&flow));
+    sent_of_pairing(&flow);
     flow.confirm();
-    assert!(agreed(&flow), "the second, answered");
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Answer { number: 4, matched: true }]);
+    // The same three words again, a new question.
+    asking(&mut flow, 5, "apple river stone");
+    assert_eq!(asked(&flow), ["apple river stone"], "asked again");
+    // Other words before it is answered: only those are asked about now.
+    asking(&mut flow, 6, "cloud lamp tiger");
+    assert_eq!(asked(&flow), ["cloud lamp tiger"]);
+    let screen = flow.top().id;
+    flow.reader.stack.pop();
+    flow.event(Event::Closed { screen, timed_out: false });
+    flow.settle();
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Answer { number: 6, matched: false }], "Exit is a no");
+}
+
+#[test]
+fn words_taken_back_close_their_question_which_answers_nothing() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    asking(&mut flow, 4, "apple river stone");
+    assert_eq!(asked(&flow), ["apple river stone"]);
+    sent_of_pairing(&flow);
+    let why = "The other device said the words do not match. Still looking.";
+    let looking = |view: &mut lumenna_app::ViewModel| {
+        let pairing = view.devices.as_mut().and_then(|devices| devices.pairing.as_mut()).expect("a pairing is open");
+        (pairing.running, pairing.waiting, pairing.finding, pairing.number) = (true, true, true, 4);
+    };
+    flow.turn_saying(looking, Some(why));
+    assert!(asked(&flow).is_empty(), "{:?}", flow.reader.stack);
+    assert_eq!(sent_of_pairing(&flow), [], "neither yes nor no");
+    assert!(flow.reader.said.iter().any(|said| said == why), "{:?}", flow.reader.said);
+    assert!(flow.reader.lost.is_empty(), "why stays on the display: {:?}", flow.reader.lost);
+}
+
+#[test]
+fn leaving_the_devices_or_opening_them_again_leaves_no_pairing_running() {
+    let mut flow = Flow::start();
+    let looking = |flow: &mut Flow| {
+        pairing_as(flow, |pairing| pairing.finding = true);
+        sent_of_pairing(flow);
+    };
+    flow.enter("Settings");
+    flow.enter("Devices");
+    looking(&mut flow);
+    flow.exit();
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Cancel], "Exit");
+    // Home from anywhere, with the words being asked about.
+    flow.enter("Devices");
+    asking(&mut flow, 1, "apple river stone");
+    sent_of_pairing(&flow);
+    flow.ui.sender().send(|lumenna: &mut Lumenna, ui| crate::home::go_home(lumenna, ui));
+    flow.settle();
+    assert_eq!(flow.reader.stack.len(), 1);
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Cancel], "nor is the question answered");
+    // Another screen over them, and the devices again from there.
+    flow.enter("Settings");
+    flow.enter("Devices");
+    looking(&mut flow);
+    let command = |flow: &mut Flow, id: &'static str| {
+        flow.ui.sender().send(move |lumenna: &mut Lumenna, ui| crate::menus::run_command(lumenna, ui, id, None));
+        flow.settle();
+    };
+    command(&mut flow, "settings");
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Cancel], "covered by another screen");
+    command(&mut flow, "devices");
+    assert!(matches!(sent_of_pairing(&flow).last(), Some(PairEvent::Open(_))), "opened afresh");
+    asking(&mut flow, 2, "cloud lamp tiger");
+    sent_of_pairing(&flow);
+    command(&mut flow, "settings");
+    assert_eq!(sent_of_pairing(&flow), [PairEvent::Cancel], "covered, the question unanswered");
+    assert!(asked(&flow).is_empty() && flow.rows().iter().any(|row| row.starts_with("Planning")), "{:?}", flow.rows());
 }
 
 #[test]

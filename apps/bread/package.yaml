@@ -3,7 +3,7 @@
 package:
   name: lumenna
   # Above the 0.1.0-2 that cargo-bread packaged, so opkg upgrades it.
-  version: "0.1.0-10"
+  version: "0.1.0-11"
   arch: armv7-3.2
   abi: firmware
   description: Tasks, and the time blocks you work through them in
