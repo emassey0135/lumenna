@@ -9,7 +9,7 @@ use jiff::civil::Date;
 use crux_core::render::render;
 use lumenna_records::places::Place;
 use lumenna_records::types::{CancelledBlock, Plan, PlanAssignment, PlanBlock, PlanItem};
-use lumenna_records::{Action, ActionKind, Offered, Question, Subject};
+use lumenna_records::{Action, Offered, Subject};
 use serde::{Deserialize, Serialize};
 
 use crate::asking::{Open, Purpose};
@@ -157,11 +157,7 @@ pub fn day(plan: &Plan, today: bool, folded: &BTreeSet<String>) -> DayView {
                 let mut item = DayItem::new(key.clone(), DayKind::Block, 0, block.actions.clone());
                 if !block.assignments.is_empty() {
                     item.expanded = Some(!collapsed);
-                    let (kind, title) =
-                        if collapsed { (ActionKind::Expand, "Expand") } else { (ActionKind::Collapse, "Collapse") };
-                    let mut fold = Action::new(kind, Subject::Block, title, key.clone());
-                    fold.question = Question::Immediate;
-                    item.actions.push(fold);
+                    item.actions.push(crate::list::fold_action(Subject::Block, &key, collapsed));
                 }
                 item.block = Some(block.clone());
                 items.push(item);

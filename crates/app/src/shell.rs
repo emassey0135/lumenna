@@ -33,6 +33,11 @@ pub enum ShellEvent {
     Filter(String),
     /// Run an action a row offered, in short as the view gave it, on the row it names.
     ActOn(ActingOn, Offered),
+    /// `Key` pressed on the row it names: put in hand first, and refused where the row has gone
+    /// since it was drawn, rather than run on the row that took its place.
+    KeyOn(ActingOn, String),
+    /// `Letter` pressed on the row it names, as `KeyOn` a key.
+    LetterOn(ActingOn, String),
     /// Run the first of these kinds the row in hand offers.
     Run(Vec<ActionKind>),
     /// A shared key pressed on the row in hand, by its `id` in `keys::SHARED`: what it runs
@@ -116,6 +121,8 @@ impl From<ShellEvent> for Event {
             ShellEvent::Hold(side, key) => Event::Hold(side, key),
             ShellEvent::Filter(text) => Event::Filter(text),
             ShellEvent::ActOn(on, offered) => Event::ActOn(on, offered),
+            ShellEvent::KeyOn(on, id) => Event::KeyOn(on, id),
+            ShellEvent::LetterOn(on, letter) => Event::LetterOn(on, letter),
             ShellEvent::Run(kinds) => Event::Run(kinds),
             ShellEvent::Key(id) => Event::Key(id),
             ShellEvent::Letter(letter) => Event::Letter(letter),
@@ -160,6 +167,8 @@ impl TryFrom<Event> for ShellEvent {
             Event::Hold(side, key) => ShellEvent::Hold(side, key),
             Event::Filter(text) => ShellEvent::Filter(text),
             Event::ActOn(on, offered) => ShellEvent::ActOn(on, offered),
+            Event::KeyOn(on, id) => ShellEvent::KeyOn(on, id),
+            Event::LetterOn(on, letter) => ShellEvent::LetterOn(on, letter),
             Event::Run(kinds) => ShellEvent::Run(kinds),
             Event::Key(id) => ShellEvent::Key(id),
             Event::Letter(letter) => ShellEvent::Letter(letter),

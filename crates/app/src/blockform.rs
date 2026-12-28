@@ -18,7 +18,7 @@ use lumenna_records::{BlockFields, FormField};
 use serde::{Deserialize, Serialize};
 
 use crate::asking::Open;
-use crate::host::HostRequest;
+use crate::host::{For, HostRequest};
 use crate::model::Screen;
 use crate::{DayKind, Effect, Event, Lumenna, say, write};
 
@@ -87,8 +87,53 @@ pub struct Form {
     pub rule: Option<String>,
     /// Why saving was refused.
     pub refusal: Option<String>,
-    /// A save on its way to the host, by the write it went out as.
-    pub saving: Option<u64>,
+    /// A save on its way to the host.
+    pub saving: Option<Saving>,
+}
+
+/// A save of the form on its way: the write it went out as, and the form as it was sent, so what
+/// is typed meanwhile is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saving {
+    /// The write.
+    pub number: u64,
+    /// The fields as sent.
+    pub fields: BlockFields,
+}
+
+/// What the field `key` of a block's form holds, as text: `true` or `false` for a check, and for a
+/// new block's day `date`, which is the form's own and not the block's. As `BlockEvent::Field` is
+/// sent it; [`Form::set`] the other way.
+#[must_use]
+pub fn get(fields: &BlockFields, date: &str, key: &str) -> String {
+    match key {
+        "title" => fields.title.clone(),
+        "start" => fields.start.clone(),
+        "minutes" => fields.minutes.clone(),
+        "kind" => fields.kind.clone(),
+        "accepts_tasks" => fields.accepts_tasks.to_string(),
+        "counts_capacity" => fields.counts_capacity.to_string(),
+        "anchored" => fields.anchored.to_string(),
+        "repeat" => fields.repeat.clone(),
+        "until" => fields.until.clone(),
+        "min_minutes" => fields.min_minutes.clone(),
+        "task_filter" => fields.task_filter.clone(),
+        "colour" => fields.colour.clone(),
+        "hours" => fields.hours.clone(),
+        "emoji" => fields.emoji.clone(),
+        "notes" => fields.notes.clone(),
+        "date" => date.to_owned(),
+        _ => String::new(),
+    }
+}
+
+impl BlockFormView {
+    /// What the field `key` holds, as text, a check `true` or `false`: as `BlockEvent::Field` is
+    /// sent it, for a shell that draws the form field by field.
+    #[must_use]
+    pub fn value(&self, key: &str) -> String {
+        get(&self.values, &self.date, key)
+    }
 }
 
 /// The form as shown.
@@ -167,6 +212,12 @@ impl Form {
             refusal: None,
             saving: None,
         }
+    }
+
+    /// Whether the write `number` is this form's save.
+    #[must_use]
+    pub fn is_saving(&self, number: u64) -> bool {
+        self.saving.as_ref().is_some_and(|saving| saving.number == number)
     }
 
     /// The form with `key` set to `value`: a kind brings its flags, and a new day the start the
@@ -251,6 +302,27 @@ impl Form {
             adding,
             refusal: self.refusal.clone(),
         }
+    }
+}
+
+impl Screen {
+    /// The block form's save answered, the series it made or changed being `series`: the form
+    /// closes, unless the person typed on since. Then it stays with what they typed, over the
+    /// block as it was saved: a new block's becomes the form that changes it.
+    pub(crate) fn saved_block(&mut self, series: Option<&String>) {
+        let Some(mut form) = self.block_form.take() else { return };
+        let Some(sent) = form.saving.take() else { return };
+        if form.fields == sent.fields {
+            return;
+        }
+        if matches!(form.purpose, Purpose::Add { .. }) {
+            let Some(series) = series else { return };
+            let scope = if sent.fields.repeat.trim().is_empty() { BlockFormScope::Whole } else { BlockFormScope::Every };
+            form = Form { fields: form.fields, ..Form::change(Purpose::Series(series.clone()), sent.fields.title.clone(), scope, sent.fields, None) };
+        } else {
+            form.initial = sent.fields;
+        }
+        self.block_form = Some(form);
     }
 }
 
@@ -343,16 +415,26 @@ impl Lumenna {
                 match request {
                     Err(error) => {
                         form.refusal = Some(error.message().to_owned());
+                        model.refusals += 1;
                         render()
                     }
+                    // Typed back to how it began, with another save on its way: kept, to save after it.
+                    Ok(None) if form.saving.is_some() => Command::done(),
                     Ok(None) => {
                         model.block_form = None;
                         render().and(say(lumenna_records::fields::nothing_changed()))
                     }
                     Ok(Some(request)) => {
-                        let (number, sent) = write(model, request, None);
+                        let fields = form.fields.clone();
+                        // Save pressed twice saves once; a new block on its way is not added again
+                        // with what was typed since, which its form keeps once it is made.
+                        let adding = matches!(form.purpose, Purpose::Add { .. });
+                        if form.saving.as_ref().is_some_and(|saving| adding || saving.fields == fields) {
+                            return Command::done();
+                        }
+                        let (number, sent) = write(model, request, For::Block);
                         if let Some(form) = &mut model.block_form {
-                            form.saving = Some(number);
+                            form.saving = Some(Saving { number, fields });
                         }
                         sent
                     }

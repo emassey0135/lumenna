@@ -47,6 +47,16 @@ pub struct ViewModel {
     /// Counted: when this moves, the shell puts focus on `focus` — if focus is in that list, or
     /// lost, or coming back to it from a dialog. It does not move for the person's own moves.
     pub landing: u32,
+    /// Counted: each time a command of the person's (a go-to, a day's move, a day answered, a way
+    /// in from outside) went to a place or a day, the one shown already included. When it moves
+    /// the shell puts focus in that place's list wherever focus is, though `landing` stayed.
+    #[serde(default)]
+    pub went: u32,
+    /// Counted: each time an answer, a quick-add line or a form was refused where it was asked
+    /// (`Asking::refusal`, `add_refused`, `BlockFormView::refusal`). The same reason again is a
+    /// new refusal, which a shell says again.
+    #[serde(default)]
+    pub refusals: u32,
     /// Whether the shell's list shows each task's checkbox (`Event::Checkboxes`): its lines then
     /// leave "completed" to it.
     #[serde(default)]
@@ -185,13 +195,12 @@ pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateT
     }
 }
 
-/// The sidebar with Expand or Collapse on each row that has rows under it.
+/// The sidebar with Expand or Collapse on each row that has rows under it, as it is folded.
 /// Each row with rows under it says whether they are shown (`expanded`), what is folded away is
 /// marked `hidden`, and the level is said where it changes from the row shown before.
 pub(crate) fn folded_sidebar(mut entries: Vec<SidebarEntry>, folded: &std::collections::BTreeSet<String>) -> Vec<SidebarEntry> {
     let depths: Vec<u32> = entries.iter().map(|e| e.depth).collect();
     let mut hidden_below: Option<u32> = None;
-    let mut previous = 0;
     for (at, entry) in entries.iter_mut().enumerate() {
         if hidden_below.is_some_and(|depth| entry.depth <= depth) {
             hidden_below = None;
@@ -204,20 +213,14 @@ pub(crate) fn folded_sidebar(mut entries: Vec<SidebarEntry>, folded: &std::colle
             if collapsed && !entry.hidden {
                 hidden_below = Some(entry.depth);
             }
-            let (kind, title) = if collapsed {
-                (lumenna_records::ActionKind::Expand, "Expand")
-            } else {
-                (lumenna_records::ActionKind::Collapse, "Collapse")
-            };
             let subject = entry.actions.first().map_or(lumenna_records::Subject::Project, |a| a.subject);
-            let mut fold = Action::new(kind, subject, title, key);
-            fold.question = Question::Immediate;
-            entry.actions.push(fold);
+            entry.actions.push(crate::list::fold_action(subject, &key, collapsed));
         }
-        if !entry.hidden {
-            entry.level = (entry.depth != previous).then(|| lumenna_records::words::level(entry.depth));
-            previous = entry.depth;
-        }
+    }
+    let shown = || entries.iter().filter(|entry| !entry.hidden);
+    let levels = crate::lines::levels(&shown().map(|entry| entry.depth).collect::<Vec<_>>());
+    for (entry, level) in entries.iter_mut().filter(|entry| !entry.hidden).zip(levels) {
+        entry.level = level;
     }
     entries
 }
@@ -228,8 +231,8 @@ pub fn view(model: &Screen) -> ViewModel {
     view
 }
 
-/// The view with every row's actions whole: where the app finds an action handed back in short.
-pub(crate) fn whole(model: &Screen) -> ViewModel {
+/// The view with every row's actions whole.
+fn whole(model: &Screen) -> ViewModel {
     let mut view = shown(model);
     if model.capitals == crate::Capitals::Sentence {
         crate::capitals::in_sentence_case(&mut view);
@@ -246,11 +249,9 @@ pub(crate) fn whole(model: &Screen) -> ViewModel {
     view
 }
 
-/// Every row's actions as the view offers them, in short (`Offered`): a shell hands one back
-/// with `Event::ActOn`, naming its row, and the app runs that row's action whole as it has it.
-/// A list's rows name theirs by place in the list (`ListView::offered`, made with the list).
-/// Every row's actions in short, and none carried whole: a shell hands one back with `ActOn`,
-/// and the app runs that row's own as it has it then (`whole`). The reminder list's own Add
+/// Every row's actions in short (`Offered`), and none carried whole: a shell hands one back with
+/// `Event::ActOn`, naming its row, and the app runs that row's own as it has it then. A list's rows
+/// name theirs by place in the list (`ListView::offered`, made with the list). The reminder list's own Add
 /// Reminder stays whole beside its short form, its question's words being the field a shell
 /// draws for it.
 fn offer(view: &mut ViewModel) {
@@ -395,6 +396,8 @@ fn shown(model: &Screen) -> ViewModel {
         devices_held: model.devices_held.view(),
         due_held: model.due_held.view(),
         landing: model.landing,
+        went: model.went,
+        refusals: model.refusals,
         checkboxes: model.checkboxes,
         asking: model.open.as_ref().map(|open| asking(open, model)),
         commands: {
@@ -407,9 +410,12 @@ fn shown(model: &Screen) -> ViewModel {
                 &model.day_view().filter(|_| model.place() == Place::Today).map(|day| day.actions).unwrap_or_default(),
                 model.capitals == crate::Capitals::Sentence,
             );
-            // What Should I Work On? goes to today from anywhere: it applies wherever today offers it.
-            if let Some(what_now) = states.iter_mut().find(|state| state.id == "what-now") {
-                what_now.enabled = model.today_offers(lumenna_records::ActionKind::WhatNow);
+            // What Should I Work On? and Energy Today go to today from anywhere: each applies
+            // wherever today offers it.
+            for state in &mut states {
+                if let Some(enabled) = model.offered_from_today(&state.id) {
+                    state.enabled = enabled;
+                }
             }
             states
         },

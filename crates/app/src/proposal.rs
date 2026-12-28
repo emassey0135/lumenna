@@ -14,9 +14,9 @@ use lumenna_records::proposals::{DayPins, DayPlan, Replan, ReplanPins, TimeStyle
 use lumenna_records::{ActionKind, ProposalWords, proposal_words};
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Arrival, HostRequest};
+use crate::host::{Arrival, For, HostRequest};
 use crate::model::Screen;
-use crate::{Effect, Event, Lumenna, host, say};
+use crate::{Effect, Event, Lumenna, say, write};
 
 /// What the person does on a proposal's screen.
 #[boltffi::data]
@@ -128,8 +128,10 @@ pub struct Sheet {
     pub refusal: Option<String>,
     /// Counted: a new proposal is a new list, whose first check box takes focus.
     pub shown: u32,
-    /// Something on its way to the host.
+    /// Waiting: for its first proposal, or for the host to apply this one.
     pub busy: bool,
+    /// The write applying it went out as, until it is answered.
+    pub applying: Option<u64>,
     /// Whether anything was made since the screen opened.
     pub made: bool,
 }
@@ -138,7 +140,7 @@ impl Sheet {
     /// The screen for `kind`, waiting for its first proposal.
     #[must_use]
     pub fn new(kind: Kind) -> Self {
-        Self { kind, proposal: None, checked: Vec::new(), refusal: None, shown: 0, busy: true, made: false }
+        Self { kind, proposal: None, checked: Vec::new(), refusal: None, shown: 0, busy: true, applying: None, made: false }
     }
 
     /// Shows `proposal`: every change checked.
@@ -324,7 +326,12 @@ impl Lumenna {
                 }
                 screen.busy = true;
                 let accepted = screen.checked.iter().enumerate().filter(|(_, on)| **on).map(|(at, _)| at).collect();
-                render().and(host(HostRequest::Apply { proposal, accepted, now: model.plan_from.clone() }))
+                let now = model.plan_from.clone();
+                let (number, sent) = write(model, HostRequest::Apply { proposal, accepted, now }, For::Proposal(None));
+                if let Some(screen) = &mut model.proposal {
+                    screen.applying = Some(number);
+                }
+                render().and(sent)
             }
             ProposalEvent::Take(index) => {
                 let Some(Proposal::Replan(replan)) = &screen.proposal else { return Command::done() };
@@ -334,20 +341,39 @@ impl Lumenna {
                 self.repropose(pins, model)
             }
             ProposalEvent::Close => {
+                let applying = screen.applying;
                 model.proposal_made = screen.made;
                 model.proposal = None;
+                // One still being applied dismisses the warning it was opened from once it has.
+                if let Some(writing) = model.under_way.iter_mut().find(|writing| Some(writing.number) == applying) {
+                    writing.what = For::Proposal(model.replanning.take());
+                }
                 render().and(self.replanned(model))
             }
             ProposalEvent::Replan => Command::done(),
         }
     }
 
-    pub(crate) fn applied(&self, result: Result<Applied, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn applied(&self, number: u64, result: Result<Applied, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
-            model.store = Some(store);
+            model.take(store);
             model.settle();
         }
-        let Some(screen) = &mut model.proposal else { return render() };
+        let what = model.answered(number);
+        let Some(screen) = model.proposal.as_mut().filter(|screen| screen.applying == Some(number)) else {
+            // Its screen was closed meanwhile, another's perhaps open since: said all the same.
+            return match result {
+                Ok(applied) => {
+                    let dealt = match what {
+                        For::Proposal(Some(warning)) => self.dealt_by_replanning(warning, model),
+                        _ => Command::done(),
+                    };
+                    render().and(say(lumenna_records::words::spoken(&applied.announcement, &applied.notices))).and(dealt)
+                }
+                Err(error) => render().and(say(error.message())),
+            };
+        };
+        screen.applying = None;
         match result {
             Ok(applied) => {
                 screen.made = true;

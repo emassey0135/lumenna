@@ -3405,3 +3405,644 @@ fn a_section_heading_is_a_heading_and_its_tasks_are_not() {
         [("Drafts".to_owned(), true), ("Write report".to_owned(), false), ("Final".to_owned(), true)],
     );
 }
+
+// MARK: - The row a key is for
+
+/// The sidebar's row called `title`, by key.
+fn sidebar_key(app: &App, title: &str) -> String {
+    app.view().sidebar.into_iter().find(|entry| entry.title == title).expect("the place").key
+}
+
+#[test]
+fn going_to_a_place_by_a_command_makes_the_next_key_the_lists_whatever_the_sidebar_held() {
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Garden", None).unwrap();
+    app.add("Buy milk");
+    app.session.tick();
+    app.send(Event::Home);
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, sidebar_key(&app, "Garden")));
+    app.send(Event::Key("go-tasks".to_owned()));
+    app.send(Event::Letter("r".to_owned()));
+    assert!(app.view().reminders.is_some(), "the task's Reminders, not the project's Rename");
+    app.send(Event::CloseReminders);
+    app.send(Event::Open(Place::Blocks));
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, sidebar_key(&app, "Garden")));
+    let landing = app.view().landing;
+    app.send(Event::Key("go-tasks".to_owned()));
+    assert!(app.view().landing > landing, "focus is the list's to take");
+    app.send(Event::Key("delete".to_owned()));
+    assert_eq!(app.view().asking, None, "the project is not asked about");
+    assert!(app.titles().is_empty(), "the task is in the trash");
+}
+
+#[test]
+fn a_key_in_an_empty_reminder_list_is_refused_as_a_reminders_and_leaves_the_task_alone() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.send(Event::Run(vec![ActionKind::Reminders]));
+    assert!(app.view().reminders.expect("the list is open").reminders.is_empty(), "a task with no due date has none");
+    let deleted = app.send(Event::Key("delete".to_owned()));
+    let done = app.send(Event::Letter("c".to_owned()));
+    assert_eq!(app.titles(), ["Buy milk"], "neither trashed nor done");
+    assert_eq!((said(&deleted).len(), said(&done).len()), (1, 1), "each says why");
+    app.send(Event::Undo);
+    app.send(Event::CloseReminders);
+    app.add("Buy milk");
+    app.send(Event::Key("delete".to_owned()));
+    assert!(app.titles().is_empty(), "closed, a key is the task's again: {:?}", app.titles());
+}
+
+#[test]
+fn an_undo_while_a_reminder_list_is_open_leaves_its_keys_the_reminders() {
+    let mut app = App::new();
+    app.add("Call Sam");
+    app.add("Buy milk");
+    app.send(Event::Run(vec![ActionKind::Reminders]));
+    app.send(Event::Undo);
+    app.send(Event::Redo);
+    app.send(Event::Key("delete".to_owned()));
+    assert_eq!(app.titles().len(), 2, "{:?}", app.titles());
+}
+
+#[test]
+fn every_action_home_offers_is_enabled_in_the_menus_too_whatever_place_is_beneath() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    app.send(Event::Home);
+    let view = app.view();
+    for action in view.screen_actions.iter().filter(|action| action.enabled) {
+        if let Some(state) = view.commands.iter().find(|state| state.id == action.id) {
+            assert!(state.enabled, "{} is offered on Home and left out of its menu", action.id);
+        }
+    }
+    assert!(view.commands.iter().any(|state| state.id == "energy-today" && state.enabled));
+}
+
+#[test]
+fn the_details_follow_the_row_an_action_leaves_in_hand() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.add("Call Sam");
+    let first = app.items()[0].row.id.clone();
+    app.send(Event::Focus(first.clone()));
+    app.send(Event::Details(DetailsEvent::Show(first.clone())));
+    app.send(Event::Key("mark-done".to_owned()));
+    let view = app.view();
+    assert_eq!(view.details.map(|details| details.task.id), view.focus, "the row now in hand, not the task done");
+    app.send(Event::Details(DetailsEvent::Show(first.clone())));
+    app.send(Event::Day(DayMove::Next));
+    assert_eq!(app.view().details.map(|details| details.task.id), None, "a day's summary has no task");
+}
+
+#[test]
+fn a_search_result_outside_the_filter_kept_is_the_row_in_hand() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    app.add("Write the report p1");
+    app.add("Buy milk");
+    let milk = app.id_of("Buy milk");
+    app.send(Event::Filter("p1".to_owned()));
+    assert_eq!(app.titles(), ["Write the report"]);
+    app.send(Event::Launch(format!("task:{milk}")));
+    let view = app.view();
+    assert_eq!(view.focus.as_deref(), Some(milk.as_str()));
+    assert_eq!(view.details.map(|details| details.task.id), Some(milk));
+    app.send(Event::Key("mark-done".to_owned()));
+    assert_eq!(app.titles(), ["Write the report"], "the task it named was done");
+}
+
+#[test]
+fn a_search_result_folded_away_or_finished_is_shown_where_it_is_listed() {
+    let mut app = App::new();
+    app.add("Plan the trip");
+    app.add("Book the train");
+    let (parent, child) = (app.id_of("Plan the trip"), app.id_of("Book the train"));
+    app.send(Event::Focus(child.clone()));
+    app.send(Event::Run(vec![ActionKind::MakeSubtaskOf]));
+    app.send(Event::Answer(Answer::Picked { id: parent.clone(), length: None }));
+    app.send(Event::Focus(parent.clone()));
+    app.send(Event::Run(vec![ActionKind::Collapse]));
+    app.send(Event::Launch(format!("task:{child}")));
+    assert_eq!(app.view().focus.as_deref(), Some(child.as_str()), "unfolded");
+    app.send(Event::Key("mark-done".to_owned()));
+    app.send(Event::Launch(format!("task:{child}")));
+    let view = app.view();
+    assert_eq!((view.place, view.focus), (Some(Place::History), Some(child)), "what was done is in the history");
+    let shell = app.send(Event::Launch("task:0199a000-0000-7000-8000-000000000001".to_owned()));
+    assert_eq!(said(&shell), ["That is no longer here."]);
+}
+
+// MARK: - A place follows what it names
+
+#[test]
+fn undoing_a_rename_follows_the_project_shown_back_to_its_name() {
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Work", None).unwrap();
+    app.session.tick();
+    app.send(sidebar_action(&app, "Work", ActionKind::Rename));
+    app.send(Event::Answer(Answer::Text { text: "Office".to_owned() }));
+    assert_eq!(app.view().place, Some(Place::Project("Office".to_owned())));
+    app.send(Event::Undo);
+    assert_eq!(app.view().place, Some(Place::Project("Work".to_owned())));
+}
+
+#[test]
+fn a_place_renamed_requeried_or_deleted_elsewhere_is_followed_and_keeps_its_row_and_filter() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Work", None).unwrap();
+    store.add_label("errand").unwrap();
+    store.add_filter("Soon", "p1").unwrap();
+    app.add("Buy milk #Work p1");
+    app.add("Call Sam #Work p1");
+    app.send(Event::Open(Place::Project("Work".to_owned())));
+    app.send(Event::Filter("#Work p1".to_owned()));
+    let last = app.items()[1].row.id.clone();
+    app.send(Event::Focus(last.clone()));
+    app.send_on(1, Event::Open(Place::Project("Work".to_owned())));
+
+    store.rename_project("Work", "Office").unwrap();
+    app.session.tick();
+    let view = app.view();
+    assert_eq!(view.place, Some(Place::Project("Office".to_owned())));
+    assert_eq!((view.focus, view.title.as_str()), (Some(last), "Office"));
+    assert_eq!(app.view_on(1).place, Some(Place::Project("Office".to_owned())), "on every screen");
+    assert_eq!(app.view_on(1).list.unwrap().items.len(), 2);
+
+    // Left while another is shown, it opens again as it was left.
+    app.send(Event::Open(Place::Blocks));
+    store.rename_project("Office", "Studio").unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Project("Studio".to_owned())));
+    assert_eq!(app.view().query, "#Work p1", "its filter kept");
+
+    let soon = |app: &App| app.view().sidebar.into_iter().find(|e| e.title == "Soon").unwrap().kind;
+    let lumenna_records::places::SidebarKind::Place(filter) = soon(&app) else { panic!("a place") };
+    app.send(Event::Open(filter));
+    app.send(sidebar_action(&app, "Soon", ActionKind::Rename));
+    app.send(Event::Answer(Answer::Text { text: "Sooner".to_owned() }));
+    assert!(matches!(app.view().place, Some(Place::Filter { name, .. }) if name == "Sooner"));
+    store.delete_filter("Sooner").unwrap();
+    app.session.tick();
+    assert_eq!(app.view().place, Some(Place::Tasks), "one deleted goes to the tasks");
+}
+
+// MARK: - What is typed or opened while a write is under way
+
+impl ByHand {
+    /// Sends the quick-add line `text`, typed as a person would.
+    fn quick_add(&mut self, text: &str) {
+        self.typed(text);
+        self.send(Event::QuickAdd(text.to_owned()));
+    }
+
+    fn typed(&mut self, text: &str) {
+        self.send(Event::Typing(Typing::Text { text: text.to_owned(), cursor: u32::try_from(text.len()).unwrap() }));
+    }
+
+    fn block_field(&mut self, key: &str, value: &str) {
+        self.send(Event::Block(BlockEvent::Field { key: key.to_owned(), value: value.to_owned() }));
+    }
+
+    fn detail(&mut self, key: &str, value: &str) {
+        self.send(Event::Details(DetailsEvent::Field { key: key.to_owned(), value: value.to_owned() }));
+    }
+}
+
+#[test]
+fn an_add_answered_after_quick_add_reopens_or_is_typed_in_keeps_the_new_line() {
+    let mut app = ByHand::new(|_| {});
+    app.send(Event::Typing(Typing::Open));
+    app.quick_add("Buy milk");
+    app.send(Event::Typing(Typing::Close));
+    app.send(Event::Typing(Typing::Open));
+    app.typed("Call");
+    app.answer(0);
+    assert_eq!(app.view().line.map(|line| line.text), Some("Call".to_owned()), "the line opened since");
+    app.quick_add("Call Sam");
+    app.typed("Write to Ann");
+    app.answer_all();
+    assert_eq!(app.view().line.map(|line| line.text), Some("Write to Ann".to_owned()), "what was typed since");
+    app.quick_add("Write to Ann");
+    app.send(Event::QuickAdd("Write to Ann".to_owned()));
+    app.answer_all();
+    assert_eq!(app.view().line, None);
+    let titles: Vec<String> = app.view().list.unwrap().items.into_iter().map(|item| item.row.title).collect();
+    assert_eq!(titles, ["Buy milk", "Call Sam", "Write to Ann"], "Add pressed twice added one");
+}
+
+#[test]
+fn typing_after_save_keeps_a_change_made_elsewhere_to_a_field_not_typed_in() {
+    let mut app = ByHand::new(|store| {
+        store.add_task("Write report").unwrap();
+    });
+    let id = app.id_of("Write report");
+    app.send(Event::Focus(id.clone()));
+    app.detail("title", "Write the report");
+    app.send(Event::Details(DetailsEvent::Save));
+    app.detail("notes", "For Sam");
+    // Another device raises it before the save is answered.
+    app.lumenna.edit_task(&id, lumenna_records::types::TaskEdit { priority: Some(1), ..Default::default() }).unwrap();
+    app.answer_all();
+    app.send(Event::Details(DetailsEvent::Save));
+    app.answer_all();
+    let task = app.lumenna.show_task(&id).unwrap().task;
+    assert_eq!((task.title.as_str(), task.notes.as_str()), ("Write the report", "For Sam"));
+    assert_eq!(task.priority, 1, "the change made elsewhere stays");
+}
+
+#[test]
+fn two_tasks_details_and_two_settings_saved_in_a_row_each_take_their_own_answer() {
+    let mut app = ByHand::new(|store| {
+        store.add_task("Buy milk").unwrap();
+        store.add_task("Call Sam").unwrap();
+    });
+    for (title, notes) in [("Buy milk", "Two pints"), ("Call Sam", "After six")] {
+        app.send(Event::Focus(app.id_of(title)));
+        app.detail("notes", notes);
+        app.send(Event::Details(DetailsEvent::Save));
+    }
+    app.answer_all();
+    for title in ["Buy milk", "Call Sam"] {
+        app.send(Event::Focus(app.id_of(title)));
+        assert!(!app.view().details.unwrap().dirty, "{title}'s draft went with its save");
+    }
+
+    app.send(Event::Settings(SettingsEvent::Open));
+    app.answer_all();
+    let set = |key: &str, value: &str| Event::Settings(SettingsEvent::Set { key: key.to_owned(), value: value.to_owned() });
+    app.send(set("day-start", "breakfast"));
+    app.send(set("day-end", "teatime"));
+    app.send(Event::Settings(SettingsEvent::Type { key: "day-end".to_owned(), value: "21:".to_owned() }));
+    app.answer_all();
+    let settings = app.view().settings.unwrap().settings;
+    let problem = |key: &str| settings.iter().find(|s| s.setting.key == key).unwrap().problem.is_some();
+    assert!(problem("day-start") && problem("day-end"), "each refused beside its own line");
+    app.send(set("day-end", "21:00"));
+    app.send(Event::Settings(SettingsEvent::Type { key: "day-end".to_owned(), value: "21:3".to_owned() }));
+    app.answer_all();
+    let settings = app.view().settings.unwrap().settings;
+    assert_eq!(settings.iter().find(|s| s.setting.key == "day-end").unwrap().typed, "21:3", "typed since");
+}
+
+#[test]
+fn a_new_blocks_typing_after_add_survives_its_answer_and_saves_to_the_block_made() {
+    let mut app = ByHand::new(|_| {});
+    app.send(Event::Block(BlockEvent::New { start: Some("09:00".to_owned()), minutes: Some(60) }));
+    app.block_field("title", "Deep work");
+    app.send(Event::Block(BlockEvent::Save));
+    app.block_field("notes", "Door shut");
+    app.send(Event::Block(BlockEvent::Save));
+    app.answer_all();
+    let form = app.view().block_form.expect("still open, with what was typed since");
+    assert_eq!(form.values.notes, "Door shut");
+    app.send(Event::Block(BlockEvent::Save));
+    app.answer_all();
+    assert!(app.view().block_form.is_none());
+    let blocks = app.lumenna.list_blocks().unwrap().rows;
+    assert_eq!(blocks.len(), 1, "one block, not two");
+    assert_eq!(app.lumenna.show_block(&blocks[0].id).unwrap().notes, "Door shut");
+}
+
+#[test]
+fn a_blocks_notes_typed_after_save_survive_its_answer() {
+    let mut app = ByHand::new(|store| {
+        store.add_block(new_gym()).unwrap();
+    });
+    app.send(Event::Open(Place::Blocks));
+    app.send(Event::Key("open".to_owned()));
+    app.block_field("title", "Swim");
+    app.send(Event::Block(BlockEvent::Save));
+    app.block_field("notes", "Bring a towel");
+    app.answer_all();
+    let form = app.view().block_form.expect("still open, with what was typed since");
+    assert_eq!(form.values.notes, "Bring a towel");
+    app.send(Event::Block(BlockEvent::Save));
+    app.answer_all();
+    let block = app.lumenna.show_block(&app.lumenna.list_blocks().unwrap().rows[0].id).unwrap();
+    assert_eq!((block.title.as_str(), block.notes.as_str()), ("Swim", "Bring a towel"));
+}
+
+/// A block tomorrow at 9.
+fn new_gym() -> lumenna_records::types::NewBlock {
+    let fields = lumenna_records::BlockFields {
+        title: "Gym".to_owned(),
+        start: "09:00".to_owned(),
+        minutes: "60".to_owned(),
+        kind: "work".to_owned(),
+        accepts_tasks: true,
+        counts_capacity: true,
+        ..Default::default()
+    };
+    lumenna_records::new_block(fields, Some("tomorrow".to_owned())).unwrap()
+}
+
+#[test]
+fn an_apply_answered_after_another_proposal_opens_leaves_that_one_alone() {
+    let mut app = ByHand::new(|store| {
+        store.add_block(new_gym()).unwrap();
+        store.add_task("Write report p1").unwrap();
+    });
+    app.send(Event::Day(DayMove::Next));
+    app.send(Event::Key("plan-day".to_owned()));
+    app.answer_all();
+    assert_eq!(app.view().proposal.expect("the plan").changes.len(), 1);
+    app.send(Event::Proposal(ProposalEvent::Apply));
+    app.send(Event::Proposal(ProposalEvent::Close));
+    app.send(Event::Due(lumenna_app::DueEvent::Replan("overrun-2030-01-15".to_owned())));
+    let before = app.view().proposal.expect("Replan from Now is open");
+    app.answer(0);
+    let after = app.view().proposal.expect("the first's answer leaves it open");
+    assert_eq!((after.kind, after.heading), (ActionKind::Replan, before.heading));
+    app.answer_all();
+    app.send(Event::Proposal(ProposalEvent::Close));
+    assert_eq!(app.view().proposal, None);
+}
+
+#[test]
+fn a_replan_applied_as_its_screen_closes_still_dismisses_the_overrun_it_came_from() {
+    let mut app = ByHand::new(|store| {
+        for (title, at, minutes, kind) in [("Deep work", "09:00", 120, "work"), ("Lunch", "10:30", 30, "break"), ("Review", "11:00", 60, "work")] {
+            store
+                .add_block(lumenna_host::NewBlock { title: title.to_owned(), at: at.to_owned(), minutes, date: Some("2026-05-06".to_owned()), kind: kind.to_owned(), ..Default::default() })
+                .unwrap();
+        }
+    });
+    app.send(Event::PlanFrom(Some("2026-05-06T10:40".to_owned())));
+    let key = "0199a000-0000-7000-8000-000000000001".to_owned();
+    app.send(Event::Due(lumenna_app::DueEvent::ReplanFiring { key, occurrence: "2026-05-06".to_owned() }));
+    assert!(!app.view().proposal.unwrap().changes.is_empty());
+    app.send(Event::Proposal(ProposalEvent::Apply));
+    app.send(Event::Proposal(ProposalEvent::Close));
+    assert_eq!(app.held.len(), 1, "nothing dismissed before it has made something");
+    app.answer(0);
+    let dismisses = |effect: &Effect| matches!(effect, Effect::Host(request) if matches!(request.operation, lumenna_app::HostRequest::Dismiss(_)));
+    assert!(app.held.iter().any(dismisses), "the warning goes once something was replanned");
+}
+
+#[test]
+fn a_device_renamed_or_unpaired_or_put_back_by_undo_is_listed_so_at_once() {
+    let mut app = ByHand::new(|lumenna| {
+        let now = lumenna_core::time::now();
+        let laptop = lumenna_core::model::Device {
+            node_id: lumenna_core::id::NodeId::from_bytes([3; 32]),
+            name: "Laptop".to_owned(),
+            platform: "macos".to_owned(),
+            paired_at: now,
+            last_seen: now,
+            schema: lumenna_core::model::SCHEMA_VERSION,
+        };
+        lumenna.store().write(|docs| docs.put_device(&laptop, None)).unwrap();
+    });
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    app.answer_all();
+    let names = |app: &ByHand| app.view().devices.unwrap().list.unwrap().devices.into_iter().map(|d| d.name).collect::<Vec<_>>();
+    assert_eq!(names(&app), ["Laptop"]);
+    let act = |app: &ByHand, kind| {
+        let device = app.view().devices.unwrap().list.unwrap().devices.remove(0);
+        Event::ActOn(ActingOn::Held(lumenna_app::Side::Devices, device.node_id), short(&device.offered, kind))
+    };
+    app.send(act(&app, ActionKind::Rename));
+    app.send(Event::Answer(Answer::Text { text: "Work Laptop".to_owned() }));
+    app.answer_all();
+    assert_eq!(names(&app), ["Work Laptop"]);
+    app.send(Event::Undo);
+    app.answer_all();
+    assert_eq!(names(&app), ["Laptop"], "undone");
+    app.send(act(&app, ActionKind::Unpair));
+    app.send(Event::Answer(Answer::Yes));
+    app.answer_all();
+    assert!(names(&app).is_empty(), "{:?}", names(&app));
+}
+
+#[test]
+fn the_same_refused_answer_sent_twice_is_refused_twice() {
+    let mut app = App::new();
+    app.send(Event::Key("go-to-day".to_owned()));
+    for time in ["the first time", "the second"] {
+        let before = app.view();
+        app.send(Event::Answer(Answer::Text { text: "whenever".to_owned() }));
+        let changes = described(Some(&before), &app.view(), &[]).changes;
+        assert!(changes.iter().any(|change| matches!(change, lumenna_app::screen::ScreenChange::Refused { .. })), "{time}: {changes:?}");
+    }
+}
+
+// MARK: - A key or a letter for the row it was pressed on
+
+fn key_on(on: ActingOn, id: &str) -> Event {
+    Event::KeyOn(on, id.to_owned())
+}
+
+fn letter_on(on: ActingOn, letter: &str) -> Event {
+    Event::LetterOn(on, letter.to_owned())
+}
+
+const GONE: &str = "That is no longer here.";
+
+#[test]
+fn a_key_or_a_letter_pressed_on_a_row_as_it_goes_is_refused_and_leaves_the_row_in_its_place_alone() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.add("Call Sam");
+    let milk = app.id_of("Buy milk");
+    app.send(Event::Focus(milk.clone()));
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.trash_task(&milk).unwrap();
+    app.session.tick();
+    assert_eq!(app.view().focus, Some(app.id_of("Call Sam")), "the row that took its place is in hand");
+    for event in [key_on(ActingOn::Row(milk.clone()), "delete"), key_on(ActingOn::Row(milk.clone()), "open"), letter_on(ActingOn::Row(milk.clone()), "c")] {
+        let shell = app.send(event.clone());
+        assert_eq!(said(&shell), [GONE], "{event:?}");
+        assert_eq!(app.titles(), ["Call Sam"], "{event:?}");
+        assert_eq!(app.view().asking, None, "{event:?}");
+    }
+    app.send(key_on(ActingOn::Row(milk.clone()), "go-blocks"));
+    assert_eq!(app.view().place, Some(Place::Blocks), "a command of no row's runs all the same");
+}
+
+#[test]
+fn a_key_names_its_row_without_a_word_first_of_which_is_in_hand() {
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Garden", None).unwrap();
+    app.add("Buy milk");
+    app.add("Call Sam");
+    let garden = sidebar_key(&app, "Garden");
+    // The sidebar acted from last, a key on a task is the task's.
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, garden.clone()));
+    app.send(key_on(ActingOn::Row(app.id_of("Call Sam")), "delete"));
+    assert_eq!(app.titles(), ["Buy milk"]);
+    // And the list, a key on a place is the place's.
+    app.send(letter_on(ActingOn::Held(lumenna_app::Side::Sidebar, garden.clone()), "r"));
+    let renames = app.view().asking.and_then(|asking| asking.action).map(|action| (action.kind, action.subject));
+    assert_eq!(renames, Some((ActionKind::Rename, lumenna_records::Subject::Project)));
+    app.send(Event::Cancel);
+    app.send(key_on(ActingOn::Held(lumenna_app::Side::Sidebar, garden), "open"));
+    assert_eq!(app.view().place, Some(Place::Project("Garden".to_owned())), "Enter opens it");
+    let shell = app.send(key_on(ActingOn::Held(lumenna_app::Side::Sidebar, "place:gone".to_owned()), "delete"));
+    assert_eq!(said(&shell), [GONE]);
+}
+
+#[test]
+fn a_key_on_the_details_the_day_or_a_reminder_list_runs_what_that_offers() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.add("Call Sam");
+    let sam = app.id_of("Call Sam");
+    app.send(Event::Focus(app.id_of("Buy milk")));
+    app.send(Event::Details(DetailsEvent::Show(sam)));
+    app.send(key_on(ActingOn::Details, "mark-done"));
+    assert_eq!(app.titles(), ["Buy milk"], "the task the details show, not the row in hand");
+    app.send(Event::Run(vec![ActionKind::Reminders]));
+    app.send(letter_on(ActingOn::Reminders, "a"));
+    assert_eq!(app.view().asking.and_then(|asking| asking.action).map(|action| action.kind), Some(ActionKind::New), "Add Reminder");
+    app.send(Event::Cancel);
+    app.send(Event::CloseReminders);
+    app.send(Event::Open(Place::Today));
+    app.send(key_on(ActingOn::Day, "energy-today"));
+    assert_eq!(app.view().asking.and_then(|asking| asking.action).map(|action| action.kind), Some(ActionKind::CheckIn));
+}
+
+#[test]
+fn a_command_that_goes_to_a_place_or_a_day_is_counted_even_where_that_is_shown() {
+    let mut app = App::new();
+    let mut went = app.view().went;
+    for id in ["go-tasks", "go-tasks", "next-day", "previous-day", "go-to-now", "go-today"] {
+        app.send(Event::Key(id.to_owned()));
+        let now = app.view().went;
+        assert!(now > went, "{id}");
+        went = now;
+    }
+    app.send(Event::Key("go-to-day".to_owned()));
+    assert_eq!(app.view().went, went, "nowhere until it is answered");
+    app.send(Event::Answer(Answer::Text { text: "tomorrow".to_owned() }));
+    assert!(app.view().went > went);
+    let went = app.view().went;
+    for event in [Event::Key("sync-now".to_owned()), Event::Open(Place::Tasks), Event::Day(DayMove::Next), Event::Undo] {
+        app.send(event);
+    }
+    assert_eq!(app.view().went, went, "a place or a day opened by its own row or button leaves focus where it is");
+}
+
+#[test]
+fn new_block_from_any_place_but_today_and_blocks_goes_to_today_first() {
+    let mut app = App::new();
+    let mut new_block = |place: Option<Place>, day: Option<DayMove>| {
+        app.send(place.map_or(Event::Home, Event::Open));
+        day.map(|day| app.send(Event::Day(day)));
+        app.send(Event::Key("new-block".to_owned()));
+        let view = app.view();
+        app.send(Event::Block(BlockEvent::Cancel));
+        (view.place.unwrap(), view.home.is_some(), view.block_form.expect("its form").date)
+    };
+    assert_eq!(new_block(Some(Place::Tasks), None), (Place::Today, false, "today".to_owned()));
+    assert_eq!(new_block(Some(Place::Blocks), None).0, Place::Blocks);
+    assert_eq!(new_block(None, None), (Place::Today, false, "today".to_owned()), "from Home over Blocks");
+    let (place, _, date) = new_block(Some(Place::Today), Some(DayMove::Next));
+    assert_eq!(place, Place::Today);
+    assert_ne!(date, "today", "the day shown stays, and is the block's");
+}
+
+#[test]
+fn the_menus_projects_labels_and_saved_filters_open_home_on_that_heading_unfolded() {
+    use lumenna_records::places::SidebarKind;
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Garden", None).unwrap();
+    store.add_label("errand").unwrap();
+    store.add_filter("Soon", "p1").unwrap();
+    app.session.tick();
+    for (id, group, inside) in [
+        ("projects", lumenna_records::places::SidebarGroup::Projects, "Garden"),
+        ("labels", lumenna_records::places::SidebarGroup::Labels, "errand"),
+        ("filters", lumenna_records::places::SidebarGroup::Filters, "Soon"),
+    ] {
+        let heading = lumenna_records::places::SidebarEntry::key_of(&SidebarKind::Group(group));
+        app.send(Event::Home);
+        app.send(key_on(ActingOn::Held(lumenna_app::Side::Sidebar, heading.clone()), "collapse"));
+        assert!(app.view().sidebar.into_iter().find(|entry| entry.title == inside).unwrap().hidden, "{id}");
+        app.send(Event::Open(Place::Tasks));
+        let landing = app.view().sidebar_held.landing;
+        app.send(Event::Key(id.to_owned()));
+        let view = app.view();
+        assert!(view.home.is_some(), "{id}");
+        assert_eq!(view.sidebar_held.focus.as_ref(), Some(&heading), "{id}");
+        assert!(view.sidebar_held.landing > landing, "{id}");
+        assert!(!view.sidebar.into_iter().find(|entry| entry.title == inside).unwrap().hidden, "{id}");
+    }
+}
+
+#[test]
+fn a_reminders_buttons_carry_their_letters() {
+    let mut app = App::new();
+    block(&mut app, "Deep work", "09:00", "tomorrow", None);
+    let at = |hour, minute| jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(hour, minute, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string();
+    app.send(Event::Due(lumenna_app::DueEvent::Look { since: jiff::Timestamp::now().to_string(), now: Some(at(8, 56)) }));
+    let due = app.view().due.remove(0);
+    assert!(!due.buttons.is_empty());
+    for button in &due.buttons {
+        assert_eq!(button.letter, lumenna_app::braille::due_letter(&button.id).unwrap_or_default(), "{}", button.id);
+    }
+    // The key that deletes a row dismisses the reminder it is pressed on.
+    app.send(key_on(ActingOn::Held(lumenna_app::Side::Due, due.id), "delete"));
+    assert!(app.view().due.is_empty());
+    app.add("Buy milk");
+    app.send(Event::Key("delete".to_owned()));
+    assert!(app.view().due.is_empty());
+}
+
+#[test]
+fn a_form_says_what_each_of_its_fields_holds_by_its_key() {
+    let mut app = App::new();
+    app.send(Event::Block(BlockEvent::New { start: None, minutes: None }));
+    let fields = app.view().block_form.unwrap().fields;
+    for shown in &fields {
+        // A toggle flipped, a choice its last option, a line something to read back.
+        let was = app.view().block_form.unwrap().value(&shown.key);
+        let value = match shown.kind {
+            lumenna_records::FieldKind::Toggle => (was != "true").to_string(),
+            _ => shown.options.last().map_or_else(|| format!("{} typed", shown.key), |option| option.id.clone()),
+        };
+        field(&mut app, &shown.key, &value);
+        assert_eq!(app.view().block_form.unwrap().value(&shown.key), value, "{}", shown.key);
+    }
+    app.send(Event::Block(BlockEvent::Cancel));
+    app.add("Buy milk p2");
+    let details = app.view().details.unwrap();
+    for shown in &details.form {
+        assert_eq!(details.value(&shown.key), lumenna_app::details::get(&details.fields, &shown.key), "{}", shown.key);
+    }
+    assert_eq!(details.value("priority"), "2");
+}
+
+#[test]
+fn a_dialog_says_what_each_control_holds_and_which_one_a_button_takes() {
+    use lumenna_app::dialog::{holds, takes};
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.send(Event::Key("go-to-day".to_owned()));
+    let dialog = open_dialog(&app);
+    assert_eq!(takes(&dialog, "yes").as_deref(), Some("line"), "its line is what the button sends");
+    assert_eq!(takes(&dialog, "cancel"), None);
+    app.send(Event::Cancel);
+
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Garden", None).unwrap();
+    app.session.tick();
+    app.send(Event::Run(vec![ActionKind::MoveToProject]));
+    let dialog = open_dialog(&app);
+    let list = takes(&dialog, "yes").expect("the pick's list");
+    let value = holds(&control(&dialog, &list));
+    assert!(!value.is_empty(), "the first choice's id");
+    work(&mut app, &control(&dialog, "yes"), &value, ControlMove::Pressed);
+    assert_eq!(app.view().asking, None, "moved to it");
+
+    app.send(Event::Block(BlockEvent::New { start: None, minutes: None }));
+    let dialog = open_dialog(&app);
+    assert_eq!(holds(&control(&dialog, "field:accepts_tasks")), "true");
+    assert_eq!(holds(&control(&dialog, "field:kind")), "work", "the option's id, not its title");
+    app.send(Event::Block(BlockEvent::Cancel));
+
+    app.send(Event::Typing(Typing::Open));
+    let dialog = open_dialog(&app);
+    let add = dialog.controls.iter().find(|c| c.kind == ControlType::Button && c.default).expect("Add");
+    assert!(takes(&dialog, &add.key).is_some(), "quick add's line");
+}

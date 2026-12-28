@@ -14,7 +14,7 @@ use lumenna_records::types::TaskDetail;
 use lumenna_records::{ActionKind, Choice, FormField, TaskFields};
 use serde::{Deserialize, Serialize};
 
-use crate::host::HostRequest;
+use crate::host::{For, HostRequest};
 use crate::model::Screen;
 use crate::{Effect, Event, Lumenna, say, write};
 
@@ -54,17 +54,6 @@ pub struct Draft {
     pub fields: TaskFields,
 }
 
-/// A save on its way to the host.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Saving {
-    /// The task.
-    pub task: String,
-    /// The write it went out as.
-    pub number: u64,
-    /// The fields as they were sent: typing since is kept once the save is answered.
-    pub fields: TaskFields,
-}
-
 /// The details' state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
@@ -72,8 +61,6 @@ pub struct Details {
     pub shown: Option<String>,
     /// Typing not yet saved, by task.
     pub drafts: BTreeMap<String, Draft>,
-    /// A save on its way to the host.
-    pub saving: Option<Saving>,
 }
 
 /// The details as shown.
@@ -171,20 +158,39 @@ pub fn set(mut fields: TaskFields, key: &str, value: String) -> TaskFields {
     fields
 }
 
+impl DetailsView {
+    /// What the field `key` of the form holds, as text (the priority as its number): as
+    /// `DetailsEvent::Field` is sent it, for a shell that draws the form field by field.
+    #[must_use]
+    pub fn value(&self, key: &str) -> String {
+        get(&self.fields, key)
+    }
+}
+
 impl Screen {
-    /// A save of the details answered: the draft goes, unless the person typed on since, whose
-    /// typing stays, compared from now on with the task as saved.
-    pub(crate) fn saved_details(&mut self, saving: Saving) {
-        let Some(draft) = self.details.drafts.remove(&saving.task) else { return };
-        if draft.fields == saving.fields {
+    /// A save of `task`'s details answered, its fields sent as `sent`: the draft goes, but for what
+    /// the person typed since, put over the task as it now is. Only that: a field they did not
+    /// touch is the store's, or the next save would send its old value back over a change made
+    /// elsewhere.
+    pub(crate) fn saved_details(&mut self, task: &str, sent: &TaskFields) {
+        let Some(draft) = self.details.drafts.remove(task) else { return };
+        if &draft.fields == sent {
             return;
         }
         let original = self
             .store
             .as_ref()
-            .and_then(|store| lumenna_records::plan::task_shown(&store.snapshot, &saving.task, &store.now).ok())
+            .and_then(|store| lumenna_records::plan::task_shown(&store.snapshot, task, &store.now).ok())
             .map_or(draft.original, |shown| shown.task);
-        self.details.drafts.insert(saving.task, Draft { original, ..draft });
+        let saved = lumenna_records::task_fields(original.clone());
+        // In the form's order, a project before its section, which another project's would clear.
+        let fields = lumenna_records::fields::task_form().iter().fold(saved.clone(), |fields, field| {
+            let typed = get(&draft.fields, &field.key);
+            if typed == get(sent, &field.key) { fields } else { set(fields, &field.key, typed) }
+        });
+        if fields != saved {
+            self.details.drafts.insert(task.to_owned(), Draft { task: draft.task, original, fields });
+        }
     }
 }
 
@@ -230,15 +236,20 @@ impl Lumenna {
                     None => (task.clone(), lumenna_records::task_fields(task.clone())),
                 };
                 match lumenna_records::task_edit(original, fields.clone()) {
+                    // Typed back to how it began, with another save on its way: kept, to save after it.
+                    None if model.sending(|what| matches!(what, For::Details { task: saved, .. } if *saved == task.id)) => Command::done(),
                     None => {
                         model.details.drafts.remove(&task.id);
                         crate::asking::close_form_for(model, &task.id);
                         render().and(say(lumenna_records::fields::nothing_changed()))
                     }
                     Some(edit) => {
-                        let (number, sent) = write(model, HostRequest::EditTask { id: task.id.clone(), edit }, None);
-                        model.details.saving = Some(Saving { task: task.id, number, fields });
-                        sent
+                        let saving = For::Details { task: task.id.clone(), fields };
+                        // Save pressed twice saves once.
+                        if model.sending(|what| *what == saving) {
+                            return Command::done();
+                        }
+                        write(model, HostRequest::EditTask { id: task.id, edit }, saving).1
                     }
                 }
             }

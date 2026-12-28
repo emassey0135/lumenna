@@ -12,7 +12,7 @@ use lumenna_records::types::{ExportFormat, Setting};
 use lumenna_records::fields::{SettingWords, SettingsPage};
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Arrival, HostRequest};
+use crate::host::{Arrival, For, HostRequest};
 use crate::model::Screen;
 use crate::{Effect, Event, Lumenna, host, say, write};
 
@@ -127,8 +127,6 @@ pub struct Settings {
     pub typed: BTreeMap<String, String>,
     /// What was wrong with a line applied, by key.
     pub problems: BTreeMap<String, String>,
-    /// The setting on its way to the host, and the write it went out as.
-    pub setting: Option<(String, u64)>,
 }
 
 /// One setting as shown.
@@ -317,11 +315,7 @@ impl Lumenna {
             SettingsEvent::Set { key, value } => {
                 let Some(settings) = &mut model.settings else { return Command::done() };
                 settings.typed.insert(key.clone(), value.clone());
-                let (number, sent) = write(model, HostRequest::SetSetting { key: key.clone(), value }, None);
-                if let Some(settings) = &mut model.settings {
-                    settings.setting = Some((key, number));
-                }
-                sent
+                write(model, HostRequest::SetSetting { key: key.clone(), value: value.clone() }, For::Setting { key, value }).1
             }
             SettingsEvent::Backup => host(HostRequest::Backup),
             SettingsEvent::Export(format) => host(HostRequest::Export(format)),
@@ -376,7 +370,7 @@ impl Lumenna {
 
     pub(crate) fn imported(&self, result: Result<String, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
-            model.store = Some(store);
+            model.take(store);
             model.settle();
         }
         match result {

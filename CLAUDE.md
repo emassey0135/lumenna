@@ -403,7 +403,19 @@ directly (8805659 is the last commit before the move). How the app works inside 
   are the core's (`keys::MENUS`, `TRAY`, `menus()`, `tray_menu()`), and each row or day command's
   name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done). A
   platform adds only what is its own (Cut, Copy and Paste).
-- **A reminder due carries its buttons in order** (`Due::buttons`), and a button pressed holds
+- **A key or a letter pressed on a row is sent with its row** (`Event::KeyOn(ActingOn, id)`,
+  `LetterOn(ActingOn, letter)`): the app puts that row in hand and runs it there, whatever list was
+  acted from last, or refuses it (`no_longer_here`) where the row went as the key was pressed. Bare
+  `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name. `ActingOn::Details`
+  is the task the details show, for a key pressed in them.
+- **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
+  to Day's answer, a launch, and New Block, which from any place but Today and Blocks goes to today
+  first. When it goes up a shell puts focus in the list, wherever focus was, though the place was
+  shown already and `landing` stayed.
+- **A refusal is counted** (`ViewModel::refusals`): the same reason again, from the same question,
+  line or form, is said again.
+- **A reminder due carries its buttons in order** (`Due::buttons`, each with its braille `letter`),
+  and a button pressed holds
   the next reminder (`Side::Due`, `ViewModel::due_held`). An overrun's Replan is
   `DueEvent::Replan(id)` for one the app's list holds, and `DueEvent::ReplanFiring { key,
   occurrence }` for one the platform gave itself (`Device::deliver_reminders`, the system's
@@ -436,8 +448,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   the FFI, `KeyHelp`: its sections and the same as lines): the device's own keys (how it moves,
   opens, goes back, deletes and types, and how a row is found by letter, alone or as a capital),
   Home's places, the screen's own commands and the actions the rows shown offer, each by the
-  keys that press its letter there; one whose letter has no press there is a menu away and left
-  out. No shell writes a key help.
+  keys that press its letter there; one whose letter has no press there, or whose press deletes
+  the row there (Space with D on a reader and the Speak), is a menu away and left out. No shell writes a key help.
   A device reporting dots turns them into a letter by `braille_letter`, the core's own a to z and
   never the person's table: dot 7 or 8 in a chord is no letter. Erase Permanently has no letter. How the BrailleSense reads a line (its role in
   speech and on the cells, where its settings put it, a shortcut letter, a sign for a dialog or a
@@ -477,7 +489,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   and what it sends (`ControlSends`). A shell builds no event for a control: it hands
   `control_event(sends, value, how)` what the person did (`ControlMove`: typed, set, pressed) and
   sends what comes back; a button that sends what a line or a list holds (`Answer`, `Pick`,
-  `QuickAdd`) is pressed with that control's value. Escape is the dialog's `cancel`. A form asked
+  `QuickAdd`) is pressed with that control's value, which `dialog::takes` names (`button_takes`
+  over the FFI); what a control holds, as it is sent, is `dialog::holds` (`control_holds`). Escape is the dialog's `cancel`. A form asked
   for by a question (`Question::Form`, a task's Edit) is the task form, closing the question as it
   saves or cancels. What a dialog's button leaves to the shell (a file to pick, a backup into the
   folder, pairing, a folder setting) is `ControlSends::Shell(id)`.

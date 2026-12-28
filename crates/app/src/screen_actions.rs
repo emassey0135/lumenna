@@ -176,35 +176,31 @@ impl Screen {
     /// Whether `id`, one of a screen's own actions, does anything now.
     fn action_enabled(&self, id: &str) -> bool {
         match id {
-            "what-now" => self.today_offers(lumenna_records::ActionKind::WhatNow),
-            "new-project-inside" => self.project_shown_offers_new_inside(),
+            "new-project-inside" => self.new_inside_shown().is_some(),
             "new-section" => self.new_section_shown().is_some(),
             "reminders-due" => !self.due.is_empty(),
-            _ => true,
+            id => self.offered_from_today(id).unwrap_or(true),
+        }
+    }
+
+    /// For a command that goes to today from any place and asks its question there: whether today
+    /// offers it. None for any other.
+    pub(crate) fn offered_from_today(&self, id: &str) -> Option<bool> {
+        match id {
+            "what-now" => Some(self.today_offers(lumenna_records::ActionKind::WhatNow)),
+            "energy-today" => Some(self.today_offers(lumenna_records::ActionKind::CheckIn)),
+            _ => None,
         }
     }
 
     /// Whether today's plan offers `kind` of its own.
-    pub(crate) fn today_offers(&self, kind: lumenna_records::ActionKind) -> bool {
+    fn today_offers(&self, kind: lumenna_records::ActionKind) -> bool {
         self.today_view().is_some_and(|day| day.actions.iter().any(|action| action.kind == kind))
-    }
-
-    /// Whether the project shown has New Project Inside.
-    fn project_shown_offers_new_inside(&self) -> bool {
-        self.new_inside_shown().is_some()
     }
 
     /// The project shown's New Project Inside, as its sidebar row offers it.
     pub(crate) fn new_inside_shown(&self) -> Option<lumenna_records::Action> {
-        let place = self.place();
-        if !matches!(place, Place::Project(_)) {
-            return None;
-        }
-        let store = self.store.as_ref()?;
-        lumenna_records::places::sidebar(&store.snapshot, &store.now)
-            .into_iter()
-            .find(|entry| matches!(&entry.kind, SidebarKind::Place(found) if *found == place))
-            .and_then(|entry| entry.actions.into_iter().find(|action| action.kind == lumenna_records::ActionKind::NewInside))
+        self.project_shown_offers(|action| action.kind == lumenna_records::ActionKind::NewInside)
     }
 
     /// The project shown's New Section, as its sidebar row offers it.

@@ -171,17 +171,51 @@ impl Operation for HostRequest {
     type Output = HostAnswer;
 }
 
-/// What a write was sent for, carried back with its answer (`Event::Wrote`): only what is still
-/// waiting on that write takes it, so the answer to Mark Done never closes a question opened
-/// since, nor takes the quick-add line typed meanwhile.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// A write under way (`Screen::under_way`): its answer comes back by its number (`Event::Wrote`),
+/// so only what was sent with it is closed, cleared or refused: the answer to Mark Done never
+/// closes a question opened since, nor takes the quick-add line typed meanwhile.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Writing {
-    /// Its number among the screen's writes: what the question, the line, the form or the setting
-    /// waiting on it holds.
+    /// Its number among the screen's writes, from one.
     pub number: u64,
-    /// The question it answered as it was then, or the action it ran without asking: where a
-    /// place it renamed, made or removed is now.
-    pub asked: Option<crate::asking::Open>,
+    /// What it is for.
+    pub what: For,
+}
+
+/// What a write was sent for.
+#[derive(Debug, Clone, PartialEq)]
+// A few at a time, in the model: the size of the largest is no cost worth a box.
+#[allow(clippy::large_enum_variant)]
+pub enum For {
+    /// Nothing waits on it: Undo, a firing the list never held dismissed.
+    Nothing,
+    /// The question it answers as it is then (`Open::writing` is its number), or the action it
+    /// runs unasked: where a place it renamed or made is now comes from it.
+    Act(crate::asking::Open),
+    /// The quick-add line, as sent (`Screen::adding` is its number while that line is still open).
+    QuickAdd(String),
+    /// A task's details, its fields as sent: typing since is kept.
+    Details {
+        /// The task.
+        task: String,
+        /// The fields as sent.
+        fields: lumenna_records::TaskFields,
+    },
+    /// A setting, and the value sent.
+    Setting {
+        /// Its key.
+        key: String,
+        /// The value.
+        value: String,
+    },
+    /// The block form (`Form::saving` is its number).
+    Block,
+    /// A reminder due, by `Due::id`: it leaves the list once this is answered, and stays if it
+    /// failed.
+    Due(String),
+    /// A proposal applied (`Sheet::applying` is its number while its screen is open), and the
+    /// overrun warning to dismiss once it has made something, its screen closed meanwhile.
+    Proposal(Option<(String, Option<(String, String)>)>),
 }
 
 

@@ -10,7 +10,7 @@ use lumenna_app::Capitals;
 use lumenna_app::ShellEvent;
 use lumenna_app::arrangement::{Arrangement, WatchKind};
 use lumenna_app::speech::Line;
-use lumenna_app::dialog::{ControlMove, ControlSends};
+use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, DialogShown};
 use lumenna_app::hotkeys::HotKind;
 use lumenna_app::words::{self as w, ShellWords, ThisDevice};
 use lumenna_app::keys::{MenuGroup, MenuItem};
@@ -562,6 +562,20 @@ pub fn put_in(text: String, start: u32, end: u32, choice: String) -> String {
 #[export]
 pub fn control_event(sends: ControlSends, value: String, how: ControlMove) -> Vec<ShellEvent> {
     lumenna_app::dialog::control_event(&sends, &value, how)
+}
+
+/// What a dialog's control holds as it is shown, as [`control_event`] is given it: a line's text, an
+/// option's id, a check's `true` or `false` (`dialog::holds`).
+#[export]
+pub fn control_holds(control: ControlShown) -> String {
+    lumenna_app::dialog::holds(&control)
+}
+
+/// The control whose value the button `key` of `dialog` sends, by its key, for pressing it with that
+/// value; none for a button that sends no control's (`dialog::takes`).
+#[export]
+pub fn button_takes(dialog: DialogShown, key: String) -> Option<String> {
+    lumenna_app::dialog::takes(&dialog, &key)
 }
 
 /// What a key of the shared table (`id`) runs on a row offering `offered`, in short: the action

@@ -93,8 +93,15 @@ impl Lumenna {
                 let cursor = u32::try_from(text.len()).unwrap_or(u32::MAX);
                 model.line = Some(Line { text, cursor });
                 model.add_refused = None;
+                model.adding = None;
             }
-            Typing::Text { text, cursor } => model.line = Some(Line { text, cursor }),
+            Typing::Text { text, cursor } => {
+                // Typed on since it was sent: a line of its own, which that write's answer leaves.
+                if model.line.as_ref().is_some_and(|line| line.text != text) {
+                    model.adding = None;
+                }
+                model.line = Some(Line { text, cursor });
+            }
             Typing::Choose(index) => {
                 let (Some(line), Some(store)) = (&model.line, &model.store) else { return Command::done() };
                 let offer = lumenna_records::text::completions(
@@ -105,8 +112,12 @@ impl Lumenna {
                 );
                 let Some(candidate) = offer.candidates.get(index as usize) else { return Command::done() };
                 model.line = Some(splice(line, offer.start, offer.end, &candidate.text));
+                model.adding = None;
             }
-            Typing::Close => model.line = None,
+            Typing::Close => {
+                model.line = None;
+                model.adding = None;
+            }
         }
         render()
     }

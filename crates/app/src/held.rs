@@ -160,22 +160,11 @@ impl Screen {
     pub(crate) fn side_keys(&self, side: Side) -> Vec<String> {
         let Some(store) = &self.store else { return Vec::new() };
         match side {
-            Side::Sidebar => {
-                let mut keys = Vec::new();
-                let mut under: Option<u32> = None;
-                for entry in lumenna_records::places::sidebar(&store.snapshot, &store.now) {
-                    if under.is_some_and(|depth| entry.depth > depth) {
-                        continue;
-                    }
-                    under = None;
-                    let key = entry.key();
-                    if self.sidebar_folded.contains(&key) {
-                        under = Some(entry.depth);
-                    }
-                    keys.push(key);
-                }
-                keys
-            }
+            Side::Sidebar => crate::view::folded_sidebar(lumenna_records::places::sidebar(&store.snapshot, &store.now), &self.sidebar_folded)
+                .into_iter()
+                .filter(|entry| !entry.hidden)
+                .map(|entry| entry.key)
+                .collect(),
             Side::Reminders => self
                 .reminders
                 .as_ref()
@@ -214,6 +203,10 @@ impl Screen {
             if acted_here && (wrote || held.key != was) {
                 held.landing += 1;
             }
+        }
+        // The last reminder due dealt with, there is no list of them left to act from.
+        if self.acting == Some(Side::Due) && self.due.is_empty() {
+            self.acting = None;
         }
     }
 }
