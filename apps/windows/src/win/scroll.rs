@@ -5,6 +5,8 @@
 //! naming the field after it and what a screen reader finds are as they are in a dialog that
 //! fits. Scrolling moves them, and one that would lie over the bottom row is clipped to what is
 //! above it by a window region: it can still take focus, which brings it into view.
+//!
+//! The main window's details pane scrolls the same way, with no bottom row (`lay_out`).
 
 use std::cell::{Cell, RefCell};
 
@@ -20,7 +22,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_NEXT, VK_PRIOR};
 use windows::Win32::UI::Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ES_MULTILINE, GetClassNameW, PostMessageW, WM_APP, WM_DPICHANGED, WM_DPICHANGED_AFTERPARENT, SM_CXVSCROLL, SWP_NOMOVE, SetWindowPos, WM_KEYDOWN, WS_CHILD,
+    ES_MULTILINE, PostMessageW, WM_APP, WM_DPICHANGED, WM_DPICHANGED_AFTERPARENT, SM_CXVSCROLL, SWP_NOMOVE, SetWindowPos, WM_KEYDOWN, WS_CHILD,
     BeginDeferWindowPos, CS_PARENTDC, DeferWindowPos, GCL_STYLE, GetClassLongPtrW, SetClassLongPtrW, EVENT_OBJECT_FOCUS, EndDeferWindowPos, GW_CHILD, GW_HWNDNEXT, GWL_STYLE, GetClientRect,
     GetParent, GetScrollInfo, GetWindow, GetWindowLongW, GetWindowRect, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
     SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL, SIF_POS, SWP_NOACTIVATE, SWP_NOSIZE,
@@ -110,6 +112,43 @@ pub fn grow(hwnd: HWND, by: i32) {
     scroller.fit();
 }
 
+/// Lays out a pane made to scroll (`attach`, with no bottom row), `width` by `height`: `place` puts
+/// its controls where they go in the width it is given, that much higher than they would be at the
+/// top, and answers how tall they all are. What does not fit is scrolled to, and the bar goes once
+/// all does.
+pub fn lay_out(hwnd: HWND, width: i32, height: i32, line: i32, place: impl Fn(i32, i32) -> i32) {
+    let Some(scroller) = scroller(hwnd) else { return };
+    let dpi = unsafe { GetDpiForWindow(hwnd) }.max(1);
+    let mut content = place(width, scroller.at.get());
+    if content > height {
+        content = place(width - unsafe { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) }, scroller.at.get());
+    }
+    scroller.dpi.set(dpi);
+    scroller.line.set(line.max(1));
+    scroller.view.set(height);
+    scroller.content.set(content);
+    *scroller.moving.borrow_mut() = children(hwnd);
+    if scroller.scrolls() {
+        scroller.ready();
+        scroller.show_bar();
+        dark::scroll_bar(hwnd);
+    } else {
+        unsafe {
+            let _ = ShowScrollBar(hwnd, SB_VERT, false);
+        }
+    }
+    scroller.clip();
+    // No further down than there is anything to see.
+    scroller.scroll_to(scroller.at.get());
+}
+
+/// Scrolls a pane or a dialog to its top.
+pub fn to_top(hwnd: HWND) {
+    if let Some(scroller) = scroller(hwnd) {
+        scroller.scroll_to(0);
+    }
+}
+
 /// The controls directly in `hwnd`, in order.
 fn children(hwnd: HWND) -> Vec<HWND> {
     let mut found = Vec::new();
@@ -156,15 +195,31 @@ impl Scroller {
         if !self.scrolls() {
             return;
         }
-        let moving = self.moving.borrow();
+        self.ready();
         unsafe {
-            for &child in moving.iter() {
+            // A page's width is its sheet's to give.
+            if !self.widened.replace(true) && !has(self.hwnd, WS_CHILD.0) {
+                let mut window = RECT::default();
+                let _ = GetWindowRect(self.hwnd, &mut window);
+                let width = window.right - window.left + GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(self.hwnd));
+                let _ = SetWindowPos(self.hwnd, None, 0, 0, width, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        self.show_bar();
+        dark::scroll_bar(self.hwnd);
+        self.clip();
+    }
+
+    /// Readies the controls that move to be scrolled, and listens for focus.
+    fn ready(&self) {
+        unsafe {
+            for &child in self.moving.borrow().iter() {
                 // Fields, labels and buttons are of classes that may draw anywhere in their parent,
                 // past their own region and over the bottom row: a saving of long ago, given up here
                 // for the whole app, since it is the class's and never one control's.
                 SetClassLongPtrW(child, GCL_STYLE, GetClassLongPtrW(child, GCL_STYLE) as isize & !(CS_PARENTDC.0 as isize));
             }
-            for &child in moving.iter().chain(&self.pinned).filter(|child| leaves_paging(**child)) {
+            for &child in self.moving.borrow().iter().chain(&self.pinned).filter(|child| leaves_paging(**child)) {
                 let _ = SetWindowSubclass(child, Some(paging), PAGING, 0);
             }
             if self.hook.get().is_none() {
@@ -173,13 +228,12 @@ impl Scroller {
                 // Every kind of control's focus, which no one notification to a dialog covers.
                 self.hook.set(Some(SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, None, Some(focused), process, thread, WINEVENT_OUTOFCONTEXT)));
             }
-            // A page's width is its sheet's to give.
-            if !self.widened.replace(true) && !has(self.hwnd, WS_CHILD.0) {
-                let mut window = RECT::default();
-                let _ = GetWindowRect(self.hwnd, &mut window);
-                let width = window.right - window.left + GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(self.hwnd));
-                let _ = SetWindowPos(self.hwnd, None, 0, 0, width, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
+        }
+    }
+
+    /// Shows the scroll bar with how much there is and how far down this is.
+    fn show_bar(&self) {
+        unsafe {
             let _ = ShowScrollBar(self.hwnd, SB_VERT, true);
             let info = SCROLLINFO {
                 cbSize: size_of::<SCROLLINFO>() as u32,
@@ -192,9 +246,6 @@ impl Scroller {
             };
             SetScrollInfo(self.hwnd, SB_VERT, &info, true);
         }
-        drop(moving);
-        dark::scroll_bar(self.hwnd);
-        self.clip();
     }
 
     /// Takes the sizes of a screen of another DPI, which the dialog manager has given the controls,
@@ -302,9 +353,7 @@ impl Scroller {
 /// Whether a control has no use of its own for Page Up and Page Down: a button, a check box or a
 /// line of text. A list, a drop-down, a picker and a text of several lines have.
 fn leaves_paging(control: HWND) -> bool {
-    let mut name = [0u16; 16];
-    let length = unsafe { GetClassNameW(control, &mut name) }.max(0) as usize;
-    match String::from_utf16_lossy(&name[..length]).to_ascii_lowercase().as_str() {
+    match controls::class(control).to_ascii_lowercase().as_str() {
         "button" => true,
         "edit" => !has(control, ES_MULTILINE as u32),
         _ => false,

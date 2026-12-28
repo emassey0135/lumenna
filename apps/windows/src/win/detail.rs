@@ -9,6 +9,8 @@
 //!
 //! A field is written only when what the app holds differs from what it shows, so drawing
 //! never moves the caret in a field being typed in.
+//!
+//! What is taller than the pane is scrolled to, focus bringing a field into view (`scroll.rs`).
 
 use std::cell::{Cell, RefCell};
 
@@ -17,7 +19,7 @@ use lumenna_app::lines::Lines;
 use lumenna_app::{ActingOn, DetailsView, ViewModel};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::fields::DetailsWords;
-use lumenna_records::{ActionKind, Asks, Choice, Offered, TaskDetail, priorities, task_form};
+use lumenna_records::{ActionKind, Choice, Offered, TaskDetail, priorities, task_form};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{WC_BUTTONW, WC_COMBOBOXW, WC_EDITW, WC_LISTBOXW, WC_STATICW};
@@ -36,7 +38,7 @@ use super::{a11y, dark};
 use super::app::App;
 use super::controls::{self, rect};
 use super::view::Metrics;
-use super::actions;
+use super::{actions, scroll};
 use crate::devices;
 
 const TITLE: u16 = 300;
@@ -53,8 +55,8 @@ const SITTINGS: u16 = 310;
 const START: u16 = 311;
 const DEADLINE: u16 = 312;
 const ENERGY: u16 = 313;
-const EMOJI: u16 = 313;
 const SECTION: u16 = 314;
+const EMOJI: u16 = 315;
 
 /// Where a field sits: across the pane, or in one of its two columns.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,6 +113,8 @@ pub struct Detail {
     /// Where the pane was last laid out, to lay it out again when its buttons change.
     laid: Cell<Option<(i32, i32, Metrics)>>,
     shown: RefCell<Option<TaskDetail>>,
+    /// What the Energy list offers, Not Rated first.
+    energies: Vec<Choice>,
     /// What the Project list offers, as the core gives it.
     projects: RefCell<Vec<Choice>>,
     /// What the Section list offers, as the app's form gives it; `None` while the form has no
@@ -122,6 +126,8 @@ pub struct Detail {
 
 impl Detail {
     pub fn create(pane: HWND) -> Self {
+        // Before anything is made in it: the pane scrolls where its fields are taller than it.
+        scroll::attach(pane, &[], 0, 1, true);
         let words = super::words().details.clone();
         let placeholder = controls::create(pane, WC_STATICW, &words.none, SS_CENTER.0 | SS_NOPREFIX.0, 0, 0);
         let mut fields = Vec::new();
@@ -203,8 +209,9 @@ impl Detail {
             let text = HSTRING::from(choice.title);
             controls::send(priority, CB_ADDSTRING, 0, text.as_ptr() as isize);
         }
-        for choice in energy_choices() {
-            let text = HSTRING::from(choice.title);
+        let energies = form.iter().find(|f| f.key == "energy").map(|f| f.options.clone()).unwrap_or_default();
+        for choice in &energies {
+            let text = HSTRING::from(choice.title.as_str());
             controls::send(energy, CB_ADDSTRING, 0, text.as_ptr() as isize);
         }
         unsafe {
@@ -239,6 +246,7 @@ impl Detail {
             more,
             laid: Cell::new(None),
             shown: RefCell::new(None),
+            energies,
             projects: RefCell::new(Vec::new()),
             sections: RefCell::new(None),
             filling: Cell::new(false),
@@ -284,7 +292,7 @@ impl Detail {
             .offered
             .iter()
             .filter(|action| action.primary && !matches!(action.kind, ActionKind::WaitFor | ActionKind::StopWaiting))
-            .filter(|action| !(action.asks == Asks::Form && matches!(action.kind, ActionKind::Edit | ActionKind::EditTask)))
+            .filter(|action| !actions::opens_details(action))
             .cloned()
             .collect();
         let same = {
@@ -322,6 +330,11 @@ impl Detail {
         }
         *self.offered.borrow_mut() = made;
         dark::controls_in(self.pane);
+        self.lay_out_again();
+    }
+
+    /// Lays the pane out where it was, what it shows having changed.
+    fn lay_out_again(&self) {
         if let Some((width, height, m)) = self.laid.get() {
             self.layout(width, height, m);
         }
@@ -337,47 +350,41 @@ impl Detail {
             }
             if self.shown.replace(None).is_some() {
                 self.show_fields(false);
+                self.lay_out_again();
             }
             return false;
         };
         let other = self.task_id().as_deref() != Some(details.task.id.as_str());
         if other {
             self.show_fields(true);
+            if !controls::within(self.pane, controls::focused()) {
+                scroll::to_top(self.pane);
+            }
         }
         self.filling.set(true);
         let held = self.fill(details, lines, other || still);
         self.filling.set(false);
-        *self.shown.borrow_mut() = Some(details.task.clone());
+        let first = self.shown.borrow_mut().replace(details.task.clone()).is_none();
+        if first {
+            self.lay_out_again();
+        }
         held
     }
 
     fn fill(&self, details: &DetailsView, lines: &Lines, still: bool) -> bool {
         let mut held = false;
-        let fields = &details.fields;
         let task = &details.task;
-        held |= controls::write_typed(self.title, &fields.title, still);
-        held |= controls::write_typed(self.due, &fields.due, still);
-        held |= controls::write_typed(self.start, &fields.start, still);
-        held |= controls::write_typed(self.deadline, &fields.deadline, still);
-        held |= controls::write_typed(self.repeat, &fields.repeat, still);
-        let position = priorities().iter().position(|p| p.id == fields.priority.to_string());
-        if usize::try_from(controls::send(self.priority, CB_GETCURSEL, 0, 0)).ok() != position {
-            controls::send(self.priority, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
+        for (control, key) in self.typed() {
+            // An edit control's lines end in CR LF.
+            let value = details.value(key).replace("\r\n", "\n").replace('\n', "\r\n");
+            held |= controls::write_typed(control, &value, still);
         }
-        held |= controls::write_typed(self.estimate, &fields.estimate, still);
-        held |= controls::write_typed(self.sittings, &fields.sittings, still);
-        let position = energy_choices().iter().position(|c| c.id == fields.energy);
-        if usize::try_from(controls::send(self.energy, CB_GETCURSEL, 0, 0)).ok() != position {
-            controls::send(self.energy, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
-        }
-        if *self.projects.borrow() != details.projects || self.chosen_project() != fields.project {
-            self.fill_projects(&details.projects, &lines.projects, &fields.project);
+        choose(self.priority, priorities().iter().position(|p| p.id == details.value("priority")));
+        choose(self.energy, self.energies.iter().position(|c| c.id == details.value("energy")));
+        if *self.projects.borrow() != details.projects || self.chosen_project() != details.fields.project {
+            self.fill_projects(&details.projects, &lines.projects, &details.fields.project);
         }
         self.fill_sections(details);
-        held |= controls::write_typed(self.labels, &fields.labels, still);
-        held |= controls::write_typed(self.emoji, &fields.emoji, still);
-        // An edit control's lines end in CR LF.
-        held |= controls::write_typed(self.notes, &fields.notes.replace("\r\n", "\n").replace('\n', "\r\n"), still);
         let waits: Vec<&str> = task.depends.iter().map(|other| other.title.as_str()).collect();
         let had: Vec<String> = self.shown.borrow().as_ref().map(|t| t.depends.iter().map(|d| d.title.clone()).collect()).unwrap_or_default();
         if had != waits || self.task_id().as_deref() != Some(task.id.as_str()) {
@@ -402,7 +409,7 @@ impl Detail {
         }
         // Its state, the rule it repeats by, what it waits for and its history, a line each.
         let about: Vec<String> = lines.details.iter().map(|line| line.text.clone()).collect();
-        set_if_changed(self.about, &about.join("\r\n"));
+        controls::set_text(self.about, &about.join("\r\n"));
         self.draw_offered(task);
         held
     }
@@ -440,10 +447,7 @@ impl Detail {
             }
             *self.sections.borrow_mut() = offered;
         }
-        let position = self.sections.borrow().as_ref().and_then(|options| options.iter().position(|c| c.id == details.fields.section));
-        if usize::try_from(controls::send(self.section, CB_GETCURSEL, 0, 0)).ok() != position {
-            controls::send(self.section, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
-        }
+        choose(self.section, self.sections.borrow().as_ref().and_then(|options| options.iter().position(|c| c.id == details.fields.section)));
         let showing = self.sections.borrow().is_some();
         if showing != shown {
             if let Some(field) = self.fields.iter().find(|field| field.control == self.section) {
@@ -451,23 +455,35 @@ impl Detail {
                 controls::show(field.control, showing);
             }
             // The fields under it move up or down by its row.
-            if let Some((width, height, m)) = self.laid.get() {
-                self.layout(width, height, m);
-            }
+            self.lay_out_again();
         }
     }
 
     /// The section chosen, by name; none chosen is empty.
     fn chosen_section(&self) -> String {
-        let index = usize::try_from(controls::send(self.section, CB_GETCURSEL, 0, 0)).ok();
         let sections = self.sections.borrow();
-        index.and_then(|i| sections.as_ref().and_then(|options| options.get(i)).map(|c| c.id.clone())).unwrap_or_default()
+        chosen(self.section).and_then(|i| sections.as_ref().and_then(|options| options.get(i)).map(|c| c.id.clone())).unwrap_or_default()
     }
 
     /// The project chosen, by name; none chosen is empty.
     fn chosen_project(&self) -> String {
-        let index = usize::try_from(controls::send(self.project, CB_GETCURSEL, 0, 0)).ok();
-        index.and_then(|i| self.projects.borrow().get(i).map(|p| p.id.clone())).unwrap_or_default()
+        chosen(self.project).and_then(|i| self.projects.borrow().get(i).map(|p| p.id.clone())).unwrap_or_default()
+    }
+
+    /// The fields typed into, each with its key in the core's form.
+    fn typed(&self) -> [(HWND, &'static str); 10] {
+        [
+            (self.title, "title"),
+            (self.due, "due"),
+            (self.start, "start"),
+            (self.deadline, "deadline"),
+            (self.repeat, "repeat"),
+            (self.estimate, "estimate"),
+            (self.sittings, "sittings"),
+            (self.labels, "labels"),
+            (self.emoji, "emoji"),
+            (self.notes, "notes"),
+        ]
     }
 
     /// Saves what changed, as the app does: it says what that did, or that nothing changed.
@@ -480,19 +496,7 @@ impl Detail {
     pub fn command(&self, app: &App, control: HWND, _id: u16, code: u16) -> bool {
         let code = u32::from(code);
         // Typing and choosing, as it happens: the app keeps it until it is saved.
-        let edits = [
-            (self.title, "title"),
-            (self.due, "due"),
-            (self.start, "start"),
-            (self.deadline, "deadline"),
-            (self.repeat, "repeat"),
-            (self.estimate, "estimate"),
-            (self.sittings, "sittings"),
-            (self.labels, "labels"),
-            (self.emoji, "emoji"),
-            (self.notes, "notes"),
-        ];
-        if let Some((_, key)) = edits.iter().find(|(edit, _)| *edit == control) {
+        if let Some((_, key)) = self.typed().iter().find(|(edit, _)| *edit == control) {
             if code == EN_CHANGE && !self.filling.get() {
                 let value = controls::text(control).replace("\r\n", "\n");
                 app.crux.send(ShellEvent::Details(DetailsEvent::Field { key: (*key).to_owned(), value }));
@@ -502,11 +506,9 @@ impl Detail {
         if [self.priority, self.project, self.section, self.energy].contains(&control) {
             if code == CBN_SELCHANGE && !self.filling.get() {
                 let (key, value) = if control == self.priority {
-                    let chosen = usize::try_from(controls::send(self.priority, CB_GETCURSEL, 0, 0)).ok();
-                    ("priority", chosen.and_then(|i| priorities().get(i).map(|p| p.id.clone())).unwrap_or_default())
+                    ("priority", chosen(self.priority).and_then(|i| priorities().get(i).map(|p| p.id.clone())).unwrap_or_default())
                 } else if control == self.energy {
-                    let chosen = usize::try_from(controls::send(self.energy, CB_GETCURSEL, 0, 0)).ok();
-                    ("energy", chosen.and_then(|i| energy_choices().get(i).map(|c| c.id.clone())).unwrap_or_default())
+                    ("energy", chosen(self.energy).and_then(|i| self.energies.get(i).map(|c| c.id.clone())).unwrap_or_default())
                 } else if control == self.section {
                     ("section", self.chosen_section())
                 } else {
@@ -555,20 +557,30 @@ impl Detail {
 
     /// Runs one of the task's own actions as the app's; its form is this pane.
     pub fn act(&self, app: &App, action: Offered) {
-        if action.asks == Asks::Form && action.kind != ActionKind::Reminders {
+        if actions::opens_details(&action) {
             app.open_detail();
         } else {
             app.crux.send(ShellEvent::ActOn(ActingOn::Details, action));
         }
     }
 
+    /// Lays the pane out, scrolling to what does not fit in its height.
     pub fn layout(&self, width: i32, height: i32, m: Metrics) {
         self.laid.set(Some((width, height, m)));
+        controls::place(self.placeholder, rect(m.gap(), height / 3, width - 2 * m.gap(), m.line * 2));
+        if self.shown.borrow().is_none() {
+            return scroll::lay_out(self.pane, width, height, m.line, |_, _| 0);
+        }
+        scroll::lay_out(self.pane, width, height, m.line, |width, up| self.place_fields(width, up, m));
+    }
+
+    /// Puts the fields and buttons where they go in a pane `width` wide, `up` higher than at its
+    /// top; how tall they all are.
+    fn place_fields(&self, width: i32, up: i32, m: Metrics) -> i32 {
         let gap = m.gap();
         let inner = width - 2 * gap;
         let half = (inner - gap) / 2;
-        controls::place(self.placeholder, rect(gap, height / 3, inner, m.line * 2));
-        let mut y = gap;
+        let mut y = gap - up;
         for field in self.fields.iter().filter(|field| self.offers(field)) {
             let (x, w) = match field.column {
                 Column::Full => (gap, inner),
@@ -595,22 +607,24 @@ impl Detail {
         }
         let buttons: Vec<HWND> =
             std::iter::once(self.save).chain(self.offered.borrow().iter().map(|(button, _)| *button)).chain([self.more]).collect();
-        for (row, chunk) in buttons.chunks(3).enumerate() {
-            row_of_buttons(chunk, gap, y + row as i32 * (m.button + m.px(6)), inner, m);
+        for chunk in buttons.chunks(3) {
+            row_of_buttons(chunk, gap, y, inner, m);
+            y += m.button + m.px(6);
         }
+        y + gap + up
     }
 }
 
-/// Writes a control's text only when it differs, so the caret in a field being typed in stays.
-/// The task form's energy choices, Not Rated first: the core's, as the form names them.
-fn energy_choices() -> Vec<Choice> {
-    task_form().into_iter().find(|f| f.key == "energy").map(|f| f.options).unwrap_or_default()
+/// Chooses one of a drop-down list's lines, or none, where it is not chosen already.
+fn choose(list: HWND, line: Option<usize>) {
+    if chosen(list) != line {
+        controls::send(list, CB_SETCURSEL, line.unwrap_or(usize::MAX), 0);
+    }
 }
 
-fn set_if_changed(control: HWND, text: &str) {
-    if controls::text(control) != text {
-        controls::set_text(control, text);
-    }
+/// Which of a drop-down list's lines is chosen.
+fn chosen(list: HWND) -> Option<usize> {
+    usize::try_from(controls::send(list, CB_GETCURSEL, 0, 0)).ok()
 }
 
 /// Lays buttons out in a row, three to its width.

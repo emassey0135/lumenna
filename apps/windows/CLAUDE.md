@@ -55,7 +55,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   and presses the hot one after the key is handled, since a command can rebuild it. Its buttons
   are made again only when what they are changes, else enabled or greyed in place, so a turn
   that changes nothing leaves focus alone; a button greyed under focus hands it on first. It is
-  transparent, the window drawing its background, and while dark its text is the dark theme's
+  transparent, the window drawing its background; where the list's pane is too narrow its buttons
+  go on to another row (`TBSTYLE_WRAPABLE`, `Toolbar::height`); and while dark its text is the dark theme's
   (`NM_CUSTOMDRAW`).
 - **The app's dialogs are opened from the turn that has them** (`App::ask`, after the turn):
   its open question (`asking.rs`), the block form (`block_form.rs`), a proposal's screen
@@ -295,7 +296,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   children in their order, moved and clipped by a window region, so what a screen reader finds
   is the same; the one that takes focus is brought into view, and Page Up and Page Down scroll from
   a button or a line, for words that take no focus. Controls added to an open dialog go through
-  `scroll::grow`. Where all fits nothing is changed.
+  `scroll::grow`. Where all fits nothing is changed. The main window's details pane scrolls the
+  same way, with no bottom row (`scroll::lay_out`, from `Detail::layout`).
   `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
   window asks for no more than the screen has (`WM_GETMINMAXINFO`).
 - **`examples/inspect.rs`** is the same automation by hand (`cargo run -p lumenna-windows

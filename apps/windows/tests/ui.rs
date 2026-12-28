@@ -2258,3 +2258,59 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     assert!(offered.is_some(), "Autumn is offered: {:#?}", app.front());
     app.post(&["esc"]);
 }
+/// Makes the main window as small as it goes.
+fn smallest(app: &App) {
+    use windows::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+    unsafe { SetWindowPos(app.window, None, 0, 0, 1, 1, SWP_NOMOVE | SWP_NOZORDER) }.unwrap();
+    std::thread::sleep(automation::SETTLE);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn every_field_and_button_of_the_details_is_in_view_with_focus_however_small_the_window() {
+    let app = App::launch(|lumenna| add(lumenna, "Write report"));
+    for size in ["the size it opens at", "its smallest"] {
+        if size == "its smallest" {
+            smallest(&app);
+        }
+        app.post(&[GO_TASKS, "home", "f6"]);
+        let first = app.automation.focused(app.window);
+        let pane = automation::dialog_of(first);
+        let mut seen = Vec::new();
+        while automation::dialog_of(app.automation.focused(app.window)) == pane && seen.len() < 60 {
+            let control = app.automation.focused(app.window);
+            let line = app.focus();
+            assert_eq!(automation::seen(control), automation::place(control), "at {size}: {line} has focus and is not all in view");
+            seen.push(line);
+            app.post(&["tab"]);
+        }
+        assert!(seen.iter().any(|line| line.starts_with("Button 'Save'")) && seen.iter().any(|line| line.starts_with("Button 'Actions...'")), "{seen:#?}");
+        // Back at the title, the top of the pane is in view again.
+        app.post(&[GO_TASKS, "home", "f6"]);
+        assert!(app.focus().starts_with("Edit 'Title:'"), "{}", app.focus());
+        assert_eq!(automation::seen(first), automation::place(first), "at {size}: the title is in view");
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn every_button_of_the_toolbar_is_in_view_however_narrow_the_window() {
+    let app = App::launch(|_| {});
+    for size in ["the size it opens at", "its smallest"] {
+        if size == "its smallest" {
+            smallest(&app);
+        }
+        let bar = app.automation.place_of(app.window, "ToolBar 'Commands'").expect("the toolbar");
+        for name in toolbar(&app) {
+            let button = app.automation.place_after(app.window, "ToolBar 'Commands'", &format!("Button '{name}'")).unwrap();
+            assert!(
+                button.left >= bar.left && button.right <= bar.right && button.top >= bar.top && button.bottom <= bar.bottom,
+                "at {size}: {name} is at {button:?}, outside {bar:?}"
+            );
+        }
+        let list = app.automation.place_of(app.window, "Tree 'The Day'").expect("the day");
+        assert!(bar.bottom <= list.top, "at {size}: the list is under the toolbar: {bar:?} {list:?}");
+    }
+}
+
+

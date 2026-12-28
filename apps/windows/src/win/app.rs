@@ -1017,7 +1017,7 @@ impl App {
         let detail = m.px(340).min(width / 3);
         let middle = (width - sidebar - detail).max(0);
         // The screen's own actions over the list they act on.
-        let bar = self.toolbar.height(m.button).min(body);
+        let bar = self.toolbar.height(middle, m.button).min(body);
         controls::place(self.panes[0], rect(0, 0, sidebar, body));
         controls::place(self.toolbar.hwnd, rect(sidebar, 0, middle, bar));
         controls::place(self.panes[1], rect(sidebar, bar, middle, body - bar));
