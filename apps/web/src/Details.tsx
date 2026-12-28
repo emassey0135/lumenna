@@ -46,16 +46,6 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
   const act = (event: ShellEvent) => void send(event);
   const save = () => void act({ tag: "Details", value0: { tag: "Save" } });
 
-  // The Task menu's commands on the task shown, wherever it was chosen: a list's own come
-  // first (TaskList), so focus lands as its row's action does. What each runs on the task, or
-  // why it runs nothing, is the core's (`DetailsEvent::Key`).
-  const onTask = (id: string) => () => {
-    if (!details) return false;
-    void act({ tag: "Details", value0: { tag: "Key", value0: id } });
-  };
-  useCommand("mark-done", onTask("mark-done"));
-  useCommand("put-in-block", onTask("put-in-block"));
-  useCommand("move-to-project", onTask("move-to-project"));
   useCommand("save-task", () => {
     if (!details) return false;
     save();

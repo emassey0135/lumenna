@@ -27,7 +27,7 @@ import { Sidebar } from "./Sidebar";
 import { TaskList } from "./TaskList";
 import { useFolderBackups } from "./backups";
 import { profile } from "./profile";
-import { keyPressed } from "./actions";
+import { keyOn, keyPressed } from "./actions";
 import { commandTitle, loadWords, words } from "./words";
 import type { Words } from "./words";
 
@@ -60,6 +60,9 @@ const APPS_OWN = [
   "energy-today",
   "sync-now",
 ];
+
+/** The Task menu's commands, each run on the task the person is at. */
+const TASKS = ["mark-done", "put-in-block", "move-to-project"];
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -231,11 +234,18 @@ export function App() {
   }
   useCommand("next-pane", () => movePane(1), -1);
   useCommand("previous-pane", () => movePane(-1), -1);
-  // With no task in hand anywhere, nothing runs them: the details' own words say so.
-  for (const id of ["mark-done", "save-task", "put-in-block", "move-to-project"]) {
+  // The Task menu's commands: on the details' task while focus is in the details, else on what the
+  // app has in hand. What each runs there, or why it runs nothing, is the core's; with nothing in
+  // hand anywhere, the details' own words say so.
+  for (const id of TASKS) {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- a fixed list, called in the same order every time
-    useCommand(id, () => say(words().details.none), -1);
+    useCommand(id, () => {
+      const inDetails = screen?.details && document.activeElement?.closest(".app > aside");
+      if (!screen?.details && !screen?.focus) say(words().details.none);
+      else void send(inDetails ? keyOn({ tag: "Details" }, id) : keyPressed(id));
+    }, -1);
   }
+  useCommand("save-task", () => say(words().details.none), -1);
 
   // The core stopped: nothing typed from here on would be kept, so nothing is left to type in.
   if (stopped && said) {

@@ -60,9 +60,12 @@ pairing with `lum`.
   away, leaving it blank. A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
-  `Key("mark-done")` and the rest on the row in hand, `Details(Key(id))` on the details' task, so
+  `KeyOn(Details, "mark-done")` and the rest while focus is in the details, `Key("mark-done")`
+  anywhere else (`App.tsx`), the app having been told as focus came into a list from beside it
+  (`Focus` in `rows.ts`, `Hold` in the places), though on the row already in hand, so
   what each runs, or why it runs nothing, is the core's (`keys::what_runs`); only with no task in
-  hand does the page say so, in the details' own words. A reminder due's button is handed back
+  hand does the page say so, in the details' own words. A place is told from another by its
+  identifier (`placeId`), never its name, which two can share. A reminder due's button is handed back
   by the reminder's id and the button's (`DueEvent::Press`), never mapped to an event here. Its
   text is a button before them that opens what it is about (its task, its block's day, the energy
   check-in), as the other platforms' notifications do; focus still lands on the first of the
