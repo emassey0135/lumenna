@@ -2,7 +2,6 @@ package dev.emassey0135.lumenna
 
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Action
-import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Choice
 import dev.emassey0135.lumenna.app.Item
 import dev.emassey0135.lumenna.app.Line

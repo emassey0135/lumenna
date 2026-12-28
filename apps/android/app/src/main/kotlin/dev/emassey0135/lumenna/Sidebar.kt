@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.collectionInfo
@@ -24,8 +23,6 @@ import androidx.compose.runtime.getValue
 import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.ShellEvent
-import dev.emassey0135.lumenna.app.SidebarEntry
-import dev.emassey0135.lumenna.app.SidebarGroup
 import dev.emassey0135.lumenna.app.SidebarKind
 import dev.emassey0135.lumenna.app.Side
 

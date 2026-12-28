@@ -3,7 +3,6 @@ package dev.emassey0135.lumenna
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.ShellEvent
 
 /**

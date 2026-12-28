@@ -42,13 +42,10 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import dev.emassey0135.lumenna.Option
 import dev.emassey0135.lumenna.Core
-import dev.emassey0135.lumenna.RowAction
 import dev.emassey0135.lumenna.detailOf
 import dev.emassey0135.lumenna.sentence
 import dev.emassey0135.lumenna.name
-import dev.emassey0135.lumenna.commandTitle
 import dev.emassey0135.lumenna.AppModel
 import dev.emassey0135.lumenna.app.ScreenAction
 

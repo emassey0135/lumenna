@@ -215,5 +215,4 @@ val LumennaError.sentence: String
 
 /** An announcement, then each notice. */
 fun sentence(announcement: String, notices: List<String>): String =
-    (listOf(announcement) + notices).filter { it.isNotBlank() }.joinToString(". ")
-        .replaceFirstChar { it.uppercase() }
+    dev.emassey0135.lumenna.app.saidTogether(listOf(announcement) + notices).replaceFirstChar { it.uppercase() }

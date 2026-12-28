@@ -13,13 +13,10 @@ import dev.emassey0135.lumenna.flag
 import dev.emassey0135.lumenna.option
 import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.app.Typing
-import dev.emassey0135.lumenna.app.TaskFields
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.FieldKind
 import dev.emassey0135.lumenna.app.DetailsEvent
-import dev.emassey0135.lumenna.app.BlockFields
 import dev.emassey0135.lumenna.app.BlockEvent
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -30,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SwitchButton
@@ -41,8 +37,6 @@ import dev.emassey0135.lumenna.app.Choice
 import dev.emassey0135.lumenna.app.Syntax
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.material3.MaterialTheme
-import dev.emassey0135.lumenna.Option
-import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.ShowingLine
 import dev.emassey0135.lumenna.name
