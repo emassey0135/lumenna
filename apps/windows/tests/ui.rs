@@ -516,6 +516,7 @@ fn on_screen(place: RECT) -> Vec<[u8; 3]> {
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
         DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
     };
+    automation::uncovered(place);
     let (left, top, width, height) = (place.left, place.top, place.right - place.left, place.bottom - place.top);
     let mut pixels = vec![0u8; (width * height * 4).max(0) as usize];
     unsafe {

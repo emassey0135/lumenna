@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
     WM_NEXTDLGCTL, GA_PARENT, GWL_STYLE, GetClientRect, GetScrollInfo, GetWindowLongW, GetWindowRect, SB_VERT, SCROLLINFO,
-    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL,
+    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL, GWL_EXSTYLE, WS_EX_TOPMOST, WindowFromPoint,
 };
 use windows::core::{BOOL, w};
 
@@ -399,6 +399,29 @@ pub fn seen(control: HWND) -> RECT {
         left = common(left, RECT { left: corner.x, top: corner.y, right: corner.x + client.right, bottom: corner.y + client.bottom });
     }
     left
+}
+
+/// Waits while another program's window is on top of `place`, a notification of Windows' own above
+/// all, which would be read as if it were the app's.
+pub fn uncovered(place: RECT) {
+    let program = |hwnd: HWND| {
+        let mut id = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut id)) };
+        id
+    };
+    let covered = |x, y| unsafe {
+        let over = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+        program(over) != program(GetForegroundWindow()) && GetWindowLongW(over, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0
+    };
+    let (right, bottom) = (place.right - 1, place.bottom - 1);
+    let points = [
+        (place.left, place.top),
+        (right, place.top),
+        (place.left, bottom),
+        (right, bottom),
+        (i32::midpoint(place.left, right), i32::midpoint(place.top, bottom)),
+    ];
+    let _ = wait(Duration::from_secs(20), || (!points.iter().any(|(x, y)| covered(*x, *y))).then_some(()));
 }
 
 /// The dialog, or page of a sheet, that `control` is directly in.
