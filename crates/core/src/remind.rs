@@ -58,6 +58,25 @@ pub struct Firing {
 }
 
 impl Firing {
+    /// A plain reminder under `key`, going off at its own moment: each kind sets what differs.
+    fn new(key: ReminderId, target: ReminderTarget, occurrence: civil::Date, trigger: Trigger, at: Timestamp) -> Self {
+        Self {
+            key,
+            own: false,
+            target,
+            occurrence,
+            trigger,
+            anchor_at: at,
+            at,
+            snoozed: false,
+            all_day: false,
+            carry: false,
+            overrun: None,
+            time_up: None,
+            check_in: false,
+        }
+    }
+
     /// Whether it goes off by a time the person set and can move: a task's due time, a block's
     /// start or end. An overrun, a planned length used up and the energy check-in go off when
     /// the day's own state says, and a moment of its own never moves.
@@ -145,33 +164,28 @@ pub fn target_of(snapshot: &Snapshot, id: ReminderId) -> Option<ReminderTarget> 
 /// trigger, so dismissing it anywhere dismisses it everywhere.
 #[must_use]
 pub fn default_key(target: &ReminderTarget, trigger: &Trigger) -> ReminderId {
-    // FNV-1a over a fixed encoding: defined to the bit, so every build and device agrees.
-    let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    let mut feed = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u128::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
-        }
+    let (kind, id): (&[u8], _) = match target {
+        ReminderTarget::Task(id) => (b"task", Some(id.as_uuid())),
+        ReminderTarget::Block(id) => (b"block", Some(id.as_uuid())),
+        ReminderTarget::Day => (b"day", None),
     };
-    match target {
-        ReminderTarget::Task(id) => {
-            feed(b"task");
-            feed(id.as_uuid().as_bytes());
-        }
-        ReminderTarget::Block(id) => {
-            feed(b"block");
-            feed(id.as_uuid().as_bytes());
-        }
-        ReminderTarget::Day => feed(b"day"),
-    }
     let anchor: &[u8] = match &trigger.anchor {
         ReminderAnchor::Due => b"due",
         ReminderAnchor::BlockStart => b"start",
         ReminderAnchor::BlockEnd => b"end",
         ReminderAnchor::Absolute(_) => b"absolute",
     };
-    feed(anchor);
-    feed(&trigger.offset_mins.to_le_bytes());
+    key_of(&[kind, id.as_ref().map_or(&[], |id| id.as_bytes()), anchor, &trigger.offset_mins.to_le_bytes()])
+}
+
+/// The key made of `parts` in order: FNV-1a, defined to the bit, so every build and device
+/// agrees.
+fn key_of(parts: &[&[u8]]) -> ReminderId {
+    let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    for byte in parts.iter().copied().flatten() {
+        hash ^= u128::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+    }
     ReminderId::from_uuid(Uuid::from_u128(hash))
 }
 
@@ -193,25 +207,15 @@ pub fn overrun_key(series: crate::id::SeriesId) -> ReminderId {
 /// fires its own.
 #[must_use]
 pub fn time_up_key(sitting: crate::id::AssignmentId) -> ReminderId {
-    // FNV-1a, as `default_key`, over a prefix of its own so it can never meet a default's key.
-    let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    for byte in b"time-up".iter().chain(sitting.as_uuid().as_bytes()) {
-        hash ^= u128::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
-    }
-    ReminderId::from_uuid(Uuid::from_u128(hash))
+    // A prefix of its own, so it can never meet a default's key.
+    key_of(&[b"time-up", sitting.as_uuid().as_bytes()])
 }
 
 /// The key the day's energy check-in fires under, the same every day (its occurrence is the
 /// day): fixed forever, so a dismissal holds on every device.
 #[must_use]
 pub fn check_in_key() -> ReminderId {
-    let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    for byte in b"energy-check-in" {
-        hash ^= u128::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
-    }
-    ReminderId::from_uuid(Uuid::from_u128(hash))
+    key_of(&[b"energy-check-in"])
 }
 
 /// When `block` (from `start` to `end`) first has more planned work left than time, by more
@@ -430,19 +434,10 @@ pub fn firings(
             }
             let at = anchor_at.saturating_add(offset(&trigger)).unwrap_or(anchor_at);
             consider(Firing {
-                key,
-                own: is_own,
-                target,
-                occurrence: due.date,
-                trigger,
                 anchor_at,
-                at,
-                snoozed: false,
+                own: is_own,
                 all_day,
-                carry: false,
-                overrun: None,
-                time_up: None,
-                check_in: false,
+                ..Firing::new(key, target, due.date, trigger, at)
             });
         }
     }
@@ -475,19 +470,10 @@ pub fn firings(
             let carries = carry && matches!(trigger.anchor, ReminderAnchor::BlockEnd) && trigger.offset_mins >= 0;
             carry &= !carries;
             consider(Firing {
-                key,
-                own: is_own,
-                target,
-                occurrence: occurrence.date,
-                trigger,
                 anchor_at,
-                at,
-                snoozed: false,
-                all_day: false,
+                own: is_own,
                 carry: carries,
-                overrun: None,
-                time_up: None,
-                check_in: false,
+                ..Firing::new(key, target, occurrence.date, trigger, at)
             });
         }
         // Planned work outrunning its time is said before the clock says it, unless the
@@ -504,37 +490,16 @@ pub fn firings(
             let gap = next.unwrap_or(day_end).duration_since(ends).as_mins().max(0);
             if let Some((at, overrun)) = overrun_at(snapshot, &facts, reference, start, end, gap.max(FEW_MINS)) {
                 consider(Firing {
-                    key: overrun_key(occurrence.series_id),
-                    own: false,
-                    target,
-                    occurrence: occurrence.date,
-                    trigger: Trigger::at(ReminderAnchor::BlockEnd),
                     anchor_at: end,
-                    at,
-                    snoozed: false,
-                    all_day: false,
-                    carry: false,
                     overrun: Some(overrun),
-                    time_up: None,
-                    check_in: false,
+                    ..Firing::new(overrun_key(occurrence.series_id), target, occurrence.date, Trigger::at(ReminderAnchor::BlockEnd), at)
                 });
             }
         }
         if carry {
             consider(Firing {
-                key: carry_key(occurrence.series_id),
-                own: false,
-                target,
-                occurrence: occurrence.date,
-                trigger: Trigger::at(ReminderAnchor::BlockEnd),
-                anchor_at: end,
-                at: end,
-                snoozed: false,
-                all_day: false,
                 carry: true,
-                overrun: None,
-                time_up: None,
-                check_in: false,
+                ..Firing::new(carry_key(occurrence.series_id), target, occurrence.date, Trigger::at(ReminderAnchor::BlockEnd), end)
             });
         }
     }
@@ -549,19 +514,8 @@ pub fn firings(
         };
         if stands {
             consider(Firing {
-                key,
                 own: true,
-                target,
-                occurrence: date,
-                trigger: trigger.clone(),
-                anchor_at: at,
-                at,
-                snoozed: false,
-                all_day: false,
-                carry: false,
-                overrun: None,
-                time_up: None,
-                check_in: false,
+                ..Firing::new(key, target, date, trigger.clone(), at)
             });
         }
     }
@@ -579,19 +533,8 @@ pub fn firings(
             continue;
         }
         consider(Firing {
-            key: time_up_key(sitting.id),
-            own: false,
-            target: ReminderTarget::Task(task.id),
-            occurrence: date,
-            trigger: Trigger::at(ReminderAnchor::Due),
-            anchor_at: at,
-            at,
-            snoozed: false,
-            all_day: false,
-            carry: false,
-            overrun: None,
             time_up: Some(TimeUp { sitting: sitting.id, planned }),
-            check_in: false,
+            ..Firing::new(time_up_key(sitting.id), ReminderTarget::Task(task.id), date, Trigger::at(ReminderAnchor::Due), at)
         });
     }
 
@@ -602,19 +545,8 @@ pub fn firings(
             if crate::energy::checked_in(&snapshot.settings, date).is_none() {
                 let at = instant(date, time, local);
                 consider(Firing {
-                    key: check_in_key(),
-                    own: false,
-                    target: ReminderTarget::Day,
-                    occurrence: date,
-                    trigger: Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))),
-                    anchor_at: at,
-                    at,
-                    snoozed: false,
-                    all_day: false,
-                    carry: false,
-                    overrun: None,
-                    time_up: None,
                     check_in: true,
+                    ..Firing::new(check_in_key(), ReminderTarget::Day, date, Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))), at)
                 });
             }
             let Some(next) = date.tomorrow().ok() else { break };
