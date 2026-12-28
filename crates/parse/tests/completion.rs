@@ -47,6 +47,17 @@ fn a_double_hash_completes_to_a_double_hash() {
 }
 
 #[test]
+fn a_name_with_punctuation_the_grammar_reads_is_quoted_and_reads_back_whole() {
+    use lumenna_parse::complete::quoted;
+    for name in ["R&D", "Home(new)", "Now!", "a,b", "a|b", "Home Office"] {
+        let label = quoted("@", name);
+        let read = lumenna_parse::quickadd::parse_quick_add(&format!("Call {label}"), &Known::default());
+        assert_eq!(read.labels[0].value, name, "{label}");
+    }
+    assert_eq!(quoted("@", "R-D"), "@R-D");
+}
+
+#[test]
 fn a_name_with_spaces_comes_back_quoted() {
     // Inserting it unquoted would re-open the ambiguity completion just resolved.
     let found = texts("#my", 3, Syntax::Filter);

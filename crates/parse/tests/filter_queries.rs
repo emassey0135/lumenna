@@ -254,6 +254,14 @@ fn a_list_query_may_end_in_its_order_and_nowhere_else() {
 }
 
 #[test]
+fn a_quoted_search_or_name_keeps_its_punctuation_as_it_was_typed() {
+    let search = |text: &str| Expr::Predicate(Predicate::Search(text.to_owned()));
+    assert_eq!(parse(r#"search:"R&D""#), search("R&D"));
+    assert_eq!(parse(r#"search: "eggs, milk  (2)""#), search("eggs, milk  (2)"));
+    assert_eq!(parse(r#"(search:"a|b") & @"R&D""#), Expr::And(vec![search("a|b"), Expr::Predicate(Predicate::Label("R&D".to_owned()))]));
+}
+
+#[test]
 fn a_quoted_search_glued_to_its_key_runs_to_its_closing_quote() {
     assert_eq!(parse(r#"search:"buy milk""#), Expr::Predicate(Predicate::Search("buy milk".to_owned())));
     assert_eq!(parse(r#"search:"buy milk" & p1"#), Expr::And(vec![Expr::Predicate(Predicate::Search("buy milk".to_owned())), Expr::Predicate(Predicate::Priority(Priority::P1))]));

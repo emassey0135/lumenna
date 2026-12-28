@@ -544,6 +544,20 @@ fn one_minute_is_said_as_one() {
 }
 
 #[test]
+fn a_quoted_name_keeps_its_punctuation_as_it_was_typed() {
+    let known = Known { sections: vec!["Q!".to_owned()], ..Known::default() };
+    let read = |line: &str| parse_quick_add(line, &known);
+    let labels = |line: &str| read(line).labels.into_iter().map(|l| l.value).collect::<Vec<_>>();
+    let line = read(r#"Call @"R&D" about #"Home (new), etc." /"Q!" p1"#);
+    assert_eq!(line.labels[0].value, "R&D");
+    assert_eq!(line.project.unwrap().value, "Home (new), etc.");
+    assert_eq!(line.section.unwrap().value, "Q!");
+    assert_eq!((line.title.as_str(), line.priority.unwrap().value), ("Call about", Priority::P1));
+    assert_eq!(labels(r#"Call @"R&D"!"#), ["R&D"], "what follows the quote is not the name's");
+    assert_eq!(labels(r#"Call @"Home   Office""#), ["Home Office"], "a run of spaces is one");
+}
+
+#[test]
 fn an_empty_quoted_name_stays_in_the_title_and_takes_nothing_after_it() {
     let p = preview(r#"call #"" now p1"#);
     assert_eq!(p.priority, Priority::P1, "the priority after it is still read");

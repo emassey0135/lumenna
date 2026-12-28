@@ -156,12 +156,12 @@ fn labels(known: &Known, prefix: &str) -> Vec<Candidate> {
 }
 
 /// A name as the grammar takes it after a sigil: `#Work`, or `#"Home Office"` when it has a
-/// space in it — the escape hatch the grammar offers. Completion inserts names this
+/// space in it, or punctuation that ends a word (`@"R&D"`) — the escape hatch the grammar offers. Completion inserts names this
 /// way, since an unquoted one would re-open the ambiguity completion just resolved, and every
 /// client building a query or a quick-add prefix from a name does the same.
 #[must_use]
 pub fn quoted(sigil: &str, name: &str) -> String {
-    if name.contains(char::is_whitespace) {
+    if name.contains(|c: char| c.is_whitespace() || crate::words::SEPARATORS.contains(&c)) {
         format!("{sigil}\"{name}\"")
     } else {
         format!("{sigil}{name}")

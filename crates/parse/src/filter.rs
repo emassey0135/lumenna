@@ -27,7 +27,7 @@ use lumenna_core::time::DateSpec;
 
 use crate::date::parse_date;
 use crate::quickadd::Known;
-use crate::words::{Word, position, priority_of, sigil_name, words};
+use crate::words::{Word, position, priority_of, quoted_from, sigil_name, words};
 
 /// What could have appeared at the position where parsing stopped.
 ///
@@ -464,22 +464,12 @@ impl<'a> Cursor<'a> {
         } else {
             inline.to_owned()
         };
-        if let Some(open) = raw.strip_prefix('"') {
-            let mut text = open.to_owned();
-            if raw.len() > 1 && raw.ends_with('"') {
-                return Ok(text[..text.len() - 1].to_owned());
-            }
-            while let Some(next) = self.peek() {
-                let piece = next.raw(self.input).to_owned();
-                self.at += 1;
-                text.push(' ');
-                if let Some(closed) = piece.strip_suffix('"') {
-                    text.push_str(closed);
-                    return Ok(text);
-                }
-                text.push_str(&piece);
-            }
-            return Ok(text);
+        if let Some(opened) = raw.strip_prefix('"') {
+            // The word it opens in is taken already.
+            let at = self.at - 1;
+            let (text, used) = quoted_from(self.input, self.tokens, at, self.tokens[at].end - opened.len());
+            self.at = at + used;
+            return Ok(text.to_owned());
         }
         Ok(raw)
     }
