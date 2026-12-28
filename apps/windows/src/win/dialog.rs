@@ -12,14 +12,14 @@ use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows::Win32::UI::Controls::{
     PROPSHEETHEADERW_V2, PROPSHEETHEADERW_V2_1, PROPSHEETHEADERW_V2_2, PROPSHEETPAGEW, PROPSHEETPAGEW_0, PSCB_INITIALIZED,
     PSH_NOAPPLYNOW, PSH_NOCONTEXTHELP, PSH_PROPSHEETPAGE, PSH_USECALLBACK, PSP_DLGINDIRECT, PropertySheetW,
-    TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_INSERTITEMW, TCS_MULTILINE,
+    DTN_DROPDOWN, NMHDR, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_INSERTITEMW, TCS_MULTILINE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DLGTEMPLATE, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DWLP_MSGRESULT, DialogBoxIndirectParamW, EndDialog,
     GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, IDCANCEL, IDOK, SetWindowLongPtrW,
     WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
     WM_CTLCOLORSTATIC, WM_INITDIALOG, WM_VKEYTOITEM, WS_CAPTION, WS_CHILD, WS_DISABLED, WS_POPUP, WS_SYSMENU,
-    WS_VISIBLE, DestroyWindow, MapDialogRect, SM_CXVSCROLL, WM_SETFONT, WS_VSCROLL,
+    WS_VISIBLE, DestroyWindow, MapDialogRect, SM_CXVSCROLL, WM_NOTIFY, WM_SETFONT, WS_VSCROLL,
 };
 
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
@@ -534,6 +534,12 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, pag
         {
             // A dialog procedure answers these with the brush itself.
             return brush.0;
+        }
+        if message == WM_NOTIFY {
+            let header = &*(lparam.0 as *const NMHDR);
+            if header.code == DTN_DROPDOWN {
+                dark::calendar(header.hwndFrom);
+            }
         }
         match message {
             WM_INITDIALOG => {

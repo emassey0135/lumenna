@@ -24,6 +24,8 @@ use std::time::Duration;
 use automation::Automation;
 use lumenna_host::{Lumenna, NewBlock};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::core::w;
 
 
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -1184,6 +1186,79 @@ fn every_dialog_fits_the_screen_at_the_largest_text_size_with_nothing_overlappin
     app.post(&["esc", "esc", "f1"]);
     fits_and_nothing_overlaps(&app, "Keyboard Shortcuts");
     app.post(&["esc"]);
+}
+
+/// How light a colour is, as WCAG reckons it: 0 for black to 1 for white.
+fn luminance(colour: [u8; 3]) -> f64 {
+    let [red, green, blue] = colour.map(|part| {
+        let part = f64::from(part) / 255.0;
+        if part <= 0.040_45 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+    });
+    0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
+/// What of a window is not drawn dark: a control white could not be read on, or words less than 3:1
+/// on what is behind them (4.5:1 is the least that is asked for, and a thin letter's strokes are
+/// drawn fainter than their colour).
+fn not_dark(app: &App, window: HWND, what: &str) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (line, place) in app.automation.everything(window) {
+        // The title bar is Windows'.
+        let kind = line.split(' ').next().unwrap_or_default();
+        if place.right - place.left < 8 || place.bottom - place.top < 8 || ["TitleBar", "Window", "Image", "Thumb"].contains(&kind) {
+            continue;
+        }
+        let pixels = on_screen(place);
+        let mut counted = std::collections::HashMap::new();
+        for pixel in &pixels {
+            *counted.entry(*pixel).or_insert(0usize) += 1;
+        }
+        let behind = *counted.iter().max_by_key(|(_, count)| **count).expect("it has pixels").0;
+        if 1.05 / (luminance(behind) + 0.05) < 4.5 {
+            wrong.push(format!("{what}: {line} is {behind:?} behind"));
+            continue;
+        }
+        let named = line.split('\'').nth(1).is_some_and(|name| name.chars().any(char::is_alphanumeric));
+        let words = ["MenuItem", "TabItem", "Text", "Button", "CheckBox", "TreeItem", "ComboBox"].contains(&kind) && named;
+        // The fields a new block leaves empty show an example, and a picker its day or time.
+        let example = ["Edit 'Repeats:'", "Edit 'Shortest length, in minutes:'", "Edit 'Tasks from:'"].iter().any(|field| line.starts_with(field));
+        let picker = line.contains("Choose a ") && kind == "Pane";
+        if words || example || picker {
+            // Inside its border, and past a check box's box, which are light whatever the words are.
+            let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(window) } as i32;
+            let edge = if ["Button", "ComboBox", "Edit", "Pane", "TabItem"].contains(&kind) { 4 * dpi / 96 } else { 0 };
+            let past = if kind == "CheckBox" { 18 * dpi / 96 } else { edge };
+            let inside = RECT { left: place.left + past, top: place.top + edge, right: place.right - edge, bottom: place.bottom - edge };
+            let ahead = on_screen(inside).into_iter().map(luminance).fold(0.0, f64::max);
+            let contrast = (ahead + 0.05) / (luminance(behind) + 0.05);
+            if contrast < 3.0 {
+                wrong.push(format!("{what}: {line} is {contrast:.1}:1 on {behind:?}"));
+            }
+        }
+    }
+    wrong
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn in_dark_mode_every_control_is_dark_and_its_words_can_be_read() {
+    let app = App::launch_with(&[("LUMENNA_DARK", "1")], |lumenna| add(lumenna, "Write report"));
+    let mut wrong = not_dark(&app, app.window, "The main window");
+    app.post(&["cmd:101"]);
+    wrong.extend(not_dark(&app, app.automation.front(app.window), "New Block"));
+    // The calendar a day's picker opens is a window of its own.
+    app.post(&["focus:Day:", "tab", "f4"]);
+    let calendar = unsafe { FindWindowW(w!("DropDown"), None) }.expect("the calendar opened");
+    std::thread::sleep(Duration::from_secs(1));
+    wrong.extend(not_dark(&app, calendar, "The calendar"));
+    app.post(&["esc"]);
+    app.post(&["esc", SETTINGS]);
+    for page in shown_settings_pages() {
+        app.post(&[&format!("select:{page}")]);
+        wrong.extend(not_dark(&app, app.automation.front(app.window), &format!("Settings, {page}")));
+    }
+    app.post(&["esc"]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A block at 11 at night, and a screen `LUMENNA_WORK_AREA` says is this size at 100%.

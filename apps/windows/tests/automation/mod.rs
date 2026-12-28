@@ -128,6 +128,34 @@ impl Automation {
         })
     }
 
+    /// Every element shown in a window, described, with where it is seen on the screen: not a
+    /// scroll bar's parts, which are pictures however they are named, nor what is off the screen.
+    pub fn everything(&self, window: HWND) -> Vec<(String, RECT)> {
+        let place = |element: &IUIAutomationElement| {
+            let place = unsafe { element.CurrentBoundingRectangle() }.unwrap_or_default();
+            let control = HWND(unsafe { element.CurrentNativeWindowHandle() }.unwrap_or_default().0);
+            if control.is_invalid() || control == window { place } else { common(place, seen(control)) }
+        };
+        let (Ok(root), Ok(walker)) = (unsafe { self.uia.ElementFromHandle(window) }, unsafe { self.uia.ControlViewWalker() }) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        let mut stack = vec![root];
+        while let Some(element) = stack.pop() {
+            let kind = unsafe { element.CurrentControlType() }.unwrap_or_default();
+            if kind == UIA_ScrollBarControlTypeId || unsafe { element.CurrentIsOffscreen() }.is_ok_and(|off| off.as_bool()) {
+                continue;
+            }
+            let mut child = unsafe { walker.GetFirstChildElement(&element) }.ok();
+            while let Some(current) = child {
+                child = unsafe { walker.GetNextSiblingElement(&current) }.ok();
+                stack.push(current);
+            }
+            found.push((describe(&element), place(&element)));
+        }
+        found
+    }
+
     fn dump_elements(&self, window: HWND) -> Vec<IUIAutomationElement> {
         let mut found = Vec::new();
         let (Ok(root), Ok(walker)) = (unsafe { self.uia.ElementFromHandle(window) }, unsafe { self.uia.ControlViewWalker() }) else {

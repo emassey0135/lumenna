@@ -1572,6 +1572,14 @@ unsafe extern "system" fn main_procedure(hwnd: HWND, message: u32, wparam: WPARA
                 POINT { x: scaled(860).min(work.right - work.left), y: scaled(560).min(work.bottom - work.top) };
             return LRESULT(0);
         }
+        if let Some(drawn) = dark::menu_bar(hwnd, message, lparam) {
+            return drawn;
+        }
+        if let WM_NCPAINT | WM_NCACTIVATE = message {
+            let result = DefWindowProcW(hwnd, message, wparam, lparam);
+            dark::under_menu_bar(hwnd);
+            return result;
+        }
         let Some(app) = app() else {
             return DefWindowProcW(hwnd, message, wparam, lparam);
         };
