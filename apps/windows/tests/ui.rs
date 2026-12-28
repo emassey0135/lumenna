@@ -589,6 +589,33 @@ fn a_jump_lists_new_task_started_again_opens_quick_add_in_the_copy_already_runni
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch() {
+    let app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+    });
+    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "delete"]);
+    let asks = |question: &str| app.front().iter().any(|line| line.contains(question));
+    assert!(asks("Delete Garden?"), "{:#?}", app.front());
+    // Energy Today, chosen from the Jump List meanwhile.
+    let status = Command::new(env!("CARGO_BIN_EXE_lumenna"))
+        .arg("--profile")
+        .arg(app.profile.path())
+        .arg("--no-shortcuts")
+        .args(["--launch", "energy-today"])
+        .status()
+        .expect("the second copy starts");
+    assert!(status.success(), "the second copy hands over and leaves");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(asks("Delete Garden?"), "the question asked is answered first: {:#?}", app.front());
+    app.post(&["esc"]);
+    let asked = automation::wait(Duration::from_secs(5), || asks("How Is Your Energy Today?").then_some(()));
+    assert!(asked.is_some(), "the new question is then asked: {:#?}", app.front());
+    assert!(app.store().list_projects().unwrap().rows.iter().any(|p| p.title == "Garden"), "nothing was deleted");
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn completion_offers_only_what_fits_name_first_with_the_first_highlighted() {
     let app = App::launch(|lumenna| {
         lumenna.add_project("Work", None).unwrap();

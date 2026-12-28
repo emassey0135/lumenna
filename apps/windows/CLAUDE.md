@@ -66,7 +66,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   (`proposal.rs`), a reminder list (`reminders.rs`). A question is asked by its number
   (`Asking::number`): a new number is a new question, and the one last answered is asked again
   only once refused, starting from what was typed (`Asking::typed`), so a turn made while its
-  answer is written never asks it twice. Only a question counts as asking, since a dialog of
+  answer is written never asks it twice. An answer to one the app has closed since (a launch from
+  outside goes elsewhere, perhaps to a question of its own) is dropped, and what is open now asked.
+  Only a question counts as asking, since a dialog of
   the app's asks questions of its own. Each dialog draws from the app's current view and closes
   when the app's screen does; a refusal is said once, each time `view.refusals` goes up. Put in a Block's pick ends in the app's own
   Another Day, which the app follows with Go to Day's question and that day's blocks.

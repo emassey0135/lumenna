@@ -63,6 +63,11 @@ pub fn ask(app: &App) {
                 .map(|index| Answer::Picked { id: offered.choices[index].id.clone(), length: None })
         }
     };
+    // Closed by the app meanwhile, going where a launch from outside sent it: what was answered is
+    // nobody's, and least of all the question's it has open now, which is asked next.
+    if app.crux.view().asking.is_none_or(|open| open.number != asking.number) {
+        return;
+    }
     if answer.is_some() {
         app.answered();
     }

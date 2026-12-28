@@ -88,7 +88,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   `Asking::number`): one answered here and still open waits until the app is still (polled
   every 50 ms), since it stays open while the write is under way; refused, the refusal is said
   and it is asked again, a line starting from `Asking::typed`. A pick with nothing to offer says
-  `nothing_to_choose`. A key a row
+  `nothing_to_choose`. An answer to a question the app has closed since (a launch from outside
+  goes elsewhere, perhaps to a question of its own) is dropped and what is open now asked. A key a row
   lacks is the app's to refuse; nothing here words a refusal.
 - **The clock setting reaches the app's thread as a number** (`clock::Locale::twelve`, kept
   from GSettings' change signal): the app's `Locale` (`clock::Formats`) is called off the main
