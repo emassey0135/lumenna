@@ -285,7 +285,7 @@ fn moment(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<GlanceMoment> {
             emoji: lumenna_core::emoji::shown(snapshot.tasks.get(&a.task_id).and_then(|t| t.emoji.as_deref())),
         })
     });
-    let rows = crate::lists::tasks(snapshot, "overdue | today", now)?;
+    let rows = crate::lists::tasks_selected(snapshot, "overdue | today", now)?;
     // Overdue as every list says it: in the zone a due time is held to, and only once it has
     // passed, not at the minute it falls due.
     let facts = snapshot.facts();

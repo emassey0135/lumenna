@@ -194,6 +194,18 @@ impl Snapshot {
     /// ([`Expr::select_shown`]): a project's own listing, and a pick of every open task.
     #[must_use]
     pub fn task_rows_shown(&self, expr: &Expr, cx: &Context<'_>, sort: crate::filter::Sort, unstarted: bool) -> Vec<Row> {
+        self.task_rows_with(expr, cx, sort, unstarted, self.settings.show_completed_subtasks)
+    }
+
+    /// [`Snapshot::task_rows_shown`] of what the filter selects alone, whatever the setting for
+    /// completed subtasks: that is how a list shows them, and what counts, searches or offers
+    /// tasks takes none the filter leaves out.
+    #[must_use]
+    pub fn task_rows_selected(&self, expr: &Expr, cx: &Context<'_>, sort: crate::filter::Sort, unstarted: bool) -> Vec<Row> {
+        self.task_rows_with(expr, cx, sort, unstarted, false)
+    }
+
+    fn task_rows_with(&self, expr: &Expr, cx: &Context<'_>, sort: crate::filter::Sort, unstarted: bool, completed_subtasks: bool) -> Vec<Row> {
         let mut selected = expr.select_shown(cx, unstarted);
         let mut included: std::collections::BTreeSet<TaskId> =
             selected.iter().map(|task| task.id).collect();
@@ -206,7 +218,7 @@ impl Snapshot {
                 subtasks.entry(parent).or_default().push(task);
             }
         }
-        if self.settings.show_completed_subtasks {
+        if completed_subtasks {
             let mut frontier: Vec<TaskId> = included.iter().copied().collect();
             while let Some(parent) = frontier.pop() {
                 for child in subtasks.get(&parent).into_iter().flatten() {

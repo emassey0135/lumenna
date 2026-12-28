@@ -107,7 +107,7 @@ pub enum SearchKind {
 pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchDocument>> {
     let mut found = Vec::new();
     let facts = snapshot.facts();
-    for row in crate::lists::tasks(snapshot, "", now)?.rows {
+    for row in crate::lists::tasks_selected(snapshot, "", now)?.rows {
         if let Some(task) = row.id.parse().ok().and_then(|id| snapshot.tasks.get(&id)) {
             found.push(task_document(snapshot, &facts, task, now));
         }
@@ -164,7 +164,7 @@ pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<V
         return Ok(Vec::new());
     }
     let facts = snapshot.facts();
-    let mut found: Vec<SearchDocument> = crate::lists::search(snapshot, text, now)?
+    let mut found: Vec<SearchDocument> = crate::lists::search_selected(snapshot, text, now)?
         .rows
         .iter()
         .filter_map(|row| row.id.parse().ok().and_then(|id| snapshot.tasks.get(&id)))

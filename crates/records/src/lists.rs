@@ -21,6 +21,19 @@ use crate::words::{count_line, to_u32};
 ///
 /// If the query cannot be read; the message says where and what was expected.
 pub fn tasks(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Rows> {
+    tasks_with(snapshot, query, now, Snapshot::task_rows_shown)
+}
+
+/// [`tasks`] the query selects alone, never the completed subtasks a setting has a list show
+/// beneath them: what a glance counts and a search offers.
+pub(crate) fn tasks_selected(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Rows> {
+    tasks_with(snapshot, query, now, Snapshot::task_rows_selected)
+}
+
+/// How a listing's rows are read: as a list shows them, or what the query selects alone.
+type RowsOf = fn(&Snapshot, &Expr, &Context<'_>, lumenna_core::filter::Sort, bool) -> Vec<Row>;
+
+fn tasks_with(snapshot: &Snapshot, query: &str, now: &ZonedDateTime, rows_of: RowsOf) -> Result<Rows> {
     let (expr, sort) = resolve::list_query(snapshot, query)?;
     let cx = Context::new(snapshot, now);
 
@@ -54,7 +67,7 @@ pub fn tasks(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Ro
         .find(|p| p.deleted_at.is_none() && query.trim() == crate::project_reference(p.name.clone()));
     let projected = match project {
         Some(project) => snapshot.project_rows(project.id, &expr, &cx, order),
-        None => snapshot.task_rows_sorted(&expr, &cx, order),
+        None => rows_of(snapshot, &expr, &cx, order, false),
     };
     let tasks = projected.iter().filter(|row| row.role == Role::Task).count();
     let mut rows = Rows::new(&projected, "task");
@@ -99,9 +112,18 @@ pub fn tasks(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Ro
 ///
 /// Never; a `Result` as every listing is.
 pub fn search(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<Rows> {
+    search_with(snapshot, text, now, Snapshot::task_rows_shown)
+}
+
+/// [`search`]'s matches alone, as [`tasks_selected`] is [`tasks`]'s.
+pub(crate) fn search_selected(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<Rows> {
+    search_with(snapshot, text, now, Snapshot::task_rows_selected)
+}
+
+fn search_with(snapshot: &Snapshot, text: &str, now: &ZonedDateTime, rows_of: RowsOf) -> Result<Rows> {
     let expr = Expr::Predicate(Predicate::Search(text.to_owned()));
     let cx = Context::new(snapshot, now);
-    let mut rows = Rows::new(&snapshot.task_rows(&expr, &cx), "task");
+    let mut rows = Rows::new(&rows_of(snapshot, &expr, &cx, snapshot.settings.task_order, false), "task");
     rows.empty = format!("No task has {text} in it.");
     crate::actions::fill_rows(&mut rows, snapshot);
     Ok(rows)
@@ -241,7 +263,8 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     let zone = now.time_zone().clone();
     // The latest event per task: when, whether it was a completion, the block it was in.
     let mut latest: BTreeMap<lumenna_core::id::TaskId, (jiff::civil::DateTime, bool, Option<String>)> = BTreeMap::new();
-    let mut worked: BTreeMap<lumenna_core::id::TaskId, u32> = BTreeMap::new();
+    // How long each was worked, and in how many sittings.
+    let mut worked: BTreeMap<lumenna_core::id::TaskId, (u32, usize)> = BTreeMap::new();
     let mut note = |task, at: jiff::civil::DateTime, done: bool, block: Option<String>| {
         let entry = latest.entry(task).or_insert((at, done, block.clone()));
         if at > entry.0 {
@@ -260,8 +283,20 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         if day < since || day > today {
             continue;
         }
-        *worked.entry(sitting.task_id).or_default() += sitting.accumulated_mins;
-        note(sitting.task_id, day.to_datetime(series.start_time), false, Some(series.title.clone()));
+        let (minutes, sittings) = worked.entry(sitting.task_id).or_default();
+        *minutes += sitting.accumulated_mins;
+        *sittings += 1;
+        // The block as it was that day, renamed or moved for it alone or not.
+        let (start, title) = match snapshot.exceptions.get(&(series.id, day)).map(|e| &e.action) {
+            Some(lumenna_core::model::ExceptionAction::Modified { start_time, title, .. }) => (*start_time, title.clone()),
+            _ => (None, None),
+        };
+        note(
+            sitting.task_id,
+            day.to_datetime(start.unwrap_or(series.start_time)),
+            false,
+            Some(title.unwrap_or_else(|| series.title.clone())),
+        );
     }
     let facts = snapshot.facts();
     let mut done: Vec<_> = latest
@@ -274,8 +309,9 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         .iter()
         .enumerate()
         .map(|(index, (task, (at, completed, block)))| {
-            let minutes = worked.get(&task.id).copied().unwrap_or(0);
+            let (minutes, sittings) = worked.get(&task.id).copied().unwrap_or_default();
             let value = match (completed, block, minutes) {
+                (false, Some(block), m) if sittings > 1 => Some(format!("{} in all, last in {block}", crate::words::duration(m))),
                 (false, Some(block), m) => Some(format!("{} in {block}", crate::words::duration(m))),
                 (true, _, 0) => None,
                 (true, _, m) => Some(format!("after {} worked", crate::words::duration(m))),
@@ -387,4 +423,86 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     }
     crate::actions::fill_rows(&mut listed, snapshot);
     Ok(listed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumenna_core::model::{BlockAssignment, BlockException, BlockKind, BlockSeries, ExceptionAction, Project, Task};
+    use lumenna_core::order::OrderKey;
+
+    #[test]
+    fn showing_completed_subtasks_does_not_add_them_to_glances_search_or_open_task_choices() {
+        use lumenna_core::model::{Due, TaskCompletion};
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let mut snapshot = Snapshot::default();
+        let inbox = Project::inbox();
+        let mut trip = Task::new(inbox.id, "Trip", OrderKey::middle());
+        trip.due = Some(Due::on(now.date()));
+        let child = |title: &str| Task { parent_id: Some(trip.id), ..Task::new(inbox.id, title, OrderKey::middle()) };
+        let (packed, open, other) = (child("Pack the trip bag"), child("Book"), Task::new(inbox.id, "Email", OrderKey::middle()));
+        let completion = TaskCompletion::new(packed.id, None);
+        snapshot.completions.insert(completion.id, completion);
+        snapshot.projects.insert(inbox.id, inbox);
+        for task in [&trip, &packed, &open, &other] {
+            snapshot.tasks.insert(task.id, task.clone());
+        }
+        let wait = |snapshot: &Snapshot| {
+            let action = crate::Action::new(crate::ActionKind::WaitFor, crate::Subject::Task, "", other.id.to_string());
+            crate::choices::offered(snapshot, &action, &now).unwrap().choices
+        };
+        let seen = |snapshot: &Snapshot| {
+            let glance = crate::glance::timeline(snapshot, &now, now.timestamp()).unwrap().remove(0);
+            let titles = |found: Vec<crate::search::SearchDocument>| found.into_iter().map(|d| d.title).collect::<Vec<_>>();
+            (
+                (glance.due, glance.tasks.len()),
+                titles(crate::search::documents(snapshot, &now).unwrap()),
+                titles(crate::search::results(snapshot, "trip", &now).unwrap()),
+                wait(snapshot).into_iter().map(|c| c.title).collect::<Vec<_>>(),
+            )
+        };
+        let without = seen(&snapshot);
+        assert_eq!((without.0, without.2.as_slice()), ((1, 1), ["Trip".to_owned()].as_slice()));
+        snapshot.settings.show_completed_subtasks = true;
+        assert_eq!(tasks(&snapshot, "", &now).unwrap().rows.len(), 4, "a list shows it");
+        assert_eq!(seen(&snapshot), without);
+    }
+
+    #[test]
+    fn history_distinguishes_total_time_from_the_last_sitting_and_uses_that_days_overrides() {
+        let now: ZonedDateTime = "2026-10-20T20:00:00[UTC]".parse().unwrap();
+        let mut snapshot = Snapshot::default();
+        let inbox = Project::inbox();
+        let task = Task::new(inbox.id, "Report", OrderKey::middle());
+        let at = |hour| jiff::civil::time(hour, 0, 0, 0);
+        let morning = BlockSeries::one_off("Morning", BlockKind::Work, now.date(), at(9), 60).unwrap();
+        let mut afternoon = BlockSeries::one_off("Afternoon", BlockKind::Work, now.date().yesterday().unwrap(), at(14), 60).unwrap();
+        afternoon.rrule = Some("FREQ=DAILY".to_owned());
+        let sitting = |series: &BlockSeries, mins| BlockAssignment {
+            accumulated_mins: mins,
+            ..BlockAssignment::new(series.reference(now.date()), task.id, OrderKey::middle())
+        };
+        let (first, second) = (sitting(&morning, 30), sitting(&afternoon, 15));
+        snapshot.projects.insert(inbox.id, inbox);
+        snapshot.tasks.insert(task.id, task.clone());
+        snapshot.series.insert(morning.id, morning.clone());
+        snapshot.series.insert(afternoon.id, afternoon.clone());
+        snapshot.assignments.insert(first.id, first);
+        assert_eq!(history(&snapshot, &now).unwrap().rows[0].value.as_deref(), Some("30 minutes in Morning"), "one sitting, all of it there");
+
+        snapshot.assignments.insert(second.id, second);
+        assert_eq!(history(&snapshot, &now).unwrap().rows[0].value.as_deref(), Some("45 minutes in all, last in Afternoon"));
+
+        let action = ExceptionAction::Modified {
+            start_time: Some(at(16)),
+            duration_mins: None,
+            title: Some("Library".to_owned()),
+            kind: None,
+            flags: None,
+        };
+        let exception = BlockException { series_id: afternoon.id, original_date: now.date(), action };
+        snapshot.exceptions.insert((afternoon.id, now.date()), exception);
+        let row = history(&snapshot, &now).unwrap().rows.remove(0);
+        assert_eq!((row.value.as_deref(), row.due_time.as_deref()), (Some("45 minutes in all, last in Library"), Some("16:00")));
+    }
 }
