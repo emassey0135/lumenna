@@ -270,32 +270,6 @@ extension AppModel {
     }
 }
 
-/// The keys of the day's own commands, Command-Option and a letter, the same on the Mac and
-/// the iPad: Plan the Day and Replan from Now, the two a person reaches for mid-day. The rest
-/// are menu items only. Not Control-Option, which is VoiceOver's.
-enum DayKeys {
-    static let planDay = "p"
-    static let replan = "r"
-
-    /// The letter shown beside one of the day's actions in a menu.
-    static func key(for kind: LumennaApp.ActionKind) -> String? {
-        switch kind {
-        case .planDay: planDay
-        case .replan: replan
-        default: nil
-        }
-    }
-
-    /// The core's command a letter runs.
-    static func command(for key: String) -> String? {
-        switch key {
-        case planDay: "plan-day"
-        case replan: "replan"
-        default: nil
-        }
-    }
-}
-
 /// One row of a list drawn from the app: what identifies it to the app (the key it is held
 /// by), how it reads, and what can be done to it, the app's.
 struct AppItem: Hashable {

@@ -871,6 +871,71 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(day.staticTexts["write the report"].waitForExistence(timeout: 5))
     }
 
+    /// The menu bar holds every command of the core's menus once, wherever the window is: the
+    /// day's own from another place too, which What Should I Work On? goes to Today to ask.
+    func testTheMenusHoldTheDaysActionsAwayFromTodayAndEachCommandOnce() {
+        place("Tasks")
+        addTask("write the report p1")
+        app.menuBars.menuBarItems["Day"].click()
+        for title in ["Plan the Day…", "Replan from Now…", "What Should I Work On?…", "Energy Today…", "End the Day…", "Clear the Rest of the Day…"] {
+            XCTAssertEqual(app.menuBars.menuItems.matching(identifier: title).count, 1, "\(title), \(app.menuBars.debugDescription)")
+        }
+        app.menuBars.menuItems["Energy Today…"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5), "the check-in is asked")
+        XCTAssertTrue(window.outlines["The Day"].exists, "on Today")
+        sheetButton("Cancel")
+        app.menuBars.menuBarItems["Day"].click()
+        XCTAssertEqual(app.menuBars.menuItems.matching(identifier: "Energy Today…").count, 1, "on Today too")
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+        app.menuBars.menuBarItems["File"].click()
+        app.menuBars.menuItems["Devices and Pairing…"].click()
+        XCTAssertTrue(app.windows["settings"].waitForExistence(timeout: 5), "its settings page")
+    }
+
+    /// The menu bar item offers Pause Timer beside Stop Timer while a timer runs, and only then.
+    func testTheMenuBarItemPausesTheTimerThatRuns() {
+        place("Tasks")
+        addTask("read")
+        place("Today")
+        app.typeKey("t", modifierFlags: .command)
+        addBlock("Study")
+        let day = window.outlines["The Day"]
+        menu(text(containing: "Study", in: day), "Assign a Task…")
+        pick("read", with: "Assign")
+        sheetButton("Save")
+        let sitting = day.staticTexts["read"]
+        XCTAssertTrue(sitting.waitForExistence(timeout: 5))
+        sitting.click()
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(text(containing: "in progress", in: day).waitForExistence(timeout: 5))
+
+        let icon = app.statusItems.firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 5), app.debugDescription)
+        // Its items are read off the main thread as the menu opens.
+        icon.click()
+        let pause = icon.menuItems["Pause Timer"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 5), icon.debugDescription)
+        pause.click()
+        XCTAssertTrue(text(containing: "paused", in: day).waitForExistence(timeout: 10))
+    }
+
+    /// A quick-add line the app refuses stays in its sheet with why, to be put right.
+    func testALineQuickAddRefusesStaysInItsSheetToBePutRight() {
+        place("Tasks")
+        app.typeKey("n", modifierFlags: .command)
+        let field = app.textFields["Task"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        enter("weed #Nowhere", into: field)
+        sheetButton("Add")
+        XCTAssertTrue(text(containing: "unknown project", in: app.sheets.firstMatch).waitForExistence(timeout: 5), app.sheets.debugDescription)
+        XCTAssertEqual(field.value as? String, "weed #Nowhere")
+        enter("weed", into: field)
+        sheetButton("Add")
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(window.outlines["Tasks"].staticTexts["weed"].waitForExistence(timeout: 5))
+    }
+
     /// Command-Option-P is Plan the Day with the Day menu closed, and the menu's fixed keys
     /// still work beside it: Command-] goes to the next day.
     func testCommandOptionPPlansTheDayAndTheDayMenusOtherKeysStillWork() throws {

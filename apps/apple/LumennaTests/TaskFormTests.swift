@@ -104,7 +104,7 @@ final class TaskFormTests: XCTestCase {
 
         core.app.send(.focus(other))
         settle()
-        model.toggleDone()
+        model.key("mark-done")
         settle()
         XCTAssertTrue(try core.app.device.showTask(id: id).task.state.contains("completed"))
         XCTAssertFalse(try core.app.device.showTask(id: other).task.state.contains("completed"))

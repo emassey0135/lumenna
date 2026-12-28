@@ -154,11 +154,6 @@ final class TaskDetailModel: NSObject, ObservableObject {
         core.app.send(.details(.key(id)))
     }
 
-    /// Mark Done or Mark Not Done, as a key asks.
-    func toggleDone() {
-        key("mark-done")
-    }
-
     /// Move to Trash, as a key asks; the form leaves once the task has gone.
     func trash() {
         trashing = task?.offered.contains { $0.kind == .delete } == true

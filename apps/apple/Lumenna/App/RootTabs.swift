@@ -92,8 +92,14 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     override var keyCommands: [UIKeyCommand]? { KeyboardCommands.all }
 
     /// The Home Screen's New Task (`SceneDelegate`), and ⌘N: quick add, over the task list it
-    /// adds to, from wherever the app was.
-    @objc func newTask() { select(.place(.tasks)) { $0.tasks.addTask() } }
+    /// adds to: the place shown where it takes tasks (a project, a label), else Tasks.
+    @objc func newTask() {
+        if let shown = (selectedViewController as? UINavigationController)?.topViewController as? TaskListViewController, shown.addsInPlace {
+            shown.addTask()
+        } else {
+            select(.place(.tasks)) { $0.tasks.addTask() }
+        }
+    }
     @objc func newBlock() { select(.place(.today)) { $0.day.newBlock() } }
     @objc func newProject() { openFromBrowse(.group(.projects)) { ($0 as? PlacesViewController)?.add() } }
     @objc func newLabel() { openFromBrowse(.group(.labels)) { ($0 as? PlacesViewController)?.add() } }
@@ -125,15 +131,15 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     }
 
     @objc func filterTasks() { select(.place(.tasks)) { $0.tasks.focusFilter() } }
-    @objc func goToToday() { select(.place(.today)) }
-    @objc func goToUpcoming() { go(to: .upcoming) }
-    @objc func goToTasks() { select(.place(.tasks)) }
-    @objc func goToBlocks() { openFromBrowse(.place(.blocks)) }
-    @objc func goToTrash() { openFromBrowse(.place(.trash)) }
-    @objc func goToHistory() { openFromBrowse(.place(.history)) }
-    @objc func goToReview() { openFromBrowse(.place(.review)) }
-    @objc func goToReport() { openFromBrowse(.place(.report)) }
+    @objc func goToPlace(_ command: UICommand) {
+        if let place = Commands.place(command.id) { go(to: place) }
+    }
     @objc func showSettings() { select(.settings) }
+    @objc func showSettingsPage(_ command: UICommand) {
+        guard let page = LumennaApp.settingsPageOf(command: command.id) else { return }
+        select(.settings) { $0.settings.show(page: page) }
+    }
+    @objc func backUp() { core.backUpNow { [weak self] failed in self?.showFailure(failed) } }
     /// Time Left: the timer as it is, said, from any tab (the core's `time-left`).
     @objc func timeLeft() { core.app.key("time-left") }
     @objc func undoChange() { undoInStore(core) }
@@ -141,10 +147,5 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     @objc func syncNow() { syncAndSay(core) }
 
     // The day's own actions from anywhere else: today's, on the day.
-    @objc func planTheDay() { select(.place(.today)) { $0.day.runDay("plan-day") } }
-    @objc func replanFromNow() { select(.place(.today)) { $0.day.runDay("replan") } }
-    @objc func whatNow() { select(.place(.today)) { $0.day.runDay("what-now") } }
-    @objc func energyToday() { select(.place(.today)) { $0.day.runDay("energy-today") } }
-    @objc func endTheDay() { select(.place(.today)) { $0.day.runDay("end-day") } }
-    @objc func clearTheDay() { select(.place(.today)) { $0.day.runDay("clear-day") } }
+    @objc func runOnDay(_ command: UICommand) { select(.place(.today)) { $0.day.runDay(command.id) } }
 }

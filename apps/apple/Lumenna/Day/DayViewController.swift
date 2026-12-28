@@ -232,9 +232,6 @@ final class DayViewController: UIHostingController<DayScreen> {
         RowRotor.list(in: view)?.accessibilityCustomRotors = rotors
     }
 
-    /// The day's actions as offered, for tests.
-    var dayActionTitles: [String] { model.actions.map(\.title) }
-
     /// Go to Day: the app's own question, which the window's `AppQuestions` asks with the
     /// system's calendar beside the line (`DayPickerViewController`).
     private func chooseDay() {
@@ -258,11 +255,7 @@ final class DayViewController: UIHostingController<DayScreen> {
         core.app.send(.block(.new(start: nil, minutes: nil)))
     }
     // The day's own actions, from the Day menu: the core's commands on the day shown.
-    @objc func planTheDay() { runDay("plan-day") }
-    @objc func replanFromNow() { runDay("replan") }
-    @objc func whatNow() { runDay("what-now") }
-    @objc func endTheDay() { runDay("end-day") }
-    @objc func clearTheDay() { runDay("clear-day") }
+    @objc func runOnDay(_ command: UICommand) { runDay(command.id) }
 
     /// The day's command `id`, or the app says why the day has none, whatever row is in hand.
     func runDay(_ id: String) {

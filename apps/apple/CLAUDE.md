@@ -281,17 +281,23 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   SwiftUI nodes (the audit reports it even for a stock button), or with no element at all on a
   `NamedRow` screen, where it comes and goes on the iPad between runs of one build. To see an
   unnamed finding, run with `AUDIT_ATTACH=1` and `xcrun xcresulttool export attachments`.
-- **Keyboard commands are the Mac's keys and names, once** (`KeyboardCommands.swift`): on
-  iPad the menu bar (`AppDelegate.buildMenu`, with Find and Format removed, which would take
-  ⌘F and ⌘B), on iPhone, which has none, `RootTabs.keyCommands`; never both, or a key has
-  two commands. Each is a selector up the responder chain, so the screen in front answers
+- **The menus are the core's, and their keys the Mac's, once**: `KeyboardCommands` builds
+  the iPad's menu bar (`AppDelegate.buildMenu`, with Find and Format removed, which would take
+  ⌘F and ⌘B) and the iPhone's `RootTabs.keyCommands`, which has no menu bar, from the core's
+  `menus()` (`Commands`), and the Mac's `MainMenu` its own, so a command the core adds is in
+  both; never both on one device, or a key has two commands. Those a platform keeps elsewhere are
+  its short `elsewhere`, which a test holds; the keys are one table (`CommandKey`, Plan the Day
+  and Replan from Now with Command-Option). Each iOS command carries its id (`UICommand.id`) up
+  the responder chain with one selector for each kind (`runOnTask`, `runOnDay`, `goToPlace`,
+  `showSettingsPage`), so the screen in front answers
   before `RootTabs`. **Something must be first responder** or the chain is empty and the
   Task and Day menus reach nothing: each screen with commands calls `takeKeyboardCommands`
   as it appears, unless text is being edited. ⌘Z in a field with typing to undo undoes
   the typing. Row commands act on the row with keyboard focus, else VoiceOver's (found
   through its containers when VoiceOver's element is not a view, as the iPad's is:
   `UIAccessibility.voiceOverView`), else the one open beside the list; the task open beside a
-  list answers them itself. **Every command is the core's by its id** (`Event::Key`, and
+  list answers them itself. **New Task (⌘N) adds to the place shown** where the core offers New
+  Task there (a project, a label), else in Tasks. **Every command is the core's by its id** (`Event::Key`, and
   `DetailsEvent::Key` for the task the details show: "mark-done", "put-in-block", "plan-day"),
   on every Apple app, a row's tap and Return ("open") and the Mac's menus included: what an id
   runs, and why a row has none, are the core's, so no app keeps a list of action kinds. The
@@ -381,9 +387,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   and project trees fold with Expand and Collapse actions and say which they are; a
   project's, label's or filter's actions are its own, the core's, as in Browse. A screen
   chosen by a command acts a turn later: it is not in the window until then.
-- **The Day menu ends in the day's own actions**, one item per kind (`dayActionItems`), since
-  the menu bar is built once: each runs the shown day's action of that kind through `RunDay`,
-  which says why a day lacks one. From another place they go to today first.
+- **The Day menu ends in the day's own actions**, from every place, on the Mac too, since a
+  menu bar is built once: each runs the shown day's action of that kind (`runOnDay`), and the core
+  says why a day lacks one. From another place they go to today first.
 - **⌘F never reaches the app in the iPad simulator**: no responder is asked about it, where
   ⌘3 is. Filter Tasks stays on ⌘F in the Edit menu, and its test skips on iPad.
 - **Three layers of iOS tests.** `LumennaTests` (unit tests hosted in the app) asks each
@@ -475,7 +481,9 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
 - **The menu bar item's menu is the core's tray** (`trayMenu`), with the Timer control's item
   before Quit, as Windows' and GTK's trays have it: `timerControlLine` ("Stop Timer, Essay, 12
   minutes left"), drawn as the menu opens and every 15 seconds in the run loop's common modes (so
-  while it is open too), dimmed where a press does nothing, pressed as `Device.toggleTimer`.
+  while it is open too), dimmed where a press does nothing, pressed as `Device.toggleTimer`. While
+  a timer runs, the core's Pause Timer is beneath it (`Device.pauseTimer` of
+  `TimerControl.timer.sitting`), as the Live Activity has both.
 - **Opening at login is the app's background setting** (`LoginItem`, `BackgroundKind::MacLogin`,
   over `SMAppService.mainApp`); General draws the setting's row, its title the toggle's and its
   hint beneath. Under `LUMENNA_TEST_PROFILE` the login item is a stand-in in memory, so no
@@ -487,12 +495,11 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   them. The Reminders list is the shared SwiftUI form (`Shared/Forms/ReminderList.swift`) in a
   sheet, shared with the watch: its Add Reminder answers the app's question itself, a refusal
   kept in its field with the app's reason.
-- **The Day menu ends in the day's own actions**, rebuilt as it opens (`MainMenu.DayMenu`):
-  the day shown's, else today's, which goes to the day first; also a Day Actions menu beside
-  the day's buttons. Plan the Day and Replan from Now have Command-Option-P and -R (`DayKeys`,
-  the iPad's too), answered by `DayMenu.menuHasKeyEquivalent` with the menu closed; that
-  stops AppKit looking through the menu's items, so it matches the fixed ones (Command-[)
-  itself. The proposal screen is a `HostedForm` sheet with its own Cancel and default
+- **A menu item is the core's command, run by its id** (`MainMenu.command`,
+  `AppDelegate.run`): what the window has a part in (a place, a settings page, quick add's sheet)
+  is done there, the day's go to Today first, and every other is `Event::Key`. None is dimmed for
+  what the row in hand lacks: chosen, the core says why. The day's own actions are also a Day
+  Actions menu beside the day's buttons. The proposal screen is a `HostedForm` sheet with its own Cancel and default
   button. A picker sheet's reason is its row's second line and VoiceOver help.
 - **The app's questions are asked where the person is** (`FrontAsker`): over Settings while it
   is in front, else over the main window, so what Settings offers (Erase Everything Deleted,

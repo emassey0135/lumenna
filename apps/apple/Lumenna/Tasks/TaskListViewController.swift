@@ -289,6 +289,12 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     @objc func undoChange() { undoInStore(core) }
     @objc func redoChange() { redoInStore(core) }
 
+    /// Whether New Task adds to this place: the core's own actions for it have New Task, and it is
+    /// on the screen, where quick add can come up over it.
+    var addsInPlace: Bool {
+        viewIfLoaded?.window != nil && core.app.view.place == place && model.screenActions.contains { $0.id == "new-task" }
+    }
+
     /// Quick add, or in Blocks the block form for a new one: the keyboard's New Task.
     @objc func addTask() {
         guard place != .trash, place != .report else { return }
@@ -314,38 +320,18 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
-        case #selector(toggleDone as () -> Void), #selector(moveToTrash), #selector(putInBlock), #selector(moveToProject),
-             #selector(moveToSection), #selector(makeSubtask), #selector(waitFor), #selector(reconsider), #selector(markReviewed):
-            model.inHand != nil
+        case #selector(runOnTask(_:)): model.inHand != nil
         case #selector(filterTasks): model.filters
         default: super.canPerformAction(action, withSender: sender)
         }
     }
 
-    @objc func toggleDone() {
+    /// The core's command on the row in hand, or the app says why it has none. The key that
+    /// deletes is the core's Delete: Move to Trash, or Delete from Trash in the trash, never Erase
+    /// Permanently.
+    @objc func runOnTask(_ command: UICommand) {
         guard let row = model.inHand else { return }
-        model.key("mark-done", on: row)
-    }
-
-    // The core's commands on the row in hand, or the app says why it has none.
-    @objc func putInBlock() { runInHand("put-in-block") }
-    @objc func moveToProject() { runInHand("move-to-project") }
-    @objc func moveToSection() { runInHand("move-to-section") }
-    @objc func makeSubtask() { runInHand("make-subtask") }
-    @objc func waitFor() { runInHand("wait-for") }
-    @objc func reconsider() { runInHand("reconsider") }
-    @objc func markReviewed() { runInHand("mark-reviewed") }
-
-    private func runInHand(_ id: String) {
-        guard let row = model.inHand else { return }
-        model.key(id, on: row)
-    }
-
-    @objc func moveToTrash() {
-        guard let row = model.inHand else { return }
-        // The core's Delete: Move to Trash, or Delete from Trash in the trash, never Erase
-        // Permanently.
-        model.core.app.key("delete", on: row.id)
+        model.key(command.id == "trash-task" ? "delete" : command.id, on: row)
     }
 
     @objc func filterTasks() {

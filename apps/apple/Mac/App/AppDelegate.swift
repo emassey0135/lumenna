@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         showMainWindow(nil)
         core.app.launch(launch) { [weak self] task in
             if task != nil { self?.main?.showDetails() }
-            if core.app.view.line != nil { self?.newTask(nil) }
+            if core.app.view.line != nil { self?.newTask() }
         }
     }
 
@@ -183,6 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let timer = NSMenuItem(title: "", action: #selector(toggleTimerFromMenu(_:)), keyEquivalent: "")
                 timer.isHidden = true
                 menu.addItem(timer)
+                // Beside it while a timer runs, the core's Pause Timer, as a Live Activity has both.
+                let pause = NSMenuItem(title: Wording.pauseTimer, action: #selector(pauseTimerFromMenu(_:)), keyEquivalent: "")
+                pause.isHidden = true
+                menu.addItem(pause)
+                pauseItem = pause
                 menu.addItem(.separator())
                 timerItem = timer
             }
@@ -200,8 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         timerRedraw = redraw
     }
 
-    /// The menu bar item's timer item.
+    /// The menu bar item's timer item, and Pause Timer, shown while a timer runs with the sitting
+    /// it is for.
     private var timerItem: NSMenuItem?
+    private var pauseItem: NSMenuItem?
     // Foundation's, named in full: the core has a record called `Timer` too.
     private var timerRedraw: Foundation.Timer?
     /// Where the timer's control is read: off the main thread, as the glance is.
@@ -220,6 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 item.isHidden = line == nil
                 if let line, item.title != line { item.title = line }
                 item.isEnabled = control?.enabled ?? false
+                self?.pauseItem?.representedObject = control?.timer?.sitting
+                self?.pauseItem?.isHidden = control?.timer == nil
             }
         }
     }
@@ -230,6 +239,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         do {
             let change = try core.app.device.toggleTimer()
             Announcer.say(change.announcement, notices: change.notices)
+        } catch {
+            Announcer.say(error.sentence)
+        }
+        drawTimerItem()
+    }
+
+    /// Pause Timer chosen: the core's, on the sitting the menu showed.
+    @objc func pauseTimerFromMenu(_ sender: NSMenuItem) {
+        guard let sitting = sender.representedObject as? String else { return }
+        do {
+            let timer = try core.app.device.pauseTimer(assignment: sitting)
+            Announcer.say(timer.announcement, notices: timer.notices)
         } catch {
             Announcer.say(error.sentence)
         }
@@ -248,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// ⌘Z undoes typing while a field is being edited, and otherwise the last change this Mac
     /// made to the store — which is what a person means by it in each place.
-    @objc func undoChange(_ sender: Any?) {
+    private func undoChange() {
         if let editing = editingUndoManager, editing.canUndo {
             editing.undo()
             return
@@ -256,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         core.app.send(.undo)
     }
 
-    @objc func redoChange(_ sender: Any?) {
+    private func redoChange() {
         if let editing = editingUndoManager, editing.canRedo {
             editing.redo()
             return
@@ -268,25 +289,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager
     }
 
-    // MARK: - Places and the selected task
+    // MARK: - The menus' commands
 
-    @objc func goToToday(_ sender: Any?) { go(.today) }
-    @objc func goToUpcoming(_ sender: Any?) { go(.upcoming) }
-    @objc func goToTasks(_ sender: Any?) { go(.tasks) }
-    @objc func goToBlocks(_ sender: Any?) { go(.blocks) }
-    @objc func goToTrash(_ sender: Any?) { go(.trash) }
-    @objc func goToHistory(_ sender: Any?) { go(.history) }
-    @objc func goToReview(_ sender: Any?) { go(.review) }
-    @objc func goToReport(_ sender: Any?) { go(.report) }
-
-    /// Time Left: the timer as it is, said, from wherever the window is (the core's `time-left`).
-    @objc func timeLeft(_ sender: Any?) {
-        core.app.key("time-left")
+    /// A menu item of the core's (`MainMenu.command`), run by its id.
+    @objc func runCommand(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { run(id) }
     }
 
-    /// Energy Today: Today, the day's check-in asked (the core's `energy-today`).
-    @objc func energyToday(_ sender: Any?) {
-        go(.today) { [weak self] in self?.core.app.key("energy-today") }
+    /// Runs the core's command `id`: what the window has a part in here, a place shown, a settings
+    /// page opened, the day gone to first, and every other the core's by its id.
+    private func run(_ id: String) {
+        if let place = Commands.place(id) { return go(place) }
+        if let page = LumennaApp.settingsPageOf(command: id) {
+            showSettings(nil)
+            settings?.show(page)
+            return
+        }
+        switch id {
+        case "about": showAbout(nil)
+        case "settings": showSettings(nil)
+        case "back-up": core.backUpNow { [weak self] failed in self?.main?.window?.showFailure(failed) }
+        case "sync-now": syncNowFromMenu(nil)
+        // The timer as it is, said, from wherever the window is.
+        case "time-left": core.app.key(id)
+        case "undo": undoChange()
+        case "redo": redoChange()
+        case "new-task": newTask()
+        // On the day shown, in Blocks into its list, or on today from anywhere else.
+        case "new-block", "go-to-now", "go-to-day":
+            showMainWindow(nil)
+            core.app.key(id)
+        case "new-project": showMainWindow(nil); main?.sidebar.newProject()
+        case "new-label": showMainWindow(nil); main?.sidebar.newLabel()
+        case "new-filter": showMainWindow(nil); main?.sidebar.newSavedFilter()
+        case "filter": focusFilter()
+        case "next-pane": main?.nextPane(nil)
+        case "previous-pane": main?.previousPane(nil)
+        case "previous-day": main?.day?.previousDay()
+        case "next-day": main?.day?.nextDay()
+        case _ where Commands.ids("day").contains(id): runOnDay(id)
+        default: runOnTask(id)
+        }
+    }
+
+    /// One of the day's own actions: today first, from anywhere else, then that action, or why the
+    /// day has none, in the core's words. The menu lists them wherever the window is, as the
+    /// iPad's does.
+    private func runOnDay(_ id: String) {
+        go(.today) { [weak self] in self?.core.app.key(id) }
+    }
+
+    /// A Task menu command: on the details' task where the day or Blocks shows it beside a row that
+    /// is not a task, else on the row in hand; the core says why where there is none. The key that
+    /// deletes is the core's Delete, which is Delete from Trash on a trashed task.
+    private func runOnTask(_ id: String) {
+        let id = id == "trash-task" ? "delete" : id
+        let view = core.app.view
+        let onDetails = view.details != nil && (view.place == .today || view.place == .blocks)
+        core.app.send(onDetails ? .details(.key(id)) : .key(id))
     }
 
     /// Goes to `place`, then `then` on its pane once the window shows it (`MainWindowController.go`).
@@ -296,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// New Task: quick add, on the list shown, else from wherever the window is.
-    @objc func newTask(_ sender: Any?) {
+    private func newTask() {
         showMainWindow(nil)
         if let list = main?.taskList, !list.trash {
             list.addTask()
@@ -305,17 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// New Block: the app's block form, on the day shown or, from anywhere else, today.
-    @objc func newBlock(_ sender: Any?) {
-        showMainWindow(nil)
-        core.app.send(.block(.new(start: nil, minutes: nil)))
-    }
-
-    @objc func newProject(_ sender: Any?) { showMainWindow(nil); main?.sidebar.newProject() }
-    @objc func newLabel(_ sender: Any?) { showMainWindow(nil); main?.sidebar.newLabel() }
-    @objc func newFilter(_ sender: Any?) { showMainWindow(nil); main?.sidebar.newSavedFilter() }
-
-    @objc func focusFilter(_ sender: Any?) {
+    private func focusFilter() {
         if main?.taskList?.filters == true {
             main?.taskList?.focusFilter()
         } else {
@@ -323,98 +373,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Each Task menu command is the core's (`Event::Key`), by its id in the core's table: the
-    /// row in hand's own action of what the id runs, or the task's in the details beside a
-    /// sitting, or why it has none, in the core's words.
-    private static func command(_ selector: Selector?) -> String? {
-        switch selector {
-        case #selector(toggleDone(_:)): "mark-done"
-        case #selector(putInBlock(_:)): "put-in-block"
-        case #selector(moveToProject(_:)): "move-to-project"
-        case #selector(moveToSection(_:)): "move-to-section"
-        case #selector(makeSubtask(_:)): "make-subtask"
-        case #selector(waitFor(_:)): "wait-for"
-        case #selector(reconsider(_:)): "reconsider"
-        case #selector(markReviewed(_:)): "mark-reviewed"
-        case #selector(moveToTrash(_:)): "delete"
-        default: nil
-        }
-    }
-
-    /// Runs the Task menu's command: on the details' task where the day or Blocks shows it beside
-    /// a row that is not a task, else on the row in hand.
-    private func perform(_ selector: Selector) {
-        guard let id = Self.command(selector) else { return }
-        let view = core.app.view
-        let onDetails = view.details != nil && (view.place == .today || view.place == .blocks)
-        core.app.send(onDetails ? .details(.key(id)) : .key(id))
-    }
-
-    @objc func toggleDone(_ sender: Any?) { perform(#selector(toggleDone(_:))) }
-    @objc func putInBlock(_ sender: Any?) { perform(#selector(putInBlock(_:))) }
-    @objc func moveToProject(_ sender: Any?) { perform(#selector(moveToProject(_:))) }
-    @objc func moveToSection(_ sender: Any?) { perform(#selector(moveToSection(_:))) }
-    @objc func makeSubtask(_ sender: Any?) { perform(#selector(makeSubtask(_:))) }
-    @objc func waitFor(_ sender: Any?) { perform(#selector(waitFor(_:))) }
-    @objc func reconsider(_ sender: Any?) { perform(#selector(reconsider(_:))) }
-    @objc func markReviewed(_ sender: Any?) { perform(#selector(markReviewed(_:))) }
-    @objc func moveToTrash(_ sender: Any?) { perform(#selector(moveToTrash(_:))) }
-
-    @objc func nextPane(_ sender: Any?) { main?.nextPane(sender) }
-    @objc func previousPane(_ sender: Any?) { main?.previousPane(sender) }
-    @objc func previousDay(_ sender: Any?) { main?.day?.previousDay(sender) }
-    @objc func nextDay(_ sender: Any?) { main?.day?.nextDay(sender) }
-    /// Today on now: the app's own move, which shows the day wherever the window was.
-    @objc func goToNow(_ sender: Any?) {
-        showMainWindow(nil)
-        core.app.send(.day(.now))
-    }
-    /// Go to Day: the app's question, which the window asks, from wherever it was.
-    @objc func goToDay(_ sender: Any?) {
-        showMainWindow(nil)
-        core.app.send(.day(.ask))
-    }
-
-    /// The day's own actions for the Day menu: the day shown's, else none until it is shown;
-    /// their keys go to the day first (`DayMenu`).
-    var dayActions: [LumennaApp.Offered] {
-        core.app.view.place == .today ? core.app.view.day?.offered ?? [] : []
-    }
-
-    /// One of the day's actions, from the Day menu.
-    func performDay(_ action: LumennaApp.Offered) {
-        core.app.act(action, on: .day)
-    }
-
-    /// The day's command `id`, from its key with the menu closed: today first, from anywhere
-    /// else, then that action, or why the day has none, in the core's words.
-    func runDay(_ id: String) {
-        go(.today)
-        core.app.key(id)
-    }
-
-    @objc func backUpNow(_ sender: Any?) {
-        core.backUpNow { [weak self] failed in self?.main?.window?.showFailure(failed) }
-    }
-
-    @objc func exportOrImport(_ sender: Any?) {
-        showSettings(nil)
-        settings?.show("export")
-    }
-
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(toggleDone(_:)):
+        switch item.representedObject as? String {
+        case "mark-done":
             // Named for what it would do, the app's ("Mark Not Done" on a done task); kept on
             // even where the task has no such action, so choosing it has the app say why.
             item.title = core.app.view.commands.first { $0.id == "mark-done" }?.title ?? item.title
             return true
-        case #selector(previousDay(_:)), #selector(nextDay(_:)):
+        case "previous-day", "next-day":
             return main?.day != nil
-        case #selector(undoChange(_:)):
+        case "undo":
             item.title = editingUndoManager?.canUndo == true ? Wording.undoTyping : Commands.title("undo")
             return true
-        case #selector(redoChange(_:)):
+        case "redo":
             item.title = editingUndoManager?.canRedo == true ? Wording.redoTyping : Commands.title("redo")
             return true
         default:

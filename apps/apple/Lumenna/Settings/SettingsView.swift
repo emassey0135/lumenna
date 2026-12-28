@@ -41,10 +41,14 @@ final class SettingsViewController: AppListViewController {
     }
 
     override func open(_ item: AppItem) {
-        let next: UIViewController = item.key == "devices"
+        show(page: item.key)
+    }
+
+    /// Opens the page `page` (the core's id), as choosing its row does.
+    func show(page: String) {
+        showBeside(page == "devices"
             ? DevicesViewController(core: core)
-            : SettingsPageViewController(core: core, page: item.key, title: item.title)
-        showBeside(next)
+            : SettingsPageViewController(core: core, page: page, title: Pages.title(page)))
     }
 }
 
