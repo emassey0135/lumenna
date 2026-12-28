@@ -298,11 +298,7 @@ impl Runner {
             return NetworkAnswer::Said(lumenna_records::words::sync_stopped());
         };
         match handle.sync_now().await {
-            Ok(report) => {
-                let failures: Vec<String> =
-                    report.peers.iter().filter_map(|p| p.error.as_ref().map(|e| format!("{}: {e}", p.name))).collect();
-                NetworkAnswer::Said(spoken(&report.announcement, &failures))
-            }
+            Ok(report) => NetworkAnswer::Said(report.spoken()),
             Err(error) => NetworkAnswer::Said(error.message().to_owned()),
         }
     }

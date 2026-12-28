@@ -1696,6 +1696,16 @@ pub struct SyncReport {
     pub peers: Vec<PeerSync>,
 }
 
+impl SyncReport {
+    /// What Sync Now says of the round: how many were reached, then each device that was not, by
+    /// name, and why.
+    #[must_use]
+    pub fn spoken(&self) -> String {
+        let failures: Vec<String> = self.peers.iter().filter_map(|peer| peer.error.as_ref().map(|error| format!("{}: {error}", peer.name))).collect();
+        crate::words::spoken(&self.announcement, &failures)
+    }
+}
+
 /// One paired device, with how syncing with it last went.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
