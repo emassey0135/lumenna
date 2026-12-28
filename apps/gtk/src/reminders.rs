@@ -222,7 +222,8 @@ fn open_target(app: &App, kind: &str, target: &str, occurrence: &str) {
 // A task's or block's list of reminders
 // ---------------------------------------------------------------------------------------
 
-/// The Reminders dialog: the target's reminders, each with its own actions (Remove Reminder),
+/// The Reminders dialog: the target's reminders, each with its own actions (Change Time, Remove
+/// Reminder: a button each, and every one on its menu),
 /// and the list's (Add Reminder). Their questions are asked over it, and what the app says
 /// while it is in front is said on its status line.
 struct List {
@@ -230,6 +231,7 @@ struct List {
     status: gtk::Label,
     tree: Rc<Tree>,
     add: gtk::Button,
+    change: gtk::Button,
     remove: gtk::Button,
     shown: RefCell<Option<ReminderList>>,
     landing: Landing,
@@ -301,9 +303,12 @@ impl List {
             })
             .collect();
         // The list's own buttons, as the core titles them: Add Reminder, and a reminder's
-        // Remove Reminder, where one offers it.
+        // Change Time and Remove Reminder, where one offers them.
         if let Some(add) = actions::find(&reminders.offered, &[ActionKind::New]) {
             self.add.set_label(&format!("{}…", add.title.replace('_', "__")));
+        }
+        if let Some(change) = reminders.reminders.iter().find_map(|reminder| actions::find(&reminder.offered, &[ActionKind::Edit])) {
+            self.change.set_label(&format!("{}…", change.title.replace('_', "__")));
         }
         if let Some(remove) = reminders.reminders.iter().find_map(|reminder| actions::find(&reminder.offered, &[ActionKind::Delete])) {
             self.remove.set_label(&remove.title.replace('_', "__"));
@@ -346,11 +351,12 @@ impl List {
         self.landing.land(&self.tree, &self.window, held.focus.as_deref(), held.landing, rebuilt);
     }
 
-    /// Deletes the reminder chosen, held there so the change lands there; one of the defaults is
-    /// refused by the app, which says why.
-    fn delete_selected(&self) {
+    /// Presses `id`, a key of the shared table, on the reminder chosen, held there so the change
+    /// lands there: `open` changes its time and `delete` removes it. One of the defaults is refused
+    /// by the app, which says why.
+    fn press(&self, id: &str) {
         if let Some(key) = self.tree.selected().and_then(|index| self.tree.key(index)) {
-            send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, key), "delete".to_owned()));
+            send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, key), id.to_owned()));
         }
     }
 }
@@ -361,14 +367,16 @@ fn build(app: &App) -> Rc<List> {
     let title = app.model.view().reminders_title.clone().unwrap_or_default();
     let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
     let tree = Tree::new(&title);
-    // Titled as the core titles them as the list is drawn (`List::show`); Remove Reminder
-    // before any reminder offers it, so the button never goes nameless.
+    // Titled as the core titles them as the list is drawn (`List::show`); a reminder's own
+    // before any reminder offers them, so no button goes nameless.
     let add = gtk::Button::new();
+    let change = gtk::Button::with_label(&format!("{}…", lumenna_records::actions::CHANGE_TIME));
     let remove_title = lumenna_records::actions::remove_reminder("").title;
     let remove = gtk::Button::with_label(&remove_title);
     let close = gtk::Button::with_label(&crate::words().close);
     let buttons = gtk::Box::builder().spacing(8).margin_top(12).build();
     buttons.append(&add);
+    buttons.append(&change);
     buttons.append(&remove);
     let spacer = gtk::Box::builder().hexpand(true).build();
     buttons.append(&spacer);
@@ -398,6 +406,7 @@ fn build(app: &App) -> Rc<List> {
         status,
         tree,
         add: add.clone(),
+        change: change.clone(),
         remove: remove.clone(),
         shown: RefCell::new(None),
         landing: Landing::default(),
@@ -413,11 +422,19 @@ fn build(app: &App) -> Rc<List> {
             }
         });
     }
+    for (button, id) in [(change, "open"), (remove, "delete")] {
+        let weak = Rc::downgrade(&list);
+        button.connect_clicked(move |_| {
+            if let Some(list) = weak.upgrade() {
+                list.press(id);
+            }
+        });
+    }
     {
         let weak = Rc::downgrade(&list);
-        remove.connect_clicked(move |_| {
+        list.tree.connect_activate(move |_| {
             if let Some(list) = weak.upgrade() {
-                list.delete_selected();
+                list.press("open");
             }
         });
     }
@@ -436,7 +453,7 @@ fn build(app: &App) -> Rc<List> {
         list.tree.connect_key(move |key, modifiers, _| {
             let Some(list) = weak.upgrade() else { return glib::Propagation::Proceed };
             if matches!(key, gdk::Key::Delete | gdk::Key::KP_Delete) && modifiers.is_empty() {
-                list.delete_selected();
+                list.press("delete");
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed

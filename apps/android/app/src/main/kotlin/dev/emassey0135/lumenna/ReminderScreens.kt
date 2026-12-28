@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 /**
  * A task's or a block's reminders: the app's list (`ViewModel.reminders`), open while it has
  * one: its announcement as the list's heading ("1 reminder, the defaults"), each reminder in
- * the core's words, and its actions — Remove reminder on one of its own, and the list's Add
+ * the core's words, and its actions — Change time and Remove reminder on one of its own, and the list's Add
  * reminder, a phrase the core reads, whose refusal stays in its dialog with the core's sentence.
  */
 @Composable

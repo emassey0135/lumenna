@@ -123,8 +123,8 @@ end left short, where the reminder offers to, and `r` opens Replan from Now wher
 work outruns its time (each notification has its button too); RET
 opens what it is about. On a task with
 a due date or a block, `R` lists its reminders: `a` adds one by a phrase (`5m before start`,
-`at end`, `30m before`), asked again with the core's sentence if it cannot be read, and `d`
-removes one of its own. The defaults for every task and block, and Reminders on this device,
+`at end`, `30m before`), asked again with the core's sentence if it cannot be read, `RET` or `e`
+changes when one of its own goes off, and `d` removes it. The defaults for every task and block, and Reminders on this device,
 are in Settings.
 
 ## Speech

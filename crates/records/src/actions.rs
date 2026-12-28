@@ -432,6 +432,9 @@ pub enum Answer {
 
 /// What marking a task done is called, wherever it is offered: a row's action, a widget's button.
 pub const MARK_DONE: &str = "Mark Done";
+
+/// What changing when a reminder goes off is called.
+pub const CHANGE_TIME: &str = "Change Time";
 /// What erasing asks: it is gone from here, and not from history.
 pub const ERASING: &str =
     "Undo can bring it back. It also stays in the history every device keeps, and in backups, until it is erased permanently.";
@@ -1016,10 +1019,10 @@ pub fn length_question() -> Question {
 #[must_use]
 pub fn reminder(id: &str, trigger: &lumenna_core::model::Trigger, hint: &str, devices: bool) -> Vec<Action> {
     let words = crate::reminders::trigger_words(trigger);
-    let mut actions = vec![action(ActionKind::Edit, Subject::Reminder, "Change Time", id).asking(text(
+    let mut actions = vec![action(ActionKind::Edit, Subject::Reminder, CHANGE_TIME, id).asking(text(
         format!("Change the reminder {words}"),
         "When",
-        &crate::reminders::trigger_phrase(trigger),
+        crate::reminders::trigger_phrase(trigger),
         hint,
         false,
     ))];
