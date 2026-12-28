@@ -17,15 +17,17 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
 - **A list's selection moves only when the app lands it** (`view.landing`, a side list's
   `*_held.landing`) or the rows were rebuilt, never for a sync or a minute; focus goes into the
   tree on landing only when it is lost. Selecting a row sends `Focus` (a side list's `Hold`), and
-  Space and Delete send the key (`Key("toggle")`, `Key("delete")`: what each runs is
-  `keys::runs`, the core's), a side list's after holding its row; Enter and a double-click run
-  the row's Open as it offers it (`keys::runs("open")`, `Rows::open`), else hand `Key("open")`
-  to the app to refuse; a context menu or a button the one chosen (`ActOn`, naming the row),
+  Space and Delete send the key with its row ("toggle", "delete": `KeyOn`, naming a side list's row
+  too); Enter and a double-click run the row's Open as it offers it (`keys::runs_on`,
+  `Rows::open`), else hand "open" to the app to refuse; a context menu or a button the one chosen (`ActOn`, naming the row),
   only a task's own form the window's (the details pane, also opened for a `Question::Form` the
   app leaves open). The tasks, the Blocks list and the day are one tree of rows (`rows.rs`:
   drawing, landing, keys, folding, the context menu), each view adding its own. The sidebar's
   selection is its held row when the app lands it there, else the place shown; moving through
   it opens each place.
+- **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
+  and focus goes into the view when `view.went` goes up (`App::take_turn`). Focus in the list of a
+  place renamed elsewhere stays in it.
 - **The menu bar, the tray's menu and the accelerators are the core's tables** (`menu.rs`:
   `keys::menus`, `keys::tray`, `keys::SHARED`). What is Windows' own: each command's number
   (`menu::NUMBERS`, which the UI tests post), its access key, Exit for Quit, the ellipsis where it
@@ -101,9 +103,10 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   `hotkey_words`), the devices on Devices and Sync, the exports on Export and Import. Each
   page draws `view.settings` and `view.devices` once it exists (a sheet makes a page the first
   time it is shown), a page coming to the front taking the app's sayings to its status line.
-  A line is sent as typed (`SettingsEvent::Type`) and applied when left. Rename and Unpair hold
-  the device first. Back Up Now is the device's own backup (`Device::backup`); an export the
-  app makes is saved where the person chooses, and an import is read and handed to the app.
+  A line is sent as typed (`SettingsEvent::Type`) and applied when left. Rename and Unpair are keys
+  pressed on the device (`KeyOn`). Back Up Now is the device's own backup (`Device::backup`); an
+  export the app makes is saved where the person chooses, whole or not at all
+  (`lumenna_ffi::save_file`), and an import is read and handed to the app.
   The store's own actions (`SettingsView::offered`, Erase Everything Deleted) are buttons on
   Export and Import after the rest, taken as the sheet opens, handed back with
   `ActOn(ActingOn::Settings, …)`, `offered_caption` under them and as each one's description;

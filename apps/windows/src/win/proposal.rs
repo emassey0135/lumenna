@@ -125,7 +125,7 @@ impl Screen {
             controls::focus(dialog::item(hwnd, if any { LIST } else { IDCANCEL.0 as u16 }));
         }
         let announced = speech::sentence(&view.announcement);
-        set_if_changed(dialog::item(hwnd, ANNOUNCED), &announced);
+        controls::set_text(dialog::item(hwnd, ANNOUNCED), &announced);
         if let Some(tree) = self.list.borrow().as_ref() {
             let items = view
                 .changes
@@ -155,15 +155,15 @@ impl Screen {
         *self.reasons.borrow_mut() = reasons;
         for (index, option) in view.others.iter().enumerate() {
             // Named by the whole option, which a button's text is; an ampersand is its own.
-            set_if_changed(dialog::item(hwnd, OTHERS + index as u16), &option.replace('&', "&&"));
+            controls::set_text(dialog::item(hwnd, OTHERS + index as u16), &option.replace('&', "&&"));
         }
         for (id, visible) in shown {
             controls::show(dialog::item(hwnd, id), visible);
         }
         // The core's words for nothing to do, unless the announcement already is them.
         let nothing = if announced.trim_end_matches('.') == self.words.nothing.trim_end_matches('.') { "" } else { &self.words.nothing };
-        set_if_changed(dialog::item(hwnd, NOTHING), nothing);
-        set_if_changed(dialog::item(hwnd, UNFIT), &unfit);
+        controls::set_text(dialog::item(hwnd, NOTHING), nothing);
+        controls::set_text(dialog::item(hwnd, UNFIT), &unfit);
         self.show_reason(hwnd);
         // A new proposal after one was applied or another option taken: on it, in the list.
         if new && view.shown > 1 {
@@ -215,14 +215,7 @@ impl Screen {
     fn show_reason(&self, hwnd: HWND) {
         let index = self.list.borrow().as_ref().and_then(Tree::selected);
         let reason = index.and_then(|i| self.reasons.borrow().get(i).cloned()).unwrap_or_default();
-        set_if_changed(dialog::item(hwnd, REASON), &reason);
-    }
-}
-
-/// Writes a control's text only when it differs.
-fn set_if_changed(control: HWND, text: &str) {
-    if controls::text(control) != text {
-        controls::set_text(control, text);
+        controls::set_text(dialog::item(hwnd, REASON), &reason);
     }
 }
 

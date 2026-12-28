@@ -2541,4 +2541,16 @@ fn a_running_timer_can_be_paused_or_stopped_from_the_notification_area() {
     assert!(app.says(|said| said.starts_with("Paused timer")), "{}", app.status());
 }
 
-
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_place_renamed_elsewhere_keeps_focus_in_its_list() {
+    let app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+        add(lumenna, "Prune roses #Garden");
+    });
+    // Today, Upcoming, Tasks, Projects, Inbox, Garden; then its list.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "f6"]);
+    assert!(app.focus().starts_with("Tree 'Garden'"), "{}", app.focus());
+    app.store().rename_project("Garden", "Allotment").unwrap();
+    assert!(app.lands(|focus| focus.starts_with("Tree 'Allotment'") && focus.contains("Prune roses")), "{}", app.focus());
+}

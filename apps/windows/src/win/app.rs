@@ -133,6 +133,8 @@ pub struct App {
     /// The last turn's sequence and its landing count: focus moves only when the count does.
     seq: Cell<u32>,
     landing: Cell<u32>,
+    /// The app's count of the times a command went somewhere (`ViewModel::went`), as last drawn.
+    went: Cell<u32>,
     /// Whether the app's open question is being asked now.
     asking: Cell<bool>,
     /// The number of the question last asked (`Asking::number`), and whether it has been
@@ -399,6 +401,7 @@ impl App {
             directory,
             seq: Cell::new(0),
             landing: Cell::new(0),
+            went: Cell::new(0),
             asking: Cell::new(false),
             asked: Cell::new(0),
             answered: Cell::new(false),
@@ -538,6 +541,12 @@ impl App {
         // which of its dialogs are open.
         let now = self.crux.view();
         self.follow(now.place.clone());
+        // A command went to a place or a day: focus goes into it, wherever it was.
+        if self.went.replace(now.went) != now.went
+            && let Some(content) = self.content()
+        {
+            controls::focus(content.view().focus_target());
+        }
         self.sidebar.draw(self, &turn.view);
         if self.toolbar.draw(&now.screen_actions) {
             self.layout();
@@ -629,7 +638,12 @@ impl App {
         if let Some(now) = place
             && self.place_shown().as_ref() != Some(&now)
         {
+            // Focus in the list of a place renamed elsewhere stays in it, by its new name.
+            let had_focus = controls::within(self.panes[1], controls::focused());
             self.present(now);
+            if had_focus && let Some(content) = self.content() {
+                controls::focus(content.view().focus_target());
+            }
         }
     }
 
@@ -1125,12 +1139,8 @@ impl App {
     /// Whether focus is in a text field, where the edit commands are the field's own.
     fn editing(&self) -> Option<HWND> {
         let focus = controls::focused();
-        let mut class = [0u16; 16];
-        let length = unsafe { GetClassNameW(focus, &mut class) };
-        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
-        class.eq_ignore_ascii_case("Edit").then_some(focus)
+        controls::class(focus).eq_ignore_ascii_case("Edit").then_some(focus)
     }
-
 
     /// Whether the Task menu acts on a task list's row in hand, rather than the task the details
     /// show (focus is there, or the day or Blocks list is shown).
@@ -1211,8 +1221,7 @@ impl App {
             "keyboard-help" => help::show(self.main),
             "about" => self.about(),
             "settings" => settings::show(self, "general"),
-            "devices" => settings::show(self, "devices"),
-            "export-import" => settings::show(self, "export"),
+            "devices" | "export-import" => settings::show(self, keys::settings_page_of(id).unwrap_or("general")),
             "restore-backup" => settings::import(self.main, &super::words().files.restore, &settings::backups()),
             // This device's own backup, into its backups, as the automatic ones are.
             "back-up" => self.back_up(),
@@ -1239,30 +1248,6 @@ impl App {
             },
             // The details' fields as typed, saved as only what changed.
             "save-task" => self.detail.save(self),
-            "go-today" => self.go(Place::Today, true),
-            "go-tasks" => self.go(Place::Tasks, true),
-            "go-blocks" => self.go(Place::Blocks, true),
-            "go-trash" => self.go(Place::Trash, true),
-            "go-history" => self.go(Place::History, true),
-            "go-upcoming" => self.go(Place::Upcoming, true),
-            "go-review" => self.go(Place::Review, true),
-            "go-report" => self.go(Place::Report, true),
-            "new-block" => {
-                // Added where blocks are shown, to land on: the day, or the Blocks list; else
-                // today.
-                if self.day().is_none() && self.blocks().is_none() {
-                    self.go(Place::Today, true);
-                }
-                self.crux.send(ShellEvent::Key(id.to_owned()));
-            }
-            "previous-day" | "next-day" | "go-to-now" | "go-to-day" => {
-                // The app goes to the day from wherever it is, and the window with it.
-                self.crux.send(ShellEvent::Key(id.to_owned()));
-                self.follow_place();
-                if let Some(day) = self.day() {
-                    controls::focus(day.rows.tree.hwnd);
-                }
-            }
             // The details are already the task's own form while focus is there.
             "open-task" | "properties" if in_details => self.open_detail(),
             _ => match keys::what_runs(id) {
