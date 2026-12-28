@@ -1640,13 +1640,13 @@ class Menus(unittest.TestCase):
     def test_the_pairing_code_is_copied_only_when_asked(self):
         btspeak_stub._clipboard[0] = "the person's own"
         # Waiting shows the code, and leaves the clipboard alone.
-        script = play([("choose", "Wait for the other device"), ("wait",), ("back",)])
+        script = play([("choose", "Wait with a code"), ("wait",), ("back",)])
         preferences.pair(self.session)
         self.assertTrue(script.finished(), script.steps)
         self.assertEqual(btspeak_stub._clipboard[0], "the person's own")
         self.assertFalse(any("copied" in said for said in script.said), script.said)
         # Copy code puts it there.
-        script = play([("choose", "Wait for the other device"), ("wait",), ("menu", "Copy code"), ("back",)])
+        script = play([("choose", "Wait with a code"), ("wait",), ("menu", "Copy code"), ("back",)])
         preferences.pair(self.session)
         self.assertTrue(script.finished(), script.steps)
         self.assertIn("The code is copied, so it can be pasted on the other device.", script.said)
@@ -1668,6 +1668,72 @@ class Menus(unittest.TestCase):
         self.addCleanup(timer.join)
         self.assertEqual(preferences.pairing_screen(self.session), "Paired with laptop")
 
+    def pairing_as(self, *shown):
+        """The pairing the app shows, made up, `shown` one after another as each is answered or
+        begun, then none: no test looks on the network, where it could meet a person's own. Gives
+        what is sent, and what is still to be shown."""
+        words = self.session.view().devices.words
+        sent, left = [], list(shown)
+
+        def view(_session):
+            if not left:
+                return None
+            made = dict(name="this", theirs="", mine=None, running=True, waiting=True, finding=False, words=None,
+                        problem=None, going_on=None, mine_line=None, matching=None, question=None, status=words.looking)
+            return types.SimpleNamespace(**{**made, **left[0]})
+
+        def send(event, *_):
+            sent.append(type(event.field_0.field_0).__name__)
+            if left:
+                left.pop(0)
+            return ""
+
+        for patched in (mock.patch.object(preferences, "pairing_view", view),
+                        mock.patch.object(self.session, "send", send),
+                        mock.patch.object(self.session, "wait_said", lambda _for: "Paired with laptop")):
+            patched.start()
+            self.addCleanup(patched.stop)
+        return sent, left
+
+    def test_a_device_is_found_on_this_network_first_of_the_ways(self):
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        words = self.session.view().devices.words
+        # Opened, then looking, then gone over to waiting (the row under where it stands), then paired.
+        sent, _ = self.pairing_as({}, {}, {"finding": True})
+        script = play([("choose", "Find a device on this network"), ("menu", 1)])
+        preferences.pair(self.session)
+        self.assertEqual(script.offered[0], [words.find, words.wait, words.join])
+        self.assertEqual(sent, ["PairEventOpen", "PairEventFind", "PairEventWait"])
+        rows = script.menus[0]["rows"]
+        self.assertEqual(rows[1], words.wait, "the other way, while it looks")
+        self.assertNotIn(words.find, rows)
+
+    def test_words_that_come_again_are_asked_again_and_an_answer_goes_only_to_its_own(self):
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        first = {"finding": True, "words": ["apple", "river", "stone"], "question": "apple, river, stone"}
+        second = {"finding": True, "words": ["cloud", "lamp", "tiger"], "question": "cloud, lamp, tiger"}
+        sent, left = self.pairing_as(first, second)
+        script = play([("confirm", False), ("confirm", True)])
+        self.assertEqual(preferences.pairing_screen(self.session), "Paired with laptop")
+        self.assertEqual([asked for asked, _ in script.confirmations], ["apple, river, stone", "cloud, lamp, tiger"])
+        self.assertEqual(sent, ["PairEventConfirm", "PairEventConfirm"])
+        # Others came while the first were being read: the answer was not to those, and they are asked.
+        sent.clear()
+        left.extend([first, second])
+        script = play([("confirm", True), ("confirm", True)])
+        ask = preferences.dialogs.request_confirmation
+
+        def late(prompt, **how):
+            answer = ask(prompt, **how)
+            if prompt == "apple, river, stone":
+                left.pop(0)
+            return answer
+
+        with mock.patch.object(preferences.dialogs, "request_confirmation", late):
+            preferences.pairing_screen(self.session)
+        self.assertEqual([asked for asked, _ in script.confirmations], ["apple, river, stone", "cloud, lamp, tiger"])
+        self.assertEqual(sent, ["PairEventConfirm"])
+
     # The two find each other by DNS-SD. On a Mac that needs the Local Network permission for the
     # Python running it: without it the system answers nothing, and they never meet.
     def test_pairing_by_a_typed_code_compares_the_words_and_syncs(self):
@@ -1687,7 +1753,8 @@ class Menus(unittest.TestCase):
             btspeak_stub._clipboard[0] = "not the code"
             script = play([
                 ("choose", "Pair using this code"),
-                ("input", code),
+                # Typed back without its hyphens, in capitals.
+                ("input", code.replace("-", "").upper()),
                 # However long the two take to meet: the page is drawn again at each tick meanwhile.
                 ("wait", lambda: self.pairing() is None or bool(self.pairing().words)),
                 ("confirm", True),
@@ -1697,9 +1764,9 @@ class Menus(unittest.TestCase):
             self.assertTrue(script.finished(), script.steps)
             self.assertIn("Paired with laptop", said)
             # That it is finishing is said as it is, not with how it ended.
-            self.assertIn(("say", "The words match. Finishing pairing."), btspeak_stub.given)
+            self.assertIn(("say", "The words match. Waiting for the same answer on the other device."), btspeak_stub.given)
             self.assertTrue(any(asked.startswith("Pair a device.") for asked in script.prompts), script.prompts)
-            self.assertEqual(script.offered[0], ["Wait for the other device", "Pair using this code"])
+            self.assertEqual(script.offered[0], ["Find a device on this network", "Wait with a code", "Pair using this code"])
             self.assertEqual(waiting.result(timeout=60)["result"], "paired")
             self.assertIn("from the other device", self.titles())
         finally:
