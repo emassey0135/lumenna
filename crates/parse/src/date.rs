@@ -45,6 +45,11 @@ pub fn parse_when(words: &[Word], at: usize) -> Option<When> {
         spec.from_completion = from_completion;
         index += used;
     }
+    if let Some((date, time)) = words.get(index).and_then(iso_moment) {
+        spec.date = Some(DateSpec::On(date));
+        spec.time = Some(time);
+        return Some(When { spec, words: index + 1 - at });
+    }
     if let Some((date, used)) = parse_date(words, index) {
         spec.date = Some(date);
         index += used;
@@ -63,6 +68,17 @@ pub fn parse_when(words: &[Word], at: usize) -> Option<When> {
     (!spec.is_empty()).then_some(When { spec, words: index - at })
 }
 
+/// A day and a time in one ISO word, `2026-05-06T15:00`, to the minute. One with an offset is a
+/// moment, not a time on the person's own clock, and is not read.
+fn iso_moment(word: &Word) -> Option<(civil::Date, civil::Time)> {
+    let (date, time) = word.lower.split_once('t')?;
+    if !time.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') {
+        return None;
+    }
+    let time: civil::Time = time.parse().ok()?;
+    Some((date.parse().ok()?, civil::time(time.hour(), time.minute(), 0, 0)))
+}
+
 /// Matches a day phrase starting at `at`.
 #[must_use]
 pub fn parse_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
@@ -77,7 +93,10 @@ pub fn parse_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
     if word.is("yesterday") {
         return Some((DateSpec::Yesterday, 1));
     }
-    if let Ok(date) = word.lower.parse::<civil::Date>() {
+    // A day alone: jiff reads one from a day and time too, dropping the time without a word.
+    if !word.lower.contains('t')
+        && let Ok(date) = word.lower.parse::<civil::Date>()
+    {
         return Some((DateSpec::On(date), 1));
     }
 
@@ -166,7 +185,7 @@ pub fn parse_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
         && let Some(day) = words.get(at + 1).and_then(|w| ordinal(&w.lower))
         && (1..=31).contains(&day)
     {
-        return Some((DateSpec::MonthDay { month, day: day as i8 }, 2));
+        return Some(month_day_of_year(words, at, month, day as i8));
     }
 
     // "1 sep" / "1st september"
@@ -174,10 +193,22 @@ pub fn parse_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
         && (1..=31).contains(&day)
         && let Some(month) = words.get(at + 1).and_then(|w| month_of(&w.lower))
     {
-        return Some((DateSpec::MonthDay { month, day: day as i8 }, 2));
+        return Some(month_day_of_year(words, at, month, day as i8));
     }
 
     None
+}
+
+/// The day and month the two words at `at` name, in the year after them if one is given:
+/// "15 march 2028", "march 15, 2028".
+fn month_day_of_year(words: &[Word], at: usize, month: i8, day: i8) -> (DateSpec, usize) {
+    let comma = usize::from(words.get(at + 2).is_some_and(|w| w.is(",")));
+    words
+        .get(at + 2 + comma)
+        .filter(|w| w.lower.len() == 4 && w.lower.starts_with("20"))
+        .and_then(|w| w.lower.parse().ok())
+        .and_then(|year| civil::Date::new(year, month, day).ok())
+        .map_or((DateSpec::MonthDay { month, day }, 2), |date| (DateSpec::On(date), 3 + comma))
 }
 
 /// Matches a time of day starting at `at`, skipping a leading "at".
@@ -306,17 +337,7 @@ pub fn parse_recurrence(words: &[Word], at: usize) -> Option<(RecurrenceSpec, bo
 
     // "every last day (of the month)"
     if word.is("last") && words.get(index + 1).is_some_and(|w| w.any_of(&["day"])) {
-        let mut used = index + 2;
-        // Swallow an optional "of the month" so it does not land in the title.
-        if words.get(used).is_some_and(|w| w.is("of")) {
-            used += 1;
-            if words.get(used).is_some_and(|w| w.is("the")) {
-                used += 1;
-            }
-            if words.get(used).is_some_and(|w| w.any_of(&["month"])) {
-                used += 1;
-            }
-        }
+        let used = index + 2 + of_the_month(words, index + 2);
         return Some((
             RecurrenceSpec::Monthly { interval, day: Some(MonthDay::Last) },
             from_completion,

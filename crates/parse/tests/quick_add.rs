@@ -667,3 +667,54 @@ fn a_slash_word_naming_no_section_stays_in_the_title_and_is_said() {
     assert!(!p.has_errors());
     assert!(p.diagnostics.iter().any(|d| d.message.contains("'/etc' at position 6 names no section")), "{:?}", p.diagnostics);
 }
+
+#[test]
+fn a_date_and_time_in_one_iso_word_keep_the_time() {
+    for word in ["2026-05-08T15:00", "2026-05-08T15:00:00"] {
+        let p = preview(&format!("Dentist {word}"));
+        assert_eq!(p.title, "Dentist", "{word}");
+        let due = p.due.unwrap();
+        assert_eq!((due.date, due.time), (date(2026, 5, 8), Some(time(15, 0, 0, 0))), "{word}");
+    }
+    // A start and a deadline are days, and an offset names a moment this cannot keep: neither
+    // is read as less than it says.
+    for line in ["Report by 2026-05-08T15:00", "Call 2026-05-08T15:00-07:00"] {
+        let p = preview(line);
+        assert!(p.deadline.is_none(), "{line}");
+        assert!(p.title.contains("2026-05-08") || p.due.is_some_and(|d| d.time.is_some()), "{line}");
+    }
+}
+
+#[test]
+fn a_year_after_a_day_and_month_is_the_dates() {
+    for phrase in ["15 march 2028", "march 15 2028", "March 15, 2028", "15th mar 2028", "on 15 march 2028"] {
+        let p = preview(&format!("Renew passport {phrase}"));
+        assert_eq!(p.title, "Renew passport", "{phrase}");
+        assert_eq!(p.due.unwrap().date, date(2028, 3, 15), "{phrase}");
+    }
+    let p = preview("Order sep 1 12 chairs");
+    assert_eq!((p.title.as_str(), p.due.unwrap().date), ("Order 12 chairs", date(2026, 9, 1)));
+}
+
+#[test]
+fn a_short_weekday_after_by_or_from_is_a_day() {
+    for (short, day) in [("sat", 9), ("sun", 10), ("wed", 6)] {
+        let p = preview(&format!("Call mum by {short}"));
+        assert_eq!((p.title.as_str(), p.deadline), ("Call mum", Some(date(2026, 5, day))), "{short}");
+    }
+    assert_eq!(preview("Diet from sat").title, "Diet");
+    // The one of them that a "from" is ordinary English before.
+    let p = preview("Keep the plants from sun");
+    assert_eq!((p.title.as_str(), p.start), ("Keep the plants from sun", None));
+}
+
+#[test]
+fn every_last_day_of_something_else_loses_none_of_the_title() {
+    assert_eq!(preview("Review every last day of the quarter").title, "Review of the quarter");
+    assert_eq!(preview("Pay rent every last day of each month").title, "Pay rent");
+}
+
+#[test]
+fn a_new_label_named_twice_in_a_line_is_one_label() {
+    assert_eq!(preview("Post letter @shops @Shops").new_labels, ["shops"]);
+}

@@ -426,10 +426,23 @@ impl<'a> Cursor<'a> {
     /// it.
     fn date_argument(&mut self, glued: &str, keyword: &str) -> Result<DateSpec, ParseError> {
         if !glued.is_empty() {
-            // A date glued on is one word, which no offset is, so every one is reachable.
-            if let Some(spec) = date_from_fragment(glued) {
+            // The date begun there goes on into the words after it: `due:next friday`.
+            let mut tokens = words(glued);
+            let begun = tokens.len();
+            tokens.extend_from_slice(&self.tokens[self.at..]);
+            // The word the key is in, which the date takes along with those it reads on into.
+            let key = self.tokens[self.at - 1].clone();
+            if let Some((spec, used)) = parse_date(&tokens, 0).filter(|(_, used)| *used >= begun) {
+                self.at -= 1;
+                self.reachable(&spec, used - begun + 1)?;
+                self.at += used - begun + 1;
                 return Ok(spec);
             }
+            let message = format!(
+                "expected a date after '{keyword}' at position {}, found '{glued}'",
+                position(self.input, key.start)
+            );
+            return Err(self.error(&key, message, vec![Expected::Date]));
         } else if let Some((spec, used)) = parse_date(self.tokens, self.at) {
             self.reachable(&spec, used)?;
             self.at += used;
@@ -481,12 +494,4 @@ impl<'a> Cursor<'a> {
 fn keyed<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let rest = text.get(..key.len()).filter(|start| start.eq_ignore_ascii_case(key)).map(|_| &text[key.len()..])?;
     if rest.is_empty() { Some(rest) } else { rest.strip_prefix(':') }
-}
-
-/// Parses a date out of a fragment that was glued onto a keyword, such as the `friday` in
-/// `due:friday`. The whole fragment has to be the date, or it is not one.
-fn date_from_fragment(fragment: &str) -> Option<DateSpec> {
-    let tokens = words(fragment);
-    let (spec, used) = parse_date(&tokens, 0)?;
-    (used == tokens.len()).then_some(spec)
 }

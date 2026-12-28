@@ -300,3 +300,14 @@ fn a_slash_names_a_section_in_a_filter() {
     let expr = lumenna_parse::filter::parse_filter("#work & /errands", &known).unwrap();
     assert_eq!(expr.describe(), "tasks in work, and in section errands");
 }
+
+#[test]
+fn a_date_glued_to_its_key_goes_on_into_the_words_after_it() {
+    assert_eq!(parse("due:next friday"), parse("due next friday"));
+    assert_eq!(parse("due:in 3 days & p1"), parse("due in 3 days & p1"));
+    assert_eq!(parse("deadline:sep 1"), parse("deadline sep 1"));
+    assert_eq!(parse("due:friday & p1"), parse("due friday & p1"));
+    assert!(fails("due:in 99999999999 days").message.contains("further off than any date"));
+    // What could not be read is named, never the word after it.
+    assert!(fails("due:purple friday").message.contains("found 'purple'"));
+}

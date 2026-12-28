@@ -151,9 +151,11 @@ fn meridiem(text: &str) -> Option<&'static str> {
     }
 }
 
-/// Minutes from `start` to `end` the same day; none if it does not come after.
+/// Minutes from `start` to `end` the same day, midnight being its end; none if it does not come
+/// after.
 fn length(start: civil::Time, end: civil::Time) -> Option<u32> {
-    let minutes = lumenna_core::time::minutes_of_day(end) - lumenna_core::time::minutes_of_day(start);
+    let end = if end == civil::Time::midnight() { 24 * 60 } else { lumenna_core::time::minutes_of_day(end) };
+    let minutes = end - lumenna_core::time::minutes_of_day(start);
     u32::try_from(minutes).ok().filter(|m| *m > 0)
 }
 
@@ -190,6 +192,14 @@ mod tests {
         assert_eq!((focus.title.as_str(), focus.date.as_deref(), focus.minutes), ("Focus", Some("tomorrow"), 120));
         let refused = parse_block_line(r#"block "Focus"purple 9-11am"#).unwrap().unwrap_err();
         assert!(refused.contains("'purple 9-11am'"), "{refused}");
+    }
+
+    #[test]
+    fn a_block_may_run_until_midnight() {
+        for line in ["block Reading 10pm-12am", "block Reading 10pm to midnight", "block Reading 22:00-00:00"] {
+            let reading = read(line);
+            assert_eq!((reading.start, reading.minutes), (civil::time(22, 0, 0, 0), 120), "{line}");
+        }
     }
 
     #[test]
