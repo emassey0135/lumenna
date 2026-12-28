@@ -19,6 +19,9 @@ enum LinePart {
         }
     }
 
+    /// What `text` says where it is already as the core writes it, which a form's line is as it opens.
+    func plain(_ text: String) -> Date? { self == .day ? Clock.day(text) : Clock.today(text) }
+
     /// What the picker's `date` puts in the line.
     func written(_ date: Date) -> String {
         self == .day ? Clock.isoDay(date) : Clock.clock(date)
@@ -44,7 +47,7 @@ struct LinePicker: View {
         _text = text
         self.device = device
         self.calendar = calendar
-        _shown = State(initialValue: opensOn)
+        _shown = State(initialValue: part.plain(text.wrappedValue) ?? opensOn)
     }
 
     var body: some View {
@@ -55,6 +58,9 @@ struct LinePicker: View {
 
     private var chosen: Binding<Date> {
         Binding(get: { shown }, set: { date in
+            // The watch's picker gives back the value it opened with, which nobody chose: written in
+            // the line, it moved a block begun on tomorrow's day to today.
+            guard part.written(date) != part.written(shown) else { return }
             shown = date
             text = part.written(date)
         })

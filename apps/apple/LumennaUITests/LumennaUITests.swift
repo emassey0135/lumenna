@@ -1103,9 +1103,8 @@ final class LumennaUITests: XCTestCase {
         name.typeText(title)
         if let start { setStart(start) }
         if let repeating {
-            let repeats = app.textFields["Repeats"]
-            repeats.tap()
-            repeats.typeText(repeating)
+            app.textFields["Repeats"].scrolledTo(in: app).tap()
+            app.textFields["Repeats"].typeText(repeating)
         }
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].tap()
@@ -1332,7 +1331,14 @@ final class LumennaUITests: XCTestCase {
     }
 }
 
-private extension XCUIElement {
+extension XCUIElement {
+    /// The element, the form under it scrolled up until it is there: an iPad's sheet makes only the
+    /// rows it shows, and the block form's day and start each have a line and a picker.
+    func scrolledTo(in app: XCUIApplication) -> XCUIElement {
+        for _ in 0..<6 where !(exists && isHittable) { app.swipeUp(velocity: .slow) }
+        return self
+    }
+
     /// Whether the value comes to `value` in time: what fills it is a turn of the app's.
     func waitForValue(_ value: String, timeout: TimeInterval = 5) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

@@ -202,7 +202,7 @@ final class VoiceOverUITests: XCTestCase {
         name.tap()
         name.typeText("Deep work")
         let repeats = app.textFields["Repeats"]
-        repeats.tap()
+        repeats.scrolledTo(in: app).tap()
         repeats.typeText("every day")
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].tap()
