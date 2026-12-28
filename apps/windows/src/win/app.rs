@@ -555,7 +555,7 @@ impl App {
         }
         let form = self.block_form.borrow().clone();
         if let Some(form) = &form {
-            typing |= form.draw(self, now.block_form.as_ref(), still);
+            typing |= form.draw(self, &now, still);
         }
         let screen = self.proposal.borrow().clone();
         if let Some(screen) = &screen {
@@ -710,7 +710,7 @@ impl App {
         self.detail.draw(&now, &self.crux.lines(), true);
         let form = self.block_form.borrow().clone();
         if let Some(form) = form {
-            form.draw(self, now.block_form.as_ref(), true);
+            form.draw(self, &now, true);
         }
     }
 

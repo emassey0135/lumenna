@@ -2315,6 +2315,30 @@ fn every_button_of_the_toolbar_is_in_view_however_narrow_the_window() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_blocks_energy_then_is_a_choice_that_is_kept() {
+    let app = App::launch(|lumenna| {
+        let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), hours: Some("best".to_owned()), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    let choices = lumenna_records::block_form().into_iter().find(|f| f.key == "hours").unwrap().options;
+    let title = |id: &str| choices.iter().find(|c| c.id == id).unwrap().title.clone();
+    app.post(&["cmd:142", "home", "enter"]);
+    automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Change Deep work")).then_some(())).expect("the form opens");
+    app.post(&["focus:Energy then:"]);
+    assert!(app.focus().starts_with("ComboBox 'Energy then:'") && app.focus().contains(&title("best")), "{}", app.focus());
+    app.post(&["end", "enter"]);
+    let store = app.store();
+    let id = store.list_blocks().unwrap().rows[0].id.clone();
+    let last = choices.last().unwrap().id.clone();
+    let kept = automation::wait(Duration::from_secs(5), || {
+        let hours = store.show_block(&id).unwrap().hours.unwrap_or_default();
+        (hours == last).then_some(())
+    });
+    assert!(kept.is_some(), "{last}: {:?}", store.show_block(&id).unwrap().hours);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
     let app = App::launch(|lumenna| {
         let now = lumenna_core::time::now();

@@ -15,9 +15,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lumenna_app::{BlockEvent, BlockFormView};
+use lumenna_app::{BlockEvent, BlockFormView, ViewModel};
 use lumenna_ffi::ShellEvent;
-use lumenna_records::{BlockFields, Choice, FieldKind, FormField, block_form};
+use lumenna_records::{Choice, FieldKind, FormField, block_form};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE,
@@ -46,6 +46,7 @@ const FILTER: u16 = 111;
 const COLOUR: u16 = 112;
 const NOTES: u16 = 113;
 const EMOJI: u16 = 114;
+const HOURS: u16 = 115;
 const START_PICKER: u16 = 120;
 const DATE_PICKER: u16 = 121;
 
@@ -58,7 +59,7 @@ const PICKER: i16 = 80;
 
 /// Each field's control, by the key the core's `block_form()` names it by, with the letter
 /// that is its access key here: the words are the core's, the keys this dialog's.
-const FIELDS: [(&str, u16, char); 15] = [
+const FIELDS: [(&str, u16, char); 16] = [
     ("title", TITLE, 'N'),
     ("start", START, 'a'),
     ("minutes", MINUTES, 'L'),
@@ -73,43 +74,25 @@ const FIELDS: [(&str, u16, char); 15] = [
     ("task_filter", FILTER, 'f'),
     ("colour", COLOUR, 'o'),
     ("emoji", EMOJI, 'm'),
+    ("hours", HOURS, 'y'),
     ("notes", NOTES, 'e'),
 ];
 
-/// The right-hand column: how it repeats and behaves, which one day alone cannot change.
-const RIGHT_KEYS: [&str; 7] = ["repeat", "until", "min_minutes", "task_filter", "colour", "emoji", "notes"];
+/// The fields that are one of the core's choices, each a drop-down list.
+const CHOICES: [(&str, u16); 3] = [("kind", KIND), ("colour", COLOUR), ("hours", HOURS)];
+
+fn is_choice(key: &str) -> bool {
+    CHOICES.iter().any(|(choice, _)| *choice == key)
+}
 
 /// A column's width, and where the second starts, in dialog units.
 const COLUMN: i16 = 216;
 const RIGHT: i16 = 7 + COLUMN + 14;
 
-/// What a choice of the form offers (the kinds a block can be, its colours), as the core names
-/// them.
+/// What a choice of the form offers (the kinds a block can be, its colours, its energy), as the
+/// core names them.
 fn options(key: &str) -> Vec<Choice> {
     block_form().into_iter().find(|f| f.key == key).map(|f| f.options).unwrap_or_default()
-}
-
-/// What a field of the form holds.
-fn value(values: &BlockFields, date: &str, key: &str) -> String {
-    match key {
-        "title" => values.title.clone(),
-        "start" => values.start.clone(),
-        "minutes" => values.minutes.clone(),
-        "kind" => values.kind.clone(),
-        "accepts_tasks" => values.accepts_tasks.to_string(),
-        "counts_capacity" => values.counts_capacity.to_string(),
-        "anchored" => values.anchored.to_string(),
-        "date" => date.to_owned(),
-        "repeat" => values.repeat.clone(),
-        "until" => values.until.clone(),
-        "min_minutes" => values.min_minutes.clone(),
-        "task_filter" => values.task_filter.clone(),
-        "colour" => values.colour.clone(),
-        "emoji" => values.emoji.clone(),
-        // A multi-line edit control breaks lines at CR LF.
-        "notes" => values.notes.replace('\n', "\r\n"),
-        _ => String::new(),
-    }
 }
 
 /// The form open, while it is.
@@ -122,8 +105,9 @@ pub struct Form {
     keys: Vec<String>,
     /// The fields are being written from the app, not typed.
     filling: Cell<bool>,
-    /// The last refusal said, so it is said once.
-    refused: RefCell<Option<String>>,
+    /// The app's count of refusals when one was last said (`ViewModel::refusals`), so each is
+    /// said once.
+    refusals: Cell<u32>,
     /// Whether the app has closed it.
     closed: Cell<bool>,
     /// Each field's description as last set.
@@ -152,12 +136,12 @@ impl Form {
 
     /// Draws the app's form as it now is, or closes the dialog when the app has closed it.
     /// Returns whether it held back the field being typed in, for once the app is `still`.
-    pub fn draw(&self, app: &App, view: Option<&BlockFormView>, still: bool) -> bool {
+    pub fn draw(&self, app: &App, now: &ViewModel, still: bool) -> bool {
         let hwnd = self.hwnd.get();
         if hwnd.is_invalid() {
             return false;
         }
-        let Some(view) = view else {
+        let Some(view) = &now.block_form else {
             if !self.closed.replace(true) {
                 unsafe {
                     let _ = EndDialog(hwnd, 1);
@@ -165,16 +149,15 @@ impl Form {
             }
             return false;
         };
+        // A new block typed on as it was saved is changed from here on.
+        controls::set_text(hwnd, &view.heading);
+        controls::set_text(dialog::item(hwnd, IDOK.0 as u16), &view.yes);
         let typing = self.fill(hwnd, view, still);
         // A refusal is said once, after this turn, over the form, which stays as typed.
-        let refusal = view.refusal.clone();
-        if refusal.is_some() && *self.refused.borrow() != refusal {
-            *self.refused.borrow_mut() = refusal.clone();
-            if let Some(refusal) = refusal {
-                app.defer(move |app| prompts::fail(app.block_form_window().unwrap_or(app.main), &crate::speech::sentence(&refusal)));
-            }
-        } else if refusal.is_none() {
-            self.refused.replace(None);
+        if self.refusals.replace(now.refusals) != now.refusals
+            && let Some(refusal) = view.refusal.clone()
+        {
+            app.defer(move |app| prompts::fail(app.block_form_window().unwrap_or(app.main), &crate::speech::sentence(&refusal)));
         }
         typing
     }
@@ -210,9 +193,10 @@ impl Form {
                 a11y::set_description(control, &field.hint);
                 self.hints.borrow_mut().insert(key.to_owned(), field.hint.clone());
             }
-            let held = value(&view.values, &view.date, key);
+            // A multi-line edit control breaks lines at CR LF.
+            let held = view.value(key).replace("\r\n", "\n").replace('\n', "\r\n");
             match key {
-                "kind" | "colour" => {
+                key if is_choice(key) => {
                     // A colour the palette lacks, stored before it, is said by the app and
                     // shows here as none chosen.
                     let at = options(key).iter().position(|k| k.id.eq_ignore_ascii_case(&held));
@@ -240,7 +224,7 @@ impl Form {
     fn read(&self, hwnd: HWND, key: &str, id: u16) -> String {
         let control = dialog::item(hwnd, id);
         match key {
-            "kind" | "colour" => {
+            key if is_choice(key) => {
                 let at = usize::try_from(controls::send(control, CB_GETCURSEL, 0, 0)).ok();
                 let fallback = if key == "kind" { "work" } else { "" };
                 at.and_then(|i| options(key).get(i).map(|k| k.id.clone())).unwrap_or_else(|| fallback.to_owned())
@@ -257,11 +241,7 @@ fn label_of(hwnd: HWND, control: HWND) -> HWND {
         windows::Win32::UI::WindowsAndMessaging::GetWindow(control, windows::Win32::UI::WindowsAndMessaging::GW_HWNDPREV)
             .ok()
             .filter(|previous| windows::Win32::UI::WindowsAndMessaging::GetParent(*previous).ok() == Some(hwnd))
-            .filter(|previous| {
-                let mut class = [0u16; 16];
-                let length = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(*previous, &mut class);
-                String::from_utf16_lossy(&class[..length.max(0) as usize]).eq_ignore_ascii_case("Static")
-            })
+            .filter(|previous| controls::class(*previous).eq_ignore_ascii_case("Static"))
             .unwrap_or_default()
     }
 }
@@ -329,14 +309,19 @@ impl Dialog for Form {
                 y += 28;
             }
             // One of the palette's colours, or none, as Kind is one of the kinds.
-            let list = CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0 | WS_TABSTOP.0;
-            template = template
-                .item(Class::Static, &label("colour", true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
-                .item(Class::ComboBox, "", COLOUR, list, RIGHT, y + 10, COLUMN, 120);
+            let choice = |template: Template, key: &str, id: u16, y: i16| {
+                let list = CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0 | WS_TABSTOP.0;
+                template
+                    .item(Class::Static, &label(key, true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
+                    .item(Class::ComboBox, "", id, list, RIGHT, y + 10, COLUMN, 120)
+            };
+            template = choice(template, "colour", COLOUR, y);
             y += 30;
             // One emoji, from Windows' own picker (Win+.).
             template = field(template, &label("emoji", true), EMOJI, line, RIGHT, y);
             y += 28;
+            template = choice(template, "hours", HOURS, y);
+            y += 30;
             let notes =(ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0;
             template = template
                 .item(Class::Static, &label("notes", true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
@@ -354,7 +339,7 @@ impl Dialog for Form {
 
     fn init(&self, hwnd: HWND) -> bool {
         self.hwnd.set(hwnd);
-        for (key, id) in [("kind", KIND), ("colour", COLOUR)] {
+        for (key, id) in CHOICES {
             let control = dialog::item(hwnd, id);
             for choice in options(key) {
                 let text = HSTRING::from(choice.title.as_str());
@@ -415,7 +400,7 @@ impl Dialog for Form {
             _ => {
                 let (key, _, _) = FIELDS.iter().find(|(_, field, _)| *field == id)?;
                 let changed = match *key {
-                    "kind" | "colour" => code == CBN_SELCHANGE,
+                    key if is_choice(key) => code == CBN_SELCHANGE,
                     "accepts_tasks" | "counts_capacity" | "anchored" => code == BN_CLICKED,
                     _ => code == EN_CHANGE,
                 };
@@ -433,9 +418,10 @@ impl Dialog for Form {
 pub fn run(app: &App, view: BlockFormView) {
     let mut keys: Vec<String> = view.fields.iter().map(|f| f.key.clone()).collect();
     if view.second_column.is_some() {
-        for key in RIGHT_KEYS {
-            if !keys.iter().any(|k| k == key) {
-                keys.push(key.to_owned());
+        // The whole of the right-hand column, how it repeats and behaves.
+        for field in block_form().into_iter().skip_while(|field| field.key != "repeat") {
+            if !keys.contains(&field.key) {
+                keys.push(field.key);
             }
         }
     }
@@ -444,11 +430,25 @@ pub fn run(app: &App, view: BlockFormView) {
         first: view,
         keys,
         filling: Cell::new(false),
-        refused: RefCell::new(None),
+        refusals: Cell::new(app.crux.view().refusals),
         closed: Cell::new(false),
         hints: RefCell::new(std::collections::HashMap::new()),
     });
     app.open_block_form(Some(Rc::clone(&form)));
     dialog::run(Some(app.main), &*form);
     app.open_block_form(None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_field_of_the_cores_form_has_a_control() {
+        let keys: Vec<&str> = FIELDS.iter().map(|(key, _, _)| *key).collect();
+        for field in block_form() {
+            assert!(keys.contains(&field.key.as_str()), "{} has none", field.key);
+            assert_eq!(field.kind == FieldKind::Choice, is_choice(&field.key), "{}", field.key);
+        }
+    }
 }
