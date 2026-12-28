@@ -722,6 +722,17 @@ pub(crate) enum ProjectCommand {
         #[arg(long, conflicts_with = "keep_tasks")]
         yes: bool,
     },
+    /// Fold one project into another, for two of one name made on two devices.
+    ///
+    /// Its tasks, sections and subprojects move into the one kept.
+    Merge {
+        /// The project to retire.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        from: String,
+        /// The project to keep.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        into: String,
+    },
     /// Move a project under another, or to the top level.
     Move {
         /// The project to move.
@@ -1766,6 +1777,7 @@ fn project(profile: &Profile, command: &ProjectCommand) -> Result<Response> {
             }
             profile.move_project(name, parent.clone())?
         }
+        ProjectCommand::Merge { from, into } => profile.merge_projects(from, into)?,
         ProjectCommand::Order { name, direction } => {
             profile.reorder_project(name, (*direction).into())?
         }

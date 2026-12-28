@@ -35,7 +35,7 @@ use windows::Win32::UI::Controls::{EM_SETSEL, EM_UNDO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use lumenna_app::{Capitals, DetailsEvent};
+use lumenna_app::{ActingOn, Capitals};
 use lumenna_ffi::ShellEvent;
 
 use super::asking;
@@ -1146,26 +1146,26 @@ impl App {
         controls::class(focus).eq_ignore_ascii_case("Edit").then_some(focus)
     }
 
-    /// Whether the Task menu acts on a task list's row in hand, rather than the task the details
-    /// show (focus is there, or the day or Blocks list is shown).
-    fn task_list_acts(&self) -> bool {
-        !controls::within(self.panes[2], controls::focused()) && self.task_list().is_some()
+    /// Whether focus is in the details, whose task a row's command then acts on.
+    fn in_details(&self) -> bool {
+        controls::within(self.panes[2], controls::focused())
     }
 
     /// Names the Task and Day menus' items as the app has them now, as a menu opens: Mark Not
-    /// Done on a task done; and greys what the row in hand or the day shown does not offer,
-    /// where the menu acts on them (`ViewModel::commands`).
+    /// Done on a task done; and greys what the row in hand or the day shown does not offer
+    /// (`ViewModel::commands`), or the details' task while focus is there (`DetailsView::commands`).
     fn name_menu(&self, popup: HMENU) {
         let view = self.crux.view();
         let today = self.day().is_some();
-        for state in &view.commands {
+        let commands = view.details.as_ref().filter(|_| self.in_details()).map_or(&view.commands, |details| &details.commands);
+        for state in commands {
             let Some(number) = menu::number(&state.id) else { continue };
             let Some(command) = keys::command_of(&state.id) else { continue };
             let keys: Vec<String> = keys::SHARED.iter().find(|s| s.id == state.id).map(|s| s.keys.iter().map(|&k| k.to_owned()).collect()).unwrap_or_default();
             let text = HSTRING::from(menu::text(&state.id, &state.title, command.asks, &keys, &[]));
             let applies = match keys::what_runs(&state.id) {
                 Runs::Day(_) => !today || state.enabled,
-                _ => !self.task_list_acts() || state.enabled,
+                _ => state.enabled,
             };
             unsafe {
                 if ModifyMenuW(popup, u32::from(number), MF_BYCOMMAND | MF_STRING, usize::from(number), &text).is_ok() {
@@ -1213,9 +1213,10 @@ impl App {
     }
 
     /// A command of the core's table, by its id (`keys::COMMANDS`): the window's own, or handed
-    /// to the app as its key (`Key`, `Details(Key)`), what it runs the core's.
+    /// to the app as its key (`Key`, or `KeyOn` the details where focus is there), what it runs the
+    /// core's.
     fn run_command(&self, id: &str) {
-        let in_details = controls::within(self.panes[2], controls::focused());
+        let in_details = self.in_details();
         match id {
             "show" => self.show_window(),
             "close-window" => self.hide_window(),
@@ -1262,14 +1263,10 @@ impl App {
                     }
                     self.crux.send(ShellEvent::Key(id.to_owned()));
                 }
-                // A row command: a task list's row in hand, or a block's or a day's row for
-                // Properties and Edit Details, else the task the details show; the app runs it, or
-                // says why not.
-                Runs::Row(_) if self.task_list_acts() || matches!(id, "open-task" | "properties") => {
-                    self.crux.send(ShellEvent::Key(id.to_owned()));
-                }
-                Runs::Row(_) => self.crux.send(ShellEvent::Details(DetailsEvent::Key(id.to_owned()))),
-                Runs::App | Runs::Shell => self.crux.send(ShellEvent::Key(id.to_owned())),
+                // A row command: the details' task's where focus is there, else the app's to place,
+                // the row in hand's first; the app runs it, or says why not.
+                Runs::Row(_) if in_details => self.crux.send(ShellEvent::KeyOn(ActingOn::Details, id.to_owned())),
+                Runs::Row(_) | Runs::App | Runs::Shell => self.crux.send(ShellEvent::Key(id.to_owned())),
             },
         }
     }

@@ -218,7 +218,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   Task menu, the details buttons and Delete, Space and Enter all take the row's core actions
   in short (`offered`, a list's by place in `ListView::offered`) by kind, and run them as the
   app's with `ActOn`, the keys excepted. A trashed task's Erase Permanently is its menu's and
-  the Task menu's alone, with no accelerator. A row the tree folds by a click is put in hand to fold it, and the
+  the Task menu's alone, with no accelerator. The Task menu acts on the details' task where focus is
+  there (`KeyOn(ActingOn::Details, id)`, named and greyed by `DetailsView::commands`), and on the row
+  in hand from anywhere else (`Key(id)`), the day's and the Blocks list's too. A row the tree folds by a click is put in hand to fold it, and the
   selected row put back after (`actions::fold`). The details pane's buttons are Save and the
   task's `primary` actions as it offers them now (made again only when they change), then
   Actions, a menu of every one; its words and its lines besides the form (`Lines::details`) are

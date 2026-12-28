@@ -4,13 +4,13 @@ use jiff::ZonedDateTime;
 use jiff::civil::date;
 use lumenna_core::edit::{
     Change, Edit, EditError, MoveTo, ProjectDeletion, add_dependency, adopt_inbox, assign_task,
-    complete_task, create_task, except_occurrence, log_minutes, merge_labels, move_task, plan_minutes,
+    complete_task, create_task, except_occurrence, log_minutes, merge_labels, merge_projects, move_task, plan_minutes,
     purge_task, remove_dependency, restore_occurrence, restore_task, start_timer, stop_timer,
     trash_project, trash_task, uncomplete_task, unassign, update_series, update_task,
 };
 use lumenna_core::id::{LabelId, ProjectId, TaskId};
 use lumenna_core::model::{
-    BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Label, Priority, Project, Recurrence,
+    BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Label, Priority, Project, Recurrence, Section,
     Task, TaskCompletion,
 };
 use lumenna_core::order::OrderKey;
@@ -150,6 +150,11 @@ impl World {
                 Change::Series(t) => {
                     if let Some(after) = &t.after {
                         self.snapshot.series.insert(after.id, after.clone());
+                    }
+                }
+                Change::Section(t) => {
+                    if let Some(after) = &t.after {
+                        self.snapshot.sections.insert(after.id, after.clone());
                     }
                 }
                 _ => unreachable!("not used by these tests"),
@@ -717,6 +722,65 @@ fn merging_labels_rewrites_the_tasks_and_retires_the_loser() {
     assert_eq!(world.snapshot.labels_of(world.task(a)).len(), 1);
 }
 
+#[test]
+fn merging_projects_of_one_name_moves_all_that_is_in_one_to_the_other_and_retires_it() {
+    let mut world = World::new();
+    let work = world.work;
+    let mut project = |name: &str, parent: Option<ProjectId>| {
+        let made = Project { parent_id: parent, ..Project::new(name, OrderKey::middle()) };
+        let id = made.id;
+        world.snapshot.projects.insert(id, made);
+        id
+    };
+    let (other, inside) = (project("work", None), project("Reports", Some(work)));
+    let mut section = |project, name: &str| {
+        let made = Section::new(project, name, OrderKey::middle());
+        let id = made.id;
+        world.snapshot.sections.insert(id, made);
+        id
+    };
+    let (admin, calls, kept) = (section(work, "Admin"), section(work, "Calls"), section(other, "admin"));
+    let (loose, filed, called, trashed) = (world.add("Write"), world.add("File"), world.add("Ring"), world.add("Old"));
+    let (now, before) = (now().timestamp(), world.snapshot.clone());
+    let tasks = &mut world.snapshot.tasks;
+    tasks.get_mut(&filed).unwrap().section_id = Some(admin);
+    tasks.get_mut(&called).unwrap().section_id = Some(calls);
+    tasks.get_mut(&trashed).unwrap().deleted_at = Some(now);
+    assert_eq!(before.namesakes_of(&before.projects[&work]).iter().map(|p| p.id).collect::<Vec<_>>(), [other], "one name, whatever its capitals");
+
+    let edit = merge_projects(&world.snapshot, work, other).unwrap();
+    assert_eq!(edit.description, "Merged project Work into work");
+    world.apply(&edit);
+    for task in [loose, filed, called, trashed] {
+        assert_eq!(world.task(task).project_id, other);
+    }
+    assert_eq!(world.task(filed).section_id, Some(kept), "a section of a name the other has is that one");
+    assert_eq!(world.task(called).section_id, Some(calls), "any other comes along");
+    let names: Vec<&str> = world.snapshot.sections_of(other).iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(world.snapshot.projects[&inside].parent_id, Some(other));
+    assert!(world.snapshot.projects[&work].deleted_at.is_some());
+    assert!(merge_projects(&world.snapshot, other, other).unwrap().is_empty());
+    assert!(merge_projects(&world.snapshot, world.inbox, other).is_err(), "the Inbox is never the one to go");
+}
+
+#[test]
+fn a_project_merged_into_one_inside_it_leaves_no_project_inside_itself() {
+    let mut world = World::new();
+    let (work, home) = (world.work, Project::new("Home", OrderKey::middle()));
+    let between = Project { parent_id: Some(work), ..Project::new("Clients", OrderKey::middle()) };
+    let deep = Project { parent_id: Some(between.id), ..Project::new("Work", OrderKey::middle()) };
+    let (home_id, between_id, deep_id) = (home.id, between.id, deep.id);
+    world.snapshot.projects.extend([home, between, deep].map(|p| (p.id, p)));
+    world.snapshot.projects.get_mut(&work).unwrap().parent_id = Some(home_id);
+
+    let edit = merge_projects(&world.snapshot, work, deep_id).unwrap();
+    assert_eq!(edit.description, "Merged project Work into the other Work");
+    world.apply(&edit);
+    assert_eq!(world.snapshot.projects[&deep_id].parent_id, Some(home_id), "it takes the place of the one it was in");
+    assert_eq!(world.snapshot.projects[&between_id].parent_id, Some(deep_id));
+}
+
 // ---------------------------------------------------------------------------------------
 // Assignments and timers
 // ---------------------------------------------------------------------------------------
@@ -932,6 +996,9 @@ fn every_operation_inverts_back_to_where_it_started() {
     let work = world.work;
     let inbox = world.inbox;
     let focus = world.daily_block();
+    let namesake = Project::new("Work", OrderKey::middle());
+    let other = namesake.id;
+    world.snapshot.projects.insert(other, namesake);
 
     let operations: Vec<Operation> = vec![
         Box::new(move |s| complete_task(s, parent, &now()).unwrap()),
@@ -939,6 +1006,7 @@ fn every_operation_inverts_back_to_where_it_started() {
         Box::new(move |s| move_task(s, child, MoveTo::Project(inbox)).unwrap()),
         Box::new(move |s| move_task(s, child, MoveTo::Parent(None)).unwrap()),
         Box::new(move |s| merge_labels(s, lapto, laptop).unwrap()),
+        Box::new(move |s| merge_projects(s, work, other).unwrap()),
         Box::new(move |s| trash_project(s, work, ProjectDeletion::TrashTasks).unwrap()),
         Box::new(move |s| {
             let mut edited = s.tasks[&parent].clone();

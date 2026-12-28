@@ -120,7 +120,7 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
     let wrote = |result: lumenna_host::Result<lumenna_records::Change>| HostAnswer::Wrote(Box::new(result), after());
     match request {
         HostRequest::Act { action, answer } => wrote(lumenna.act(action, answer)),
-        HostRequest::AddTask { text } => wrote(lumenna.add_task(&text)),
+        HostRequest::AddTask { text, named } => wrote(lumenna.add_task_named(&text, named)),
         HostRequest::EditTask { id, edit } => wrote(lumenna.edit_task(&id, edit)),
         HostRequest::AddBlock(block) => wrote(lumenna.add_block(block)),
         HostRequest::EditBlock { series, edit, scope } => wrote(lumenna.edit_block(&series, edit, scope)),

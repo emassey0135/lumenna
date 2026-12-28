@@ -92,14 +92,14 @@ impl Screen<Lumenna> for RemindersScreen {
             let item = Item::new(reminder.id.clone(), words).open(move |lumenna: &mut Lumenna, _| {
                 rows::open(lumenna, &opening);
             });
-            items.push(menus::with_letters(rows::with_actions(item, &on, &reminder.offered), Some(&on), &reminder.offered));
+            items.push(menus::with_letters(rows::with_actions(item, &on, &reminder.offered), &on, &reminder.offered));
         }
         for offered in &list.offered {
             let action = offered.clone();
             let item = Item::new(format!("add:{:?}", offered.kind), offered.sentence.clone()).open(move |lumenna: &mut Lumenna, _| {
                 lumenna.send(ShellEvent::ActOn(ActingOn::Reminders, action.clone()));
             });
-            items.push(menus::with_letters(item, Some(&ActingOn::Reminders), &list.offered));
+            items.push(menus::with_letters(item, &ActingOn::Reminders, &list.offered));
         }
         lumenna.drawing(&items);
         View::List { items, empty: String::new() }

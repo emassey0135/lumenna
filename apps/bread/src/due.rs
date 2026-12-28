@@ -187,7 +187,7 @@ impl Screen<Lumenna> for DueScreen {
                     item = item.action(title, move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() })));
                 }
                 // Its buttons' letters, the core's; Space with D dismisses it, as it deletes a row.
-                menus::with_letters(item, Some(&ActingOn::Held(Side::Due, due.id.clone())), &[])
+                menus::with_letters(item, &ActingOn::Held(Side::Due, due.id.clone()), &[])
             })
             .collect();
         lumenna.drawing(&items);

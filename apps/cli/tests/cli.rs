@@ -1537,7 +1537,7 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::Weight => &[&["project", "weight", "Work", "1.5"]],
         K::Archive => &[&["project", "archive", "Home"]],
         K::Unarchive => &[&["project", "archive", "Home"], &["project", "archive", "Home"]],
-        K::MergeInto => &[&["label", "merge", "errands", "calls"]],
+        K::MergeInto => &[&["label", "merge", "errands", "calls"], &["project", "merge", "Home", "Work"]],
         K::Colour => &[&["project", "colour", "Work", "teal"], &["label", "colour", "calls", "red"], &["filter", "colour", "Calls", "blue"]],
         K::ChangeQuery => &[&["filter", "edit", "Calls", "--query", "@calls & p1"]],
         K::Emoji => &[&["project", "emoji", "Work", "💼"], &["project", "emoji", "Work", "none"]],

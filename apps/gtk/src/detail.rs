@@ -410,12 +410,13 @@ impl Detail {
         let task = &details.task;
         let other = self.task_id().as_deref() != Some(task.id.as_str());
         self.filling.set(true);
-        let names: Vec<&str> = details.projects.iter().map(|o| o.id.as_str()).collect();
+        let names: Vec<&str> = details.projects.iter().map(|o| o.title.as_str()).collect();
         let listed: Vec<String> = (0..self.projects.n_items()).filter_map(|i| self.projects.string(i).map(|s| s.to_string())).collect();
         // Kept before the list is spliced, which binds its rows again.
         self.choices.borrow_mut().clone_from(&details.projects);
+        // What each choice sends is not its name alone: two projects can share one.
+        self.offer("project", &details.projects);
         if listed != names {
-            self.offer("project", &details.projects);
             self.projects.splice(0, self.projects.n_items(), &names);
         }
         self.draw_section(details);

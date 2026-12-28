@@ -175,6 +175,6 @@ impl Lumenna {
     /// As [`Lumenna::add_task`], and if the section cannot be found.
     pub fn add_task_in_section(&self, section: &str, text: &str) -> Result<Change> {
         let id = self.with(|store| Ok(resolve::section(&repaired(store), section, None)?.id))?;
-        self.add_task_into(text, Some(id))
+        self.add_task_into(text, lumenna_core::filter::Named::default(), Some(id))
     }
 }

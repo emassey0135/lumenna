@@ -10,7 +10,7 @@ use lumenna_app::glance::GlanceEntry;
 use lumenna_records::glance::GlanceTimer;
 use lumenna_records::controls::TimerControl;
 use lumenna_app::Capitals;
-use lumenna_app::ShellEvent;
+use lumenna_app::{ActingOn, ShellEvent};
 use lumenna_app::arrangement::{Arrangement, WatchKind};
 use lumenna_app::speech::Line;
 use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, DialogShown};
@@ -201,6 +201,16 @@ pub fn glance_redraw_at(entries: Vec<GlanceEntry>, now: String) -> Option<String
 pub fn glance_countdown(timer: GlanceTimer, now: String) -> Option<String> {
     let now = now.parse().unwrap_or_else(|_| jiff::Timestamp::now());
     lumenna_app::glance::countdown(&timer, now)
+}
+
+/// What the Timer complication shows of `entry` at `now` (RFC 3339): the task, then what is left or
+/// how long so far ("Essay, 12 minutes left"), or that no timer runs. Drawn again at
+/// `glance_redraw_at`; a platform that counts by itself shows `title` and counts from
+/// `entry.moment.timer`.
+#[export]
+pub fn glance_timer_line(entry: GlanceEntry, now: String) -> Line {
+    let now = now.parse().unwrap_or_else(|_| jiff::Timestamp::now());
+    lumenna_app::glance::timer_line(&entry, now)
 }
 
 /// The timer's control as a tray's or menu bar's item reads it at `now` (RFC 3339): "Stop Timer,
@@ -477,6 +487,14 @@ pub fn letter_press(device: KeyDevice, letter: String) -> LetterPress {
     lumenna_app::key_help::letter_press(device, &letter)
 }
 
+/// What pressing `letter` on `device` sends with `on` under the cursor: the letter there, or the
+/// key that deletes where the device's press of that letter does (Space with D on a reader and the
+/// Speak). One of the screen's own actions, as Home lists them, is `ActingOn::ScreenAction`.
+#[export]
+pub fn letter_event(device: KeyDevice, letter: String, on: ActingOn) -> ShellEvent {
+    lumenna_app::key_help::letter_event(device, &letter, on)
+}
+
 /// The keys that press `letter`'s command on `device`, as the device names keys ("Space+U" on a
 /// reader, "Enter-C" on the BrailleSense, "dot 8 c" on the Speak, "u" on a BTSpeak), for a menu to
 /// show beside its item; none where no key reaches the app.
@@ -571,7 +589,7 @@ pub fn ends_unfinished(text: String, found: Completions) -> bool {
 /// `text` with `choice` put in over `start..end` (UTF-8 byte offsets, a completion's span).
 #[export]
 pub fn put_in(text: String, start: u32, end: u32, choice: String) -> String {
-    lumenna_app::typing::splice(&lumenna_app::typing::Line { text, cursor: 0 }, start, end, &choice).text
+    lumenna_app::typing::splice(&lumenna_app::typing::Line { text, ..Default::default() }, start, end, &choice).text
 }
 
 /// What doing `how` to a dialog's control that sends `sends`, holding `value`, sends, in order

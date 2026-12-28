@@ -168,6 +168,25 @@ pub fn countdown(timer: &lumenna_records::glance::GlanceTimer, now: jiff::Timest
     Some(words::left(left))
 }
 
+/// What the Timer complication shows at `now` (`lumenna_records::glance::watch_complications`): the
+/// task the timer runs on, then what is left of its planned length, else how long so far
+/// ("Essay, 12 minutes left"); with none, that none runs. The task's emoji is the moment's
+/// `timer.emoji`, drawn before it. A platform that counts by itself shows `title` and counts from
+/// the moment's timer (`runs_out_at`, else `counting_from`); any other draws it again at
+/// [`redraw_at`].
+#[must_use]
+pub fn timer_line(entry: &GlanceEntry, now: jiff::Timestamp) -> Line {
+    match &entry.moment.timer {
+        Some(timer) => Line::of(timer.task.clone(), counted(timer, now).into_iter().collect()),
+        None => Line::of(words::no_timer_running(), Vec::new()),
+    }
+}
+
+/// What is left of `timer`'s planned length at `now`, else how long it has run, said.
+fn counted(timer: &lumenna_records::glance::GlanceTimer, now: jiff::Timestamp) -> Option<String> {
+    countdown(timer, now).or_else(|| logged(&timer.counting_from, now))
+}
+
 /// The timer's control as a menu's item reads it at `now`: what a press does, what it runs on or
 /// would start, and, while it runs with a planned length, what is left ("Stop Timer, Essay, 12
 /// minutes left"), else how long so far. `sentence` for a shell writing sentence case. What a
@@ -184,7 +203,7 @@ pub fn control_line(control: &lumenna_records::controls::TimerControl, now: jiff
 /// nothing would.
 #[must_use]
 pub fn control_value(control: &lumenna_records::controls::TimerControl, now: jiff::Timestamp) -> String {
-    let count = control.timer.as_ref().and_then(|timer| countdown(timer, now).or_else(|| logged(&timer.counting_from, now)));
+    let count = control.timer.as_ref().and_then(|timer| counted(timer, now));
     joined([Some(control.detail.clone()), count])
 }
 
@@ -324,6 +343,13 @@ mod tests {
         assert_eq!(countdown(&timer, now("2026-10-25T09:12:30Z")).as_deref(), Some("13 minutes left"));
         assert_eq!(countdown(&timer, now("2026-10-25T09:25:20Z")).as_deref(), Some("time is up"));
         assert_eq!(countdown(&timer, now("2026-10-25T09:28:00Z")).as_deref(), Some("3 minutes over"));
+        let line = |timer: &Option<lumenna_records::glance::GlanceTimer>, at: &str| {
+            timer_line(&worded(GlanceMoment { timer: timer.clone(), current: Some(block("Deep work", "09:00", "11:00")), ..moment() }, &TwentyFour), now(at)).text
+        };
+        assert_eq!(line(&Some(timer.clone()), "2026-10-25T09:12:30Z"), "Essay, 13 minutes left");
+        assert_eq!(line(&None, "2026-10-25T09:12:30Z"), "No timer running", "never the block, which is Now's");
+        let uncounted = lumenna_records::glance::GlanceTimer { planned_mins: None, runs_out_at: None, ..timer.clone() };
+        assert_eq!(line(&Some(uncounted), "2026-10-25T09:12:30Z"), "Essay, 12 minutes");
         timer.runs_out_at = None;
         assert_eq!(countdown(&timer, now("2026-10-25T09:30:00Z")).as_deref(), Some("5 minutes over"), "over before it started");
         timer.planned_mins = None;

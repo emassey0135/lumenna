@@ -38,6 +38,7 @@ use std::collections::BTreeSet;
 use jiff::ZonedDateTime;
 
 use crate::energy::Energy;
+use crate::id::{LabelId, ProjectId};
 use crate::model::{Priority, Task};
 use crate::snapshot::Snapshot;
 use crate::state::{Facts, State};
@@ -132,14 +133,57 @@ pub struct Context<'a> {
     /// where the user actually is, and a filter is evaluated fresh every time precisely so
     /// that `today` keeps meaning today.
     pub now: &'a ZonedDateTime,
+    /// What a name two records share names here: the place's own, in a place.
+    pub named: Named,
     facts: Facts<'a>,
+}
+
+/// Which record a name two of them share names, in a query or a quick-add line read in a place:
+/// the project or label the place is. Without one, a query's name is every record's that has it,
+/// and a line's the first made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Named {
+    /// The project shown.
+    pub project: Option<ProjectId>,
+    /// The label shown.
+    pub label: Option<LabelId>,
+}
+
+impl Named {
+    /// The project shown, where it is live and `name` is its name.
+    fn own_project<'a>(&self, snapshot: &'a Snapshot, name: &str) -> Option<&'a crate::model::Project> {
+        snapshot.projects.get(&self.project?).filter(|p| p.deleted_at.is_none() && suggest::same_name(&p.name, name))
+    }
+
+    /// The label shown, where it is live and `name` is its name.
+    fn own_label<'a>(&self, snapshot: &'a Snapshot, name: &str) -> Option<&'a crate::model::Label> {
+        snapshot.labels.get(&self.label?).filter(|l| l.deleted_at.is_none() && suggest::same_name(&l.name, name))
+    }
+
+    /// The live project `name` names here.
+    #[must_use]
+    pub fn project<'a>(&self, snapshot: &'a Snapshot, name: &str) -> Option<&'a crate::model::Project> {
+        self.own_project(snapshot, name).or_else(|| snapshot.project_by_name(name))
+    }
+
+    /// The live label `name` names here.
+    #[must_use]
+    pub fn label<'a>(&self, snapshot: &'a Snapshot, name: &str) -> Option<&'a crate::model::Label> {
+        self.own_label(snapshot, name).or_else(|| snapshot.label_by_name(name))
+    }
 }
 
 impl<'a> Context<'a> {
     /// A context for evaluating against `snapshot` as of `now`.
     #[must_use]
     pub fn new(snapshot: &'a Snapshot, now: &'a ZonedDateTime) -> Self {
-        Self { snapshot, now, facts: Facts::new(snapshot) }
+        Self { snapshot, now, named: Named::default(), facts: Facts::new(snapshot) }
+    }
+
+    /// The same, read in a place: a name two records share is the place's own (`named`).
+    #[must_use]
+    pub fn within(self, named: Named) -> Self {
+        Self { named, ..self }
     }
 
     /// The snapshot's per-task index.
@@ -367,11 +411,14 @@ impl Predicate {
         let snapshot = cx.snapshot;
         match self {
             Self::Project { name, include_descendants } => {
-                // Every project of the name: two devices can each make one before they sync, and
-                // a query names both. An unknown project matches nothing. Reporting it is
+                // Every project of the name, but in one of them, itself alone: two devices can each
+                // make one before they sync, and a query names both. An unknown project matches nothing. Reporting it is
                 // `Expr::unresolved`'s job; silently matching everything would be worse than
                 // showing an empty list.
-                let named = |p: &crate::model::Project| p.deleted_at.is_none() && crate::suggest::same_name(&p.name, name);
+                let own = cx.named.own_project(snapshot, name).map(|p| p.id);
+                let named = |p: &crate::model::Project| {
+                    p.deleted_at.is_none() && crate::suggest::same_name(&p.name, name) && own.is_none_or(|own| own == p.id)
+                };
                 if *include_descendants {
                     snapshot.projects.values().any(|p| named(p) && snapshot.is_within(task.project_id, p.id))
                 } else {
@@ -379,12 +426,15 @@ impl Predicate {
                 }
             }
             // Any label of the name, as a project's is.
-            Self::Label(name) => task.labels.iter().any(|id| {
-                snapshot
-                    .labels
-                    .get(id)
-                    .is_some_and(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
-            }),
+            Self::Label(name) => {
+                let own = cx.named.own_label(snapshot, name).map(|l| l.id);
+                task.labels.iter().filter(|id| own.is_none_or(|own| own == **id)).any(|id| {
+                    snapshot
+                        .labels
+                        .get(id)
+                        .is_some_and(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
+                })
+            }
             Self::Section(name) => snapshot
                 .section_of(task)
                 .is_some_and(|section| crate::suggest::same_name(&section.name, name)),
@@ -480,6 +530,19 @@ impl Snapshot {
         self.labels
             .values()
             .find(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
+    }
+
+    /// The other live projects called what `project` is, the Inbox never among them: two devices
+    /// each made one, or two parents each have one. Whether they are one is the person's to say.
+    #[must_use]
+    pub fn namesakes_of(&self, project: &crate::model::Project) -> Vec<&crate::model::Project> {
+        if project.is_inbox {
+            return Vec::new();
+        }
+        self.projects
+            .values()
+            .filter(|p| p.id != project.id && !p.is_inbox && p.deleted_at.is_none() && crate::suggest::same_name(&p.name, &project.name))
+            .collect()
     }
 
     /// Whether `project` is `ancestor` or sits anywhere beneath it.

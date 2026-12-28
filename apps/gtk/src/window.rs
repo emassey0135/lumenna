@@ -433,7 +433,12 @@ impl App {
     /// Draws what the app last left on every screen drawn from it, and asks what it has open.
     fn draw(self: &Rc<Self>) {
         self.follow_place();
-        crate::menus::follow(&self.application, &self.model.view().commands);
+        // Named for what a command would act on: the details' task while focus is there.
+        {
+            let view = self.model.view();
+            let commands = view.details.as_ref().filter(|_| self.detail.has_focus()).map_or(&view.commands, |details| &details.commands);
+            crate::menus::follow(&self.application, commands);
+        }
         self.sidebar.draw(self);
         self.toolbar.draw(self);
         if let Some(list) = self.task_list() {
@@ -663,17 +668,10 @@ impl App {
         use lumenna_ffi::ShellEvent;
         let key = || ShellEvent::Key(id.to_owned());
         match lumenna_app::keys::what_runs(id) {
-            // A row's: the details' task where focus is there, or where the day shows a sitting,
-            // whose task the details show; else the row in hand. Opening a row opens a block's
-            // form in the day too. Whatever has none, the app says why.
-            Runs::Row(_) => {
-                let opening = matches!(id, "open-task" | "properties");
-                if self.detail.has_focus() || (self.task_list().is_none() && !opening) {
-                    self.model.send(ShellEvent::Details(lumenna_app::DetailsEvent::Key(id.to_owned())));
-                } else {
-                    self.model.send(key());
-                }
-            }
+            // A row's: the details' task where focus is there, else the app's to place, the row in
+            // hand's first. Whatever has none, the app says why.
+            Runs::Row(_) if self.detail.has_focus() => self.model.send(ShellEvent::KeyOn(lumenna_app::ActingOn::Details, id.to_owned())),
+            Runs::Row(_) => self.model.send(key()),
             // The day's own, on the day shown: from another place, Today first.
             Runs::Day(_) => {
                 if self.day().is_none() {

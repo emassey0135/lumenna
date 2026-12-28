@@ -83,7 +83,7 @@ fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let opening = on.clone();
         let offered: Vec<Offered> = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
         let shown = Item::new(key.clone(), title).detail(detail).open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(menus::with_letters(shown, Some(&on), &offered));
+        items.push(menus::with_letters(shown, &on, &offered));
     }
     items
 }
@@ -100,7 +100,7 @@ fn day(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let opening = on.clone();
         let shown = Item::new(item.key.clone(), text)
             .open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(menus::with_letters(shown, Some(&on), offered));
+        items.push(menus::with_letters(shown, &on, offered));
     }
     items
 }

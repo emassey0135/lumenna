@@ -31,7 +31,7 @@ mod tests {
 
     #[test]
     fn a_project_lists_its_own_tasks_and_new_ones_land_in_it() {
-        let place = Place::Project("Home Office".to_owned());
+        let place = Place::Project { id: "p".to_owned(), name: "Home Office".to_owned() };
         assert_eq!(place.query(), "#\"Home Office\"");
         assert_eq!(place.quick_add_prefix(), "#\"Home Office\" ");
         assert_eq!(Place::Trash.query(), "deleted");

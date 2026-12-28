@@ -89,6 +89,12 @@ fn task_choices(snapshot: &Snapshot, query: &str, now: &ZonedDateTime, skip: imp
         .collect())
 }
 
+/// How many open tasks `of` holds, in words: "3 open tasks".
+fn open_count(snapshot: &Snapshot, of: impl Fn(&Task) -> bool) -> String {
+    let facts = snapshot.facts();
+    count_line(snapshot.tasks.values().filter(|t| of(t) && !t.is_deleted() && !facts.is_completed(t)).count(), "open task")
+}
+
 fn project_choices(snapshot: &Snapshot, skip: impl Fn(&Project) -> bool) -> Vec<Choice> {
     crate::tree::in_tree_order(snapshot)
         .into_iter()
@@ -238,14 +244,40 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                     "There is no other project to move it under.",
                 )
             }
+            // The others of its name, with what tells them apart.
+            (Subject::Project, K::MergeInto) => {
+                let project = resolve::project(snapshot, &action.target)?;
+                let same: BTreeSet<_> = snapshot.namesakes_of(project).into_iter().map(|p| p.id).collect();
+                let mut choices = project_choices(snapshot, |p| !same.contains(&p.id));
+                for choice in &mut choices {
+                    choice.depth = 0;
+                    let Some(other) = snapshot.projects.values().find(|p| p.id.to_string() == choice.id) else { continue };
+                    let parent = other.parent_id.and_then(|parent| snapshot.projects.get(&parent)).filter(|p| p.deleted_at.is_none());
+                    let mut detail: Vec<String> = parent.map(|parent| format!("in {}", parent.name)).into_iter().collect();
+                    if other.archived {
+                        detail.push("archived".to_owned());
+                    }
+                    detail.push(open_count(snapshot, |task| task.project_id == other.id));
+                    choice.detail = Some(detail.join(", "));
+                }
+                listed(choices, "project", "No other project has its name.")
+            }
             (Subject::Label, K::MergeInto) => {
                 let label = resolve::label(snapshot, &action.target)?;
+                let same = |l: &Label| lumenna_core::suggest::same_name(&l.name, &label.name);
                 let mut live: Vec<&Label> =
                     snapshot.labels.values().filter(|l| l.deleted_at.is_none() && l.id != label.id).collect();
-                live.sort_by(|x, y| x.order.cmp_with(&x.id, &y.order, &y.id));
+                // One of its own name first, as two devices each make one, said to be another by what
+                // wears it.
+                live.sort_by(|x, y| same(y).cmp(&same(x)).then_with(|| x.order.cmp_with(&x.id, &y.order, &y.id)));
                 listed(
                     live.into_iter()
-                        .map(|l| Choice { id: l.id.to_string(), title: l.name.clone(), ..Choice::default() })
+                        .map(|l| Choice {
+                            id: l.id.to_string(),
+                            title: l.name.clone(),
+                            detail: same(l).then(|| open_count(snapshot, |task| task.labels.contains(&l.id))),
+                            ..Choice::default()
+                        })
                         .collect(),
                     "label",
                     "There is no other label to merge it into.",

@@ -8,6 +8,7 @@ use lumenna_core::row::{Role, Row, RowId};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::Result;
+use crate::places::Place;
 use crate::resolve;
 use crate::tree::in_tree_order;
 use crate::types::{FilterView, Filters, Query, Rows, Unresolved, name_kind};
@@ -21,21 +22,32 @@ use crate::words::{count_line, to_u32};
 ///
 /// If the query cannot be read; the message says where and what was expected.
 pub fn tasks(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Rows> {
-    tasks_with(snapshot, query, now, Snapshot::task_rows_shown)
+    tasks_with(snapshot, None, query, now, Snapshot::task_rows_shown)
+}
+
+/// [`tasks`] as `place` lists them under `query`, its own or one typed there: of two projects or
+/// labels of one name, the place's own is the one its name names.
+///
+/// # Errors
+///
+/// If the query cannot be read.
+pub fn tasks_in(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateTime) -> Result<Rows> {
+    tasks_with(snapshot, Some(place), query, now, Snapshot::task_rows_shown)
 }
 
 /// [`tasks`] the query selects alone, never the completed subtasks a setting has a list show
 /// beneath them: what a glance counts and a search offers.
 pub(crate) fn tasks_selected(snapshot: &Snapshot, query: &str, now: &ZonedDateTime) -> Result<Rows> {
-    tasks_with(snapshot, query, now, Snapshot::task_rows_selected)
+    tasks_with(snapshot, None, query, now, Snapshot::task_rows_selected)
 }
 
 /// How a listing's rows are read: as a list shows them, or what the query selects alone.
 type RowsOf = fn(&Snapshot, &Expr, &Context<'_>, lumenna_core::filter::Sort, bool) -> Vec<Row>;
 
-fn tasks_with(snapshot: &Snapshot, query: &str, now: &ZonedDateTime, rows_of: RowsOf) -> Result<Rows> {
+fn tasks_with(snapshot: &Snapshot, place: Option<&Place>, query: &str, now: &ZonedDateTime, rows_of: RowsOf) -> Result<Rows> {
     let (expr, sort) = resolve::list_query(snapshot, query)?;
-    let cx = Context::new(snapshot, now);
+    let named = place.map(Place::named).unwrap_or_default();
+    let cx = Context::new(snapshot, now).within(named);
 
     let unresolved: Vec<Unresolved> = expr
         .unresolved(snapshot)
@@ -64,7 +76,8 @@ fn tasks_with(snapshot: &Snapshot, query: &str, now: &ZonedDateTime, rows_of: Ro
     let project = snapshot
         .projects
         .values()
-        .find(|p| p.deleted_at.is_none() && query.trim() == crate::project_reference(p.name.clone()));
+        .find(|p| p.deleted_at.is_none() && query.trim() == crate::project_reference(p.name.clone()))
+        .and_then(|p| named.project(snapshot, &p.name));
     let projected = match project {
         Some(project) => snapshot.project_rows(project.id, &expr, &cx, order),
         None => rows_of(snapshot, &expr, &cx, order, false),

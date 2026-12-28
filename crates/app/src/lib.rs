@@ -48,6 +48,7 @@ mod model;
 pub mod network;
 pub mod outline;
 pub mod proposal;
+pub mod route;
 pub mod screen;
 pub mod screen_actions;
 pub mod settings;
@@ -498,17 +499,12 @@ impl Lumenna {
     /// the tasks, Today the day, What Should I Work On? the day with its question asked. One
     /// this build does not know does nothing.
     fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
-        use lumenna_records::resolve;
         model.open = None;
         model.went += 1;
         match id {
             "new-task" => {
                 model.go(Place::Tasks);
                 render().and(self.typing(Typing::Open, model))
-            }
-            "today" => {
-                model.go(Place::Today);
-                render()
             }
             "what-now" => {
                 model.go(Place::Today);
@@ -529,27 +525,6 @@ impl Lumenna {
                     }
                     render().and(self.details(DetailsEvent::Show(id.to_owned()), model))
                 }
-                // By its identifier where it shares its name, else by its name.
-                Some((kind @ ("project" | "label" | "filter"), name)) => {
-                    let Some(store) = &model.store else {
-                        // Opened from outside before the store has come: the place, by its name.
-                        match kind {
-                            "project" => model.go(Place::Project(name.to_owned())),
-                            "label" => model.go(Place::Label(name.to_owned())),
-                            _ => return Command::done(),
-                        }
-                        return render();
-                    };
-                    let found = match kind {
-                        "project" => resolve::project(&store.snapshot, name).map(|p| (Place::Project(p.name.clone()), p.id.to_string())),
-                        "label" => resolve::label(&store.snapshot, name).map(|l| (Place::Label(l.name.clone()), l.id.to_string())),
-                        _ => resolve::filter(&store.snapshot, name)
-                            .map(|f| (Place::Filter { name: f.name.clone(), query: f.query.clone() }, f.id.to_string())),
-                    };
-                    let Ok((place, id)) = found else { return refused(lumenna_records::no_longer_here()) };
-                    model.go_to(place, &id);
-                    render()
-                }
                 // The Blocks list names a block's row by its series and first day.
                 Some(("block", series)) => {
                     model.go(Place::Blocks);
@@ -558,8 +533,28 @@ impl Lumenna {
                     model.hold(&row);
                     render()
                 }
-                _ => Command::done(),
+                // A place, as `Place::id` names it, or by a name an older build kept.
+                _ => match Place::of_id(other) {
+                    Some(place) => self.open_place(place, model),
+                    None => Command::done(),
+                },
             },
+        }
+    }
+
+    /// Opens `place` as the store has it now, or says that its record has gone, staying where the
+    /// person is. Before the store has come it is taken as it is named, and found as that arrives.
+    fn open_place(&self, place: Place, model: &mut Screen) -> Command<Effect, Event> {
+        let found = match &model.store {
+            Some(store) => place.found(&store.snapshot),
+            None => Ok(place),
+        };
+        match found {
+            Ok(place) => {
+                model.go(place);
+                render()
+            }
+            Err(error) => refused(error.message()),
         }
     }
 
@@ -740,7 +735,7 @@ impl Lumenna {
         // action, the question it asks, its answer — and anything else they do hands landing
         // back to the main list.
         match &event {
-            _ if matches!(on, Some(ActingOn::Row(_))) => {}
+            _ if matches!(on, Some(ActingOn::Row(_) | ActingOn::ScreenAction)) => {}
             _ if matches!(on, Some(ActingOn::Reminders)) => model.acting = Some(Side::Reminders),
             _ if let Some(ActingOn::Held(side, _)) = &on => model.acting = Some(*side),
             Event::Hold(side, _) => model.acting = Some(*side),
@@ -802,8 +797,7 @@ impl Lumenna {
             Event::Arrived(store) => self.arrived(store, model),
             Event::Open(place) => {
                 model.open = None;
-                model.go(place);
-                render()
+                self.open_place(place, model)
             }
             Event::Launch(id) => self.launch(&id, model),
             Event::Home => self.home(model),
@@ -821,7 +815,7 @@ impl Lumenna {
             Event::Perform(action) => self.perform(action, model),
             Event::Run(kinds) => self.run(kinds, model),
             Event::Key(id) => self.command(&id, model),
-            Event::Letter(letter) => self.letter(&letter, false, model),
+            Event::Letter(letter) => self.letter(&letter, braille::RowPressed::InHand, model),
             Event::FindLetter(letter) => self.find_letter(&letter, model),
             Event::ActOn(on, offered) => self.act_on(&on, &offered, model),
             Event::KeyOn(on, id) => self.key_on(&on, &id, model),
@@ -895,7 +889,8 @@ impl Lumenna {
                     return Command::done();
                 }
                 model.add_refused = None;
-                let (number, sent) = write(model, HostRequest::AddTask { text: text.clone() }, For::QuickAdd(text));
+                let named = model.line.as_ref().map_or_else(|| model.named_here(), |line| line.named);
+                let (number, sent) = write(model, HostRequest::AddTask { text: text.clone(), named }, For::QuickAdd(text));
                 model.adding = Some(number);
                 sent
             }

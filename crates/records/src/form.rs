@@ -29,7 +29,8 @@ pub struct TaskFields {
     pub priority: u8,
     /// How long it should take, `45m`. Empty for none.
     pub estimate: String,
-    /// The project, by name.
+    /// The project, by name, or by its identifier where one made before it has the name, as the
+    /// Project field's choices name each (`tree::project_options`).
     pub project: String,
     /// The section of its project it sits under, by name. Empty for none. A new project
     /// empties it, since a section is one project's (`lumenna_app`'s draft does so).
@@ -60,7 +61,7 @@ pub fn task_fields(task: TaskDetail) -> TaskFields {
         repeat: task.repetition.unwrap_or_default(),
         priority: task.priority,
         estimate: task.estimate_mins.map(|m| format!("{m}m")).unwrap_or_default(),
-        project: task.project.unwrap_or_default(),
+        project: task.project_choice.or(task.project).unwrap_or_default(),
         section: task.section.unwrap_or_default(),
         labels: task.labels.join(", "),
         notes: task.notes,
@@ -393,6 +394,7 @@ mod tests {
             title: "Write report".to_owned(),
             notes: "Two pages.".to_owned(),
             project: Some("Work".to_owned()),
+            project_choice: None,
             section: None,
             parent: None,
             priority: 2,

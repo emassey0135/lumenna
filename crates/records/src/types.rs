@@ -500,6 +500,10 @@ pub struct TaskDetail {
     /// The project it sits in, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Its project's identifier, where one made before it has its name: what the form's Project
+    /// field then holds, the name being the other's (`tree::project_choice`). Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_choice: Option<String>,
     /// The section of its project it sits under, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -597,6 +601,11 @@ impl TaskDetail {
             title: task.title.clone(),
             notes: task.notes.clone(),
             project: snapshot.projects.get(&task.project_id).map(|p| p.name.clone()),
+            project_choice: snapshot
+                .projects
+                .get(&task.project_id)
+                .map(|p| (crate::tree::project_choice(snapshot, p), &p.name))
+                .and_then(|(choice, name)| (choice != *name).then_some(choice)),
             section: snapshot.section_of(task).map(|s| s.name.clone()),
             parent: task.parent_id.map(|id| id.to_string()),
             priority: task.priority.as_u8(),

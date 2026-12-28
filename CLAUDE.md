@@ -107,11 +107,17 @@ crosses the FFI.
   `Item::actions`); every other row in a view carries its own `offered`. Host records keep
   `actions` whole, for `lum --json` and RPC. A shell hands one back with
   `Event::ActOn(ActingOn, Offered)`, naming its row: `Row(key)` of the place shown, `Held(side,
-  key)` in a side list, `Day`, `Details`, or `Reminders`. The app puts that row in hand, then
+  key)` in a side list, `Day`, `Details`, `Reminders`, `Settings`, or `ScreenAction` (one of the
+  screen's own actions listed among rows, as on Home, which no row's command acts on). The app puts that row in hand, then
   runs its action as it has it now, or refuses one it no longer offers (`not_offered`) or a row
   gone (`no_longer_here`). A `Form` one is opened by the shell for the row's own record. A shell
   cannot send `Perform` (`ShellEvent` leaves it out): a whole action is the app's own, so
   nothing a shell holds can run against a record as it was.
+- **Two projects or labels of one name are told apart, and merged only when asked**: a project
+  offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
+  others, each with what tells it apart; a label always does, one of its own name first
+  (`merge_projects`, `merge_labels`). It is a row's action, not a line of the Review: two projects
+  under different parents may share a name and mean it, and a line would ask again for good.
 - **What every client's forms share is the core's**, as free functions in `form.rs`:
   `task_fields`/`task_edit`, `block_fields`/`block_edit`/`new_block`, `parse_weight`, the
   `#"Home Office"` references. `task_edit` and `block_edit` hold only what changed: sending an
@@ -263,7 +269,10 @@ crosses the FFI.
   `redraw_at`, `logged`; `glance_current`, `glance_redraw_at` over the FFI).
   The widgets themselves are the core's too (`glance::widgets`, `glance_widgets()`): Now and
   Today, their names and descriptions in the picker and the parts each shows; a platform's
-  files written ahead (Android's strings, Windows' manifest) are checked against them.
+  files written ahead (Android's strings, Windows' manifest) are checked against them. A watch's
+  complications of the glance are `watch_complications()`: Now, and Timer, whose line is
+  `glance::timer_line` (`glance_timer_line`): the task and what is left or how long so far, or that
+  no timer runs, over the glance's own moments and `redraw_at`.
 - **A control outside the app is the core's** (`records::controls`, `controls()`): Control
   Center's, a Quick Settings tile, a watch's button or complication. The timer's shows
   `Device::timer_control` (running, what runs or would start, else why nothing would) and a press
@@ -294,8 +303,7 @@ crosses the FFI.
 - **What a platform's search finds is the core's** (`records::search`: `search_documents` for an
   index such as Spotlight's or AppSearch, `search_results(text)` for one that asks as the person
   types, such as GNOME Shell or KRunner): each a `SearchDocument` opened by its `launch`
-  (`task:<id>`, `project:<name>`, or its identifier where another has its name, …) through
-  `Event::Launch`. No platform decides what matches.
+  (`task:<id>`, `project:<id>`, …) through `Event::Launch`. No platform decides what matches.
 - **The ways in from outside are the core's** (`records::launch`, `Event::Launch(id)`): the
   icon's shortcuts, the Dock's menu, the Jump List, the desktop entry's actions, the manifest's
   shortcuts, in its order and words; the files written ahead are checked against it.
@@ -397,7 +405,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `Event::Key("delete")`, Enter `Key("open")`, a menu's Mark Done `Key("mark-done")`, and never a
   list of kinds of its own, so a command does the same everywhere: a row's action, the day's, or
   the app's own (quick add, a place, undo, a day). One the row lacks is refused in
-  `not_offered`'s words; the details take `DetailsEvent::Key`. **Enter is `Key("open")` on every
+  `not_offered`'s words. **Enter is `Key("open")` on every
   row of every platform**, never a choice per place: a task's details, a block's form, free
   time's new block, a cancelled day back, a trashed task restored, a device renamed, a project's
   section heading folded (an empty one renamed); on a place in the sidebar or on Home, the place
@@ -408,13 +416,19 @@ directly (8805659 is the last commit before the move). How the app works inside 
   itself. What Enter does on a row, for a screen reader to name its default action (TalkBack's
   double tap), is `keys::runs_on("open", offered)` (`key_runs_on` over the FFI). The menu bar and the tray's menu
   are the core's (`keys::MENUS`, `TRAY`, `menus()`, `tray_menu()`), and each row or day command's
-  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done). A
+  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done;
+  `DetailsView::commands` while focus is in the details). A
   platform adds only what is its own (Cut, Copy and Paste).
 - **A key or a letter pressed on a row is sent with its row** (`Event::KeyOn(ActingOn, id)`,
   `LetterOn(ActingOn, letter)`): the app puts that row in hand and runs it there, whatever list was
   acted from last, or refuses it (`no_longer_here`) where the row went as the key was pressed. Bare
-  `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name. `ActingOn::Details`
-  is the task the details show, for a key pressed in them.
+  `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name.
+- **Where a command goes is one rule, the app's** (`Screen::acted_on`), so a menu's command and its
+  key do the same on every platform: the details' task where focus is in the details; else the row in
+  hand, in the side list focus is in or the main list; else, with no row in hand, the details' task.
+  A shell says only where focus is, and never decides by the place shown: `KeyOn(ActingOn::Details,
+  id)` for a key or a menu's command while focus is in the details, bare `Key(id)` otherwise,
+  having sent `Focus` or `Hold` as focus moved in a list.
 - **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
   to Day's answer, a reminder's block shown (`ShowBlock`), a launch, and New Block, which from any place but Today and Blocks goes to today
   first. When it goes up a shell puts focus in the list, wherever focus was, though the place was
@@ -439,7 +453,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   kept with the notification), for every button but Replan. A list of reminders due opening looks back over the last day by
   the app's own clock (`DueEvent::LookBack`), never by the shell's arithmetic.
 - **A braille device's letters are the core's** (`lumenna_app::braille`): a letter per kind of
-  action (`action_letter`), per settings page and button (`page_letter`, `button_letter`), per
+  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`, `button_letter`), per
   reminder's button (`due_letter`), per screen's own action and Home's place (`ScreenAction::letter`,
   `HomePlace::letter`, `command_letter`), each asked for over the FFI by what a shell already
   holds: a shell shows it beside the thing, and presses it with `Event::Letter`, which runs the
@@ -461,7 +475,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
   opens, goes back, deletes and types, and how a row is found by letter, alone or as a capital),
   Home's places, the screen's own commands and the actions the rows shown offer, each by the
   keys that press its letter there; one whose letter has no press there, or whose press deletes
-  the row there (Space with D on a reader and the Speak), is a menu away and left out. No shell writes a key help.
+  the row there (Space with D on a reader and the Speak), is a menu away and left out: there Time Left is
+  the menu's alone. What a letter's press sends is `letter_event(device, letter, on)`, that deleting
+  among it, refused on one of Home's own actions. No shell writes a key help.
   A device reporting dots turns them into a letter by `braille_letter`, the core's own a to z and
   never the person's table: dot 7 or 8 in a chord is no letter. Erase Permanently has no letter. How the BrailleSense reads a line (its role in
   speech and on the cells, where its settings put it, a shortcut letter, a sign for a dialog or a
@@ -526,6 +542,12 @@ directly (8805659 is the last commit before the move). How the app works inside 
   sidebar row by its entry's `key`, a reminder by `id`, a device by `node_id`). A change made
   from one lands there; it stays where changes land only while the person goes on acting from
   it, and anything else hands landing back to the main list.
+- **Where the person was is kept as text the core reads** (`lumenna_app::route`: `route_id(route)`
+  for each screen open, `App::reopened(texts)` as the app starts again), for a platform that ends
+  the app in the background: a place by its record's identifier, a heading, a task's details,
+  settings and one of its pages, or a screen of the shell's own by its own text; what has gone, and
+  what was opened from it, is not opened. A shell opens a place with `Open` and a task with
+  `Details(Show)`, never with `Launch`, which moves focus and speaks as a way in from outside does.
 - **A shell follows the app's own moves between places**: when the app goes on from the place
   shown (a rename, a merge, a delete), the screen showing it goes too.
 - **A shell's clock is the shell's** (`Event::Clock`), for the sentences the core composes
@@ -538,9 +560,18 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **So is whether its list has checkboxes** (`Event::Checkboxes`): the list's lines then leave
   "completed" to the checkbox.
 - **A sidebar entry carries its `title` and `detail` beside its one line** (`SidebarEntry`,
-  `text`), so a sidebar that shows two lines never cuts the line apart; `SidebarEntry::key_of`
-  names a row by its kind alone, which is the first made where two places share a name (two
-  devices can each make a project called Work): a row is acted on by its own entry's `key`.
+  `text`), so a sidebar that shows two lines never cuts the line apart, and its `key`
+  (`SidebarEntry::key_of`, `sidebar_key` over the FFI), which names its place or heading and a
+  shell hands back.
+- **A project, a label and a saved filter are places by identifier** (`Place`, its `name` beside
+  it): two devices can each make a project called Work, and each is a place of its own, listing,
+  counting and taking new tasks for itself alone. A shell never finds a place by its name and
+  never makes a `Place` of one: it hands back the one a sidebar entry, a tab or the view gave it,
+  and keeps one as its text (`Place::id`, "project:<id>"; `Place::of_id` back). A text an older
+  build kept holds the name, which opens the one record that has it. The filter language and quick
+  add still go by name, as a person types them: in a place a shared name is that place's own
+  (`Place::named`, `filter::Named`), and elsewhere a query's is every record's, a line's the first
+  made's.
 - **A list's rows are named by `Item::key`**, not `row.id`: Upcoming has a task on each day it
   falls on, and each row is its own. `ViewModel::focus`, `Event::Focus` and `ActingOn::Row` are
   this key; `row.id` is the record's.

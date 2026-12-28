@@ -12,7 +12,7 @@
 use lumenna_records::ActionKind;
 use serde::{Deserialize, Serialize};
 
-use crate::ViewModel;
+use crate::{ActingOn, ShellEvent, ViewModel};
 use crate::words::{DeviceKey, ShellWords, ThisDevice, shell_words};
 use crate::Capitals;
 
@@ -97,6 +97,20 @@ pub fn letter_press(device: KeyDevice, letter: &str) -> LetterPress {
         LetterPress::Enter
     } else {
         rule.command
+    }
+}
+
+/// What pressing `letter` on `device` sends, by the keys [`letter_press`] says, with `on` under the
+/// cursor (`ActingOn::ScreenAction` for one of the screen's own actions, as Home lists them): the
+/// letter there, or the key that deletes where the device's press of that letter deletes the row.
+/// That is refused on what is no row, and never runs the letter's command there (Time Left on a
+/// reader), which the key help leaves to the menu.
+#[must_use]
+pub fn letter_event(device: KeyDevice, letter: &str, on: ActingOn) -> ShellEvent {
+    if !letter.is_empty() && rule(device).deletes == letter {
+        ShellEvent::KeyOn(on, "delete".to_owned())
+    } else {
+        ShellEvent::LetterOn(on, letter.to_owned())
     }
 }
 
@@ -359,6 +373,23 @@ mod tests {
         for device in [KeyDevice::BtSpeak, KeyDevice::Reader, KeyDevice::BrailleSense, KeyDevice::OrbitSpeak] {
             assert_eq!(letter_press(device, ","), LetterPress::Neither, "{device:?}");
         }
+    }
+
+    #[test]
+    fn a_letter_sends_its_command_but_where_its_press_deletes_which_no_key_help_names_for_a_command() {
+        for device in [KeyDevice::BtSpeak, KeyDevice::Reader, KeyDevice::BrailleSense, KeyDevice::OrbitSpeak] {
+            for letter in ('a'..='z').map(String::from) {
+                match letter_event(device, &letter, ActingOn::ScreenAction) {
+                    ShellEvent::KeyOn(on, id) => {
+                        assert_eq!((on, id.as_str()), (ActingOn::ScreenAction, "delete"));
+                        assert_eq!(press_name(device, &letter), None, "{device:?} {letter}");
+                    }
+                    sent => assert_eq!(sent, ShellEvent::LetterOn(ActingOn::ScreenAction, letter)),
+                }
+            }
+        }
+        assert!(matches!(letter_event(KeyDevice::Reader, "d", ActingOn::Day), ShellEvent::KeyOn(ActingOn::Day, _)));
+        assert!(matches!(letter_event(KeyDevice::BtSpeak, "d", ActingOn::Day), ShellEvent::LetterOn(ActingOn::Day, _)));
     }
 
     #[test]

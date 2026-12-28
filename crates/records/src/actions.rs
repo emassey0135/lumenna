@@ -94,7 +94,7 @@ pub enum ActionKind {
     Archive,
     /// Unarchive a project.
     Unarchive,
-    /// Merge a label into another.
+    /// Merge a label into another, or a project into the other of its name.
     MergeInto,
     /// Set a label's colour.
     Colour,
@@ -815,6 +815,11 @@ pub fn project(snapshot: &Snapshot, project: &Project) -> Vec<Action> {
     actions.push(a(K::MoveUnder, "Move Under").asking(pick(format!("Move {name} under"), "Move")));
     if project.parent_id.is_some() {
         actions.push(a(K::MoveToTopLevel, "Move to Top Level"));
+    }
+    // Only while another has its name, as when two devices each made one: offered, since two under
+    // different parents can share a name and mean it.
+    if !snapshot.namesakes_of(project).is_empty() {
+        actions.push(a(K::MergeInto, "Merge Into").asking(pick(format!("Merge {name} into"), "Merge")));
     }
     reorder(&mut actions, Subject::Project, &target, position_of(&ids, &project.id), ids.len());
     actions.push(weight);

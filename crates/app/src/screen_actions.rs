@@ -80,7 +80,7 @@ pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
         Place::Trash | Place::History | Place::Report => &["undo", "redo"],
         // The review lists what is due for a second look; nothing is added to it.
         Place::Review => &["undo", "redo"],
-        Place::Project(_) => &["new-task", "filter", "new-project-inside", "new-section", "undo", "redo"],
+        Place::Project { .. } => &["new-task", "filter", "new-project-inside", "new-section", "undo", "redo"],
         _ => &["new-task", "filter", "undo", "redo"],
     }
 }
@@ -105,9 +105,9 @@ pub fn every_kind_of_place() -> Vec<Place> {
         Place::Review,
         Place::Report,
         Place::Trash,
-        Place::Project(String::new()),
-        Place::Label(String::new()),
-        Place::Filter { name: String::new(), query: String::new() },
+        Place::Project { id: String::new(), name: String::new() },
+        Place::Label { id: String::new(), name: String::new() },
+        Place::Filter { id: String::new(), name: String::new(), query: String::new() },
     ]
 }
 
@@ -211,13 +211,11 @@ impl Screen {
     /// The first of the project shown's sidebar row's actions `wanted` takes.
     fn project_shown_offers(&self, wanted: impl Fn(&lumenna_records::Action) -> bool) -> Option<lumenna_records::Action> {
         let place = self.place();
-        if !matches!(place, Place::Project(_)) {
+        if !matches!(place, Place::Project { .. }) {
             return None;
         }
         let store = self.store.as_ref()?;
-        // Of two of one name, the one in hand in the sidebar, else the one its name finds.
-        let held = self.sidebar_held.key.clone().filter(|held| lumenna_records::places::is_key_of(held, &place));
-        let key = held.unwrap_or_else(|| SidebarEntry::key_of(&SidebarKind::Place(place)));
+        let key = SidebarEntry::key_of(&SidebarKind::Place(place));
         lumenna_records::places::sidebar(&store.snapshot, &store.now)
             .into_iter()
             .find(|entry| entry.key == key)

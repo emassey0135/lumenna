@@ -29,6 +29,7 @@
 //!   are reported with a nearest match, but only the label proceeds on confirmation.
 
 use jiff::ZonedDateTime;
+use lumenna_core::filter::Named;
 use lumenna_core::model::{Due, Priority};
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::suggest;
@@ -541,10 +542,16 @@ impl QuickAdd {
     /// Checks the parse against the store and resolves it against a clock.
     #[must_use]
     pub fn resolve(&self, snapshot: &Snapshot, now: &ZonedDateTime) -> Preview {
+        self.resolve_named(snapshot, now, Named::default())
+    }
+
+    /// [`resolve`](Self::resolve), typed in a place: a name two records share is the place's own.
+    #[must_use]
+    pub fn resolve_named(&self, snapshot: &Snapshot, now: &ZonedDateTime, named: Named) -> Preview {
         let mut diagnostics = Vec::new();
 
         let project = self.project.as_ref().and_then(|spanned| {
-            match snapshot.project_by_name(&spanned.value) {
+            match named.project(snapshot, &spanned.value) {
                 Some(project) => Some(project.id),
                 None => {
                     let names: Vec<&str> = snapshot
@@ -569,15 +576,15 @@ impl QuickAdd {
         let mut project = project;
         let mut section = None;
         if let Some(spanned) = &self.section {
-            let named = |s: &&lumenna_core::model::Section| {
+            let called = |s: &&lumenna_core::model::Section| {
                 s.deleted_at.is_none() && suggest::same_name(&s.name, &spanned.value)
             };
             let found = match (project, self.project.is_some()) {
-                (Some(project), _) => snapshot.sections_of(project).into_iter().find(named),
+                (Some(project), _) => snapshot.sections_of(project).into_iter().find(called),
                 (None, true) => None,
                 (None, false) => {
                     let inbox = snapshot.inbox().map(|p| p.id);
-                    let mut all: Vec<&lumenna_core::model::Section> = snapshot.sections.values().filter(named).collect();
+                    let mut all: Vec<&lumenna_core::model::Section> = snapshot.sections.values().filter(called).collect();
                     all.sort_by_key(|s| (Some(s.project_id) != inbox, s.order.clone(), s.id));
                     all.into_iter().next()
                 }
@@ -620,7 +627,7 @@ impl QuickAdd {
         let mut labels = Vec::new();
         let mut new_labels: Vec<String> = Vec::new();
         for spanned in &self.labels {
-            match snapshot.label_by_name(&spanned.value) {
+            match named.label(snapshot, &spanned.value) {
                 Some(label) => labels.push(label.id),
                 // Named twice, it is still one label to make.
                 None if new_labels.iter().any(|new| suggest::same_name(new, &spanned.value)) => {}

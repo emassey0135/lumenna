@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use bread_ui::{Ctx, Item, Key, MenuItem};
 use lumenna_app::braille::{self, LetteredMenu, RowMenu};
-use lumenna_app::key_help::{KeyDevice, LetterPress, letter_press};
+use lumenna_app::key_help::{KeyDevice, LetterPress, letter_event, letter_press};
 use lumenna_app::{ActingOn, Offered};
 use lumenna_ffi::ShellEvent;
 
@@ -39,38 +39,28 @@ fn every_letter() -> impl Iterator<Item = (String, Key)> {
 }
 
 /// `item` with every letter on its keys, each run through the app on the row it was pressed on
-/// (`holding`; none for a row of this app's own): the row's action of that letter, else the
-/// screen's, as the app has them.
-pub fn with_letters(mut item: Item<Lumenna>, holding: Option<&ActingOn>, offered: &[Offered]) -> Item<Lumenna> {
+/// (`on`; one of Home's own actions is `ActingOn::ScreenAction`): the row's action of that letter,
+/// else the screen's, as the app has them.
+pub fn with_letters(mut item: Item<Lumenna>, on: &ActingOn, offered: &[Offered]) -> Item<Lumenna> {
     let own: Rc<Vec<&str>> = Rc::new(offered.iter().filter_map(|o| braille::action_letter(o.kind)).collect());
-    let on = Rc::new(holding.cloned());
+    let on = Rc::new(on.clone());
     for (letter, key) in every_letter() {
         let (own, on) = (own.clone(), on.clone());
         item = item.hotkey(key, move |lumenna: &mut Lumenna, ui| {
-            // Space-D is the readers' Delete, as on HumanWare's other braille devices: the
-            // app's Delete on the row (`keys::what_runs`), which has no letter of its own.
-            match on.as_ref() {
-                Some(on) if letter == DELETE => lumenna.send(ShellEvent::KeyOn(on.clone(), "delete".to_owned())),
-                on => press_letter(lumenna, ui, &letter, on.as_ref(), own.contains(&letter.as_str())),
-            }
+            press_letter(lumenna, ui, &letter, &on, own.contains(&letter.as_str()));
         });
     }
     item
 }
 
-/// The letter whose chord is the readers' Delete key.
-const DELETE: &str = "d";
-
 /// A letter pressed: the shell's own screen action of that letter where the row has none, else
-/// the app's.
-fn press_letter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, letter: &str, on: Option<&ActingOn>, row_has: bool) {
+/// the app's, by the core's rule for a reader: Space with D is the readers' Delete, as on
+/// HumanWare's other braille devices.
+fn press_letter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, letter: &str, on: &ActingOn, row_has: bool) {
     let shells = lumenna.view.screen_actions.iter().find(|a| a.letter == letter && a.shell && a.enabled).map(|a| a.id.clone());
     match shells {
-        Some(id) if !row_has => run_command(lumenna, ui, &id, on),
-        _ => lumenna.send(match on {
-            Some(on) => ShellEvent::LetterOn(on.clone(), letter.to_owned()),
-            None => ShellEvent::Letter(letter.to_owned()),
-        }),
+        Some(id) if !row_has => run_command(lumenna, ui, &id, Some(on)),
+        _ => lumenna.send(letter_event(KeyDevice::Reader, letter, on.clone())),
     }
 }
 

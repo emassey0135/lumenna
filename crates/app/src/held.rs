@@ -38,6 +38,10 @@ pub enum ActingOn {
     Reminders,
     /// Settings open, the store's own actions: Erase Everything Deleted.
     Settings,
+    /// One of the screen's own actions listed among its rows, as Home lists New Task: no row of
+    /// the app's, so a letter pressed there runs what the screen gives it, and a command done to a
+    /// row is refused, never done to the row last in hand.
+    ScreenAction,
 }
 
 /// The place of a row in hand, kept for when it goes: the rows above it, nearest last. Its place
@@ -58,11 +62,6 @@ impl Spot {
         let at: HashMap<&String, usize> = keys.iter().enumerate().map(|(at, key)| (key, at)).collect();
         let after = self.0.iter().rev().find_map(|above| at.get(above)).map_or(0, |above| above + 1);
         Some(after.min(keys.len().checked_sub(1)?))
-    }
-
-    /// The place as far down `keys`, another listing than the one it was kept in.
-    pub(crate) fn as_far_down(&self, keys: &[String]) -> Self {
-        Self::of(keys, self.0.len().min(keys.len()))
     }
 }
 

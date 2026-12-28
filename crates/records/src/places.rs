@@ -5,14 +5,20 @@
 //! would shadow SwiftUI's in the Swift bindings.
 
 use jiff::ZonedDateTime;
+use lumenna_core::filter::Named;
+use lumenna_core::id::ProjectId;
+use lumenna_core::model::{Label, Project, SavedFilter};
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{LumennaError, Result};
 use crate::types::RowView;
 
 use crate::{label_reference, project_reference};
 
-/// Somewhere to go.
+/// Somewhere to go. A project, a label and a saved filter are named by their record's identifier,
+/// so two of one name (two devices can each make a project called Work before they sync) are two
+/// places; the name beside it is what the place is called, as the store last had it.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Place {
@@ -21,11 +27,23 @@ pub enum Place {
     /// Every open task.
     Tasks,
     /// One project's tasks.
-    Project(String),
+    Project {
+        /// The project's identifier.
+        id: String,
+        /// Its name.
+        name: String,
+    },
     /// The tasks wearing one label.
-    Label(String),
+    Label {
+        /// The label's identifier.
+        id: String,
+        /// Its name.
+        name: String,
+    },
     /// A saved filter's tasks.
     Filter {
+        /// The saved filter's identifier.
+        id: String,
         /// Its name.
         name: String,
         /// The query it runs.
@@ -49,12 +67,104 @@ pub enum Place {
 }
 
 impl Place {
+    /// `project`'s tasks.
+    #[must_use]
+    pub fn project(project: &Project) -> Self {
+        Self::Project { id: project.id.to_string(), name: project.name.clone() }
+    }
+
+    /// The tasks wearing `label`.
+    #[must_use]
+    pub fn label(label: &Label) -> Self {
+        Self::Label { id: label.id.to_string(), name: label.name.clone() }
+    }
+
+    /// What `filter` lists.
+    #[must_use]
+    pub fn filter(filter: &SavedFilter) -> Self {
+        Self::Filter { id: filter.id.to_string(), name: filter.name.clone(), query: filter.query.clone() }
+    }
+
+    /// The place as text, to keep and to hand back ([`Place::of_id`], `Event::Launch`): "today",
+    /// "project:<identifier>". It holds no name, so a rename leaves it as it was.
+    #[must_use]
+    pub fn id(&self) -> String {
+        match self {
+            Self::Today => "today".to_owned(),
+            Self::Tasks => "tasks".to_owned(),
+            Self::Project { id, .. } => format!("project:{id}"),
+            Self::Label { id, .. } => format!("label:{id}"),
+            Self::Filter { id, .. } => format!("filter:{id}"),
+            Self::Blocks => "blocks".to_owned(),
+            Self::Trash => "trash".to_owned(),
+            Self::History => "history".to_owned(),
+            Self::Upcoming => "upcoming".to_owned(),
+            Self::Review => "review".to_owned(),
+            Self::Report => "report".to_owned(),
+        }
+    }
+
+    /// The place `text` names, as [`Place::id`] wrote it. A project, label or saved filter has its
+    /// name only once it is [`found`](Self::found) in the store: until then what `text` held, which
+    /// from an older build is the name itself. None where `text` names no place.
+    #[must_use]
+    pub fn of_id(text: &str) -> Option<Self> {
+        Some(match text {
+            "today" => Self::Today,
+            "tasks" => Self::Tasks,
+            "blocks" => Self::Blocks,
+            "trash" => Self::Trash,
+            "history" => Self::History,
+            "upcoming" => Self::Upcoming,
+            "review" => Self::Review,
+            "report" => Self::Report,
+            _ => {
+                let (kind, id) = text.split_once(':').filter(|(_, id)| !id.is_empty())?;
+                // An identifier is no name to show while the store is still to come.
+                let name = if id.parse::<ProjectId>().is_ok() { String::new() } else { id.to_owned() };
+                let id = id.to_owned();
+                match kind {
+                    "project" => Self::Project { id, name },
+                    "label" => Self::Label { id, name },
+                    "filter" => Self::Filter { id, name, query: String::new() },
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    /// The place as the store has it now, by its record's identifier: renamed, by its new name; a
+    /// filter with its query now. What an older build kept holds a name where the identifier is,
+    /// and finds the one record that has it.
+    ///
+    /// # Errors
+    ///
+    /// If its record is gone, or a name kept is more than one record's.
+    pub fn found(&self, snapshot: &Snapshot) -> Result<Self> {
+        match self {
+            Self::Project { id, .. } => {
+                let live = snapshot.projects.values().filter(|p| p.deleted_at.is_none());
+                one("project", id, id.parse().ok().map(|id| snapshot.projects.get(&id).filter(|p| p.deleted_at.is_none())), live, |p| &p.name).map(Self::project)
+            }
+            Self::Label { id, .. } => {
+                let live = snapshot.labels.values().filter(|l| l.deleted_at.is_none());
+                one("label", id, id.parse().ok().map(|id| snapshot.labels.get(&id).filter(|l| l.deleted_at.is_none())), live, |l| &l.name).map(Self::label)
+            }
+            Self::Filter { id, .. } => {
+                let live = snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none());
+                one("saved filter", id, id.parse().ok().map(|id| snapshot.saved_filters.get(&id).filter(|f| f.deleted_at.is_none())), live, |f| &f.name)
+                    .map(Self::filter)
+            }
+            other => Ok(other.clone()),
+        }
+    }
+
     /// What the window and the list are called while it is shown.
     pub fn title(&self) -> String {
         match self {
             Self::Today => "Today".to_owned(),
             Self::Tasks => "Tasks".to_owned(),
-            Self::Project(name) | Self::Label(name) | Self::Filter { name, .. } => name.clone(),
+            Self::Project { name, .. } | Self::Label { name, .. } | Self::Filter { name, .. } => name.clone(),
             Self::Blocks => "Blocks".to_owned(),
             Self::Trash => "Trash".to_owned(),
             Self::History => "History".to_owned(),
@@ -64,24 +174,51 @@ impl Place {
         }
     }
 
-    /// The query a task list starts from.
+    /// The query a task list starts from, by name, as a person reads and types it. Read here, a
+    /// name that two records share is this place's own ([`Place::named`]).
     pub fn query(&self) -> String {
         match self {
-            Self::Project(name) => project_reference(name.clone()),
-            Self::Label(name) => label_reference(name.clone()),
+            Self::Project { name, .. } => project_reference(name.clone()),
+            Self::Label { name, .. } => label_reference(name.clone()),
             Self::Filter { query, .. } => query.clone(),
             Self::Trash => "deleted".to_owned(),
             Self::Today | Self::Tasks | Self::Blocks | Self::History | Self::Review | Self::Report | Self::Upcoming => String::new(),
         }
     }
 
-    /// What a new task typed here starts with, so it lands where it was added.
+    /// What a new task typed here starts with, so it lands where it was added: read as
+    /// [`query`](Self::query) is.
     pub fn quick_add_prefix(&self) -> String {
         match self {
-            Self::Project(name) => format!("{} ", project_reference(name.clone())),
-            Self::Label(name) => format!("{} ", label_reference(name.clone())),
+            Self::Project { name, .. } => format!("{} ", project_reference(name.clone())),
+            Self::Label { name, .. } => format!("{} ", label_reference(name.clone())),
             _ => String::new(),
         }
+    }
+
+    /// What a name two records share names here, in a query or a quick-add line: this place's
+    /// own record.
+    #[must_use]
+    pub fn named(&self) -> Named {
+        match self {
+            Self::Project { id, .. } => Named { project: id.parse().ok(), label: None },
+            Self::Label { id, .. } => Named { project: None, label: id.parse().ok() },
+            _ => Named::default(),
+        }
+    }
+}
+
+/// The record a place's `id` is: `by_id` where it reads as an identifier, else the one of `live`
+/// that has it for a name.
+fn one<'a, R: 'a>(kind: &str, id: &str, by_id: Option<Option<&'a R>>, live: impl Iterator<Item = &'a R>, name: impl Fn(&R) -> &String) -> Result<&'a R> {
+    if let Some(found) = by_id {
+        return found.ok_or_else(|| LumennaError::new(crate::no_longer_here()));
+    }
+    let mut called = live.filter(|record| lumenna_core::suggest::same_name(name(record), id));
+    match (called.next(), called.next()) {
+        (Some(one), None) => Ok(one),
+        (Some(_), Some(_)) => Err(LumennaError::new(format!("More than one {kind} is called {id}. Open the one you mean from the list of places."))),
+        (None, _) => Err(LumennaError::new(crate::no_longer_here())),
     }
 }
 
@@ -203,46 +340,14 @@ impl SidebarEntry {
         self.key.clone()
     }
 
-    /// What identifies a row of this kind, whether or not one is listed: of the places of one
-    /// name (two devices can each make a project called Work), the first made ([`record_keys`]).
+    /// What identifies a row of this kind, whether or not one is listed.
     #[must_use]
     pub fn key_of(kind: &SidebarKind) -> String {
         match kind {
             SidebarKind::Group(group) => format!("group:{group:?}"),
-            SidebarKind::Place(place) => format!("place:{place:?}"),
+            SidebarKind::Place(place) => format!("place:{}", place.id()),
         }
     }
-}
-
-/// The sidebar key of every project, label and saved filter listed, by its identifier. A place is
-/// named by its name, so of those sharing one (a filter its query too) the first made has the
-/// key [`SidebarEntry::key_of`] gives, as it is the one the name finds, and each other its own
-/// identifier after that: what is done to a row is done to the record it shows.
-#[must_use]
-pub fn record_keys(snapshot: &Snapshot) -> std::collections::BTreeMap<String, String> {
-    let projects = snapshot.projects.values().filter(|p| p.deleted_at.is_none()).map(|p| (p.id.to_string(), Place::Project(p.name.clone())));
-    let labels = snapshot.labels.values().filter(|l| l.deleted_at.is_none()).map(|l| (l.id.to_string(), Place::Label(l.name.clone())));
-    let filters = snapshot
-        .saved_filters
-        .values()
-        .filter(|f| f.deleted_at.is_none())
-        .map(|f| (f.id.to_string(), Place::Filter { name: f.name.clone(), query: f.query.clone() }));
-    let mut taken = std::collections::BTreeSet::new();
-    projects
-        .chain(labels)
-        .chain(filters)
-        .map(|(id, place)| {
-            let key = SidebarEntry::key_of(&SidebarKind::Place(place));
-            let key = if taken.insert(key.clone()) { key } else { format!("{key}#{id}") };
-            (id, key)
-        })
-        .collect()
-}
-
-/// Whether `key` is a sidebar row's of `place`: its own, or that of another of its name.
-#[must_use]
-pub fn is_key_of(key: &str, place: &Place) -> bool {
-    key.strip_prefix(&SidebarEntry::key_of(&SidebarKind::Place(place.clone()))).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
 }
 
 /// A place in the sidebar, with what is in it: "Work, 3 tasks".
@@ -264,7 +369,6 @@ pub struct Places {
 }
 
 crate::announced!(Places);
-
 
 /// What a place is called while it is shown.
 #[must_use]
@@ -301,20 +405,12 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
         row.value.iter().cloned().chain(row.state.iter().cloned()).collect::<Vec<_>>().join(", ")
     };
 
-    let mut keys = record_keys(snapshot);
-    let mut key_of = |entry: &mut SidebarEntry, id: &str| {
-        if let Some(key) = keys.remove(id) {
-            entry.key = key;
-        }
-    };
-
     // Upcoming beside Today, the days after it.
     let mut entries = vec![place(Place::Today, "", 0), place(Place::Upcoming, "", 0), place(Place::Tasks, "", 0)];
 
     entries.push(group(SidebarGroup::Projects, "Projects"));
     for row in crate::lists::projects(snapshot).map(|r| r.rows).unwrap_or_default() {
-        let mut entry = place(Place::Project(row.title.clone()), &detail(&row), row.depth + 1);
-        key_of(&mut entry, &row.id);
+        let mut entry = place(Place::Project { id: row.id.clone(), name: row.title.clone() }, &detail(&row), row.depth + 1);
         entry.archived = row.state.iter().any(|s| s == "archived");
         entry.swatch = row.swatch;
         entry.emoji = row.emoji;
@@ -324,8 +420,7 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
 
     entries.push(group(SidebarGroup::Labels, "Labels"));
     for row in crate::lists::labels(snapshot).map(|r| r.rows).unwrap_or_default() {
-        let mut entry = place(Place::Label(row.title.clone()), &detail(&row), 1);
-        key_of(&mut entry, &row.id);
+        let mut entry = place(Place::Label { id: row.id.clone(), name: row.title.clone() }, &detail(&row), 1);
         entry.swatch = row.swatch;
         entry.actions = row.actions;
         entries.push(entry);
@@ -334,8 +429,7 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
     entries.push(group(SidebarGroup::Filters, "Saved Filters"));
     for filter in crate::lists::filters(snapshot).map(|f| f.filters).unwrap_or_default() {
         let detail = filter.colour.as_ref().map_or_else(|| filter.query.clone(), |colour| format!("{}, {colour}", filter.query));
-        let mut entry = place(Place::Filter { name: filter.name, query: filter.query }, &detail, 1);
-        key_of(&mut entry, &filter.id);
+        let mut entry = place(Place::Filter { id: filter.id, name: filter.name, query: filter.query }, &detail, 1);
         entry.swatch = filter.swatch;
         entry.actions = filter.actions;
         entries.push(entry);

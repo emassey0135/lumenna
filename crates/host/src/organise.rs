@@ -114,6 +114,23 @@ impl Lumenna {
         })
     }
 
+    /// Folds one project into another: its tasks, sections and subprojects move there, and it goes
+    /// to the trash. For two of one name, as two devices each make one.
+    ///
+    /// # Errors
+    ///
+    /// If either project does not exist, or is the Inbox.
+    pub fn merge_projects(&self, from: &str, into: &str) -> Result<Change> {
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let (loser, winner) = (resolve::project(&snapshot, from)?, resolve::project(&snapshot, into)?);
+            if loser.is_inbox || winner.is_inbox {
+                return Err(LumennaError::new("the Inbox cannot be merged"));
+            }
+            record(store, &edit::merge_projects(&snapshot, loser.id, winner.id)?)
+        })
+    }
+
     /// Sets a project's urgency multiplier, or has it inherit its parent's again.
     ///
     /// This is not a second priority. Task priority is how much one item matters; weight is
