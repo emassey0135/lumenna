@@ -907,3 +907,20 @@ fn a_pick_refused_is_asked_again() {
     flow.choose("Call the bank");
     assert_eq!(flow.top().kind, Kind::Choice, "asked again: {:?}", flow.reader.said);
 }
+
+#[test]
+fn space_with_s_on_a_place_of_home_opens_settings_once() {
+    let mut flow = Flow::start();
+    flow.focus("Tasks");
+    flow.key(Key::space('s'));
+    assert_eq!(flow.reader.stack.len(), 2, "the settings, over Home");
+    let page = flow.rows().into_iter().find(|row| row.starts_with("Planning")).expect("a page");
+    flow.enter(page.split(',').next().unwrap_or_default());
+    flow.exit();
+    flow.exit();
+    assert_eq!(flow.reader.stack.len(), 1, "Home again");
+    assert!(flow.lumenna.view.settings.is_none());
+    flow.focus("Tasks");
+    flow.key(Key::space('s'));
+    assert!(flow.rows().iter().any(|row| row.starts_with("Planning")), "and again: {:?}", flow.rows());
+}

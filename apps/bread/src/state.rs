@@ -159,12 +159,17 @@ impl Lumenna {
             turn.said
         ));
         let refused = turn.view.refusals != self.view.refusals;
+        let settings = self.view.settings.is_none() && turn.view.settings.is_some();
         self.view = turn.view;
         self.lines = turn.lines;
         self.described = turn.described;
         self.follow(ui);
         self.follow_clock();
         crate::opened::follow(self, ui);
+        if settings && self.settings_open == 0 {
+            // Opened by the app: by its letter on Home.
+            crate::settings::open(self, ui);
+        }
         crate::devices::ask_words(self, ui);
         crate::due::notify(self, ui);
         for file in turn.files {
