@@ -2071,9 +2071,9 @@ fn removes(change: &Change) -> Option<(DocId, &'static str, String)> {
     }
 }
 
-/// A record an edit removed, as it stood, for the edit's undo to write back: what the model
-/// holds is put back by the undo itself, and this keeps what it does not (fields a newer build
-/// wrote).
+/// A record an edit removed, as it stood, for the edit's undo to write back, or one an import
+/// creates, as the file has it: what the model holds is written by the edit itself, and this
+/// keeps what it does not (fields a newer build wrote).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Removed {
     doc: DocId,
@@ -2083,6 +2083,11 @@ pub struct Removed {
 }
 
 impl Removed {
+    /// Which record it is, as [`Documents::erased_by`] names it.
+    pub(crate) fn name(&self) -> String {
+        format!("{}/{}", self.collection, self.key)
+    }
+
     /// As JSON, for the undo history.
     #[must_use]
     pub fn to_json(&self) -> serde_json::Value {
@@ -2126,8 +2131,8 @@ impl Documents {
         edit
     }
 
-    /// Keeps each of `removed` to write back first should its record be created again: by the
-    /// undo about to be applied. [`forget_revived`](Self::forget_revived) after it.
+    /// Keeps each of `removed` to write back first should its record be created: by the undo or
+    /// the import about to be applied. [`forget_revived`](Self::forget_revived) after it.
     pub fn revive(&mut self, removed: Vec<Removed>) {
         for removed in removed {
             self.get_mut(removed.doc).revive(removed.collection, removed.key, removed.raw);

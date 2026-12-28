@@ -280,8 +280,8 @@ impl Lumenna {
         // Told, so a repair the import made necessary is said on its own answer.
         self.told(|store| {
             self.merged();
-            let report = store.import(&imported)?;
-            fold_inbox(store)?;
+            let called = file.file_name().unwrap_or(file.as_os_str());
+            let report = store.import(&imported, &format!("Imported {}", called.display()))?;
             let announcement = if imported.is_empty() {
                 format!("{} holds nothing to import", file.display())
             } else {
@@ -349,7 +349,8 @@ fn restore_bytes(store: &mut Store, file: &Path, bytes: &[u8]) -> Result<Restore
     Ok(done)
 }
 
-/// An export from a store with its own Inbox, or a backup of one, brings a second Inbox in.
+/// A backup of a store with its own Inbox brings a second Inbox in ([`Store::import`] folds an
+/// export's itself).
 /// Folding it is the app's doing, not the person's, so it is not recorded for undo.
 fn fold_inbox(store: &mut Store) -> Result<()> {
     let edit = edit::adopt_inbox(&repaired(store));

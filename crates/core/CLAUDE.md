@@ -7,8 +7,9 @@ Read when working in `crates/core/` (and on reminders, the planner and urgency i
 `core::edit` computes an `Edit` (before/after record pairs) and `store` applies it. Core
 writes nothing, so every rule is testable against plain structs.
 
-- **What the app does for the person** (folding a legacy Inbox, import, restore) uses
-  `Store::apply` and is not recorded; everything the person does is `Store::apply_recorded`.
+- **What the app does for the person** (folding a legacy Inbox, restoring a backup) is not
+  recorded; everything the person does is, through `Store::apply_recorded`, a whole JSON import
+  one step of it (`Store::import`).
 - **Undo never rewinds**: Automerge gives history, not undo, and rewinding would discard
   concurrent remote changes. **Rebased**: only fields still holding what the edit set go back;
   the rest are kept and reported, so the stack never jams on a conflict.

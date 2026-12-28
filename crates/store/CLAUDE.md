@@ -223,8 +223,10 @@ Kept apart in code, commands and wording, because confusing them is how someone 
   (`backup::Written::pruning_failed`, which the host says as a notice).
 - **An export** (`store::export`) is current state only. JSON is complete and versioned
   (`export::VERSION`), keeps identifiers, and is what import reads; Markdown, org and ics
-  are for reading only. **A field added to the model must be added to `export/json.rs`**,
-  or `crates/store/tests/export.rs`, which round-trips every field, fails.
+  are for reading only. An import is one edit, one step to undo, whose entry in the history holds
+  every record it changed, before and after (about 530 bytes a task). **A field added to the
+  model must be added to `export/json.rs`**, or `crates/store/tests/export.rs`, which
+  round-trips every field, fails.
 - Automatic backups go to `<profile>-backups` beside the profile, never inside it, `0600`,
   pruned beyond `backup-keep`. `backup-dir`, `backup-keep` and `backup-every` are **device
   settings** (`<profile>/device-settings`, the host's `DEVICE_KEYS`) and never sync.

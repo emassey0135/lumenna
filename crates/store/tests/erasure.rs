@@ -502,7 +502,7 @@ fn an_export_from_before_an_erasure_does_not_bring_back_what_was_erased() {
     let json = lumenna_store::export::export_json(&store.snapshot().0, jiff::Timestamp::now());
 
     erase(&mut store, &secret);
-    let report = store.import(&lumenna_store::export::parse_json(&json).unwrap()).unwrap();
+    let report = store.import(&lumenna_store::export::parse_json(&json).unwrap(), "Imported").unwrap();
     assert_eq!(titles(&mut store), ["the groceries"]);
     assert!(store.snapshot().0.completions.is_empty(), "nor anything of the erased task's");
     assert_eq!(report.erased, 2, "{report:?}");
@@ -523,7 +523,7 @@ fn importing_an_old_export_cannot_restore_a_reminder_of_an_erased_task() {
 
     erase(&mut store, &secret);
     assert!(store.snapshot().0.reminders.is_empty());
-    let report = store.import(&lumenna_store::export::parse_json(&exported).unwrap()).unwrap();
+    let report = store.import(&lumenna_store::export::parse_json(&exported).unwrap(), "Imported").unwrap();
     assert_eq!((report.created, report.erased), (0, 2), "the task and its reminder are both passed over");
     assert!(Store::open(&path).unwrap().snapshot().0.reminders.is_empty());
 }

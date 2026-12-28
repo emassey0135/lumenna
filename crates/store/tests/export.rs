@@ -314,7 +314,7 @@ fn an_export_round_trips_everything_but_the_trash() {
 
     let imported = parse_json(&json).unwrap();
     let mut fresh = Store::open_in_memory().unwrap();
-    let report = fresh.import(&imported).unwrap();
+    let report = fresh.import(&imported, "Imported").unwrap();
     assert_eq!(report.skipped, 0);
     let rebuilt = everything(&mut fresh);
 
@@ -344,14 +344,73 @@ fn importing_the_same_export_twice_changes_nothing_the_second_time() {
     let imported = parse_json(&json).unwrap();
 
     let mut fresh = Store::open_in_memory().unwrap();
-    let first = fresh.import(&imported).unwrap();
+    let first = fresh.import(&imported, "Imported").unwrap();
     assert!(first.created > 0);
-    let second = fresh.import(&imported).unwrap();
+    let second = fresh.import(&imported, "Imported").unwrap();
     assert_eq!((second.created, second.updated), (0, 0));
 
     // Onto the store it came from, only what changed since goes back.
-    let again = store.import(&imported).unwrap();
+    let again = store.import(&imported, "Imported").unwrap();
     assert_eq!((again.created, again.updated), (0, 0));
+}
+
+#[test]
+fn an_import_is_one_step_undone_whole_and_redone_whole() {
+    let Populated { store: mut elsewhere, .. } = populated();
+    let json = export_json(&everything(&mut elsewhere), now());
+    let imported = parse_json(&json).unwrap();
+
+    let mut store = Store::open_in_memory().unwrap();
+    // One of the file's tasks is here already, under another name, and one of our own.
+    let shared = imported.tasks[0].clone();
+    let ours = Task { title: "Renamed here".into(), ..shared.clone() };
+    let own = Task::new(ProjectId::INBOX, "Only here", OrderKey::middle());
+    store.write(|docs| docs.put_task(&ours, None).and_then(|()| docs.put_task(&own, None))).unwrap();
+    let before = everything(&mut store);
+    assert!(store.import(&imported, "Imported plans.json").unwrap().created > 10);
+    let after = everything(&mut store);
+    assert_eq!(after.tasks[&shared.id], shared);
+    assert_eq!(store.undo_depths().unwrap(), (1, 0), "one step");
+
+    let lumenna_store::undo::Step::Done(undone) = store.undo().unwrap() else { panic!("nothing to undo") };
+    assert_eq!((undone.description.as_str(), undone.kept), ("Imported plans.json", vec![]));
+    assert_eq!(everything(&mut store), before);
+    store.redo().unwrap();
+    assert_eq!(everything(&mut store), after);
+}
+
+#[test]
+fn undoing_an_import_keeps_what_was_done_to_it_since() {
+    let Populated { store: mut elsewhere, .. } = populated();
+    let imported = parse_json(&export_json(&everything(&mut elsewhere), now())).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store.import(&imported, "Imported plans.json").unwrap();
+    let before = imported.tasks[0].clone();
+    let after = Task { notes: "Written since".into(), ..before.clone() };
+    store.write(|docs| docs.put_task(&after, Some(&before))).unwrap();
+    let lumenna_store::undo::Step::Done(undone) = store.undo().unwrap() else { panic!("nothing to undo") };
+    assert_eq!(undone.kept.len(), 1, "{:?}", undone.kept);
+    let left = everything(&mut store);
+    assert_eq!(left.tasks.into_values().collect::<Vec<_>>(), [after]);
+}
+
+#[test]
+fn an_inbox_of_the_files_own_joins_this_one_in_the_same_step() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut elsewhere = store.snapshot().0;
+    let mut inbox = elsewhere.projects[&ProjectId::INBOX].clone();
+    inbox.id = ProjectId::new();
+    let task = Task::new(inbox.id, "From long ago", OrderKey::middle());
+    elsewhere.projects = [(inbox.id, inbox.clone())].into();
+    elsewhere.tasks = [(task.id, task.clone())].into();
+    let imported = parse_json(&export_json(&elsewhere, now())).unwrap();
+    let before = everything(&mut store);
+    store.import(&imported, "Imported old.json").unwrap();
+    let now = everything(&mut store);
+    assert_eq!(now.tasks[&task.id].project_id, ProjectId::INBOX);
+    assert!(!now.projects[&inbox.id].is_inbox && now.projects[&inbox.id].deleted_at.is_some());
+    store.undo().unwrap();
+    assert_eq!(everything(&mut store), before);
 }
 
 #[test]
@@ -543,7 +602,7 @@ fn importing_a_one_off_block_into_another_year_moves_its_sittings_and_logged_sec
     moved.start_date = date(2027, 1, 2);
     moved.end_date = Some(moved.start_date);
     let exported = export_json(&elsewhere, jiff::Timestamp::now());
-    store.import(&parse_json(&exported).unwrap()).unwrap();
+    store.import(&parse_json(&exported).unwrap(), "Imported").unwrap();
 
     let in_year = |year: i16| {
         let mut store = Store::open(&path).unwrap();

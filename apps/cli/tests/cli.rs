@@ -862,14 +862,14 @@ fn undo_keeps_what_has_changed_since_and_says_so() {
     lum.ok(&["task", "list"]);
     lum.ok(&["task", "edit", "1", "--priority", "1", "--title", "review the PR"]);
 
-    // A later title change from outside this device's history — an import stands in for one
-    // merged from another device.
-    let beside = tempfile::tempdir().unwrap();
-    let export = beside.path().join("now.json");
-    lum.ok(&["export", "--output", export.to_str().unwrap()]);
-    let changed = std::fs::read_to_string(&export).unwrap().replace("review the PR", "review PR 42");
-    std::fs::write(&export, changed).unwrap();
-    lum.ok(&["import", export.to_str().unwrap()]);
+    // A later title change from outside this device's history, as one merged from another
+    // device is.
+    let mut store = lumenna_store::Store::open(&lum.path().join("lumenna.sqlite")).unwrap();
+    let before = store.snapshot().0.tasks.into_values().next().unwrap();
+    let mut after = before.clone();
+    after.title = "review PR 42".to_owned();
+    store.write(|docs| docs.put_task(&after, Some(&before))).unwrap();
+    drop(store);
 
     let result = lum.run(&["undo"]);
     assert!(result.ok, "{}", result.stderr);
