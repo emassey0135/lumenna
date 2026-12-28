@@ -86,7 +86,7 @@ pub fn day_actions(plan: &Plan, what_now: bool) -> Vec<Action> {
         clear.question = Question::Confirm {
             title: "Clear the rest of the day?".to_owned(),
             message: format!(
-                "{} {} cleared for today: a repeating one is cancelled for today alone, one that happens once goes to the trash. Undo brings them back.",
+                "{} {} cleared for today: a repeating one is cancelled for today alone, one that happens once is deleted. Undo brings them back.",
                 crate::words::capitalised(&count_line(later, "block")),
                 if later == 1 { "is" } else { "are" }
             ),

@@ -70,8 +70,8 @@ pub fn background_words(kind: BackgroundKind) -> BackgroundWords {
         ),
         BackgroundKind::DesktopSignIn => (
             "Open Lumenna when you sign in, in the background",
-            "Lumenna keeps running after its window is closed, so it syncs and reminds you. Start it again, from \
-             the menu or with lumenna-gtk, to bring the window back.",
+            "Lumenna keeps running after its window is closed, so it syncs and reminds you. Open it again to \
+             bring the window back.",
             "Lumenna opens when you sign in",
             "Lumenna no longer opens when you sign in",
         ),
@@ -116,5 +116,16 @@ pub fn background_setting(kind: BackgroundKind, on: bool) -> Setting {
         options: vec![option("true", "On"), option("false", "Off")],
         syncs: false,
         hint: words.hint,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_instructions_do_not_name_an_executable() {
+        let words = background_words(BackgroundKind::DesktopSignIn);
+        assert!(!words.hint.contains("lumenna-"), "{}", words.hint);
     }
 }

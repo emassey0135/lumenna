@@ -63,7 +63,7 @@ pub const ENERGY_HINT: &str =
     "What it takes of your energy. Planning puts demanding work in your best hours and plans less on a low day. Not rated counts as medium.";
 
 /// What the block form says under its hours.
-pub const HOURS_HINT: &str = "Whether this is when your energy is best or worst, for planning demanding work. Ordinary leaves it to the time of day in Planning's settings.";
+pub const HOURS_HINT: &str = "Whether this is when your energy is best or worst, for planning demanding work. Ordinary leaves it to the time of day in Energy's settings.";
 
 /// One reason the planner gives for or against a task, from how its energy meets the hours or
 /// the day: whether it counts for it, and its words.
@@ -234,6 +234,12 @@ pub fn capacity_options() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hours_hint_names_the_page_that_holds_the_hours() {
+        let page = crate::fields::settings_pages(false, false).into_iter().find(|p| p.keys.iter().any(|k| k == "best-hours")).unwrap();
+        assert!(HOURS_HINT.contains(&format!("{}'s settings", page.title)), "{HOURS_HINT}");
+    }
 
     #[test]
     fn a_low_day_says_what_it_has_room_for_against_the_usual() {
