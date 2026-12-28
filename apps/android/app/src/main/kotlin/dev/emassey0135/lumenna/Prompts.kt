@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -57,6 +58,8 @@ fun AskText(
     label: String,
     action: String,
     initial: String = "",
+    /** Which question it is, so a new one starts afresh and the same one keeps what was typed, the screens closed meanwhile too. */
+    question: UInt = 0u,
     example: String = "",
     hint: String? = null,
     number: Boolean = false,
@@ -72,7 +75,7 @@ fun AskText(
     dismiss: () -> Unit,
     done: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    var text by rememberSaveable(question.toInt(), stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = dismiss,

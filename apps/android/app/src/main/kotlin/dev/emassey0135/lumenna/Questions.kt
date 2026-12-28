@@ -48,7 +48,8 @@ fun AppQuestions(core: Core, form: (Action) -> Unit) {
             ) { answer(Answer.Yes) }
             is Question.Text -> AskText(
                 question.title, question.label, question.yes,
-                initial = question.initial,
+                initial = asking.typed ?: question.initial,
+                question = asking.number,
                 // A refused answer stays, with what was typed, and the app's reason beneath it.
                 hint = question.hint.ifEmpty { null },
                 refusal = asking.refusal,

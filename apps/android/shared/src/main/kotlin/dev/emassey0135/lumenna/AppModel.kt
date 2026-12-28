@@ -10,10 +10,10 @@ import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Turn
 import dev.emassey0135.lumenna.app.ViewModel
 import dev.emassey0135.lumenna.app.SaveFile
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -78,10 +78,13 @@ class AppModel(
         }
     }
 
-    private val saving = MutableSharedFlow<SaveFile>(extraBufferCapacity = 4)
+    private val saving = Channel<SaveFile>(Channel.UNLIMITED)
 
-    /** Files the app made for the person to keep — a backup, an export — for a screen to save where they choose. */
-    val files: SharedFlow<SaveFile> = saving.asSharedFlow()
+    /**
+     * Files the app made for the person to keep — a backup, an export — for the one screen that
+     * saves them where they choose, each once. One made while Android has the screens closed waits.
+     */
+    val files: Flow<SaveFile> = saving.receiveAsFlow()
 
     /** What to draw: the view model as the app last left it. */
     val view: StateFlow<ViewModel?> = shown.asStateFlow()
@@ -121,6 +124,15 @@ class AppModel(
     fun send(event: ShellEvent) {
         if (event is ShellEvent.Open) opening.of(event.field0)
         app.send(event)
+    }
+
+    /**
+     * Opens [place] for the screen that draws it, unless the app shows it already with a question
+     * open: that screen made again beneath the question's dialog, and opening it would close it.
+     */
+    fun open(place: dev.emassey0135.lumenna.app.Place) {
+        val now = shown.value
+        if (now?.asking == null || now.place != place) send(ShellEvent.Open(place))
     }
 
     /** The last [ViewModel.went] a list has answered. */
@@ -203,7 +215,7 @@ class AppModel(
             // No list showing to land: say it anyway, a moment on.
             main.postDelayed({ core.release() }, 1500)
         }
-        turn.files.forEach { saving.tryEmit(it) }
+        turn.files.forEach { saving.trySend(it) }
         turn.said.forEach(core::report)
         described?.invoke(turn.described)
         drawn.value += 1

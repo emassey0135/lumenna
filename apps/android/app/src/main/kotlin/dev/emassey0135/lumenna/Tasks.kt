@@ -99,7 +99,7 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
     val app = core.app
     val view by app.view.collectAsState()
     // This screen's place is the app's while it is in front; back on it, the place again.
-    LaunchedEffect(screen.place) { app.send(ShellEvent.Open(screen.place)) }
+    LaunchedEffect(screen.place) { app.open(screen.place) }
     val here = view?.takeIf { it.place == screen.place }
     val list = here?.list
     val worded by app.lines.collectAsState()

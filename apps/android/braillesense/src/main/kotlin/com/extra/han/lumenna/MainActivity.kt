@@ -26,6 +26,7 @@ import dev.emassey0135.braillesense.session.Foreground
 import dev.emassey0135.braillesense.files.PickedFile
 import dev.emassey0135.braillesense.session.BrailleSenseSession
 import dev.emassey0135.braillesense.ui.SettingsReadings
+import dev.emassey0135.lumenna.Choosing
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Front
 import dev.emassey0135.lumenna.Launching
@@ -60,25 +61,28 @@ class MainActivity : ComponentActivity(), Host {
     /** Coming to the front and leaving it, as far as syncing and the store are concerned. */
     private val syncing by lazy { core.getOrNull()?.let { Front(this, it, PLATFORM) } }
 
-    // What a file chosen in the File Manager goes to, and the folder the last one was in.
-    private var picking: ((PickedFile) -> Unit)? = null
+    // What is being chosen in the File Manager, and the folder the last one was in: both in the
+    // saved state, since Android may close this activity behind it.
+    private var choosing: Choosing? = null
     private var folder: String? = null
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val then = picking
-        picking = null
-        val file = FilePicker.picked(result.resultCode, result.data) ?: return@registerForActivityResult
+        val asked = choosing
+        choosing = null
+        val file = FilePicker.picked(result.resultCode, result.data)
+        if (file == null) {
+            if (asked?.what == Choosing.What.SAVE) Files.unstage(this, asked.of)
+            return@registerForActivityResult
+        }
         folder = file.parent
-        then?.invoke(file)
+        asked?.let { chosen(it, file) }
     }
 
     // Android's own picker, only where the File Manager cannot be started.
-    private var saving: SaveFile? = null
-
     private val save = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
-        val file = saving ?: return@registerForActivityResult
-        saving = null
-        if (uri == null) return@registerForActivityResult
-        core.getOrNull()?.let { Files.save(this, it, file, uri) }
+        val kept = choosing?.of ?: return@registerForActivityResult
+        choosing = null
+        if (uri == null) return@registerForActivityResult Files.unstage(this, kept)
+        core.getOrNull()?.let { Files.saveStaged(this, it, kept, uri) }
     }
 
     private val open = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -93,6 +97,8 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        choosing = Choosing.from(savedInstanceState)
+        folder = savedInstanceState?.getString(FOLDER)
         screen = TextView(this).apply {
             textSize = 28f
             setPadding(32, 32, 32, 32)
@@ -137,6 +143,12 @@ class MainActivity : ComponentActivity(), Host {
         lifecycleScope.launch { opened.announcements.collect { shown.announce(it) } }
         lifecycleScope.launch { opened.app.files.collect(::saveFile) }
         handle(Launching.unanswered(intent, savedInstanceState))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        choosing?.into(outState)
+        outState.putString(FOLDER, folder)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -206,27 +218,47 @@ class MainActivity : ComponentActivity(), Host {
     // on the cells and in speech; Android's picker only where it cannot be started.
 
     /**
-     * Asks the File Manager for [request], then hands what was chosen to [then], or runs [otherwise]
-     * where it cannot be asked. The File Manager answers with a path alone, so the first time a file
-     * is chosen without all-files access, Android's screen for it comes first; the pick goes on
-     * once the person is back, whatever they chose there.
+     * Asks the File Manager for [asked], or Android's own picker where it cannot be asked. The File
+     * Manager answers with a path alone, so the first time a file is chosen without all-files
+     * access, Android's screen for it comes first; the pick goes on once the person is back,
+     * whatever they chose there.
      */
-    private fun pick(request: FileRequest, otherwise: () -> Unit = {}, then: (PickedFile) -> Unit) {
-        withFileAccess {
-            picking = then
-            val started = runCatching { FilePicker.launch(request) { picker.launch(it) } }.getOrDefault(false)
-            if (!started) {
-                picking = null
-                otherwise()
+    private fun pick(asked: Choosing) {
+        choosing = asked
+        withFileAccess(::askFileManager)
+    }
+
+    private fun askFileManager() {
+        val asked = choosing ?: return
+        val request = when (asked.what) {
+            Choosing.What.SAVE -> FileRequest(PickKind.SAVE_FILE, suggestedName = Files.stagedName(this, asked.of), startIn = folder)
+            Choosing.What.IMPORT -> FileRequest(PickKind.OPEN_FILE, extensions = asked.extensions, startIn = folder)
+            Choosing.What.FOLDER -> FileRequest(PickKind.OPEN_FOLDER, startIn = asked.current.ifEmpty { folder })
+        }
+        if (runCatching { FilePicker.launch(request) { picker.launch(it) } }.getOrDefault(false)) return
+        when (asked.what) {
+            Choosing.What.SAVE -> save.launch(request.suggestedName.orEmpty())
+            Choosing.What.IMPORT -> {
+                choosing = null
+                open.launch(arrayOf("*/*"))
             }
+            Choosing.What.FOLDER -> choosing = null
         }
     }
 
-    // What waits for the person to come back from Android's all-files access screen.
-    private var afterAccess: (() -> Unit)? = null
-    private val access = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        afterAccess?.also { afterAccess = null }?.invoke()
+    /** [file], chosen for [asked]. */
+    private fun chosen(asked: Choosing, file: PickedFile) {
+        val core = core.getOrNull() ?: return
+        when (asked.what) {
+            // The File Manager answers with a path, which the core writes whole or not at all.
+            Choosing.What.SAVE -> Files.saveStaged(this, core, asked.of) { dev.emassey0135.lumenna.app.saveFile(file.path, it) }
+            Choosing.What.IMPORT -> Files.import(core, file.name) { file.openInput().use { it.readBytes() } }
+            Choosing.What.FOLDER -> core.app.send(ShellEvent.Settings(SettingsEvent.Set(asked.of, file.path)))
+        }
     }
+
+    // Back from Android's all-files access screen, whatever was chosen there: on with the pick.
+    private val access = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askFileManager() }
 
     /** Runs [then], first sending the person to allow all-files access if they never were. */
     private fun withFileAccess(then: () -> Unit) {
@@ -240,39 +272,21 @@ class MainActivity : ComponentActivity(), Host {
         val asked = getSharedPreferences(FILES, MODE_PRIVATE)
         if (Environment.isExternalStorageManager() || asked.getBoolean(ASKED_ACCESS, false)) return then()
         asked.edit().putBoolean(ASKED_ACCESS, true).apply()
-        afterAccess = then
         val shown = runCatching {
             access.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         }.isSuccess
-        if (!shown) {
-            afterAccess = null
-            then()
-        }
+        if (!shown) then()
     }
 
     /** Each file the app makes is saved where the person chooses, written off the main thread. */
-    private fun saveFile(file: SaveFile) {
-        val elsewhere = {
-            saving = file
-            save.launch(file.name)
-        }
-        pick(FileRequest(PickKind.SAVE_FILE, suggestedName = file.name, startIn = folder), elsewhere) { to ->
-            // The File Manager answers with a path, which the core writes whole or not at all.
-            core.getOrNull()?.let { core -> Files.save(core, file.name) { dev.emassey0135.lumenna.app.saveFile(to.path, file.bytes) } }
-        }
+    private suspend fun saveFile(file: SaveFile) {
+        val core = core.getOrNull() ?: return
+        Files.stage(this, core, file)?.let { pick(Choosing(Choosing.What.SAVE, it)) }
     }
 
-    override fun importFile(extensions: List<String>) {
-        pick(FileRequest(PickKind.OPEN_FILE, extensions = extensions, startIn = folder), { open.launch(arrayOf("*/*")) }) { file ->
-            core.getOrNull()?.let { core -> Files.import(core, file.name) { file.openInput().use { it.readBytes() } } }
-        }
-    }
+    override fun importFile(extensions: List<String>) = pick(Choosing(Choosing.What.IMPORT, extensions = extensions))
 
-    override fun chooseFolder(key: String, current: String) {
-        pick(FileRequest(PickKind.OPEN_FOLDER, startIn = current.ifEmpty { folder })) { chosen ->
-            core.getOrNull()?.app?.send(ShellEvent.Settings(SettingsEvent.Set(key, chosen.path)))
-        }
-    }
+    override fun chooseFolder(key: String, current: String) = pick(Choosing(Choosing.What.FOLDER, key, current))
 
     override fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -309,6 +323,7 @@ class MainActivity : ComponentActivity(), Host {
 
         // Where it is kept that the person was sent to allow all-files access once.
         private const val FILES = "files"
+        private const val FOLDER = "folder"
         private const val ASKED_ACCESS = "asked-all-files-access"
 
         // What [Reminders.shouldAskHeldBack] asks about here: background use, and coming to the front.

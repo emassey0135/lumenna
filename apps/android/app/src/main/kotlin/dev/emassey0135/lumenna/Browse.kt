@@ -127,7 +127,7 @@ fun GroupScreen(core: Core, navigator: Navigator, group: SidebarGroup) {
 fun BlocksScreen(core: Core, navigator: Navigator) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(Unit) { app.send(ShellEvent.Open(dev.emassey0135.lumenna.app.Place.Blocks)) }
+    LaunchedEffect(Unit) { app.open(Place.Blocks) }
     val here = view?.takeIf { it.place == dev.emassey0135.lumenna.app.Place.Blocks }
     val list = here?.list
     val worded by app.lines.collectAsState()

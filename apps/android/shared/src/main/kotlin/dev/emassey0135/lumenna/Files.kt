@@ -9,11 +9,15 @@ import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.couldNotRead
 import dev.emassey0135.lumenna.app.couldNotSave
+import dev.emassey0135.lumenna.app.saveFile
+import java.io.File
 import java.io.FileNotFoundException
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The files a person chooses: one the app made, written where they said, and one read in to import
@@ -38,6 +42,57 @@ object Files {
         }
     }
 
+    /**
+     * Keeps [file] in the app's own storage while the person chooses where it goes, and answers the
+     * name it is kept by, for a screen to save with its state: Android may close the screens, or the
+     * whole app, behind its picker. Null, and said why, where it cannot be kept. One whose picker
+     * never answered goes a day later.
+     */
+    suspend fun stage(context: Context, core: Core, file: SaveFile): String? = withContext(Dispatchers.IO) {
+        try {
+            val all = staging(context)
+            val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000
+            all.listFiles().orEmpty().filter { it.lastModified() < yesterday }.forEach { it.deleteRecursively() }
+            val kept = UUID.randomUUID().toString()
+            saveFile(File(all, kept).apply { mkdirs() }.resolve(file.name).path, file.bytes)
+            kept
+        } catch (error: LumennaError) {
+            core.say(error.sentence)
+            null
+        }
+    }
+
+    /** The name of the file kept as [kept], as the app gave it; null once it is gone. */
+    fun stagedName(context: Context, kept: String): String? = staged(context, kept)?.name
+
+    /** Writes the file kept as [kept] by [write], saying why if it fails, and keeps it no longer. */
+    fun saveStaged(context: Context, core: Core, kept: String, write: (ByteArray) -> Unit) {
+        val file = staged(context, kept) ?: return
+        save(core, file.name) {
+            try {
+                write(file.readBytes())
+            } finally {
+                unstage(context, kept)
+            }
+        }
+    }
+
+    /** Writes the file kept as [kept] to [uri], which Android's own picker gave. */
+    fun saveStaged(context: Context, core: Core, kept: String, uri: Uri) {
+        val resolver = context.applicationContext.contentResolver
+        // Emptied first: written over a longer file, the end of that one would be left.
+        saveStaged(context, core, kept) { bytes -> (resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException(uri.toString())).use { it.write(bytes) } }
+    }
+
+    /** Keeps the file no longer: the person chose nowhere for it. */
+    fun unstage(context: Context, kept: String) {
+        File(staging(context), kept).deleteRecursively()
+    }
+
+    private fun staging(context: Context) = File(context.noBackupFilesDir, "to-save")
+
+    private fun staged(context: Context, kept: String): File? = File(staging(context), kept).listFiles()?.firstOrNull()
+
     /** Hands the app what [read] gives of the file [name], to import or restore, saying why if it fails. */
     fun import(core: Core, name: String, read: () -> ByteArray) {
         scope.launch {
@@ -48,13 +103,6 @@ object Files {
             }
             core.app.send(ShellEvent.Settings(SettingsEvent.Import(name, bytes)))
         }
-    }
-
-    /** Writes [file] to [uri], which Android's own picker gave. */
-    fun save(context: Context, core: Core, file: SaveFile, uri: Uri) {
-        val resolver = context.applicationContext.contentResolver
-        // Emptied first: written over a longer file, the end of that one would be left.
-        save(core, file.name) { (resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException(file.name)).use { it.write(file.bytes) } }
     }
 
     /** Reads in [uri], which Android's own picker gave. */

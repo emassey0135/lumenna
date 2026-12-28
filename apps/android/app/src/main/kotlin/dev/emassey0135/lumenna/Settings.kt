@@ -57,6 +57,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -374,15 +375,17 @@ val LocalImport = staticCompositionLocalOf<() -> Unit> { {} }
 @Composable
 fun FilePicking(core: Core, content: @Composable () -> Unit) {
     val context = LocalContext.current
+    // The file being saved, by the name it is kept by: the app itself may be closed meanwhile.
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
-        val file = core.toSave
-        core.toSave = null
-        if (file != null && uri != null) Files.save(context, core, file, uri)
+        val kept = saving ?: return@rememberLauncherForActivityResult
+        saving = null
+        if (uri != null) Files.saveStaged(context, core, kept, uri) else Files.unstage(context, kept)
     }
     // Each file the app makes is saved where the person chooses.
     LaunchedEffect(core) {
         core.app.files.collect { file ->
-            core.toSave = file
+            saving = Files.stage(context, core, file) ?: return@collect
             save.launch(file.name)
         }
     }
