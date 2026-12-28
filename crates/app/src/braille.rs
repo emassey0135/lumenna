@@ -238,7 +238,7 @@ pub fn menu_shortcuts(items: &[MenuShortcut]) -> Vec<String> {
 pub struct LetteredItem {
     /// The command: "new-task".
     pub id: String,
-    /// Its name; a shell takes `ViewModel::commands`' over it where that has one.
+    /// Its name; `offered_now` gives it the one it has on what is shown.
     pub title: String,
     /// Its letter in its menu, empty for none.
     pub letter: String,
@@ -446,6 +446,31 @@ pub fn menu_bar_on_row(place: Option<&Place>, home: bool, sentence: bool, row: O
     }
     bar.insert(0, LetteredMenu { id: ROW_MENU.to_owned(), title: row.title.to_owned(), letter: letter.unwrap_or_default(), items });
     bar
+}
+
+/// `bar` as `view` has it now: a command that does nothing on the row in hand, the day or the
+/// screen is left out, each other takes the name it has there (Mark Not Done on a task done, by
+/// `ViewModel::commands` and `screen_actions`), and a menu left with nothing goes. A row's own
+/// actions (`LetteredItem::action`) are what the row offers already, and stay.
+#[must_use]
+pub fn offered_now(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<LetteredMenu> {
+    bar.into_iter()
+        .filter_map(|mut menu| {
+            menu.items.retain_mut(|item| {
+                if item.action.is_some() {
+                    return true;
+                }
+                let command = view.commands.iter().find(|command| command.id == item.id);
+                let own = view.screen_actions.iter().find(|action| action.id == item.id);
+                let named = command.map(|command| &command.title).filter(|title| !title.is_empty()).or_else(|| own.map(|action| &action.title));
+                if let Some(title) = named {
+                    item.title.clone_from(title);
+                }
+                command.is_none_or(|command| command.enabled) && own.is_none_or(|action| action.enabled)
+            });
+            (!menu.items.is_empty()).then_some(menu)
+        })
+        .collect()
 }
 
 fn command_for(kind: ActionKind) -> Option<&'static str> {

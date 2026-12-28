@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use anstream::eprint;
 use anstream::eprintln;
+use lumenna_app::words::{ThisDevice, device_named};
 use lumenna_host::{LumennaError, PairingPrompt, Reach, SyncListener};
 
 use crate::api::Response;
@@ -42,10 +43,15 @@ pub(crate) fn endpoint_held(profile: &Profile) -> Result<bool> {
     Ok(profile.endpoint_held()?)
 }
 
+/// What another device calls this one until a person names it.
 pub(crate) fn default_name() -> String {
-    let host = gethostname::gethostname().to_string_lossy().into_owned();
-    let host = host.strip_suffix(".local").unwrap_or(&host).trim().to_owned();
-    if host.is_empty() { "this device".to_owned() } else { host }
+    let kind = match platform() {
+        "btspeak" => ThisDevice::Device,
+        "macos" => ThisDevice::Mac,
+        "windows" => ThisDevice::Pc,
+        _ => ThisDevice::Computer,
+    };
+    device_named(&gethostname::gethostname().to_string_lossy(), kind)
 }
 
 pub(crate) fn platform() -> &'static str {

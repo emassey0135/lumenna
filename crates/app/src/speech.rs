@@ -29,7 +29,30 @@ pub trait Formats {
 }
 
 /// A [`Clock`] over a platform's [`Formats`], counting days from the device's today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Spoken<F>(pub F);
+
+/// Times and dates in English, for a client with no locale of its own to ask (`lum`, and Emacs
+/// over it): "14:30", or with `twelve_hour` "2:30 PM"; "Tuesday 20 October".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct English {
+    /// Whether times are on the 12-hour clock.
+    pub twelve_hour: bool,
+}
+
+impl Formats for English {
+    fn time(&self, hour: i8, minute: i8) -> String {
+        lumenna_core::time::clock_of_minutes(i64::from(hour) * 60 + i64::from(minute), self.twelve_hour)
+    }
+
+    fn date(&self, year: i16, month: i8, day: i8, with_year: bool) -> String {
+        match jiff::civil::Date::new(year, month, day) {
+            Ok(date) if with_year => lumenna_core::time::long_date(date),
+            Ok(date) => lumenna_core::time::day_words_long(date, date),
+            Err(_) => String::new(),
+        }
+    }
+}
 
 impl<F: Formats> Clock for Spoken<F> {
     fn time(&self, clock: &str) -> String {
@@ -102,6 +125,18 @@ pub fn choice_line(choice: &lumenna_records::Choice, clock: &dyn Clock) -> Line 
         ),
         _ => Line::of(choice.title.clone(), choice.detail.iter().cloned().collect()),
     }
+}
+
+/// One of a task's or block's reminders: when it goes off, then where, or that it is a default.
+/// A moment of its own is said in this device's clock.
+#[must_use]
+pub fn reminder_line(reminder: &lumenna_records::reminders::ReminderView, clock: &dyn Clock) -> Line {
+    let words = match (&reminder.day, &reminder.time) {
+        (Some(day), Some(time)) => format!("{} at {}", clock.day(day), clock.time(time)),
+        _ => sentence(&reminder.words),
+    };
+    let rest = if reminder.own { reminder.delivery.clone() } else { lumenna_records::words::default_reminder() };
+    Line::of(words, vec![rest])
 }
 
 /// One row of a listing: the title, then when it is due, its value and notable states.

@@ -15,7 +15,6 @@ import actions
 import options
 from actions import L
 import core
-from core import refused
 from rows import Row, items
 from session import Command, Session, choose, command_title, empty_then, heading, live_menu, screen
 
@@ -83,7 +82,7 @@ def readback(session: Session) -> str:
 
 
 def task_list(session: Session, place=None, title: str = "", query: str | None = None, main=None,
-              context=None, empty=None) -> str:
+              context=None) -> str:
     """One of the app's places as a foldable list of tasks, with `query` typed over it.
 
     Enter opens a task's form; its context menu (M-Chord with Dot 7) has everything else, and the main
@@ -118,7 +117,7 @@ def task_list(session: Session, place=None, title: str = "", query: str | None =
             context=context or (lambda rows: task_commands(session, rows)),
             app=lambda: place_commands(session),
             bar=(place, False),
-            empty=empty or empty_then(lambda: readback(session), L.press_to_add(L.command_letter("new-task"))),
+            empty=empty_then(session, lambda: readback(session), "new-task"),
             app_title=L.menu_of(title),
             focus=lambda: session.view().focus,
         )
@@ -157,13 +156,11 @@ def upcoming(session: Session) -> str:
 
 def report(session: Session) -> str:
     """The time report: what sittings logged over the last weeks, by week, project and label,
-    each heading folding its totals. A total is no task: it has no details, and nothing is added
-    here, so an empty report says only the core's words."""
+    each heading folding its totals. A total is no task: it has no details."""
     place = L.PlaceReport()
     return task_list(
         session, place, session.sentence(L.place_title(place)),
         context=lambda rows: actions.commands(session, rows),
-        empty=empty_then(lambda: readback(session)),
     )
 
 
@@ -208,14 +205,14 @@ def task_details(details, about=()) -> str:
 # ---------------------------------------------------------------------------------------
 
 
-def add_task(session: Session, prefix=None, refusal: str = "") -> str:
+def add_task(session: Session, refusal: str = "") -> str:
     """Capture, in the quick-add grammar: the app's quick-add line, opened as New task opens it
     (`Key("new-task")`, starting as the place shown starts it) unless it is open already, and
     drawn from the app's own description of it (`ScreenView::dialog`, `quick-add`).
 
     Where the person asked for it, the line is read back before it is added. A line the core
     refuses — an unknown project — is asked again as typed, the app's sentence first, rather
-    than retyped on a braille keyboard. `prefix` is unused: the line starts as the app has it.
+    than retyped on a braille keyboard.
     """
     import forms
 
@@ -307,8 +304,12 @@ def assisted_input(session: Session, prompt: str, syntax, history_key: str | Non
     """
     text = dialogs.request_input(prompt, default_text=default, history_key=history_key,
                                  hotkeys=completing_key(session, syntax))
-    if not text:
-        return text
+    return finished(session, text, syntax) if text else text
+
+
+def finished(session: Session, text: str, syntax) -> str:
+    """`text`, a line entered whole, with its last word finished by what the person chose of what
+    would finish it, where it ends in a name begun; as it was, else."""
     try:
         found = session.app.complete(text, len(text.encode("utf-8")), syntax)
     except Exception:  # noqa: BLE001 - a line that cannot be completed is still a line
@@ -323,8 +324,3 @@ def assisted_input(session: Session, prompt: str, syntax, history_key: str | Non
     if choice is None:
         return text
     return L.put_in(text, found.start, found.end, choice)
-
-
-def failed(error: Exception) -> str:
-    """The core's sentence for a refusal, to say."""
-    return refused(error)

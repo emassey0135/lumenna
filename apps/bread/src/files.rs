@@ -11,8 +11,12 @@ pub fn save(ui: &mut Ctx<Lumenna>, file: SaveFile) {
     // The reader's Save As keeps the name's extension (a backup's, an export's).
     ui.pick(Picker::save(file.name.clone()), move |_: &mut Lumenna, ui, picked| {
         let Some(path) = picked.path else { return };
-        if let Err(error) = std::fs::write(&path, &file.bytes) {
-            ui.message(lumenna_app::words::could_not_save(&path.display().to_string(), &error.to_string()), Some(MESSAGE_TIME));
-        }
+        let path = path.display().to_string();
+        // Whole or not at all: a full storage leaves the file it would have replaced as it was.
+        let said = match lumenna_ffi::save_file(path.clone(), file.bytes) {
+            Ok(()) => lumenna_app::words::saved(&path),
+            Err(error) => error.to_string(),
+        };
+        ui.message(said, Some(MESSAGE_TIME));
     });
 }

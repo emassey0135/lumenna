@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 
+import locale
 import os
 import shutil
 import sys
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,10 +27,12 @@ import btspeak_stub  # noqa: E402
 btspeak_stub.install()
 
 from harness import LUM, Store, connect  # noqa: E402
+import actions  # noqa: E402
 from actions import L  # noqa: E402
 import core  # noqa: E402
 import day  # noqa: E402
 import menus  # noqa: E402
+import options  # noqa: E402
 import preferences  # noqa: E402
 import rows  # noqa: E402
 import tasks  # noqa: E402
@@ -1194,6 +1198,157 @@ class Menus(unittest.TestCase):
         self.assertEqual(script.offered[0], ["Every 12 hours", "Every day", "Every week", "Off"])
         self.assertEqual(self.call("config.get", key="backup-every")["settings"][0]["value"], "7d")
 
+    # -- what the review of this app found ------------------------------------------------
+
+    def test_back_up_now_on_the_menu_bar_writes_a_backup(self):
+        script = self.run_script(
+            [("bar",), ("tab",), ("menu", "Back up now"), ("back",)], lambda: menus.home(self.session),
+        )
+        self.assertEqual(script.titles[2], "File menu")
+        # `lum rpc` beside this app may take one of its own: the one said is the one looked for.
+        said = next((said for said in script.said if said.startswith("Backed up to ")), "")
+        self.assertTrue(Path(said.removeprefix("Backed up to ")).is_file(), script.said)
+        self.assertEqual(self.session.files, [], "nothing left unsaved")
+
+    def test_a_filter_typed_over_the_tasks_is_gone_from_tasks_once_left(self):
+        self.call("task.add", text="write the chapter p1")
+        self.call("task.add", text="buy milk")
+        script = self.run_script([("input", "p1"), ("back",)], lambda: tasks.query_tasks(self.session))
+        self.assertEqual(len(script.menus[0]["rows"]), 1)
+        script = self.run_script([("back",)], lambda: tasks.task_list(self.session))
+        self.assertEqual(len(script.menus[0]["rows"]), 2, script.menus[0]["rows"])
+        # A saved filter's place keeps the filter it is.
+        self.call("filter.add", name="Urgent", query="p1")
+        self.store.caught_up()
+        script = self.run_script(
+            [("back",)], lambda: tasks.task_list(self.session, L.PlaceFilter("Urgent", "p1")),
+        )
+        self.assertEqual(len(script.menus[0]["rows"]), 1, script.menus[0]["rows"])
+
+    def test_a_key_or_a_letter_on_a_task_gone_since_it_was_drawn_leaves_the_next_alone(self):
+        self.call("task.add", text="buy milk")
+        self.call("task.add", text="call the bank")
+        self.store.caught_up()
+        self.session.show(L.PlaceTasks())
+        drawn = next(row for row in tasks.list_rows(self.session) if row.title == "buy milk")
+        self.call("task.rm", id=drawn.key)
+        self.store.caught_up()
+        for pressed in (lambda: actions.press(self.session, "delete", drawn), lambda: actions.letter(self.session, "c", drawn)):
+            said = pressed()
+            self.assertEqual(self.titles(), ["call the bank"], said)
+            self.assertTrue(said, "why nothing was done is said")
+
+    def test_sync_now_with_nothing_paired_answers_at_once(self):
+        # The network answers on a thread of its own: before `send` has done waiting, or after.
+        said = preferences.sync_now(self.session)
+        self.assertNotIn(said, ("", core.words().syncing))
+        with mock.patch.object(self.session, "send", return_value=said), \
+                mock.patch.object(self.session, "wait_said", side_effect=AssertionError("it has answered")):
+            self.assertEqual(preferences.sync_now(self.session), said)
+
+    def test_an_app_that_stops_responding_ends_in_a_message(self):
+        script = play([])
+        said = "Lumenna stopped responding."
+        with mock.patch.object(menus, "home", side_effect=core.LumennaError(said)), \
+                mock.patch.object(self.store.core, "back_up_while_running"):
+            self.assertEqual(menus.run(self.store.core), 1)
+        self.assertIn(said, script.said + [str(shown) for shown in script.shown])
+
+    def test_about_is_the_cores_lines(self):
+        script = play([])
+        menus.about(self.session)
+        self.assertEqual(script.shown[0], list(core.words().about_lines))
+
+    def test_an_export_is_written_whole_or_not_at_all_and_says_why_not(self):
+        self.call("task.add", text="exported")
+        folder = self.profile / "out"
+        folder.mkdir()
+        self.run_script(
+            [("menu", "JSON"), ("directory", str(folder)), ("back",)],
+            lambda: preferences.setting_page(self.session, "export"),
+        )
+        [written] = folder.iterdir()
+        before = written.read_bytes()
+        self.call("task.add", text="another")
+        # The core's `save_file` writes beside the file and moves it into place; refused, the disk
+        # being full, it leaves the file as it was.
+        why = L.could_not_save(written.name, "No space left on device.")
+        with mock.patch.object(L, "save_file", side_effect=core.LumennaError(why)):
+            script = self.run_script(
+                [("menu", "JSON"), ("directory", str(folder)), ("confirm", True), ("back",)],
+                lambda: preferences.setting_page(self.session, "export"),
+            )
+        self.assertEqual(written.read_bytes(), before)
+        self.assertIn(why, script.said)
+
+    def test_a_preference_that_cannot_be_kept_says_so_and_loses_nothing(self):
+        options.put("something-else", 1)
+        folder = options.path().parent
+        folder.chmod(0o500)
+        try:
+            said = preferences.toggle_read_back()
+        finally:
+            folder.chmod(0o700)
+        self.assertEqual(options.load(), {"something-else": 1})
+        self.assertIn("btspeak.json", said)
+        self.assertNotEqual(preferences.toggle_read_back(), "")
+        self.assertTrue(options.get(options.READ_BACK))
+
+    def test_times_and_dates_follow_the_devices_locale(self):
+        with mock.patch("locale.setlocale") as chosen:
+            core.follow_locale()
+        chosen.assert_called_once_with(locale.LC_TIME, "")
+        with mock.patch("locale.setlocale", side_effect=locale.Error("unsupported")):
+            core.follow_locale()
+
+    def test_the_menu_bar_holds_what_applies_to_the_row_under_the_cursor(self):
+        self.run_script([("bar",), ("back",), ("back",)], lambda: tasks.task_list(self.session))
+        script = self.run_script(
+            [("bar",), ("shift-tab",), ("shift-tab",), ("back",), ("back",)], lambda: tasks.task_list(self.session),
+        )
+        self.assertNotIn("Task menu", script.titles, "no task, no Task menu's row commands")
+        self.call("task.add", text="write the chapter")
+        self.call("task.done", id=self.task("write the chapter")["id"])
+        script = self.run_script(
+            [("bar",), ("shift-tab",), ("shift-tab",), ("back",), ("back",)], lambda: tasks.history(self.session),
+        )
+        task_menu = script.menus[script.titles.index("Task menu")]["rows"]
+        self.assertIn("Mark not done", task_menu)
+        self.assertNotIn("Mark done", task_menu)
+
+    def test_only_a_place_that_takes_a_task_says_how_to_add_one(self):
+        def empty(start):
+            shown = self.run_script([("back",)], start).menus[0]["empty"]
+            return shown() if callable(shown) else shown
+
+        self.assertIn("Press a to add one", empty(lambda: tasks.task_list(self.session)))
+        for start in (tasks.history, tasks.trash):
+            self.assertNotIn("Press a", empty(lambda start=start: start(self.session)))
+        self.assertNotIn("Press a", empty(lambda: tasks.task_list(self.session, L.PlaceReview())))
+
+    def test_projects_on_the_menu_bar_opens_home_on_them_unfolded(self):
+        self.call("project.add", name="Work")
+        self.call("task.add", text="something")
+        for _ in range(2):
+            # Twice: it never folds what it finds open.
+            self.run_script(
+                [("menu", "Tasks"), ("bar",), ("tab",), ("tab",), ("tab",), ("menu", "Projects"), ("back",)],
+                lambda: menus.home(self.session),
+            )
+            held = self.session.view().sidebar_held.focus
+            entry = next(entry for entry in self.session.view().sidebar if entry.key == held)
+            self.assertEqual((entry.title, entry.expanded), ("Projects", True))
+
+    def test_a_blocks_filter_ending_in_a_name_begun_is_offered_what_would_finish_it(self):
+        self.call("project.add", name="Work")
+        self.call("project.add", name="Workshop")
+        self.store.caught_up()
+        self.session.show(L.PlaceToday())
+        script = play([("form", {"field:title": "Making", "field:start": "11pm", "field:task_filter": "#Wo"}), ("choose", "Workshop")])
+        actions.key(self.session, "new-block")
+        self.assertTrue(script.finished(), script.steps)
+        self.assertEqual(script.offered[-1], ["Work, project", "Workshop, project"])
+
     # -- settings and data --------------------------------------------------------------
 
     def test_a_setting_with_few_values_is_a_choice(self):
@@ -1245,6 +1400,11 @@ class Menus(unittest.TestCase):
         self.assertIn("The code is copied, so it can be pasted on the other device.", script.said)
         self.assertNotEqual(btspeak_stub._clipboard[0], "the person's own")
 
+    def pairing(self):
+        return preferences.pairing_view(self.session)
+
+    # The two find each other by DNS-SD. On a Mac that needs the Local Network permission for the
+    # Python running it: without it the system answers nothing, and they never meet.
     def test_pairing_by_a_typed_code_compares_the_words_and_syncs(self):
         other_profile = Path(tempfile.mkdtemp())
         other = connect(other_profile)
@@ -1263,9 +1423,10 @@ class Menus(unittest.TestCase):
             script = play([
                 ("choose", "Pair using this code"),
                 ("input", code),
-                ("wait",),
+                # However long the two take to meet: the page is drawn again at each tick meanwhile.
+                ("wait", lambda: self.pairing() is None or bool(self.pairing().words)),
                 ("confirm", True),
-                ("wait",),
+                ("wait", lambda: self.pairing() is None),
             ])
             said = preferences.pair(self.session)
             self.assertTrue(script.finished(), script.steps)

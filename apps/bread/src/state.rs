@@ -12,7 +12,7 @@ use std::time::Duration;
 use bread_ui::{Ctx, FormKey, ScreenKey, Sender};
 use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
-use lumenna_app::screen::{ScreenChange, ScreenView};
+use lumenna_app::screen::{ScreenChange, ScreenView, said_together};
 use lumenna_app::words::{ShellWords, ThisDevice};
 use lumenna_app::{Abilities, Capitals, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
@@ -30,6 +30,9 @@ pub struct Lumenna {
     /// The store, for what runs without the screens: reminders, backups.
     pub device: Arc<Device>,
     relay: Arc<Relay>,
+    /// The clock the lines are worded in, and which it is.
+    clock: Arc<crate::clock::Clock>,
+    style: TimeStyle,
     pub view: ViewModel,
     pub lines: Lines,
     pub described: ScreenView,
@@ -58,6 +61,8 @@ pub struct Lumenna {
     /// Whether the proposal and a reminder list are shown.
     pub proposal_shown: bool,
     pub reminders_shown: bool,
+    /// Whether pairing's words have been asked about, until they are answered.
+    pub words_asked: bool,
     /// Reminders due already shown, by id.
     pub notified: Vec<String>,
     /// When reminders were last looked for.
@@ -74,15 +79,16 @@ impl Lumenna {
     pub fn open(directory: &Path, activity: i32) -> Result<Self, String> {
         let device = Arc::new(Device::new(directory.display().to_string()).map_err(|e| e.to_string())?);
         let relay = Arc::new(Relay::default());
-        let clock = crate::clock::Clock { style: TimeStyle::TwelveHour };
-        let app = App::new(&device, PLATFORM.to_owned(), Arc::new(clock), relay.clone()).map_err(|e| e.to_string())?;
+        let clock = Arc::new(crate::clock::Clock::default());
+        let style = crate::clock::setting(&device);
+        clock.set(style);
+        let app = App::new(&device, PLATFORM.to_owned(), clock.clone(), relay.clone()).map_err(|e| e.to_string())?;
         // Sentence case, as the readers' own menus write theirs: a capital costs a cell.
         let capitals = Capitals::Sentence;
         let words = lumenna_app::words::shell_words(capitals, ThisDevice::BrailleReader);
-        app.send(ShellEvent::Clock(TimeStyle::TwelveHour));
+        app.send(ShellEvent::ClockSetting(style));
         app.send(ShellEvent::Capitals(capitals));
         app.send(ShellEvent::PairingAs { called: words.this_device.clone(), nearby: true });
-        app.send(ShellEvent::PlanFrom(None));
         // It saves and picks files in the reader's own storages, keeps backups in a folder there, and
         // has its About on Home.
         app.send(ShellEvent::Abilities(Abilities { files: true, backup_folder: true, own_about: true }));
@@ -93,6 +99,8 @@ impl Lumenna {
             app,
             device,
             relay,
+            clock,
+            style,
             view,
             lines,
             described,
@@ -109,6 +117,7 @@ impl Lumenna {
             settings_open: 0,
             proposal_shown: false,
             reminders_shown: false,
+            words_asked: false,
             notified: Vec::new(),
             looked: jiff::Timestamp::now(),
             looks: 0,
@@ -153,13 +162,12 @@ impl Lumenna {
         self.lines = turn.lines;
         self.described = turn.described;
         self.follow(ui);
+        self.follow_clock();
         crate::opened::follow(self, ui);
+        crate::devices::ask_words(self, ui);
         crate::due::notify(self, ui);
         for file in turn.files {
             crate::files::save(ui, file);
-        }
-        for notice in turn.notices {
-            ui.toast(bread_ui::Notice::new(notice.text).log());
         }
         if self.view.landing != self.landing {
             self.landing = self.view.landing;
@@ -176,7 +184,11 @@ impl Lumenna {
                 _ => None,
             })
             .collect();
-        let said: Vec<String> = turn.said.into_iter().chain(refused).collect();
+        // A reminder due is asked, or its summary shown, as a notification (`due::notify`): not said
+        // a second time over it.
+        let given: Vec<&str> = turn.notices.iter().map(|notice| notice.text.as_str()).collect();
+        let said: Vec<String> = turn.said.into_iter().filter(|text| !given.contains(&text.as_str())).chain(refused).collect();
+        let said = said_together(&said.iter().map(String::as_str).collect::<Vec<_>>());
         let asking = self.asking.is_some();
         self.ask(ui);
         if said.is_empty() {
@@ -187,11 +199,25 @@ impl Lumenna {
         // display while it asks, and is said first (the refusal is among its lines).
         crate::log::log(format!("said asking_before={asking} asking_now={:?} live={:?}", self.asking, self.live));
         if self.live.is_some() {
-            ui.say_after(said.join(" "));
+            ui.say_after(said);
         } else if !asking && self.asking.is_some() {
-            ui.say(said.join(" "));
+            ui.say(said);
         } else {
-            ui.message(said.join(" "), Some(MESSAGE_TIME));
+            ui.message(said, Some(MESSAGE_TIME));
+        }
+    }
+
+    /// The clock setting followed as it changes, while settings are open: what is shown is worded
+    /// again in it.
+    fn follow_clock(&mut self) {
+        if self.view.settings.is_none() {
+            return;
+        }
+        let style = crate::clock::setting(&self.device);
+        if style != self.style {
+            self.style = style;
+            self.clock.set(style);
+            self.send(ShellEvent::ClockSetting(style));
         }
     }
 

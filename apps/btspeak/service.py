@@ -73,22 +73,24 @@ def _link(path: Path, target: Path) -> None:
 
 def enable(profile: Path, config: Path, run=None) -> None:
     """Links the unit in, gives it the profile, and starts it. `run` runs a command, `RUN` when
-    absent."""
+    absent. One that does not start is not left on: the links, the one record of it, are taken away
+    again."""
     run = run or RUN
     where = paths(config)
-    where["profile"].parent.mkdir(parents=True, exist_ok=True)
-    where["profile"].write_text(profile_text(profile), encoding="utf-8")
-    _link(where["unit"], UNIT)
-    _link(where["wanted"], UNIT)
-    run(["systemctl", "--user", "daemon-reload"])
-    run(["systemctl", "--user", "start", f"{NAME}.service"])
+    try:
+        where["profile"].parent.mkdir(parents=True, exist_ok=True)
+        where["profile"].write_text(profile_text(profile), encoding="utf-8")
+        _link(where["unit"], UNIT)
+        _link(where["wanted"], UNIT)
+        run(["systemctl", "--user", "daemon-reload"])
+        run(["systemctl", "--user", "start", f"{NAME}.service"])
+    except (OSError, subprocess.CalledProcessError):
+        _unlink(config)
+        raise
 
 
-def disable(config: Path, run=None) -> None:
-    """Stops the service and takes its links and drop-in away."""
-    run = run or RUN
+def _unlink(config: Path) -> None:
     where = paths(config)
-    run(["systemctl", "--user", "stop", f"{NAME}.service"])
     for path in where.values():
         if path.is_symlink() or path.exists():
             path.unlink()
@@ -96,4 +98,11 @@ def disable(config: Path, run=None) -> None:
         where["profile"].parent.rmdir()
     except OSError:
         pass
+
+
+def disable(config: Path, run=None) -> None:
+    """Stops the service and takes its links and drop-in away."""
+    run = run or RUN
+    run(["systemctl", "--user", "stop", f"{NAME}.service"])
+    _unlink(config)
     run(["systemctl", "--user", "daemon-reload"])

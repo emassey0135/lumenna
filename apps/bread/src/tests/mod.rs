@@ -25,8 +25,14 @@ struct Flow {
 
 impl Flow {
     fn start() -> Self {
-        let dir = tempfile::tempdir().expect("a profile of the test's own");
+        Self::start_in(tempfile::tempdir().expect("a profile of the test's own"))
+    }
+
+    /// Over the store in `dir`, as a reader started again over its own.
+    fn start_in(dir: tempfile::TempDir) -> Self {
         let mut lumenna = Lumenna::open(dir.path(), 2100).expect("the store opens");
+        // Backups are kept outside the profile, where the person's own are: a test makes none by itself.
+        lumenna.device.set_setting("backup-every".to_owned(), "off".to_owned()).expect("no backups");
         let mut reader = Reader::new();
         let mut ui = Ui::new();
         ui.start(&mut reader, &mut lumenna, HomeScreen::default()).expect("the screens start");
@@ -157,6 +163,51 @@ impl Flow {
         assert!(matches!(self.top().kind, Kind::Form | Kind::Ask), "a form or question is open, not {:?}", self.top().title);
         self.reader.stack.pop();
         self.event(Event::Answered { screen, id: 0, value: 1 });
+        self.settle();
+    }
+
+    /// `path` picked in the file picker in front.
+    fn pick(&mut self, path: &std::path::Path) {
+        assert_eq!(self.top().title, "file picker");
+        self.reader.pick = Some(path.to_owned());
+        let screen = self.top().id;
+        self.reader.stack.pop();
+        self.event(Event::Answered { screen, id: 0, value: 1 });
+        self.settle();
+    }
+
+    /// The app's next turn as it would come, but with `change` made to its view: what only another
+    /// device, or a sync, would bring.
+    fn turn(&mut self, change: impl FnOnce(&mut lumenna_app::ViewModel)) {
+        let mut view = self.lumenna.app.view();
+        change(&mut view);
+        let (lines, described) = (self.lumenna.app.lines(), self.lumenna.app.screen_view());
+        let turn = lumenna_ffi::Turn {
+            screen: 0,
+            view,
+            lines,
+            described,
+            said: Vec::new(),
+            files: Vec::new(),
+            notices: Vec::new(),
+            background: None,
+            seq: u32::MAX / 2,
+        };
+        self.ui.sender().send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui));
+        self.settle();
+    }
+
+    /// The settings page starting `page`, opened from Home.
+    fn settings_page(&mut self, page: &str) {
+        self.enter("Settings");
+        self.enter(page);
+    }
+
+    /// Every timer waiting gone off.
+    fn timers(&mut self) {
+        for (_, timer) in self.ui.take_timers() {
+            self.ui.timer(&mut self.reader, &mut self.lumenna, timer).expect("the timer runs");
+        }
         self.settle();
     }
 
@@ -461,4 +512,291 @@ fn the_time_report_and_the_review_open_from_home_as_any_place() {
     flow.exit();
     flow.enter("Review");
     assert_eq!(flow.lumenna.view.place, Some(Place::Review));
+}
+
+/// A block that began `minutes` ago.
+fn block_begun(device: &lumenna_ffi::Device, title: &str, minutes: i64) {
+    let start = jiff::ZonedDateTime::now().checked_sub(jiff::SignedDuration::from_mins(minutes)).expect("a moment ago");
+    device
+        .add_block(lumenna_records::NewBlock {
+            title: title.to_owned(),
+            at: start.strftime("%H:%M").to_string(),
+            minutes: 120,
+            date: Some(start.date().to_string()),
+            kind: "work".to_owned(),
+            ..lumenna_records::NewBlock::default()
+        })
+        .expect("the block is added");
+}
+
+#[test]
+fn a_backup_lumenna_made_is_in_the_picker_that_restores_one() {
+    let mut flow = Flow::start();
+    let kept = tempfile::tempdir().expect("a folder of the test's own");
+    flow.lumenna.device.set_setting("backup-dir".to_owned(), kept.path().display().to_string()).expect("a folder of the test's own");
+    let made = flow.lumenna.device.backup().expect("a backup");
+    let name = std::path::PathBuf::from(&made.path);
+    let extension = name.extension().expect("an extension").to_string_lossy().into_owned();
+    flow.settings_page("Backups");
+    flow.enter("Restore");
+    assert!(flow.reader.filter.as_ref().is_some_and(|shown| shown.contains(&extension)), "{extension} among {:?}", flow.reader.filter);
+    flow.seed("Added since");
+    flow.pick(&name);
+    assert!(!flow.reader.said.is_empty(), "how the restore went is said");
+    flow.exit();
+    flow.exit();
+    flow.settings_page("Export");
+    flow.enter("Import");
+    let shown = flow.reader.filter.clone().unwrap_or_default();
+    assert!(shown.contains(&extension) && shown.contains(&"json".to_owned()), "{shown:?}");
+}
+
+#[test]
+fn a_reminder_due_is_asked_once_and_shown_nowhere_else() {
+    let mut flow = Flow::start();
+    // Its reminder is five minutes before it: two minutes ago.
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.lumenna.looked = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(4)).expect("a moment ago");
+    flow.timers();
+    let asked: Vec<_> = flow.reader.system.iter().filter(|(_, text, _)| text.contains("Deep work")).collect();
+    assert_eq!(asked.len(), 1, "{:?}", flow.reader.system);
+    let dismiss = asked[0].2.as_ref().expect("two answers").1.clone();
+    assert_eq!(dismiss, "Dismiss", "the core's own button");
+    assert!(flow.reader.toasts.is_empty(), "no toast besides: {:?}", flow.reader.toasts);
+    assert!(!flow.reader.said.iter().any(|said| said.contains("Deep work")), "nor a message: {:?}", flow.reader.said);
+}
+
+#[test]
+fn what_came_due_while_the_reader_was_off_is_told_as_it_starts() {
+    let dir = tempfile::tempdir().expect("a profile of the test's own");
+    let device = lumenna_ffi::Device::new(dir.path().display().to_string()).expect("the store opens");
+    block_begun(&device, "Deep work", 60);
+    drop(device);
+    let flow = Flow::start_in(dir);
+    assert_eq!(flow.reader.toasts.len(), 1, "one summary of what was missed: {:?}", flow.reader.toasts);
+    assert!(flow.reader.toasts[0].contains("missed"), "{:?}", flow.reader.toasts);
+    assert!(!flow.reader.said.iter().any(|said| said.contains("missed")), "and once only: {:?}", flow.reader.said);
+}
+
+#[test]
+fn the_words_to_compare_are_asked_as_they_come() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    let asked = |view: &mut lumenna_app::ViewModel| {
+        let devices = view.devices.as_mut().expect("the devices are shown");
+        devices.pairing = Some(lumenna_app::network::PairingView {
+            name: "reader".to_owned(),
+            theirs: String::new(),
+            mine: None,
+            running: true,
+            waiting: true,
+            problem: None,
+            mine_line: None,
+            matching: None,
+            status: String::new(),
+            words: Some(vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()]),
+            question: Some("Do the words match? apple, river, stone".to_owned()),
+        });
+    };
+    flow.turn(asked);
+    assert_eq!((flow.top().kind, flow.top().title.as_str()), (Kind::Ask, "Do the words match? apple, river, stone"), "asked over the list");
+}
+
+#[test]
+fn a_device_can_be_paired_after_another_without_leaving_the_devices() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    // One paired: the app's pairing is over.
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Devices(lumenna_app::DevicesEvent::Pair(lumenna_app::PairEvent::Cancel)));
+    flow.settle();
+    assert!(flow.lumenna.view.devices.as_ref().is_some_and(|d| d.pairing.is_none()));
+    let label = flow.lumenna.view.devices.as_ref().expect("the devices").words.their_code.clone();
+    let code = flow.top().controls.iter().map(|c| (c.id, c.label.clone())).chain(flow.top().rows.clone()).find(|(_, row)| row.starts_with(&label)).expect("the code's field");
+    let screen = flow.top().id;
+    flow.reader.texts.insert((screen.0, code.0), "ab12".to_owned());
+    flow.event(Event::Activated { screen, id: code.0 });
+    flow.settle();
+    assert!(flow.lumenna.view.devices.as_ref().is_some_and(|d| d.pairing.is_some()), "the code is taken");
+}
+
+#[test]
+fn a_file_saved_says_so() {
+    let mut flow = Flow::start();
+    flow.settings_page("Export");
+    let export = flow.rows().into_iter().find(|row| row.starts_with("Export JSON")).expect("an export");
+    flow.enter(&export);
+    let to = flow._dir.path().join("tasks.json");
+    flow.pick(&to);
+    assert!(to.exists());
+    assert!(flow.reader.said.iter().any(|said| said.starts_with("Saved") && said.contains("tasks.json")), "{:?}", flow.reader.said);
+}
+
+#[test]
+fn a_filter_typed_says_how_it_was_read_and_what_it_found() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk p1");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.menu();
+    flow.choose("Tasks");
+    flow.choose("Filter");
+    flow.type_line("p1");
+    let said = flow.reader.said.last().cloned().unwrap_or_default();
+    assert!(said.contains("1 task") && said.to_lowercase().contains("priority"), "{:?}", flow.reader.said);
+}
+
+#[test]
+fn the_clock_is_the_settings_which_is_offered_and_starts_at_12_hours() {
+    let mut flow = Flow::start();
+    flow.lumenna.device.add_task("Call the bank tomorrow at 14:30".to_owned()).expect("the task is added");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|row| row.contains("2:30 PM")), "{:?}", flow.rows());
+    flow.exit();
+    flow.settings_page("General");
+    let clock = flow.lumenna.app.settings_page_on(0, "general".to_owned()).expect("the page").controls.into_iter().find(|c| c.key.ends_with("clock")).expect("the clock");
+    assert_eq!(clock.options[clock.selected.expect("one") as usize].title, "12-hour");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Settings(lumenna_app::SettingsEvent::Set { key: "clock".to_owned(), value: "24-hour".to_owned() }));
+    flow.settle();
+    flow.exit();
+    flow.exit();
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|row| row.contains("14:30")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_key_on_a_row_gone_since_it_was_drawn_leaves_the_next_alone() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let gone = flow.lumenna.view.list.as_ref().and_then(|l| l.items.iter().find(|i| i.row.title == "Buy milk")).map(|i| i.row.id.clone()).expect("the task");
+    // Gone elsewhere, the reader still showing it: the app has the change, the screen not yet.
+    flow.lumenna.device.trash_task(gone).expect("trashed");
+    flow.lumenna.app.tick();
+    while !flow.lumenna.app.is_still() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    flow.key(Key::space('d'));
+    assert!(flow.rows().iter().any(|row| row.starts_with("Call the bank")), "{:?}", flow.rows());
+}
+
+#[test]
+fn space_with_d_dismisses_a_reminder_due() {
+    let dir = tempfile::tempdir().expect("a profile of the test's own");
+    let device = lumenna_ffi::Device::new(dir.path().display().to_string()).expect("the store opens");
+    block_begun(&device, "Deep work", 60);
+    drop(device);
+    let mut flow = Flow::start_in(dir);
+    flow.enter("Reminders due");
+    let row = flow.rows().first().cloned().expect("the reminder");
+    flow.focus(&row);
+    flow.key(Key::space('d'));
+    assert!(flow.lumenna.view.due.is_empty(), "{:?}", flow.lumenna.view.due);
+}
+
+#[test]
+fn a_devices_and_a_reminders_row_take_their_letters() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk tomorrow at 9am");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let offered = flow.lumenna.view.list.as_ref().expect("the list").offered.clone();
+    let reminders = offered.iter().find(|o| o.kind == lumenna_records::ActionKind::Reminders).expect("Reminders");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(flow.lumenna.view.focus.clone().expect("a row")), reminders.clone()));
+    flow.settle();
+    let first = flow.rows().first().cloned().expect("a reminder or Add");
+    flow.focus(&first);
+    let said = flow.reader.said.len();
+    flow.key(Key::space('c'));
+    assert!(flow.reader.said.len() > said, "a letter that does nothing there says why");
+}
+
+#[test]
+fn a_settings_page_and_its_button_open_by_their_letters() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    let first = flow.rows().first().cloned().expect("a page");
+    flow.focus(&first);
+    // Backups' letter is b, and Import's i on its page.
+    flow.key(Key::space('b'));
+    assert!(flow.rows().iter().any(|row| row.starts_with("Restore")), "{:?}", flow.rows());
+    let first = flow.rows().first().cloned().expect("a row");
+    flow.focus(&first);
+    flow.key(Key::space('r'));
+    assert_eq!(flow.top().title, "file picker", "Restore from a Backup by its letter");
+}
+
+#[test]
+fn a_blocks_filter_ending_in_a_name_begun_is_offered_what_would_finish_it() {
+    let mut flow = Flow::start();
+    for name in ["Work", "Workshop"] {
+        flow.lumenna.device.add_project(name.to_owned(), None).expect("the project is made");
+    }
+    flow.enter("Today");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("new-block".to_owned()));
+    flow.settle();
+    let label = flow.lumenna.described.dialog.as_ref().expect("the block form").controls.iter().find(|c| c.syntax.is_some()).expect("the task filter").label.clone();
+    flow.fill(&label, "#Wo");
+    assert_eq!(flow.top().kind, Kind::Choice, "what would finish #Wo is offered over the form");
+    flow.choose("Workshop");
+    assert_eq!(flow.top().kind, Kind::Form);
+    let filter = flow.lumenna.described.dialog.as_ref().expect("the form").controls.iter().find(|c| c.syntax.is_some()).expect("the filter").value.clone();
+    assert_eq!(filter, "#Workshop");
+}
+
+#[test]
+fn a_fields_hint_is_on_the_menu_key_there() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.enter("Tasks");
+    flow.enter("Buy milk");
+    let form = flow.top().clone();
+    let (index, due) = form.controls.iter().enumerate().find(|(_, c)| c.label == "Due").expect("the due date");
+    flow.focused = Some((form.id, due.id, index));
+    let offered = flow.menu();
+    assert!(offered.len() == 1 && offered[0].starts_with("A date, such as tomorrow"), "{offered:?}");
+}
+
+#[test]
+fn an_automatic_backup_is_looked_for_at_the_first_look() {
+    let mut flow = Flow::start();
+    let kept = tempfile::tempdir().expect("a folder of the test's own");
+    let set = |key: &str, value: String| flow.lumenna.device.set_setting(key.to_owned(), value).expect("set");
+    set("backup-dir", kept.path().display().to_string());
+    set("backup-every", "1d".to_owned());
+    flow.seed("Buy milk");
+    flow.timers();
+    for _ in 0..200 {
+        if std::fs::read_dir(kept.path()).is_ok_and(|mut made| made.next().is_some()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no backup was made");
+}
+
+#[test]
+fn projects_on_the_menu_opens_home_on_them_unfolded() {
+    let mut flow = Flow::start();
+    flow.lumenna.device.add_project("Work".to_owned(), None).expect("the project is made");
+    flow.seed("Buy milk");
+    flow.enter("Projects");
+    assert!(!flow.rows().iter().any(|row| row.starts_with("Work")), "folded");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.menu();
+    flow.choose("View");
+    flow.choose("Projects");
+    assert_eq!(flow.reader.stack.len(), 1, "Home, over nothing");
+    let held = flow.lumenna.view.sidebar_held.focus.clone().expect("a row in hand");
+    let entry = flow.lumenna.view.sidebar.iter().find(|entry| entry.key == held).expect("the row");
+    assert_eq!((entry.title.as_str(), entry.expanded), ("Projects", Some(true)));
 }

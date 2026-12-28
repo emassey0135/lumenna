@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use boltffi::{data, export};
 // Imported, not named by its path: BoltFFI finds another crate's type only so.
+use lumenna_app::braille::{self, LetteredMenu};
 use lumenna_app::glance::GlanceEntry;
 use lumenna_app::keys::KeyGroup;
 use crux_core::middleware::Layer;
@@ -222,6 +223,16 @@ impl App {
     pub fn key_help_on(&self, screen: u32, device: KeyDevice, sentence: bool) -> KeyHelp {
         let capitals = if sentence { lumenna_app::Capitals::Sentence } else { lumenna_app::Capitals::Title };
         lumenna_app::key_help::key_help(device, &self.view_on(screen), capitals)
+    }
+
+    /// The menu bar of a braille device over what screen `screen` shows (`braille_menu_bar` of its
+    /// place, or of Home), holding only what applies now, under the names it has there
+    /// (`braille::offered_now`): the row in hand put in hand first, as for a key.
+    pub fn braille_menu_bar_on(&self, screen: u32, sentence: bool) -> Vec<LetteredMenu> {
+        let view = self.view_on(screen);
+        let home = view.home.is_some();
+        let bar = braille::menu_bar(view.place.as_ref().filter(|_| !home), home, sentence);
+        braille::offered_now(bar, &view)
     }
 
     /// What a widget, complication or tile shows for the next `hours` (at most two days),
