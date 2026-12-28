@@ -758,8 +758,9 @@ final class LumennaMacUITests: XCTestCase {
         day.staticTexts["write"].click()
         XCTAssertTrue(offers("Mark Done"))
         app.typeKey("k", modifierFlags: .command)
-        XCTAssertTrue(text(containing: "completed", in: day).waitForExistence(timeout: 5), day.debugDescription)
-        XCTAssertTrue(offers("Mark Not Done"), "and named for what it would do now")
+        XCTAssertTrue(offers("Mark Not Done"), "done, and named for what it would do now")
+        place("Tasks")
+        XCTAssertTrue(window.outlines["Tasks"].staticTexts["write"].waitForNonExistence(timeout: 5), "done")
     }
 
     // MARK: - Reminders
@@ -787,8 +788,9 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertFalse(text(containing: "is not a reminder", in: sheet).exists)
         // Its time is asked over the sheet, from what it is set for, and the sheet stays.
         sheet.buttons["Change Time, When it ends"].click()
-        let time = app.sheets.textFields.matching(NSPredicate(format: "value == 'at end'")).firstMatch
+        let time = app.sheets.sheets.textFields.firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(time.value as? String, "at end")
         enter("10m after end", into: time)
         time.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(text(containing: "10 minutes after it ends", in: sheet).waitForExistence(timeout: 5), app.debugDescription)
