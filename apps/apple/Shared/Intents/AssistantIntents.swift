@@ -934,7 +934,7 @@ struct ProposeDayPlanIntent: OperationIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<[ProposedSittingEntity]> & ProvidesDialog {
         let proposed = try store.assist(Self.persistentIdentifier, ["date": date.map(ArgumentValue.text)])
         guard case let .dayPlan(plan) = proposed else { return .result(value: [], dialog: IntentDialog(said: proposed.said)) }
-        return .result(value: plan.sittings.map(ProposedSittingEntity.init), dialog: IntentDialog(said: plan.said))
+        return .result(value: plan.sittingEntities, dialog: IntentDialog(said: plan.said))
     }
 }
 

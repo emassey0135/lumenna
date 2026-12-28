@@ -178,6 +178,100 @@ final class AssistantEntityTests: XCTestCase {
         XCTAssertThrowsError(try found("(\(TaskQuery.inSection(nil)))"))
     }
 
+    func testFindTasksFindsThoseTakingAnEnergyAndThoseNotRated() throws {
+        for (title, level) in [("Write the report", "high"), ("Sort the post", "low"), ("Call Sam", nil)] {
+            let id = try XCTUnwrap(store.assist("add_task", ["text": .text(title)]).task).id
+            if let level { _ = try store.assist("edit_task", ["id": .text(id), "energy": .text(level)]) }
+        }
+        let found = { (query: String) in Set(try self.store.tasks(self.store.assist("list_tasks", ["query": .text(query)])).map(\.title)) }
+        XCTAssertEqual(try found("(\(TaskQuery.takingEnergy("low")))"), ["Sort the post"])
+        XCTAssertEqual(try found("(!\(TaskQuery.takingEnergy("low")))"), ["Write the report", "Call Sam"])
+        XCTAssertEqual(try found("(\(TaskQuery.takingEnergy(nil)))"), ["Call Sam"])
+        XCTAssertEqual(try found("(!\(TaskQuery.takingEnergy(nil)))"), ["Write the report", "Sort the post"])
+        XCTAssertThrowsError(try found("(\(TaskQuery.takingEnergy("tired")))"), "no level: the core says which there are")
+    }
+
+    /// Two devices can each make a project of one name: a search and Spotlight name each by its
+    /// identifier, so a result opens its own.
+    func testEachOfTwoPlacesOfOneNameIsFoundAndOpenedAsItself() throws {
+        let twins = core.app.seedTwins()
+        waitUntil(still: core.app, { core.app.view.sidebar.filter { $0.title == "Work" }.count == 2 }, file: #filePath, line: #line)
+        let documents = store.searchDocuments()
+        guard case let .rows(projects) = try store.assist("list_projects"), case let .rows(labels) = try store.assist("list_labels"),
+              case let .filters(filters) = try store.assist("list_filters") else { return XCTFail("nothing listed") }
+        let work = projects.rows.filter { $0.title == "Work" }.map { ProjectEntity($0, found: documents) }
+        let calls = labels.rows.filter { $0.title == "calls" }.map { LabelEntity($0, found: documents) }
+        let urgent = filters.filters.filter { $0.name == "Urgent" }.map { SavedFilterEntity($0, found: documents) }
+        let opened = { (places: [LumennaApp.Place]) in places.map { String($0.key.dropFirst("place:".count)) } }
+        XCTAssertEqual(work.map { $0.document?.launch }, opened(twins.projects))
+        XCTAssertEqual(calls.map { $0.document?.launch }, opened(twins.labels))
+        XCTAssertEqual(urgent.map { $0.document?.launch }, opened(twins.filters))
+        XCTAssertEqual(ProjectQuery.matching("Work", work, store).map(\.id), work.map(\.id), "each once")
+        XCTAssertEqual(LabelQuery.matching("calls", calls, store).map(\.id), calls.map(\.id))
+        XCTAssertEqual(SavedFilterQuery.matching("Urgent", urgent, store).map(\.id), urgent.map(\.id))
+    }
+
+    /// A block held to another place's clock falls on another day here than the one its
+    /// identifier names, and one of last night's is on two days: its times are its own day's, and
+    /// it is found again whichever day that is.
+    func testABlockWhoseDayHereIsNotItsIdentifiersIsDatedAndFoundByItsOwnDay() throws {
+        // Fourteen hours ahead of Greenwich, and twelve behind it: one or the other is another
+        // day than this device's, whatever its own clock.
+        var elsewhere = 0
+        var planned = 0
+        for title in ["Essay", "Report"] {
+            let task = try XCTUnwrap(core.app.device.addTask(text: "\(title) p1").task?.id)
+            _ = try store.assist("edit_task", ["id": .text(task), "estimate": .text("30m")])
+        }
+        for (title, zone, at) in [("Kiritimati", "Pacific/Kiritimati", "00:30"), ("Baker", "Etc/GMT+12", "23:30")] {
+            _ = try core.app.device.addBlock(block: newBlock(title: title, at: at, minutes: 60, date: "tomorrow"))
+            try hold(title, to: zone)
+            for asked in ["today", "tomorrow", "in 2 days"] {
+                guard let plan = try store.day(asked), let shown = plan.blocks.first(where: { $0.title == title }) else { continue }
+                let named = String(try XCTUnwrap(shown.id.split(separator: "@").last))
+                let entity = try XCTUnwrap(plan.blockEntities.first { $0.id == shown.id })
+                XCTAssertEqual(entity.start.map(Clock.isoDay), shown.date, title)
+                XCTAssertEqual(store.blocks([shown.id]).map(\.title), [title], "found again by its identifier")
+                // A sitting proposed in it is of the day whose plan proposes it, and found there again.
+                let proposed = try XCTUnwrap(store.dayPlan(asked)).sittingEntities.filter { $0.sitting.block == shown.id }
+                planned += proposed.count
+                XCTAssertEqual(proposed.map(\.day), proposed.map { _ in plan.date })
+                XCTAssertEqual(store.proposedSittings(proposed.map(\.id)).map(\.day), proposed.map(\.day))
+                if named != shown.date { elsewhere += 1 }
+            }
+        }
+        XCTAssertGreaterThan(elsewhere, 0, "one falls on another day here than its identifier names")
+        // Either block can be over already here; the other is still to come.
+        XCTAssertGreaterThan(planned, 0, "nothing proposed in either")
+    }
+
+    /// Gives the block called `title` the clock of `zone`, as its Time Zone action does.
+    private func hold(_ title: String, to zone: String) throws {
+        let settle = { (until: () -> Bool) in self.waitUntil(still: self.core.app, until, file: #filePath, line: #line) }
+        core.app.tick()
+        core.app.send(.open(.blocks))
+        settle { core.app.view.place == .blocks && core.app.view.list?.items.contains { $0.row.title == title } == true }
+        let list = try XCTUnwrap(core.app.view.list)
+        let item = try XCTUnwrap(list.items.first { $0.row.title == title })
+        let action = try XCTUnwrap(item.actions.map { list.offered[Int($0)] }.first { $0.kind == .timeZone })
+        core.app.run(action, on: item.key)
+        settle { core.app.view.asking != nil }
+        core.app.send(.answer(.text(text: zone)))
+        settle { core.app.view.asking == nil }
+    }
+
+    /// One of last night's, still under way: listed today, begun yesterday.
+    func testABlockOverMidnightStartsOnTheDayItBeganHoweverItIsListed() throws {
+        _ = try core.app.device.addBlock(block: newBlock(title: "Night shift", at: "22:00", minutes: 600, date: "tomorrow"))
+        let after = try XCTUnwrap(try store.day("in 2 days"))
+        let first = try XCTUnwrap(try store.day("tomorrow"))
+        let began = try XCTUnwrap(first.blockEntities.first { $0.title == "Night shift" })
+        XCTAssertEqual(began.start.map(Clock.isoDay), first.date)
+        if let later = after.blockEntities.first(where: { $0.title == "Night shift" }) {
+            XCTAssertEqual(later.start, began.start)
+        }
+    }
+
     func testEveryEntityTheStoreHandsBackTitlesItsPropertiesAsTheTableDoes() throws {
         _ = try core.app.device.addProject(name: "Work", parent: nil)
         _ = try core.app.device.addLabel(name: "calls")
@@ -199,7 +293,7 @@ final class AssistantEntityTests: XCTestCase {
             ("project", ProjectEntity(project)),
             ("label", LabelEntity(label)),
             ("block", BlockSeriesEntity(series)),
-            ("block_on_day", BlockEntity(block, on: day.date)),
+            ("block_on_day", BlockEntity(block)),
             ("reminder", reminder),
         ]
         for (id, instance) in made {
