@@ -157,12 +157,21 @@ from the key. On one stream, opened by whoever dials, inside a connection both k
 - **Words are asked about only while the other device stands by them** (`Invitation::ended`): when its
   person says no first, or it goes, the question is taken back and why is said.
 - **The words can be known without being shown, so meetings are spaced** (`SPACED`). Whoever dials
-  knows them once the answerer's nonce comes, and can go rather than reveal its own; unspaced, a
-  stranger looking for one set of words had 1,300 tries a second. Each meeting that ends with nobody
-  here having answered, its words shown or not, puts off the next by 1, 2, 4, then 8 seconds, over
-  the whole session and not by key, a new key costing nothing; those dialled and those answered are
-  counted apart. It stops at eight, or a stranger could shut a session with ten tries. That is at
-  most some 80 tries each way in ten minutes. One is answered at a time, so many at once buys no more.
+  knows them once the answerer's nonce comes, and can go rather than reveal its own; whoever answers
+  can take all of the dialler's but a byte, and go knowing them for one of 256 sets. Unspaced, a
+  stranger looking for one set of words had 1,300 tries a second. **A meeting is charged for before any of
+  this side's nonce is sent, in either role, and forgiven only when the person here answers its words**
+  (`Spacing::charge`, `Cost::forgive`), so no way of ending one, an error, a time limit, a future
+  dropped, can go uncounted: never count one where it ends instead. A yes or a no puts back what that
+  meeting cost and no more; a device dialled that has gone, or never sends its nonce, costs nothing.
+  From one charge to the next there are 1, 2, 4, then 8 seconds, over the whole session, dialled and
+  answered alike, and not by key, a new key costing nothing. It stops at eight, or a stranger could shut a
+  session with ten tries. That is at most some 80 tries in ten minutes.
+- **One is met at a time, dialled or answered, and the two take turns** (`next_to_meet`), so that
+  strangers of one kind leave room for a device of the other, though they share the waits. Those who
+  dial meanwhile are heard out, or the person's own would give up dialling a session busy with a stranger.
+- **Whoever lets go of a meeting as soon as it has the words may take them from the other device**: the
+  last of the exchange may still be on its way. A test of two that meet keeps both.
 - **Nobody is shut out by silence**: another that dials takes the place of the one silent longest
   (`AT_ONCE`), one answered while looking has three seconds to finish (`LOOK_WAIT`; ten by code, for a
   slow relay, where only a device with the code gets so far), and of those waiting, one heard to be
