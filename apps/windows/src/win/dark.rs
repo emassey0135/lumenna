@@ -226,6 +226,11 @@ pub fn field() -> Option<(COLORREF, COLORREF)> {
     on().then_some((FIELD, TEXT))
 }
 
+/// Text and disabled text on the window's background, while dark.
+pub fn text() -> Option<(COLORREF, COLORREF)> {
+    on().then_some((TEXT, QUIET))
+}
+
 /// The window background brush, while dark.
 pub fn background() -> Option<HBRUSH> {
     on().then(|| HBRUSH(brushes().0 as _))

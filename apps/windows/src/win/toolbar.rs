@@ -20,7 +20,7 @@ use windows::Win32::UI::Controls::{
     BTNS_AUTOSIZE, BTNS_BUTTON, BTNS_SHOWTEXT, CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE, ILC_COLOR32, ImageList_Create, TB_ADDBUTTONSW,
     TB_BUTTONCOUNT, TB_BUTTONSTRUCTSIZE, TB_DELETEBUTTON, TB_ENABLEBUTTON, TB_GETHOTITEM, TB_GETMAXSIZE, TB_ISBUTTONENABLED,
     TB_SETHOTITEM, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_LIST, TBSTYLE_TRANSPARENT, TOOLBARCLASSNAMEW,
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, NM_CUSTOMDRAW, NMTBCUSTOMDRAW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDIS_DISABLED, CDRF_NOTIFYITEMDRAW, NM_CUSTOMDRAW, NMTBCUSTOMDRAW, TBCDRF_USECDCOLORS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -247,13 +247,14 @@ pub fn notify(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
     if header.code != NM_CUSTOMDRAW {
         return None;
     }
-    let (_, text) = super::dark::field()?;
+    let (text, quiet) = super::dark::text()?;
     let draw = unsafe { &mut *(lparam.0 as *mut NMTBCUSTOMDRAW) };
     match draw.nmcd.dwDrawStage {
         CDDS_PREPAINT => Some(CDRF_NOTIFYITEMDRAW as isize),
         CDDS_ITEMPREPAINT => {
-            draw.clrText = text;
-            Some(CDRF_DODEFAULT as isize)
+            draw.clrText = if draw.nmcd.uItemState.contains(CDIS_DISABLED) { quiet } else { text };
+            // The theme draws in a colour of its own otherwise: black, on the dark window.
+            Some(TBCDRF_USECDCOLORS as isize)
         }
         _ => None,
     }
