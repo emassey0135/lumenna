@@ -21,11 +21,8 @@ final class PlannerTests: XCTestCase {
     }
 
     /// Waits for the app to be still and `until` to hold, as a person waits for the screen.
-    private func settle(until: () -> Bool = { true }) {
-        let deadline = Date().addingTimeInterval(10)
-        repeat {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
-        } while !(core.app.isStill && until()) && Date() < deadline
+    private func settle(until: () -> Bool = { true }, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil(still: core.app, until, file: file, line: line)
     }
 
     private func shown<Screen: UIViewController>(_ screen: Screen) -> Screen {

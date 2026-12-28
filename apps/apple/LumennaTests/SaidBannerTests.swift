@@ -6,11 +6,8 @@ import XCTest
 /// window, which VoiceOver skips, since it has said it already, and which takes no touches.
 @MainActor
 final class SaidBannerTests: XCTestCase {
-    private func settle(_ until: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
-        repeat {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
-        } while !until() && Date() < deadline
+    private func settle(_ until: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil(until, file: file, line: line)
     }
 
     func testWhatIsSaidIsShownOnTheWindowAndLeftToVoiceOverToSay() {

@@ -20,9 +20,8 @@ final class BackupFolderTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func settle(_ done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    private func settle(_ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil(done, file: file, line: line)
     }
 
     private var setting: String? { try? core.app.device.settings(key: "backup-dir").settings.first?.value }

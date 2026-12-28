@@ -41,11 +41,8 @@ final class BrowseTests: XCTestCase {
 
     /// Runs the main loop until the app is still and `until` holds, as a person waits for the
     /// screen to settle: the app answers on a thread of its own.
-    private func settle(_ until: () -> Bool = { true }) {
-        let deadline = Date().addingTimeInterval(10)
-        repeat {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
-        } while !(core.app.isStill && until()) && Date() < deadline
+    private func settle(_ until: () -> Bool = { true }, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil(still: core.app, until, file: file, line: line)
     }
 
     /// The row's actions as the list splits them (`AppRowActions`): its swipes, its other

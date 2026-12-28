@@ -18,11 +18,8 @@ final class SharedScreensTests: XCTestCase {
 
     /// Runs the main loop until the app is still and `until` holds, as a person waits for the
     /// screen to settle: the app answers on a thread of its own.
-    private func settle(_ until: () -> Bool = { true }) {
-        let deadline = Date().addingTimeInterval(10)
-        repeat {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
-        } while !(core.app.isStill && until()) && Date() < deadline
+    private func settle(_ until: () -> Bool = { true }, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil(still: core.app, until, file: file, line: line)
     }
 
     /// Asks as a platform would, keeping what it was asked: only a line of text is answered here.
@@ -216,7 +213,7 @@ final class SharedScreensTests: XCTestCase {
         _ = try core.app.device.addTask(text: "groceries")
         core.app.tick()
         core.app.send(.open(.tasks))
-        core.app.send(.filter("groceries"))
+        core.app.send(.filter("search:groceries"))
         settle { core.app.view.list?.items.count == 1 }
         core.app.send(.open(.today))
         settle()

@@ -404,6 +404,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   says why a day lacks one. From another place they go to today first.
 - **⌘F never reaches the app in the iPad simulator**: no responder is asked about it, where
   ⌘3 is. Filter Tasks stays on ⌘F in the Edit menu, and its test skips on iPad.
+- **A unit test waits with `waitUntil` (`LumennaTests/Waiting.swift`)**, for the screen it goes on
+  to use and not only the app's place, and one that never comes fails there: waits that gave up in
+  silence hid a filter that had never filtered.
 - **Three layers of iOS tests.** `LumennaTests` (unit tests hosted in the app) asks each
   list for its swipe actions, custom actions and menu (`AppRowActions`) and runs them: what
   VoiceOver offers as a row's actions, with no gesture to land, so they block in CI's full run. They seed
