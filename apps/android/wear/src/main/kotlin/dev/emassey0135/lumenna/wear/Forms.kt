@@ -42,13 +42,14 @@ import dev.emassey0135.lumenna.name
 /**
  * A field the system's input screen fills: its name, then what it holds, one TalkBack stop.
  * Pressing it asks for a new value; on a watch there is no text field to type into. An [emoji]
- * field's input screen offers the watch's emoji.
+ * field's input screen offers the watch's emoji. [to] names what it fills, kept if Wear OS closes the
+ * screen meanwhile.
  */
 @Composable
-fun TextFieldButton(name: String, value: String, example: String = "", emoji: Boolean = false, ask: (String) -> Unit) {
+fun TextFieldButton(name: String, value: String, example: String = "", emoji: Boolean = false, to: AnswerTo? = null, ask: (String) -> Unit) {
     val entry = LocalTextEntry.current
     Button(
-        onClick = { if (emoji) entry?.askEmoji(name, {}) { ask(it) } else entry?.ask(name) { ask(it) } },
+        onClick = { if (to != null) entry?.askFor(to, name, emoji) { ask(it) } else if (emoji) entry?.askEmoji(name, {}) { ask(it) } else entry?.ask(name) { ask(it) } },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(name) },
         secondaryLabel = {
@@ -74,14 +75,17 @@ fun AddTaskScreen(core: Core, navigator: Navigator) {
     val text = line?.text.orEmpty()
     val set = { value: String -> app.send(ShellEvent.Typing(Typing.Text(value, TextOffsets.bytes(value.length, value)))) }
     // Straight to the input screen, as the phone's quick add opens with the keyboard up.
-    LaunchedEffect(opened) { if (opened && text.isBlank()) entry?.ask(appWords.quickAdd.title) { set(it) } }
+    LaunchedEffect(opened) {
+        val line = AnswerTo(AnswerTo.What.LINE)
+        if (opened && entry?.answeredAlready(line) == false && text.isBlank()) entry.askFor(line, appWords.quickAdd.title) { set(it) }
+    }
     WearList {
         item { Heading(appWords.quickAdd.title) }
-        item { TextFieldButton(appWords.quickAdd.label, text, appWords.quickAdd.example) { set(it) } }
+        item { TextFieldButton(appWords.quickAdd.label, text, appWords.quickAdd.example, to = AnswerTo(AnswerTo.What.LINE)) { set(it) } }
         if (text.isNotBlank()) {
             item {
                 val more = appWords.addToLine
-                Button(onClick = { entry?.ask(more) { added -> set("${text.trimEnd()} ${added.trim()}") } }, modifier = Modifier.fillMaxWidth(), label = { Text(more) })
+                Button(onClick = { entry?.askFor(AnswerTo(AnswerTo.What.LINE, text), more) { added -> set("${text.trimEnd()} ${added.trim()}") } }, modifier = Modifier.fillMaxWidth(), label = { Text(more) })
             }
         }
         line?.offer?.candidates.orEmpty().take(appWords.completionsShown.toInt()).forEachIndexed { index, candidate ->
@@ -141,7 +145,7 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                 return@forEach
             }
             if (field.kind != FieldKind.CHOICE) {
-                item { TextFieldButton(field.label, details.value(field.key), field.example, emoji = field.key == "emoji") { set(field.key, it) } }
+                item { TextFieldButton(field.label, details.value(field.key), field.example, emoji = field.key == "emoji", to = AnswerTo(AnswerTo.What.FIELD, screen.id, field.key)) { set(field.key, it) } }
                 // What the field takes, the core's words beneath it, as the phone shows them.
                 if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 return@forEach

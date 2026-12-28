@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -56,25 +57,62 @@ fun interface TextEntry {
      * input screen offers the watch's emoji, which every other line leaves out.
      */
     fun askEmoji(label: String, cancelled: () -> Unit, answered: (String) -> Unit) = ask(label, cancelled, answered)
+
+    /**
+     * Asks for what [to] names, which is kept while Wear OS has the app's screens closed behind the
+     * input screen: the answer is then given there ([deliver]), with nothing left to call.
+     */
+    fun askFor(to: AnswerTo, label: String, emoji: Boolean = false, cancelled: () -> Unit = {}, answered: (String) -> Unit) =
+        if (emoji) askEmoji(label, cancelled, answered) else ask(label, cancelled, answered)
+
+    /** Whether what [to] names was answered as the screens came back, so it is not asked for again: true once. */
+    fun answeredAlready(to: AnswerTo): Boolean = false
+}
+
+/** What a line from the input screen answers, by names alone, so it outlives the screen that asked. */
+data class AnswerTo(val what: What, val of: String = "", val key: String = "") {
+    /**
+     * The app's open question, [of] its number; quick add's line, after what it held ([of]); a field
+     * ([key]) of the task [of]; or the setting [key].
+     */
+    enum class What { QUESTION, LINE, FIELD, SETTING }
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.MutableState<AnswerTo?>, String>(
+            save = { it.value?.let { to -> listOf(to.what.name, to.of, to.key) }.orEmpty() },
+            restore = { kept -> mutableStateOf(kept.takeIf { it.size == 3 }?.let { (what, of, key) -> AnswerTo(What.valueOf(what), of, key) }) },
+        )
+    }
 }
 
 val LocalTextEntry = compositionLocalOf<TextEntry?> { null }
 
 private const val KEY = "lumenna-text"
 
-/** The system's input screen, as the app asks for text: `null` in a test, which provides one. */
+/**
+ * The system's input screen, as the app asks for text: `null` in a test, which provides one.
+ * [deliver] takes what was answered once the screens that asked are gone, null when backed out of.
+ */
 @Composable
-fun rememberSystemTextEntry(): TextEntry {
+fun rememberSystemTextEntry(deliver: (AnswerTo, String?) -> Unit): TextEntry {
+    val asked = rememberSaveable(saver = AnswerTo.Saver) { mutableStateOf(null) }
+    val delivered = remember { mutableStateOf<AnswerTo?>(null) }
     val waiting = remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = result.data?.let { RemoteInput.getResultsFromIntent(it) }?.getCharSequence(KEY)?.toString()
-        val (cancelled, answered) = waiting.value ?: return@rememberLauncherForActivityResult
+        val to = asked.value
+        asked.value = null
+        val (cancelled, answered) = waiting.value ?: return@rememberLauncherForActivityResult to?.let {
+            delivered.value = it
+            deliver(it, text)
+        } ?: Unit
         waiting.value = null
         if (text != null) answered(text) else cancelled()
     }
     return remember {
-        fun launch(label: String, emoji: Boolean, cancelled: () -> Unit, answered: (String) -> Unit) {
+        fun launch(label: String, emoji: Boolean, cancelled: () -> Unit, answered: (String) -> Unit, to: AnswerTo? = null) {
             waiting.value = cancelled to answered
+            asked.value = to
             val input = RemoteInput.Builder(KEY).setLabel(label).wearableExtender {
                 setEmojisAllowed(emoji)
                 setInputActionType(EditorInfo.IME_ACTION_DONE)
@@ -86,6 +124,13 @@ fun rememberSystemTextEntry(): TextEntry {
         object : TextEntry {
             override fun ask(label: String, cancelled: () -> Unit, answered: (String) -> Unit) = launch(label, false, cancelled, answered)
             override fun askEmoji(label: String, cancelled: () -> Unit, answered: (String) -> Unit) = launch(label, true, cancelled, answered)
+            override fun askFor(to: AnswerTo, label: String, emoji: Boolean, cancelled: () -> Unit, answered: (String) -> Unit) =
+                launch(label, emoji, cancelled, answered, to)
+            override fun answeredAlready(to: AnswerTo): Boolean {
+                val same = delivered.value?.let { it.what == to.what && (it.what == AnswerTo.What.LINE || it == to) } == true
+                if (same) delivered.value = null
+                return same
+            }
         }
     }
 }
