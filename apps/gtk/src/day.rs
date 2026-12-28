@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::{ActingOn, DayItem, DayKind};
+use lumenna_app::{ActingOn, DayItem};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::ActionKind;
 
@@ -123,14 +123,8 @@ impl DayView {
                 text: lines.day.get(at).map_or_else(|| item.key.clone(), |line| line.text.clone()),
                 depth: item.depth,
                 expanded: item.expanded,
-                // A block's colour; its sittings are drawn beneath it, without.
-                swatch: item.block.as_ref().filter(|_| item.kind == DayKind::Block).and_then(|block| block.swatch.clone()),
-                // A block's emoji, and a sitting's, its task's.
-                emoji: match item.kind {
-                    DayKind::Block => item.block.as_ref().and_then(|block| block.emoji.clone()),
-                    DayKind::Sitting => item.sitting.as_ref().and_then(|sitting| sitting.emoji.clone()),
-                    _ => None,
-                },
+                swatch: item.swatch(),
+                emoji: item.emoji(),
                 ..Default::default()
             })
             .collect();

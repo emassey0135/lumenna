@@ -104,6 +104,22 @@ pub struct DayItem {
 }
 
 impl DayItem {
+    /// The colour drawn beside it: a block's own. Its sittings beneath it go without.
+    #[must_use]
+    pub fn swatch(&self) -> Option<lumenna_records::Swatch> {
+        self.block.as_ref().filter(|_| self.kind == DayKind::Block).and_then(|block| block.swatch.clone())
+    }
+
+    /// The emoji drawn beside it: a block's, or a sitting's, its task's.
+    #[must_use]
+    pub fn emoji(&self) -> Option<String> {
+        match self.kind {
+            DayKind::Block => self.block.as_ref().and_then(|block| block.emoji.clone()),
+            DayKind::Sitting => self.sitting.as_ref().and_then(|sitting| sitting.emoji.clone()),
+            _ => None,
+        }
+    }
+
     fn new(key: String, kind: DayKind, depth: u32, actions: Vec<Action>) -> Self {
         Self {
             key,
