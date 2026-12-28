@@ -780,6 +780,10 @@ final class LumennaUITests: XCTestCase {
             reveal(page).tap()
             XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 5))
             settle()
+            if page == "Backups" {
+                XCTAssertTrue(app.buttons["Choose a Folder for Backups…"].exists, "where they go is chosen here")
+                XCTAssertTrue(app.buttons["Use the Default Folder"].exists)
+            }
             // Planning's times are `NamedDatePicker`s, whose visible names are hidden as a
             // `NamedRow`'s are: the picker carries the name.
             try audit(.all, page, namedRows: ["Planning", "Reminders"].contains(page))
