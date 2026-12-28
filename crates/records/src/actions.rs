@@ -666,7 +666,9 @@ pub fn block(block: &PlanBlock) -> Vec<Action> {
     // The block under way can end now or run longer: a modified day, the person's own call.
     if block.when == "now" {
         actions.push(a(K::EndNow, "End Now"));
-        actions.push(a(K::Extend, &format!("Add {} Minutes", crate::day::EXTEND_MINS)));
+        if block.duration_mins.saturating_add(crate::day::EXTEND_MINS) <= lumenna_core::model::BlockSeries::LONGEST_MINS {
+            actions.push(a(K::Extend, &format!("Add {} Minutes", crate::day::EXTEND_MINS)));
+        }
     }
     if block.repeats {
         actions.push(a(K::CancelDay, "Cancel This Day"));

@@ -359,3 +359,51 @@ fn a_blocks_notes_edited_in_its_form_keep_what_another_device_added_meanwhile() 
     lumenna.edit_block(&id, edit, BlockScope::Series).unwrap();
     assert_eq!(lumenna.show_block(&id).unwrap().notes, "Warm up. The hill. Twice.");
 }
+
+/// What every way of setting a block's length says of one longer than a day.
+const TOO_LONG: &str = "a block can last at most 24 hours";
+
+#[test]
+fn no_way_of_setting_a_blocks_length_makes_one_longer_than_a_day() {
+    let (_directory, lumenna) = open();
+    let of = |minutes: u32| NewBlock { minutes, ..block("Rest", "event") };
+    let refused = |result: Result<lumenna_host::types::Change, lumenna_host::LumennaError>| assert_eq!(result.unwrap_err().message(), TOO_LONG);
+    refused(lumenna.add_block(of(1441)));
+    assert_eq!(lumenna.add_task("block Rest 9am for 25h").unwrap_err().message(), TOO_LONG);
+    lumenna.add_block(NewBlock { repeat: Some("every day".to_owned()), ..of(1440) }).unwrap();
+    let today = lumenna.plan(None).unwrap().blocks[0].clone();
+    let edit = |minutes: u32| BlockEdit { minutes: Some(minutes), ..BlockEdit::default() };
+    refused(lumenna.edit_block(&today.series, edit(1441), BlockScope::Series));
+    refused(lumenna.edit_block(&today.series, edit(1441), BlockScope::Occurrence { date: "today".to_owned() }));
+    refused(lumenna.extend_block(&today.id, 1));
+    assert!(!today.actions.iter().any(|a| a.kind == lumenna_host::ActionKind::Extend), "nothing is offered that is only refused");
+    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 1440);
+    assert_eq!(lumenna.edit_block(&today.series, edit(0), BlockScope::Series).unwrap_err().message(), "a block must last at least one minute");
+}
+
+#[test]
+fn a_longer_block_already_stored_shows_and_everything_but_its_length_can_be_changed() {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let (_directory, lumenna) = open();
+    let today = jiff::ZonedDateTime::now().date();
+    let mut week = BlockSeries::one_off("Conference", BlockKind::Event, today, jiff::civil::Time::midnight(), 60).unwrap();
+    week.duration_mins = 7 * 24 * 60;
+    let id = week.id.to_string();
+    lumenna.store().write(|docs| docs.put_series(&week, None)).unwrap();
+    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 7 * 24 * 60);
+    // The length it has, sent back with what did change, is no length set.
+    let edit = BlockEdit { title: Some("Meeting".to_owned()), at: Some("08:00".to_owned()), minutes: Some(7 * 24 * 60), ..BlockEdit::default() };
+    lumenna.edit_block(&id, edit, BlockScope::Series).unwrap();
+    let shown = lumenna.show_block(&id).unwrap();
+    assert_eq!((shown.title.as_str(), shown.minutes), ("Meeting", 7 * 24 * 60));
+    let shorter = BlockEdit { minutes: Some(48 * 60), ..BlockEdit::default() };
+    assert_eq!(lumenna.edit_block(&id, shorter, BlockScope::Series).unwrap_err().message(), TOO_LONG);
+
+    // An export of it comes back whole.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lumenna.json").to_str().unwrap().to_owned();
+    lumenna.export(lumenna_host::ExportFormat::Json, Some(path.clone()), true).unwrap();
+    let (_other, elsewhere) = open();
+    elsewhere.import(&path).unwrap();
+    assert_eq!(elsewhere.show_block(&id).unwrap().minutes, 7 * 24 * 60);
+}

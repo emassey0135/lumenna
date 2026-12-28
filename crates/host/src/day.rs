@@ -20,7 +20,9 @@ pub use lumenna_records::day::{EXTEND_MINS, carries, day_actions};
 
 
 /// The edit that makes one day of a block `minutes` long: an exception for a repeating one,
-/// keeping what the day already changed; the block itself for one that happens once.
+/// keeping what the day already changed; the block itself for one that happens once. What ends a
+/// block is as long as it ran, however long; what the person gives it is checked first
+/// ([`crate::planning::set_length`]).
 fn length_edit(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date, minutes: u32) -> Result<Edit> {
     let block = snapshot.series.get(&series).ok_or_else(|| LumennaError::new("that block is not here"))?;
     if !block.is_recurring() {
@@ -105,7 +107,7 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If the block does not happen that day.
+    /// If the block does not happen that day, or would last longer than a block may.
     pub fn extend_block(&self, id: &str, minutes: u32) -> Result<Change> {
         self.told(|store| {
             store.load_all_years()?;
@@ -113,7 +115,7 @@ impl Lumenna {
             let series = resolve::series_id(&snapshot, id)?;
             let day = day_named(id)?.unwrap_or_else(|| ZonedDateTime::now().date());
             let (_, length) = occurrence_on(&snapshot, series, day)?;
-            let change = length_edit(&snapshot, series, day, length.saturating_add(minutes))?;
+            let change = length_edit(&snapshot, series, day, crate::planning::set_length(length.saturating_add(minutes))?)?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
             let change = Edit { description: format!("Gave {title} {} more", crate::words::duration(minutes)), ..change };
             store.apply_recorded(&change)?;

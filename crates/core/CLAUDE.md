@@ -43,6 +43,11 @@ instant only by `remind::instant`: each stops at the last moment there is. Never
 date, a moment or stored minutes. `crates/bridge/tests/extremes.rs` asks everything a device works
 out by itself of stores holding the worst: a new one joins its `reads`.
 
+**A block may be made at most 24 hours long** (`BlockSeries::LONGEST_MINS`): repeating works by
+days, so what lasts longer is a daily block of 24 hours. `BlockSeries::length` is asked wherever a
+length is set (`one_off`, the host's `set_length`) and nowhere else, so a longer one stored, by an
+older build or an import, loads, shows and has everything but its length changed.
+
 ## Recurrence
 
 Recurring **tasks** are one task whose due date advances: no generated series. Recurring

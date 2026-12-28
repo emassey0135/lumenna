@@ -67,11 +67,30 @@ pub struct BlockSeries {
 }
 
 impl BlockSeries {
+    /// The longest a block may be made: a day. Blocks repeat by days, so what lasts longer is a
+    /// block of 24 hours that repeats every day, which each day then shows.
+    pub const LONGEST_MINS: u32 = 24 * 60;
+
+    /// `minutes`, if a block may be made that long. Asked wherever a length is set, and only
+    /// there: one already stored (an older build's, an import's) is kept as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::ZeroDuration`] or [`ModelError::TooLong`] if it is under a minute or over
+    /// [`LONGEST_MINS`](Self::LONGEST_MINS).
+    pub const fn length(minutes: u32) -> Result<u32, ModelError> {
+        match minutes {
+            0 => Err(ModelError::ZeroDuration),
+            minutes if minutes > Self::LONGEST_MINS => Err(ModelError::TooLong),
+            minutes => Ok(minutes),
+        }
+    }
+
     /// A one-off block on a single day.
     ///
     /// # Errors
     ///
-    /// [`ModelError::ZeroDuration`] if the block does not last at least a minute.
+    /// If a block may not be made that long ([`length`](Self::length)).
     pub fn one_off(
         title: impl Into<String>,
         kind: BlockKind,
@@ -79,9 +98,7 @@ impl BlockSeries {
         start_time: civil::Time,
         duration_mins: u32,
     ) -> Result<Self, ModelError> {
-        if duration_mins == 0 {
-            return Err(ModelError::ZeroDuration);
-        }
+        let duration_mins = Self::length(duration_mins)?;
         Ok(Self {
             id: SeriesId::new(),
             title: title.into(),

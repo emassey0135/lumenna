@@ -4530,13 +4530,16 @@ fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand(
 
 /// Two blocks of today as long as a length can be, one of them every day, a task as big worked
 /// in each, and reminders as far off as one can be: as another device could have made them, past
-/// everything this one's forms would say.
+/// everything this one's forms would say, and the length past what this one would make.
 fn the_longest_blocks_there_can_be(app: &App) {
     use lumenna_core::model::{BlockAssignment, BlockKind, BlockRef, BlockSeries, ReminderAnchor, Task, Trigger};
     use lumenna_core::order::OrderKey;
     let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let today = jiff::ZonedDateTime::now().date();
-    let block = |title: &str| BlockSeries::one_off(title, BlockKind::Work, today, jiff::civil::Time::midnight(), u32::MAX).unwrap();
+    let block = |title: &str| BlockSeries {
+        duration_mins: u32::MAX,
+        ..BlockSeries::one_off(title, BlockKind::Work, today, jiff::civil::Time::midnight(), 60).unwrap()
+    };
     let once = block("Once");
     let daily = BlockSeries { rrule: Some("FREQ=DAILY".to_owned()), end_date: None, ..block("Daily") };
     let task = |title: &str| Task {
@@ -4610,13 +4613,13 @@ fn a_block_as_long_as_a_length_can_be_keeps_no_device_from_starting_and_is_delet
 }
 
 #[test]
-fn the_days_own_commands_work_on_a_block_as_long_as_a_length_can_be() {
+fn a_block_as_long_as_a_length_can_be_is_made_no_longer_and_ends_with_the_day() {
     let app = App::new();
     the_longest_blocks_there_can_be(&app);
     let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let blocks = lumenna.plan(None).unwrap().blocks;
     for block in &blocks {
-        lumenna.extend_block(&block.id, 15).unwrap();
+        assert_eq!(lumenna.extend_block(&block.id, 15).unwrap_err().message(), "a block can last at most 24 hours");
         lumenna.carry_rest_forward(&block.id).expect_err("no block comes after it, and it says so");
     }
     lumenna.end_day(true).unwrap();
