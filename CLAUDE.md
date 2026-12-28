@@ -409,7 +409,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name. `ActingOn::Details`
   is the task the details show, for a key pressed in them.
 - **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
-  to Day's answer, a launch, and New Block, which from any place but Today and Blocks goes to today
+  to Day's answer, a reminder's block shown (`ShowBlock`), a launch, and New Block, which from any place but Today and Blocks goes to today
   first. When it goes up a shell puts focus in the list, wherever focus was, though the place was
   shown already and `landing` stayed.
 - **A refusal is counted** (`ViewModel::refusals`): the same reason again, from the same question,
