@@ -18,7 +18,7 @@ import actions
 from actions import K, L
 import core
 from rows import Row, items
-from session import Command, Session, live_menu, screen
+from session import Command, Session, choose, live_menu, screen
 from tasks import undo_commands
 
 
@@ -72,6 +72,7 @@ def reminders_of(session: Session, row=None) -> str:
         with screen("lumenna-reminders"):
             live_menu(
                 session, build, title,
+                main=lambda row: actions.press(session, "open", row),
                 context=lambda rows: actions.commands(session, rows),
                 app=own,
                 empty=L.press_to_add(L.action_letter(K.NEW)),
@@ -97,7 +98,7 @@ BUTTONS = ("carry", "replan", "stop", "low", "dismiss", "snooze")
 
 def due(session: Session) -> str:
     """What came due over the last day and was not dismissed: the delete keys dismiss one,
-    z snoozes it, on every device. How far back to look is the app's, by its own clock
+    z snoozes it, on every device, and Enter offers its buttons. How far back to look is the app's, by its own clock
     (`DueEvent::LookBack`); what each button does is the app's too (`DueEvent::Press`)."""
     # What a look finds is said as it arrives; here the screen says it, as its heading as it
     # opens, and only then: the rows say them after that.
@@ -126,6 +127,11 @@ def due(session: Session) -> str:
         proposals.pin(session)
         said = session.send(L.ShellEventDue(L.DueEventPress(row.key, which)))
         return actions.joined(said, actions.follow(session))
+
+    def enter(row) -> str:
+        """The reminder's buttons, the core's in its order, asked which."""
+        which = choose({button.id: button.title for button in row.record.buttons}, row.title)
+        return press(row, which) if which is not None else ""
 
     def button(row, which):
         return next((b for b in row.record.buttons if b.id == which), None)
@@ -160,9 +166,11 @@ def due(session: Session) -> str:
     with screen("lumenna-reminders"):
         live_menu(
             session, build, title,
+            main=enter,
             context=commands,
             app=undo_commands(session),
             empty=core.words().nothing_due,
             app_title=L.menu_of(core.words().reminders_due),
+            focus=lambda: session.view().due_held.focus,
         )
     return ""

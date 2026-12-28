@@ -34,12 +34,17 @@ INTERVAL = 20
 #: How often to ask while another process gives reminders, to take over soon after it stops.
 WAITING = 5
 
+#: How long the sound before a reminder may take, in seconds.
+SOUND_FOR = 10
+
+
 def play(path) -> None:
-    """Plays a sound file as the device's own services do, with ffplay, waiting for it."""
+    """Plays a sound file as the device's own services do, with ffplay, waiting for it, but not for
+    good: one that never ends would hold back the words after it."""
     import subprocess
 
     subprocess.run(["ffplay", "-nodisp", "-autoexit", str(path)], check=False,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=SOUND_FOR)
 
 
 def chime() -> None:
@@ -106,7 +111,10 @@ class Giver:
         given.extend(reminder.text for reminder in found.due)
         for text in given:
             self._sound()
-            self._speak(text)
+            try:
+                self._speak(text)
+            except Exception:  # noqa: BLE001 - the core holds them given: one that fails must not lose the rest
+                pass
         return given
 
     def pause(self) -> float:

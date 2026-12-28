@@ -14,7 +14,7 @@ python3 __main__.py
 
 `build-core.sh` builds the core as a Python extension (`crates/ffi` through BoltFFI's
 Python target, `boltffi pack python`) and unpacks it into `native/`, which is not committed.
-It needs `boltffi` (`cargo install boltffi_cli --version 0.32.1`) and a Python of 3.10 or
+It needs `boltffi` (`cargo install boltffi_cli` at boltffi's version in `Cargo.lock`) and a Python of 3.10 or
 later with `pip`; the device has both, and builds it for itself, since it is aarch64 Linux.
 `PYTHON` names another interpreter, and `--debug` builds without optimising.
 
@@ -96,7 +96,7 @@ subtasks. That is all the core's, so that every client behaves alike and none ca
 The menus are laid out as the phone's are — the day, tasks, projects, labels, filters, the
 trash, settings — so the two can be described in one breath. A row's context menu offers
 what the core says can be done to it, in its order and under its names; a letter does the
-action of its kind (`actions.KEYS`), so it does nothing a row does not offer; the device's
+action of its kind (the core's table), so it does nothing a row does not offer; the device's
 delete keys delete; left and right fold. The main menu lists the core's places; settings
 and priorities are worded as the core describes them.
 

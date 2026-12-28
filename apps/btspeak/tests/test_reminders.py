@@ -7,11 +7,13 @@ import datetime
 import json
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,7 +82,9 @@ class Reminders(unittest.TestCase):
 
     def giver(self, at: dict):
         # The sound file the device plays, recorded rather than played.
-        reminders.play = lambda path: btspeak_stub.given.append(("sound", Path(path).stem))
+        playing = mock.patch.object(reminders, "play", lambda path: btspeak_stub.given.append(("sound", Path(path).stem)))
+        playing.start()
+        self.addCleanup(playing.stop)
         giver = reminders.Giver(open_store=lambda: L.Device(str(self.profile)), now=lambda: at["now"])
         self.givers.append(giver)
         return giver
@@ -199,6 +203,50 @@ class Reminders(unittest.TestCase):
             lambda: reminder_lists.due(self.session),
         )
         self.assertIn("Snoozed for 10 minutes", script.said)
+
+    def test_enter_on_what_came_due_offers_its_buttons(self):
+        self.block_at("Deep work", 3)
+        script = self.run_script(
+            [("menu", "Deep work starts"), ("choose", "Snooze"), ("back",)],
+            lambda: reminder_lists.due(self.session),
+        )
+        self.assertEqual(script.offered[0], ["Dismiss", "Snooze 10 minutes"], "the core's, in its order")
+        self.assertIn("Snoozed for 10 minutes", script.said)
+
+    def test_one_announcement_that_fails_does_not_lose_the_next(self):
+        self.client.call("block.add", title="Admin", at="9:00", minutes=30, date="2030-01-15")
+        heard = []
+
+        def speak(text):
+            if not heard:
+                heard.append("failed")
+                raise RuntimeError("no display")
+            heard.append(text)
+
+        at = {"now": "2030-01-15T08:50:00Z"}
+        giver = self.giver(at)
+        giver._speak = speak
+        giver.once()
+        at["now"] = "2030-01-15T08:55:30Z"
+        self.assertEqual(len(giver.once()), 2)
+        self.assertEqual(len(heard), 2, heard)
+
+    def test_a_service_that_does_not_start_is_not_left_on(self):
+        def refuses(command):
+            if "start" in command:
+                raise subprocess.CalledProcessError(1, command, stderr="no bus")
+
+        config = service.config()
+        with self.assertRaises(subprocess.CalledProcessError):
+            service.enable(self.profile, config, run=refuses)
+        self.assertFalse(service.enabled(config))
+        for path in service.paths(config).values():
+            self.assertFalse(path.is_symlink() or path.exists(), path)
+
+    def test_a_sound_that_never_ends_does_not_hold_the_words_back(self):
+        with mock.patch("subprocess.run") as run:
+            reminders.play("notification.ogg")
+        self.assertGreater(run.call_args.kwargs["timeout"], 0)
 
     def test_a_blocks_end_that_left_work_short_is_carried_forward_from_what_came_due(self):
         self.client.call("config.set", key="default-block-reminders", value="")

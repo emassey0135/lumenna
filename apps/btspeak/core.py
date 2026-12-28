@@ -15,6 +15,7 @@ them in when they wake (`Session`).
 from __future__ import annotations
 
 import functools
+import locale
 import os
 import queue
 import socket
@@ -106,6 +107,16 @@ class _Shell:
         self._arrived.set()
 
 
+def follow_locale() -> None:
+    """Has dates and times read as the device's locale writes them: Python starts with only its
+    characters following it (`LC_CTYPE`), so until this `nl_langinfo` gives the C locale's, which
+    are the United States'. A locale the device names and lacks leaves them so."""
+    try:
+        locale.setlocale(locale.LC_TIME, "")
+    except locale.Error:
+        pass
+
+
 class _Locale:
     """This device's clock and dates, for the lines the core words: the Time Format setting,
     and the day as a person says it. "Today" and when to give the year are the core's."""
@@ -120,7 +131,6 @@ class _Locale:
         day, month and year is the locale's (`D_FMT`), "Sunday, November 15" in the United
         States and "Sunday 15 November" in Britain, as every platform's own formatter has it."""
         import datetime
-        import locale
 
         when = datetime.date(year, month, day)
         try:
@@ -145,6 +155,7 @@ class Core:
 
     def __init__(self, profile: Path | None = None) -> None:
         module = native()
+        follow_locale()
         self.profile = Path(profile or profile_directory())
         self.profile.mkdir(parents=True, exist_ok=True)
         try:
@@ -176,7 +187,12 @@ class Core:
 
         threading.Thread(target=run, name="lumenna-backups", daemon=True).start()
 
-    def still(self, timeout: float = 30.0) -> None:
+    #: How long the app may take over what was sent it, in seconds, before it is taken to have
+    #: stopped: a large import, a restore or erasing everything deleted takes a Pi minutes, and
+    #: giving up on one ends the app in the middle of it.
+    STILL_FOR = 600
+
+    def still(self, timeout: float = STILL_FOR) -> None:
         """Waits until the app has done everything sent it and handed every turn on. What
         reaches other devices — a sync, a pairing — is not waited for."""
         deadline = time.monotonic() + timeout

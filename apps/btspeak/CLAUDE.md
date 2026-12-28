@@ -30,19 +30,20 @@ test with a newer one (`PYTHON=…`).
   its row in hand the sidebar's. Opening a place (Enter, `Key("open")`, or a letter) leaves Home in
   the app; the place's screen is shown (`menus.place_screen`) until left, then Home is asked for
   again. No main menu of this app's own, and no screen per heading.
-- **M-Chord on a place's screen and on Home is the core's menu bar** (`braille_menu_bar(place,
-  home, sentence)`, `session.menu_bar`), as the device's editor has one (`Editor/Source/src/
+- **M-Chord on a place's screen and on Home is the core's menu bar**, holding only what applies
+  now, under the names it has there (`App::braille_menu_bar_on`, the row under the cursor put in
+  hand first; `session.menu_bar`), as the device's editor has one (`Editor/Source/src/
   menu_ring.c`, `Libraries/ui_menu.c`): it opens on the screen's own menu (`SCREEN_MENU`, "Today
   menu", "Home menu": its `screen_actions`), then File, Edit, View, Task, Day on Today, and Help,
   each a menu of its own said by name as it opens (`_RingMenu`). Tab, and M-Chord pressed again,
   go to the next menu and Shift-Tab to the previous, round from either end; a letter runs its item
   within a menu; Z-Chord leaves. `session._menu`'s `ScreenMenu` answers M-Chord with it
   (`on_AppMenu`), as the device's file manager opens a menu of its own. What is picked runs on the
-  row under the cursor (`actions.run_from_bar`): as the app runs it (`Key(id)`, the row put in
-  hand), a heading of Home's by its letter there, and what the core leaves to a platform here
+  row under the cursor (`actions.run_from_bar`): as the app runs it (`KeyOn(row, id)`; Projects,
+  Labels and Saved filters open Home at that heading), and what the core leaves to a platform here
   (`actions.bar_command`: the screen actions it marks `shell`, Sync now's wait, the settings page a
-  command opens, the core's `settings_page_of` (Devices, Export and import), Restore from a backup,
-  run straight as the Backups page's button, Close window and Quit). The bar's items carry no
+  command opens, the core's `settings_page_of` (Devices, Export and import), Back up now and Restore
+  from a backup, run straight as the Backups page's buttons, Close window and Quit). The bar's items carry no
   `shell` of their own yet, so the rest of that list is this app's. A command that takes the app to another
   place or Home (View's places, What should I work on?) closes every screen
   (`session.moved_on`) and Home's loop shows where the app now is; Quit closes them all
@@ -60,12 +61,14 @@ test with a newer one (`PYTHON=…`).
 - **A row's context menu is its actions in short** (`actions.py`): the rows' actions merged into
   one list of commands that keeps each row's order, each offered where its row has it, with
   the core's letter (`action_letter`); a letter pressed runs through the app
-  (`actions.letter`, `Event::Letter`), which says why if the row does not offer it.
+  (`actions.letter`, `Event::LetterOn`, naming the row), which says why if the row does not offer it
+  or is gone.
   Running one is `ActOn`, naming the row (`acting_on`), which the app puts in hand; `follow` then
   answers whatever the app opens, one after another, with the device's dialogs: a question (a
   refusal staying in it), the block form, a proposal, a reminder list. The task form registers
   in `actions.FORMS`. Erase Permanently has no letter: only the context menu runs it.
-- **Enter is `Key("open")` on every row** (`actions.press`): a place opened, a task's details, a
+- **Enter is `open` on every row** (`actions.press`, `KeyOn` naming the row, which the app refuses
+  once it is gone, so nothing runs on the row that took its place): a place opened, a task's details, a
   block edited, a trashed task restored, a device renamed; never a command chosen per screen.
   **Every letter this app shows is the core's** (`L.action_letter`, `ScreenAction::letter`,
   `HomePlace::letter`, `page_letter`, `button_letter`, `due_letter`), none written here: what a
@@ -74,7 +77,7 @@ test with a newer one (`PYTHON=…`).
   buttons). A plain letter is the command, never Space
   with one; a capital, Dot 7 with the letter, moves by first letter, which the device's dialogs
   already do, so this app needs `first_letter` nowhere. **The
-  delete keys send `Key("delete")`** (a command that is only the keys', not `listed`): Control-D,
+  delete keys send `delete`** the same way (a command that is only the keys', not `listed`): Control-D,
   the D chord and low-d. What it runs on the row (Delete, Delete from trash, Unassign, Unpair) or
   why it runs nothing is the app's (`keys::runs`); never a list of kinds here.
 - **Settings are the core's pages** (`SettingsView.pages`), every one listed, never filtered here:
@@ -93,8 +96,11 @@ test with a newer one (`PYTHON=…`).
   `control_event` and what comes back is sent: no event is built here, and no field is known by
   its key (they are the core's `field:…`, `setting:…`). A form sends only the fields the person
   changed, then presses its default button: a block's kind brings its own settings unless they
-  were changed too. A refusal is the dialog's `refusal` line, said before it is asked again. The
-  prompt is `QuestionShown::prompt`, a refusal before it joined by the core (`prompt_of`); a pairing
+  were changed too. A line of a form written in a syntax (a block's Tasks from) is offered what
+  would finish it once the form is entered, as the device's form completes nothing (`tasks.finished`).
+  A refusal is the dialog's `refusal` line, said before it is asked again. The
+  prompt is the refusal, the question's title and message, then a line's hint and label, joined by the
+  core (`prompt_of`); a pairing
   code is sent as typed, spaces and all. A project choice's options carry their level where it
   changes (`lines::with_level`), so they are drawn as they come. A settings page's heading is
   `SettingsPage.heading` and each setting's row its control's `line` (a check by its state's word,
@@ -165,6 +171,10 @@ test with a newer one (`PYTHON=…`).
   logs `pi` in at every start, so it starts with the device; a user unit cannot be ordered after
   `btspeak-ready.service`, so the unit waits for it in `ExecStartPre`. The tests link into a
   temporary `XDG_CONFIG_HOME` and record the `systemctl` commands rather than run them.
+- **What this device has no way to**: it has no search across apps to index (`records::search`), no
+  controls outside an app and no widgets (`records::controls`, `glance`), no assistant, and an app
+  is one line of the user menu, with nowhere under it for launch shortcuts (`records::launch`).
+  Search in the app is the filter's `search: words`.
 - **The day's own actions lead the Day menu**: `live_menu`'s `app` may be a function, read
   after `build`, so the menu offers what the plan shown offers (`day.day_commands`).
 - **A choice's reason is its row's hint.** `request_choice` has no description, so a pick
@@ -177,7 +187,7 @@ test with a newer one (`PYTHON=…`).
   the next). It is drawn again only for a new proposal or a refusal (`shown`).
   `proposals.NOW` fixes the moment for tests (`PlanFrom`, sent before every action).
 - **Carry Forward at a block's end and Replan on an overrun are the Reminders screen's**
-  (`f`, `p`, in `reminder_lists.py`): the background service has no keys, and only says the
+  (Enter offers a reminder's buttons; `f`, `p`, in `reminder_lists.py`): the background service has no keys, and only says the
   text, which already ends in the question or says the overrun. The list looks back by the app's
   own clock (`DueEvent::LookBack`) and hands each button back by its id (`DueEvent::Press`), so
   its tests place blocks by the real clock (`block_at`), as the core's flow test does.
