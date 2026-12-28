@@ -138,12 +138,7 @@ final class SharedScreensTests: XCTestCase {
     }
 
     func testANewBlockTypedInTheFormIsSavedAndTheFormCloses() throws {
-        // The day first, as a person is on it, once the app holds the store: asked for at once,
-        // on a slow runner a new block found no store yet and opened nothing.
-        core.app.send(.open(.today))
-        settle { core.app.view.day != nil }
-        core.app.send(.block(.new(start: nil, minutes: nil)))
-        settle { core.app.view.blockForm != nil }
+        openBlockForm()
         let form = AppBlockFormModel(core: core)
         var closed = false
         form.close = { closed = true }
@@ -251,11 +246,17 @@ final class SharedScreensTests: XCTestCase {
         XCTAssertNil(opened)
     }
 
-    /// The new block's form, open.
-    private func blockForm() -> AppBlockFormModel {
+    /// Has the app open a new block's form, once it has read its store: before that none opens.
+    private func openBlockForm() {
+        settle { !core.app.view.sidebar.isEmpty }
         core.app.send(.open(.today))
         core.app.send(.block(.new(start: nil, minutes: nil)))
         settle { core.app.view.blockForm != nil }
+    }
+
+    /// The new block's form, open.
+    private func blockForm() -> AppBlockFormModel {
+        openBlockForm()
         let model = AppBlockFormModel(core: core)
         settle()
         return model
@@ -333,11 +334,7 @@ final class SharedScreensTests: XCTestCase {
     }
 
     func testABlockFormsRefusalIsSaidOnceForEachTimeItIsRefused() throws {
-        // No form opens until the app has read its store.
-        settle { !core.app.view.sidebar.isEmpty }
-        core.app.send(.open(.today))
-        core.app.send(.block(.new(start: nil, minutes: nil)))
-        settle { core.app.view.blockForm != nil }
+        openBlockForm()
         let model = AppBlockFormModel(core: core)
         model.save()
         settle { model.failure != nil }
