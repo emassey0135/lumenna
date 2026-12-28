@@ -1214,6 +1214,8 @@ fn every_dialog_fits_the_screen_at_the_largest_text_size_with_nothing_overlappin
         // Ending at midnight, so it is never over and Put in a Block always has it to offer.
         let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };
         lumenna.add_block(block).unwrap();
+        // A reminder of its own, so its list has every button.
+        lumenna.add_reminder(lumenna.list_blocks().unwrap().rows[0].id.clone(), "end".to_owned(), 0).unwrap();
     });
     // The main window fits too, whatever the screen.
     let (window, _) = app.automation.boxes(app.window);

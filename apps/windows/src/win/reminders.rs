@@ -18,7 +18,7 @@ use windows::Win32::System::SystemServices::SS_NOPREFIX;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_PUSHBUTTON, EndDialog, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
-    LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
+    LBN_DBLCLK, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -139,6 +139,13 @@ impl Reminders {
         controls::focus(dialog::item(hwnd, first));
     }
 
+    /// Does to the chosen reminder what Enter does, which is the core's (`keys::runs`): Change Time.
+    fn open(&self, hwnd: HWND) {
+        if let Some(reminder) = self.chosen(hwnd) {
+            app::send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, reminder.id), "open".into()));
+        }
+    }
+
     /// Runs the chosen reminder's action of `kind`, or has the app say why it has none.
     fn act(&self, hwnd: HWND, kind: ActionKind) {
         let Some(reminder) = self.chosen(hwnd) else { return };
@@ -199,16 +206,18 @@ impl Dialog for Reminders {
             self.closed.set(true);
             return Some(0);
         }
+        // As a double-click does in every other list.
+        if id == LIST && u32::from(code) == LBN_DBLCLK {
+            self.open(hwnd);
+            return None;
+        }
         if u32::from(code) != BN_CLICKED {
             return None;
         }
-        // Enter in the list, which has no default button to press: what it does is the core's
-        // (`keys::runs`), Change Time.
+        // Enter in the list, which has no default button to press.
         if i32::from(id) == IDOK.0 {
-            if controls::focused() == dialog::item(hwnd, LIST)
-                && let Some(reminder) = self.chosen(hwnd)
-            {
-                app::send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, reminder.id), "open".into()));
+            if controls::focused() == dialog::item(hwnd, LIST) {
+                self.open(hwnd);
             }
             return None;
         }
