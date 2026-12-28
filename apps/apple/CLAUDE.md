@@ -17,7 +17,10 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   posts `AppModel.shown`; a screen draws `view` with the turn's `lines`, opens its place as it
   comes to the front unless the app shows it already, and moves VoiceOver only when `landing`
   went up. The app's questions are `AppQuestions`, asked through each platform's
-  `QuestionAsking` at each window's root; what the app opens by itself (the block form, a
+  `QuestionAsking` at each window's root, each by its number: one the app closes or replaces is
+  taken down (`withdraw`), and one answered is asked again only once the app has refused it
+  (`ViewModel.refusals`). Quick add is the shared `QuickAddModel` under each platform's field: a
+  line the app refuses stays with what was typed and why. What the app opens by itself (the block form, a
   proposal, a reminder list) is `AppSheets` (the watch's `WatchScreens`). A form takes the
   app's values only once the app is still (`AppModel.whenStill`): an answer for earlier typing
   would undo later typing, and the last turn's notice can come while a tick is under way.
@@ -207,29 +210,28 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   `Core.changed` (the foreground's included), and in `BackgroundSync`'s leaving round and
   refresh, before the task ends. On launch, the foreground and a refresh it first catches up
   (`reminders_missed`, `kept: true`): what fired past the last window is shown at once, the
-  older as one summary. Dismiss and Snooze are a category whose buttons are the core's words,
-  answered by `ReminderResponder`, set as delegate before launch finishes. Permission is asked
+  older as one summary. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
+  one table (`Reminders.buttons`), a category for each set of them; answered by
+  `ReminderResponder`, set as delegate before launch finishes, through `Device.answerReminder`,
+  which does all a button means in one change (Carry Forward dismisses what it carries; Stop Timer
+  stops the firing's `sitting`), and which tells the system it is done only once what the press
+  left is scheduled, since the app may be suspended after. Permission is asked
   when the person opens a Reminders list, turns reminders on, or makes an edit that leaves
   something to fire, never at launch, and never under `LUMENNA_TEST_PROFILE` (the system's
   alert would cover the app under test). A sync's change notice carries `arrived`, so it is
   not taken for the person's edit. The scheduling is unit-tested through the
   `NotificationCentre` seam (`ReminderScheduleTests`); UI tests cannot post real ones.
-  A firing with `carry` set is in a second category, its third button the core's Carry
-  Forward (`carry_rest_forward` of `<target>@<occurrence>`). Setting categories replaces them
-  all, so the carry one is set from the last carry reminder seen whenever any is handed over:
-  one already showing keeps its button. An overrun warning (`replan` set) is a third, its
-  button the core's Replan, `.foreground`: `ReminderResponder` hands on a `RemindedOf` with
-  `replan`, and each app sends the app's `DueEvent::ReplanFiring` with the firing's key and
-  occurrence (`AppModel.replan(from:)`), never `ProposalEvent::Replan`: today with Replan from Now
-  over it, the screens following, and the warning dismissed on every device once something is
-  replanned. A sitting's planned length running out with its timer running (`stop` set, its
-  `snooze` empty) is a fourth, `stopCategory`: the core's Stop Timer, then Dismiss, never Snooze,
-  an ordinary notification that rings on for nothing; Stop Timer stops the firing's `sitting`
-  (`Device.stopTimer`) and dismisses it. The ordinary category is named by the last reminder
-  seen that snoozes, never a time-up's empty word. A timer starting, pausing or stopping is a
+  Setting categories replaces them all, so `Reminders.giveCategories` keeps those the system has
+  already beside the ones handed over: a notification still showing keeps its buttons, whichever
+  run of the app or the widget extension showed it, and a word a firing has not is never taken
+  for a button's. An overrun warning's Replan is `.foreground`: `ReminderResponder` hands on
+  `Launch.replan`, and each app sends the app's `DueEvent::ReplanFiring` with the firing's key and
+  occurrence, never `ProposalEvent::Replan`: today with Replan from Now over it, the screens
+  following, and the warning dismissed on every device once something is replanned. A sitting's
+  planned length running out with its timer running has Stop Timer and Dismiss, never Snooze: an
+  ordinary notification that rings on for nothing. A timer starting, pausing or stopping is a
   write, so `Core.changed` re-arms it; the Timer control's press in the widget extension, the app
-  perhaps not running, arms what the press left itself (`Reminders.arm`, keeping the categories
-  already set beside its own, since setting them replaces them all). No Apple app fills the app's due list (`DueEvent::Look`), the system holding the
+  perhaps not running, arms what the press left itself (`Reminders.arm`). No Apple app fills the app's due list (`DueEvent::Look`), the system holding the
   reminders, so `DueEvent::Replan(id)`, `Press` and `LookBack`, for that list, are never sent: a
   notification's button is answered through `Device` (`ReminderResponder`). A reminder's block is the
   app's `ShowBlock` on every Apple app.
