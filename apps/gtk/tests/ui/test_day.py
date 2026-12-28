@@ -16,8 +16,8 @@ class DayTest(unittest.TestCase):
     def setUp(self):
         self.session = Session(SEED)
         self.block = json.loads(self.session.lum("block", "list", "--json"))["rows"][0]["id"]
-        task = json.loads(self.session.lum("task", "list", "--json"))["rows"][0]["id"]
-        self.session.lum("assign", task, "--block", self.block, "--minutes", "45")
+        self.task = json.loads(self.session.lum("task", "list", "--json"))["rows"][0]["id"]
+        self.session.lum("assign", self.task, "--block", self.block, "--minutes", "45")
         self.session.press("Control+1", wait=1.5)
         self.session.said()
 
@@ -197,6 +197,19 @@ class DayTest(unittest.TestCase):
             self.session.press("Return")
             self.session.wait_for_window("Change All day")
 
+    def test_a_block_longer_than_a_day_is_refused_in_the_form_which_stays_as_typed(self):
+        self.edit_block()
+        # Past the start and its clock.
+        self.session.press(*["Tab"] * 4)
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
+        self.session.press("Control+a")
+        self.session.type("1441")
+        self.session.press("Alt+v")
+        self.assertEqual(self.session.wait_for_alert(), "a block can last at most 24 hours")
+        self.session.press("Return")
+        self.session.wait_for_window("Change All day")
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
+
     def test_a_blocks_emoji_is_a_line_of_its_own_after_the_colour(self):
         self.edit_block()
         # One line, which GNOME's own picker (Ctrl+.) fills: the app keeps no set of emoji.
@@ -218,6 +231,45 @@ class DayTest(unittest.TestCase):
     def test_a_sitting_shows_its_task_in_the_details(self):
         self.session.press("Down", "F6")
         self.assertEqual(self.session.focus(), "[text] 'Title'")
+
+    def test_the_task_menu_is_named_for_the_details_task_while_focus_is_there(self):
+        self.session.press("Down")
+        self.session.lum("task", "done", self.task)
+        self.session.press("Shift", wait=2.5)
+        self.session.press("F6")
+        self.assertEqual(self.session.focus(), "[text] 'Title'")
+        self.session.said()
+        # File, Edit, View, Task.
+        self.session.press("F10", *["Right"] * 3, wait=0.7)
+        self.assertEqual(self.session.menu_item(), "Mark Not Done")
+        self.session.press("Return", wait=1)
+        self.assertEqual(self.session.said(), ["Uncompleted Write the report"])
+        self.assertIn("Write the report", self.session.lum("task", "list"))
+
+    def test_last_nights_block_is_todays_until_it_ends_and_its_form_changes_the_day_it_started(self):
+        from datetime import datetime, timedelta
+
+        now = datetime.now()
+        yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+        # A day long from an hour later than now, yesterday: under way until then today.
+        start = f"{now.hour + 1:02}:00" if now.hour < 23 else "23:59"
+        self.session.lum("block", "rm", self.block)
+        self.session.lum("block", "add", "Night shift", "--at", start, "--minutes", "1440", "--date", yesterday,
+                         "--repeat", "every day", "--until", yesterday)
+        self.session.press("Shift", wait=2.5)
+        self.session.press("Home", "Down")
+        self.assertIn("Night shift", self.session.focus())
+        self.session.press("Return")
+        self.session.wait_for_alert()
+        self.session.tab_to("Yesterday Only")
+        self.session.press("Return")
+        self.session.wait_for_window("Change Night shift, This Day Only")
+        self.session.press("Alt+a", "Control+a")
+        self.session.type("23:59")
+        self.session.press("Alt+v", wait=1)
+        plan = json.loads(self.session.lum("plan", yesterday, "--json"))
+        block = next(block for block in plan["blocks"] if block["title"] == "Night shift")
+        self.assertEqual((block["date"], block["start"], block["changed_for_this_day"]), (yesterday, "23:59", True))
 
 
 if __name__ == "__main__":

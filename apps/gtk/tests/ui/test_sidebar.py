@@ -173,6 +173,39 @@ class SidebarTest(Places):
         self.assertEqual(self.session.said(), ["The Inbox keeps its name and its place; only its order and weight change."])
         self.assertIn("'Inbox", self.session.focus())
 
+    def test_a_menus_command_acts_on_the_place_in_hand_while_focus_is_in_the_places(self):
+        # The list's row in hand first; then the places, gone back to with no arrow pressed.
+        self.go_to("Work")
+        self.session.press("F6", wait=1)
+        self.assertIn("'Write the report", self.session.focus())
+        self.session.press("Shift+F6", wait=1)
+        self.assertIn("'Work, 1 open task'", self.session.focus())
+        # File, Edit, View, Task, whose Move to Trash is Delete there.
+        self.session.press("F10", *["Right"] * 3, wait=0.7)
+        self.assertEqual(self.session.menu_item(), "Mark Done")
+        for _ in range(20):
+            if self.session.menu_item() == "Move to Trash":
+                break
+            self.session.press("Down", wait=0.2)
+        self.session.press("Return", wait=1)
+        self.session.wait_for_alert()
+        self.assertEqual(self.session.focus(), "[button] 'Cancel'")
+        self.assertEqual(self.session.active_window(), "Delete Work?")
+        self.session.press("Escape", wait=1)
+        self.assertIn("Write the report", self.session.lum("task", "list"))
+        # The list once focus is in it again: GTK leaves focus in the menu bar, ahead of the places.
+        self.session.press("F6", "F6", wait=1)
+        self.assertIn("'Write the report", self.session.focus())
+        self.session.said()
+        self.session.press("Control+k", wait=1)
+        self.assertEqual(self.session.said(), ["Completed Write the report"])
+
+    def test_a_place_arrowed_to_is_what_a_command_acts_on(self):
+        self.go_to("Work")
+        self.session.press("Control+k", wait=1)
+        self.assertIn("Write the report", self.session.lum("task", "list"), "the place's list is not where focus is")
+
+
 def from_another_device(session, *commands):
     """What these `lum` commands make, as another device of the person's made it before the two met:
     a Work of its own, unlike this one's, with a task in it."""

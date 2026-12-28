@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use lumenna_app::ActingOn;
 use lumenna_records::places::Place;
 use lumenna_records::words::folded_said;
 
@@ -60,6 +61,19 @@ impl Content {
     }
 }
 
+/// What a row's command is for, by where focus is: the menu bar, which takes focus as it opens,
+/// counts as nowhere.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Acting {
+    /// The row the app has in hand.
+    #[default]
+    InHand,
+    /// The place in hand in the sidebar.
+    Places,
+    /// The task the details show.
+    Details,
+}
+
 pub struct App {
     /// The app the screens draw, as they move onto it one by one.
     pub model: crate::model::Model,
@@ -77,6 +91,8 @@ pub struct App {
     focus_on_show: Cell<bool>,
     /// The app's count of the times a command went somewhere (`ViewModel::went`), as last drawn.
     went: Cell<u32>,
+    /// Where a row's command goes, by where focus last was in the window.
+    acting: Cell<Acting>,
     /// Whether a field being typed in waits for the app to be still (`draw_forms`).
     settling: Cell<bool>,
     /// Opening at sign-in, which the app's background setting asks for.
@@ -294,14 +310,20 @@ impl App {
             detail,
             focus_on_show: Cell::new(false),
             went: Cell::new(0),
+            acting: Cell::default(),
             settling: Cell::new(false),
             autostart,
         });
         app.add_actions();
 
-        crate::menus::follow(application, &app.model.view().commands);
+        crate::menus::make(application);
         crate::menus::accelerators(application);
         // Hidden, not closed: the app stays resident, syncing.
+        app.window.connect_focus_widget_notify(|_| {
+            if let Some(app) = self::app() {
+                app.focus_moved();
+            }
+        });
         app.window.connect_close_request(|window| {
             window.set_visible(false);
             glib::Propagation::Stop
@@ -433,12 +455,7 @@ impl App {
     /// Draws what the app last left on every screen drawn from it, and asks what it has open.
     fn draw(self: &Rc<Self>) {
         self.follow_place();
-        // Named for what a command would act on: the details' task while focus is there.
-        {
-            let view = self.model.view();
-            let commands = view.details.as_ref().filter(|_| self.detail.has_focus()).map_or(&view.commands, |details| &details.commands);
-            crate::menus::follow(&self.application, commands);
-        }
+        self.name_menus();
         self.sidebar.draw(self);
         self.toolbar.draw(self);
         if let Some(list) = self.task_list() {
@@ -458,6 +475,39 @@ impl App {
         crate::settings::draw(self);
         crate::reminders::draw(self);
         crate::asking::update(self);
+    }
+
+    /// Names the menu bar's commands for what they would act on: the details' task while focus is
+    /// there, else what the app has in hand. Never while the bar is open, whose item in hand could
+    /// be the one renamed.
+    fn name_menus(&self) {
+        if self.in_menu_bar() {
+            return;
+        }
+        let view = self.model.view();
+        let commands = view.details.as_ref().filter(|_| self.acting.get() == Acting::Details).map_or(&view.commands, |details| &details.commands);
+        crate::menus::follow(commands);
+    }
+
+    /// Focus moved in the window: what a row's command is for now, and its name in the menus.
+    fn focus_moved(&self) {
+        if gtk::prelude::GtkWindowExt::focus(&self.window).is_none() || self.in_menu_bar() {
+            return;
+        }
+        self.acting.set(if self.detail.has_focus() {
+            Acting::Details
+        } else if self.sidebar.tree.has_focus() {
+            Acting::Places
+        } else {
+            Acting::InHand
+        });
+        self.name_menus();
+    }
+
+    /// Whether focus is in the menu bar, or a menu open from it.
+    fn in_menu_bar(&self) -> bool {
+        gtk::prelude::GtkWindowExt::focus(&self.window)
+            .is_some_and(|focus| focus.is::<gtk::PopoverMenuBar>() || focus.ancestor(gtk::PopoverMenuBar::static_type()).is_some())
     }
 
     /// Draws the details, the block form and quick add. Once the app is still they are drawn as it
@@ -530,7 +580,7 @@ impl App {
     /// The place the middle pane shows.
     pub fn content_place(&self) -> Option<Place> {
         match self.content()? {
-            Content::Tasks(list) => Some(list.place.clone()),
+            Content::Tasks(list) => Some(list.place()),
             Content::Day(_) => Some(Place::Today),
         }
     }
@@ -540,11 +590,18 @@ impl App {
     /// where they were.
     fn follow_place(&self) {
         let Some(place) = self.model.view().place.clone() else { return };
-        if self.content_place().as_ref() == Some(&place) {
+        if let Some(shown) = self.content_place().filter(|shown| shown.id() == place.id()) {
+            // Renamed, here or elsewhere: the same list, focus and what is typed in it left alone.
+            if shown != place
+                && let Some(Content::Tasks(list)) = self.content()
+            {
+                self.set_title(&place.title());
+                list.rename(place);
+            }
             return;
         }
-        if self.model.current().0.place.as_ref() == Some(&place) {
-            // Focus in the list of a place renamed elsewhere stays in it, by its new name.
+        if self.model.current().0.place.is_some_and(|now| now.id() == place.id()) {
+            // Focus in the list of a place that has gone goes to the list shown instead.
             let had_focus = self.content().is_some_and(|content| content.has_focus());
             self.set_content(place);
             if self.focus_on_show.take() || had_focus {
@@ -668,10 +725,16 @@ impl App {
         use lumenna_ffi::ShellEvent;
         let key = || ShellEvent::Key(id.to_owned());
         match lumenna_app::keys::what_runs(id) {
-            // A row's: the details' task where focus is there, else the app's to place, the row in
-            // hand's first. Whatever has none, the app says why.
-            Runs::Row(_) if self.detail.has_focus() => self.model.send(ShellEvent::KeyOn(lumenna_app::ActingOn::Details, id.to_owned())),
-            Runs::Row(_) => self.model.send(key()),
+            // A row's: the details' task's or the place's where focus is there, else the app's to
+            // place, the row in hand's first. Whatever has none, the app says why.
+            Runs::Row(_) => {
+                let on = match self.acting.get() {
+                    Acting::Details => self.detail.task_id().map(|_| ActingOn::Details),
+                    Acting::Places => self.sidebar.held(),
+                    Acting::InHand => None,
+                };
+                self.model.send(on.map_or_else(key, |on| ShellEvent::KeyOn(on, id.to_owned())));
+            }
             // The day's own, on the day shown: from another place, Today first.
             Runs::Day(_) => {
                 if self.day().is_none() {

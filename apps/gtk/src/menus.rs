@@ -4,13 +4,14 @@
 //! are shown beside an item but answered by the list with focus.
 //!
 //! Mark Done's name is the row in hand's (`ViewModel::commands`: Mark Not Done on a task done),
-//! so the bar is made again when a name changes.
+//! so an item is replaced where it stands when its name changes: GTK reads the bar once, as the
+//! window is made, and another given to the application later never shows.
 
 use std::cell::RefCell;
 
 use gtk::gio;
 use gtk::prelude::*;
-use lumenna_app::keys::{self, CommandState};
+use lumenna_app::keys::{self, CommandState, MenuItem};
 
 /// Each menu's and item's mnemonic, by id: the letter GTK marks with an underscore. One per
 /// menu, and none of the menu bar's own letters within a menu.
@@ -89,9 +90,18 @@ const GNOME_KEYS: &[(&str, &[&str])] = &[("properties", &["<Alt>Return", "<Contr
 /// bound: the key of the shared command named.
 const ANSWERED: &[(&str, &str)] = &[("open-task", "open"), ("trash-task", "delete")];
 
+/// One item of the bar, and where it stands.
+struct Placed {
+    item: MenuItem,
+    section: gio::Menu,
+    at: i32,
+    /// The name it was last given.
+    title: String,
+}
+
 thread_local! {
-    /// The names the bar was last made with, by command.
-    static NAMED: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+    /// The bar's items as they stand, once it is made.
+    static PLACED: RefCell<Vec<Placed>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `title` with the mnemonic of `id` marked, and "…" when it asks something first.
@@ -103,40 +113,54 @@ pub fn label(id: &str, title: &str, asks: bool) -> String {
     if asks { format!("{title}…") } else { title }
 }
 
-/// Makes the menu bar, and again whenever a command's name in `states` has changed since.
-pub fn follow(application: &gtk::Application, states: &[CommandState]) {
-    let named: Vec<(String, String)> = states.iter().map(|state| (state.id.clone(), state.title.clone())).collect();
-    if NAMED.with_borrow(|last| last.as_ref() == Some(&named)) {
-        return;
-    }
-    application.set_menubar(Some(&bar(&named)));
-    NAMED.set(Some(named));
+/// Gives the application the menu bar, before its window is made.
+pub fn make(application: &gtk::Application) {
+    application.set_menubar(Some(&bar()));
 }
 
-/// The menu bar, each command named as `named` says where it does, else as the menus do.
-fn bar(named: &[(String, String)]) -> gio::Menu {
+/// Names each command as `states` has it now, those whose names have not changed left alone.
+pub fn follow(states: &[CommandState]) {
+    PLACED.with_borrow_mut(|placed| {
+        for placed in placed {
+            let Some(state) = states.iter().find(|state| state.id == placed.item.id && state.title != placed.title) else { continue };
+            placed.title.clone_from(&state.title);
+            placed.section.remove(placed.at);
+            placed.section.insert_item(placed.at, &entry(&placed.item, &placed.title));
+        }
+    });
+}
+
+/// The menu bar, each command named as the menus name it.
+fn bar() -> gio::Menu {
     let bar = gio::Menu::new();
+    let mut placed = Vec::new();
     for group in keys::menus(false) {
         let menu = gio::Menu::new();
         let mut section = gio::Menu::new();
-        for item in &group.items {
+        for item in group.items {
             if item.id.is_empty() {
                 menu.append_section(None, &section);
                 section = gio::Menu::new();
                 continue;
             }
-            let title = named.iter().find(|(id, _)| *id == item.id).map_or(item.title.as_str(), |(_, title)| title.as_str());
-            let entry = gio::MenuItem::new(Some(&label(&item.id, title, item.asks)), Some(&format!("win.{}", item.id)));
-            let answered = ANSWERED.iter().find(|(id, _)| *id == item.id).and_then(|(_, of)| shared_key(of));
-            if let Some(key) = answered {
-                entry.set_attribute_value("accel", Some(&key.to_variant()));
-            }
-            section.append_item(&entry);
+            section.append_item(&entry(&item, &item.title));
+            placed.push(Placed { section: section.clone(), at: section.n_items() - 1, title: item.title.clone(), item });
         }
         menu.append_section(None, &section);
         bar.append_submenu(Some(&label(&group.id, &group.title, false)), &menu);
     }
+    PLACED.set(placed);
     bar
+}
+
+/// `item` called `title`, running its window action.
+fn entry(item: &MenuItem, title: &str) -> gio::MenuItem {
+    let entry = gio::MenuItem::new(Some(&label(&item.id, title, item.asks)), Some(&format!("win.{}", item.id)));
+    let answered = ANSWERED.iter().find(|(id, _)| *id == item.id).and_then(|(_, of)| shared_key(of));
+    if let Some(key) = answered {
+        entry.set_attribute_value("accel", Some(&key.to_variant()));
+    }
+    entry
 }
 
 /// The first key of the shared command `id`, as GTK writes an accelerator.

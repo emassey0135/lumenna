@@ -380,6 +380,7 @@ pub struct Tree {
     on_key: Callback<KeyHandler>,
     on_menu: Callback<MenuHandler>,
     on_fold: Callback<dyn Fn(usize, bool)>,
+    on_entered: Callback<dyn Fn()>,
 }
 
 impl Tree {
@@ -498,6 +499,7 @@ impl Tree {
             on_key: RefCell::new(None),
             on_menu: RefCell::new(None),
             on_fold: RefCell::new(None),
+            on_entered: RefCell::new(None),
         });
         tree.connect_signals();
         let weak = Rc::downgrade(&tree);
@@ -547,6 +549,17 @@ impl Tree {
             }
         });
         self.view.add_controller(keys);
+
+        let focus = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(self);
+        focus.connect_enter(move |_| {
+            if let Some(tree) = weak.upgrade().filter(|tree| !tree.busy.get())
+                && let Some(callback) = tree.on_entered.borrow().as_ref()
+            {
+                callback();
+            }
+        });
+        self.view.add_controller(focus);
 
         let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
         let weak = Rc::downgrade(self);
@@ -790,6 +803,16 @@ impl Tree {
     /// with no point, or a right-click, at a point in the view.
     pub fn connect_menu(&self, callback: impl Fn(usize, Option<(f64, f64)>) + 'static) {
         *self.on_menu.borrow_mut() = Some(Box::new(callback));
+    }
+
+    /// Calls `callback` as focus comes into the tree from elsewhere, whichever row it comes to.
+    pub fn connect_entered(&self, callback: impl Fn() + 'static) {
+        *self.on_entered.borrow_mut() = Some(Box::new(callback));
+    }
+
+    /// Names the tree again, for screen readers.
+    pub fn rename(&self, name: &str) {
+        self.view.update_property(&[gtk::accessible::Property::Label(name)]);
     }
 
     /// Shows `items`. When they are the same rows as before — the same keys at the same
