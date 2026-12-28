@@ -16,13 +16,14 @@
 //! its own thread with `block_on`, which that thread's connection-less runtime only polls.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use n0_future::{FutureExt, StreamExt};
 use zbus::{Connection, MessageStream, OwnedObjectPath, block_on};
 
 use super::txt::{Announcement, instance};
-use super::{Heard, Hearing};
+use super::{Heard, Hearing, read_while_announced};
 
 const AVAHI: &str = "org.freedesktop.Avahi";
 const SERVER: &str = "org.freedesktop.Avahi.Server";
@@ -72,8 +73,8 @@ fn resolve(
 /// drop.
 async fn watch(watching: &Connection, mine: &OwnedObjectPath, messages: &mut MessageStream, heard: &Hearing) {
     // Avahi reports an instance once per interface and protocol; it is read once, when first
-    // heard, and lost only when gone from all of them.
-    let mut seen: HashMap<String, HashSet<(i32, i32)>> = HashMap::new();
+    // heard, and lost only when gone from all of them: what reads it stops then.
+    let mut seen: HashMap<String, (HashSet<(i32, i32)>, Sender<()>)> = HashMap::new();
     // Ends as the connection closes, whether or not its stream does.
     let closed = async {
         watching.closed().await;
@@ -94,20 +95,16 @@ async fn watch(watching: &Connection, mine: &OwnedObjectPath, messages: &mut Mes
         };
         match member.as_str() {
             "ItemNew" => {
-                let places = seen.entry(name.clone()).or_default();
-                if places.insert((interface, protocol)) && places.len() == 1 {
-                    // Read on a thread of its own, so an instance whose device has gone times
-                    // out there without holding up the rest.
-                    let (connection, heard) = (watching.clone(), Arc::clone(heard));
-                    let _ = std::thread::Builder::new().name("lumenna-avahi-resolve".to_owned()).spawn(move || {
-                        if let Some(announced) = resolve(&connection, interface, protocol, &name, &kind, &domain) {
-                            heard(Heard::Found(name, announced));
-                        }
-                    });
-                }
+                let (places, _) = seen.entry(name.clone()).or_insert_with(|| {
+                    // Avahi gives up on one that does not answer within a few seconds.
+                    let connection = watching.clone();
+                    let read = move |name: &str| resolve(&connection, interface, protocol, name, &kind, &domain);
+                    (HashSet::new(), read_while_announced(name, Arc::clone(heard), read))
+                });
+                places.insert((interface, protocol));
             }
             "ItemRemove" => {
-                if let Some(places) = seen.get_mut(&name) {
+                if let Some((places, _)) = seen.get_mut(&name) {
                     places.remove(&(interface, protocol));
                     if places.is_empty() {
                         seen.remove(&name);
