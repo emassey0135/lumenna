@@ -16,12 +16,13 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   socket left by a dead daemon does not answer; then a `lum rpc` is spawned.
 - **A buffer draws its screen's turns** (`lumenna/turn`, `lumenna--turned`): its view and the
   lines the app words, point kept on its row, and moved to the row in hand only when the
-  view's `landing` went up (`lumenna--redraw`). What a turn says goes to
+  view's `landing` or `went` went up (`lumenna--landing`, `lumenna--redraw`). What a turn says goes to
   `lumenna-announce-function`, `lumenna-changed-functions` first with the action that led to it.
 - **A command waits for the app and answers what it opens** (`lumenna--follow`): it sends its
   events (`lumenna-send`), waits until the app is still (`app.still`), then asks each question
-  the screen has open in the minibuffer, a refusal asking again with why, fills in the block
-  form, and opens what the app opened as a screen of its own (a proposal, a reminder list,
+  the screen has open in the minibuffer, a refusal asking again with why (the same one twice is
+  told by `refusals`, its words being no change), fills in the block form (a new one asks its
+  essentials, or every field with a prefix argument), and opens what the app opened as a screen of its own (a proposal, a reminder list,
   `lumenna-followed-hook`). The row is put in hand only as it is acted on (`ActOn`), never as
   point moves. A form a question names (`lumenna-define-form`) is the client's: a task's
   details, a screen of its own holding the task (`Details(Show)`).
@@ -33,13 +34,14 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **Home is screen 0** (`Home`, the view's `home`; `lumenna-home-mode`, what `M-x lumenna`
   opens): its places, then its own actions as lines. Its row in hand is the sidebar's, held as
   a line is acted on (`Hold(Sidebar)`), and RET on a place or heading is the core's Enter
-  (`Key("open")`): a heading folds, and a place the app goes to *on screen 0*, where here every
+  (`KeyOn(row, "open")`): a heading folds, and a place the app goes to *on screen 0*, where here every
   place is a buffer of its own, so `lumenna--home-open` opens that place's buffer as any other
   is opened and puts screen 0 back over Tasks with Home shown (`lumenna--home-again`, saying
   nothing). Anything else that takes screen 0 off Home (a project made or renamed there goes to
   it) is put back after the command (`lumenna--home-kept`, last on `lumenna-followed-hook`).
   Over Tasks, so a task added from anywhere, which goes through screen 0, starts with no project.
-  The group buffers (Projects, Labels, Saved Filters) are screen 0 too and inherit its RET.
+  The group buffers (Projects, Labels, Saved Filters) are screen 0 too and inherit its RET;
+  opening one unfolds its heading (`Key("projects")`), which folded would list nothing.
 - **A screen's own actions are the app's** (`screen_actions`): `,` chooses one by title
   (`lumenna-screen-action`), the mode's menu ends in them (a `:filter` submenu read as it is
   drawn), and Home lists them as lines. Each is sent as `Key(id)` but those in
@@ -69,7 +71,8 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   row action kinds it runs (`(kinds "rename")`); the menu reads them as it is drawn (`:label`). A row's key runs the row's action of
   that kind (`lumenna-define-action`, `lumenna-act-kind`); `.` offers them all by title, and a
   key the row does not offer refuses with the app's sentence (`Run`, `lumenna--refuse`). A key
-  of the shared table is the core's whole: `d` sends `Key("delete")` on the row put in hand
+  of the shared table is the core's whole: `d` sends `KeyOn(row, "delete")`, naming the
+  row at point, so a key never runs on the row that took the place of one gone
   (`lumenna-press`), and what it runs (`keys::what_runs`) is never listed here; so do RET on the
   day (`open`) and a task's `b`, `m`, `s` and `w` (`lumenna-define-command`). In a task's own
   buffer the command goes to the details' task (`Details(Key)`), and a refusal there is the
@@ -125,8 +128,24 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **A new connection draws every buffer's screen again** (`lumenna--leave-screens`,
   `lumenna--reopen-screens`): the new app has none of the old one's screens, so each buffer that
   opened a screen sends the events that opened it (`lumenna--opened-with`) to the same number,
-  screen 0's buffers simply attach, Home's sending `Home` again, and a buffer drawing what the app opened on another's (a
-  proposal, a reminder list) is closed.
+  screen 0's buffers simply attach, Home's sending `Home` again, then the filter typed over its
+  list and the day it was moved to (`lumenna--moved-with`), and a buffer drawing what the app opened on another's (a
+  proposal, a reminder list) is closed. The reminders' timer connects again by itself, so it
+  moves nothing: each is drawn once it is as it was, point on its row by key, and says nothing.
+- **A field left as it was sends no value** (`lumenna-task-edit`, `lumenna-notes-save`): `Field`
+  begins the app's draft from the task as it is *then*, so the value a prompt opened on, sent
+  back, would be written over an edit that came in meanwhile. A field refused is let go
+  (`Discard`) before it is asked again, or it would be saved with the next.
+- **Notes are a screen of their own** on their task (`lumenna--edit-notes`), so they save with the
+  task's buffer gone and over a new connection. The buffer closes only once they are saved, and
+  one being typed in is gone back to, never filled again.
+- **A question that comes by itself waits for the minibuffer** (`lumenna--when-minibuffer-free`):
+  whether pairing's words match, and where to save a file. C-g on the words gives the pairing up,
+  so the other device is told.
+- **C-c C-r reads a filter on a screen of its own** (`lumenna--filter-readback`), closed again, so
+  the list behind is not filtered by a line only read back.
+- **The review's screen stays the review**: the core's `open` on a project goes to it on that
+  screen, so `lumenna--review-activate` opens the project's own buffer and puts the review back.
 - **A choice's reason is its completion annotation**, never part of the line chosen.
 - **Tests seed the store through its own methods** (`lumenna-test--seed`), then tick the app
   and wait for it, as another client's write would reach it.

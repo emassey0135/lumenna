@@ -342,22 +342,32 @@ they come: a pairing's steps arrive by themselves, in TURN."
     (when-let* ((code (plist-get pairing :mine)))
       (unless (equal code lumenna--code-shown)
         (setq lumenna--code-shown code)
-        (let ((words (plist-get devices :words)))
-          (message "%s %s" (plist-get words :waiting) (plist-get pairing :mine_line)))))
+        (message "%s %s" (plist-get (plist-get devices :words) :waiting) (plist-get pairing :mine_line))))
     (let ((shown (append (plist-get pairing :words) nil)))
       (when (and shown (not (equal shown lumenna--words-asked)))
         (setq lumenna--words-asked shown)
         ;; Asked after the process filter has returned: a question from inside it
         ;; would hold up every other message.
-        (run-at-time 0 nil #'lumenna--ask-words screen (plist-get pairing :matching) (plist-get devices :words))))))
+        (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--ask-words screen shown
+                     (lumenna--prompt (plist-get pairing :matching) (plist-get (plist-get devices :words) :match_title)))))))
 
 (add-hook 'lumenna-turned-functions #'lumenna--pairing-turned)
 
-(defun lumenna--ask-words (screen matching words)
-  "Ask MATCHING, whether the three words match the other device's; tell SCREEN.
-MATCHING is the question whole and WORDS are pairing's, the core's both."
-  (let* ((matched (yes-or-no-p (lumenna--prompt matching (plist-get words :match_title)))))
-    (lumenna-send (list :Devices (list :Pair (list :Confirm (if matched t :json-false)))) screen)))
+(defun lumenna--pairing-words-now (screen)
+  "The three words SCREEN asks about now, if a pairing there still does."
+  (when-let* ((buffer (car (lumenna--buffers-of screen))))
+    (with-current-buffer buffer (append (plist-get (lumenna--pairing) :words) nil))))
+
+(defun lumenna--ask-words (screen shown prompt)
+  "Ask PROMPT, whether the three words SHOWN match the other device's; tell SCREEN.
+Let go with \\[keyboard-quit], the pairing is given up, so the other device is
+told rather than left waiting; a pairing gone since asks nothing."
+  (when (equal shown (lumenna--pairing-words-now screen))
+    (lumenna-send
+     (list :Devices (list :Pair (condition-case nil
+                                    (list :Confirm (if (yes-or-no-p prompt) t :json-false))
+                                  (quit "Cancel"))))
+     screen)))
 
 ;;;; Backups, export and import
 

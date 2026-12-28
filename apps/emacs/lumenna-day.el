@@ -63,30 +63,30 @@ the day's own actions: Plan the Day, Replan from Now and the rest.
   (interactive)
   (lumenna--show-screen (lumenna--buffer-name (lumenna-word '(group "day"))) #'lumenna-day-mode (list (list :Open "Today"))))
 
-(defun lumenna--day-move (step)
-  "Move through the days by STEP, as the app names it: Previous, Next, Now, Ask."
-  (lumenna-send (list :Day step))
+(defun lumenna--day-move (key)
+  "Move through the days by KEY, a command of the shared table: \"next-day\"."
+  (lumenna-send (list :Key key))
   (lumenna--follow))
 
 (defun lumenna-day-previous ()
   "Show the day before."
   (interactive)
-  (lumenna--day-move "Previous"))
+  (lumenna--day-move "previous-day"))
 
 (defun lumenna-day-next ()
   "Show the day after."
   (interactive)
-  (lumenna--day-move "Next"))
+  (lumenna--day-move "next-day"))
 
 (defun lumenna-day-today ()
   "Show today, with now in hand."
   (interactive)
-  (lumenna--day-move "Now"))
+  (lumenna--day-move "go-to-now"))
 
 (defun lumenna-day-go-to ()
   "Show a day: any date phrase, such as \"next friday\" or \"2026-12-01\"."
   (interactive)
-  (lumenna--day-move "Ask"))
+  (lumenna--day-move "go-to-day"))
 
 ;; Every action on a block, a sitting, free time or a cancelled day is the
 ;; row's own; these are the keys for them.
@@ -188,16 +188,26 @@ now are lines to hear again."
   (lumenna--follow))
 
 ;;;###autoload
-(defun lumenna-add-block ()
-  "Add a block, once or repeating, on the day shown or today."
-  (interactive)
+(defun lumenna-add-block (&optional every-field)
+  "Add a block, once or repeating, on the day shown or today.
+It asks what a block needs; with EVERY-FIELD, the prefix argument, every
+field of the form in turn."
+  (interactive "P")
   (unless (derived-mode-p 'lumenna-day-mode) (lumenna-today))
-  (lumenna-send (list :Block (list :New (list :start nil :minutes nil))))
-  (lumenna--follow))
+  (let ((lumenna--every-block-field every-field))
+    (lumenna-send (list :Block (list :New (list :start nil :minutes nil))))
+    (lumenna--follow)))
 
-(defun lumenna-day-add-block ()
-  "Add a block on the day shown; in free time, starting there."
-  (interactive)
+(defun lumenna-day-add-block (&optional every-field)
+  "Add a block on the day shown; in free time, starting there.
+It asks what a block needs; with EVERY-FIELD, the prefix argument, every
+field of the form in turn."
+  (interactive "P")
+  (let ((lumenna--every-block-field every-field))
+    (lumenna--day-new-block)))
+
+(defun lumenna--day-new-block ()
+  "Open the form of a new block, in the free time at point or on the day shown."
   (if (equal (plist-get (lumenna--row-here) :role) "free")
       (lumenna-act-kind '("add_block"))
     (lumenna-send (list :Block (list :New (list :start nil :minutes nil))))
@@ -212,6 +222,10 @@ now are lines to hear again."
 
 (defconst lumenna--new-block-fields '("title" "date" "start" "minutes" "kind" "repeat")
   "What a new block is asked, in order; the rest keep the form's values.")
+
+(defvar lumenna--every-block-field nil
+  "Bound while a new block is asked every field of its form.
+Else it is asked its essentials alone.")
 
 (defun lumenna--block-value (form key)
   "What FORM, the app's block form, holds for field KEY, as text."
@@ -256,7 +270,8 @@ Refused, the core's reason is said and a field asked for again."
     (condition-case nil
         (progn
           (if new
-              (dolist (key lumenna--new-block-fields)
+              (dolist (key (if lumenna--every-block-field (mapcar (lambda (f) (plist-get f :key)) fields)
+                             lumenna--new-block-fields))
                 (when-let* ((field (seq-find (lambda (f) (equal (plist-get f :key) key))
                                              (append (plist-get (plist-get lumenna--view :block_form) :fields) nil))))
                   (lumenna--block-field key (lumenna--read-block-field (plist-get lumenna--view :block_form) field))))
