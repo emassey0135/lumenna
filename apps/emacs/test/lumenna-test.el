@@ -2020,6 +2020,89 @@ Its id."
         (lumenna-press "toggle")
         (should-not (save-excursion (goto-char (point-min)) (search-forward "Essay" nil t)))))))
 
+;;;; Point, and an app slow to answer
+
+(ert-deftest lumenna-a-redraw-leaves-point-where-it-was-in-its-line-or-on-a-heading ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Buy milk")
+    (lumenna-test--seed "task.add" :text "Essay on whales")
+    (lumenna-tasks)
+    (lumenna-test--goto "Essay")
+    (search-forward "on wh")
+    (lumenna-test--seed "task.add" :text "Aardvark p1")
+    (should (looking-at-p "ales"))
+    (lumenna-refresh)
+    (should (looking-at-p "ales"))
+    ;; On the heading, whose words change with the list, it stays on the heading.
+    (goto-char (point-min))
+    (forward-char 2)
+    (lumenna-test--seed "task.add" :text "Zebra")
+    (should (= (line-number-at-pos) 1))
+    (lumenna-refresh)
+    (should (= (line-number-at-pos) 1))))
+
+(ert-deftest lumenna-a-redraw-leaves-point-on-its-own-line-of-the-notes ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Essay")
+    (let ((id (plist-get (car (append (plist-get (lumenna-call "task.list") :rows) nil)) :id)))
+      (lumenna-test--seed "task.edit" :id id :notes "One\nTwo and more\nThree")
+      (lumenna-task-show id)
+      (goto-char (point-min))
+      (search-forward "Two and")
+      (lumenna-test--seed "task.add" :text "Another")
+      (lumenna-refresh)
+      (should (looking-at-p " more")))))
+
+(ert-deftest lumenna-a-redraw-leaves-point-where-it-is-in-each-window ()
+  (lumenna-test--with-store
+    (dolist (title '("Buy milk" "Essay" "Water the plants")) (lumenna-test--seed "task.add" :text title))
+    (save-window-excursion
+      (delete-other-windows)
+      (lumenna-tasks)
+      (let ((other (split-window)) (buffer (current-buffer)))
+        (lumenna-test--goto "Buy milk")
+        (set-window-point other (save-excursion (lumenna-test--goto "Water") (point)))
+        (lumenna-test--seed "task.add" :text "Aardvark p1")
+        (should (string-match-p "Buy milk" (lumenna-test--line)))
+        (with-selected-window other
+          (should (eq (current-buffer) buffer))
+          (should (string-match-p "Water" (lumenna-test--line))))))))
+
+(ert-deftest lumenna-an-app-slow-to-answer-is-said-and-its-question-asked-when-it-comes ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Essay")
+    (lumenna-tasks)
+    (lumenna-test--goto "Essay")
+    (let ((slow t) (lumenna--patience 0.1) (asked 0) (request (symbol-function 'jsonrpc-request)))
+      (cl-letf (((symbol-function 'jsonrpc-request)
+                 (lambda (connection method &rest more)
+                   (if (and slow (eq method 'app.still)) :json-false (apply request connection method more))))
+                ((symbol-function 'completing-read) (lambda (&rest _) (cl-incf asked) "High")))
+        (should (string-match-p "still working"
+                                (cadr (should-error (lumenna-test--act-named "Energy") :type 'user-error))))
+        ;; What it asked is not lost, nor asked while it is still at work.
+        (sleep-for 0.5)
+        (should (= asked 0))
+        (setq slow nil lumenna--patience 30)
+        (with-timeout (10) (while (= asked 0) (accept-process-output nil 0.05)))
+        (lumenna--settle)
+        (should (= asked 1))
+        (should-not (plist-get lumenna--view :asking))
+        ;; Answered, it is the task's.
+        (lumenna-task-show (plist-get (lumenna-row) :id))
+        (should (string-match-p "Energy: High" (buffer-string)))))))
+
+(ert-deftest lumenna-each-sound-is-played-once-by-the-one-table-both-speech-systems-read ()
+  (require 'lumenna-voice)
+  (let (played)
+    (cl-letf (((symbol-function 'emacspeak-auditory-icon) (lambda (icon) (push icon played))))
+      (dolist (event lumenna-voice-events)
+        (setq played nil)
+        (lumenna-voice--sound (car event) nil)
+        (should (equal played (list (plist-get (cdr event) :cue))))
+        ;; What Emacsvox says it is, beside the same cue.
+        (should (and (plist-get (cdr event) :role) (plist-get (cdr event) :event)))))))
+
 (provide 'lumenna-test)
 
 ;;; lumenna-test.el ends here
