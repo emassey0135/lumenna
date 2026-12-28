@@ -484,10 +484,15 @@ impl Lumenna {
         let reminder_id: ReminderId = key.trim().parse().map_err(|_| LumennaError::new(format!("'{key}' is not a reminder")))?;
         let occurrence_date: jiff::civil::Date =
             occurrence.trim().parse().map_err(|_| LumennaError::new(format!("'{occurrence}' is not a day")))?;
-        let acked_by = self.reminder_device().unwrap_or_else(|| NodeId::from_bytes([0; 32]));
+        let device = self.reminder_device();
+        let acked_by = device.unwrap_or_else(|| NodeId::from_bytes([0; 32]));
         self.told(|store| {
+            // The block it may be for, whatever year it began.
+            store.load_all_years()?;
             let snapshot = repaired(store);
-            let ack = ReminderAck { reminder_id, occurrence_date, action, acked_at: lumenna_core::time::now(), acked_by, target: None };
+            let (now, zone) = (lumenna_core::time::now(), jiff::tz::TimeZone::system());
+            let acked_at = lumenna_core::remind::dealt_with_at(&snapshot, reminder_id, occurrence_date, now, &zone, device);
+            let ack = ReminderAck { reminder_id, occurrence_date, action, acked_at, acked_by, target: None };
             let change = edit::acknowledge(&snapshot, ack, said);
             if change.is_empty() {
                 return Ok(Change::unchanged("it was already dealt with"));

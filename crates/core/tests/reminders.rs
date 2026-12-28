@@ -3,7 +3,7 @@
 use jiff::civil::{date, time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
-use lumenna_core::id::{NodeId, ProjectId, TaskId};
+use lumenna_core::id::{NodeId, ProjectId, ReminderId, TaskId};
 use lumenna_core::model::{
     BlockException, BlockKind, BlockSeries, Delivery, Due, ExceptionAction, Project, Reminder,
     ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Task, TaskCompletion, Trigger,
@@ -132,6 +132,73 @@ fn a_dismissal_stops_one_firing_and_a_snooze_moves_it() {
     world.snapshot.acks.insert((reminder.id, date(2026, 5, 7)), ack(date(2026, 5, 7), ReminderAction::Snoozed { until: later }));
     let fired = world.fired(at(2026, 5, 6, 0, 0), at(2026, 5, 8, 0, 0));
     assert_eq!(fired, [at(2026, 5, 7, 9, 10)], "the 6th dismissed, the 7th snoozed ten minutes");
+}
+
+/// What was done with `key`'s firing on `day`, at `acked_at`.
+fn done(key: ReminderId, day: jiff::civil::Date, action: ReminderAction, acked_at: Timestamp) -> ReminderAck {
+    ReminderAck { reminder_id: key, occurrence_date: day, action, acked_at, acked_by: NodeId::from_bytes([1; 32]), target: None }
+}
+
+#[test]
+fn a_reminder_dismissed_fires_again_once_its_task_or_block_is_moved_later_that_day() {
+    let mut world = World::new();
+    let day = date(2026, 5, 6);
+    let call = world.task("Call the bank", Due::at(day, time(9, 0, 0, 0)));
+    let deep = world.daily("Deep work", 9, 0, 120);
+    let due = world.remind(ReminderTarget::Task(call), Trigger::at(ReminderAnchor::Due));
+    let start = world.remind(ReminderTarget::Block(deep), Trigger::before(ReminderAnchor::BlockStart, 5));
+    for (id, acked_at) in [(due.id, at(2026, 5, 6, 9, 1)), (start.id, at(2026, 5, 6, 8, 56))] {
+        world.snapshot.acks.insert((id, day), done(id, day, ReminderAction::Dismissed, acked_at));
+    }
+    let window = (at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0));
+    assert!(world.fired(window.0, window.1).is_empty(), "dismissed, both of them");
+
+    world.snapshot.tasks.get_mut(&call).unwrap().due = Some(Due::at(day, time(15, 0, 0, 0)));
+    let later = ExceptionAction::Modified { start_time: Some(time(11, 0, 0, 0)), duration_mins: None, title: None, kind: None, flags: None };
+    world.snapshot.exceptions.insert((deep, day), BlockException { series_id: deep, original_date: day, action: later });
+    assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 10, 55), at(2026, 5, 6, 15, 0)]);
+
+    world.snapshot.acks.insert((due.id, day), done(due.id, day, ReminderAction::Dismissed, at(2026, 5, 6, 15, 1)));
+    assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 10, 55)], "and dismissed where it went");
+}
+
+#[test]
+fn a_dismissal_from_a_device_whose_clock_is_a_little_behind_still_counts_and_a_snooze_stands() {
+    let mut world = World::new();
+    let day = date(2026, 5, 6);
+    let call = world.task("Call the bank", Due::at(day, time(9, 0, 0, 0)));
+    let due = world.remind(ReminderTarget::Task(call), Trigger::at(ReminderAnchor::Due));
+    let window = (at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0));
+    world.snapshot.acks.insert((due.id, day), done(due.id, day, ReminderAction::Dismissed, at(2026, 5, 6, 8, 56)));
+    assert!(world.fired(window.0, window.1).is_empty(), "four minutes behind");
+
+    let until = day.at(9, 10, 0, 0).to_zoned_datetime(zone()).unwrap();
+    world.snapshot.acks.insert((due.id, day), done(due.id, day, ReminderAction::Snoozed { until }, at(2026, 5, 6, 9, 0)));
+    world.snapshot.tasks.get_mut(&call).unwrap().due = Some(Due::at(day, time(15, 0, 0, 0)));
+    assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 9, 10)], "when the person asked for it");
+}
+
+#[test]
+fn an_overrun_warning_dismissed_stays_dismissed_though_its_moment_moves_as_work_is_logged() {
+    use lumenna_core::model::{BlockAssignment, BlockRef};
+    let mut world = World::new();
+    let day = date(2026, 5, 6);
+    let deep = world.daily("Deep work", 9, 0, 60);
+    let essay = world.task("Essay", Due::on(date(2026, 6, 1)));
+    // The rest of the day is taken, so the overrun fits nowhere after it.
+    world.snapshot.settings.day_window.1 = time(10, 0, 0, 0);
+    let mut sitting = BlockAssignment::new(BlockRef::Occurrence(deep, day), essay, OrderKey::middle());
+    sitting.planned_mins = Some(90);
+    world.snapshot.assignments.insert(sitting.id, sitting.clone());
+    let key = lumenna_core::remind::overrun_key(deep);
+    let overruns = |world: &World| {
+        firings(&world.snapshot, at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0), &zone(), None).firings.iter().filter(|f| f.key == key).count()
+    };
+    assert_eq!(overruns(&world), 1);
+    world.snapshot.acks.insert((key, day), done(key, day, ReminderAction::Dismissed, at(2026, 5, 6, 9, 1)));
+    sitting.start(at(2026, 5, 6, 9, 20));
+    world.snapshot.assignments.insert(sitting.id, sitting);
+    assert_eq!(overruns(&world), 0);
 }
 
 #[test]

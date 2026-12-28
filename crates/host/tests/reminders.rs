@@ -99,6 +99,27 @@ fn a_dismissed_firing_is_gone_and_a_snoozed_one_comes_back_later() {
 }
 
 #[test]
+fn a_reminder_snoozed_and_dismissed_ahead_of_time_does_not_come_at_its_own_time_and_one_moved_later_does() {
+    let (_directory, lumenna) = open();
+    let id = lumenna.add_task("Call the bank").unwrap().affected.tasks[0].clone();
+    let due = |days: i64| {
+        let day = ZonedDateTime::now().date().checked_add(jiff::Span::new().days(days)).unwrap();
+        move |time: &str| lumenna_host::TaskEdit { due: Some(format!("{day} {time}")), ..Default::default() }
+    };
+    lumenna.edit_task(&id, due(1)("09:00")).unwrap();
+    lumenna.add_reminder(id.clone(), "due".to_owned(), 0).unwrap();
+    let upcoming = || lumenna.upcoming_reminders(hours(72)).unwrap().due;
+    let first = upcoming().remove(0);
+    lumenna.snooze_reminder(first.key.clone(), first.occurrence.clone(), Some(10)).unwrap();
+    lumenna.dismiss_reminder(first.key.clone(), first.occurrence.clone()).unwrap();
+    assert!(upcoming().is_empty());
+    lumenna.dismiss_reminder(first.key.clone(), first.occurrence.clone()).unwrap();
+    assert!(upcoming().is_empty(), "dismissed twice is still dismissed");
+    lumenna.edit_task(&id, due(1)("15:00")).unwrap();
+    assert_eq!(upcoming().len(), 1);
+}
+
+#[test]
 fn what_came_while_nothing_ran_is_one_summary_and_what_is_fresh_is_said_alone() {
     let (_directory, lumenna) = open();
     let task = lumenna.add_task("Call the bank").unwrap().affected.tasks[0].clone();

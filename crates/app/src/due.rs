@@ -268,10 +268,19 @@ enum Deal {
 }
 
 /// Whether the store has an acknowledgement — dismissed, snoozed — of `firing`, from this
-/// device or another.
+/// device or another: not one of an earlier firing under the same key, before its snooze ended
+/// or its task or block was moved later. A warning whose moment moves by itself, or the day's
+/// question, is dealt with once for its day.
 fn acknowledged(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminder) -> bool {
     let (Ok(id), Ok(date)) = (firing.key.trim().parse(), firing.occurrence.parse::<jiff::civil::Date>()) else { return false };
-    snapshot.acks.contains_key(&(id, date))
+    let Some(ack) = snapshot.acks.get(&(id, date)) else { return false };
+    let moves_itself = !firing.replan.is_empty() || !firing.stop.is_empty() || !firing.low.is_empty();
+    moves_itself
+        || firing.at.parse::<jiff::Timestamp>().map_or(true, |at| {
+            let snooze_ended =
+                matches!(&ack.action, lumenna_core::model::ReminderAction::Snoozed { until } if until.timestamp() == at);
+            !snooze_ended && ack.answers(at)
+        })
 }
 
 impl Screen {

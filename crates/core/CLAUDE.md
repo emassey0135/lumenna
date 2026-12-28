@@ -65,8 +65,8 @@ surface's `reminders.rs` words them and answers the apps.
   target and trigger and fixed forever, so a dismissal of it syncs and holds everywhere.
 - **What fires**: an open task at its due time or, date-only, the all-day hour; each block
   occurrence at its start or end, a cancelled one never; snoozed at the snooze's end;
-  dismissed never. Windows are `(from, until]`, so checks in any steps fire each once, across
-  the spring change too. A series whose rule cannot be expanded fires nothing and is named
+  dismissed never, unless moved later since. Windows are `(from, until]`, so checks in any
+  steps fire each once, across the spring change too. A series whose rule cannot be expanded fires nothing and is named
   (`Firings::unreadable`), which the host says; every other block's reminders still fire.
 - **The text is the whole message** ("Deep work starts in 5 minutes — 3 tasks assigned, first
   is Review PR"). `missed` is the same said of the past, for the one summary of what came
@@ -96,7 +96,12 @@ surface's `reminders.rs` words them and answers the apps.
   `deliver_reminder`): every device, only one, or all but one. The delivery is one nested map,
   replaced whole, so two devices changing it at once leave one whole choice, never a mix.
 - **Dismissing and snoozing write a `ReminderAck`**, which syncs: best effort, since a sleeping
-  device may still show it. "Reminders on this device" is a device setting and never syncs.
+  device may still show it. It names the reminder and the day, so a dismissal answers only what
+  had gone off by its `acked_at` (`ReminderAck::answers`, a few minutes over for a clock
+  behind; the firing's own moment when dealt with ahead, `dealt_with_at`): a task or block moved
+  later that day is said again. An overrun, a length used up and the check-in, whose moments
+  move by themselves, are dismissed for the day; a snooze stands. "Reminders on this device" is
+  a device setting and never syncs.
 
 ## The planner's rules
 

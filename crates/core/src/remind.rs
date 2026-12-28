@@ -57,6 +57,17 @@ pub struct Firing {
     pub check_in: bool,
 }
 
+impl Firing {
+    /// Whether it goes off by a time the person set and can move: a task's due time, a block's
+    /// start or end. An overrun, a planned length used up and the energy check-in go off when
+    /// the day's own state says, and a moment of its own never moves.
+    fn keeps_a_set_time(&self) -> bool {
+        self.overrun.is_none()
+            && self.time_up.is_none()
+            && matches!(self.trigger.anchor, ReminderAnchor::Due | ReminderAnchor::BlockStart | ReminderAnchor::BlockEnd)
+    }
+}
+
 /// A sitting's planned length used up by its timer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeUp {
@@ -273,6 +284,46 @@ pub fn falls_short(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, block: 
     })
 }
 
+/// How far from its day a firing can be: the largest offset, and a day either side for zones
+/// and blocks that run past midnight, and a snooze's reach.
+fn reach(snapshot: &Snapshot) -> SignedDuration {
+    let settings = &snapshot.settings;
+    let mins = snapshot
+        .reminders
+        .values()
+        .map(|r| &r.trigger)
+        .chain(&settings.default_task_reminders)
+        .chain(&settings.default_block_reminders)
+        .map(|t| i64::from(t.offset_mins).abs())
+        .max()
+        .unwrap_or(0);
+    SignedDuration::from_mins(mins) + SignedDuration::from_hours(48)
+}
+
+/// The moment to record for dealing `now` with `key`'s firing on `occurrence`
+/// ([`crate::model::ReminderAck::acked_at`]): the firing's own where it is dealt with ahead of
+/// time, so what is dismissed before it goes off never does.
+#[must_use]
+pub fn dealt_with_at(
+    snapshot: &Snapshot,
+    key: ReminderId,
+    occurrence: civil::Date,
+    now: Timestamp,
+    local: &TimeZone,
+    device: Option<NodeId>,
+) -> Timestamp {
+    let before = snapshot.acks.get(&(key, occurrence)).map(|ack| ack.acked_at);
+    let last = instant(occurrence, civil::Time::midnight(), local).saturating_add(reach(snapshot)).unwrap_or(now);
+    let ahead = (last > now)
+        .then(|| firings(snapshot, now, last, local, device).firings)
+        .into_iter()
+        .flatten()
+        .find(|firing| firing.key == key && firing.occurrence == occurrence)
+        // As set, before any snooze.
+        .and_then(|firing| firing.anchor_at.checked_add(SignedDuration::from_mins(i64::from(firing.trigger.offset_mins))).ok());
+    [before, ahead].into_iter().flatten().fold(now, std::cmp::Ord::max)
+}
+
 /// What fires in a window, and what could not be looked at.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Firings {
@@ -289,7 +340,8 @@ pub struct Firings {
 /// What fires: each open task's own reminders, or the default task reminders if it has
 /// none; each block occurrence's series' own, or the default block reminders; and each
 /// reminder at a fixed moment. A cancelled occurrence fires nothing, a completed or trashed
-/// task nothing, a dismissed firing nothing, and a snoozed one when its snooze ends. A series
+/// task nothing, a dismissed firing nothing (until its task or block is moved later that day),
+/// and a snoozed one when its snooze ends. A series
 /// whose rule cannot be expanded fires nothing and is named in [`Firings::unreadable`]; every
 /// other block's reminders still fire.
 #[must_use]
@@ -333,30 +385,23 @@ pub fn firings(
     let mut consider = |firing: Firing| {
         let key = (firing.key, firing.occurrence);
         let mut firing = firing;
-        match snapshot.acks.get(&key).map(|ack| &ack.action) {
-            Some(ReminderAction::Dismissed) => return,
-            Some(ReminderAction::Snoozed { until: again }) => {
-                firing.at = again.timestamp();
-                firing.snoozed = true;
+        if let Some(ack) = snapshot.acks.get(&key) {
+            match &ack.action {
+                ReminderAction::Dismissed if !firing.keeps_a_set_time() || ack.answers(firing.at) => return,
+                // Moved later since it was dismissed: this is another moment, not yet given.
+                ReminderAction::Dismissed => {}
+                ReminderAction::Snoozed { until: again } => {
+                    firing.at = again.timestamp();
+                    firing.snoozed = true;
+                }
             }
-            None => {}
         }
         if firing.at > from && firing.at <= until {
             found.push(firing);
         }
     };
     let offset = |trigger: &Trigger| SignedDuration::from_mins(i64::from(trigger.offset_mins));
-    // How far back and forward to look for what fires in the window: the largest offset, a
-    // day either side for zones and blocks that run past midnight, and a snooze's reach.
-    let reach_mins = snapshot
-        .reminders
-        .values()
-        .map(|r| i64::from(r.trigger.offset_mins).abs())
-        .chain(snapshot.settings.default_task_reminders.iter().map(|t| i64::from(t.offset_mins).abs()))
-        .chain(snapshot.settings.default_block_reminders.iter().map(|t| i64::from(t.offset_mins).abs()))
-        .max()
-        .unwrap_or(0);
-    let margin = SignedDuration::from_mins(reach_mins) + SignedDuration::from_hours(48);
+    let margin = reach(snapshot);
     let first = from.saturating_sub(margin).unwrap_or(from).to_zoned_datetime(local.clone()).date();
     let last = until.saturating_add(margin).unwrap_or(until).to_zoned_datetime(local.clone()).date();
     // Snoozes carry a firing past its own window; look across every acknowledged date too.
