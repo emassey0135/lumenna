@@ -72,7 +72,12 @@ contract with every shell; this is how the app keeps it.
   the row's own again (`asking::actions_on`) when a shell's `ActOn` names it. The exceptions are the
   reminder list's own Add Reminder, whose question's words a shell draws as its field, and
   `asking.action`. `Run` works on a side list's row while the person acts from it, so a key a
-  row does not offer is refused in the core's words on every list.
+  row does not offer is refused in the core's words on every list. A default in a reminder list
+  offers nothing, and what a reminder of its own offers is refused there with why
+  (`Screen::holds_a_default`, `records::reminders::DEFAULT`).
+- **A reminder due and set for later since leaves the list** (`due::set_for_later`): its own time
+  changed, or its task or block moved. Listed still, its Dismiss would silence the later one, which
+  is under the same key.
 - **What the app decides, in full**: besides the root's list, a new saved filter's two
   questions, Go to Day, a reminder's block shown on its day and put in hand (`ShowBlock`),
   a pick's length asked once one is picked, which occurrences of a repeating block a change is

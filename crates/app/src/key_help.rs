@@ -184,7 +184,9 @@ pub struct KeySection {
 
 /// `device`'s key help over what `view` shows, in `capitals`: the device's own keys; on
 /// Home its places; the screen's own commands; then what the rows shown offer, each by the keys
-/// that press its letter. A part with nothing in it is left out.
+/// that press its letter. A task's or block's reminder list open over them has its own rows' keys and
+/// its own actions, and of the screen's commands only Undo and Redo, as its letters run
+/// (`Event::Letter`). A part with nothing in it is left out.
 #[must_use]
 pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyHelp {
     let words = &shell_words(capitals, ThisDevice::Device);
@@ -193,13 +195,14 @@ pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyH
     let pressed = |letter: &str, what: &str| press_name(device, letter).map(|keys| DeviceKey::new(keys, what.to_owned()));
     // Letters Home takes from the rows on it: a row's action of one is no key there.
     let mut taken: Vec<&str> = Vec::new();
-    if let Some(home) = &view.home {
+    if let Some(home) = view.home.as_ref().filter(|_| view.reminders.is_none()) {
         let keys = home.places.iter().filter_map(|place| pressed(&place.letter, &place.entry.title)).collect();
         sections.push(KeySection { heading: words.places.clone(), keys });
         taken.extend(home.places.iter().map(|place| place.letter.as_str()));
         taken.extend(home.actions.iter().map(|action| action.letter.as_str()));
     }
-    let commands = view.screen_actions.iter().filter_map(|action| pressed(&action.letter, &action.title)).collect();
+    let here = |action: &&crate::ScreenAction| view.reminders.is_none() || matches!(action.id.as_str(), "undo" | "redo");
+    let commands = view.screen_actions.iter().filter(here).filter_map(|action| pressed(&action.letter, &action.title)).collect();
     sections.push(KeySection { heading: words.screen_actions.clone(), keys: commands });
     sections.push(KeySection { heading: braille.row_actions.clone(), keys: row_actions(device, view, &taken, capitals == Capitals::Sentence) });
     sections.retain(|section| !section.keys.is_empty());
@@ -210,7 +213,9 @@ pub fn key_help(device: KeyDevice, view: &ViewModel, capitals: Capitals) -> KeyH
 /// The actions the rows shown offer, by letter in the alphabet's order, each letter's names
 /// together: "Space+C: Mark done, Mark not done".
 fn row_actions(device: KeyDevice, view: &ViewModel, taken: &[&str], sentence: bool) -> Vec<DeviceKey> {
-    let offered = if view.home.is_some() {
+    let offered = if let Some(reminders) = &view.reminders {
+        reminders.reminders.iter().flat_map(|reminder| &reminder.offered).chain(&reminders.offered).collect::<Vec<_>>()
+    } else if view.home.is_some() {
         view.sidebar.iter().flat_map(|entry| &entry.offered).collect::<Vec<_>>()
     } else {
         let list = view.list.iter().flat_map(|list| &list.offered);

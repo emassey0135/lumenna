@@ -166,6 +166,12 @@ impl Screen {
         }
     }
 
+    /// Whether the person acts from a reminder list whose row in hand is a default, which offers
+    /// nothing: it is no record of the task's or block's own.
+    pub(crate) fn holds_a_default(&self) -> bool {
+        self.acting == Some(Side::Reminders) && self.reminders_held.key.is_some() && self.side_actions(Side::Reminders).is_some_and(|actions| actions.is_empty())
+    }
+
     /// Whether the devices' row in hand is this device's own, which cannot unpair itself.
     pub(crate) fn holds_this_device(&self) -> bool {
         let Some(id) = &self.devices_held.key else { return false };
