@@ -84,8 +84,8 @@ fun heldBackDialog(held: HeldBack, focus: Int, words: NotificationWords = appWor
  * Whether the words both devices show match, asked over whatever is shown: null while the app asks
  * nothing. Its [DialogShown.id] is of the question's number, so that a new one is a new dialog, and
  * its answers carry that number: one pressed as another question comes is not to that one. It opens
- * on the control at [focus], the words or the first answer; what it says first is the whole question,
- * unless it opens on the words themselves.
+ * on the control at [focus], the words or the no, never the yes, which Enter alone would press;
+ * what it says first is the whole question, unless it opens on the words themselves.
  */
 fun pairingQuestion(pairing: PairingView?, words: PairingWords, focus: Int): DialogShown? {
     val matching = pairing?.matching ?: return null

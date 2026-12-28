@@ -322,7 +322,7 @@ class Shell(
     /** The words of a pairing begun on the devices' page, while the app asks about them: the device's prompt. */
     private fun pairingAsked(model: ViewModel): DialogShown? {
         if (ui.screens.none { (it as? PageScreen)?.page == Page.Devices }) return null
-        return model.devices?.let { pairingQuestion(it.pairing, it.words, focus = 1) }
+        return model.devices?.let { pairingQuestion(it.pairing, it.words, focus = 2) }
     }
 
     /** A question that shows something: not one that asks nothing, nor a form with nothing to edit. */

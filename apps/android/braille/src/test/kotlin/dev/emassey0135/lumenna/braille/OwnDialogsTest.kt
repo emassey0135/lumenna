@@ -71,21 +71,22 @@ class OwnDialogsTest {
     @Test fun theAnswerAboutTheWordsIsToTheQuestionItWasPressedOnAndANewNumberIsANewDialog() {
         val sent = mutableListOf<ShellEvent>()
         fun answer(number: UInt, matched: Boolean) = ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Answer(number, matched)))
-        val first = pairingQuestion(asking(3u), pairingWords, focus = 1)!!
+        val first = pairingQuestion(asking(3u), pairingWords, focus = 2)!!
         val dialog = DialogController(first, sent::add, events = { sends, _, _ -> (sends as ControlSends.Press).field0 })
+        // It opens on the no, which Enter alone presses.
         dialog.press()
         // The same words again are another question: opened afresh, and answered as itself.
-        val again = pairingQuestion(asking(4u), pairingWords, focus = 1)!!
-        dialog.press(first.controls.last())
+        val again = pairingQuestion(asking(4u), pairingWords, focus = 2)!!
+        dialog.press(first.controls[1])
         assertFalse(dialog.update(again))
         dialog.press()
-        assertEquals(listOf(answer(3u, true), answer(3u, false), answer(4u, true)), sent)
+        assertEquals(listOf(answer(3u, false), answer(3u, true), answer(4u, false)), sent)
         assertFalse("closing it says neither yes nor no", dialog.cancel())
-        assertNull("nothing asked", pairingQuestion(asking(4u, matching = null), pairingWords, focus = 1))
+        assertNull("nothing asked", pairingQuestion(asking(4u, matching = null), pairingWords, focus = 2))
     }
 
     @Test fun theQuestionAboutTheWordsSaysThemOnceWhicheverItOpensOn() {
-        assertEquals("Do they match? They show red, tin, owl", pairingQuestion(asking(1u), pairingWords, focus = 1)!!.prompt)
+        assertEquals("Do they match? They show red, tin, owl", pairingQuestion(asking(1u), pairingWords, focus = 2)!!.prompt)
         assertEquals("Do they match?", pairingQuestion(asking(1u), pairingWords, focus = 0)!!.prompt)
     }
 
