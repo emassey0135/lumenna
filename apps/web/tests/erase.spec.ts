@@ -279,3 +279,31 @@ test("a folder chosen that cannot be written to says so", async ({ page, browser
   await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
   expect(await backupsIn(page, "picked")).toEqual([]);
 });
+
+test("backups that go on failing by themselves are said once, not every hour", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await page.clock.install();
+  await pickFolders(page, ["picked"]);
+  await page.addInitScript(() => {
+    const writable = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = function (options?: FileSystemCreateWritableOptions) {
+      if (this.name.endsWith(".lumbak")) return Promise.reject(new DOMException("The disk is full.", "QuotaExceededError"));
+      return writable.call(this, options);
+    };
+  });
+  await open(page);
+  await backups(page);
+  await page.getByRole("button", { name: "Choose a folder for backups" }).click();
+  const said = async () => (await announced(page)).filter((text) => text.includes("The disk is full.")).length;
+  await expect.poll(said).toBe(1);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(said).toBe(1);
+  // The look for an erasure has nothing to do every five seconds, and an hour on one is due again.
+  for (const time of ["00:06", "30:00", "31:00"]) {
+    await page.clock.fastForward(time);
+    await page.waitForTimeout(500);
+  }
+  expect(await said()).toBe(1);
+});

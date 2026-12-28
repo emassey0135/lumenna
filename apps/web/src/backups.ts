@@ -245,10 +245,11 @@ async function backUpNow(now: boolean): Promise<string | undefined> {
 
 /** Replaces the folder's backups once the store has moved on to another generation: a look
  * every few seconds, so what was erased does not wait an hour in them. */
-async function followErasure(): Promise<void> {
+async function followErasure(): Promise<string | undefined> {
   const { chosen, before } = await given();
   const owed = [...(chosen ? [chosen] : []), ...before].some((one) => one.left.length > 0);
-  if (owed || (chosen && (await core.generation()) !== chosen.of)) await backUp();
+  if (owed || (chosen && (await core.generation()) !== chosen.of)) return backUp();
+  return undefined;
 }
 
 /** Whether the last backup taken by itself failed, which is said once until one is taken. */
@@ -256,10 +257,10 @@ let failing = false;
 
 /** Does `work`, a backup nobody asked for, saying so if it fails: one that fails unseen is found
  * out when it is needed. */
-async function byItself(work: () => Promise<unknown>): Promise<void> {
+async function byItself(work: () => Promise<string | undefined>): Promise<void> {
   try {
-    await work();
-    failing = false;
+    // Nothing due, or nothing to follow, says nothing of whether one could be taken.
+    if (await work()) failing = false;
   } catch (error) {
     if (failing) return;
     failing = true;
