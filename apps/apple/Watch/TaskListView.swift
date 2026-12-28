@@ -121,22 +121,22 @@ struct TaskListView: View {
             if row.role == "task", model.place != .trash {
                 NavigationLink(value: TaskOpened(id: row.id)) { line }
             } else if model.place == .upcoming {
-                Button { model.key("open", on: row) } label: { line }
+                Button { model.key("open", on: shown) } label: { line }
             } else if shown.actions.contains(where: { ![.expand, .collapse].contains($0.kind) }) {
-                Button { asker.offer(row.title, shown.actions, on: row.id) } label: { line }
+                Button { asker.offer(row.title, shown.actions, on: shown.id) } label: { line }
             } else {
                 line
             }
         }
-        .accessibilityFocused($spoken, equals: row.id)
+        .accessibilityFocused($spoken, equals: shown.id)
         .swipeActions(edge: .leading) {
             ForEach(split.leading, id: \.self) { action in
-                Button(action.title) { model.run(action, on: row) }
+                Button(action.title) { model.run(action, on: shown) }
             }
         }
         .swipeActions(edge: .trailing) {
             ForEach(split.trailing, id: \.self) { action in
-                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row) }
+                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: shown) }
             }
         }
     }
@@ -204,7 +204,7 @@ struct BlockListView: View {
                     // Said as a task row is: when, in this watch's clock, then how long.
                     let detail = shown.line?.detail ?? ""
                     Button {
-                        asker.offer(row.title, shown.actions, on: row.id)
+                        asker.offer(row.title, shown.actions, on: shown.id)
                     } label: {
                         HStack {
                             SwatchMark(swatch: row.swatch)
@@ -220,11 +220,11 @@ struct BlockListView: View {
                         .accessibilityLabel(row.title)
                         .accessibilityValue(detail)
                     }
-                    .accessibilityFocused($spoken, equals: row.id)
+                    .accessibilityFocused($spoken, equals: shown.id)
                     .swipeActions(edge: .trailing) {
                         // The primary ones; every one is the row's tap.
                         ForEach(shown.actions.filter(\.primary), id: \.self) { action in
-                            Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row) }
+                            Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: shown) }
                         }
                     }
                 }

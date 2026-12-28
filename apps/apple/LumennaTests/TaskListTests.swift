@@ -55,7 +55,7 @@ final class TaskListTests: XCTestCase {
     /// The row's actions as the list splits them, each run as the list runs it.
     private func split(_ tasks: TaskListModel, _ item: Int) -> AppRowActions<LumennaApp.Offered> {
         let row = tasks.shown[item]
-        return TaskListScreen.actions(of: row) { [weak tasks] action in tasks?.run(action, on: row.row) }
+        return TaskListScreen.actions(of: row) { [weak tasks] action in tasks?.run(action, on: row) }
     }
 
     private func offered(_ tasks: TaskListModel, _ item: Int) -> Offered {
@@ -83,6 +83,32 @@ final class TaskListTests: XCTestCase {
         let swiped = Set(actions.filter { $0.primary || [.expand, .collapse].contains($0.kind) }.map(\.title))
         XCTAssertTrue((offered.leading + offered.trailing).allSatisfy(swiped.contains), "only primary actions and folding swipe: \(offered)", file: file, line: line)
         XCTAssertEqual(offered.menu, names, "the menu has every action, in the app's order: \(offered)", file: file, line: line)
+    }
+
+    func testATaskOnTwoDaysOfUpcomingIsTwoRowsEachPutInHandAndActedOnByItself() throws {
+        for title in ["essay", "email"] {
+            _ = try core.app.device.addTask(text: "\(title) from tomorrow in 3 days")
+        }
+        let upcoming = shownTasks(.upcoming)
+        let essays = upcoming.shown.filter { $0.row.title == "essay" }
+        XCTAssertEqual(essays.count, 2, "the day it starts and the day it is due")
+        XCTAssertEqual(Set(upcoming.shown.map(\.id)).count, upcoming.shown.count, "each row its own")
+        let due = try XCTUnwrap(essays.last)
+
+        upcoming.moved(to: due.id)
+        settle()
+        XCTAssertEqual(core.app.view.focus, due.item.key, "the second, not the first")
+        XCTAssertEqual(upcoming.inHand, due)
+        XCTAssertEqual(core.app.view.details?.task.id, due.row.id, "with the task's details beside it")
+
+        // Done from its second row, both go, and focus lands on a row shown, the app's.
+        let landed = upcoming.landed?.count ?? 0
+        upcoming.key("mark-done", on: due)
+        settle { !upcoming.shown.contains { $0.row.title == "essay" } }
+        XCTAssertFalse(upcoming.shown.contains { $0.row.title == "essay" })
+        XCTAssertGreaterThan(upcoming.landed?.count ?? 0, landed)
+        XCTAssertEqual(upcoming.landed?.key, core.app.view.focus)
+        XCTAssertNotNil(upcoming.inHand, "\(upcoming.shown.map(\.id))")
     }
 
     /// A task's actions after Mark Done, as the core gives them; Move to Trash is swiped.
@@ -272,7 +298,7 @@ final class TaskListTests: XCTestCase {
         XCTAssertEqual(try hint("Beds"), "Collapse")
         XCTAssertEqual(try hint("Pond"), "Rename", "nothing under it to fold")
         let beds = try XCTUnwrap(garden.shown.first { $0.row.title == "Beds" })
-        garden.key("open", on: beds.row)
+        garden.key("open", on: beds)
         settle { !garden.shown.contains { $0.row.title == "weed" } }
         XCTAssertEqual(try hint("Beds"), "Expand")
     }

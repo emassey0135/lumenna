@@ -14,7 +14,9 @@ final class TaskListModel: ObservableObject {
         let line: LumennaApp.Line?
         /// What can be done to it, in short: its places among the list's own (`offered`).
         let actions: [LumennaApp.Offered]
-        var id: String { item.row.id }
+        /// What names it in the list and to the app (`Item.key`), which has a row each for a task
+        /// Upcoming shows on two days; `row.id` is the task's, for opening its details.
+        var id: String { item.key }
         var row: LumennaApp.RowView { item.row }
     }
 
@@ -137,19 +139,14 @@ final class TaskListModel: ObservableObject {
 
     /// Runs one of a row's actions, the app's: the row in hand, then the action, whose question
     /// the window's `AppQuestions` asks.
-    func run(_ action: LumennaApp.Offered, on row: LumennaApp.RowView) {
+    func run(_ action: LumennaApp.Offered, on row: Row) {
         core.app.run(action, on: row.id)
         follow()
     }
 
-    /// What can be done to the row listed as `row`, in short.
-    func actions(of row: LumennaApp.RowView) -> [LumennaApp.Offered] {
-        rows.first { $0.id == row.id }?.actions ?? []
-    }
-
     /// The core's command `id` on `row` ("open", "mark-done"): what it runs is the core's, or
     /// it says why the row has none.
-    func key(_ id: String, on row: LumennaApp.RowView) {
+    func key(_ id: String, on row: Row) {
         core.app.key(id, on: row.id)
         follow()
     }
@@ -164,7 +161,7 @@ final class TaskListModel: ObservableObject {
     }
 
     /// The row in hand, if it is listed.
-    var inHand: LumennaApp.RowView? {
-        focus.flatMap { focus in rows.first { $0.id == focus }?.row }
+    var inHand: Row? {
+        focus.flatMap { focus in rows.first { $0.id == focus } }
     }
 }

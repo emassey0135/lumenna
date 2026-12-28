@@ -570,6 +570,22 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(tasks.staticTexts["outline"].waitForExistence(timeout: 5), "expanding shows it again")
     }
 
+    /// It starts one day and is due another, so it is on both, a row of its own on each.
+    func testATaskOnTwoDaysOfUpcomingIsARowOnEachAndTheOneChosenIsInHand() throws {
+        place("Tasks")
+        addTask("essay from tomorrow in 3 days")
+        place("Upcoming")
+        let upcoming = window.outlines["Upcoming"]
+        let rows = upcoming.outlineRows.containing(NSPredicate(format: "identifier == 'essay'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(rows.count, 2, upcoming.debugDescription)
+        rows.element(boundBy: 1).staticTexts["essay"].click()
+        XCTAssertTrue(window.textFields["Title"].waitForValue("essay"), "the task's details beside it")
+        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.isSelected), [false, true], upcoming.debugDescription)
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "done, it is off both days")
+    }
+
     // MARK: - Organising, from the sidebar
 
     func testAProjectIsMadeRenamedArchivedAndDeletedFromTheSidebar() {

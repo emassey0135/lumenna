@@ -325,6 +325,16 @@ final class LumennaWatchUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "the day, shown: \(app.debugDescription)")
     }
 
+    /// It starts one day and is due another, so it is on both, a row of its own on each.
+    func testATaskOnTwoDaysOfUpcomingIsARowOnEach() throws {
+        add("essay from today in 1 day")
+        XCTAssertTrue(app.buttons["Upcoming"].waitForExistence(timeout: 10))
+        app.buttons["Upcoming"].tap()
+        let rows = app.buttons.matching(NSPredicate(format: "label == 'essay'"))
+        reveal(rows.element(boundBy: 1)).tap()
+        XCTAssertTrue(app.navigationBars["Task Details"].waitForExistence(timeout: 5), "the task's own screen")
+    }
+
     func testAHeadingFoldsWhatIsUnderItAndSaysWhichItIs() throws {
         XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
         let projects = reveal(app.buttons["Projects"])
