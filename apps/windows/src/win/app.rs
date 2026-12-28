@@ -868,7 +868,7 @@ impl App {
     }
 
     /// The place the middle pane shows.
-    fn place_shown(&self) -> Option<Place> {
+    pub fn place_shown(&self) -> Option<Place> {
         Some(match self.content()? {
             Content::Tasks(list) => list.place.clone(),
             Content::Day(_) => Place::Today,

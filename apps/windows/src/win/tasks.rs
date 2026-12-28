@@ -83,7 +83,7 @@ impl TaskList {
             .zip(&lines.list)
             .map(|(item, line)| Shown {
                 item: Item {
-                    key: item.row.id.clone(),
+                    key: item.key.clone(),
                     // The tree's checkbox says a task is done, so the app's line does not
                     // (`Checkboxes`).
                     text: line.text.clone(),
