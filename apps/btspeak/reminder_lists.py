@@ -2,7 +2,7 @@
 
 A task with a due date and every block offer Reminders (`r`): the app's list of them, with Add
 reminder (`a`), a phrase the core reads, asked again with the core's sentence when it cannot be
-read, and Remove reminder on each of its own (the delete keys). The main menu's Reminders lists
+read, and on each of its own Change time (Enter, `e`) and Remove reminder (the delete keys). The main menu's Reminders lists
 what came due over the last day and was not dealt with, whatever gave it — this app's service,
 or another device's dismissal not yet here — to dismiss (the delete keys) or snooze (`z`), at a
 block's end that left work short to carry it forward (`f`), on an overrun to replan (`p`), and

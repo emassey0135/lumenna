@@ -5,7 +5,7 @@ import UserNotifications
 /// A task's or block's reminders, the app's open list (`ViewModel.reminders`), as the Mac and
 /// the watch show them; the iPhone's is a UIKit list (`RemindersViewController`). The heading
 /// says how many and whether they are the defaults; each reads as the core's line for it
-/// (`Lines.reminders`: a moment in this device's clock, the devices it is for); its own offer Remove Reminder; Add Reminder takes a phrase the core reads, and a refused one stays in
+/// (`Lines.reminders`: a moment in this device's clock, the devices it is for); its own offer Change Time and Remove Reminder; Add Reminder takes a phrase the core reads, and a refused one stays in
 /// its field with the app's reason. Held in the reminder list's hand, so a change lands here.
 final class RemindersModel: ObservableObject {
     let core: Core
@@ -95,8 +95,8 @@ final class RemindersModel: ObservableObject {
         asking.action?.subject == .reminder && asking.action?.kind == .new
     }
 
-    /// One of a reminder's actions, the app's: Remove Reminder, or Deliver On, whose pick the
-    /// window asks.
+    /// One of a reminder's actions, the app's: Remove Reminder, or Change Time and Deliver On,
+    /// whose questions the window asks.
     func run(_ action: LumennaApp.Offered, on reminder: String) {
         core.app.run(action, on: reminder, side: .reminders)
     }

@@ -4,7 +4,7 @@ import UserNotifications
 
 /// A task's or block's reminders, the app's open list (`ViewModel.reminders`): the heading says
 /// how many and whether they are the defaults, each reminder reads as the core words it, its own
-/// offer Remove Reminder as a swipe, and Add Reminder asks for a phrase the core reads, asked
+/// offer Change Time and Remove Reminder as swipes, and Add Reminder asks for a phrase the core reads, asked
 /// again with the core's reason when it refuses one. Held in the reminder list's hand, so a
 /// change lands back here; leaving it closes it in the app.
 final class RemindersViewController: AppListViewController {

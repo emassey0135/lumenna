@@ -400,3 +400,125 @@ fn a_running_timer_says_once_that_its_sittings_planned_length_is_used_up() {
     );
     assert!(world.fired(at(2026, 5, 6, 9, 0), at(2026, 5, 6, 10, 30)).is_empty(), "dismissed, said no more");
 }
+
+/// `world` with what the person did at `now` done to it: the firing of `id` on `day` answered.
+fn answer(world: &mut World, id: ReminderId, day: jiff::civil::Date, action: ReminderAction, now: Timestamp) {
+    let edit = lumenna_core::edit::acknowledge(&world.snapshot, done(id, day, action, now), String::new());
+    make(world, &edit);
+}
+
+/// The reminders and acknowledgements `edit` changes, changed.
+fn make(world: &mut World, edit: &lumenna_core::edit::Edit) {
+    use lumenna_core::edit::Change;
+    for change in &edit.changes {
+        match change {
+            Change::Reminder(to) => {
+                let after = to.after.clone().unwrap();
+                world.snapshot.reminders.insert(after.id, after);
+            }
+            Change::Ack(to) => {
+                let key = to.after.as_ref().or(to.before.as_ref()).map(|ack| (ack.reminder_id, ack.occurrence_date)).unwrap();
+                match &to.after {
+                    Some(ack) => world.snapshot.acks.insert(key, ack.clone()),
+                    None => world.snapshot.acks.remove(&key),
+                };
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// `id` set for `trigger` instead, at `now`.
+fn set_for(world: &mut World, id: ReminderId, trigger: Trigger, now: Timestamp) {
+    let after = Reminder { trigger, ..world.snapshot.reminders[&id].clone() };
+    let edit = lumenna_core::edit::change_reminder(&world.snapshot, after, &now.to_zoned_datetime(zone()), "Changed".to_owned()).unwrap();
+    make(world, &edit);
+}
+
+fn moment(y: i16, m: i8, d: i8, h: i8, min: i8) -> Trigger {
+    Trigger::at(ReminderAnchor::Absolute(at(y, m, d, h, min).to_zoned_datetime(zone())))
+}
+
+#[test]
+fn a_reminder_dismissed_or_snoozed_goes_off_at_the_new_time_it_is_set_for_and_at_no_other() {
+    let day = date(2026, 5, 6);
+    let window = (at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0));
+    let snoozed = ReminderAction::Snoozed { until: at(2026, 5, 6, 9, 5).to_zoned_datetime(zone()) };
+    // Old: 8:55, by a count or as a moment of its own. New: 9:30, by either.
+    let counted = Trigger::before(ReminderAnchor::BlockStart, 65);
+    let own = moment(2026, 5, 6, 8, 55);
+    for old in [&counted, &own] {
+        for new in [Trigger::before(ReminderAnchor::BlockStart, 30), moment(2026, 5, 6, 9, 30)] {
+            for action in [&ReminderAction::Dismissed, &snoozed] {
+                let mut world = World::new();
+                let deep = world.daily("Deep work", 10, 0, 60);
+                let id = world.remind(ReminderTarget::Block(deep), old.clone()).id;
+                answer(&mut world, id, day, action.clone(), at(2026, 5, 6, 8, 55));
+                set_for(&mut world, id, new.clone(), at(2026, 5, 6, 8, 57));
+                assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 9, 30)], "{old:?} {action:?}, then {new:?}");
+                // An older build, which reads any dismissal of the day as the day's: nothing is left
+                // for it to read.
+                assert!(world.snapshot.acks.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reminder_dealt_with_and_set_for_a_time_already_past_stays_dealt_with() {
+    let day = date(2026, 5, 6);
+    let window = (at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0));
+    let snoozed = ReminderAction::Snoozed { until: at(2026, 5, 6, 10, 5).to_zoned_datetime(zone()) };
+    for action in [ReminderAction::Dismissed, snoozed] {
+        // Earlier than it was, and later than it was but gone by now all the same.
+        for mins in [30, 5] {
+            let mut world = World::new();
+            let deep = world.daily("Deep work", 9, 50, 60);
+            let id = world.remind(ReminderTarget::Block(deep), Trigger::before(ReminderAnchor::BlockStart, 20)).id;
+            answer(&mut world, id, day, action.clone(), at(2026, 5, 6, 9, 30));
+            set_for(&mut world, id, Trigger::before(ReminderAnchor::BlockStart, mins), at(2026, 5, 6, 9, 55));
+            assert!(world.fired(window.0, window.1).is_empty(), "{action:?}, {mins} minutes before");
+            let next = world.fired(at(2026, 5, 7, 0, 0), at(2026, 5, 8, 0, 0));
+            assert_eq!(next.len(), 1, "and the next day's goes off");
+        }
+    }
+}
+
+#[test]
+fn a_dismissal_of_a_moment_another_device_has_changed_since_does_not_silence_the_new_one() {
+    let day = date(2026, 5, 6);
+    let mut world = World::new();
+    let call = world.task("Call the bank", Due::on(day));
+    let id = world.remind(ReminderTarget::Task(call), moment(2026, 5, 6, 9, 0)).id;
+    let window = (at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0));
+    for action in [ReminderAction::Dismissed, ReminderAction::Snoozed { until: at(2026, 5, 6, 9, 10).to_zoned_datetime(zone()) }] {
+        answer(&mut world, id, day, action, at(2026, 5, 6, 9, 0));
+        let was = world.snapshot.reminders[&id].clone();
+        assert!(!world.fired(window.0, window.1).contains(&at(2026, 5, 6, 9, 0)));
+        // Changed on a device that had not heard of the dismissal: both arrive.
+        world.snapshot.reminders.get_mut(&id).unwrap().trigger = moment(2026, 5, 6, 15, 0);
+        assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 15, 0)]);
+        world.snapshot.reminders.insert(id, was);
+    }
+    // Dismissed by a build that did not say what for, it is read by when.
+    world.snapshot.acks.insert((id, day), done(id, day, ReminderAction::Dismissed, at(2026, 5, 6, 9, 0)));
+    assert!(world.fired(window.0, window.1).is_empty());
+}
+
+#[test]
+fn changing_a_reminder_writes_its_one_field_and_changing_nothing_writes_nothing() {
+    let mut world = World::new();
+    let deep = world.daily("Deep work", 9, 0, 60);
+    let id = world.remind(ReminderTarget::Block(deep), Trigger::at(ReminderAnchor::BlockStart)).id;
+    let other = world.remind(ReminderTarget::Block(deep), Trigger::at(ReminderAnchor::BlockEnd)).id;
+    answer(&mut world, other, date(2026, 5, 6), ReminderAction::Dismissed, at(2026, 5, 6, 10, 0));
+    let now = at(2026, 5, 6, 8, 0).to_zoned_datetime(zone());
+    let was = world.snapshot.reminders[&id].clone();
+    let change = |after: Reminder| lumenna_core::edit::change_reminder(&world.snapshot, after, &now, "Changed".to_owned()).unwrap();
+    assert!(change(was.clone()).is_empty());
+    let after = Reminder { trigger: Trigger::before(ReminderAnchor::BlockEnd, 10), ..was.clone() };
+    let [lumenna_core::edit::Change::Reminder(to)] = &change(after.clone()).changes[..] else { panic!("another's dismissal is its own") };
+    assert_eq!((to.before.as_ref(), to.after.as_ref()), (Some(&was), Some(&after)));
+    let of_a_task = Reminder { trigger: Trigger::at(ReminderAnchor::Due), ..was };
+    assert!(lumenna_core::edit::change_reminder(&world.snapshot, of_a_task, &now, String::new()).is_err());
+}
