@@ -5,6 +5,7 @@ use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
 use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction};
 use lumenna_core::snapshot::Snapshot;
+use lumenna_core::time::minutes_words;
 
 use crate::error::{LumennaError, Result};
 use crate::resolve::{self, block_kind};
@@ -200,8 +201,12 @@ impl Lumenna {
                                 }
                                 after.start_date = first;
                             }
+                            // One that happened once ended on its own day; one that repeated
+                            // already keeps the last day it has.
+                            if before.rrule.is_none() {
+                                after.end_date = None;
+                            }
                             after.rrule = Some(rrule);
-                            after.end_date = None;
                         }
                     }
                     apply_extras(
@@ -608,9 +613,9 @@ impl Lumenna {
             store.apply_recorded(&change)?;
             Ok(if elapsed.capped {
                 timer.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} minutes; if \
+                    "that timer ran past the end of its block, so it was capped at {}; if \
                      that is wrong, log the real figure in its place",
-                    elapsed.mins
+                    minutes_words(elapsed.mins)
                 ))
             } else {
                 timer
@@ -652,7 +657,7 @@ impl Lumenna {
                 let change = edit::log_minutes(&snapshot, id, year, minutes)?;
                 if change.is_empty() {
                     return Ok(timer(
-                        format!("{minutes} minutes were already logged"),
+                        format!("{} {} already logged", minutes_words(minutes), if minutes == 1 { "was" } else { "were" }),
                         false,
                         minutes,
                         false,
@@ -688,14 +693,14 @@ impl Lumenna {
             store.apply_recorded(&change)?;
 
             let stopped =
-                timer(format!("Logged {} minutes", elapsed.mins), true, elapsed.mins, elapsed.capped);
+                timer(format!("Logged {}", minutes_words(elapsed.mins)), true, elapsed.mins, elapsed.capped);
             Ok(if elapsed.capped {
                 // Recorded so the sitting is not lost, and said so that it can be replaced
                 // with the real figure.
                 stopped.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} \
-                     minutes; if that is wrong, log the real figure in its place",
-                    elapsed.mins
+                    "that timer ran past the end of its block, so it was capped at {}; \
+                     if that is wrong, log the real figure in its place",
+                    minutes_words(elapsed.mins)
                 ))
             } else {
                 stopped
