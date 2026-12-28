@@ -61,5 +61,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # A terminal for `lum pair` to ask at.
 rustix = { version = "1.1", features = ["pty"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# The same, a pseudoconsole.
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Threading"] }
+
 [lints]
 workspace = true
