@@ -589,7 +589,8 @@ impl Lumenna {
         // A side list with no row in hand refuses a key as its rows would.
         let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };
-        let found = crate::keys::first_of(&kinds, &actions, &model.held_task(&actions));
+        let task = model.held_task(&actions);
+        let found = crate::keys::first_of(&kinds, &actions, &task);
         // What Enter, which runs many kinds, would do to a reminder is change its time.
         let first = kinds.iter().find(|kind| model.holds_a_default() && **kind == ActionKind::Edit).or(kinds.first());
         match (found, first) {
