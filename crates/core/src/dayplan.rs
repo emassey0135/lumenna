@@ -116,7 +116,7 @@ pub fn propose_day(
         }
     }
     let facts = snapshot.facts();
-    let work: u32 = occurrences.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins).sum();
+    let work = crate::energy::work_mins(snapshot, day)?;
     let capacity = crate::energy::capacity(&snapshot.settings, day, work);
     let spent = crate::energy::spent(snapshot, day);
     let mut energy_left = capacity.map(|c| c.minutes.saturating_sub(spent));

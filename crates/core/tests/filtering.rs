@@ -534,3 +534,28 @@ fn a_name_two_devices_each_made_matches_what_either_holds() {
     world.snapshot.labels.get_mut(&worn).unwrap().deleted_at = Some(now().timestamp());
     assert_eq!(world.titles(&label("shopping")), expect(&["one"]), "a deleted one is no label");
 }
+
+#[test]
+fn a_project_a_label_and_a_section_not_found_each_suggest_the_nearest_live_name() {
+    use lumenna_core::filter::NameKind;
+    let mut world = World::new();
+    let section = |name: &str| lumenna_core::model::Section::new(world.work, name, OrderKey::middle());
+    let (kept, gone) = (section("Later"), section("Latex"));
+    let section_name = |name: &str| Expr::Predicate(Predicate::Section(name.to_owned()));
+    let deleted = Some(now().timestamp());
+    world.snapshot.sections.insert(kept.id, kept);
+    world.snapshot.sections.insert(gone.id, lumenna_core::model::Section { deleted_at: deleted, ..gone });
+    let tag = lumenna_core::model::Label::new("kitchen", OrderKey::middle());
+    world.snapshot.labels.insert(tag.id, tag);
+    let asked = [project("Wrok"), label("kitchn"), section_name("latex"), project("work"), section_name("LATER")];
+    let missing = Expr::And(asked.to_vec()).unresolved(&world.snapshot);
+    let found: Vec<_> = missing.iter().map(|u| (u.kind, u.name.as_str(), u.suggestion.as_deref())).collect();
+    assert_eq!(
+        found,
+        [
+            (NameKind::Project, "Wrok", Some("Work")),
+            (NameKind::Label, "kitchn", Some("kitchen")),
+            (NameKind::Section, "latex", Some("Later")),
+        ]
+    );
+}

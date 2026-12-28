@@ -21,7 +21,7 @@ use lumenna_core::state::State;
 
 use crate::filter::{Expected, parse_filter};
 use crate::quickadd::Known;
-use crate::words::{Word, word_at, words};
+use crate::words::{word_at, words};
 
 /// Which language the field is in.
 ///
@@ -286,12 +286,4 @@ fn announce(candidates: &[Candidate]) -> String {
         1 => format!("1 completion, {}", candidates[0].label),
         n => format!("{n} completions"),
     }
-}
-
-/// The word the cursor is in, if any. Re-exported for callers that want to reason about the
-/// same token this module does.
-#[must_use]
-pub fn token_at(text: &str, cursor: usize) -> Option<Word> {
-    let tokens = words(text);
-    word_at(&tokens, cursor.min(text.len())).map(|(_, word)| word.clone())
 }

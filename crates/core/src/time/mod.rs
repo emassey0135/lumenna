@@ -73,12 +73,16 @@ pub fn day_words_long(date: jiff::civil::Date, today: jiff::civil::Date) -> Stri
 
 /// *"15 May"*.
 fn day_and_month(date: jiff::civil::Date) -> String {
+    format!("{} {}", date.day(), month_name(date.month()).unwrap_or(""))
+}
+
+/// The name of a month counted from one.
+fn month_name(month: i8) -> Option<&'static str> {
     const MONTHS: [&str; 12] = [
         "January", "February", "March", "April", "May", "June", "July", "August", "September",
         "October", "November", "December",
     ];
-    let month = MONTHS.get((date.month() as usize).wrapping_sub(1)).copied().unwrap_or("");
-    format!("{} {month}", date.day())
+    MONTHS.get(usize::try_from(month).ok()?.checked_sub(1)?).copied()
 }
 
 /// *"1 minute"*, *"45 minutes"*: a count of minutes as a sentence says it.

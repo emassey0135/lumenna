@@ -126,12 +126,6 @@ impl Rule {
         self.parsed.get_count()
     }
 
-    /// Whether the rule ever stops on its own.
-    #[must_use]
-    pub fn is_bounded(&self) -> bool {
-        self.parsed.get_count().is_some() || self.parsed.get_until().is_some()
-    }
-
     fn anchored(&self, anchor: civil::Date) -> Result<RRuleSet, RecurError> {
         let dtstart =
             convert::to_engine(anchor).ok_or(RecurError::DateOutOfRange { date: anchor })?;

@@ -1447,10 +1447,7 @@ pub fn unassign(
     assignment_id: AssignmentId,
     year: i16,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let title = snapshot
         .tasks
         .get(&assignment.task_id)
@@ -1463,6 +1460,24 @@ pub fn unassign(
             transition: Box::new(Transition::removed(assignment.clone())),
         }],
     })
+}
+
+fn sitting(snapshot: &Snapshot, id: AssignmentId) -> Result<&crate::model::BlockAssignment, EditError> {
+    snapshot.assignments.get(&id).ok_or(EditError::NotFound { kind: "assignment" })
+}
+
+/// The edit that leaves a sitting as `after`, or nothing where that is as it was.
+fn change_sitting(
+    year: i16,
+    before: &crate::model::BlockAssignment,
+    after: crate::model::BlockAssignment,
+    description: String,
+) -> Edit {
+    if &after == before {
+        return Edit::nothing();
+    }
+    let transition = Box::new(Transition::updated(before.clone(), after));
+    Edit { description, changes: vec![Change::Assignment { year, transition }] }
 }
 
 /// Starts the timer on an assignment.
@@ -1479,22 +1494,13 @@ pub fn start_timer(
     year: i16,
     now: &ZonedDateTime,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.is_running() {
         return Ok(Edit::nothing());
     }
     let mut started = assignment.clone();
     started.start(time::truncate(now.timestamp()));
-    Ok(Edit {
-        description: "Started timer".to_owned(),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), started)),
-        }],
-    })
+    Ok(change_sitting(year, assignment, started, "Started timer".to_owned()))
 }
 
 /// Stops the timer, folding the running interval into the accumulated total.
@@ -1518,10 +1524,7 @@ pub fn stop_timer(
     cap_mins: Option<u32>,
     now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if !assignment.is_running() {
         let logged = crate::model::Elapsed { mins: assignment.accumulated_mins, capped: false };
         // A paused sitting is still in progress; stopping it is what ends it.
@@ -1531,13 +1534,7 @@ pub fn stop_timer(
         let mut ended = assignment.clone();
         ended.status = crate::model::AssignmentStatus::Worked;
         return Ok((
-            Edit {
-                description: format!("Logged {}", time::minutes_words(logged.mins)),
-                changes: vec![Change::Assignment {
-                    year,
-                    transition: Box::new(Transition::updated(assignment.clone(), ended)),
-                }],
-            },
+            change_sitting(year, assignment, ended, format!("Logged {}", time::minutes_words(logged.mins))),
             logged,
         ));
     }
@@ -1547,13 +1544,7 @@ pub fn stop_timer(
         stopped.status = crate::model::AssignmentStatus::Worked;
     }
     Ok((
-        Edit {
-            description: format!("Logged {}", time::minutes_words(elapsed.mins)),
-            changes: vec![Change::Assignment {
-                year,
-                transition: Box::new(Transition::updated(assignment.clone(), stopped)),
-            }],
-        },
+        change_sitting(year, assignment, stopped, format!("Logged {}", time::minutes_words(elapsed.mins))),
         elapsed,
     ))
 }
@@ -1574,10 +1565,7 @@ pub fn pause_timer(
     cap_mins: Option<u32>,
     now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if !assignment.is_running() {
         let logged = crate::model::Elapsed { mins: assignment.accumulated_mins, capped: false };
         return Ok((Edit::nothing(), logged));
@@ -1585,13 +1573,7 @@ pub fn pause_timer(
     let mut paused = assignment.clone();
     let elapsed = paused.pause(time::truncate(now.timestamp()), cap_mins);
     Ok((
-        Edit {
-            description: format!("Paused timer, {} so far", time::minutes_words(elapsed.mins)),
-            changes: vec![Change::Assignment {
-                year,
-                transition: Box::new(Transition::updated(assignment.clone(), paused)),
-            }],
-        },
+        change_sitting(year, assignment, paused, format!("Paused timer, {} so far", time::minutes_words(elapsed.mins))),
         elapsed,
     ))
 }
@@ -1611,10 +1593,7 @@ pub fn log_minutes(
     year: i16,
     mins: u32,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let mut logged = assignment.clone();
     logged.set_logged_mins(mins);
     logged.running_since = None;
@@ -1626,16 +1605,7 @@ pub fn log_minutes(
     {
         logged.status = crate::model::AssignmentStatus::Worked;
     }
-    if &logged == assignment {
-        return Ok(Edit::nothing());
-    }
-    Ok(Edit {
-        description: format!("Logged {}", time::minutes_words(mins)),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), logged)),
-        }],
-    })
+    Ok(change_sitting(year, assignment, logged, format!("Logged {}", time::minutes_words(mins))))
 }
 
 /// Sets how long a sitting is meant to take, or clears it.
@@ -1652,25 +1622,17 @@ pub fn plan_minutes(
     year: i16,
     mins: Option<u32>,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.planned_mins == mins {
         return Ok(Edit::nothing());
     }
     let mut planned = assignment.clone();
     planned.planned_mins = mins;
-    Ok(Edit {
-        description: match mins {
-            Some(mins) => format!("Planned {}", time::minutes_words(mins)),
-            None => "Cleared the planned length".to_owned(),
-        },
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), planned)),
-        }],
-    })
+    let description = match mins {
+        Some(mins) => format!("Planned {}", time::minutes_words(mins)),
+        None => "Cleared the planned length".to_owned(),
+    };
+    Ok(change_sitting(year, assignment, planned, description))
 }
 
 /// Marks a sitting as moved on: it did not get its planned time and the rest went to another
@@ -1686,20 +1648,14 @@ pub fn defer_sitting(
     year: i16,
     now: &ZonedDateTime,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.status == crate::model::AssignmentStatus::Deferred {
         return Ok(Edit::nothing());
     }
     let mut deferred = assignment.clone();
     deferred.pause(time::truncate(now.timestamp()), timer_cap(snapshot, assignment.block_ref));
     deferred.status = crate::model::AssignmentStatus::Deferred;
-    Ok(Edit {
-        description: "Moved the rest on".to_owned(),
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), deferred)) }],
-    })
+    Ok(change_sitting(year, assignment, deferred, "Moved the rest on".to_owned()))
 }
 
 /// Skips a planned sitting, or plans a skipped one again: the person's decision that it will
@@ -1712,10 +1668,7 @@ pub fn defer_sitting(
 /// not planned, to skip, or [`EditError::NotSkipped`] if it is not skipped, to plan again.
 pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16, skip: bool) -> Result<Edit, EditError> {
     use crate::model::AssignmentStatus as S;
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let (from, to) = if skip { (S::Planned, S::Skipped) } else { (S::Skipped, S::Planned) };
     if assignment.status == to {
         return Ok(Edit::nothing());
@@ -1726,10 +1679,7 @@ pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16,
     let title = snapshot.tasks.get(&assignment.task_id).map_or("the sitting", |t| t.title.as_str());
     let mut after = assignment.clone();
     after.status = to;
-    Ok(Edit {
-        description: if skip { format!("Skipped {title}") } else { format!("Planned {title} again") },
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), after)) }],
-    })
+    Ok(change_sitting(year, assignment, after, if skip { format!("Skipped {title}") } else { format!("Planned {title} again") }))
 }
 
 /// Puts a sitting at `order` among its block's sittings: moved up or down by the person.
@@ -1738,20 +1688,14 @@ pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16,
 ///
 /// [`EditError::NotFound`] if there is no such sitting.
 pub fn reorder_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16, order: OrderKey, up: bool) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.order == order {
         return Ok(Edit::nothing());
     }
     let title = snapshot.tasks.get(&assignment.task_id).map_or("the sitting", |t| t.title.as_str());
     let mut after = assignment.clone();
     after.order = order;
-    Ok(Edit {
-        description: format!("Moved {title} {}", if up { "up" } else { "down" }),
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), after)) }],
-    })
+    Ok(change_sitting(year, assignment, after, format!("Moved {title} {}", if up { "up" } else { "down" })))
 }
 
 // ---------------------------------------------------------------------------------------

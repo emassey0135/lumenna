@@ -288,49 +288,16 @@ impl Expr {
         match self {
             Self::All => {}
             Self::Predicate(Predicate::Project { name, .. }) => {
-                if snapshot.project_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .projects
-                        .values()
-                        .filter(|p| p.deleted_at.is_none())
-                        .map(|p| p.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Project,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.projects.values().filter(|p| p.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Project, name, live.map(|p| p.name.as_str())));
             }
             Self::Predicate(Predicate::Label(name)) => {
-                if snapshot.label_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .labels
-                        .values()
-                        .filter(|l| l.deleted_at.is_none())
-                        .map(|l| l.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Label,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.labels.values().filter(|l| l.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Label, name, live.map(|l| l.name.as_str())));
             }
             Self::Predicate(Predicate::Section(name)) => {
-                if snapshot.section_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .sections
-                        .values()
-                        .filter(|s| s.deleted_at.is_none())
-                        .map(|s| s.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Section,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.sections.values().filter(|s| s.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Section, name, live.map(|s| s.name.as_str())));
             }
             Self::Predicate(_) => {}
             Self::Not(inner) => inner.collect_unresolved(snapshot, out),
@@ -376,6 +343,16 @@ impl Expr {
 
 fn join(parts: &[Expr], separator: &str) -> String {
     parts.iter().map(Expr::describe_body).collect::<Vec<_>>().join(separator)
+}
+
+/// `name`, if none of the `live` names is it, with the one nearest.
+fn unresolved<'a>(kind: NameKind, name: &str, live: impl Iterator<Item = &'a str>) -> Option<Unresolved> {
+    let live: Vec<&str> = live.collect();
+    if live.iter().any(|other| suggest::same_name(other, name)) {
+        return None;
+    }
+    let suggestion = suggest::nearest(name, live).map(ToOwned::to_owned);
+    Some(Unresolved { kind, name: name.to_owned(), suggestion })
 }
 
 impl Predicate {
@@ -495,15 +472,6 @@ impl Snapshot {
         self.labels
             .values()
             .find(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
-    }
-
-    /// A section by name, case-insensitively, skipping deleted ones: the first of that name,
-    /// in whichever project.
-    #[must_use]
-    pub fn section_by_name(&self, name: &str) -> Option<&crate::model::Section> {
-        self.sections
-            .values()
-            .find(|s| s.deleted_at.is_none() && crate::suggest::same_name(&s.name, name))
     }
 
     /// Whether `project` is `ancestor` or sits anywhere beneath it.
