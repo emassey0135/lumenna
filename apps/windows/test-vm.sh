@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# The Windows app's UI tests in a Parallels VM of their own: run in the Windows in use they take its
+# foreground. No window, no sound; the VM goes back to its clean snapshot before each run.
+#
+#   apps/windows/test-vm.sh                everything
+#   apps/windows/test-vm.sh a_test_name    what a test's name holds, as `cargo test` filters
+#
+# This Mac's working tree, uncommitted changes and all, is built in the main Windows VM ($BUILD_VM),
+# in a checkout of its own (C:\Users\elijah\lumenna-ui-tests), and what is built is run in the test
+# VM, which holds no tools and is the only one this ever stops or takes back to a snapshot.
+# `prlctl exec --current-user` runs it on the signed-in desktop: a program started over SSH has
+# none, and UI Automation would find no windows. The checkout, or worktree, has to be in the home
+# folder, which is what the main VM sees of this Mac.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+build_vm=${BUILD_VM:-Windows 11}
+test_vm="Lumenna Windows Tests"
+snapshot=clean
+guest='C:\Users\elijah\lumenna-ui-tests'
+work=target/windows-vm
+case $PWD in "$HOME"/*) ;; *) echo "error: $PWD is not in the home folder, which is all the VM sees" >&2; exit 1 ;; esac
+payload=$PWD/$work/payload
+filter=${1:-}
+case $filter in *[!A-Za-z0-9_:]*) echo "error: a test's name is letters, digits and _" >&2; exit 1 ;; esac
+
+# One run at a time, from any checkout: they share the VMs, the build's folder and the ref.
+exec 9> "${TMPDIR:-/tmp}/lumenna-windows-vm.lock"
+lockf -s -t 0 9 || { echo "error: another run has the test VM" >&2; exit 1; }
+
+# What git sees here, as a commit on no branch, for the VM to fetch from the shared home folder.
+index=$(mktemp -u)
+cp "$(git rev-parse --git-path index)" "$index"
+GIT_INDEX_FILE=$index git add -A
+tree=$(GIT_INDEX_FILE=$index git write-tree)
+rm -f "$index"
+git update-ref refs/lumenna/windows-vm "$(git commit-tree "$tree" -p HEAD -m 'The working tree, for the Windows VM')"
+
+rm -rf "$payload"
+mkdir -p "$payload"
+shared='\\Mac\Home'${PWD#"$HOME"}
+shared=${shared//\//\\}
+# The repository itself: a worktree's own .git names it by a path the VM does not have.
+from='//Mac/Home'$(cd "$(git rev-parse --git-common-dir)" && pwd | sed "s|^$HOME||")
+sed 's/$/\r/' > "$work/build.cmd" <<EOF
+@echo off
+setlocal
+rem ring's C is built by Visual Studio's ARM64 clang.
+for /d %%d in ("C:\\Program Files\\Microsoft Visual Studio\\*") do for /d %%e in ("%%d\\*") do if exist "%%e\\VC\\Tools\\Llvm\\ARM64\\bin\\clang.exe" set "PATH=%%e\\VC\\Tools\\Llvm\\ARM64\\bin;%PATH%"
+if not exist $guest\\.git git init -q $guest || exit /b 1
+cd /d $guest || exit /b 1
+git -c safe.directory=* fetch -q --no-tags --depth 1 "$from" refs/lumenna/windows-vm || exit /b 1
+git -c core.longpaths=true checkout -q -f --detach FETCH_HEAD || exit /b 1
+cargo build -q -p lumenna-cli --bin lum || exit /b 1
+cargo test -p lumenna-windows --test ui --no-run --message-format=json > target\\ui-tests.json || exit /b 1
+copy /y target\\ui-tests.json "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
+copy /y target\\debug\\lum.exe "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
+copy /y target\\debug\\lumenna.exe "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
+for /f "usebackq delims=" %%f in (\`powershell -NoProfile -Command "(Get-Content target\\ui-tests.json | ConvertFrom-Json | Where-Object { \$_.executable -and \$_.target.name -eq 'ui' }).executable"\`) do copy /y "%%f" "$shared\\target\\windows-vm\\payload\\ui.exe" > nul || exit /b 1
+EOF
+if ! prlctl exec "$build_vm" --current-user "$shared\\target\\windows-vm\\build.cmd" > "$work/build.log" 2>&1; then
+  grep -A12 -E '^error' "$work/build.log" >&2 || tail -20 "$work/build.log" >&2
+  exit 1
+fi
+[ -s "$payload/ui.exe" ] || { echo "error: the build left no ui.exe; see $work/build.log" >&2; exit 1; }
+
+# In the test VM the two programs go where they were built: that path is compiled into the tests.
+sed 's/$/\r/' > "$payload/run.cmd" <<EOF
+@echo off
+mkdir $guest\\target\\debug 2> nul
+copy /y %~dp0*.exe $guest\\target\\debug\\ > nul || exit /b 1
+cd /d $guest
+set RUST_BACKTRACE=1
+target\\debug\\ui.exe --ignored --test-threads=1 $filter
+EOF
+
+id=$(prlctl snapshot-list "$test_vm" -j | python3 -c "
+import json, sys
+print(next((i for i, s in json.load(sys.stdin).items() if s['name'] == '$snapshot'), ''))")
+[ -n "$id" ] || { echo "error: $test_vm has no snapshot named $snapshot" >&2; exit 1; }
+stop() { prlctl stop "$test_vm" --kill > /dev/null 2>&1 || true; }
+trap stop EXIT
+stop
+prlctl snapshot-switch "$test_vm" --id "$id" > /dev/null
+prlctl set "$test_vm" --shf-host-del payload > /dev/null 2>&1 || true
+prlctl set "$test_vm" --shf-host on > /dev/null
+prlctl set "$test_vm" --shf-host-add payload --path "$payload" --mode ro > /dev/null
+prlctl start "$test_vm" > /dev/null 2>&1 || true
+ready=
+for _ in $(seq 60); do
+  if prlctl exec "$test_vm" --current-user cmd /c 'dir \\Mac\payload\run.cmd' > /dev/null 2>&1; then ready=1; break; fi
+  sleep 2
+done
+[ -n "$ready" ] || { echo "error: $test_vm did not come up signed in, with the shared folder" >&2; exit 1; }
+
+status=0
+prlctl exec "$test_vm" --current-user cmd /c '\\Mac\payload\run.cmd' > "$work/test.log" 2>&1 || status=$?
+tr -d '\r' < "$work/test.log" | grep -E '^test |panicked at|^test result|^error' || tail -20 "$work/test.log"
+echo "log: $PWD/$work/test.log"
+exit "$status"

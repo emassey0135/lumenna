@@ -275,6 +275,15 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   person's shortcuts and theirs says they are in use. While the person's own copy runs from
   `target/debug`, `lumenna.exe` cannot be replaced: build them with
   `CARGO_TARGET_DIR=target/ui-tests`.
+- **`apps/windows/test-vm.sh`, on the Mac, runs the UI tests in a Parallels VM of their own**
+  ("Lumenna Windows Tests"), taking no one's foreground: about four and a half minutes, and well
+  under one for a single test (`test-vm.sh a_test_name`). This Mac's working tree is built in the
+  main Windows VM, in a checkout of its own, and run in the test VM, which goes back to its `clean`
+  snapshot first. Use it rather than `cargo test` in a Windows in use. Its screen is 2560 by 1600
+  at 200%, where CI's is at 100%.
+- **The Settings sheet needs a work area some 590 pixels high (at 100%)**, whatever the text size:
+  dialog text is shrunk to fit, but not below 8 points. The main window asks for no more than the
+  screen has (`WM_GETMINMAXINFO`).
 - **`examples/inspect.rs`** is the same automation by hand (`cargo run -p lumenna-windows
   --example inspect -- "- Lumenna"`, with `--post` steps). Match `- Lumenna`: a terminal
   named after the checkout matches `Lumenna`. UI Automation's SetFocus does not move focus
