@@ -3,7 +3,7 @@
 // A browser pairs by code: it has no local network to find another device on. Either it waits
 // and its code is entered on the other device, or it enters the code the other device shows.
 // Either way both show three words, and only if the person says they match is anything
-// paired. Then it syncs while it is open, through a relay that cannot read what it carries.
+// paired. A pairing goes on only while this page shows it. Then it syncs while it is open, through a relay that cannot read what it carries.
 
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -61,6 +61,12 @@ export function DevicesPage(props: { devices: Screen["devices"]; held: Screen["d
   useEffect(() => {
     void send({ tag: "Devices", value0: { tag: "Show" } });
   }, []);
+
+  // Going to another page, or closing Settings, gives up a pairing under way: nobody would be here
+  // to answer for it. One not begun stays as it was typed.
+  const running = useRef(false);
+  running.current = Boolean(pairing?.running);
+  useEffect(() => () => void (running.current && pair({ tag: "Cancel" })), []);
 
   const others = devices.filter((d) => !d.thisDevice).length;
   const chosen = devices.find((d) => d.nodeId === selected);
@@ -132,7 +138,9 @@ export function DevicesPage(props: { devices: Screen["devices"]; held: Screen["d
 }
 
 /**
- * The words to compare, asked while the app holds them: answered, the app lets them go. Drawn at
+ * The words to compare, asked while the app holds them: answered, or taken back since the other
+ * device's person said no or it went, the app lets them go. The answer names the question drawn, and
+ * each question is a dialog of its own, so none is answered by a press meant for the last. Drawn at
  * the app's root beside Settings, not inside its dialog: a modal nested in another's content
  * left Settings stuck closing, its overlay over the page, once the pairing ended.
  */
@@ -140,13 +148,15 @@ export function PairingQuestion(props: { devices: Screen["devices"] }) {
   const words = props.devices?.words;
   // The question whole, the core's: what it says, then the words in order.
   const matching = props.devices?.pairing?.matching;
+  const number = props.devices?.pairing?.number ?? 0;
   return (
     <ChooseDialog
+      key={number}
       isOpen={Boolean(words && matching)}
       heading={words?.matchTitle ?? ""}
       detail={matching ?? ""}
       options={words ? [words.matchYes, words.matchNo] : []}
-      answer={(index) => void pair({ tag: "Confirm", value0: index === 0 })}
+      answer={(index) => void pair({ tag: "Answer", number, matched: index === 0 })}
     />
   );
 }
@@ -162,6 +172,8 @@ function Pairing(props: { words: PairingWords; pairing: PairingView }) {
   // What is typed, shown at once; the app has it a moment later.
   const [name, setName] = useState(pairing.name);
   const [theirs, setTheirs] = useState(pairing.theirs);
+  // While it waits another code may be entered, but not while the words are asked about or agreed to.
+  const busy = pairing.running && !pairing.waiting;
 
   // The code is what the person needs next: focus goes to it, selected, ready to copy.
   useEffect(() => {
@@ -213,7 +225,7 @@ function Pairing(props: { words: PairingWords; pairing: PairingView }) {
         </>
       ) : (
         <div className="buttons">
-          <Button isDisabled={pairing.running} onPress={() => void pair({ tag: "Wait" })}>
+          <Button isDisabled={busy} onPress={() => void pair({ tag: "Wait" })}>
             {words.wait}
           </Button>
         </div>
@@ -225,11 +237,13 @@ function Pairing(props: { words: PairingWords; pairing: PairingView }) {
           setTheirs(value);
           void send({ tag: "Devices", value0: { tag: "Pair", value0: { tag: "Code", value0: value } } });
         }}
-        isDisabled={pairing.running && !pairing.waiting}
+        isDisabled={busy}
       >
         <Label>{words.theirCode}</Label>
         <Input />
       </TextField>
+      {/* Where it stands, said as it changes and shown here. */}
+      {pairing.running && <p>{pairing.status}</p>}
       {pairing.problem && (
         <p role="alert" className="problem">
           {pairing.problem}
@@ -239,7 +253,7 @@ function Pairing(props: { words: PairingWords; pairing: PairingView }) {
         <Button onPress={() => void pair({ tag: "Cancel" })}>{fixed().cancel}</Button>
         {/* Typed or pasted: the clipboard is never read unasked, which a browser would have to
             prompt for, and which would send whatever happened to be copied. */}
-        <Button isDisabled={pairing.running && !pairing.waiting} onPress={() => void pair({ tag: "Join" })}>
+        <Button isDisabled={busy} onPress={() => void pair({ tag: "Join" })}>
           {words.join}
         </Button>
       </div>

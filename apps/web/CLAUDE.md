@@ -113,6 +113,11 @@ pairing with `lum`.
   it forever: tests focus it and press Space.
 - **A browser is an ordinary Iroh peer, always through a relay** (no UDP from a sandbox),
   and pairs by code. Its randomness is the browser's, through getrandom's `wasm_js` feature.
+- **A pairing goes on only while the Devices page shows it**: another Settings page gives it up
+  (`DevicesPage`, as it goes), as closing Settings does in the core, and closing the tab ends the
+  worker it runs in. The words are a dialog per question (`PairingQuestion`, keyed by
+  `PairingView::number`), whose answer names the question drawn. `sync.spec.ts` tests this with a
+  stand-in for the network's answers (`standIn`), a real pairing needing the internet.
 - **The page's listener reaches the core through the worker**: the core calls a `Listener`
   object (`turn`), which the worker makes around the page's Comlink proxy, never the proxy
   itself, which answers any property.

@@ -1,9 +1,10 @@
-// Devices and sync. The first test needs nothing outside the machine; the second
-// pairs two browsers — two contexts, so two stores — over Iroh's public relays, so it needs the
-// internet and runs only when asked: LUMENNA_NETWORK=1 npm test.
+// Devices and sync. Those that pair for real — two browsers, two contexts and so two stores — go
+// over Iroh's public relays, so they need the internet and run only when asked: LUMENNA_NETWORK=1
+// npm test. What the page does as a pairing goes along is tested without one (`standIn`).
 
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
+import type { PairEvent, PairingView } from "../src/core";
 import AxeBuilder from "@axe-core/playwright";
 
 async function open(page: Page) {
@@ -51,19 +52,118 @@ test("an empty code field asks for the code, and never reads the clipboard", asy
   await expect(pairing.getByRole("alert")).toHaveText("Type or paste the code the other device shows.");
 });
 
+/** What the page is told of a pairing, whatever the network says: these fields over the app's own. */
+type Told = Partial<PairingView>;
+
+/**
+ * Has the app's pairing say what the test tells it, since a real one needs a relay: the worker draws
+ * each pairing with what was `told` over it, and what the page sends about one is kept, not sent
+ * on. Everything else is the app's.
+ */
+async function standIn(page: Page) {
+  await page.route(/\/src\/worker\.ts/, async (route) => {
+    const response = await route.fetch();
+    const whole = await response.text();
+    const body = whole
+      .replace("send: async (event) =>", "send: async (event) => kept(event) ? turned(session().now()) :")
+      .replace(/const devices = view\.devices && \{\s*\.\.\.view\.devices,/, "$& pairing: view.devices.pairing && { ...view.devices.pairing, ...told },");
+    expect(body.match(/kept\(event\)|\.\.\.told/g), "the worker is written as the stand-in expects").toHaveLength(2);
+    const shim = `
+      let told = {};
+      const events = [];
+      const channel = new BroadcastChannel("pairing");
+      const kept = (event) => {
+        const pair = event.tag === "Devices" && event.value0.tag === "Pair" ? event.value0.value0 : undefined;
+        if (pair && pair.tag !== "Open") channel.postMessage(events.push(pair) && events);
+        return pair && ["Wait", "Find", "Join", "Answer", "Confirm", "Cancel"].includes(pair.tag);
+      };
+      channel.onmessage = ({ data }) => {
+        told = data;
+        void session().send({ tag: "Devices", value0: { tag: "Show" } });
+      };
+`;
+    await route.fulfill({ response, body: body + shim });
+  });
+  await page.addInitScript(() => {
+    const here = window as unknown as { sent: unknown[]; tell: (told: unknown) => void };
+    const channel = new BroadcastChannel("pairing");
+    here.sent = [];
+    channel.onmessage = ({ data }) => (here.sent = data);
+    here.tell = (told) => channel.postMessage(told);
+  });
+  return {
+    tell: (told: Told) => page.evaluate((told) => (window as unknown as { tell: (told: unknown) => void }).tell(told), told),
+    sent: () => page.evaluate(() => (window as unknown as { sent: PairEvent[] }).sent),
+  };
+}
+
+const waitingWithCode: Told = { running: true, waiting: true, mine: "bcdf-ghjk", words: null, matching: null, status: "Waiting." };
+const asked = (number: number, ...words: string[]): Told => ({ ...waitingWithCode, waiting: false, number, words, matching: `Compare them: ${words.join(", ")}.` });
+const question = (page: Page) => page.getByRole("alertdialog", { name: "Do these words match?" });
+
+test("an answer about the words names the question it was shown with, each question asked anew", async ({ page }) => {
+  const { tell, sent } = await standIn(page);
+  await open(page);
+  await (await devices(page)).getByRole("button", { name: "Pair a device" }).click();
+  await tell(asked(4, "aardvark", "bison", "cobra"));
+  await expect(question(page)).toContainText("aardvark, bison, cobra");
+  await question(page).getByRole("button", { name: "No, they differ" }).click();
+  await expect.poll(sent).toEqual([{ tag: "Answer", number: 4, matched: false }]);
+
+  // The same words again are another question, with Cancel in focus again.
+  await question(page).getByRole("button", { name: "Yes, they match" }).focus();
+  await tell(asked(5, "aardvark", "bison", "cobra"));
+  await expect(question(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+  await question(page).getByRole("button", { name: "Yes, they match" }).click();
+  await expect.poll(sent).toContainEqual({ tag: "Answer", number: 5, matched: true });
+});
+
+test("a question the other device takes back closes, and answers nothing", async ({ page }) => {
+  const { tell, sent } = await standIn(page);
+  await open(page);
+  const pairing = await devices(page);
+  await pairing.getByRole("button", { name: "Pair a device" }).click();
+  await tell(asked(1, "aardvark", "bison", "cobra"));
+  await expect(question(page)).toBeVisible();
+  await tell({ ...waitingWithCode, number: 1, status: "The other device said the words differ. Still waiting." });
+  await expect(question(page)).toBeHidden();
+  await expect(pairing.getByText("The other device said the words differ. Still waiting.")).toBeVisible();
+  await expect(pairing.getByRole("textbox", { name: "Code from the other device" })).toBeEnabled();
+  expect(await sent()).toEqual([]);
+});
+
+test("another page of Settings gives up a pairing under way, and leaves one not begun as it was typed", async ({ page }) => {
+  const { tell, sent } = await standIn(page);
+  await open(page);
+  const pairing = await devices(page);
+  await pairing.getByRole("button", { name: "Pair a device" }).click();
+  const code = pairing.getByRole("textbox", { name: "Code from the other device" });
+  await code.fill("bcdf");
+  await page.getByRole("tab", { name: "About" }).click();
+  await page.getByRole("tab", { name: "Devices" }).click();
+  await expect(code).toHaveValue("bcdf");
+  const given = async () => (await sent()).filter((event) => event.tag === "Cancel").length;
+  expect(await given()).toBe(0);
+
+  await tell(waitingWithCode);
+  await expect(pairing.getByRole("textbox", { name: "This device's code" })).toBeVisible();
+  await page.getByRole("tab", { name: "About" }).click();
+  await expect.poll(given).toBe(1);
+});
+
 test("a code entered while waiting gives up the wait, then tries the code", async ({ page }) => {
   test.skip(!process.env.LUMENNA_NETWORK, "needs the internet: LUMENNA_NETWORK=1");
   test.setTimeout(120_000);
   await open(page);
   const pairing = await devices(page);
   await pairing.getByRole("button", { name: "Pair a device" }).click();
-  await pairing.getByRole("button", { name: "Wait for the other device" }).click();
+  await pairing.getByRole("button", { name: "Wait with a code" }).click();
   await expect(pairing.getByRole("textbox", { name: "This device's code" })).toBeVisible({ timeout: 60_000 });
   // One pairing runs at a time; the code field stays open while waiting all the same.
   await pairing.getByRole("textbox", { name: "Code from the other device" }).fill("not-a-code");
   await pairing.getByRole("button", { name: "Pair using this code" }).click();
   await expect(pairing.getByRole("alert")).toContainText("is not a pairing code", { timeout: 30_000 });
-  await expect(pairing.getByRole("button", { name: "Wait for the other device" })).toBeEnabled();
+  await expect(pairing.getByRole("button", { name: "Wait with a code" })).toBeEnabled();
 });
 
 test("two browsers pair by code over a relay, and a task added in one arrives in the other", async ({ browser }) => {
@@ -80,7 +180,7 @@ test("two browsers pair by code over a relay, and a task added in one arrives in
   };
 
   await start(a, "Browser A");
-  await a.getByRole("button", { name: "Wait for the other device" }).click();
+  await a.getByRole("button", { name: "Wait with a code" }).click();
   const code = a.getByRole("textbox", { name: "This device's code" });
   await expect(code).toBeVisible({ timeout: 60_000 });
   await expect(code).toBeFocused();
@@ -125,7 +225,7 @@ test("a browser and lum pair by code, and lum's sync brings its task to the brow
 
   await open(page);
   await (await devices(page)).getByRole("button", { name: "Pair a device" }).click();
-  await page.getByRole("button", { name: "Wait for the other device" }).click();
+  await page.getByRole("button", { name: "Wait with a code" }).click();
   const code = page.getByRole("textbox", { name: "This device's code" });
   await expect(code).toBeVisible({ timeout: 60_000 });
 
