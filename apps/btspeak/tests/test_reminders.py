@@ -365,6 +365,24 @@ class Reminders(unittest.TestCase):
             offered.append([command.get_label(dialog).split(",")[0] for command in menu["context"] if command.applies(dialog)])
         self.assertEqual(offered, [["Dismiss", "Snooze 10 minutes"], ["Stop timer", "Dismiss"]])
 
+    def test_a_reminder_dealt_with_elsewhere_leaves_the_cursor_on_the_one_the_person_moved_to(self):
+        for title, minutes in (("Deep work", 2), ("Email", 3), ("Reading", 4)):
+            self.block_at(title, minutes, minutes=1)
+
+        def dismissed_elsewhere(title):
+            due = next(due for due in self.session.view().due if title in due.text)
+            self.client.call("reminder.dismiss", key=due.firings[0].key, occurrence=due.firings[0].occurrence)
+            self.session.app.tick()
+            self.session.core.still()
+
+        script = self.run_script(
+            [("move", "Email"), ("do", lambda: dismissed_elsewhere("Deep work")), ("back",)],
+            lambda: reminder_lists.due(self.session),
+        )
+        last = script.menus[-1]
+        self.assertEqual(len(last["rows"]), 2, last["rows"])
+        self.assertIn("Email", last["rows"][last["at"]])
+
     def test_replan_where_a_reminder_does_not_offer_it_says_why(self):
         self.block_at("Deep work", 3)
         script = self.run_script(

@@ -135,9 +135,14 @@ test with a newer one (`PYTHON=…`).
   says the rest, `empty_then`, joined by `prompt_of`); a reminder list's is
   `ViewModel.reminders_heading`, and Reminders due's its name and what the look found, by
   `prompt_of`.
-- **A menu reopens on the app's row in hand** (`live_menu`'s `focus`), and is drawn after it is
-  built, the arrival flag cleared then (`session.settle`): building sends (a place opened), and
-  a flag left set draws every screen twice.
+- **A menu is drawn from one turn** (`Session.drawing`): its rows, their lines, its commands and
+  its title, so no row says one task and acts on another. `lines()` is always of the view last
+  given. A turn that comes meanwhile draws the menu again; one that building it sent (a place
+  opened) does not, or every screen would be drawn twice.
+- **A menu drawn again opens on the row the person was on**, and on the app's row in hand
+  (`live_menu`'s `focus`) as it first opens and whenever the app moved it (`landing` rose): the app
+  is not told of the cursor's moves, so following its row at every turn would lose the person's
+  place as a sync came in.
 - **Completion is Control-L inside the line** (dots 7-8 with L, `tasks.completing_key`): the
   device's `InputDialog` takes `hotkeys`, and a hotkey is handed the dialog, so it completes at
   the cursor and puts the choice in the field; no dialog or device key claims it. In literary

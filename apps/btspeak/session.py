@@ -46,6 +46,8 @@ class Session:
         self.device = core.device
         self.lumenna = native()
         self._view = None
+        #: Whether a menu is being drawn, all of it from one turn (`drawing`).
+        self._drawing = False
         #: What the app last asked the background service to be, until it is done.
         self._background = None
         self._lines = None
@@ -159,15 +161,17 @@ class Session:
         return self._said_since(0)
 
     def view(self):
-        """What the app shows now."""
-        self._take()
+        """What the app shows now, as the last turn left it."""
+        if not self._drawing:
+            self._take()
         if self._view is None:
+            # Before the first turn there are no rows: one that comes as these are asked for replaces them.
             self._view, self._lines, self._described = self.app.view(), self.app.lines(), self.app.screen_view()
         return self._view
 
     def lines(self):
-        """The view's lines, in this device's clock."""
-        self.view()
+        """The lines of the view last given (`view`), in this device's clock: never a later turn's,
+        whose rows are others, or one task would be read out in another's place."""
         return self._lines
 
     def described(self):
@@ -204,7 +208,8 @@ class Session:
         coming back from one opened from it. A filter is always said, none being none: the app opens
         a place with the filter it was left with, and here one is a list of its own, left with it."""
         wanted = (place, query)
-        if self._shown != wanted or self.view().place != place:
+        # Home leaves the place under it as it was, shown again only once opened.
+        if self._shown != wanted or self.view().place != place or self.view().home is not None:
             self.send(self.lumenna.ShellEventOpen(place), self.lumenna.ShellEventFilter(query or ""))
             self._shown = wanted
 
@@ -229,6 +234,21 @@ class Session:
         self._take()
         self.say_unsaid()
         return changed
+
+    @contextlib.contextmanager
+    def drawing(self):
+        """Everything asked of the app within is answered from one turn, or from what an event sent
+        within left: a menu's rows, their lines and its commands, drawn together. A turn that comes
+        meanwhile leaves the screen restless, for it to be drawn again."""
+        self._take()
+        self._drawing = True
+        try:
+            yield
+        finally:
+            self._drawing = False
+            self.core.arrived.clear()
+            if not self.core.turns.empty():
+                self.core.arrived.set()
 
     def say_unsaid(self) -> None:
         """Says now what the app has said that nothing has."""
@@ -377,9 +397,11 @@ def live_menu(
     after `build`. `moved`, when
     given, is another reason to rebuild — the day changing under the planner — and is cleared
     here. Losing your place in a list when it refreshes is the sort of thing that makes a UI
-    unusable without sight: `focus()`, when given, is the key of the row the app has in hand,
-    which the menu reopens on — the same row after a change, else the one now in its place, as
-    the app keeps it — and otherwise the selection is kept by position. `until()`, when given,
+    unusable without sight: a menu drawn again opens on the row the person was on, or on what took
+    its place. `focus()`, when given, is the app's row in hand with its count of landings (the view
+    for the main list, a `HeldView` for a side list): the menu opens on that row, and again whenever
+    the app moved it (`landing` rose) — the same row after a change, else the one now in its place.
+    The app knows nothing of a person's moving the cursor, so otherwise it is left alone. `until()`, when given,
     closes the menu once it holds: the app has put away what the menu shows. `screen_first` gives
     a letter to the screen's own commands before the row's, as Home has it (its places' and its
     own actions' first); elsewhere a row's action of a letter comes first. `bar`, for a place's
@@ -387,23 +409,28 @@ def live_menu(
     not a menu of `app` alone. A menu closes when the person left the app (`session.leaving`) or
     the app went on to another place (`session.moved_on`), for Home to show where it is now.
     """
-    selection = default
+    selection, on, landed = default, None, None
     while True:
-        items = build()
-        # What arrived before this draw, building it included, is in what it draws.
-        session.settle()
-        if focus is not None and not isinstance(items, str):
-            held = focus()
-            selection = next((i for i, item in enumerate(items) if getattr(row_of(item), "key", None) == held), selection)
+        with session.drawing():
+            items = build()
+            if not isinstance(items, str):
+                here = context([row_of(item) for item in items if row_of(item) is not None]) if callable(context) else context
+                offered = app() if callable(app) else app
+                heading = title() if callable(title) else title
+                brailled = braille_title() if callable(braille_title) else braille_title
+                said_empty = empty() if callable(empty) else (words().nothing_here if empty is None else empty)
+                held = focus() if focus is not None else None
+        session.say_unsaid()
         if isinstance(items, str):
             if items:
                 dialogs.show_message(items)
             return
-        here = context([row_of(item) for item in items if row_of(item) is not None]) if callable(context) else context
-        offered = app() if callable(app) else app
         wire(items, main, here, offered)
-        heading = title() if callable(title) else title
-        brailled = braille_title() if callable(braille_title) else braille_title
+        keyed = {getattr(row_of(item), "key", None): at for at, item in enumerate(items)}
+        # The app's row in hand where the app put it there, else the person's, else its place.
+        landing = held is not None and held.landing != landed
+        landed = held.landing if held is not None else None
+        selection = next((keyed[key] for key in (held.focus if landing else None, on) if key is not None and key in keyed), selection)
         choice = _menu(
             items,
             braille_title=brailled if brailled and brailled != heading else "",
@@ -420,7 +447,7 @@ def live_menu(
             # its menu; a title cut at its first comma broke a name like "Work, home".
             app_menu_title=app_title or native().menu_of(heading),
             global_keys=keys(session, here, offered, screen_first),
-            empty_message=empty() if callable(empty) else (words().nothing_here if empty is None else empty),
+            empty_message=said_empty,
         )
         nudged = bool(moved and moved(clear=True))
         if session.leaving or session.moved_on:
@@ -432,7 +459,9 @@ def live_menu(
         if not session.settle() and not nudged:
             # The menu closed because the user left it, not because anything moved.
             return
-        selection = choice.key if choice else 0
+        if choice:
+            selection = choice.key
+            on = next((key for key, at in keyed.items() if at == selection), None)
 
 
 def bar_run(session, bar, row) -> str:

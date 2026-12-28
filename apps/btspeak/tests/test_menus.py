@@ -1089,6 +1089,88 @@ class Menus(unittest.TestCase):
             tasks.show(self.session, row)
         self.assertEqual([lines[0] for lines in shown.shown], ["essay", "essay"])
 
+    def elsewhere(self, method, **params):
+        """What another process does while the app is up, its turn left waiting to be drawn."""
+        self.call(method, **params)
+        self.session.app.tick()
+        self.session.core.still()
+
+    def test_a_row_says_the_task_it_is_though_a_turn_comes_as_the_list_is_read(self):
+        self.call("task.add", text="buy milk")
+        self.store.caught_up()
+        self.session.show(L.PlaceTasks())
+        view, arrived = self.session.view, []
+
+        def then_a_turn():
+            shown = view()
+            if not arrived:
+                arrived.append(True)
+                self.elsewhere("task.add", text="answer the letter p1")
+            return shown
+
+        with mock.patch.object(self.session, "view", then_a_turn):
+            read = tasks.list_rows(self.session)
+        self.assertEqual([row.title for row in tasks.list_rows(self.session)], ["answer the letter", "buy milk"])
+        for row in read:
+            self.assertTrue(row.line.startswith(row.title), f"{row.title!r} says {row.line!r}")
+
+    def test_a_turn_that_comes_as_a_menu_is_built_draws_it_again(self):
+        self.call("task.add", text="buy milk")
+        list_rows, arrived = tasks.list_rows, []
+
+        def then_a_turn(session):
+            read = list_rows(session)
+            if not arrived:
+                arrived.append(True)
+                self.elsewhere("task.add", text="answer the letter p1")
+            return read
+
+        with mock.patch.object(tasks, "list_rows", then_a_turn):
+            self.run_script([("key", "answer the letter", "c"), ("back",)], lambda: tasks.task_list(self.session))
+        self.assertEqual(self.titles(), ["buy milk"])
+
+    def test_a_list_drawn_again_leaves_the_cursor_on_the_row_the_person_moved_to(self):
+        for text in ("buy milk", "call the bank", "dust"):
+            self.call("task.add", text=text)
+        script = self.run_script(
+            [
+                ("move", "call the bank"),
+                ("do", lambda: self.elsewhere("task.add", text="answer the letter p1")),
+                # Gone elsewhere, what took its place.
+                ("do", lambda: self.elsewhere("task.rm", id=self.task("call the bank")["id"])),
+                # What is done to a row lands where the app has it.
+                ("key", "buy milk", "c"),
+                ("back",),
+            ],
+            lambda: tasks.task_list(self.session),
+        )
+        on = [menu["rows"][menu["at"]].split(",")[0] for menu in script.menus]
+        self.assertEqual(on[1], "call the bank", on)
+        self.assertEqual(on[2], "dust", on)
+        held = self.session.view().focus
+        self.assertEqual(script.menus[-1]["items"][script.menus[-1]["at"]].row.key, held)
+
+    def test_add_task_to_it_starts_with_the_place_though_it_was_shown_last(self):
+        self.call("project.add", name="Work")
+        self.call("label.add", name="phone")
+        script = self.run_script(
+            [
+                ("menu", "Work"),
+                ("back",),
+                ("context", "Work", "Add a task to it"),
+                ("input", "#Work call the bank"),
+                ("context", "Work", "Add a task to it"),
+                ("input", None),
+                ("context", "phone", "Add a task wearing it"),
+                ("input", None),
+                ("context", "phone", "Add a task wearing it"),
+                ("input", None),
+                ("back",),
+            ],
+            lambda: menus.home(self.session),
+        )
+        self.assertEqual([line.strip() for line in script.defaults], ["#Work", "#Work", "@phone", "@phone"])
+
     def test_a_task_form_has_its_start_and_deadline_after_its_due_date_and_saves_them(self):
         self.call("task.add", text="draft the essay")
         made = self.task("draft the essay")["id"]

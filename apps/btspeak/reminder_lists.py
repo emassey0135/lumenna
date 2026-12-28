@@ -77,7 +77,7 @@ def reminders_of(session: Session, row=None) -> str:
                 app=own,
                 empty=L.press_to_add(L.action_letter(K.NEW)),
                 app_title=L.menu_of(session.view().reminders_title or core.words().reminders_due),
-                focus=lambda: session.view().reminders_held.focus,
+                focus=lambda: session.view().reminders_held,
                 until=lambda: session.view().reminders is None,
             )
     finally:
@@ -156,6 +156,6 @@ def due(session: Session) -> str:
             app=undo_commands(session),
             empty=core.words().nothing_due,
             app_title=L.menu_of(core.words().reminders_due),
-            focus=lambda: session.view().due_held.focus,
+            focus=lambda: session.view().due_held,
         )
     return ""

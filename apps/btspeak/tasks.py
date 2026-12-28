@@ -120,7 +120,7 @@ def task_list(session: Session, place=None, title: str = "", query: str | None =
             bar=(place, False),
             empty=empty_then(session, lambda: readback(session), "new-task"),
             app_title=L.menu_of(title),
-            focus=lambda: session.view().focus,
+            focus=session.view,
         )
     return ""
 
