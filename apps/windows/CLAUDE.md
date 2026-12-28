@@ -302,7 +302,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   children in their order, moved and clipped by a window region, so what a screen reader finds
   is the same; the one that takes focus is brought into view, and Page Up and Page Down scroll from
   a button or a line, for words that take no focus. Controls added to an open dialog go through
-  `scroll::grow`. Where all fits nothing is changed. The main window's details pane scrolls the
+  `scroll::grow`, which also has the last word as one opens: what `Fit` reckoned is an estimate, and
+  a dialog taller than the screen comes down to it. Where all fits nothing is changed. The main window's details pane scrolls the
   same way, with no bottom row (`scroll::lay_out`, from `Detail::layout`).
   `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
   window asks for no more than the screen has (`WM_GETMINMAXINFO`).

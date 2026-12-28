@@ -412,7 +412,11 @@ pub trait Dialog {
 pub fn run(owner: Option<HWND>, dialog: &dyn Dialog) -> isize {
     let template = dialog.template();
     let fit = Fit::of(std::slice::from_ref(&template), owner, |_, _| (0, 0));
-    let (template, bottom) = template.fitted(&fit);
+    run_fitted(owner, dialog, &template, &fit)
+}
+
+fn run_fitted(owner: Option<HWND>, dialog: &dyn Dialog, template: &Template, fit: &Fit) -> isize {
+    let (template, bottom) = template.fitted(fit);
     // The dialog procedure gets a pointer to this, which lives until this returns, and the dialog
     // cannot outlive the call.
     let open = Open { dialog, bottom, widened: fit.bar > 0 };
@@ -555,6 +559,11 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, pag
                 let _ = MapDialogRect(hwnd, &mut units);
                 let _ = MapDialogRect(hwnd, &mut margin);
                 scroll::attach(hwnd, &(*pointer).bottom.0, margin.bottom, units.bottom, (*pointer).widened);
+                // Its size was reckoned before there was a window to measure: whatever that missed,
+                // it opens no taller than the screen. A page's height is its sheet's.
+                if !page {
+                    scroll::grow(hwnd, 0);
+                }
                 isize::from(!dialog.init(hwnd))
             }
             WM_COMMAND => {
@@ -601,6 +610,67 @@ mod tests {
         let lines = Template::new("Lines", 200, 250);
         (0..8).fold(lines, |template, line| template.item(Class::Edit, "", 10 + line, 0, 7, 7 + 28 * line as i16, 186, 14))
             .item(Class::Button, "OK", IDOK.0 as u16, 0, 143, 230, 50, 14)
+    }
+
+    /// Its template, and as it opens the pixels Windows makes of 400 by 800 dialog units, the
+    /// room the screen has left above and below it, and that under OK.
+    struct Measured(Template, std::cell::Cell<Option<(RECT, i32, i32)>>);
+
+    impl Dialog for Measured {
+        fn template(&self) -> Template {
+            unreachable!("run_fitted is given it")
+        }
+
+        fn init(&self, hwnd: HWND) -> bool {
+            let mut units = RECT { left: 0, top: 0, right: 400, bottom: 800 };
+            let mut window = RECT::default();
+            let mut client = RECT::default();
+            let work = font::screen(Some(hwnd)).1;
+            unsafe {
+                let _ = MapDialogRect(hwnd, &mut units);
+                let _ = GetWindowRect(hwnd, &mut window);
+                let _ = GetClientRect(hwnd, &mut client);
+                let _ = EndDialog(hwnd, 0);
+            }
+            let under_ok = client.bottom - scroll::place(hwnd, item(hwnd, IDOK.0 as u16)).bottom;
+            self.1.set(Some((units, (window.top - work.top).min(work.bottom - window.bottom), under_ok)));
+            true
+        }
+    }
+
+    fn measured(template: Template, fit: &Fit) -> (RECT, i32, i32) {
+        let dialog = Measured(template, std::cell::Cell::new(None));
+        run_fitted(None, &dialog, &dialog.0, fit);
+        dialog.1.get().expect("it opened")
+    }
+
+    #[test]
+    fn text_is_measured_at_every_size_as_windows_makes_a_dialog_of_it() {
+        use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext};
+        // At 100%, whatever this screen's scale: a point there is a pixel and a third, so a size
+        // that falls between two pixels counts most.
+        let was = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
+        for points in 8..=40 {
+            let template = with_a_list();
+            let (width, height) = font::base_units(&template.face, points, 96);
+            let (units, _, _) = measured(template, &Fit { points, height: 160, bar: 0 });
+            assert_eq!((units.right / 100, units.bottom / 100), (width, height), "at {points} points");
+        }
+        unsafe {
+            SetThreadDpiAwarenessContext(was);
+        }
+    }
+
+    #[test]
+    fn a_dialog_whose_size_was_reckoned_too_large_still_opens_no_taller_than_the_screen_with_ok_in_view() {
+        let lines = (0..200).fold(Template::new("Lines", 200, 5650), |template, line| {
+            template.item(Class::Edit, "", 10 + line, 0, 7, 7 + 28 * line as i16, 186, 14)
+        });
+        let template = lines.item(Class::Button, "OK", IDOK.0 as u16, 0, 143, 5630, 50, 14);
+        let points = template.points;
+        let (_, spare, under_ok) = measured(template, &Fit { points, height: 5650, bar: 0 });
+        assert!(spare >= 0, "{} pixels off the screen", -spare);
+        assert!(under_ok >= 0, "OK is in view");
     }
 
     /// One line and OK, which adds 200 buttons above OK as it opens: more than any screen holds.

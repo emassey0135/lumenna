@@ -1149,8 +1149,9 @@ fn fits_and_nothing_overlaps(app: &App, what: &str) {
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn every_dialog_fits_the_screen_at_the_largest_text_size_with_nothing_overlapping() {
-    // Windows' largest Text size, 225%, without changing the person's own setting.
-    let app = App::launch_with(&[("LUMENNA_TEXT_SCALE", "2.25")], |lumenna| {
+    // Windows' largest Text size, 225%, without changing the person's own setting, on a small
+    // screen, whatever this one is.
+    let app = App::launch_with(&[("LUMENNA_TEXT_SCALE", "2.25"), ("LUMENNA_WORK_AREA", "1024x720")], |lumenna| {
         add(lumenna, "Write report");
         // Ending at midnight, so it is never over and Put in a Block always has it to offer.
         let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };

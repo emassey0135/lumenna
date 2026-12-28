@@ -84,10 +84,11 @@ pub fn screen(window: Option<HWND>) -> (u32, RECT) {
     }
 }
 
-/// A font of `points` at `dpi`, for the caller to delete.
+/// A font of `points` at `dpi`, for the caller to delete: of the height in pixels the dialog manager
+/// makes of them, to the nearest. A pixel less is a dialog reckoned some twentieth shorter than it is.
 pub fn create(face: &str, points: u16, dpi: u32) -> HFONT {
     let face: Vec<u16> = face.encode_utf16().chain(Some(0)).collect();
-    let height = -(i32::from(points) * dpi as i32 / 72);
+    let height = -((i32::from(points) * dpi as i32 + 36) / 72);
     unsafe { CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, PCWSTR(face.as_ptr())) }
 }
 
