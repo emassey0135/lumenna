@@ -76,3 +76,13 @@ fn a_dialog_for_a_backup_or_an_import_admits_the_files_lumenna_makes() {
     let export = exports::export_name(ExportFormat::Json, jiff::civil::date(2026, 10, 4));
     assert_eq!(exports::IMPORTABLE, [extension(&export).as_str(), exports::BACKUP]);
 }
+
+#[test]
+fn device_settings_that_cannot_be_read_are_not_written_over() {
+    let directory = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+    let file = directory.path().join("device-settings");
+    std::fs::write(&file, b"backup-keep\t3\nbackup-dir\t/caf\xe9\n").unwrap();
+    assert!(lumenna.set_setting("clock", "12-hour").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"backup-keep\t3\nbackup-dir\t/caf\xe9\n");
+}

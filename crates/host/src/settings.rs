@@ -229,7 +229,12 @@ impl Lumenna {
         // Let go of as it is dropped. Where a file cannot be locked, written all the same.
         let lock = std::fs::File::create(self.directory.join("device-settings.lock"));
         let _held = lock.ok().filter(|file| file.lock().is_ok());
-        let text = std::fs::read_to_string(self.device_settings_path()).unwrap_or_default();
+        let text = match std::fs::read_to_string(self.device_settings_path()) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Taken for empty, every other setting in it would go.
+            Err(error) => return Err(LumennaError::new(format!("this device's settings could not be read: {error}"))),
+        };
         let mut lines: Vec<String> = text
             .lines()
             .filter(|line| line.split_once('\t').is_some_and(|(k, _)| k != key))
