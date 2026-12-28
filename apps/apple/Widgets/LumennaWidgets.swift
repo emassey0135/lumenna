@@ -20,6 +20,7 @@ struct LumennaWidgets: WidgetBundle {
     var body: some Widget {
         NowWidget()
         #if os(watchOS)
+        TimerComplicationWidget()
         NewTaskComplication()
         #else
         TodayWidget()
@@ -43,6 +44,18 @@ struct LumennaWidgets: WidgetBundle {
 }
 
 #if os(watchOS)
+/// The timer alone on a watch face, the core's (`TimerComplication`), from the glance Now shows.
+struct TimerComplicationWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: TimerComplication.kind, provider: GlanceProvider()) { entry in
+            TimerComplicationView(entry: entry)
+        }
+        .configurationDisplayName(TimerComplication.offered?.name ?? TimerComplication.id)
+        .description(TimerComplication.offered?.description ?? "")
+        .supportedFamilies(TimerComplication.families)
+    }
+}
+
 /// New Task on a watch face: the core's launch shortcut (`LaunchComplication`), tapped to open quick
 /// add. It shows no glance, so it has a timeline of one entry, read again never.
 struct NewTaskComplication: Widget {
