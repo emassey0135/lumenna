@@ -89,7 +89,7 @@ pub fn attach(hwnd: HWND, pinned: &[usize], margin: i32, line: i32, widened: boo
 
 /// Makes room in an open dialog for controls just added above its bottom row, `by` pixels in all:
 /// it grows as far as the screen lets it, its bottom row moving down as much, and scrolls to what
-/// does not fit.
+/// does not fit. One taller than the screen already comes down to it, whatever `by` is.
 pub fn grow(hwnd: HWND, by: i32) {
     let Some(scroller) = scroller(hwnd) else { return };
     let work = font::screen(Some(hwnd)).1;
@@ -98,7 +98,7 @@ pub fn grow(hwnd: HWND, by: i32) {
         let _ = GetWindowRect(hwnd, &mut window);
     }
     let height = window.bottom - window.top;
-    let by = by.min(work.bottom - work.top - height).max(0);
+    let by = by.min(work.bottom - work.top - height);
     let top = window.top.min(work.bottom - height - by).max(work.top);
     for &control in &scroller.pinned {
         let place = place(hwnd, control);
