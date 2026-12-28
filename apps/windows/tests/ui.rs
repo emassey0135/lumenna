@@ -2278,6 +2278,93 @@ fn send_window(app: &App, message: u32, wparam: usize, lparam: isize) {
     std::thread::sleep(automation::SETTLE);
 }
 
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn quick_add_asked_for_again_is_the_one_already_open_as_typed() {
+    let app = App::launch(|_| {});
+    let title = lumenna_records::fields::quick_add_words(false).title;
+    send_window(&app, HOTKEY, QUICK_ADD, 0);
+    app.post(&["text:Call Sam"]);
+    send_window(&app, HOTKEY, QUICK_ADD, 0);
+    assert_eq!(app.automation.count_titled(&title), 1, "one dialog");
+    assert!(app.focus().contains("Call Sam"), "with what was typed: {}", app.focus());
+    app.post(&["enter"]);
+    assert!(app.says(|s| s.contains("Call Sam")), "{}", app.status());
+    assert_eq!(app.automation.count_titled(&title), 0, "and it closes");
+    assert_eq!(app.store().list_tasks("").unwrap().rows.len(), 1);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn showing_lumenna_with_a_dialog_open_puts_focus_back_in_the_dialog() {
+    let app = App::launch(|_| {});
+    app.post(&["cmd:101"]);
+    let dialog = app.automation.front(app.window);
+    assert!(dialog != app.window, "New Block opened");
+    // Gone to another program, which here is the desktop's own window.
+    let desktop = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.expect("the taskbar");
+    app.automation.activate(desktop);
+    send_window(&app, HOTKEY, SHOW, 0);
+    let back = automation::wait(Duration::from_secs(5), || {
+        let focus = app.automation.focused(app.window);
+        (!focus.is_invalid() && app.automation.front(app.window) == dialog).then_some(())
+    });
+    assert!(back.is_some(), "focus is in New Block: {}", app.focus());
+    app.post(&["esc"]);
+}
+
+/// Whether Windows' apps are light, as Settings keeps it, put back as it was when dropped.
+struct AppsLight(Option<u32>);
+
+impl AppsLight {
+    const KEY: windows::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    const NAME: windows::core::PCWSTR = w!("AppsUseLightTheme");
+
+    fn now() -> Option<u32> {
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+        let (mut value, mut size) = (0u32, 4u32);
+        let read = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME, RRF_RT_REG_DWORD, None, Some((&raw mut value).cast()), Some(&mut size))
+        };
+        read.is_ok().then_some(value)
+    }
+
+    fn set(light: Option<u32>) {
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegDeleteKeyValueW, RegSetKeyValueW};
+        unsafe {
+            let _ = match light {
+                Some(value) => RegSetKeyValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME, REG_DWORD.0, Some((&raw const value).cast()), 4),
+                None => RegDeleteKeyValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME),
+            };
+        }
+    }
+}
+
+impl Drop for AppsLight {
+    fn drop(&mut self) {
+        Self::set(self.0);
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_dialog_open_as_windows_turns_dark_turns_dark_too() {
+    let _theme = AppsLight(AppsLight::now());
+    AppsLight::set(Some(1));
+    let app = App::launch(|_| {});
+    app.post(&["cmd:101"]);
+    AppsLight::set(Some(0));
+    // Sent, as Windows sends it: it cannot be posted.
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETTINGCHANGE};
+        SendMessageW(app.window, WM_SETTINGCHANGE, None, None);
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let wrong = not_dark(&app, app.automation.front(app.window), "New Block");
+    app.post(&["esc"]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Makes the main window as small as it goes.
 fn smallest(app: &App) {
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};

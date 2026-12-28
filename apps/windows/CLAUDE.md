@@ -181,7 +181,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   A second copy started with `--launch` hands the id to the one
   running (`WM_COPYDATA`, `tray::claim`). Either way the window is shown and `Launch(id)` sent
   once the app is still, so it runs over the store read; New Task's line, opened by the app,
-  then opens the window's quick add, which draws it.
+  then opens the window's quick add, which draws it. Showing the window with a dialog open brings
+  the dialog forward (`GetLastActivePopup`), since the window under it is disabled; and quick add
+  asked for while it is open comes forward as it was typed, never a second.
 - **Quick add sends its line as it is typed** (`Typing::Text`); its readback and adding are the
   app's (`QuickAdd`), which holds what it added. Completion asks the store at keystroke rate
   (`App::complete`): the view's offer can lag the typing.
@@ -287,7 +289,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   control Windows has no dark style for (check and group boxes, tabs, a picker, its arrows and
   calendar, the hotkey control) goes in the list that is drawn with its lightness turned round, never painted by hand.
   The UI test in dark mode (`LUMENNA_DARK=1`) reads the screen: every control dark behind, its
-  words at least 3:1, so a new kind of control left light fails it.
+  words at least 3:1, so a new kind of control left light fails it. As Windows changes mode every
+  window of the app's is drawn again (`App::setting_changed`), a dialog open among them.
 - **A dialog too tall for the screen scrolls** (`dialog.rs`, `scroll.rs`), every dialog and page of
   Settings alike: text is shrunk only for width (or a screen too short for a few lines at all). In
   order, blank space above the bottom row goes, then a list or a text that scrolls what it holds is

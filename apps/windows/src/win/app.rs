@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Gdi::{
     COLOR_BTNFACE, CreateFontIndirectW, DeleteObject, GetDC, GetTextMetricsW, HBRUSH, HFONT, LOGFONTW,
     ReleaseDC, SelectObject, TEXTMETRICW,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Controls::{
     ICC_BAR_CLASSES, ICC_DATE_CLASSES, ICC_HOTKEY_CLASS, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
@@ -573,7 +574,7 @@ impl App {
         // which hides nothing of the window's but takes focus with it.
         let adding = self.quick_add.borrow().clone();
         let added = adding.as_ref().is_some_and(|open| {
-            open.draw(self, now.line.as_ref(), now.add_refused.as_ref());
+            open.draw(self, &now);
             now.line.is_none()
         });
         let open_list = self.reminder_list.borrow().clone();
@@ -671,6 +672,10 @@ impl App {
     /// Does a way in from outside (`lumenna_records::launch`), with the window shown: once the
     /// app is still, so it runs over the store the app has read.
     pub fn launch(&self, id: String) {
+        // Quick add open already is what New Task shows, as it was typed.
+        if let Some(open) = self.quick_add.borrow().clone().filter(|_| id == "new-task") {
+            return open.show();
+        }
         self.show_window();
         *self.launching.borrow_mut() = Some(id);
         unsafe {
@@ -950,7 +955,16 @@ impl App {
     fn setting_changed(&self) {
         // Dark or light, and whether a high-contrast theme came or went.
         if dark::refresh() {
-            dark::window(self.main);
+            // Every window of the app's: a dialog open is not a child of the main one.
+            unsafe extern "system" fn tell(hwnd: HWND, main: LPARAM) -> windows::core::BOOL {
+                if hwnd.0 as isize == main.0 || controls::is_visible(hwnd) {
+                    dark::window(hwnd);
+                }
+                true.into()
+            }
+            unsafe {
+                let _ = EnumThreadWindows(GetCurrentThreadId(), Some(tell), LPARAM(self.main.0 as isize));
+            }
         }
         // Colours' marks in the appearance now, or none under high contrast.
         swatch::redraw_all();
@@ -1042,7 +1056,8 @@ impl App {
             } else {
                 let _ = ShowWindow(self.main, SW_SHOW);
             }
-            let _ = SetForegroundWindow(self.main);
+            // The dialog open over it, if one is, which has disabled it: focus would be nowhere.
+            let _ = SetForegroundWindow(GetLastActivePopup(self.main));
         }
     }
 
@@ -1065,8 +1080,12 @@ impl App {
 
     /// Quick add, its line the app's (starting with the place shown's own, so a task added while
     /// looking at a project lands in it): from New Task, over the window; or from anywhere — the
-    /// global shortcut, or the notification area's New Task — over whatever is in front.
+    /// global shortcut, or the notification area's New Task — over whatever is in front. Open
+    /// already, it comes to the front as it was typed: a second would take the app's line from it.
     fn quick_add(&self, from_anywhere: bool) {
+        if let Some(open) = self.quick_add.borrow().clone() {
+            return open.show();
+        }
         let owner = (!from_anywhere || controls::is_visible(self.main)).then_some(self.main);
         // The app adds it, holds what it made, and says so.
         quick_add::run(self, owner);
