@@ -1441,7 +1441,7 @@ class Menus(unittest.TestCase):
 
     def test_last_nights_block_is_on_today_and_enter_edits_it(self):
         yesterday = datetime.date.today() - datetime.timedelta(days=1)
-        self.call("block.add", title="Night shift", at="11pm", minutes=24 * 60 - 30, date=yesterday.isoformat())
+        self.call("block.add", title="Night shift", at="11:59pm", minutes=24 * 60, date=yesterday.isoformat())
         script = self.run_script(
             [("menu", "Night shift"), ("form", {"field:title": "Nights"}), ("back",)],
             lambda: day.day_plan(self.session),

@@ -265,11 +265,12 @@ class DayTest(unittest.TestCase):
         self.session.press("Return")
         self.session.wait_for_window("Change Night shift, This Day Only")
         self.session.press("Alt+a", "Control+a")
-        self.session.type("23:59")
+        # Never the start it has, which in the day's last hour is 23:59.
+        self.session.type("23:58")
         self.session.press("Alt+v", wait=1)
         plan = json.loads(self.session.lum("plan", yesterday, "--json"))
         block = next(block for block in plan["blocks"] if block["title"] == "Night shift")
-        self.assertEqual((block["date"], block["start"], block["changed_for_this_day"]), (yesterday, "23:59", True))
+        self.assertEqual((block["date"], block["start"], block["changed_for_this_day"]), (yesterday, "23:58", True))
 
 
 if __name__ == "__main__":

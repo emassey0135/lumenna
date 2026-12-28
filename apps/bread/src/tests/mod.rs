@@ -1320,8 +1320,8 @@ fn last_nights_block_is_on_today_and_enter_edits_it() {
     let yesterday = jiff::ZonedDateTime::now().date().yesterday().expect("a day before");
     let night = lumenna_records::NewBlock {
         title: "Night shift".to_owned(),
-        at: "23:00".to_owned(),
-        minutes: 24 * 60 - 30,
+        at: "23:59".to_owned(),
+        minutes: 24 * 60,
         date: Some(yesterday.to_string()),
         kind: "work".to_owned(),
         ..lumenna_records::NewBlock::default()
