@@ -29,6 +29,8 @@ pub mod introduce;
 #[cfg(feature = "network")]
 pub mod invite;
 #[cfg(feature = "network")]
+mod moving;
+#[cfg(feature = "network")]
 pub mod node;
 #[cfg(feature = "network")]
 pub mod pairing;

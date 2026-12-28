@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::{Result, SyncError};
-use crate::framing::{read_frame, write_frame};
+use crate::framing::swap_frames;
 use crate::pairing::Identity;
 use crate::session::{self, Summary};
 use crate::{SharedStore, lock};
@@ -57,15 +57,13 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    // This side's half first, then the other's: sending before reading cannot deadlock.
-    write_frame(writer, &encode(&Hello { identity: me.clone(), go: true, reason: None })?).await?;
-    let theirs: Hello = decode(&read_frame(reader).await?)?;
+    let first = encode(&Hello { identity: me.clone(), go: true, reason: None })?;
+    let theirs: Hello = decode(&swap_frames(reader, writer, &first).await?)?;
     let peer = theirs.identity;
 
     let decision = decide(store, me, &peer);
     let mine = Hello { identity: me.clone(), go: decision.is_ok(), reason: decision.as_ref().err().cloned() };
-    write_frame(writer, &encode(&mine)?).await?;
-    let answer: Hello = decode(&read_frame(reader).await?)?;
+    let answer: Hello = decode(&swap_frames(reader, writer, &encode(&mine)?).await?)?;
     let enrolled = match (decision, answer.go) {
         (Ok(enrol), true) => enrol,
         (Err(reason), _) => return Err(SyncError::Refused(reason)),
@@ -82,7 +80,7 @@ where
     lock(store)?.set_local_flag(&local_key(&peer.node_id))?;
     let summary = session::run(store, reader, writer).await?;
     let mut held = lock(store)?;
-    held.note_linked(&peer.node_id);
+    held.note_linked(&peer.node_id, summary.agreed.clone());
     let _ = held.record_peer(&peer.node_id, None);
     Ok(Introduced { peer, enrolled, summary })
 }
@@ -174,5 +172,31 @@ mod tests {
         let (left, right) = link(&phone, &watch).await;
         assert!(left.is_err() && right.is_err(), "both stop: {left:?} {right:?}");
         assert_eq!(names(&phone), ["Phone"]);
+    }
+
+    #[tokio::test]
+    async fn a_change_folded_into_an_erasure_taken_in_over_the_link_is_still_to_be_sent() {
+        let (phone, watch) = (store(), store());
+        let _ = link(&phone, &watch).await;
+        let (phone_id, watch_id) = (me(&phone, "Phone").node_id, me(&watch, "Watch").node_id);
+        assert!(watch.lock().unwrap().linked_and_unchanged(&phone_id), "nothing to send an Iroh round for");
+        phone.lock().unwrap().erase(Vec::new()).unwrap();
+        let task = lumenna_core::model::Task::new(
+            lumenna_core::ProjectId::INBOX,
+            "written on the watch",
+            lumenna_core::order::OrderKey::middle(),
+        );
+        watch.lock().unwrap().write(|docs| docs.put_task(&task, None)).unwrap();
+
+        let (left, right) = link(&phone, &watch).await;
+        assert!(right.unwrap().summary.adopted.is_some());
+        left.unwrap();
+        assert!(!phone.lock().unwrap().snapshot().0.tasks.contains_key(&task.id), "folded in on the watch alone so far");
+        assert!(!watch.lock().unwrap().linked_and_unchanged(&phone_id), "the phone has not heard of it");
+
+        let _ = link(&phone, &watch).await;
+        assert!(phone.lock().unwrap().snapshot().0.tasks.contains_key(&task.id));
+        assert!(phone.lock().unwrap().linked_and_unchanged(&watch_id));
+        assert!(watch.lock().unwrap().linked_and_unchanged(&phone_id));
     }
 }

@@ -60,7 +60,7 @@ impl PhoneLink {
             self.note(&exchange.incoming(store, &reply)?);
             if exchange.settled() {
                 self.adopted(exchange.finish(store)?);
-                exchange::note_agreed(store)?;
+                exchange.note_agreed(store)?;
                 Ok(None)
             } else {
                 Ok(Some(exchange.outgoing(store)?))
@@ -81,7 +81,7 @@ impl PhoneLink {
             let reply = exchange.outgoing(store)?;
             if exchange.settled() {
                 self.adopted(exchange.finish(store)?);
-                exchange::note_agreed(store)?;
+                exchange.note_agreed(store)?;
             }
             Ok(reply)
         })

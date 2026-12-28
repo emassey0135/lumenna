@@ -201,3 +201,101 @@ fn a_round_that_brings_nothing_still_tells_the_app_a_new_device_was_synced() {
     service_a.stop();
     service_b.stop();
 }
+
+#[test]
+#[cfg(all(feature = "rpc", any(unix, windows)))]
+fn a_local_only_sync_request_never_uses_an_internet_enabled_holder_unrestricted() {
+    let dir = tempfile::tempdir().unwrap();
+    let asking = Lumenna::open_at(&dir.path().join("a")).unwrap();
+    // Another process holding the endpoint, with the relay open: only its answer to the request
+    // is under test, so none is opened here.
+    let lock = std::fs::File::create(dir.path().join("a").join("sync.lock")).unwrap();
+    lock.lock().unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let hook = {
+        let asked = Arc::clone(&asked);
+        move |reach: Reach| {
+            asked.lock().unwrap().push(reach);
+            Err(lumenna_host::LumennaError::new("asked"))
+        }
+    };
+    let host = lumenna_host::rpc::Host {
+        process: "test".to_owned(),
+        device_name: "laptop".to_owned(),
+        platform: "linux".to_owned(),
+        sync: Some(Arc::new(hook)),
+        backups: false,
+        apps: None,
+    };
+    let served = lumenna_host::rpc::Endpoint::serve(dir.path().join("a"), host, || true);
+    for reach in [Reach::LocalOnly, Reach::Internet] {
+        assert!(
+            eventually(Duration::from_secs(10), || {
+                asked.lock().unwrap().clear();
+                matches!(asking.sync_now(reach), Err(error) if error.message().contains("asked"))
+            }),
+            "the holder was never asked"
+        );
+        assert_eq!(*asked.lock().unwrap(), [reach]);
+    }
+    served.stop();
+}
+
+/// The automatic backups `lumenna` has beside its profile.
+fn backups(dir: &std::path::Path, profile: &str) -> usize {
+    lumenna_store::backup::list(&dir.join(format!("{profile}-backups"))).unwrap().len()
+}
+
+#[test]
+fn a_daemon_receiving_an_erasure_removes_its_old_automatic_backups_without_another_command() {
+    let (dir, a, b) = paired();
+    // None taken by itself from now on, which must not stop the old ones from going.
+    b.set_setting("backup-every", "off").unwrap();
+    b.backup(None).unwrap();
+    assert_eq!(backups(dir.path(), "b"), 1);
+    let secret = a.add_task("the secret").unwrap().affected.tasks[0].clone();
+    a.trash_task(&secret).unwrap();
+    a.erase_task_permanently(&secret).unwrap();
+
+    let service_a = a.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    assert!(
+        eventually(Duration::from_secs(40), || backups(dir.path(), "b") == 0),
+        "the backups from before the erasure stayed until something else was asked of the store"
+    );
+    service_a.stop();
+    service_b.stop();
+}
+
+#[test]
+fn an_edit_made_while_a_round_waits_for_a_device_that_is_off_goes_out_as_the_round_ends() {
+    let (_dir, a, b) = paired();
+    // A third device, paired and never up.
+    let off = lumenna_core::model::Device {
+        node_id: "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".parse().unwrap(),
+        name: "the old laptop".to_owned(),
+        platform: "linux".to_owned(),
+        paired_at: lumenna_core::time::now(),
+        last_seen: lumenna_core::time::now(),
+        schema: lumenna_core::model::SCHEMA_VERSION,
+    };
+    b.store().write(|docs| docs.put_device(&off, None)).unwrap();
+    let service_a = a.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    let arrives = |title: &str| eventually(Duration::from_secs(40), || titles(&a).contains(&title.to_owned()));
+    // Enough rounds that miss it for the wait before the next to have grown long.
+    for n in 0..5 {
+        let title = format!("round {n}");
+        b.add_task(&title).unwrap();
+        assert!(arrives(&title));
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    b.add_task("the first").unwrap();
+    assert!(arrives("the first"));
+    // Past the round the laptop makes of its own for what just arrived, which would carry it.
+    std::thread::sleep(Duration::from_millis(1500));
+    b.add_task("the second").unwrap();
+    assert!(arrives("the second"), "it waited for the next round of its own");
+    service_a.stop();
+    service_b.stop();
+}

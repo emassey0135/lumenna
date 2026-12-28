@@ -36,6 +36,17 @@ pub(crate) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<V
     Ok(bytes)
 }
 
+/// Sends one message and takes the other side's, both at once: each side sends before it reads,
+/// so a message larger than what the stream holds would leave both waiting for the other to read.
+pub(crate) async fn swap_frames<R, W>(reader: &mut R, writer: &mut W, bytes: &[u8]) -> Result<Vec<u8>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let ((), theirs) = tokio::try_join!(write_frame(writer, bytes), read_frame(reader))?;
+    Ok(theirs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

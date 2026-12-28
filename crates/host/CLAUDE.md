@@ -20,7 +20,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   connection's write to the process serving it, which already redraws for those by
   `outside_version`.
 - **`sync` runs on the holder's own service**; `Lumenna::sync_now` anywhere else on the
-  device asks the holder over this address. `initialize` says what is answering
+  device asks the holder over this address, with `local_only` when that was asked for, which a
+  holder open to the internet refuses. `initialize` says what is answering
   (`process`: `daemon`, an app's name, `lum rpc`); a second daemon is refused by it, while a
   daemon finding an app waits its turn.
 - **`lum rpc` relays to a running holder** (`rpc::relay`) before serving on its own. Emacs on

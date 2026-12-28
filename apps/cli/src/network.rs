@@ -174,7 +174,7 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool) -> Result<()> {
         // A round asked of the daemon runs on the endpoint it holds.
         sync: Some({
             let service = Arc::clone(&service);
-            Arc::new(move || service.sync_now())
+            Arc::new(move |reach| service.sync_now(reach))
         }),
         // The daemon takes them itself, below.
         backups: false,

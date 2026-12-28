@@ -94,7 +94,7 @@ pub use settings::{parse_every, parse_keep};
 #[cfg(feature = "link")]
 pub use link::PhoneLink;
 #[cfg(feature = "sync")]
-pub use sync::{PairingPrompt, SyncListener, SyncLoop, keep_in_sync};
+pub use sync::{PairingPrompt, SyncListener, SyncLoop};
 #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
 pub use sync::{LinkStream, SyncService};
 pub use types::*;
@@ -215,21 +215,33 @@ impl Lumenna {
         if !adopt.is_empty() {
             store.apply(&adopt)?;
         }
-        let lumenna = Self {
-            store: Arc::new(Mutex::new(store)),
-            directory: directory.to_path_buf(),
+        let lumenna = Self::over(Arc::new(Mutex::new(store)), directory.to_path_buf());
+        // A device that took a new build says so in the device list, for the others to see.
+        // Failing to is no reason not to open.
+        #[cfg(feature = "sync")]
+        let _ = lumenna.note_own_version();
+        Ok(lumenna)
+    }
+
+    fn over(store: Arc<Mutex<Store>>, directory: PathBuf) -> Self {
+        Self {
+            store,
+            directory,
             #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
             sync: sync::SyncState::default(),
             looked: Mutex::new(None),
             unsaid: Mutex::new(Vec::new()),
             merged: std::sync::atomic::AtomicBool::new(false),
             generation_seen: Mutex::new(None),
-        };
-        // A device that took a new build says so in the device list, for the others to see.
-        // Failing to is no reason not to open.
-        #[cfg(feature = "sync")]
-        let _ = lumenna.note_own_version();
-        Ok(lumenna)
+        }
+    }
+
+    /// The same store on the same connection, for the sync loop, which outlives the call that
+    /// starts it. What it could not say, this one finds and says: what an erasure left to do is
+    /// recorded in the store once done.
+    #[cfg(feature = "sync")]
+    fn beside(&self) -> Self {
+        Self::over(self.shared(), self.directory.clone())
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync

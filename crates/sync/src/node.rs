@@ -12,7 +12,7 @@
 //! stream of its own on it, either side opening one, so a change goes across in a session's
 //! round trips rather than after a new connection's handshake, which through a relay or a
 //! hole being punched takes a second or more. Iroh's heartbeats keep it open, and say within
-//! its idle timeout when the other device has gone; a kept connection that does not answer in
+//! its idle timeout when the other device has gone; a kept connection that goes quiet for
 //! [`KEPT_TIMEOUT`] is dropped and the device dialled afresh.
 
 use std::collections::HashMap;
@@ -25,6 +25,7 @@ use crate::discovery::LocalLookup;
 use lumenna_core::id::NodeId;
 
 use crate::error::{Result, SyncError};
+use crate::moving::{silent, while_moving};
 use crate::session::{self, Summary};
 use crate::{ALPN_SYNC, SharedStore, lock};
 
@@ -43,11 +44,14 @@ pub enum Network {
 /// network without any outside service.
 const DEVICE_SERVICE: &str = "lumenna";
 
-/// How long one peer gets before a sync with it is given up for this round.
+/// How long one peer gets to be reached, and then may go without a byte moving either way,
+/// before a sync with it is given up for this round. A session that keeps moving takes as long
+/// as it needs: a device catching up on months over a slow relay would otherwise begin again
+/// every round and never finish.
 pub const PEER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long a session on a kept connection gets before the connection is taken for gone and
-/// the device dialled afresh. Short, since the two were in sync a round ago: a kept session
+/// How long a session on a kept connection may go without a byte moving before the connection
+/// is taken for gone and the device dialled afresh. Short, since the two were in sync a round ago: a kept session
 /// carries what changed since, and a device that went to sleep a moment ago leaves its
 /// connection looking open until Iroh's idle timeout, longer than a round should wait.
 pub const KEPT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -171,17 +175,19 @@ impl Node {
             }
             return Err(refused);
         }
+        let started = n0_future::time::Instant::now();
         if let Some(conn) = self.kept_conn(id) {
-            match n0_future::time::timeout(KEPT_TIMEOUT, self.dial_session(&conn)).await {
-                Ok(Ok(summary)) => return Ok(summary),
+            match self.dial_session(&conn, KEPT_TIMEOUT).await {
+                Ok(summary) => return Ok(summary),
                 // Gone quiet or broken: dialled afresh below.
-                _ => self.forget(id, &conn),
+                Err(_) => self.forget(id, &conn),
             }
         }
-        let conn = self
-            .endpoint
-            .connect(addr, ALPN_SYNC)
+        // A kept connection that did not answer is part of not reaching it.
+        let left = PEER_TIMEOUT.saturating_sub(started.elapsed()).max(KEPT_TIMEOUT);
+        let conn = n0_future::time::timeout(left, self.endpoint.connect(addr, ALPN_SYNC))
             .await
+            .map_err(|_| silent())?
             // The common reasons are the ordinary ones — the device is off, asleep, or not
             // running sync — so say that, and keep Iroh's own words for whoever is debugging.
             .map_err(|e| {
@@ -189,28 +195,37 @@ impl Node {
                     "could not reach it; it may be off, asleep, or not running sync ({e})"
                 ))
             })?;
+        // Dialling took a while, in which the device may have been unpaired.
+        if let Err(refused) = self.require_trusted(id) {
+            conn.close(1u32.into(), b"not paired");
+            return Err(refused);
+        }
         self.keep(id, &conn);
         // The other side may open its own sessions on it from now on.
         let (node, answering) = (self.clone(), conn.clone());
         n0_future::task::spawn(async move { node.answer_streams(&answering).await });
-        let outcome = self.dial_session(&conn).await;
+        let outcome = self.dial_session(&conn, PEER_TIMEOUT).await;
         if outcome.is_err() {
             self.forget(id, &conn);
         }
         outcome
     }
 
-    /// One session on `conn`, on a stream this side opens.
-    async fn dial_session(&self, conn: &Connection) -> Result<Summary> {
-        let (mut send, mut recv) = conn.open_bi().await.map_err(|e| SyncError::Network(e.to_string()))?;
-        let summary = session::run(&self.store, &mut recv, &mut send).await?;
-        // Said as soon as the changes are in the store, not after the goodbyes below, which can
-        // take seconds — a view showing the store should redraw when the data is there.
-        if !summary.changed.is_empty() {
-            self.arrived.notify_one();
-        }
-        finish(&mut send, &mut recv).await?;
-        Ok(summary)
+    /// One session on `conn`, on a stream this side opens, given up once nothing has moved on
+    /// it for `quiet`.
+    async fn dial_session(&self, conn: &Connection, quiet: Duration) -> Result<Summary> {
+        while_moving(quiet, |moved| async move {
+            let (mut send, mut recv) = conn.open_bi().await.map_err(|e| SyncError::Network(e.to_string()))?;
+            let summary = session::run(&self.store, &mut moved.on(&mut recv), &mut moved.on(&mut send)).await?;
+            // Said as soon as the changes are in the store, not after the goodbyes below, which can
+            // take seconds — a view showing the store should redraw when the data is there.
+            if !summary.changed.is_empty() {
+                self.arrived.notify_one();
+            }
+            finish(&mut send, &mut recv).await?;
+            Ok(summary)
+        })
+        .await
     }
 
     /// The connection kept to `peer`, if it is still open.
@@ -249,13 +264,16 @@ impl Node {
         endpoint_id(peer).is_ok_and(|id| self.kept_conn(id).is_some())
     }
 
-    /// Syncs with every paired device that answers, each with its own time limit, and records
-    /// how each went for `lum sync status`.
+    /// Syncs with every paired device that answers, each with its own time limits
+    /// ([`PEER_TIMEOUT`]), and records how each went for `lum sync status`.
     pub async fn sync_all(&self) -> Vec<PeerResult> {
         // A device the direct link (a watch's to its phone) synced, with nothing changed here
         // since, has nothing to be sent: it counts as synced without a connection.
         let (peers, linked): (Vec<Peer>, Vec<Peer>) = match lock(&self.store) {
             Ok(mut store) => {
+                // The list as another process may have changed it. Where it cannot be read,
+                // each device is refused below, which says so.
+                let _ = store.refresh();
                 let devices: Vec<Peer> = store
                     .snapshot()
                     .0
@@ -277,11 +295,7 @@ impl Node {
             let node = self.clone();
             tasks.push(n0_future::task::spawn(async move {
                 let outcome = match endpoint_id(node_id) {
-                    Ok(id) => n0_future::time::timeout(PEER_TIMEOUT, node.sync_with(id))
-                        .await
-                        .unwrap_or_else(|_| {
-                            Err(SyncError::Network("it did not answer in time".to_owned()))
-                        }),
+                    Ok(id) => node.sync_with(id).await,
                     Err(error) => Err(error),
                 };
                 node.record(node_id, &outcome);
@@ -352,9 +366,12 @@ impl Node {
         Ok(summary)
     }
 
+    /// Refuses a device not in the list as it is on disk now: another process may have
+    /// unpaired it since this one last looked. A list that cannot be read trusts nobody.
     fn require_trusted(&self, peer: EndpointId) -> Result<()> {
         let peer = node_id(peer);
         let mut store = lock(&self.store)?;
+        store.refresh()?;
         if peer != self.id() && store.snapshot().0.devices.contains_key(&peer) {
             Ok(())
         } else {

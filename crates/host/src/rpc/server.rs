@@ -191,7 +191,7 @@ fn untaken(method: &str, params: &Value) -> Option<RpcError> {
 
 /// What runs a round on the endpoint this process holds, when it holds one: a `sync` here is
 /// a request to it rather than a second endpoint.
-pub type SyncHook = Arc<dyn Fn() -> crate::Result<SyncReport> + Send + Sync>;
+pub type SyncHook = Arc<dyn Fn(Reach) -> crate::Result<SyncReport> + Send + Sync>;
 
 /// The notification a client of the app listens for: a screen's turn.
 pub const TURN: &str = "lumenna/turn";
@@ -848,7 +848,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         }
         "sync" => Response::new(match &server.host.sync {
             // Inside the process holding the endpoint, a sync is a request to it.
-            Some(hook) => hook()?,
+            Some(hook) => hook(reach(params)?)?,
             None => l.sync_now(reach(params)?)?,
         }),
         "sync.status" => Response::new(l.sync_status()?),

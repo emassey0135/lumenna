@@ -164,6 +164,32 @@ async fn a_connection_is_kept_carrying_sessions_either_way_until_the_device_is_u
 }
 
 #[tokio::test]
+async fn unpairing_from_another_process_refuses_the_next_session_on_a_kept_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.sqlite");
+    let (a, b): (SharedStore, _) = (Arc::new(Mutex::new(Store::open(&path).unwrap())), store());
+    let (left, _, _, _) = pair(&a, &b, true, true).await;
+    left.unwrap();
+    let node_a = Node::bind(a.clone(), Network::LocalOnly).await.unwrap();
+    let node_b = Node::bind(b.clone(), Network::LocalOnly).await.unwrap();
+    let serving = node_a.clone();
+    tokio::spawn(async move { serving.serve().await });
+    node_b.sync_with(node_a.addr()).await.unwrap();
+
+    // `lum device unpair`, beside the daemon, which has not looked at the file since.
+    let mut other_process = Store::open(&path).unwrap();
+    let unpair = lumenna_core::edit::unpair_device(&other_process.snapshot().0, node_b.id()).unwrap();
+    other_process.apply_recorded(&unpair).unwrap();
+
+    let after = add(&b, "written after unpairing");
+    assert!(node_b.sync_with(node_a.addr()).await.is_err());
+    assert!(!has(&a, &after), "nothing from an unpaired device was taken in");
+
+    node_a.close().await;
+    node_b.close().await;
+}
+
+#[tokio::test]
 async fn a_device_that_was_never_paired_is_refused() {
     let (a, stranger) = (store(), store());
     let node_a = Node::bind(a.clone(), Network::LocalOnly).await.unwrap();

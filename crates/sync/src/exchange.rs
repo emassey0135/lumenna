@@ -158,6 +158,21 @@ impl Exchange {
         }
         self.rounds.adopt(store, &self.known)
     }
+
+    /// Once [`settled`](Self::settled), records what the two sides agree on: every document at
+    /// the heads the other side last said it holds. Not the heads this side has by now, which
+    /// an edit made since it last spoke, or folded into a newer generation just taken in,
+    /// would be among. A parcel sends what came after.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be written.
+    pub fn note_agreed(&self, store: &mut Store) -> Result<()> {
+        let theirs = self.theirs.iter().filter(|(name, _)| self.known.contains(name));
+        let text = lumenna_store::heads_to_text(theirs.map(|(name, heads)| (name.name(), heads.as_slice())));
+        store.set_local_value(AGREED, text.as_bytes())?;
+        Ok(())
+    }
 }
 
 // The format: the protocol and the fresh mark, the documents held, then each sync message
@@ -212,19 +227,6 @@ const PARCEL: u8 = 2;
 /// Where this device keeps the heads the two sides last agreed on.
 const AGREED: &str = "link-agreed";
 
-/// Records that the two sides agree, as an exchange settling says: every document's heads as
-/// this device has them now, which the other side has too. A parcel sends what came after.
-///
-/// # Errors
-///
-/// If the store cannot be read or written.
-pub fn note_agreed(store: &mut Store) -> Result<()> {
-    let heads = store.sync_heads()?;
-    let text = lumenna_store::heads_to_text(heads.iter().map(|(name, heads)| (name.name(), heads.as_slice())));
-    store.set_local_value(AGREED, text.as_bytes())?;
-    Ok(())
-}
-
 /// The heads last agreed on, by document; none for a document never agreed on, or for any
 /// when nothing ever settled.
 fn agreed(store: &Store) -> Result<BTreeMap<SyncName, Vec<lumenna_store::ChangeHash>>> {
@@ -236,7 +238,7 @@ fn agreed(store: &Store) -> Result<BTreeMap<SyncName, Vec<lumenna_store::ChangeH
 }
 
 /// Every change the other side may lack, by document: all that came after the heads the two
-/// last agreed on (`note_agreed`), for a link that queues it to be delivered when the two are
+/// last agreed on ([`Exchange::note_agreed`]), for a link that queues it to be delivered when the two are
 /// next in reach, with no reply (WatchConnectivity's `transferUserInfo`). Nothing when there is
 /// nothing new. Sent again until the next exchange settles: a change the other side already
 /// has is taken in as nothing.
@@ -321,7 +323,8 @@ mod tests {
         titles
     }
 
-    /// Runs an exchange to the end, `starting` sending first, as the watch does.
+    /// Runs an exchange to the end, `starting` sending first, as the watch does, each side
+    /// noting what they agree on.
     fn exchange(starting: &mut Store, answering: &mut Store) -> usize {
         let (mut ours, mut theirs) = (Exchange::new(), Exchange::new());
         let mut rounds = 0;
@@ -333,6 +336,8 @@ mod tests {
             rounds += 1;
             assert!(rounds < 50, "the exchange never settled");
         }
+        ours.note_agreed(starting).unwrap();
+        theirs.note_agreed(answering).unwrap();
         rounds
     }
 
@@ -374,9 +379,50 @@ mod tests {
         exchange(&mut watch, &mut phone);
         assert!(watch.documents().loaded_years().is_empty(), "the watch loaded a year it needed nothing in");
         assert!(phone.documents().loaded_years().is_empty(), "the phone loaded a year the watch needed nothing in");
-        note_agreed(&mut watch).unwrap();
         assert!(parcel(&mut watch).unwrap().is_none());
         assert!(watch.documents().loaded_years().is_empty(), "nor to make a parcel");
+    }
+
+    #[test]
+    fn an_edit_made_while_the_last_message_was_on_its_way_goes_in_the_next_parcel() {
+        let (mut watch, mut phone) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        add(&mut watch, "from before");
+        let (mut ours, mut theirs) = (Exchange::new(), Exchange::new());
+        while !ours.settled() {
+            let request = ours.outgoing(&mut watch).unwrap();
+            theirs.incoming(&mut phone, &request).unwrap();
+            let reply = theirs.outgoing(&mut phone).unwrap();
+            if theirs.settled() {
+                add(&mut watch, "marked done on the way");
+            }
+            ours.incoming(&mut watch, &reply).unwrap();
+        }
+        ours.note_agreed(&mut watch).unwrap();
+        let carried = parcel(&mut watch).unwrap().expect("the edit is in no message yet");
+        unparcel(&mut phone, &carried).unwrap();
+        assert_eq!(titles(&mut phone), ["from before", "marked done on the way"]);
+    }
+
+    #[test]
+    fn a_change_folded_into_an_erasure_taken_in_goes_in_the_next_parcel() {
+        let (mut watch, mut phone) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        add(&mut watch, "the secret");
+        exchange(&mut watch, &mut phone);
+        let task = watch.snapshot().0.tasks.values().next().unwrap().clone();
+        let edit = lumenna_core::edit::purge_task(&phone.snapshot().0, task.id).unwrap();
+        phone.erase(lumenna_store::Documents::erased_by(&edit)).unwrap();
+        add(&mut watch, "written on the watch");
+
+        let (mut ours, mut theirs) = (Exchange::new(), Exchange::new());
+        while !ours.settled() {
+            theirs.incoming(&mut phone, &ours.outgoing(&mut watch).unwrap()).unwrap();
+            ours.incoming(&mut watch, &theirs.outgoing(&mut phone).unwrap()).unwrap();
+        }
+        assert!(ours.finish(&mut watch).unwrap().is_some());
+        ours.note_agreed(&mut watch).unwrap();
+        let carried = parcel(&mut watch).unwrap().expect("the phone has not heard of it");
+        unparcel(&mut phone, &carried).unwrap();
+        assert_eq!(titles(&mut phone), ["written on the watch"]);
     }
 
     #[test]
@@ -429,8 +475,6 @@ mod tests {
         let (mut watch, mut phone) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
         add(&mut watch, "water the plants");
         exchange(&mut watch, &mut phone);
-        note_agreed(&mut watch).unwrap();
-        note_agreed(&mut phone).unwrap();
         assert!(parcel(&mut watch).unwrap().is_none(), "nothing new since they agreed");
 
         // Away from the phone: the change goes into a parcel the system delivers later.

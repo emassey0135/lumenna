@@ -243,7 +243,7 @@ impl Inner {
             NetworkRequest::SyncNow => {
                 let service = self.lock_service().clone();
                 let report = match service {
-                    Some(service) => service.sync_now(),
+                    Some(service) => service.sync_now(self.reach),
                     None => self.lumenna.sync_now(self.reach),
                 };
                 match report {

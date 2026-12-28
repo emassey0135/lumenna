@@ -73,7 +73,7 @@ impl Lumenna {
             platform,
             sync: Some({
                 let service = Arc::clone(&service);
-                Arc::new(move || service.sync_now())
+                Arc::new(move |reach| service.sync_now(reach))
             }),
             // The app takes them itself.
             backups: false,

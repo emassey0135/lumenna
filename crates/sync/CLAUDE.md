@@ -22,11 +22,16 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
 - **A connection to each device is kept between sessions** (`Node::kept`), whichever side
   dialled it, and both sides answer the streams the other opens on it (`answer_streams`), so
   either side's next session skips a new connection's handshake. Trust is asked again at each
-  session, not only when it connected: a device unpaired since is refused on the connection it
-  holds and let go of. A kept connection that does not finish a session in `KEPT_TIMEOUT` is
+  session, not only when it connected, and again once a dial has connected, of the list as it is
+  on disk (`require_trusted` refreshes first, since another process may have unpaired it; a list
+  that cannot be read trusts nobody): a device unpaired since is refused on the connection it
+  holds and let go of. A kept connection on which nothing moves for `KEPT_TIMEOUT` is
   dropped and the device dialled afresh, since one whose device just went to sleep looks open
   until Iroh's idle timeout. Iroh's heartbeats (every five seconds) keep it open only while
   the service runs.
+- **A session is timed by silence, not by length** (`moving.rs`): given up once no byte has
+  moved either way for its limit, so a device catching up on months over a slow relay finishes.
+  Reaching a device is bounded as a whole.
 - **Pairing never uses the device key.** It runs on a key minted per pairing, so it needs no
   daemon and no IPC; device keys are exchanged only after the words are confirmed.
 - **The words** come from the connection's TLS exporter secret plus a commit-then-reveal
@@ -36,12 +41,17 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   every five seconds) and takes over when that process stops. The holder serves the profile's
   address with the whole RPC surface (`crates/host/CLAUDE.md`), so `sync_now` anywhere else on
   the device runs its round there; only when nothing answers is it
-  `LumennaError::SyncElsewhere`.
+  `LumennaError::SyncElsewhere`. The reach asked for goes with it, and an endpoint open to the
+  internet refuses a round kept to the local network (`SyncLoop::honours`), since its relay
+  cannot be shut for one round.
 - **A loop merging makes is written down once and said once** (`edit::repair`, through
   `Lumenna::told`): looked for whenever the documents' heads moved from outside, or right
   after an operation that called `merged()` (restore, import).
 - **The service shares the operations' connection**, so it notices local edits by
-  `Store::version()`; `refresh` cannot see a connection's own writes. The device key lives
+  `Store::version()`; `refresh` cannot see a connection's own writes. What counts as sent is the
+  version as a round **began**: a round waits for a device that is off long after the others
+  were done, and an edit made meanwhile has gone to nobody. The loop also follows an erasure
+  taken in (`follow_erasure`), since nothing else may ask a daemon's store anything for days. The device key lives
   in the store's `local_state` table and never syncs.
 - **Async underneath, blocking on top.** `pair_async` and `keep_in_sync` are the
   implementation; `pair`, `sync_now` and `SyncService` run them on a runtime of their own and
@@ -51,7 +61,8 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   round's five minutes; otherwise a change sent while a device is briefly unreachable waits
   for the next full round.
 - **The session is lockstep, every document in each round** (`rounds.rs`, which the exchange
-  shares): both sides send one frame (every document's next message, or empty) then read one;
+  shares): both sides send one frame (every document's next message, or empty) and read one, at
+  once (`swap_frames`), or two frames larger than the stream holds would wait on each other;
   both empty ends the session, so both stop together. A round per document made a session
   over a relay cost every document's round trips in turn. Sync state is per session, not
   saved. **A document both sides hold at the same heads is left out**: the hello names each
@@ -68,6 +79,11 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   session, drops it. Every build speaking session protocol 2 knows generations; builds from
   before (0, and 1 from an erased store) are refused, and refuse it, with "update the older
   one".
+- **What a link agreed on is what the other side said, not what this side has by now**: an
+  exchange records the heads the other side last named (`Exchange::note_agreed`), and a session
+  the heads as both last spoke (`Summary::agreed`, for `Store::note_linked`), empty after taking
+  a newer generation in. An edit made as the last message crossed, or written into that
+  generation, is still to be sent.
 - **Local discovery is standard DNS-SD** (`discovery/`): `_lumenna._udp` (devices) and
   `_lumenna-pair._udp` (pairing), TXT `id` plus `a0`… addresses. Apple uses the system
   responder (on iOS, Bonjour, needing only `NSBonjourServices`, no multicast entitlement).

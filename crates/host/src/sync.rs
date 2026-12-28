@@ -20,7 +20,7 @@
 //! # Async underneath, for the browser
 //!
 //! A browser cannot block, has no threads to block on, and no lock file. So the
-//! pairing and the loop are async functions — [`Lumenna::pair_async`] and [`keep_in_sync`] —
+//! pairing and the loop are async functions — [`Lumenna::pair_async`] and `keep_in_sync` —
 //! that the blocking calls here run on a runtime of their own, and the web client runs on the
 //! browser's event loop. There, one tab owns the store (a Web Lock), which is the lock file's
 //! job; the blocking calls and [`SyncService`] are for everything else.
@@ -252,15 +252,16 @@ impl Lumenna {
     /// # Errors
     ///
     /// [`LumennaError::SyncElsewhere`] if another process holds this device's endpoint and
-    /// cannot be asked to run the round; otherwise if the endpoint cannot be opened. A device
-    /// that cannot be reached is not an error: the report says so.
+    /// cannot be asked to run the round; otherwise if the endpoint cannot be opened, or is
+    /// already open to the internet and `reach` is the local network alone. A device that
+    /// cannot be reached is not an error: the report says so.
     pub fn sync_now(&self, reach: Reach) -> Result<SyncReport> {
         if let Some(service) = self.running_service() {
-            return service.sync_now();
+            return service.sync_now(reach);
         }
         let Some(_lock) = take_lock(&self.directory)? else {
             // Whoever holds the endpoint runs the round.
-            return ask_holder(&self.directory).unwrap_or_else(|| Err(elsewhere()));
+            return ask_holder(&self.directory, reach).unwrap_or_else(|| Err(elsewhere()));
         };
         let store = self.shared();
         let results = runtime()?.block_on(async {
@@ -273,6 +274,8 @@ impl Lumenna {
             server.abort();
             Ok::<_, SyncError>(results)
         })?;
+        // An erasure the round took in, as the loop follows one.
+        self.follow_erasure(&mut self.store());
         Ok(report(results))
     }
 
@@ -305,7 +308,7 @@ impl Lumenna {
         }
         // Without the lock, the service waits its turn.
         let lock = take_lock(&self.directory)?;
-        let service = SyncService::start(self.shared(), reach, listener, &self.directory, lock)?;
+        let service = SyncService::start(self.beside(), reach, listener, &self.directory, lock)?;
         *self.sync.service.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             Arc::downgrade(&service);
         Ok(service)
@@ -431,7 +434,7 @@ impl Lumenna {
         reach: Reach,
         changed: F,
     ) -> Result<(SyncLoop, impl Future<Output = ()> + use<F>)> {
-        keep_in_sync(self.shared(), reach, changed).await
+        keep_in_sync(self.beside(), reach, changed).await
     }
 }
 
@@ -536,11 +539,24 @@ impl Lumenna {
 /// A sync loop's handle: asks it for a round, or stops it. Dropping every handle stops it too.
 #[derive(Clone)]
 pub struct SyncLoop {
+    reach: Reach,
     requests: tokio::sync::mpsc::Sender<tokio::sync::oneshot::Sender<SyncReport>>,
     stop: Arc<tokio::sync::watch::Sender<bool>>,
 }
 
 impl SyncLoop {
+    /// Refuses a round kept to the local network where the loop's endpoint is open to the
+    /// internet too: a relay is the endpoint's, so no round on it can be kept from one.
+    fn honours(&self, reach: Reach) -> Result<()> {
+        if (self.reach, reach) == (Reach::Internet, Reach::LocalOnly) {
+            return Err(LumennaError::new(
+                "syncing is already running over the internet as well as the local network, so it cannot \
+                 be kept to the local network for this sync alone; nothing was synced",
+            ));
+        }
+        Ok(())
+    }
+
     /// Syncs with every paired device now, on the loop's endpoint.
     ///
     /// # Errors
@@ -554,7 +570,8 @@ impl SyncLoop {
 
     /// [`sync_now`](Self::sync_now), from a thread outside the loop's runtime.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    fn blocking_sync_now(&self) -> Result<SyncReport> {
+    fn blocking_sync_now(&self, reach: Reach) -> Result<SyncReport> {
+        self.honours(reach)?;
         let (reply, answer) = tokio::sync::oneshot::channel();
         self.requests.blocking_send(reply).map_err(|_| LumennaError::new("syncing has stopped"))?;
         answer.blocking_recv().map_err(|_| LumennaError::new("syncing stopped mid-round"))
@@ -583,15 +600,15 @@ impl SyncLoop {
 /// # Errors
 ///
 /// If the endpoint cannot be opened.
-pub async fn keep_in_sync<F: Fn()>(
-    store: SharedStore,
+async fn keep_in_sync<F: Fn()>(
+    lumenna: Lumenna,
     reach: Reach,
     changed: F,
 ) -> Result<(SyncLoop, impl Future<Output = ()> + use<F>)> {
-    let node = Node::bind(Arc::clone(&store), network(reach)).await?;
+    let node = Node::bind(lumenna.shared(), network(reach)).await?;
     let (requests, asked) = tokio::sync::mpsc::channel(8);
     let (stop, stopping) = tokio::sync::watch::channel(false);
-    Ok((SyncLoop { requests, stop: Arc::new(stop) }, run(node, store, changed, asked, stopping)))
+    Ok((SyncLoop { reach, requests, stop: Arc::new(stop) }, run(node, lumenna, changed, asked, stopping)))
 }
 
 /// How often a service waiting its turn tries for the endpoint again.
@@ -620,12 +637,13 @@ impl SyncService {
     ///
     /// # Errors
     ///
-    /// If the service has stopped, or another process holds the endpoint and cannot be asked.
-    pub fn sync_now(&self) -> Result<SyncReport> {
+    /// If the service has stopped, if another process holds the endpoint and cannot be asked, or
+    /// if `reach` is the local network alone and the endpoint is open to the internet.
+    pub fn sync_now(&self, reach: Reach) -> Result<SyncReport> {
         if let Some(handle) = self.handle() {
-            return handle.blocking_sync_now();
+            return handle.blocking_sync_now(reach);
         }
-        ask_holder(&self.directory).unwrap_or_else(|| Err(elsewhere()))
+        ask_holder(&self.directory, reach).unwrap_or_else(|| Err(elsewhere()))
     }
 
     /// Stops: closes the endpoint and lets go of the lock, or stops waiting for it. Waits for
@@ -674,7 +692,7 @@ impl SyncService {
     /// Starts the service. With `lock`, it opens the endpoint now and says if it cannot;
     /// without, it waits for the lock in the background.
     fn start(
-        store: SharedStore,
+        lumenna: Lumenna,
         reach: Reach,
         listener: Arc<dyn SyncListener>,
         directory: &Path,
@@ -706,7 +724,7 @@ impl SyncService {
                         }
                     };
                     runtime.block_on(async move {
-                        match keep_in_sync(store, reach, move || listener.changed()).await {
+                        match keep_in_sync(lumenna, reach, move || listener.changed()).await {
                             Ok((running, looping)) => {
                                 *handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                     Some(running.clone());
@@ -762,15 +780,18 @@ fn elsewhere() -> LumennaError {
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 const HOLDER_WAIT: Duration = Duration::from_secs(120);
 
-/// Asks the process holding the endpoint for a round, over the command surface it serves,
-/// or `None` if none answers.
+/// Asks the process holding the endpoint for a round of `reach`, over the command surface it
+/// serves, or `None` if none answers. One whose endpoint is open wider refuses.
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-fn ask_holder(directory: &Path) -> Option<Result<SyncReport>> {
+fn ask_holder(directory: &Path, reach: Reach) -> Option<Result<SyncReport>> {
     use std::io::{BufRead, BufReader, Write};
     let mut connection = crate::endpoint::connect(directory)?;
     // A round with a device out of reach waits for it; give it time.
     connection.set_read_timeout(Some(HOLDER_WAIT)).ok()?;
-    connection.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sync\"}\n").ok()?;
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "sync", "params": { "local_only": reach == Reach::LocalOnly },
+    });
+    connection.write_all(format!("{request}\n").as_bytes()).ok()?;
     let mut reader = BufReader::new(connection);
     // Anything before the reply is a notification, pushed while the round ran.
     loop {
@@ -806,7 +827,7 @@ fn ask_holder(directory: &Path) -> Option<Result<SyncReport>> {
 /// The loop: answer, send local changes on, catch up periodically, and do rounds on request.
 async fn run(
     node: Node,
-    store: SharedStore,
+    lumenna: Lumenna,
     changed: impl Fn(),
     mut asked: tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<SyncReport>>,
     mut stopping: tokio::sync::watch::Receiver<bool>,
@@ -815,12 +836,17 @@ async fn run(
     let server = n0_future::task::spawn(async move { serving.serve().await });
     let arrivals = node.arrivals();
 
-    // What the documents held after the last round. Anything different — written here, by
-    // this app or another process — is sent on at the next tick.
-    let version = |store: &SharedStore| -> Option<Vec<ChangeHash>> {
-        let mut store = store.lock().ok()?;
+    // What the documents held as the last round began. Anything different — written here, by
+    // this app or another process, during that round or since, or brought in by it — is sent on
+    // at the next tick. Not as it ended: a round waits for a device that is off, long after the
+    // others had what there was to send, and an edit made meanwhile would count as sent.
+    let version = || -> Option<Vec<ChangeHash>> {
+        let mut store = lumenna.store.lock().ok()?;
         // Takes in what other processes wrote; this connection's own writes are already in.
         store.refresh().ok()?;
+        // An erasure taken in from another device, by this loop or answering one, has its
+        // backups to remove here, and nothing else may ask anything of the store for days.
+        lumenna.follow_erasure(&mut store);
         Some(store.version())
     };
     let mut synced = None;
@@ -847,7 +873,7 @@ async fn run(
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let now = version(&store);
+                let now = version();
                 let due = retry.is_some_and(|(at, _)| Instant::now() >= at);
                 if dirty || now != synced || due || last_round.elapsed() >= FULL_ROUND {
                     let round = report(node.sync_all().await);
@@ -858,7 +884,7 @@ async fn run(
                     if told(&round) {
                         changed();
                     }
-                    synced = version(&store);
+                    synced = now;
                     last_round = Instant::now();
                 }
             }
@@ -867,12 +893,13 @@ async fn run(
                 changed();
             }
             Some(reply) = asked.recv() => {
+                let now = version();
                 let round = report(node.sync_all().await);
                 retry = missed(&round, retry);
                 if told(&round) {
                     changed();
                 }
-                synced = version(&store);
+                synced = now;
                 last_round = Instant::now();
                 let _ = reply.send(round);
             }
@@ -882,4 +909,25 @@ async fn run(
     }
     node.close().await;
     server.abort();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_loop_open_to_the_internet_refuses_a_round_kept_to_the_local_network() {
+        for (running, asked, honoured) in [
+            (Reach::Internet, Reach::LocalOnly, false),
+            (Reach::Internet, Reach::Internet, true),
+            (Reach::LocalOnly, Reach::LocalOnly, true),
+            // Open to less than was asked: the round it can run is still worth running.
+            (Reach::LocalOnly, Reach::Internet, true),
+        ] {
+            let (requests, _asked) = tokio::sync::mpsc::channel(1);
+            let (stop, _stopping) = tokio::sync::watch::channel(false);
+            let running = SyncLoop { reach: running, requests, stop: Arc::new(stop) };
+            assert_eq!(running.honours(asked).is_ok(), honoured, "{:?} {asked:?}", running.reach);
+        }
+    }
 }

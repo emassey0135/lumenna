@@ -44,7 +44,7 @@ pub struct Store {
     /// The heads each device was last synced at over a direct link — a watch's Bluetooth to
     /// its phone — so the Iroh round can skip it while nothing has changed since. Memory
     /// only: a restart costs one round that finds nothing to send.
-    linked: BTreeMap<String, Vec<ChangeHash>>,
+    linked: BTreeMap<String, BTreeMap<SyncName, Vec<ChangeHash>>>,
     /// How often each task's due date was moved later, kept as the core document grows.
     postponed: crate::postponed::Postponed,
     /// Those counts, by task, as the snapshot carries them.
@@ -1437,17 +1437,18 @@ impl Store {
         })
     }
 
-    /// Notes that `node_id` was just synced over a direct link, at the heads the store has now.
-    pub fn note_linked(&mut self, node_id: &str) {
-        let heads = self.version();
+    /// Notes that `node_id` was just synced over a direct link and has every document at
+    /// `heads`: those the two agreed on, not those the store has by now, which an edit made
+    /// since would be among.
+    pub fn note_linked(&mut self, node_id: &str, heads: BTreeMap<SyncName, Vec<ChangeHash>>) {
         self.linked.insert(node_id.to_owned(), heads);
     }
 
     /// Whether `node_id` was synced over a direct link and nothing has changed here since:
     /// an Iroh round would have nothing to send it.
     pub fn linked_and_unchanged(&mut self, node_id: &str) -> bool {
-        let heads = self.version();
-        self.linked.get(node_id) == Some(&heads)
+        self.linked.contains_key(node_id)
+            && self.sync_heads().is_ok_and(|heads| self.linked.get(node_id) == Some(&heads.into_iter().collect()))
     }
 
     /// A number that moves when another connection commits to the store, and for nothing

@@ -15,8 +15,8 @@
 //!    round without any further signal. One round trip moves every document a step, so a
 //!    session over a relay costs the round trips of its slowest document, not of them all.
 //!
-//! Sending before reading is what keeps the lockstep from deadlocking: each side's frame is
-//! already in flight when it starts waiting for the other's.
+//! Each side sends its frame and reads the other's at once, which is what keeps the lockstep
+//! from deadlocking, however large the frames (`framing::swap_frames`).
 //!
 //! Sync state is per session, not saved. Automerge's protocol converges from a fresh state in
 //! a few round trips by exchanging heads and Bloom filters, and the document sets here are
@@ -28,10 +28,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use lumenna_store::{Adopted, DocId, SyncName};
+use lumenna_store::{Adopted, ChangeHash, DocId, SyncName};
 
 use crate::error::{Result, SyncError};
-use crate::framing::{read_frame, write_frame};
+use crate::framing::swap_frames;
 use crate::rounds::{Reader, Rounds, put_said};
 use crate::{SharedStore, lock};
 
@@ -69,13 +69,16 @@ pub struct Summary {
     /// The newer generation of the store this side took in, when the other had erased for
     /// good.
     pub adopted: Option<Adopted>,
+    /// Each document's heads as both sides held them when they last spoke: what the other side
+    /// has. An edit made here since is not in it. Empty when a newer generation was taken in,
+    /// since what this side had and the other did not was written into it only then.
+    pub agreed: BTreeMap<SyncName, Vec<ChangeHash>>,
 }
 
 /// Runs one sync session over a stream.
 ///
-/// Call it on both sides of a connection. The store should already hold whatever other
-/// processes on this device have written — `Store::refresh` — so that it offers the peer
-/// everything this device has.
+/// Call it on both sides of a connection. What other processes on this device have written is
+/// taken in first (`Store::refresh`), so that it offers the peer everything this device has.
 ///
 /// # Errors
 ///
@@ -86,15 +89,18 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let held = lock(store)?.sync_heads()?;
+    let held = {
+        let mut store = lock(store)?;
+        store.refresh()?;
+        store.sync_heads()?
+    };
     let heads: BTreeMap<String, Vec<String>> =
         held.iter().map(|(name, heads)| (name.name(), heads.iter().map(ToString::to_string).collect())).collect();
-    let mine: Vec<SyncName> = held.into_iter().map(|(name, _)| name).collect();
+    let mut agreed: BTreeMap<SyncName, Vec<ChangeHash>> = held.into_iter().collect();
+    let mine: Vec<SyncName> = agreed.keys().cloned().collect();
     let hello = Hello { protocol: PROTOCOL, documents: mine.iter().map(SyncName::name).collect(), heads };
     let encoded = serde_json::to_vec(&hello).map_err(|e| SyncError::Local(format!("could not write a hello: {e}")))?;
-    write_frame(writer, &encoded).await?;
-
-    let theirs: Hello = serde_json::from_slice(&read_frame(reader).await?)
+    let theirs: Hello = serde_json::from_slice(&swap_frames(reader, writer, &encoded).await?)
         .map_err(|e| SyncError::Protocol(format!("a hello that does not read: {e}")))?;
     if theirs.protocol != PROTOCOL {
         return Err(SyncError::Protocol(format!(
@@ -123,24 +129,32 @@ where
     // cancelled drops what it held aside, and no other session sees it.
     let mut rounds = Rounds::default();
     let mut changed = BTreeSet::new();
-    let count = reconcile(store, &mut rounds, &documents, &mut changed, reader, writer).await?;
-    let mut summary =
-        Summary { documents: documents.len(), changed: changed.into_iter().collect(), rounds: count, adopted: None };
+    let count = reconcile(store, &mut rounds, &documents, &mut changed, &mut agreed, reader, writer).await?;
+    let mut summary = Summary {
+        documents: documents.len(),
+        changed: changed.into_iter().collect(),
+        rounds: count,
+        adopted: None,
+        agreed,
+    };
     let mut store = lock(store)?;
     summary.adopted = rounds.adopt(&mut store, &documents)?;
     // Taking a newer generation in changes every document there is.
     if summary.adopted.is_some() {
+        summary.agreed.clear();
         summary.changed = store.sync_documents()?.into_iter().map(|name| name.id).collect();
     }
     Ok(summary)
 }
 
-/// The rounds, until a round in which neither side had anything to say. Returns how many it took.
+/// The rounds, until a round in which neither side had anything to say. Returns how many it
+/// took, with the heads each of `documents` had when this side last spoke in `agreed`.
 async fn reconcile<R, W>(
     store: &SharedStore,
     rounds: &mut Rounds,
     documents: &BTreeSet<SyncName>,
     changed: &mut BTreeSet<DocId>,
+    agreed: &mut BTreeMap<SyncName, Vec<ChangeHash>>,
     reader: &mut R,
     writer: &mut W,
 ) -> Result<usize>
@@ -149,14 +163,19 @@ where
     W: AsyncWrite + Unpin,
 {
     for round in 0..MAX_ROUNDS {
-        let said = rounds.say(&mut *lock(store)?, documents)?;
+        let said = {
+            let mut store = lock(store)?;
+            let said = rounds.say(&mut store, documents)?;
+            if said.is_empty() {
+                agreed.extend(store.sync_heads()?.into_iter().filter(|(name, _)| documents.contains(name)));
+            }
+            said
+        };
         let mut outgoing = Vec::new();
         if !said.is_empty() {
             put_said(&mut outgoing, &said);
         }
-        write_frame(writer, &outgoing).await?;
-
-        let incoming = read_frame(reader).await?;
+        let incoming = swap_frames(reader, writer, &outgoing).await?;
         let heard = if incoming.is_empty() {
             Vec::new()
         } else {
@@ -185,6 +204,7 @@ mod tests {
     use lumenna_store::Store;
 
     use super::*;
+    use crate::framing::{read_frame, write_frame};
 
     fn store() -> SharedStore {
         Arc::new(Mutex::new(Store::open_in_memory().unwrap()))
@@ -270,6 +290,46 @@ mod tests {
 
         let mut other_process = Store::open(&path).unwrap();
         assert!(other_process.snapshot().0.tasks.contains_key(&task.id));
+    }
+
+    #[tokio::test]
+    async fn what_another_process_wrote_is_offered_though_this_one_had_not_read_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.sqlite");
+        let a: SharedStore = Arc::new(Mutex::new(Store::open(&path).unwrap()));
+        let b = store();
+        sync(&a, &b).await;
+        let task = {
+            let other_process: SharedStore = Arc::new(Mutex::new(Store::open(&path).unwrap()));
+            add(&other_process, "written by another process")
+        };
+        sync(&a, &b).await;
+        assert!(b.lock().unwrap().snapshot().0.tasks.contains_key(&task.id));
+    }
+
+    #[tokio::test]
+    async fn two_large_opposing_frames_finish_over_a_small_duplex_stream() {
+        let (a, b) = (store(), store());
+        for (side, letter) in [(&a, 'a'), (&b, 'b')] {
+            // Far more than the stream holds, and not something that compresses away.
+            for n in 0..40 {
+                add(side, &format!("{letter} {n} {}", lumenna_core::id::TaskId::new()));
+            }
+        }
+        let (mut a_end, mut b_end) = tokio::io::duplex(256);
+        let (a_store, b_store) = (a.clone(), b.clone());
+        let both = async move {
+            let (mut ar, mut aw) = tokio::io::split(&mut a_end);
+            let (mut br, mut bw) = tokio::io::split(&mut b_end);
+            tokio::join!(run(&a_store, &mut ar, &mut aw), run(&b_store, &mut br, &mut bw))
+        };
+        let (left, right) = tokio::time::timeout(std::time::Duration::from_secs(10), both)
+            .await
+            .expect("each side waited for the other to read");
+        assert_eq!(left.unwrap().rounds, right.unwrap().rounds);
+        for side in [&a, &b] {
+            assert_eq!(side.lock().unwrap().snapshot().0.tasks.len(), 80);
+        }
     }
 
     #[tokio::test]
