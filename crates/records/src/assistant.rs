@@ -252,6 +252,8 @@ impl Op {
         self
     }
 
+    /// Doing it twice does no more than once, for a repeating task too: completing one again
+    /// completes its next date.
     const fn idempotent(mut self) -> Self {
         self.idempotent = true;
         self
@@ -324,8 +326,8 @@ const OPERATIONS: &[Op] = &[
         Param("labels", "Labels", K::Labels, true, "Its labels, all of them, by name."),
     ], "Changes a task's fields: only those given."),
     write("complete_task", "Complete a Task", C::Tasks, &["done", "finish", "check off", "tick"], &[ID],
-        "Marks a task done. A repeating one moves on to its next date.").idempotent(),
-    write("uncomplete_task", "Mark a Task Not Done", C::Tasks, &["undone", "reopen"], &[ID], "Marks a done task not done.").idempotent(),
+        "Marks a task done. A repeating one moves on to its next date."),
+    write("uncomplete_task", "Mark a Task Not Done", C::Tasks, &["undone", "reopen"], &[ID], "Marks a done task not done."),
     write("trash_task", "Move a Task to the Trash", C::Trash, &["delete", "remove", "trash"], &[ID],
         "Moves a task to the trash, from which `restore_task` brings it back.").destructive().idempotent(),
     write("erase_task_permanently", "Erase a Task Permanently", C::Trash, &["erase", "permanently", "forever"], &[
@@ -531,6 +533,13 @@ pub fn entities() -> Vec<AssistantEntity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operations_that_advance_or_reverse_a_repeating_task_do_not_promise_idempotence() {
+        for id in ["complete_task", "uncomplete_task"] {
+            assert!(!operations().into_iter().find(|op| op.id == id).unwrap().idempotent, "{id}");
+        }
+    }
 
     #[test]
     fn every_operation_is_named_once_and_what_asks_first_takes_its_confirm() {

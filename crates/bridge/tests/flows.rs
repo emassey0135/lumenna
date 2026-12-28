@@ -4211,3 +4211,212 @@ fn one_undo_after_an_overruns_replan_takes_back_the_replanning_and_the_dismissal
     let due = host.reminders_due(on_the_sixth("09:00"), Some(on_the_sixth("10:01"))).unwrap();
     assert!(due.due.iter().chain(&due.missed).any(|d| d.key == deep.key), "due again");
 }
+
+#[test]
+fn upcoming_keeps_the_due_day_row_in_hand_when_the_same_task_also_starts_earlier() {
+    let mut app = App::new();
+    app.add("Essay in 3 days");
+    app.add("Email in 3 days");
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let starting = |start: &str| lumenna_host::TaskEdit { start: Some(start.to_owned()), ..Default::default() };
+    elsewhere.edit_task(&app.id_of("Essay"), starting("tomorrow")).unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Upcoming));
+    let rows = |app: &App| app.view().list.unwrap().items;
+    let essays = |app: &App| rows(app).into_iter().filter(|i| i.row.title == "Essay").collect::<Vec<_>>();
+    let [first, second] = <[Item; 2]>::try_from(essays(&app)).unwrap();
+    assert_eq!(first.row.id, second.row.id, "one task");
+    assert_eq!(first.key, first.row.id, "its first row is known by the task alone");
+    assert_ne!(first.key, second.key, "each row is its own");
+
+    app.send(Event::Focus(second.key.clone()));
+    assert_eq!(app.view().focus, Some(second.key.clone()));
+    assert_eq!(app.view().details.map(|d| d.task.id), Some(second.row.id.clone()), "the details show the task");
+    app.add("Buy milk");
+    assert_eq!(app.view().focus, Some(second.key.clone()), "though the list changed");
+
+    // Its earlier row gone, it is the task's only one, and still in hand.
+    elsewhere.edit_task(&second.row.id, starting("none")).unwrap();
+    app.session.tick();
+    let only = essays(&app);
+    assert_eq!((only.len(), app.view().focus), (1, Some(only[0].key.clone())));
+
+    // Handed back with its row, an action is the task's, from either.
+    elsewhere.edit_task(&second.row.id, starting("tomorrow")).unwrap();
+    app.session.tick();
+    app.send(Event::KeyOn(ActingOn::Row(second.key), "toggle".to_owned()));
+    assert!(essays(&app).is_empty(), "marked done, off every day");
+}
+
+#[test]
+fn opening_a_block_search_result_holds_the_matching_block_even_when_it_is_not_first() {
+    let mut app = App::new();
+    block(&mut app, "Deep work", "09:00", "tomorrow", None);
+    block(&mut app, "Lunch", "12:00", "tomorrow", Some("every day"));
+    block(&mut app, "Study", "14:00", "tomorrow", None);
+    app.session.tick();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    for title in ["Study", "Lunch"] {
+        let found = store.search_results(title).unwrap().remove(0);
+        app.send(Event::Launch(found.launch));
+        let view = app.view();
+        let held = view.list.unwrap().items.into_iter().find(|i| Some(&i.key) == view.focus.as_ref()).map(|i| i.row.title);
+        assert_eq!((view.place, held.as_deref()), (Some(Place::Blocks), Some(title)));
+    }
+    let gone = store.search_results("Study").unwrap().remove(0);
+    let study = app.items().into_iter().find(|i| i.row.title == "Study").unwrap().row.id;
+    store.delete_block(study.split('@').next().unwrap()).unwrap();
+    app.session.tick();
+    let shell = app.send(Event::Launch(gone.launch));
+    assert_eq!(said(&shell), [lumenna_records::no_longer_here()], "one deleted since is said to be gone");
+}
+
+// MARK: - Two of one name
+
+/// Two projects, two labels and two saved filters of one name, as two devices each making one
+/// leave them, in the order they were made.
+fn twins(app: &App) -> [[String; 2]; 3] {
+    use lumenna_core::model::{Label, Project, SavedFilter};
+    use lumenna_core::order::OrderKey;
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let (first, second) = (OrderKey::middle(), OrderKey::after(&OrderKey::middle()));
+    let projects = [Project::new("Work", first.clone()), Project::new("Work", second.clone())];
+    let labels = [Label::new("calls", first.clone()), Label::new("calls", second.clone())];
+    let filters = [first, second].map(|order| SavedFilter {
+        id: lumenna_core::id::FilterId::new(),
+        name: "Urgent".to_owned(),
+        query: "p1".to_owned(),
+        order,
+        color: None,
+        deleted_at: None,
+    });
+    store
+        .store()
+        .write(|docs| {
+            for project in &projects {
+                docs.put_project(project, None)?;
+            }
+            for label in &labels {
+                docs.put_label(label, None)?;
+            }
+            for filter in &filters {
+                docs.put_filter(filter, None)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    app.session.tick();
+    [projects.map(|p| p.id.to_string()), labels.map(|l| l.id.to_string()), filters.map(|f| f.id.to_string())]
+}
+
+/// The sidebar's rows called `title`.
+fn called(app: &App, title: &str) -> Vec<lumenna_records::places::SidebarEntry> {
+    app.view().sidebar.into_iter().filter(|entry| entry.title == title).collect()
+}
+
+/// Which of `ids` are not deleted, and for a project not archived.
+fn live(app: &App, ids: &[String; 2]) -> [bool; 2] {
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let (snapshot, _) = store.store().snapshot();
+    ids.each_ref().map(|id| {
+        snapshot.projects.values().any(|p| &p.id.to_string() == id && p.deleted_at.is_none() && !p.archived)
+            || snapshot.labels.values().any(|l| &l.id.to_string() == id && l.deleted_at.is_none())
+            || snapshot.saved_filters.values().any(|f| &f.id.to_string() == id && f.deleted_at.is_none())
+    })
+}
+
+#[test]
+fn archiving_the_second_of_two_projects_with_the_same_name_archives_only_the_second() {
+    let mut app = App::new();
+    let [projects, ..] = twins(&app);
+    let second = called(&app, "Work").remove(1);
+    let archive = short(&second.offered, ActionKind::Archive);
+    app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, second.key.clone()), archive));
+    assert_eq!(live(&app, &projects), [true, false]);
+    assert_eq!(app.view().sidebar_held.focus, Some(second.key), "and stays in hand");
+    app.send(Event::Undo);
+    assert_eq!(live(&app, &projects), [true, true]);
+}
+
+#[test]
+fn what_is_done_to_either_of_two_places_of_one_name_is_done_to_it_alone() {
+    for (kind, title) in ["Work", "calls", "Urgent"].into_iter().enumerate() {
+        for at in [0, 1] {
+            let mut app = App::new();
+            let ids = twins(&app)[kind].clone();
+            let both = called(&app, title);
+            assert_eq!(both.len(), 2);
+            assert_ne!(both[0].key, both[1].key, "{title}: each row is its own");
+            app.send(Event::KeyOn(ActingOn::Held(lumenna_app::Side::Sidebar, both[at].key.clone()), "delete".to_owned()));
+            let asking = app.view().asking.expect("asked first");
+            let answer = match asking.question {
+                Question::Choose { answers, .. } => Answer::Picked { id: answers[0].id.clone(), length: None },
+                _ => Answer::Yes,
+            };
+            app.send(Event::Answer(answer));
+            assert_eq!(live(&app, &ids), [at != 0, at != 1], "{title}, {at}");
+        }
+    }
+}
+
+#[test]
+fn the_place_in_hand_in_the_sidebar_stays_its_own_though_an_older_one_of_its_name_arrives() {
+    let mut app = App::new();
+    let older = lumenna_core::model::Project::new("Garden", lumenna_core::order::OrderKey::middle());
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Garden", None).unwrap();
+    app.session.tick();
+    let mine = store.list_projects().unwrap().rows.into_iter().find(|r| r.title == "Garden").unwrap().id;
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, sidebar_key(&app, "Garden")));
+    store.store().write(|docs| docs.put_project(&older, None)).unwrap();
+    app.session.tick();
+    assert!(older.id.to_string() < mine);
+    app.send(Event::Key("delete".to_owned()));
+    let Some(Question::Choose { answers, .. }) = app.view().asking.map(|asking| asking.question) else { panic!("asked first") };
+    app.send(Event::Answer(Answer::Picked { id: answers[0].id.clone(), length: None }));
+    assert_eq!(live(&app, &[older.id.to_string(), mine]), [true, false], "the one in hand");
+}
+
+#[test]
+fn a_search_result_of_a_name_two_places_have_puts_its_own_in_hand_and_one_of_a_name_alone_is_as_it_was() {
+    let mut app = App::new();
+    let ids = twins(&app);
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Garden", None).unwrap();
+    app.session.tick();
+    let mut seen = std::collections::BTreeSet::new();
+    for ((title, ids), place) in ["Work", "calls", "Urgent"].into_iter().zip(&ids).zip([
+        Place::Project("Work".to_owned()),
+        Place::Label("calls".to_owned()),
+        Place::Filter { name: "Urgent".to_owned(), query: "p1".to_owned() },
+    ]) {
+        for (found, id) in store.search_results(title).unwrap().into_iter().zip(ids) {
+            assert!(seen.insert(found.id.clone()), "{} is one document alone", found.id);
+            assert_eq!(found.title, title);
+            app.send(Event::Launch(found.launch));
+            assert_eq!(app.view().place, Some(place.clone()));
+            app.send(Event::KeyOn(ActingOn::Held(lumenna_app::Side::Sidebar, app.view().sidebar_held.focus.unwrap()), "delete".to_owned()));
+            assert_eq!(app.view().asking.unwrap().action.unwrap().target, *id, "its own row in the sidebar");
+            app.send(Event::Cancel);
+        }
+    }
+    assert_eq!(seen.len(), 6);
+    assert_eq!(store.search_results("Garden").unwrap()[0].launch, "project:Garden");
+    // One given out while its name was its own still opens the place.
+    app.send(Event::Launch("project:Work".to_owned()));
+    assert_eq!(app.view().place, Some(Place::Project("Work".to_owned())));
+}
+
+#[test]
+fn a_new_section_goes_to_the_one_in_hand_of_two_projects_of_the_name_shown() {
+    let mut app = App::new();
+    let [projects, ..] = twins(&app);
+    let rows = called(&app, "Work");
+    for (row, id) in rows.iter().zip(&projects) {
+        app.send(Event::Hold(lumenna_app::Side::Sidebar, row.key.clone()));
+        app.send(Event::Open(Place::Project("Work".to_owned())));
+        app.send(Event::Key("new-section".to_owned()));
+        assert_eq!(app.view().asking.unwrap().action.unwrap().target, *id);
+        app.send(Event::Cancel);
+    }
+}

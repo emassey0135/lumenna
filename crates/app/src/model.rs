@@ -362,7 +362,7 @@ impl Screen {
         let shown = if self.place() == Place::Today {
             self.day_view()?.items.into_iter().filter(|i| !i.hidden).map(|i| (i.key, i.actions)).collect()
         } else {
-            self.items()?.into_iter().filter(|i| !i.hidden).map(|i| (i.row.id, i.row.actions)).collect()
+            self.items()?.into_iter().filter(|i| !i.hidden).map(|i| (i.key, i.row.actions)).collect()
         };
         Some(Rows { shown })
     }
@@ -373,6 +373,12 @@ impl Screen {
         let keys: Vec<&String> = rows.shown.iter().map(|(key, _)| key).collect();
         if let Some(at) = self.focus.as_ref().and_then(|focus| keys.iter().position(|key| *key == focus)) {
             self.position = at;
+            return;
+        }
+        // One of several rows of a record, the first of them gone: the record's own is there still.
+        if let Some(at) = self.focus.as_ref().and_then(|focus| keys.iter().position(|key| *key == list::record_of(focus))) {
+            self.position = at;
+            self.focus = Some(keys[at].clone());
             return;
         }
         match keys.len().checked_sub(1) {
@@ -393,6 +399,14 @@ impl Screen {
         if Arc::ptr_eq(old, new) {
             return;
         }
+        // The sidebar's row in hand is its record's, whatever the record is called now, and whichever
+        // of two of one name it is.
+        if let Some(held) = &mut self.sidebar_held.key
+            && let Some((id, _)) = lumenna_records::places::record_keys(old).iter().find(|(_, key)| *key == held)
+            && let Some(key) = lumenna_records::places::record_keys(new).remove(id)
+        {
+            *held = key;
+        }
         self.left = std::mem::take(&mut self.left).into_iter().filter_map(|(place, left)| Some((followed(&place, old, new)?, left))).collect();
         let Some(shown) = self.place.clone() else { return };
         match followed(&shown, old, new) {
@@ -402,6 +416,20 @@ impl Screen {
                 self.left.remove(&shown);
             }
         }
+    }
+
+    /// Goes to `place`, the record `id`'s: of two of one name, its own row is in hand in the
+    /// sidebar, so what is done to the place shown is done to it.
+    pub(crate) fn go_to(&mut self, place: Place, id: &str) {
+        use lumenna_records::places::{is_key_of, record_keys};
+        let keys = self.store.as_ref().map(|store| record_keys(&store.snapshot)).unwrap_or_default();
+        if keys.values().filter(|key| is_key_of(key, &place)).count() > 1
+            && let Some(key) = keys.get(id)
+        {
+            let shown = self.side_keys(crate::Side::Sidebar);
+            self.sidebar_held.hold(key, &shown);
+        }
+        self.go(place);
     }
 
     /// Goes to `place` as what was done to it leads there, the person staying where they act: in
@@ -505,7 +533,7 @@ impl Screen {
                 let view = self.day_view()?;
                 view.items.into_iter().find(|i| &i.key == focus)?.sitting.map(|s| s.task)
             }
-            _ => Some(focus.clone()),
+            _ => Some(list::record_of(focus).to_owned()),
         }
     }
 
@@ -540,7 +568,7 @@ impl Screen {
                 })
                 .collect()
         } else {
-            self.items()?.into_iter().filter(|item| !item.hidden).map(|item| (item.row.id, item.row.title)).collect()
+            self.items()?.into_iter().filter(|item| !item.hidden).map(|item| (item.key, item.row.title)).collect()
         })
     }
 

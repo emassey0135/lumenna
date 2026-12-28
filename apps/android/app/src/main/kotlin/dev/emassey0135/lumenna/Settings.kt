@@ -395,8 +395,9 @@ fun FilePicking(core: Core, content: @Composable () -> Unit) {
 /**
  * Getting data out and back in, through Android's own file picker, so an export can go to
  * Drive or anywhere else a provider offers. The app makes the file; the person chooses where
- * it goes. An export is the present state, nothing from the trash; importing one, or restoring
- * a backup, adds what this device lacks and removes nothing. Beneath, what the core does to the
+ * it goes. An export is the present state, nothing from the trash; importing one
+ * changes what differs here to match it, restoring a backup adds what this device lacks, and
+ * neither removes anything. Beneath, what the core does to the
  * store as a whole (`SettingsView.offered`): erasing for good what was deleted, from history and
  * backups too, beside where the trash and backups are spoken of.
  */

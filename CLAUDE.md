@@ -292,7 +292,8 @@ crosses the FFI.
 - **What a platform's search finds is the core's** (`records::search`: `search_documents` for an
   index such as Spotlight's or AppSearch, `search_results(text)` for one that asks as the person
   types, such as GNOME Shell or KRunner): each a `SearchDocument` opened by its `launch`
-  (`task:<id>`, `project:<name>`, …) through `Event::Launch`. No platform decides what matches.
+  (`task:<id>`, `project:<name>`, or its identifier where another has its name, …) through
+  `Event::Launch`. No platform decides what matches.
 - **The ways in from outside are the core's** (`records::launch`, `Event::Launch(id)`): the
   icon's shortcuts, the Dock's menu, the Jump List, the desktop entry's actions, the manifest's
   shortcuts, in its order and words; the files written ahead are checked against it.
@@ -534,7 +535,11 @@ directly (8805659 is the last commit before the move). How the app works inside 
   "completed" to the checkbox.
 - **A sidebar entry carries its `title` and `detail` beside its one line** (`SidebarEntry`,
   `text`), so a sidebar that shows two lines never cuts the line apart; `SidebarEntry::key_of`
-  names a row by its kind alone.
+  names a row by its kind alone, which is the first made where two places share a name (two
+  devices can each make a project called Work): a row is acted on by its own entry's `key`.
+- **A list's rows are named by `Item::key`**, not `row.id`: Upcoming has a task on each day it
+  falls on, and each row is its own. `ViewModel::focus`, `Event::Focus` and `ActingOn::Row` are
+  this key; `row.id` is the record's.
 - **A view's lines are worded once** (`lumenna_app::lines`, over the `speech` functions): the
   list's rows, the day's, a pick's choices, the devices. A `Line` is its first part (`title`),
   the rest (`detail`), the two joined (`text`), for a list that shows two lines and one that

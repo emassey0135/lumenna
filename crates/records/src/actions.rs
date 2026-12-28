@@ -686,7 +686,7 @@ fn deleting_block(title: &str, repeats: bool) -> Question {
         if repeats {
             "Every occurrence goes, not only this day. To skip one day, cancel it instead."
         } else {
-            "It goes to the trash with its assignments."
+            "Its assignments go with it. Undo brings it back."
         },
         "Delete Block",
     )
@@ -1203,7 +1203,24 @@ pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::ZonedDateTime;
 
-
-
-
+    #[test]
+    fn block_deletion_names_the_available_recovery_action() {
+        let Question::Confirm { message, .. } = deleting_block("Deep work", false) else { panic!("not a confirmation") };
+        assert!(!message.contains("trash") && message.contains("Undo brings it back"), "the Trash lists tasks alone: {message}");
+        let now = ZonedDateTime::now();
+        let noon = jiff::civil::time(12, 0, 0, 0);
+        let block = lumenna_core::model::BlockSeries::one_off("Deep work", lumenna_core::model::BlockKind::Work, now.date(), noon, 60).unwrap();
+        let mut snapshot = Snapshot::default();
+        snapshot.series.insert(block.id, block);
+        let mut plan = crate::plan::plan(&snapshot, now.date(), &now).unwrap();
+        plan.blocks[0].when = "upcoming".to_owned();
+        let clear = crate::day::day_actions(&plan, false).into_iter().find(|a| a.kind == ActionKind::ClearDay).unwrap();
+        let Question::Confirm { message, .. } = clear.question else { panic!("not a confirmation") };
+        assert!(!message.contains("trash") && message.contains("Undo brings them back"), "{message}");
+    }
+}
