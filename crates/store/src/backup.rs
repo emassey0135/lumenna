@@ -44,6 +44,8 @@ const MAGIC: &[u8] = b"LUMENNA-BACKUP\n";
 const VERSION: u16 = 1;
 const PREFIX: &str = "lumenna-";
 const SUFFIX: &str = ".lumbak";
+/// What a backup's file ends in until it is whole.
+const PARTIAL: &str = "partial";
 
 /// Whether some bytes are a backup, as opposed to an export or anything else.
 #[must_use]
@@ -187,6 +189,13 @@ pub struct Entry {
     pub taken: Timestamp,
 }
 
+impl Entry {
+    /// Its file's name.
+    pub(crate) fn name(&self) -> String {
+        self.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+}
+
 /// Every backup in a directory, oldest first.
 ///
 /// Recognised by name — `lumenna-<UTC time>.lumbak` — so anything else a user keeps there is
@@ -238,21 +247,26 @@ pub fn taken_from_name(name: &str) -> Option<Timestamp> {
 /// backup is due among the files `names`, every `every` (none for never).
 #[must_use]
 pub fn due_among(names: &[String], every: Option<jiff::SignedDuration>, now: Timestamp) -> bool {
-    let Some(every) = every else { return false };
-    match names.iter().filter_map(|name| taken_from_name(name)).max() {
-        None => true,
-        Some(newest) => now.duration_since(newest) >= every,
-    }
+    due_after(names.iter().filter_map(|name| taken_from_name(name)).filter(|taken| *taken <= now).max(), every, now)
+}
+
+/// Whether a backup is due, every `every`, the newest dated by `now` being `newest`. One dated
+/// later was taken with the clock ahead, and would put off every backup until the clock is.
+fn due_after(newest: Option<Timestamp>, every: Option<jiff::SignedDuration>, now: Timestamp) -> bool {
+    every.is_some_and(|every| newest.is_none_or(|newest| now.duration_since(newest) >= every))
 }
 
 /// For a folder this process cannot list itself: which of the files `names` to remove so the
-/// newest `keep` backups are left, oldest first. Anything else kept there is never named.
+/// newest `keep` backups are left, oldest first. Anything else kept there is never named, nor
+/// is the newest dated by `now`: the one just written, whatever later dates the clock gave
+/// others.
 #[must_use]
-pub fn surplus_among(names: &[String], keep: usize) -> Vec<String> {
+pub fn surplus_among(names: &[String], keep: usize, now: Timestamp) -> Vec<String> {
     let mut found: Vec<(Timestamp, &String)> = names.iter().filter_map(|name| Some((taken_from_name(name)?, name))).collect();
     found.sort();
     let surplus = found.len().saturating_sub(keep.max(1));
-    found.into_iter().take(surplus).map(|(_, name)| name.clone()).collect()
+    let latest = found.iter().map(|(taken, _)| *taken).rfind(|taken| *taken <= now);
+    found.into_iter().filter(|(taken, _)| Some(*taken) != latest).take(surplus).map(|(_, name)| name.clone()).collect()
 }
 
 /// A backup written ([`write`]).
@@ -279,25 +293,20 @@ pub struct Written {
 pub(crate) fn write(policy: &Policy, bytes: &[u8], taken: Timestamp, mut ours: impl FnMut(&Entry) -> bool) -> Result<Written> {
     std::fs::create_dir_all(&policy.directory)?;
     let path = policy.directory.join(file_name(taken));
-    let partial = path.with_extension("partial");
-    {
-        use std::io::Write;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&partial)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
+    let partial = path.with_extension(PARTIAL);
+    let written = write_private(&partial, bytes).and_then(|()| std::fs::rename(&partial, &path));
+    if let Err(error) = written {
+        // It holds the history too. What stopped the writing is what there is to say.
+        let _ = std::fs::remove_file(&partial);
+        return Err(error.into());
     }
-    std::fs::rename(&partial, &path)?;
 
-    let pruned = list(&policy.directory).and_then(|mut existing| {
+    let pruned = list(&policy.directory).and_then(|existing| {
         // The one just written is ours, whatever it holds.
-        existing.retain(|entry| entry.path == path || ours(entry));
-        let surplus = existing.len().saturating_sub(policy.keep.max(1));
-        for old in existing.into_iter().take(surplus) {
-            std::fs::remove_file(old.path)?;
+        let ours: Vec<String> =
+            existing.iter().filter(|entry| entry.path == path || ours(entry)).map(Entry::name).collect();
+        for old in surplus_among(&ours, policy.keep, taken) {
+            std::fs::remove_file(policy.directory.join(old))?;
         }
         Ok(())
     });
@@ -307,19 +316,51 @@ pub(crate) fn write(policy: &Policy, bytes: &[u8], taken: Timestamp, mut ours: i
     })
 }
 
+/// Writes `bytes` to a new file at `path`, readable by its owner only where that can be said.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Backups begun in a directory and never finished, by the name [`write`] gives one until it is
+/// whole, each with the name it was to have. It may hold as much of the history as had been
+/// written.
+///
+/// # Errors
+///
+/// If the directory exists but cannot be read.
+pub(crate) fn interrupted(directory: &Path) -> Result<Vec<(PathBuf, String)>> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let begun = |path: PathBuf| {
+        let name = format!("{}{SUFFIX}", path.file_name()?.to_str()?.strip_suffix(PARTIAL)?.strip_suffix('.')?);
+        taken_from_name(&name)?;
+        Some((path, name))
+    };
+    Ok(entries.filter_map(|entry| begun(entry.ok()?.path())).collect())
+}
+
 /// Whether the newest backup `ours` says is this store's is older than the policy allows.
 ///
 /// # Errors
 ///
 /// If the directory cannot be read.
 pub(crate) fn is_due(policy: &Policy, now: Timestamp, mut ours: impl FnMut(&Entry) -> bool) -> Result<bool> {
-    let Some(every) = policy.every else {
+    if policy.every.is_none() {
         return Ok(false);
-    };
-    Ok(match list(&policy.directory)?.iter().rev().find(|entry| ours(entry)) {
-        None => true,
-        Some(newest) => now.duration_since(newest.taken) >= every,
-    })
+    }
+    let found = list(&policy.directory)?;
+    let newest = found.iter().rev().filter(|entry| entry.taken <= now).find(|entry| ours(entry));
+    Ok(due_after(newest.map(|entry| entry.taken), policy.every, now))
 }
 
 #[cfg(test)]
@@ -409,6 +450,33 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_dated_by_a_clock_that_was_ahead_neither_stops_the_next_nor_outlives_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy =
+            Policy { directory: dir.path().to_path_buf(), shared: false, keep: 2, every: Some(Policy::DEFAULT_EVERY) };
+        let now = Timestamp::from_second(1_790_000_000).unwrap();
+        for ahead in [8_000, 9_000] {
+            write(&policy, b"x", now + jiff::SignedDuration::from_hours(ahead), |_| true).unwrap();
+        }
+        assert!(is_due(&policy, now, |_| true).unwrap());
+        let written = write(&policy, b"x", now, |_| true).unwrap();
+        assert!(written.path.exists(), "the one just asked for is kept");
+        assert_eq!(list(dir.path()).unwrap().len(), 2);
+        assert!(!is_due(&policy, now + jiff::SignedDuration::from_hours(1), |_| true).unwrap(), "and counts as taken");
+    }
+
+    #[test]
+    fn a_backup_that_cannot_be_put_in_place_leaves_nothing_of_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = Policy { directory: dir.path().to_path_buf(), shared: false, keep: 2, every: None };
+        let now = Timestamp::from_second(1_790_000_000).unwrap();
+        // A folder of that name stands where it would go.
+        std::fs::create_dir_all(dir.path().join(file_name(now)).join("inside")).unwrap();
+        assert!(write(&policy, b"the whole history", now, |_| true).is_err());
+        assert!(interrupted(dir.path()).unwrap().is_empty());
+    }
+
+    #[test]
     fn a_folder_known_only_by_its_names_is_due_and_pruned_as_a_directory_is() {
         let at = |ms: i64| Timestamp::from_millisecond(ms).unwrap();
         let day = 86_400_000;
@@ -418,6 +486,6 @@ mod tests {
         assert!(due_among(&names, Some(Policy::DEFAULT_EVERY), newest.checked_add(jiff::SignedDuration::from_hours(24)).unwrap()));
         assert!(due_among(&["notes.txt".to_owned()], Some(Policy::DEFAULT_EVERY), newest), "no backup there yet");
         assert!(!due_among(&names, None, newest));
-        assert_eq!(surplus_among(&names, 2), names[..2].to_vec(), "the oldest, never the notes");
+        assert_eq!(surplus_among(&names, 2, newest), names[..2].to_vec(), "the oldest, never the notes");
     }
 }

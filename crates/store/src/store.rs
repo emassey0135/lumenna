@@ -148,10 +148,6 @@ const SAVE_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
 /// This device's note of which backups it has looked at are this store's.
 const WHOSE_BACKUPS: &str = "whose-backups";
 
-fn name_of(entry: &crate::backup::Entry) -> String {
-    entry.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
 impl Store {
     /// Opens the profile at `path`, creating it if it is not there.
     ///
@@ -650,6 +646,8 @@ impl Store {
         let bytes = self.backup()?;
         let mut whose = self.whose()?;
         whose.insert(crate::backup::file_name(now), true);
+        // Said before it is written, so that one cut short is known for this store's.
+        self.set_whose(&whose)?;
         let written = crate::backup::write(policy, &bytes, now, |entry| self.is_ours(policy, &mut whose, entry));
         self.keep_whose(&policy.directory, whose)?;
         written
@@ -682,16 +680,18 @@ impl Store {
         let mut known: std::collections::BTreeSet<String> = crate::backup::told_by(self.docs.core_ref()).collect();
         known.extend(crate::generation::erased(&self.docs));
         let whose = self.whose()?;
+        let whole = crate::backup::list(&policy.directory)?.into_iter().map(|entry| (entry.name(), entry.path));
+        let begun = crate::backup::interrupted(&policy.directory)?.into_iter().map(|(path, name)| (name, path));
         let mut unread = 0;
-        for entry in crate::backup::list(&policy.directory)? {
+        for (name, path) in whole.chain(begun) {
             // One taken for another's before may hold this store's since, as after pairing.
-            let ours = if !policy.shared || whose.get(&name_of(&entry)) == Some(&true) {
+            let ours = if !policy.shared || whose.get(&name) == Some(&true) {
                 Some(true)
             } else {
-                crate::backup::holds_any(&entry.path, &known)
+                crate::backup::holds_any(&path, &known)
             };
             match ours {
-                Some(true) => std::fs::remove_file(&entry.path)?,
+                Some(true) => std::fs::remove_file(&path)?,
                 Some(false) => {}
                 None => unread += 1,
             }
@@ -706,7 +706,7 @@ impl Store {
         whose: &mut std::collections::BTreeMap<String, bool>,
         entry: &crate::backup::Entry,
     ) -> bool {
-        !policy.shared || *whose.entry(name_of(entry)).or_insert_with(|| {
+        !policy.shared || *whose.entry(entry.name()).or_insert_with(|| {
             let known = crate::backup::told_by(self.docs.core_ref()).collect();
             crate::backup::holds_any(&entry.path, &known).unwrap_or(false)
         })
@@ -719,11 +719,16 @@ impl Store {
 
     /// Keeps `whose`, of those still in `directory`, where it says anything new.
     fn keep_whose(&mut self, directory: &std::path::Path, mut whose: std::collections::BTreeMap<String, bool>) -> Result<()> {
-        whose.retain(|name, _| directory.join(name).exists());
+        let begun = crate::backup::interrupted(directory)?;
+        whose.retain(|name, _| directory.join(name).exists() || begun.iter().any(|(_, to_be)| to_be == name));
         if whose != self.whose()? {
-            self.db.set_local_value(WHOSE_BACKUPS, &serde_json::to_vec(&whose).unwrap_or_default())?;
+            self.set_whose(&whose)?;
         }
         Ok(())
+    }
+
+    fn set_whose(&mut self, whose: &std::collections::BTreeMap<String, bool>) -> Result<()> {
+        self.db.set_local_value(WHOSE_BACKUPS, &serde_json::to_vec(whose).unwrap_or_default())
     }
 
     /// Takes a backup if the newest under `policy` is older than its interval.

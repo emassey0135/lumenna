@@ -512,7 +512,7 @@ pub fn folder_backup_due(names: &[String], now: jiff::Timestamp) -> bool {
 /// default number kept. Nothing else there is ever named.
 #[must_use]
 pub fn folder_backup_surplus(names: &[String]) -> Vec<String> {
-    lumenna_store::backup::surplus_among(names, lumenna_store::backup::Policy::DEFAULT_KEEP)
+    lumenna_store::backup::surplus_among(names, lumenna_store::backup::Policy::DEFAULT_KEEP, Timestamp::now())
 }
 
 /// For such a folder, after a real erasure: every backup among the files `names`, each holding

@@ -243,3 +243,35 @@ fn profiles_sharing_a_folder_each_back_up_when_due_and_keep_their_own() {
     assert!(std::path::Path::new(&mine.path).exists(), "never pruned for another profile's");
     assert!(here.lumenna.back_up_if_due().unwrap().is_none(), "its own is fresh, whatever is newer");
 }
+
+#[test]
+fn permanent_erasure_removes_an_interrupted_automatic_backup_without_removing_unrelated_files() {
+    for chosen in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().join("profile").to_str().unwrap()).unwrap();
+        if chosen {
+            lumenna.set_setting("backup-dir", directory.path().join("backups").to_str().unwrap()).unwrap();
+        }
+        let id = add(&lumenna, "the secret");
+        lumenna.trash_task(&id).unwrap();
+        // Stopped after it was written and before it had its name, and one stopped part way.
+        let mut begun = Vec::new();
+        for kept in [usize::MAX, 40] {
+            let whole = std::path::PathBuf::from(lumenna.backup(None).unwrap().path);
+            let bytes = std::fs::read(&whole).unwrap();
+            let partial = whole.with_extension("partial");
+            std::fs::write(&partial, &bytes[..kept.min(bytes.len())]).unwrap();
+            std::fs::remove_file(&whole).unwrap();
+            begun.push(partial);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let unrelated = ["film.partial", "lumenna-notes.partial"].map(|name| begun[0].with_file_name(name));
+        for path in &unrelated {
+            std::fs::write(path, "mine").unwrap();
+        }
+        let done = lumenna.erase_task_permanently(&id).unwrap();
+        assert_eq!(done.notices, Vec::<String>::new());
+        assert!(begun.iter().all(|path| !path.exists()), "chosen by the person: {chosen}");
+        assert!(unrelated.iter().all(|path| path.exists()));
+    }
+}
