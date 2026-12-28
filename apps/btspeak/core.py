@@ -98,15 +98,15 @@ def native():
 
 
 #: The apps open, and what they still hold of Python's: a thread of the app's own lets go of the
-#: shell once the app is released.
+#: shell and the locale once the app is released.
 _OPEN: weakref.WeakSet = weakref.WeakSet()
 _HELD: weakref.WeakSet = weakref.WeakSet()
 
 
 @atexit.register
 def _let_go() -> None:
-    """Releases every app still open as Python ends, and waits for its thread to let go of the
-    shell: one that did so once Python was gone brought the process down as it exited."""
+    """Releases every app still open as Python ends, and waits for its thread to let go of what
+    it holds: one that did so once Python was gone brought the process down as it exited."""
     for core in list(_OPEN):
         core.close()
     deadline = time.monotonic() + 5
@@ -140,6 +140,9 @@ def follow_locale() -> None:
 class _Locale:
     """This device's clock and dates, for the lines the core words: the Time Format setting,
     and the day as a person says it. "Today" and when to give the year are the core's."""
+
+    def __init__(self) -> None:
+        _HELD.add(self)
 
     def time(self, hour: int, minute: int) -> str:
         import rows  # here: rows reads the device's settings
@@ -193,7 +196,7 @@ class Core:
         """Releases the app, whoever still holds it: nothing can be asked of it after."""
         # BoltFFI's objects are released as Python collects them, or here, whichever is first.
         self.app.__del__()
-        self._shell = None
+        self._shell = self._locale = None
 
     #: How often an automatic backup is looked for, in seconds: whether one is due is the
     #: core's, by the device's `backup-every`.
