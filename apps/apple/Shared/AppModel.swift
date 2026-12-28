@@ -220,6 +220,18 @@ protocol RowAction: Hashable {
     var asksFirst: Bool { get }
 }
 
+extension RowAction {
+    /// Its name on a button or a menu item: the core's title, with "…" after it on the Mac where
+    /// it asks something first, as `ScreenAction.named`.
+    var named: String {
+        #if os(macOS)
+        asksFirst ? title + "…" : title
+        #else
+        title
+        #endif
+    }
+}
+
 extension LumennaApp.Action: RowAction {
     var asksFirst: Bool { question != .immediate }
 }
@@ -264,9 +276,7 @@ extension AppModel {
     /// away, and the level where it changes from the row shown before — what a tree control
     /// would say by itself, and a list cell does not.
     static func spoken(detail: String?, expanded: Bool?, level: String?) -> String {
-        [detail.flatMap { $0.isEmpty ? nil : $0 }, expanded.map { LumennaApp.foldState(expanded: $0) }, level]
-            .compactMap { $0 }
-            .joined(separator: ", ")
+        LumennaApp.detailWithState(line: Line(title: "", detail: detail ?? "", text: "", braille: "", level: level), expanded: expanded)
     }
 }
 

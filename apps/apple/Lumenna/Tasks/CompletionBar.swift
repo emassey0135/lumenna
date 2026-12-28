@@ -49,7 +49,8 @@ final class CompletionBar: UIInputView {
     /// Asks the core what could go at the cursor, and shows it.
     @objc func update() {
         guard let field, let text = Self.text(of: field) else { return }
-        let cursor = Self.byteOffset(of: field.selectedTextRange?.start, in: field, text: text)
+        let units = field.selectedTextRange.map { field.offset(from: field.beginningOfDocument, to: $0.start) } ?? text.utf16.count
+        let cursor = TextOffsets.bytes(units, in: text)
         current = try? core.app.complete(text, cursor: cursor, syntax: syntax)
         redraw()
     }
@@ -141,15 +142,5 @@ final class CompletionBar: UIInputView {
         case let view as UITextView: view.text
         default: nil
         }
-    }
-
-    /// The core counts in UTF-8 bytes, as Rust strings do; UIKit counts in UTF-16.
-    private static func byteOffset(
-        of position: UITextPosition?, in field: UIView & UITextInput, text: String
-    ) -> UInt32 {
-        guard let position else { return UInt32(text.utf8.count) }
-        let units = field.offset(from: field.beginningOfDocument, to: position)
-        let index = String.Index(utf16Offset: max(0, min(units, text.utf16.count)), in: text)
-        return UInt32(text[..<index].utf8.count)
     }
 }

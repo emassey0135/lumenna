@@ -89,7 +89,7 @@ struct DevicesScreen: View {
             .contextMenu(forSelectionType: String.self) { ids in
                 if let id = ids.first, let device = model.devices.first(where: { $0.device.nodeId == id })?.device {
                     ForEach(device.offered, id: \.self) { action in
-                        Button(action.asksFirst ? action.title + "…" : action.title) {
+                        Button(action.named) {
                             model.core.app.run(action, on: device.nodeId, side: .devices)
                         }
                     }

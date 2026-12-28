@@ -116,18 +116,8 @@ final class PairingModel: ObservableObject {
             }
             return
         }
-        let text: String
-        if let problem = pairing.problem {
-            text = problem
-        } else if pairing.mine != nil {
-            text = words.waiting
-        } else if pairing.running {
-            text = pairing.waiting ? words.opening : words.connecting
-        } else {
-            text = words.intro
-        }
-        if status != text {
-            status = text
+        if status != pairing.status {
+            status = pairing.status
             if pairing.problem != nil || pairing.mine != nil { newsworthy += 1 }
         }
         if mine != pairing.mine { mine = pairing.mine }

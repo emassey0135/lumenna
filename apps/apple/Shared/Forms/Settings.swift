@@ -488,12 +488,7 @@ struct StoreActions: View {
         if !model.offered.isEmpty {
             Section {
                 ForEach(model.offered, id: \.self) { action in
-                    #if os(macOS)
-                    // On the Mac a button that asks ends in "…".
-                    WarningButton(action.asksFirst ? action.title + "…" : action.title) { model.act(action) }
-                    #else
-                    WarningButton(action.title) { model.act(action) }
-                    #endif
+                    WarningButton(action.named) { model.act(action) }
                 }
             } footer: {
                 if !model.offeredCaption.isEmpty { FormParts.caption(model.offeredCaption) }

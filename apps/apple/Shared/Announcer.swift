@@ -4,6 +4,7 @@ import AppKit
 #else
 import SwiftUI
 #endif
+import LumennaApp
 
 /// Saying what happened: every change of state is announced, not left to be noticed. One for
 /// every Apple app, so none says an empty part or recases what the core worded.
@@ -30,8 +31,8 @@ enum Announcer {
         #endif
     }
 
-    /// Says a result's announcement, then each notice, leaving out what is empty.
+    /// Says a result's announcement, then each notice, as the core joins what is said in a row.
     static func say(_ announcement: String, notices: [String]) {
-        say(([announcement] + notices).filter { !$0.isEmpty }.joined(separator: ". "))
+        say(LumennaApp.saidTogether(parts: [announcement] + notices))
     }
 }

@@ -165,7 +165,7 @@ struct SidebarScreen: View {
                 .accessibilityIdentifier(entry.title)
                 .contextMenu {
                     ForEach(entry.offered, id: \.self) { action in
-                        Button(action.asksFirst ? action.title + "…" : action.title) { model.run(action, on: entry) }
+                        Button(action.named) { model.run(action, on: entry) }
                     }
                 }
         }

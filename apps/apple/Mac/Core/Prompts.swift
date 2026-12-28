@@ -46,7 +46,7 @@ extension NSMenu {
     func add<A: RowAction>(_ actions: [A], run: @escaping (A) -> Void) {
         for action in actions {
             if action.destructive, !items.isEmpty, items.last?.isSeparatorItem == false { addItem(.separator()) }
-            addItem(ClosureMenuItem(title: action.asksFirst ? action.title + "…" : action.title) { run(action) })
+            addItem(ClosureMenuItem(title: action.named) { run(action) })
         }
     }
 }

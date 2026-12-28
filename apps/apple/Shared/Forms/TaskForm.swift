@@ -240,9 +240,9 @@ struct TaskDetailView: View {
                 // What can be done to it, the core's, in its order.
                 ForEach(task.offered, id: \.self) { action in
                     if action.destructive {
-                        WarningButton(Self.title(action)) { model.run(action) }
+                        WarningButton(action.named) { model.run(action) }
                     } else {
-                        Button(Self.title(action)) { model.run(action) }
+                        Button(action.named) { model.run(action) }
                     }
                 }
             }
@@ -251,15 +251,6 @@ struct TaskDetailView: View {
         .formStyle(.grouped)
         #endif
         .modifier(FailureAlert(failure: $model.failure))
-    }
-
-    /// An action's name on its button: on the Mac, one that asks something ends in "…".
-    private static func title(_ action: LumennaApp.Offered) -> String {
-        #if os(macOS)
-        action.asksFirst ? action.title + "…" : action.title
-        #else
-        action.title
-        #endif
     }
 
     /// The title: one line, and Return saves. On the phone it wraps, so a large text size
@@ -376,7 +367,7 @@ struct ProjectChoices: View {
     /// core's (`levels`).
     static func spoken(_ choices: [LumennaApp.Choice]) -> [String] {
         zip(choices, LumennaApp.levels(depths: choices.map(\.depth))).map { choice, level in
-            level.isEmpty ? choice.title : "\(choice.title), \(level)"
+            LumennaApp.lineWithLevel(line: Line(title: choice.title, detail: "", text: choice.title, braille: "", level: level))
         }
     }
 }

@@ -45,11 +45,6 @@ struct AppRowActions<A: RowAction> {
         let swiped = leading + trailing
         return actions.filter { !swiped.contains($0) }
     }
-
-    /// The first of these kinds: what a key or a menu command does to the row in hand.
-    func first(_ kinds: LumennaApp.ActionKind...) -> A? {
-        actions.first { kinds.contains($0.kind) }
-    }
 }
 
 #if os(iOS)
