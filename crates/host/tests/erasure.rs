@@ -132,6 +132,19 @@ fn erasing_everything_deleted_empties_the_trash_for_good() {
 }
 
 #[test]
+fn erasing_everything_deleted_keeps_a_subtask_restored_from_under_its_trashed_parent() {
+    let opened = open();
+    let parent = add(&opened.lumenna, "the release");
+    let child = add(&opened.lumenna, "the notes");
+    opened.lumenna.move_task(&child, lumenna_host::MoveTarget::Parent { id: parent.clone() }).unwrap();
+    opened.lumenna.trash_task(&parent).unwrap();
+    opened.lumenna.restore_task(&child).unwrap();
+    let done = opened.lumenna.erase_everything_deleted().unwrap();
+    assert_eq!(done.announcement, "Erased 1 task and the history of everything deleted");
+    assert_eq!(titles(&opened.lumenna, ""), ["the notes"]);
+}
+
+#[test]
 fn a_process_sharing_the_profile_deletes_nothing_twice() {
     let opened = open();
     let other = Lumenna::open(opened.lumenna.path().to_str().unwrap()).unwrap();

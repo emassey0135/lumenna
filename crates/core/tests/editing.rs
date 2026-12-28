@@ -456,6 +456,34 @@ fn purging_takes_the_completions_with_it() {
     assert!(world.snapshot.completions.is_empty(), "orphaned history is not history");
 }
 
+#[test]
+fn purging_a_trashed_task_leaves_a_subtask_that_is_not_in_the_trash_at_the_top_of_its_project() {
+    let mut world = World::new();
+    let parent = world.add("Ship release");
+    let gone = world.child_of(parent, "Old draft");
+    let live = world.child_of(parent, "Write notes");
+    let under = world.child_of(live, "Proofread");
+    let dropped = world.child_of(live, "Translate");
+    let deep = world.child_of(gone, "Keep this too");
+    world.apply(&trash_task(&world.snapshot, parent).unwrap());
+    // Each restored by itself, its parent still in the trash.
+    world.apply(&restore_task(&world.snapshot, live).unwrap());
+    world.apply(&trash_task(&world.snapshot, dropped).unwrap());
+    world.apply(&restore_task(&world.snapshot, deep).unwrap());
+    let before = world.snapshot.tasks.clone();
+
+    let edit = purge_task(&world.snapshot, parent).unwrap();
+    world.apply(&edit);
+    assert!(!world.snapshot.tasks.contains_key(&parent) && !world.snapshot.tasks.contains_key(&gone));
+    assert_eq!((world.task(live).parent_id, world.task(live).project_id), (None, world.work));
+    assert_eq!(world.task(deep).parent_id, None, "its parent went, so it is at the top too");
+    assert_eq!(world.task(under).parent_id, Some(live), "everything under it stays under it");
+    assert_eq!(world.task(dropped).parent_id, Some(live), "what is in the trash under it too");
+
+    world.apply(&edit.inverse());
+    assert_eq!(world.snapshot.tasks, before, "one undo takes it all back");
+}
+
 // ---------------------------------------------------------------------------------------
 // Moving
 // ---------------------------------------------------------------------------------------

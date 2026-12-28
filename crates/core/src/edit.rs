@@ -497,6 +497,10 @@ pub fn restore_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> 
 /// Removes a task from the current state, as emptying the trash does. Its content remains in
 /// the document's history and in backups.
 ///
+/// What is under it goes with it, but emptying the trash never takes what is not in it: a
+/// subtask restored by itself, or added on another device while this one trashed its parent,
+/// moves to the top of its project, with everything under it.
+///
 /// # Errors
 ///
 /// If the task is not loaded.
@@ -504,7 +508,14 @@ pub fn purge_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> {
     let task = snapshot.tasks.get(&id).ok_or(EditError::NotFound { kind: "task" })?;
     let mut builder = Builder::new(format!("Deleted {} from the trash", task.title));
 
-    for target in std::iter::once(task).chain(descendants(snapshot, id)) {
+    let kept = |target: &Task| task.is_deleted() && !target.is_deleted();
+    for target in std::iter::once(task).chain(descendants_until(snapshot, id, kept)) {
+        if kept(target) {
+            let mut freed = target.clone();
+            freed.parent_id = None;
+            builder.task(Transition::updated(target.clone(), freed));
+            continue;
+        }
         for completion in snapshot.completions.values() {
             if completion.task_id == target.id {
                 builder.completion(Transition::removed(completion.clone()));
@@ -706,6 +717,11 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
 /// Walks with a visited set, so an unrepaired parent cycle yields a finite list
 /// rather than hanging the caller.
 fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
+    descendants_until(snapshot, root, |_| false)
+}
+
+/// Every task beneath `root`, as [`descendants`], looking no further under one that `stop`s.
+fn descendants_until(snapshot: &Snapshot, root: TaskId, stop: impl Fn(&Task) -> bool) -> Vec<&Task> {
     let mut children: BTreeMap<TaskId, Vec<&Task>> = BTreeMap::new();
     for task in snapshot.tasks.values() {
         if let Some(parent) = task.parent_id {
@@ -719,7 +735,9 @@ fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
         for child in children.get(&id).into_iter().flatten() {
             if seen.insert(child.id) {
                 out.push(*child);
-                queue.push(child.id);
+                if !stop(child) {
+                    queue.push(child.id);
+                }
             }
         }
     }
