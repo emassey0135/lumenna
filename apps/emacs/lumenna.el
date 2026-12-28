@@ -1082,7 +1082,7 @@ DOC is its documentation."
 (lumenna-define-action lumenna-act-done ("mark_done" "mark_not_done")
   "Mark the task at point done, or not done if it is.")
 (lumenna-define-action lumenna-act-edit ("edit" "edit_task")
-  "Open the form of what is at point: a task's details, a block's fields.")
+  "Edit what is at point: a task's details, a block's fields, a reminder's time.")
 (defun lumenna-press (key)
   "Press KEY, a command of the shared table (\"delete\"), on the row at point.
 What it runs there is the core's, the same on every app; a row it runs

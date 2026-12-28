@@ -930,6 +930,14 @@ fn a_blocks_reminders_are_listed_added_and_removed_as_the_core_offers_them() {
     app.post(&["enter", "esc"]);
     assert_eq!(store.reminders_of(series.clone()).unwrap().reminders.len(), 1);
 
+    // Enter in the list changes when it goes off, from what it is set for, and it stays the same one.
+    app.post(&["focus:Reminders:", "enter", "text:5m after end", "enter"]);
+    let changed = automation::wait(Duration::from_secs(5), || {
+        let own = store.reminders_of(series.clone()).unwrap().reminders.remove(0);
+        (own.words == "5 minutes after it ends").then_some(own.id)
+    });
+    assert_eq!(changed, Some(own.reminders[0].id.clone()), "{:?}", store.reminders_of(series.clone()).unwrap());
+
     // Delete in the list removes it, and the default is back.
     app.post(&["focus:Reminders:", "delete"]);
     let after = store.reminders_of(series).unwrap();
@@ -2566,7 +2574,7 @@ fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
     app.post(&["cmd:142", "home", "context"]);
     choose_from_menu(&app, "Reminders...");
     let dialog = app.front();
-    for button in ["Add Reminder...", "Deliver On...", "Remove Reminder"] {
+    for button in ["Add Reminder...", "Change Time...", "Deliver On...", "Remove Reminder"] {
         assert!(dialog.iter().any(|l| l.contains(&format!("Button '{button}'"))), "{button}: {dialog:#?}");
     }
     assert!(unnamed(&dialog).is_empty(), "{:#?}", unnamed(&dialog));

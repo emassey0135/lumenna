@@ -285,14 +285,16 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("add_reminder", Assistant.text("when", `when`), Assistant.text("task", task), Assistant.text("block", block)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
-    @AppFunctionInstruction("Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.")
+    @AppFunctionInstruction("Changes when one of a task's or a block's own reminders goes off, which of the person's devices it goes off on, or both: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place.")
     suspend fun editReminder(
         @AppFunctionInstruction("The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
         reminder: String,
+        @AppFunctionInstruction("When it goes off instead, as `add_reminder` takes it: \"1h before\", \"at end\", \"tomorrow at 9am\".")
+        `when`: String? = null,
         @AppFunctionInstruction("`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.")
-        devices: String,
+        devices: String? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_reminder", Assistant.text("reminder", reminder), Assistant.text("devices", devices)))
+        Assistant.changeMade(assist("edit_reminder", Assistant.text("reminder", reminder), Assistant.text("when", `when`), Assistant.text("devices", devices)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.")

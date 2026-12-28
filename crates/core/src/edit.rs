@@ -110,6 +110,10 @@ pub enum EditError {
     /// A stored recurrence rule could not be used.
     #[error(transparent)]
     Recurrence(#[from] recur::RecurError),
+
+    /// A record that could not be: a reminder counted from what its target has not got.
+    #[error(transparent)]
+    Model(#[from] crate::model::ModelError),
 }
 
 /// One record's transition. `None` on either side means it did not exist.
@@ -2004,24 +2008,65 @@ pub fn trash_reminder(snapshot: &Snapshot, id: crate::id::ReminderId, descriptio
     Ok(Edit { description, changes: vec![Change::Reminder(Box::new(Transition::updated(reminder.clone(), trashed)))] })
 }
 
-/// Changes which devices a reminder fires on, said as `description`.
+/// Changes a reminder to `after`: when it goes off, which devices it goes off on. Said as
+/// `description`.
+///
+/// Set for another time, what was done with the time it was set for goes with that time, in the
+/// same change: what was dismissed or snoozed goes off at the new one, and a snooze never ends at
+/// the old. Only where the new time has gone by already does a reminder dealt with stay so,
+/// rather than come due at once.
 ///
 /// # Errors
 ///
-/// If the reminder is not loaded.
-pub fn deliver_reminder(
+/// If the reminder is not loaded, or `after` counts from what its target has not got.
+pub fn change_reminder(
     snapshot: &Snapshot,
-    id: crate::id::ReminderId,
-    delivery: crate::model::Delivery,
+    after: crate::model::Reminder,
+    now: &ZonedDateTime,
     description: String,
 ) -> Result<Edit, EditError> {
-    let reminder = snapshot.reminders.get(&id).ok_or(EditError::NotFound { kind: "reminder" })?;
-    if reminder.delivery == delivery {
+    let before = snapshot.reminders.get(&after.id).ok_or(EditError::NotFound { kind: "reminder" })?;
+    if *before == after {
         return Ok(Edit::nothing());
     }
-    let mut after = reminder.clone();
-    after.delivery = delivery;
-    Ok(Edit { description, changes: vec![Change::Reminder(Box::new(Transition::updated(reminder.clone(), after)))] })
+    // One no device could read back: the reminder would be gone.
+    if !after.trigger.anchor.applies_to(&after.target) {
+        return Err(crate::model::ModelError::AnchorNotApplicable { anchor: after.trigger.anchor }.into());
+    }
+    let mut changes = Vec::new();
+    if before.trigger != after.trigger {
+        changes = settle_acks(snapshot, &after, now);
+    }
+    changes.insert(0, Change::Reminder(Box::new(Transition::updated(before.clone(), after))));
+    Ok(Edit { description, changes })
+}
+
+/// What becomes of the acknowledgements of the reminder `after` was, now it is set for its new time.
+fn settle_acks(snapshot: &Snapshot, after: &crate::model::Reminder, now: &ZonedDateTime) -> Vec<Change> {
+    use crate::model::ReminderAction;
+    let acks: Vec<&ReminderAck> = snapshot.acks.values().filter(|ack| ack.reminder_id == after.id).collect();
+    if acks.is_empty() {
+        return Vec::new();
+    }
+    let mut changed = snapshot.clone();
+    changed.reminders.insert(after.id, after.clone());
+    let days: Vec<_> = acks.iter().map(|ack| ack.occurrence_date).collect();
+    let moments = crate::remind::set_moments(&changed, after.id, &days, now.time_zone());
+    // Nothing looks for a reminder further back than a day.
+    let since = now.timestamp().saturating_sub(jiff::SignedDuration::from_hours(24)).unwrap_or(jiff::Timestamp::MIN);
+    acks.into_iter()
+        .filter_map(|ack| {
+            let (at, set_for) = moments.get(&ack.occurrence_date)?;
+            let settled = if *at > now.timestamp() {
+                None
+            } else if *at < since || (ack.action == ReminderAction::Dismissed && ack.answers(*at, set_for.as_ref())) {
+                return None;
+            } else {
+                Some(ReminderAck { action: ReminderAction::Dismissed, acked_at: time::truncate(now.timestamp()), set_for: set_for.clone(), ..ack.clone() })
+            };
+            Some(Change::Ack(Box::new(Transition { before: Some(ack.clone()), after: settled })))
+        })
+        .collect()
 }
 
 /// Records what was done with one firing of a reminder, replacing what was done before: a
