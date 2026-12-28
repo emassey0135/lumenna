@@ -6,7 +6,7 @@
 // Chromium and Firefox keep Playwright's ephemeral contexts.
 
 import { test as base } from "@playwright/test";
-import type { Browser, BrowserContext } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,37 @@ async function emptyWebKit(
   });
   await page.close();
   return { context, directory };
+}
+
+/** Has everything the worker answers come `ms` late, in order, as from a busy one. */
+export async function slowWorker(page: Page, ms: number): Promise<void> {
+  await page.route(/\/src\/worker\.ts/, async (route) => {
+    const response = await route.fetch();
+    const shim =
+      `for(const to of [self,MessagePort.prototype]){const post=to.postMessage;` +
+      `to.postMessage=function(...a){setTimeout(()=>post.apply(this,a),${ms})};}\n`;
+    await route.fulfill({ response, body: shim + (await response.text()) });
+  });
+}
+
+/** Records everything the live region is given, since the announcer clears it again. */
+export async function record(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const announced: string[] = [];
+    (window as unknown as { announced: string[] }).announced = announced;
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        if ((change.target as Element).closest?.("[aria-live]")) {
+          for (const node of change.addedNodes) if (node.textContent) announced.push(node.textContent);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+/** What `record` has heard so far. */
+export function announced(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { announced: string[] }).announced);
 }
 
 export const test = base.extend<Fixtures>({

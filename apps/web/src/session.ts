@@ -8,7 +8,7 @@
 
 import * as Comlink from "comlink";
 import { useSyncExternalStore } from "react";
-import { core } from "./core";
+import { core, whenStopped } from "./core";
 import type { HeldView, Notice, Said, Screen, ShellEvent } from "./core";
 import { Side } from "./core";
 import { landOn, rowOf } from "./landing";
@@ -17,10 +17,14 @@ import { say } from "./say";
 let screen: Screen | undefined;
 let shownSeq = 0;
 let landed = 0;
+/** How many commands have gone to a place or a day (`ViewModel::went`), as last landed. */
+let went = 0;
+/** Whether one has, and focus is still to go to its list: a question it asked has focus first. */
+let going = false;
+/** How many answers have been refused (`ViewModel::refusals`), as last said. */
+let refusals = 0;
 /** Each side list's landing, as last landed. */
 const landedSides = new Map<Side, number>();
-/** A turn whose focus lands wherever focus is: a command that goes somewhere, Next Day. */
-let landAnywhere = false;
 const listeners = new Set<() => void>();
 
 /** Draws `next`, unless a newer screen is already drawn: a reply and a push can reach the page
@@ -34,6 +38,9 @@ function show(next: Screen, seq?: number): boolean {
   for (const listener of listeners) listener();
   return true;
 }
+
+/** The screen as the app last drew it, outside a component. */
+export const shown = (): Screen | undefined => screen;
 
 /** The screen as the app last drew it; undefined until the store is open. */
 export function useScreen(): Screen | undefined {
@@ -56,10 +63,13 @@ function download(name: string, data: BlobPart, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** A reminder due's own buttons: not its text, a button before them that opens what it is about. */
+const DUE_BUTTON = "[data-button]";
+
 /** The reminder `id` the page shows, its first button in focus: a notification's click. */
 function showReminder(id: string) {
   window.focus();
-  document.getElementById(`due-${id}`)?.querySelector("button")?.focus();
+  document.getElementById(`due-${id}`)?.querySelector<HTMLElement>(DUE_BUTTON)?.focus();
 }
 
 // A click on a notification the service worker showed comes back here (public/sw.js).
@@ -92,7 +102,7 @@ const dialogOpen = () => document.querySelector('[role="dialog"], [role="alertdi
 
 /** Whether the screen has a dialog of the app's open, which has focus and keeps it. */
 function appDialog(s: Screen): boolean {
-  return Boolean(s.asking || s.blockForm || s.proposal || s.reminders);
+  return Boolean(s.asking || s.blockForm || s.proposal || s.reminders || s.line);
 }
 
 /** Where focus was when the last dialog opened: where React Aria gives it back as it closes. */
@@ -143,20 +153,27 @@ function noteOpeners() {
   }).observe(document.body, { childList: true, subtree: true });
 }
 
+/** How many moves to a row the person has made (`Focus`). */
+let moves = 0;
+
 const mainTree = () => document.querySelector<HTMLElement>(".app > main [role='treegrid']");
 
 /**
  * Puts focus on the main list's row `key` if focus is still the list's to move, judged against
  * where it was when the turn arrived (`before`): on the same row of the list, lost (a row removed
- * under it), or given back by a dialog the turn closed, to where that dialog was opened from.
+ * under it), or given back by a dialog the turn closed, to where that dialog was opened from; or
+ * from `anywhere`, for a command that went to the place or the day.
  * Focus the person has taken anywhere else since — another row, the details, the sidebar, a
- * dialog of the page's own — stays, whenever they took it.
+ * dialog of the page's own — stays, whenever they took it, and so does a row chosen since, though
+ * focus was on it already (a dialog closing gave it back there).
  */
 async function land(key: string | undefined, anywhere: boolean, before: Element | null) {
   const inDialog = Boolean(before?.closest('[role="dialog"], [role="alertdialog"]'));
   const beforeRow = mainTree()?.contains(before) ? rowOf(before) ?? "" : undefined;
   const back = opener;
+  const moved = moves;
   const free = () => {
+    if (moves !== moved) return false;
     if (anywhere) return true;
     const now = document.activeElement;
     if (!now || now === document.body) return true;
@@ -176,13 +193,9 @@ async function land(key: string | undefined, anywhere: boolean, before: Element 
     await frame();
   }
   // The place may have changed: its list is drawn a frame or two later.
-  let tree = mainTree();
-  for (let tries = 0; tries < 10 && !tree; tries++) {
-    await frame();
-    tree = mainTree();
-  }
+  for (let tries = 0; tries < 10 && !mainTree(); tries++) await frame();
   // The row in hand now: a move the person reported since is the app's latest word.
-  await landOn(tree, screen?.focus ?? key, free);
+  await landOn(mainTree, screen?.focus ?? key, free);
 }
 
 /** Each list beside the main one: its row in hand, the element it lives in, and its row by key
@@ -206,7 +219,7 @@ function sides(s: Screen): [Side, HeldView, HTMLElement | null, (key: string | u
     ],
     [Side.Devices, s.devicesHeld, devices, (key) => (key ? devices?.querySelector<HTMLElement>(`[role="option"][data-key="${CSS.escape(key)}"]`) ?? null : null)],
     // A reminder due's first button.
-    [Side.Due, s.dueHeld, due, (key) => (key ? due?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"] button`) ?? null : null)],
+    [Side.Due, s.dueHeld, due, (key) => (key ? due?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"] ${DUE_BUTTON}`) ?? null : null)],
   ];
 }
 
@@ -236,31 +249,52 @@ async function landSide(within: () => HTMLElement | null, row: () => HTMLElement
   }
 }
 
+/** What was said last: each turn's words wait for those of the turn before. */
+let speaking: Promise<void> = Promise.resolve();
+
 /** Applies a turn: draws it, saves its files, shows its notifications, lands focus if the app
- * moved it, then says what it says, after focus so the move does not cut it off. A turn older
+ * moved it, then says what it says, after focus so the move does not cut it off, and after what
+ * the turn before says, which may still be landing. A turn older
  * than the screen drawn is dropped, but for one that came `early`, before the first screen was
  * drawn, whose screen that one already holds and whose files and words are still owed. */
-async function apply(turn: Said, early = false) {
+function apply(turn: Said, early = false): Promise<void> {
   const drawn = show(turn.screen, turn.seq);
-  if (!drawn && !early) return;
+  if (!drawn && !early) return Promise.resolve();
   for (const file of turn.files) download(file.name, file.bytes as Uint8Array<ArrayBuffer>, file.kind);
   for (const notice of turn.notices) notify(notice);
   const s = turn.screen;
-  const before = document.activeElement;
-  if (drawn && s.landing > landed) {
-    landed = s.landing;
-    const anywhere = landAnywhere;
-    landAnywhere = false;
-    if (!appDialog(s)) await land(s.focus ?? undefined, anywhere, before);
+  const said = [...turn.said];
+  if (drawn && s.refusals > refusals) {
+    refusals = s.refusals;
+    // Shown at its field, which a screen reader is told nothing of; a form's reason is an alert.
+    if (s.asking?.refusal) said.push(s.asking.refusal);
   }
-  for (const [side, held] of drawn ? sides(s) : []) {
+  const landing = drawn ? landTurn(s, document.activeElement) : Promise.resolve();
+  speaking = Promise.all([speaking, landing.catch(() => undefined)]).then(() => said.forEach(say));
+  return speaking;
+}
+
+/** Lands focus where a turn that drew `s` puts it, `before` being where it was as it came. */
+async function landTurn(s: Screen, before: Element | null) {
+  if (s.went > went) {
+    went = s.went;
+    // One of the screen's own buttons keeps focus, to be pressed again: Next day, Next day.
+    if (!before?.closest("[data-screen-actions]")) going = true;
+  }
+  if ((s.landing > landed || going) && !appDialog(s)) {
+    const anywhere = going;
+    going = false;
+    landed = s.landing;
+    await land(s.focus ?? undefined, anywhere, before);
+  }
+  landed = Math.max(landed, s.landing);
+  for (const [side, held] of sides(s)) {
     if (held.landing <= (landedSides.get(side) ?? 0)) continue;
     landedSides.set(side, held.landing);
     // The list and its row in hand as drawn by the time it lands: a later turn may have moved it.
     const now = () => sides(screen ?? s).find(([named]) => named === side)!;
     await landSide(() => now()[2], () => now()[3](now()[1].focus ?? undefined), before);
   }
-  for (const sentence of turn.said) say(sentence);
 }
 
 /** Starts drawing, once the store is open, and listens for the turns the network brings. */
@@ -273,6 +307,8 @@ export async function start(): Promise<void> {
   const first = await core.now();
   const s = first.screen;
   landed = s.landing;
+  went = s.went;
+  refusals = s.refusals;
   landedSides.set(Side.Sidebar, s.sidebarHeld.landing);
   landedSides.set(Side.Reminders, s.remindersHeld.landing);
   landedSides.set(Side.Devices, s.devicesHeld.landing);
@@ -280,6 +316,16 @@ export async function start(): Promise<void> {
   const waiting = early;
   early = undefined;
   for (const turn of waiting) await apply(turn, true);
+}
+
+/** Told once the core has stopped (`onStopped`), the page's one way of hearing it. */
+let stopped = () => {};
+
+/** Calls `then` if the core stops: its module trapped, or its worker is gone. Nothing sent is
+ * answered or saved from then on. */
+export function onStopped(then: () => void) {
+  stopped = then;
+  whenStopped(then);
 }
 
 let inFlight = 0;
@@ -290,6 +336,10 @@ async function tracked(sending: Promise<Said>): Promise<Said> {
   try {
     // Every turn it left has been applied as it came, through the listener.
     return await sending;
+  } catch (error) {
+    // The app says itself what it refuses; an event that fails is the core gone.
+    stopped();
+    throw error;
   } finally {
     if (--inFlight === 0) {
       const waiting = whenSettled;
@@ -300,10 +350,9 @@ async function tracked(sending: Promise<Said>): Promise<Said> {
 }
 
 /** Sends what the person did. Its turns are applied as every turn is; the screen once the app is
- * still is handed back too, for a form that keeps its own value while typing is on its way. With
- * `land`, the first landing it leads to puts focus in the list wherever focus is. */
-export function send(event: ShellEvent, options?: { land?: boolean }): Promise<Said> {
-  if (options?.land) landAnywhere = true;
+ * still is handed back too, for a form that keeps its own value while typing is on its way. */
+export function send(event: ShellEvent): Promise<Said> {
+  if (event.tag === "Focus") moves++;
   return tracked(core.send(event));
 }
 
@@ -325,5 +374,8 @@ export function settled(): Promise<void> {
 /** Takes in what another tab or process wrote, or a new minute: what it leaves is applied as
  * every turn is. */
 export function refresh(): Promise<void> {
-  return core.tick();
+  return core.tick().catch((error) => {
+    stopped();
+    throw error;
+  });
 }

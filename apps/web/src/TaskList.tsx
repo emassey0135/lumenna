@@ -11,18 +11,17 @@
 // place — and only then is the change said, as every turn is (session.ts).
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
 import { Button, Collection, Tree, TreeItem, TreeItemContent } from "react-aria-components";
-import type { Key, Selection } from "react-aria-components";
+import type { Key } from "react-aria-components";
 import type { Screen, ShellEvent, ShortAction, ShownItem } from "./core";
 import { ActionKind, Syntax } from "./core";
 import { CompletingField } from "./Completing";
-import { actOn, byKind, keyPressed, rowShown, sharedKey, shortActions } from "./actions";
+import { actOn, byKind, keyPressed, rowShown, shortActions } from "./actions";
 import { useCommand } from "./commands";
-import { asksForMenu, RowMenu } from "./RowMenu";
-import { rowKey } from "./landing";
+import { RowMenu } from "./RowMenu";
+import { useRows } from "./rows";
 import { say } from "./say";
-import { send } from "./session";
+import { send, settled, shown } from "./session";
 import { nest } from "./tree";
 import type { Node } from "./tree";
 import { EmojiMark } from "./Emoji";
@@ -40,7 +39,7 @@ export function TaskList(props: { screen: Screen }) {
   const [filter, setFilter] = useState(screen.query);
   const tree = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
-  const [menu, setMenu] = useState(false);
+  const rows = useRows(screen.focus, (id) => items.some((item) => item.row.id === id));
 
   // A new place starts from its own query. Compared by what the place is: every turn brings a
   // new object, and resetting on each put the field back to the app's answer for earlier typing,
@@ -50,19 +49,10 @@ export function TaskList(props: { screen: Screen }) {
 
   const nodes = useMemo(() => nest(items, (item) => item.row.id, (item) => item.row.depth), [items]);
   const expanded = useMemo(() => new Set<Key>(items.filter((item) => item.row.expanded).map((item) => item.row.id)), [items]);
-  // The same keys while the row in hand is the same: a new array each time is a new selection
-  // to React Aria, which says "… selected" for each while the tree has focus.
-  const selected = useMemo(() => (screen.focus ? [screen.focus] : []), [screen.focus]);
   const inHand = items.find((item) => item.row.id === screen.focus);
 
   /** Sends `event`; what comes back lands focus and is said as every turn is (session.ts). */
   const act = (event: ShellEvent) => void send(event);
-
-  /** Presses a shared key on the row `id`, with that row in hand. */
-  const onRow = async (id: string, pressed: string) => {
-    await send({ tag: "Focus", value0: id });
-    act(keyPressed(pressed));
-  };
 
   // Filter Tasks: the filter, all of it selected so typing replaces it, where the place has one.
   useCommand("filter", () => {
@@ -81,34 +71,6 @@ export function TaskList(props: { screen: Screen }) {
   useCommand("put-in-block", onSelected("put-in-block"), 1);
   useCommand("move-to-project", onSelected("move-to-project"), 1);
 
-  const keys = (event: KeyboardEvent) => {
-    const id = rowKey(event);
-    if (!id || !items.some((item) => item.row.id === id)) return;
-    if (asksForMenu(event)) {
-      event.preventDefault();
-      void send({ tag: "Focus", value0: id }).then(() => setMenu(true));
-      return;
-    }
-    const pressed = sharedKey(event);
-    if (!pressed) return;
-    event.preventDefault();
-    event.stopPropagation();
-    void onRow(id, pressed);
-  };
-
-  const rightClick = (event: MouseEvent) => {
-    const id = rowKey(event);
-    if (!id) return;
-    event.preventDefault();
-    void send({ tag: "Focus", value0: id }).then(() => setMenu(true));
-  };
-
-  const choose = (selection: Selection) => {
-    if (selection === "all") return;
-    const [chosen] = [...selection];
-    if (chosen !== undefined) void send({ tag: "Focus", value0: String(chosen) });
-  };
-
   // Left and Right fold a row: the row's own Expand or Collapse, run through the app.
   const fold = (keys: Set<Key>) => {
     const changed = items.find((item) => item.row.expanded != null && item.row.expanded !== keys.has(item.row.id));
@@ -124,8 +86,8 @@ export function TaskList(props: { screen: Screen }) {
         <RowMenu
           actions={shortActions(list, inHand)}
           onAction={(action: ShortAction) => inHand && act(actOn(rowShown(inHand.row.id), action))}
-          isOpen={menu}
-          onOpenChange={setMenu}
+          isOpen={rows.menu}
+          onOpenChange={rows.setMenu}
         />
       </div>
       {filterable && (
@@ -139,10 +101,13 @@ export function TaskList(props: { screen: Screen }) {
             setFilter(text);
             void send({ tag: "Filter", value0: text });
           }}
-          onEnter={() => {
-            // Finishing the filter says what it found, then goes to it.
-            if (!list) return;
-            say(list.refusal ?? list.readback);
+          onEnter={async () => {
+            // Finishing the filter says what it found, then goes to it: what the line as typed
+            // found, which may still be on its way.
+            await settled();
+            const found = shown()?.list;
+            if (!found) return;
+            say(found.refusal ?? found.readback);
             tree.current?.querySelector<HTMLElement>('[role="row"]')?.focus();
           }}
         />
@@ -151,21 +116,15 @@ export function TaskList(props: { screen: Screen }) {
       <p className="quiet" id="readback">
         {list?.refusal ?? (items.length > 0 ? list?.readback : "")}
       </p>
-      {/* Space and Delete are caught on the way down, before the tree takes Space for selection. */}
-      <div onKeyDownCapture={keys} onContextMenu={rightClick}>
+      <div {...rows.around}>
         <Tree
           ref={tree}
           aria-label={screen.title}
           aria-describedby="readback"
           items={nodes}
-          selectionMode="single"
-          selectionBehavior="replace"
-          disallowEmptySelection
-          selectedKeys={selected}
-          onSelectionChange={choose}
+          {...rows.tree}
           expandedKeys={expanded}
           onExpandedChange={fold}
-          onAction={(key) => void onRow(String(key), "open")}
           renderEmptyState={() => <p className="quiet">{list?.empty}</p>}
         >
           {function item(node: Node<ShownItem>) {

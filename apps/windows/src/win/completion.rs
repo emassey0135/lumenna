@@ -19,6 +19,7 @@ use windows::Win32::UI::Controls::{EM_GETSEL, EM_POSFROMCHAR, EM_REPLACESEL, EM_
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_CONTROL, VK_DOWN, VK_MENU, VK_SHIFT, VK_SPACE,
 };
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, PostMessageW,
@@ -143,7 +144,8 @@ fn caret_point(edit: HWND, text: &str, units: usize) -> POINT {
     } else {
         POINT { x: i32::from(controls::low_word(packed) as i16), y: i32::from(controls::high_word(packed) as i16) }
     };
-    point.y += 20;
+    // Under its line.
+    point.y += 20 * unsafe { GetDpiForWindow(edit) }.max(96) as i32 / 96;
     unsafe {
         let _ = ClientToScreen(edit, &mut point);
     }

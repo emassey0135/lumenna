@@ -2258,3 +2258,299 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     assert!(offered.is_some(), "Autumn is offered: {:#?}", app.front());
     app.post(&["esc"]);
 }
+
+// ---------------------------------------------------------------------------------------
+// Dialogs and the window met from outside
+// ---------------------------------------------------------------------------------------
+
+/// Sent as the shortcuts from anywhere are, with their numbers (`HotKind::number`), and as the
+/// notification area sends a menu asked for (`src/win/tray.rs`).
+const HOTKEY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
+const SHOW: usize = 1;
+const QUICK_ADD: usize = 2;
+const TRAY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 4;
+
+fn send_window(app: &App, message: u32, wparam: usize, lparam: isize) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(app.window), message, WPARAM(wparam), LPARAM(lparam));
+    }
+    std::thread::sleep(automation::SETTLE);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn quick_add_asked_for_again_is_the_one_already_open_as_typed() {
+    let app = App::launch(|_| {});
+    let title = lumenna_records::fields::quick_add_words(false).title;
+    send_window(&app, HOTKEY, QUICK_ADD, 0);
+    app.post(&["text:Call Sam"]);
+    send_window(&app, HOTKEY, QUICK_ADD, 0);
+    assert_eq!(app.automation.count_titled(&title), 1, "one dialog");
+    assert!(app.focus().contains("Call Sam"), "with what was typed: {}", app.focus());
+    app.post(&["enter"]);
+    assert!(app.says(|s| s.contains("Call Sam")), "{}", app.status());
+    assert_eq!(app.automation.count_titled(&title), 0, "and it closes");
+    assert_eq!(app.store().list_tasks("").unwrap().rows.len(), 1);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn showing_lumenna_with_a_dialog_open_puts_focus_back_in_the_dialog() {
+    let app = App::launch(|_| {});
+    app.post(&["cmd:101"]);
+    let dialog = app.automation.front(app.window);
+    assert!(dialog != app.window, "New Block opened");
+    // Gone to another program, which here is the desktop's own window.
+    let desktop = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.expect("the taskbar");
+    app.automation.activate(desktop);
+    send_window(&app, HOTKEY, SHOW, 0);
+    let back = automation::wait(Duration::from_secs(5), || {
+        let focus = app.automation.focused(app.window);
+        (!focus.is_invalid() && app.automation.front(app.window) == dialog).then_some(())
+    });
+    assert!(back.is_some(), "focus is in New Block: {}", app.focus());
+    app.post(&["esc"]);
+}
+
+/// Whether Windows' apps are light, as Settings keeps it, put back as it was when dropped.
+struct AppsLight(Option<u32>);
+
+impl AppsLight {
+    const KEY: windows::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    const NAME: windows::core::PCWSTR = w!("AppsUseLightTheme");
+
+    fn now() -> Option<u32> {
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+        let (mut value, mut size) = (0u32, 4u32);
+        let read = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME, RRF_RT_REG_DWORD, None, Some((&raw mut value).cast()), Some(&mut size))
+        };
+        read.is_ok().then_some(value)
+    }
+
+    fn set(light: Option<u32>) {
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegDeleteKeyValueW, RegSetKeyValueW};
+        unsafe {
+            let _ = match light {
+                Some(value) => RegSetKeyValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME, REG_DWORD.0, Some((&raw const value).cast()), 4),
+                None => RegDeleteKeyValueW(HKEY_CURRENT_USER, Self::KEY, Self::NAME),
+            };
+        }
+    }
+}
+
+impl Drop for AppsLight {
+    fn drop(&mut self) {
+        Self::set(self.0);
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_dialog_open_as_windows_turns_dark_turns_dark_too() {
+    let _theme = AppsLight(AppsLight::now());
+    AppsLight::set(Some(1));
+    let app = App::launch(|_| {});
+    app.post(&["cmd:101"]);
+    AppsLight::set(Some(0));
+    // Sent, as Windows sends it: it cannot be posted.
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETTINGCHANGE};
+        SendMessageW(app.window, WM_SETTINGCHANGE, None, None);
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let wrong = not_dark(&app, app.automation.front(app.window), "New Block");
+    app.post(&["esc"]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Makes the main window as small as it goes.
+fn smallest(app: &App) {
+    use windows::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+    unsafe { SetWindowPos(app.window, None, 0, 0, 1, 1, SWP_NOMOVE | SWP_NOZORDER) }.unwrap();
+    std::thread::sleep(automation::SETTLE);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn every_field_and_button_of_the_details_is_in_view_with_focus_however_small_the_window() {
+    let app = App::launch(|lumenna| add(lumenna, "Write report"));
+    for size in ["the size it opens at", "its smallest"] {
+        if size == "its smallest" {
+            smallest(&app);
+        }
+        app.post(&[GO_TASKS, "home", "f6"]);
+        let first = app.automation.focused(app.window);
+        let pane = automation::dialog_of(first);
+        let mut seen = Vec::new();
+        while automation::dialog_of(app.automation.focused(app.window)) == pane && seen.len() < 60 {
+            let control = app.automation.focused(app.window);
+            let line = app.focus();
+            assert_eq!(automation::seen(control), automation::place(control), "at {size}: {line} has focus and is not all in view");
+            seen.push(line);
+            app.post(&["tab"]);
+        }
+        assert!(seen.iter().any(|line| line.starts_with("Button 'Save'")) && seen.iter().any(|line| line.starts_with("Button 'Actions...'")), "{seen:#?}");
+        // Back at the title, the top of the pane is in view again.
+        app.post(&[GO_TASKS, "home", "f6"]);
+        assert!(app.focus().starts_with("Edit 'Title:'"), "{}", app.focus());
+        assert_eq!(automation::seen(first), automation::place(first), "at {size}: the title is in view");
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn every_button_of_the_toolbar_is_in_view_however_narrow_the_window() {
+    let app = App::launch(|_| {});
+    for size in ["the size it opens at", "its smallest"] {
+        if size == "its smallest" {
+            smallest(&app);
+        }
+        let bar = app.automation.place_of(app.window, "ToolBar 'Commands'").expect("the toolbar");
+        for name in toolbar(&app) {
+            let button = app.automation.place_after(app.window, "ToolBar 'Commands'", &format!("Button '{name}'")).unwrap();
+            assert!(
+                button.left >= bar.left && button.right <= bar.right && button.top >= bar.top && button.bottom <= bar.bottom,
+                "at {size}: {name} is at {button:?}, outside {bar:?}"
+            );
+        }
+        let list = app.automation.place_of(app.window, "Tree 'The Day'").expect("the day");
+        assert!(bar.bottom <= list.top, "at {size}: the list is under the toolbar: {bar:?} {list:?}");
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_blocks_energy_then_is_a_choice_that_is_kept() {
+    let app = App::launch(|lumenna| {
+        let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), hours: Some("best".to_owned()), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    let choices = lumenna_records::block_form().into_iter().find(|f| f.key == "hours").unwrap().options;
+    let title = |id: &str| choices.iter().find(|c| c.id == id).unwrap().title.clone();
+    app.post(&["cmd:142", "home", "enter"]);
+    automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Change Deep work")).then_some(())).expect("the form opens");
+    app.post(&["focus:Energy then:"]);
+    assert!(app.focus().starts_with("ComboBox 'Energy then:'") && app.focus().contains(&title("best")), "{}", app.focus());
+    app.post(&["end", "enter"]);
+    let store = app.store();
+    let id = store.list_blocks().unwrap().rows[0].id.clone();
+    let last = choices.last().unwrap().id.clone();
+    let kept = automation::wait(Duration::from_secs(5), || {
+        let hours = store.show_block(&id).unwrap().hours.unwrap_or_default();
+        (hours == last).then_some(())
+    });
+    assert!(kept.is_some(), "{last}: {:?}", store.show_block(&id).unwrap().hours);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
+    let app = App::launch(|lumenna| {
+        let now = lumenna_core::time::now();
+        for (byte, name) in [(3, "Phone"), (4, "Tablet")] {
+            let device = lumenna_core::model::Device {
+                node_id: lumenna_core::id::NodeId::from_bytes([byte; 32]),
+                name: name.to_owned(),
+                platform: "android".to_owned(),
+                paired_at: now,
+                last_seen: now,
+                schema: lumenna_core::model::SCHEMA_VERSION,
+            };
+            lumenna.store().write(|docs| docs.put_device(&device, None)).unwrap();
+        }
+        let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+        let series = lumenna.list_blocks().unwrap().rows[0].id.clone();
+        lumenna.add_reminder(series, "end".to_owned(), 0).unwrap();
+    });
+    app.post(&["cmd:142", "home", "context"]);
+    choose_from_menu(&app, "Reminders...");
+    let dialog = app.front();
+    for button in ["Add Reminder...", "Deliver On...", "Remove Reminder"] {
+        assert!(dialog.iter().any(|l| l.contains(&format!("Button '{button}'"))), "{button}: {dialog:#?}");
+    }
+    assert!(unnamed(&dialog).is_empty(), "{:#?}", unnamed(&dialog));
+    fits_and_nothing_overlaps(&app, "Reminders");
+    let store = app.store();
+    let series = store.list_blocks().unwrap().rows[0].id.clone();
+    app.post(&["invoke:Remove Reminder"]);
+    let removed = automation::wait(Duration::from_secs(5), || {
+        store.reminders_of(series.clone()).unwrap().reminders.iter().all(|r| !r.own).then_some(())
+    });
+    assert!(removed.is_some(), "{:?}", store.reminders_of(series).unwrap());
+    app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_reminder_dealt_with_elsewhere_takes_its_notification_away() {
+    use windows::UI::Notifications::ToastNotificationManager;
+    use windows::core::HSTRING;
+
+    const ID: &str = "dev.emassey0135.Lumenna.UiTest";
+    let due = jiff::ZonedDateTime::now().checked_sub(jiff::Span::new().minutes(1)).unwrap();
+    let app = App::launch_with(&[("LUMENNA_APP_ID", ID)], |lumenna| {
+        lumenna.set_setting("reminders", "true").unwrap();
+        lumenna.add_task(&format!("Call the bank {} at {}", due.date(), due.strftime("%H:%M"))).unwrap();
+        let task = lumenna.list_tasks("").unwrap().rows[0].id.clone();
+        lumenna.add_reminder(task, "due".to_owned(), 0).unwrap();
+        let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(3)).unwrap();
+        let settings = lumenna.path().join("device-settings");
+        let mut text = std::fs::read_to_string(&settings).unwrap_or_default();
+        text.push_str(&format!("reminders-delivered\t{since}\n"));
+        std::fs::write(&settings, text).unwrap();
+    });
+    let history = ToastNotificationManager::History().unwrap();
+    let showing = || history.GetHistoryWithId(&HSTRING::from(ID)).and_then(|toasts| toasts.Size()).unwrap_or(0);
+    let shown = automation::wait(Duration::from_secs(15), || (showing() > 0).then_some(()));
+    // As the phone does, its change synced here.
+    let store = app.store();
+    let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(5)).unwrap();
+    for reminder in store.reminders_due(since.to_string(), None).unwrap().due {
+        store.dismiss_reminder(reminder.key, reminder.occurrence).unwrap();
+    }
+    let gone = automation::wait(Duration::from_secs(30), || (showing() == 0).then_some(()));
+    let _ = history.ClearWithId(&HSTRING::from(ID));
+    windows_registry_forget(ID);
+    assert!(shown.is_some(), "a toast was shown");
+    assert!(gone.is_some(), "and taken away once dismissed");
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_running_timer_can_be_paused_or_stopped_from_the_notification_area() {
+    let today = today_clear_of_midnight();
+    let app = App::launch(|lumenna| {
+        let deep = all_day(lumenna, today);
+        let task = lumenna.add_task("Write report").unwrap().task.unwrap().id;
+        lumenna.assign(&task, &deep, Some(today.to_string()), Some(30)).unwrap();
+        lumenna.toggle_timer(None).unwrap();
+    });
+    let store = app.store();
+    assert!(store.timer_control(None).unwrap().timer.is_some(), "one runs");
+    let words = lumenna_app::words::shell_words(lumenna_app::Capitals::Title, lumenna_app::words::ThisDevice::Computer);
+    send_window(&app, TRAY, 0, windows::Win32::UI::WindowsAndMessaging::WM_CONTEXTMENU as isize);
+    let items = app.automation.menu_items();
+    let at = |name: &str| items.iter().position(|item| item.contains(&format!("'{name}")));
+    assert_eq!(at(&words.pause_timer).map(|pause| pause + 1), at("Stop Timer"), "{items:#?}");
+    choose_from_menu(&app, &words.pause_timer);
+    let paused = automation::wait(Duration::from_secs(5), || store.timer_control(None).unwrap().timer.is_none().then_some(()));
+    assert!(paused.is_some(), "it is paused");
+    assert!(app.says(|said| said.starts_with("Paused timer")), "{}", app.status());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_place_renamed_elsewhere_keeps_focus_in_its_list() {
+    let app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+        add(lumenna, "Prune roses #Garden");
+    });
+    // Today, Upcoming, Tasks, Projects, Inbox, Garden; then its list.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "f6"]);
+    assert!(app.focus().starts_with("Tree 'Garden'"), "{}", app.focus());
+    app.store().rename_project("Garden", "Allotment").unwrap();
+    assert!(app.lands(|focus| focus.starts_with("Tree 'Allotment'") && focus.contains("Prune roses")), "{}", app.focus());
+}

@@ -145,28 +145,14 @@ impl Sidebar {
                 // as the context menu's does, and its Rename. Where there is none, as for the
                 // Inbox, the app says why.
                 let key = unsafe { &*(lparam.0 as *const NMTVKEYDOWN) }.wVKey;
-                let kind = match key {
-                    // What Delete runs is the core's (`keys::runs`).
-                    k if k == VK_DELETE.0 => {
-                        if let Some(entry) = self.selected().filter(|entry| !entry.offered.is_empty()) {
-                            app.crux.send(ShellEvent::Hold(Side::Sidebar, entry.key()));
-                            app.crux.send(ShellEvent::Key("delete".into()));
-                        }
-                        return Some(1);
-                    }
-                    k if k == VK_F2.0 => ActionKind::Rename,
+                let runs = match key {
+                    k if k == VK_DELETE.0 => "delete",
+                    k if k == VK_F2.0 => "rename",
                     _ => return Some(0),
                 };
-                if let Some(entry) = self.selected() {
-                    match actions::of_kind(&entry.offered, &[kind]) {
-                        Some(action) => self.act(app, &entry, action),
-                        // A heading has no actions, and stays quiet.
-                        None if !entry.offered.is_empty() => {
-                            app.crux.send(ShellEvent::Hold(Side::Sidebar, entry.key()));
-                            app.crux.send(ShellEvent::Run(vec![kind]));
-                        }
-                        None => {}
-                    }
+                // A heading has no actions, and stays quiet.
+                if let Some(entry) = self.selected().filter(|entry| !entry.offered.is_empty()) {
+                    app.crux.send(ShellEvent::KeyOn(ActingOn::Held(Side::Sidebar, entry.key()), runs.to_owned()));
                 }
                 Some(1)
             }

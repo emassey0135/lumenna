@@ -47,7 +47,7 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_SETCHECK, BM_SETSTATE, BS_GROUPBOX, BS_TYPEMASK, ES_MULTILINE, EnumChildWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetMenuBarInfo, GetMenuStringW,
+    BM_SETCHECK, BM_SETSTATE, BS_GROUPBOX, BS_TYPEMASK, ES_MULTILINE, EnumChildWindows, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenuBarInfo, GetMenuStringW,
     GetWindowLongW, GetWindowRect, GetWindowTextLengthW, HMENU, MENUBARINFO, MF_BYPOSITION, OBJID_MENU, PRF_CLIENT, PRF_ERASEBKGND,
     SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_GETFONT, WM_KILLFOCUS, WM_NCPAINT, WM_PAINT,
@@ -185,9 +185,7 @@ pub fn scroll_bar(hwnd: HWND) {
 }
 
 fn control(hwnd: HWND) {
-    let mut name = [0u16; 64];
-    let length = unsafe { GetClassNameW(hwnd, &mut name) };
-    let class = String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)]);
+    let class = controls::class(hwnd);
     let dark = on();
     // `None` restores the class's own theme.
     let theme = |theme: Option<PCWSTR>, list: Option<PCWSTR>| unsafe {
@@ -230,6 +228,8 @@ fn control(hwnd: HWND) {
             }
         }
         "SysTabControl32" => turn(hwnd, dark, BACKGROUND),
+        // The details pane, where it scrolls.
+        "LumennaPane" if unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_VSCROLL.0 != 0 => scroll_bar(hwnd),
         "SysDateTimePick32" | "msctls_updown32" | "SysMonthCal32" | "msctls_hotkey32" => turn(hwnd, dark, FIELD),
         _ => {}
     }
@@ -333,9 +333,7 @@ unsafe extern "system" fn turned_round(hwnd: HWND, message: u32, wparam: WPARAM,
 const FRAME: i32 = 3;
 
 fn group_box(hwnd: HWND) -> bool {
-    let mut name = [0u16; 16];
-    let length = unsafe { GetClassNameW(hwnd, &mut name) }.max(0) as usize;
-    String::from_utf16_lossy(&name[..length]) == "Button" && unsafe { GetWindowLongW(hwnd, GWL_STYLE) } & BS_TYPEMASK == BS_GROUPBOX
+    controls::class(hwnd) == "Button" && unsafe { GetWindowLongW(hwnd, GWL_STYLE) } & BS_TYPEMASK == BS_GROUPBOX
 }
 
 fn white() -> HBRUSH {

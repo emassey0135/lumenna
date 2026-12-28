@@ -477,14 +477,15 @@ impl App {
         self.lumenna.generation()
     }
 
-    /// A number that moves whenever another tab or process has written.
+    /// The timer running, as a menu bar's item says it: its task, then what is left of the
+    /// planned length, else how long so far ("Essay, 12 minutes left"). None while none runs.
     ///
     /// # Errors
     ///
     /// If the store cannot be read.
-    pub fn outside_version(&self) -> Result<f64, LumennaError> {
-        // A JavaScript number holds this exactly: it is SQLite's data_version, a counter.
-        Ok(self.lumenna.outside_version()? as f64)
+    pub fn timer_line(&self) -> Result<Option<String>, LumennaError> {
+        let control = self.lumenna.timer_control(None)?;
+        Ok(control.timer.is_some().then(|| lumenna_app::glance::control_value(&control, jiff::Timestamp::now())))
     }
 }
 

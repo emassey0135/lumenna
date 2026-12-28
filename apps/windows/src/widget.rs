@@ -13,15 +13,15 @@ use serde_json::{Value, json};
 
 /// The small card: what is happening now, and the timer running.
 pub const SMALL: &str = include_str!("widget/small.json");
-/// The medium card: what is happening now, the next block, and what is due, each with its
-/// Mark Done.
+/// The medium card: what is happening now, the timer running, the next block, what is due, each
+/// with its Mark Done, how energy is today with Energy Today, and New Task.
 pub const MEDIUM: &str = include_str!("widget/medium.json");
 
 /// The verb a task's Mark Done sends back, with the task's `id` as its data.
 pub const COMPLETE: &str = "complete";
 
-/// The verb New Task sends back (the glance's `NewTask` part, Today's alone), with the launch
-/// shortcut's `id` as its data: the app is started on it, as the Jump List starts it.
+/// The verb New Task and Energy Today send back (the glance's `NewTask` and `Energy` parts, Today's
+/// alone), with the launch shortcut's `id` as its data: the app is started on it, as the Jump List starts it.
 pub const LAUNCH: &str = "launch";
 
 /// New Task's name on the card: its launch shortcut's, in Title Case, as Windows writes a button.
@@ -56,6 +56,8 @@ pub fn data(entry: &GlanceEntry, now: Timestamp) -> Value {
             "colour": if task.overdue { "Attention" } else { "Default" },
             "done": entry.mark_done,
         })).collect::<Vec<_>>(),
+        "energy": entry.energy.text,
+        "check_in": entry.check_in,
         "new_task": new_task(),
     })
 }
@@ -69,8 +71,8 @@ pub fn completing(verb: &str, data: &str) -> Option<String> {
     data["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
-/// The launch shortcut a press of New Task names, if `verb` is New Task's and it names one the
-/// core has: a card is drawn from data, so what comes back is checked rather than started on.
+/// The launch shortcut a press of New Task or Energy Today names, if `verb` is theirs and it names
+/// one the core has: a card is drawn from data, so what comes back is checked rather than started on.
 pub fn launching(verb: &str, data: &str) -> Option<String> {
     if verb != LAUNCH {
         return None;
@@ -193,6 +195,30 @@ mod tests {
         assert_eq!(card["colour"], "Attention");
         assert_eq!(card["done"], shown.mark_done);
         assert_eq!(card["done"], "Mark Done", "Title Case, as Windows writes a button");
+    }
+
+    #[test]
+    fn every_part_of_today_is_on_the_medium_card() {
+        use lumenna_records::glance::{GlancePart, widgets};
+        let binding = |part: GlancePart| match part {
+            GlancePart::Headline => &["${headline.title}", "${timer.text}"][..],
+            GlancePart::Next => &["${next.text}"],
+            GlancePart::Due => &["${due}"],
+            GlancePart::Tasks => &["${tasks}"],
+            GlancePart::Energy => &["${energy}", "${check_in}", "energy-today"],
+            GlancePart::NewTask => &["${new_task}", "new-task"],
+        };
+        let today = widgets().into_iter().max_by_key(|widget| widget.parts.len()).unwrap();
+        for part in today.parts {
+            for text in binding(part) {
+                assert!(MEDIUM.contains(text), "{part:?} is drawn from {text}");
+            }
+        }
+        let shown = entry(GlanceMoment { energy: "low".to_owned(), ..moment("2026-10-25T09:00:00Z") });
+        let data = data(&shown, at("2026-10-25T09:00:00Z"));
+        assert_eq!(data["energy"], "Energy, Low today");
+        assert_eq!(data["check_in"], "Energy Today");
+        assert_eq!(launching(LAUNCH, r#"{"id":"energy-today"}"#).as_deref(), Some("energy-today"));
     }
 
     #[test]

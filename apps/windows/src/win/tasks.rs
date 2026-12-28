@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use lumenna_app::ViewModel;
 use lumenna_app::lines::Lines;
+use lumenna_app::screen_actions::screen_action_ids;
 use lumenna_ffi::ShellEvent;
 use lumenna_records::{RowView, Syntax};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
@@ -33,8 +34,7 @@ const TREE: u16 = 401;
 pub struct TaskList {
     pub place: Place,
     trash: bool,
-    /// Whether the place lists under a filter: not the trash, History, Upcoming, the review or the
-    /// time report, which list what they hold.
+    /// Whether the place lists under a filter: not the trash, say, which lists what it holds.
     filtered: bool,
     label: HWND,
     filter: HWND,
@@ -50,7 +50,8 @@ pub struct TaskList {
 impl TaskList {
     pub fn create(_app: &App, pane: HWND, place: Place) -> Rc<Self> {
         let trash = place == Place::Trash;
-        let filtered = !matches!(place, Place::Trash | Place::History | Place::Upcoming | Place::Review | Place::Report);
+        // The core's to say, before the place's own view comes.
+        let filtered = screen_action_ids(Some(&place), false, false).contains(&"filter");
         // The core's words, with an access key clear of the menu bar's letters.
         let words = lumenna_records::fields::quick_add_words(false);
         let label = controls::create(pane, WC_STATICW, &format!("{}:", crate::devices::marked(&words.filter, 'r', '&')), 0, 0, 0);
@@ -61,9 +62,7 @@ impl TaskList {
         completion::attach(filter, Syntax::Filter);
         let readback = controls::create(pane, WC_STATICW, "", SS_NOPREFIX.0, 0, 0);
         let rows = Rows::create(pane, TREE, &place.title(), !trash);
-        // The trash is everything deleted, History everything done lately, Upcoming the days ahead,
-        // the review what is due for a second look, and nothing else:
-        // there is no filter to change.
+        // A place that lists only what it holds, such as the trash, has no filter to change.
         controls::show(label, filtered);
         controls::show(filter, filtered);
         Rc::new(Self { place, trash, filtered, label, filter, readback, rows, filled: Cell::new(false), filling: Cell::new(false) })
@@ -104,7 +103,7 @@ impl TaskList {
         self.rows.draw(app, shown, view.focus.as_deref(), landed);
     }
 
-    /// Whether it has a filter to change: not the trash, History, Upcoming or the review.
+    /// Whether it has a filter to change.
     pub fn has_filter(&self) -> bool {
         self.filtered
     }

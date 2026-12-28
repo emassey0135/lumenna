@@ -121,6 +121,44 @@ class TaskListTest(unittest.TestCase):
         self.session.press("Return")
         self.assertIn("Buy milk today", self.session.lum("task", "list"))
 
+    def title(self):
+        return Atspi.Text.get_text(self.session.find("text", "Title"), 0, -1)
+
+    def test_the_details_opened_for_another_task_from_outside_show_and_change_that_one(self):
+        self.session.press("Return")
+        self.assertEqual(self.session.focus(), "[text] 'Title'")
+        self.session.start_again("--launch", f"task:{self.ids['Write the report']}")
+        self.session.press("Shift", wait=1.5)
+        self.assertEqual(self.title(), "Write the report")
+        self.session.press("Alt+i", "End")
+        self.session.type(" today")
+        self.session.press("Return", wait=1)
+        tasks = self.session.lum("task", "list")
+        self.assertIn("Write the report today", tasks)
+        self.assertIn("Buy milk", tasks)
+
+    def test_a_details_field_with_focus_takes_a_change_made_elsewhere_once_nothing_is_typed(self):
+        self.session.press("Return")
+        self.session.lum("task", "edit", self.ids["Buy milk"], "--title", "Buy oat milk")
+        self.session.press("Shift", wait=2.5)
+        self.assertEqual(self.session.focus(), "[text] 'Title'")
+        self.assertEqual(self.title(), "Buy oat milk")
+        # Typing goes on at its end, and what is typed is kept.
+        self.session.type(" now", wait=1)
+        self.assertEqual(self.title(), "Buy oat milk now")
+        self.session.press("Return", wait=1)
+        self.assertIn("Buy oat milk now", self.session.lum("task", "list"))
+
+    def test_a_place_renamed_elsewhere_keeps_focus_in_its_list(self):
+        self.session.press("Shift+F6", *["Down"] * 3)
+        self.assertIn("'Work,", self.session.focus())
+        self.session.press("F6", wait=1)
+        self.assertIn("Write the report", self.session.focus())
+        self.session.lum("project", "rename", "Work", "Job")
+        self.session.press("Shift", wait=2.5)
+        self.assertEqual(self.session.active_window(), "Job – Lumenna")
+        self.assertIn("Write the report", self.session.focus())
+
     def test_tab_leaves_a_tree_rather_than_going_through_its_rows(self):
         self.session.press("Tab")
         self.assertEqual(self.session.focus(), "[text] 'Title'")

@@ -19,7 +19,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`day.rs`), the details (`detail.rs`), the block form (`block_form.rs`), the proposals
   (`proposal.rs`), Settings with the Devices page and pairing (`settings.rs`, `pairing.rs`), a
   reminder list (`reminders.rs`) and quick add (`quick_add.rs`). In a list a move sends
-  `Focus`; Space, Delete, Enter and the Task menu send `Run`; its menu and Left and Right (the
+  `Focus`; Space, Delete and Enter send `KeyOn` with the row's key; its menu and Left and Right (the
   row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
   app's "Expanded" or "Collapsed" after a fold the tree asked for is not said (`QUIET_FOLD`):
   the tree item reports its state. The one form the app hands back is a task's details.
@@ -28,25 +28,30 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   made there lands there. The middle pane follows the app's place (`window::follow_place`) as
   the app holds it now, since a turn made before the person last went somewhere still names
   where they were. The window opens before the places come, so the first drawn take focus
-  from their empty pane.
+  from their empty pane. Focus in a list whose place is renamed elsewhere stays in it.
+- **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
+  and focus goes into the list when `view.went` goes up (`App::draw`), wherever it was, but not
+  from a toolbar button, which is pressed again. A reminder's block (`ShowBlock`) does not count
+  it, and moves focus itself.
 - **The place shown's own actions are a toolbar over the middle pane** (`toolbar.rs`,
   `view.screen_actions`): a box with the toolbar role named by `ShellWords::screen_actions`
   ("Commands"), a button each in the core's order and title, insensitive where not `enabled`,
   "…" after one that `asks`. A button is sent as `Key(id)`, but a `shell` one (the filter, Key
   Help), which runs as the window's command. It is one Tab stop, between the places and the
   filter: only the button last used is focusable, and Left, Right, Home and End are ours, as
-  the ARIA toolbar has it. F6 passes it (from it, F6 goes to the view, Shift+F6 to the places).
+  the ARIA toolbar has it. **Its buttons go on to another row where the pane is too narrow**
+  (`toolbar::Rows`, a layout manager of its own): in one row they pushed the details out of the
+  window. libadwaita's `AdwWrapBox` is 1.7's, above the 1.5 the AppImage is built on. F6 passes it (from it, F6 goes to the view, Shift+F6 to the places).
   The buttons are made again only when the ids change; otherwise relabelled and resensitised in
   place, so focus stays. The day and the Blocks list have no buttons of their own beside it, and
   the menu bar still holds every command.
 - **The filter is shown where the core offers it** (`filter` among `screen_actions`; at first
   `screen_action_ids` for the place, before its view comes): not the trash, History or Blocks.
 - **The day is the app's** (`view.day`, `lines.day`, `lines.day_title` as the window's
-  title): its moves (`Day`: Previous, Next, Now, Ask for Go to Day) and a reminder's block
-  (`ShowBlock`). The day's own actions are its heading row's (the summary) and the Day
-  menu's, which sends `RunDay` with each kind, going to Today first from another place.
+  title). Its own actions are its heading row's (the summary) and the Day menu's, sent as
+  `Key(id)`, going to Today first from another place.
 - **The details are the app's** (`view.details`): each field is sent as `Details(Field)` and
-  refilled from the app except where focus is. Focus coming into them sends `Details(Show)`,
+  refilled from the app. Focus coming into them sends `Details(Show)`,
   so they keep their task while the person works there. Their words are `details_words`, what
   they say of the task `DetailsView::lines` (a read-only line each under About), and their
   buttons, after Save, the task's `primary` offered actions, the same button relabelled (Mark
@@ -55,7 +60,12 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   they show.
 - **The block form is a window the app opens and closes** (`view.block_form`): every field
   the core's form has for its purpose is made once, and shown or hidden as the app lists them
-  (Until while it repeats). A refusal is told once.
+  (Until while it repeats). A refusal is told once, and again when `view.refusals` goes up.
+- **A field being typed in is written only once the app is still** (`fields.rs`, the details' and
+  the block form's alike): before then a turn can come from typing a moment old. Until then it is
+  left and looked at again every 50 ms (`App::draw_forms`), then takes what the app holds, a
+  change made elsewhere among it. Another task's fields are all written at once, focus in them or
+  not. A field's value is `DetailsView::value` and `BlockFormView::value`, by its key.
 - **Replan from Now and Plan the Day are a window the app opens and closes**
   (`view.proposal`): a new proposal (`shown` moving) is a new list of check boxes whose first
   takes focus. What the app says while it is open is said on its own status line
@@ -64,7 +74,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   dismisses the warning once something is replanned, so other devices stop showing it.
 - **A reminder list is a dialog the app opens and closes** (`view.reminders`), named as
   `view.reminders_title` names it; its buttons are titled from `offered`; its rows' actions are held there
-  (`Hold(Side::Reminders, …)`), and focus goes to a reminder just added, or to Add Reminder
+  (`KeyOn(Held(Side::Reminders, …))`), and focus goes to a reminder just added, or to Add Reminder
   once the last is removed.
 - **Quick add is a window the app opens and closes** (`view.line`): each keystroke is
   `Typing(Text)`, a completion chosen `Typing(Choose)`, Add `QuickAdd`; a refused line stays,
@@ -77,8 +87,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   every 50 ms), since it stays open while the write is under way; refused, the refusal is said
   and it is asked again, a line starting from `Asking::typed`. A pick with nothing to offer says
   `nothing_to_choose`. A key a row
-  lacks is the app's to refuse: `Run` after a side list's `Hold`, `RunDay` for the day's own
-  actions, `Details(Run)` for the details' task; nothing here words a refusal.
+  lacks is the app's to refuse; nothing here words a refusal.
 - **The clock setting reaches the app's thread as a number** (`clock::Locale::twelve`, kept
   from GSettings' change signal): the app's `Locale` (`clock::Formats`) is called off the main
   thread, where a `gio::Settings` cannot go. A change sends `Clock` again, so the core's whole
@@ -95,15 +104,16 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   socket only while it syncs, so an unpaired app holds no endpoint and `lum rpc` answers
   itself (`test_commands.py`). Quit takes it out of the front first, which stops serving, then
   syncing. The automatic backup is the device's (`Device::back_up_if_due`), on a thread.
-- **Settings are the app's** (`view.settings`): the pages are the core's (`settings_pages`,
-  their titles, buttons and captions; `SettingsView::pages` for which settings each holds, in
-  order), each control made from the setting's description with this app's mnemonics
+- **Settings are the app's** (`view.settings`): the pages are those the app lists here
+  (`SettingsView::pages`, their titles, buttons, captions and settings in order; no About, which
+  the menu bar has), each control made from the setting's description with this app's mnemonics
   (`settings::MNEMONICS`); a toggle or choice is
   `Settings(Set)` as it changes, a line `Settings(Type)` as typed and `Set` when left. The
   Devices page sends `Devices(Show)` as it is shown, its rows held there
   (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: the words are
   asked once each time they come, and Cancel while a pairing runs gives it up and then closes.
-  An export's file is chosen first, then the app's `SaveFile` written there; Back Up Now is
+  An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
+  (`lumenna_ffi::save_file`), Settings closed since or not; Back Up Now is
   the device's. What the store as a whole offers (`SettingsView::offered`: Erase Everything
   Deleted) is a button each after Import or Restore, in its `title`, libadwaita's
   `destructive-action` where destructive, handed back with `ActOn(ActingOn::Settings, …)`; its
@@ -207,16 +217,16 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   description too); position is left to the platform. Decided at
   run time; `LUMENNA_LEVEL_IN_TEXT=1` forces it for tests. CI runs the UI tests on Arch, so
   the native path is what it covers by default.
-- **Space, Delete and Enter are the core's keys** (`Key("toggle")`, `Key("delete")`,
-  `Key("open")`, what `keys::what_runs` names), in every list, the sidebar, a reminder list and
-  the devices. So the row in hand runs its own. **Every command is the window's action
+- **Space, Delete and Enter are the core's keys** ("toggle", "delete", "open", what `keys::what_runs` names), in every list, the sidebar, a reminder list and
+  the devices, each sent with its row (`KeyOn`). **Every command is the window's action
   `win.<id>`** for each of `keys::COMMANDS` (`App::command`): a row's or the day's is handed on
   as `Key(id)` (the day's going to Today first), the rest are this window's own. The menu bar is
   `keys::menus` (`menus.rs`), made again when `ViewModel::commands` renames one (Mark Not
   Done); its accelerators are the shared keys, plus GNOME's own for Properties and help; the
   mnemonics are `menus::MNEMONICS`. The tray is `keys::tray`, with the timer's control
   (`Device::timer_control`, read every two seconds off the main thread) before its separator,
-  named as the core reads it (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"),
+  named as the core reads it (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"), and
+  Pause Timer over it while one runs,
   given to the tray again whenever that line changes. No key runs Erase Permanently: a trashed task's menu
   offers it, and so does the Task menu's item, which has no accelerator. A menu's item, folding, a details button and
   Add Reminder send the row's action in short with `ActOn`. The question it asks is asked over
@@ -277,10 +287,12 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   Shift+F10's press is closed by the releases.
 - **Reminders are `GNotification`s** (`reminders.rs`), so GNOME Shell shows them and Orca
   reads them as it reads any other; their buttons and opening are application actions
-  (`app.reminder-dismiss`, `-snooze`, `-carry`, `-replan`, `-stop`, `-open`), which reach the app with
-  its window closed, and answer through the device (`Device::dismiss_reminder` and the rest),
-  their buttons the core's in its order (`due::arrived`'s `Due::buttons`: Carry Forward,
-  Replan, Stop Timer, Dismiss, Snooze; a sitting's time run out has no Snooze), each saying its `said` once done, else the change's sentence. The
+  (`app.reminder-answer` with the button's id and the firings it answers, `app.reminder-open`),
+  which reach the app with its window closed. The buttons are the core's in its order
+  (`due::arrived`'s `Due::buttons`), each what `Device::answer_reminder` does, which says it and
+  deals with the reminder on every device; Replan alone opens a screen
+  (`DueEvent::ReplanFiring`). One dealt with elsewhere is taken away at the next look
+  (`Device::reminders_dealt_with`). The
   summary of what was missed is one notification (`reminders-missed`) with the core's Dismiss,
   which dismisses every firing it stands for. Opening a task's reminder is
   the app's `Launch("task:<id>")`, a block's `ShowBlock`.

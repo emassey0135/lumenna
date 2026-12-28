@@ -13,19 +13,20 @@
 use std::cell::RefCell;
 
 use lumenna_app::ScreenAction;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Controls::NMHDR;
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Controls::{
     BTNS_AUTOSIZE, BTNS_BUTTON, BTNS_SHOWTEXT, CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE, ILC_COLOR32, ImageList_Create, TB_ADDBUTTONSW,
-    TB_BUTTONCOUNT, TB_BUTTONSTRUCTSIZE, TB_DELETEBUTTON, TB_ENABLEBUTTON, TB_GETHOTITEM, TB_GETMAXSIZE, TB_ISBUTTONENABLED,
-    TB_SETHOTITEM, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_LIST, TBSTYLE_TRANSPARENT, TOOLBARCLASSNAMEW,
+    TB_BUTTONCOUNT, TB_BUTTONSTRUCTSIZE, TB_DELETEBUTTON, TB_ENABLEBUTTON, TB_AUTOSIZE, TB_GETHOTITEM, TB_GETITEMRECT, TB_ISBUTTONENABLED,
+    TB_SETHOTITEM, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_LIST, TBSTYLE_TRANSPARENT, TBSTYLE_WRAPABLE, TOOLBARCLASSNAMEW,
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDIS_DISABLED, CDRF_NOTIFYITEMDRAW, NM_CUSTOMDRAW, NMTBCUSTOMDRAW, TBCDRF_USECDCOLORS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DLGC_WANTARROWS, DLGC_WANTMESSAGE, EVENT_OBJECT_FOCUS, GetParent, MSG, OBJID_CLIENT, SendMessageW, WM_CHAR, WM_COMMAND,
+    DLGC_WANTARROWS, DLGC_WANTMESSAGE, EVENT_OBJECT_FOCUS, GetParent, GetWindowRect, MSG, OBJID_CLIENT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+    SendMessageW, SetWindowPos, WM_CHAR, WM_COMMAND,
     WM_GETDLGCODE, WM_KEYDOWN, WM_KILLFOCUS, WM_SETFOCUS, WS_TABSTOP,
 };
 
@@ -49,8 +50,9 @@ impl Toolbar {
     /// An empty toolbar in `parent`, named as the core names a screen's own actions.
     pub fn create(parent: HWND) -> Self {
         let name = &super::words().screen_actions;
-        // Transparent, so the window behind draws its background, dark or light.
-        let style = WS_TABSTOP.0 | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TRANSPARENT | (CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER) as u32;
+        // Transparent, so the window behind draws its background, dark or light; its buttons going on
+        // to another row where the list's pane is too narrow for one.
+        let style = WS_TABSTOP.0 | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TRANSPARENT | TBSTYLE_WRAPABLE | (CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER) as u32;
         let hwnd = controls::create(parent, TOOLBARCLASSNAMEW, name, style, 0, 0);
         controls::send(hwnd, TB_BUTTONSTRUCTSIZE, size_of::<TBBUTTON>(), 0);
         // Text alone, but over an image list of one blank pixel, each button naming its first
@@ -119,11 +121,20 @@ impl Toolbar {
         self.shown.borrow().get(at).cloned()
     }
 
-    /// How tall it is, its buttons as they are now drawn.
-    pub fn height(&self, minimum: i32) -> i32 {
-        let mut size = windows::Win32::Foundation::SIZE::default();
-        controls::send(self.hwnd, TB_GETMAXSIZE, 0, &raw mut size as isize);
-        size.cy.max(minimum)
+    /// How tall it is `width` wide, in as many rows as its buttons then take.
+    pub fn height(&self, width: i32, minimum: i32) -> i32 {
+        let mut placed = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut placed);
+            let _ = SetWindowPos(self.hwnd, None, 0, 0, width, placed.bottom - placed.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        controls::send(self.hwnd, TB_AUTOSIZE, 0, 0);
+        let bottom = |at: i32| {
+            let mut button = RECT::default();
+            controls::send(self.hwnd, TB_GETITEMRECT, at as usize, &raw mut button as isize);
+            button.bottom
+        };
+        (0..self.count()).map(bottom).max().unwrap_or(0).max(minimum)
     }
 
     fn enable(&self, at: usize, enabled: bool) {

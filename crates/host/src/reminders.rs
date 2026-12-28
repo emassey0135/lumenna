@@ -281,6 +281,25 @@ impl Lumenna {
         self.notifications(timestamp(&since)?, now, now)
     }
 
+    /// Of the firings a platform still shows (`shown`), those to take away: dismissed or snoozed
+    /// on another device, their task done, their timer stopped, or more than a day old.
+    ///
+    /// # Errors
+    ///
+    /// If `now` (RFC 3339; now when absent) cannot be read, or the store cannot.
+    pub fn reminders_dealt_with(&self, shown: Vec<ReminderFiring>, now: Option<String>) -> Result<Vec<ReminderFiring>> {
+        if shown.is_empty() {
+            return Ok(shown);
+        }
+        let now = now.map_or_else(|| Ok(Timestamp::now()), |n| timestamp(&n))?;
+        let since = now.checked_sub(SignedDuration::from_hours(24)).unwrap_or(now);
+        let found = self.notifications(since, now, now)?;
+        let due = |firing: &ReminderFiring| {
+            found.due.iter().chain(&found.missed).any(|due| due.key == firing.key && due.occurrence == firing.occurrence)
+        };
+        Ok(shown.into_iter().filter(|firing| !due(firing)).collect())
+    }
+
     /// Every reminder from now until `until` (RFC 3339): what a system that schedules
     /// notifications itself is handed, and asks again when the store changes.
     ///

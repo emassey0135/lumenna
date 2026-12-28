@@ -141,6 +141,47 @@ test("a reminder due while the tab is open is said, shown as a notification, and
   expect(await page.evaluate(() => (window as unknown as { shownNotifications: unknown[] }).shownNotifications)).toHaveLength(1);
 });
 
+test("a reminder due opens the block it is about, in the day", async ({ page }) => {
+  await record(page);
+  await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
+  await open(page);
+  await place(page, /^Today/);
+  await addBlock(page, "Deep work", "9:00", "2030-01-15");
+  await place(page, /^Tasks/);
+  await later(page, "06:00");
+  const due = page.getByRole("region", { name: "Reminders due" });
+  await due.getByRole("button", { name: /^Deep work starts in 5 minutes/ }).click();
+  const block = page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: /Deep work/ });
+  await expect(block).toBeFocused();
+  // Opened, it is still there to be dealt with.
+  await expect(due.getByRole("button", { name: "Dismiss" })).toBeVisible();
+});
+
+test("a reminder due opens the task it is about, with its details", async ({ page }) => {
+  await record(page);
+  await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
+  await open(page);
+  await page.getByRole("button", { name: "New task" }).click();
+  await page.getByRole("combobox", { name: "Task" }).fill("Call the bank");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("main").getByRole("row", { name: /^Call the bank/ }).focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Reminders" }).click();
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  const field = page.getByRole("textbox", { name: "When" });
+  await field.fill("2030-01-15 09:00");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await place(page, /^Trash/);
+  await later(page, "15:00");
+  const due = page.getByRole("region", { name: "Reminders due" });
+  await due.getByRole("button", { name: /Call the bank/ }).first().click();
+  await expect(page.getByRole("main").getByRole("row", { name: /^Call the bank/ })).toBeFocused();
+  await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Title" })).toHaveValue("Call the bank");
+});
+
 test("with reminders off in this browser nothing is said, and a default the core refuses stays at its field", async ({ page }) => {
   await record(page);
   await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });

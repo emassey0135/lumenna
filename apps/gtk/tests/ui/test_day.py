@@ -167,6 +167,36 @@ class DayTest(unittest.TestCase):
         self.session.press("Alt+v", wait=1)
         self.assertIn("colour: teal", self.session.lum("block", "show", self.block))
 
+    def test_a_blocks_energy_then_is_a_choice_that_is_read_back(self):
+        self.edit_block()
+        # Not Rated, then best hours and worst.
+        self.session.press("Alt+y", "Down", "Return", wait=1)
+        self.assertEqual(self.session.focus(), "[toggle button] 'Energy then'")
+        self.session.press("Alt+v", wait=1)
+        self.assertEqual(self.hours(), "best")
+        # Opened again it holds what was saved, so saving something else leaves it.
+        self.edit_block()
+        self.session.press("Alt+o")
+        self.session.type("x")
+        self.session.press("BackSpace")
+        self.session.press("Alt+m", "End")
+        self.session.type(" long")
+        self.session.press("Alt+v", wait=1)
+        self.assertEqual(self.hours(), "best")
+
+    def hours(self):
+        return json.loads(self.session.lum("block", "show", self.block, "--json")).get("hours")
+
+    def test_a_block_form_refused_again_says_why_again(self):
+        self.edit_block()
+        self.session.press("Alt+a", "Control+a")
+        self.session.type("noon-ish")
+        for _ in range(2):
+            self.session.press("Alt+v")
+            self.session.wait_for_alert()
+            self.session.press("Return")
+            self.session.wait_for_window("Change All day")
+
     def test_a_blocks_emoji_is_a_line_of_its_own_after_the_colour(self):
         self.edit_block()
         # One line, which GNOME's own picker (Ctrl+.) fills: the app keeps no set of emoji.

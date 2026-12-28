@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, CreateWindowExW, GetWindowTextLengthW, GetWindowTextW, HMENU, IsChild, IsWindowVisible,
+    BM_GETCHECK, BM_SETCHECK, CreateWindowExW, GetClassNameW, GetWindowTextLengthW, GetWindowTextW, HMENU, IsChild, IsWindowVisible,
     MoveWindow, SW_HIDE, SW_SHOW, SendMessageW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
     WINDOW_STYLE, WS_CHILD, WS_VISIBLE,
 };
@@ -58,6 +58,13 @@ pub fn text(hwnd: HWND) -> String {
         let copied = GetWindowTextW(hwnd, &mut buffer);
         String::from_utf16_lossy(&buffer[..copied.max(0) as usize])
     }
+}
+
+/// The class a window is of: `Edit`, `Button`, `SysTreeView32`.
+pub fn class(hwnd: HWND) -> String {
+    let mut name = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, &mut name) };
+    String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
 }
 
 /// Sets a window's text, if it differs — setting the same text still raises a name change,
@@ -143,10 +150,7 @@ pub fn lost(main: HWND) -> bool {
     if !within(main, focus) {
         return false;
     }
-    let mut class = [0u16; 16];
-    let length = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(focus, &mut class) };
-    let pane = String::from_utf16_lossy(&class[..length.max(0) as usize]) == "LumennaPane";
-    focus == main || pane || !is_visible(focus)
+    focus == main || class(focus) == "LumennaPane" || !is_visible(focus)
 }
 
 /// Whether `hwnd` is `ancestor` or inside it.

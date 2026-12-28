@@ -14,9 +14,10 @@ export function rowOf(element: Element | null): string | undefined {
 /**
  * Puts focus on the row `key` once the tree has drawn it, or on the tree itself when nothing is
  * in hand, for as long as `free` says focus is still the app's to move. A React Aria tree builds
- * its collection in a pass of its own, so the row can be a frame or two behind the screen.
+ * its collection in a pass of its own, so the row can be a frame or two behind the screen; and a
+ * place just gone to draws another tree, so `find` looks for it each time.
  */
-export function landOn(tree: HTMLElement | null, key: string | undefined, free: () => boolean = () => true): Promise<void> {
+export function landOn(find: () => HTMLElement | null, key: string | undefined, free: () => boolean = () => true): Promise<void> {
   return new Promise((resolve) => {
     let tries = 0;
     const step = () => {
@@ -24,6 +25,7 @@ export function landOn(tree: HTMLElement | null, key: string | undefined, free: 
         resolve();
         return;
       }
+      const tree = find();
       const row = key === undefined ? undefined : tree?.querySelector<HTMLElement>(`[role="row"][data-key="${CSS.escape(key)}"]`);
       if (!row && key !== undefined && tries++ < 20) {
         requestAnimationFrame(step);

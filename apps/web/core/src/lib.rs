@@ -42,12 +42,6 @@ async fn open_store(name: &str) -> Result<Lumenna, LumennaError> {
 }
 
 
-/// Fixed text — a button, a question — in sentence case, the web's: never a name.
-#[export]
-pub fn sentence_case(text: String) -> String {
-    lumenna_host::sentence_case(text)
-}
-
 /// What automatic backups to a folder do, in a sentence (`lumenna_host::folder_backup_words`).
 #[export]
 pub fn folder_backup_words() -> String {
@@ -116,11 +110,13 @@ pub fn device_name_label() -> String {
     lumenna_records::words::device_name_label(lumenna_app::words::ThisDevice::Browser.itself())
 }
 
-/// Where the level changes among rows shown at `depths`, in order: "level 2", or empty.
+/// `text` with its `level` after it, for an option of a list box, which says no level of its own:
+/// "Website, project, level 2".
 #[export]
-pub fn levels(depths: Vec<u32>) -> Vec<String> {
-    lumenna_app::lines::levels(&depths).into_iter().map(Option::unwrap_or_default).collect()
+pub fn line_with_level(text: String, level: String) -> String {
+    lumenna_app::lines::with_level(&lumenna_app::speech::Line { text, level: Some(level), ..Default::default() })
 }
+
 /// Every fixed word the web draws, in its sentence case, as a browser calls itself: asked for
 /// once, as it starts.
 #[export]

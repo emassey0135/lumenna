@@ -186,6 +186,15 @@ impl Automation {
         unsafe { found.CurrentBoundingRectangle() }.ok()
     }
 
+    /// Where on the screen the first element is that comes after the first described as `after`, as
+    /// [`Self::place_of`]: a toolbar's button, where the view under it has one of the same name.
+    pub fn place_after(&self, window: HWND, after: &str, line: &str) -> Option<RECT> {
+        let mut elements = self.dump_elements(window).into_iter();
+        elements.find(|e| describe(e).starts_with(after))?;
+        let found = elements.find(|e| describe(e).starts_with(line))?;
+        unsafe { found.CurrentBoundingRectangle() }.ok()
+    }
+
     /// The first element in `window` with this name that can take the keyboard focus: a
     /// field, not the label before it, which a dialog names the same.
     pub fn focusable(&self, window: HWND, name: &str) -> Option<IUIAutomationElement> {
@@ -290,6 +299,18 @@ impl Automation {
         find_window(|hwnd, text, _| unsafe { IsWindowVisible(hwnd) }.as_bool() && text == title)
     }
 
+    /// How many visible top-level windows are titled exactly `title`.
+    pub fn count_titled(&self, title: &str) -> usize {
+        let count = std::cell::Cell::new(0);
+        find_window(|hwnd, text, _| {
+            if unsafe { IsWindowVisible(hwnd) }.as_bool() && text == title {
+                count.set(count.get() + 1);
+            }
+            false
+        });
+        count.get()
+    }
+
     /// Sets the slider or other range called `name` in `window` to `value`.
     pub fn set_range(&self, window: HWND, name: &str, value: f64) -> Result<(), String> {
         let found = self.named(window, name).ok_or_else(|| format!("nothing called {name}"))?;
@@ -320,7 +341,6 @@ impl Automation {
     }
 }
 
-/// Waits up to `timeout` for `found` to find something.
 /// What two places have in common, which may be nothing.
 fn common(a: RECT, b: RECT) -> RECT {
     let (left, top) = (a.left.max(b.left), a.top.max(b.top));
@@ -380,6 +400,7 @@ pub fn wheel(dialog: HWND, notches: i16) {
     std::thread::sleep(SETTLE);
 }
 
+/// Waits up to `timeout` for `found` to find something.
 pub fn wait<T>(timeout: Duration, mut found: impl FnMut() -> Option<T>) -> Option<T> {
     let until = Instant::now() + timeout;
     loop {

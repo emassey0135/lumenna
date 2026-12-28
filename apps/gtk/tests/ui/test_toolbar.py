@@ -61,6 +61,19 @@ class ToolbarTest(unittest.TestCase):
         self.session.press("Shift+Tab")
         self.assertEqual(self.session.focus(), "[button] 'Redo'")
 
+    def test_the_toolbar_takes_no_more_width_than_the_list_and_every_button_is_in_view(self):
+        self.go("Control+1")
+        toolbar = self.session.find("tool bar", "Commands")
+        around = toolbar.get_extents(Atspi.CoordType.WINDOW)
+        # The middle pane is 460 wide at its default place.
+        self.assertLessEqual(around.width, 480)
+        buttons = [toolbar.get_child_at_index(index) for index in range(toolbar.get_child_count())]
+        for button in buttons:
+            place = button.get_extents(Atspi.CoordType.WINDOW)
+            self.assertGreaterEqual(place.x, around.x, button.get_name())
+            self.assertLessEqual(place.x + place.width, around.x + around.width, button.get_name())
+            self.assertLessEqual(place.y + place.height, around.y + around.height, button.get_name())
+
     def test_a_toolbar_button_runs_its_action(self):
         self.go("Control+1")
         self.session.press("Shift+Tab", "Right")

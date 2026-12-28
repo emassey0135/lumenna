@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -43,10 +44,49 @@ function manifest(): Plugin {
   };
 }
 
+/**
+ * Every file a build's page loads, written beside them as `/files.json`: what its service worker
+ * keeps as it installs (public/sw.js), so the build opens offline whole. Read from the folder
+ * written, since the worker's files and the core's module are no part of the page's own bundle.
+ */
+function files(): Plugin {
+  return {
+    name: "lumenna-files",
+    writeBundle(options) {
+      const folder = options.dir ?? "dist";
+      const within = (name: string) => readdirSync(join(folder, name)).map((file) => `/${name}/${file}`);
+      writeFileSync(join(folder, "files.json"), JSON.stringify(["/", "/manifest.webmanifest", ...within("assets"), ...within("icons")]));
+    },
+  };
+}
+
+/**
+ * What a build's page may load and run: this origin's own files alone, so nothing that reached the
+ * page could bring in a script or send anything away. The page fetches nothing itself; the core's
+ * worker, which syncs through the relays, is a script of its own with a policy of its own, which
+ * only its response's headers can give, as only they can say who may frame the page: the host's.
+ * Not in development, whose modules Vite puts in the page inline.
+ */
+function policy(): Plugin {
+  const content = [
+    "default-src 'self'",
+    // React Aria places its popovers, and a colour's mark is drawn, by style attributes.
+    "style-src 'self' 'unsafe-inline'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  return {
+    name: "lumenna-policy",
+    apply: "build",
+    transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content }, injectTo: "head-prepend" }],
+  };
+}
+
 // The core runs in a module worker, which loads its WebAssembly through
 // `new URL(…, import.meta.url)`, which Vite resolves itself.
 export default defineConfig({
-  plugins: [react(), manifest()],
+  plugins: [react(), manifest(), files(), policy()],
   // What tells this build from every other, for its service worker's cache (public/sw.js).
   define: { __BUILD__: JSON.stringify(Date.now().toString(36)) },
   worker: { format: "es" },

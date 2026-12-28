@@ -19,12 +19,14 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::{ActingOn, Asks, DetailsEvent, Offered};
+use lumenna_app::{ActingOn, Asks, DetailsEvent, Offered, ViewModel};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::fields::DetailsLine;
-use lumenna_records::{ActionKind, Choice, FormField, TaskDetail, TaskFields};
+use lumenna_records::{ActionKind, Choice, FormField, TaskDetail};
 
 use crate::actions;
+use crate::fields::{Control, Filling};
+use crate::prompts::within;
 use crate::tree::{Item, Tree};
 use crate::window::App;
 
@@ -32,32 +34,17 @@ use crate::window::App;
 pub struct Detail {
     /// The pane: the placeholder or the form, whichever is showing.
     pub widget: gtk::Stack,
+    /// Each field by its key in the core's form, a project before its section.
+    fields: Vec<(&'static str, Rc<Control>)>,
     title: gtk::Entry,
-    due: gtk::Entry,
-    repeat: gtk::Entry,
-    priority: gtk::DropDown,
-    /// What it takes of the person's energy, the form's own choices (`task_form`'s `energy`).
-    energy: gtk::DropDown,
-    estimate: gtk::Entry,
-    sittings: gtk::Entry,
-    start: gtk::Entry,
-    deadline: gtk::Entry,
-    project: gtk::DropDown,
+    /// The projects to choose from, by name, and what each choice says of itself.
     projects: gtk::StringList,
-    /// What the core says of each of `projects`: how deep it sits, for indenting it in the
-    /// open list, and its description.
     choices: Rc<RefCell<Vec<Choice>>>,
-    /// Which of the project's headings it sits under, and its label: shown only while the
-    /// app's form holds the field (its project has sections).
+    /// The chosen project's sections, while the form has any to offer.
     section: gtk::DropDown,
     section_label: gtk::Label,
-    /// The titles `section` lists, and what the app's form offers there; `None` while the form
-    /// has no Section field.
     sections: gtk::StringList,
     section_choices: RefCell<Option<Vec<Choice>>>,
-    labels: gtk::Entry,
-    emoji: gtk::Entry,
-    notes: gtk::TextView,
     waits: Rc<Tree>,
     waits_label: gtk::Label,
     add_wait: gtk::Button,
@@ -140,10 +127,10 @@ impl Detail {
         let title = gtk::Entry::new();
         let due = gtk::Entry::new();
         let repeat = gtk::Entry::new();
-        let titles: Vec<String> = lumenna_records::priorities().into_iter().map(|p| p.title).collect();
-        let priority = gtk::DropDown::from_strings(&titles.iter().map(String::as_str).collect::<Vec<_>>());
-        let energies: Vec<String> = energy_choices().into_iter().map(|c| c.title).collect();
-        let energy = gtk::DropDown::from_strings(&energies.iter().map(String::as_str).collect::<Vec<_>>());
+        // One of the core's options, as the form names them.
+        let choice = |key: &str| Control::choice(&form.iter().find(|f| f.key == key).map(|f| f.options.clone()).unwrap_or_default());
+        let priority = choice("priority");
+        let energy = choice("energy");
         let estimate = gtk::Entry::new();
         let sittings = gtk::Entry::new();
         let start = gtk::Entry::new();
@@ -206,7 +193,7 @@ impl Detail {
         pair(&grid, 4, (words("start", 'r'), start.upcast_ref()), (words("deadline", '\0'), deadline.upcast_ref()));
         // The sitting length beside the estimate it divides.
         pair(&grid, 6, (words("estimate", 'm'), estimate.upcast_ref()), (words("sittings", 'g'), sittings.upcast_ref()));
-        pair(&grid, 8, (words("priority", 'o'), priority.upcast_ref()), (words("project", 'j'), project.upcast_ref()));
+        pair(&grid, 8, (words("priority", 'o'), &priority.widget()), (words("project", 'j'), project.upcast_ref()));
         // Under the project whose headings it offers, a row of its own since it comes and goes:
         // hidden until the app's form holds it, its rows then taking no room.
         let section_label = named(section.upcast_ref(), &words("section", 'c'));
@@ -219,8 +206,8 @@ impl Detail {
         pair(&grid, 12, (words("labels", 'L'), labels.upcast_ref()), (words("emoji", '\0'), emoji.upcast_ref()));
         // What it takes of the person's energy, a choice of the core's, under them.
         let energy_words = words("energy", 'y');
-        grid.attach(&named(energy.upcast_ref(), &energy_words), 0, 14, 2, 1);
-        grid.attach(&energy, 0, 15, 2, 1);
+        grid.attach(&named(&energy.widget(), &energy_words), 0, 14, 2, 1);
+        grid.attach(&energy.widget(), 0, 15, 2, 1);
         let notes_scroll = gtk::ScrolledWindow::builder()
             .child(&notes)
             .min_content_height(96)
@@ -272,27 +259,33 @@ impl Detail {
         widget.add_named(&scrolled, Some("task"));
         widget.set_visible_child_name("none");
 
+        let line = |entry: &gtk::Entry| Control::Line(entry.clone());
+        let fields = [
+            ("title", line(&title)),
+            ("due", line(&due)),
+            ("repeat", line(&repeat)),
+            ("start", line(&start)),
+            ("deadline", line(&deadline)),
+            ("estimate", line(&estimate)),
+            ("sittings", line(&sittings)),
+            ("priority", priority),
+            ("project", Control::Choice(project, RefCell::default())),
+            ("section", Control::Choice(section.clone(), RefCell::default())),
+            ("labels", line(&labels)),
+            ("emoji", line(&emoji)),
+            ("energy", energy),
+            ("notes", Control::Notes(notes)),
+        ];
         let detail = Rc::new(Self {
             widget,
+            fields: fields.into_iter().map(|(key, control)| (key, Rc::new(control))).collect(),
             title,
-            due,
-            repeat,
-            priority,
-            energy,
-            estimate,
-            sittings,
-            start,
-            deadline,
-            project,
             projects,
             choices,
             section,
             section_label,
             sections,
             section_choices: RefCell::new(None),
-            labels,
-            emoji,
-            notes,
             waits,
             waits_label,
             add_wait,
@@ -312,10 +305,12 @@ impl Detail {
 
     fn connect(self: &Rc<Self>, form: &gtk::Box) {
         // Enter in a one-line field saves, as a form's default button would.
-        for entry in [&self.title, &self.due, &self.start, &self.deadline, &self.repeat, &self.estimate, &self.sittings, &self.labels, &self.emoji] {
-            entry.connect_activate(|entry| {
-                let _ = entry.activate_action("win.save-task", None);
-            });
+        for (_, control) in &self.fields {
+            if let Control::Line(entry) = &**control {
+                entry.connect_activate(|entry| {
+                    let _ = entry.activate_action("win.save-task", None);
+                });
+            }
         }
         // Every action the task offers, as its row's menu offers them.
         let weak = Rc::downgrade(self);
@@ -336,47 +331,15 @@ impl Detail {
             }
         });
         // Each field typed or chosen goes to the app, which keeps it until saved.
-        let typed = |detail: &Rc<Self>, key: &'static str| {
-            let weak = Rc::downgrade(detail);
-            move || {
+        for &(key, ref control) in &self.fields {
+            let weak = Rc::downgrade(self);
+            control.connect_changed(move |value| {
                 let (Some(detail), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-                if detail.filling.get() || detail.shown.borrow().is_none() {
-                    return;
+                if !detail.filling.get() && detail.shown.borrow().is_some() {
+                    app.model.send(ShellEvent::Details(DetailsEvent::Field { key: key.to_owned(), value }));
                 }
-                let fields = detail.read();
-                let value = match key {
-                    "title" => fields.title,
-                    "due" => fields.due,
-                    "repeat" => fields.repeat,
-                    "priority" => fields.priority.to_string(),
-                    "estimate" => fields.estimate,
-                    "sittings" => fields.sittings,
-                    "start" => fields.start,
-                    "deadline" => fields.deadline,
-                    "energy" => fields.energy,
-                    "project" => fields.project,
-                    "section" => fields.section,
-                    "labels" => fields.labels,
-                    "emoji" => fields.emoji,
-                    _ => fields.notes,
-                };
-                app.model.send(ShellEvent::Details(DetailsEvent::Field { key: key.to_owned(), value }));
-            }
-        };
-        for (entry, key) in [(&self.title, "title"), (&self.due, "due"), (&self.start, "start"), (&self.deadline, "deadline"), (&self.repeat, "repeat"), (&self.estimate, "estimate"), (&self.sittings, "sittings"), (&self.labels, "labels"), (&self.emoji, "emoji")] {
-            let send = typed(self, key);
-            entry.connect_changed(move |_| send());
+            });
         }
-        let send = typed(self, "priority");
-        self.priority.connect_selected_notify(move |_| send());
-        let send = typed(self, "energy");
-        self.energy.connect_selected_notify(move |_| send());
-        let send = typed(self, "project");
-        self.project.connect_selected_notify(move |_| send());
-        let send = typed(self, "section");
-        self.section.connect_selected_notify(move |_| send());
-        let send = typed(self, "notes");
-        self.notes.buffer().connect_changed(move |_| send());
         // Focus coming in keeps this task shown, whatever the list does meanwhile.
         let entering = gtk::EventControllerFocus::new();
         let weak = Rc::downgrade(self);
@@ -407,7 +370,7 @@ impl Detail {
 
     /// Whether focus is somewhere in the details.
     pub fn has_focus(&self) -> bool {
-        self.widget.root().and_then(|root| root.focus()).is_some_and(|focus| focus.is_ancestor(&self.widget))
+        within(&self.widget)
     }
 
     /// Moves focus to the first field; nowhere while it shows nothing. Returns whether it did.
@@ -434,55 +397,31 @@ impl Detail {
         true
     }
 
-    /// Draws the details the app last left. A field is refilled only where it differs from
-    /// what it shows and focus is not in it: the one being typed in already holds the newest.
-    pub fn draw(&self, app: &App) {
-        let view = app.model.view();
+    /// Draws the details in `view`. Another task's fields are all written; the same one's where
+    /// they differ from what the app holds, the one being typed in only once the app is `still`
+    /// (`fields`). Returns whether it was left as it was, to be written then.
+    pub fn draw(&self, view: &ViewModel, still: bool) -> bool {
         let details = view.details.as_ref().filter(|_| view.ready);
         self.widget.set_visible_child_name(if details.is_some() { "task" } else { "none" });
         let Some(details) = details else {
             *self.shown.borrow_mut() = None;
-            return;
+            return false;
         };
         let task = &details.task;
-        let fields = &details.fields;
+        let other = self.task_id().as_deref() != Some(task.id.as_str());
         self.filling.set(true);
         let names: Vec<&str> = details.projects.iter().map(|o| o.id.as_str()).collect();
         let listed: Vec<String> = (0..self.projects.n_items()).filter_map(|i| self.projects.string(i).map(|s| s.to_string())).collect();
         // Kept before the list is spliced, which binds its rows again.
         self.choices.borrow_mut().clone_from(&details.projects);
         if listed != names {
+            self.offer("project", &details.projects);
             self.projects.splice(0, self.projects.n_items(), &names);
         }
-        let refill = |entry: &gtk::Entry, text: &str| {
-            if entry.text() != text && !within(entry) {
-                entry.set_text(text);
-            }
-        };
-        refill(&self.title, &fields.title);
-        refill(&self.due, &fields.due);
-        refill(&self.repeat, &fields.repeat);
-        refill(&self.estimate, &fields.estimate);
-        refill(&self.sittings, &fields.sittings);
-        refill(&self.start, &fields.start);
-        refill(&self.deadline, &fields.deadline);
-        refill(&self.labels, &fields.labels);
-        refill(&self.emoji, &fields.emoji);
-        let position = lumenna_records::priorities().iter().position(|p| p.id == fields.priority.to_string()).unwrap_or(0) as u32;
-        if self.priority.selected() != position && !within(&self.priority) {
-            self.priority.set_selected(position);
-        }
-        let position = energy_choices().iter().position(|c| c.id == fields.energy).unwrap_or(0) as u32;
-        if self.energy.selected() != position && !within(&self.energy) {
-            self.energy.set_selected(position);
-        }
-        if self.projects.string(self.project.selected()).is_none_or(|s| s != fields.project.as_str()) && !within(&self.project) {
-            self.select_project(&fields.project);
-        }
         self.draw_section(details);
-        let buffer = self.notes.buffer();
-        if buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) != fields.notes.as_str() && !within(&self.notes) {
-            buffer.set_text(&fields.notes);
+        let filling = Filling::new(still || other);
+        for (key, control) in &self.fields {
+            filling.write(control, &details.value(key));
         }
         self.filling.set(false);
         let same = self.shown.borrow().as_ref().is_some_and(|shown| shown.depends == task.depends);
@@ -509,6 +448,16 @@ impl Detail {
             self.focus_wanted.take();
             self.focus();
         }
+        filling.held()
+    }
+
+    /// Has the choice `key` choose from `choices`, by their identifiers.
+    fn offer(&self, key: &str, choices: &[Choice]) {
+        if let Some((_, control)) = self.fields.iter().find(|(field, _)| *field == key)
+            && let Control::Choice(_, ids) = &**control
+        {
+            *ids.borrow_mut() = choices.iter().map(|choice| choice.id.clone()).collect();
+        }
     }
 
     /// The Section field as the app's form has it: shown with the project's sections while the
@@ -518,6 +467,7 @@ impl Detail {
     fn draw_section(&self, details: &lumenna_app::DetailsView) {
         let offered = details.form.iter().find(|field| field.key == "section").map(|field| field.options.clone());
         if *self.section_choices.borrow() != offered {
+            self.offer("section", offered.as_deref().unwrap_or_default());
             let titles: Vec<&str> = offered.iter().flatten().map(|choice| choice.title.as_str()).collect();
             self.sections.splice(0, self.sections.n_items(), &titles);
             *self.section_choices.borrow_mut() = offered;
@@ -525,19 +475,16 @@ impl Detail {
         let shown = self.section_choices.borrow().is_some();
         if self.section.is_visible() != shown {
             if !shown && within(&self.section) {
-                self.project.grab_focus();
+                self.focus_field("project");
             }
             self.section_label.set_visible(shown);
             self.section.set_visible(shown);
         }
-        let position = self
-            .section_choices
-            .borrow()
-            .as_ref()
-            .and_then(|choices| choices.iter().position(|choice| choice.id == details.fields.section))
-            .map_or(gtk::INVALID_LIST_POSITION, |at| u32::try_from(at).unwrap_or(gtk::INVALID_LIST_POSITION));
-        if self.section.selected() != position && !within(&self.section) {
-            self.section.set_selected(position);
+    }
+
+    fn focus_field(&self, key: &str) {
+        if let Some((_, control)) = self.fields.iter().find(|(field, _)| *field == key) {
+            control.widget().grab_focus();
         }
     }
 
@@ -621,46 +568,6 @@ impl Detail {
         }
     }
 
-    /// Selects a project by name, adding it to the list if missing.
-    fn select_project(&self, name: &str) {
-        let position = (0..self.projects.n_items()).find(|&i| self.projects.string(i).is_some_and(|s| s == name));
-        let position = position.unwrap_or_else(|| {
-            self.projects.append(name);
-            self.projects.n_items() - 1
-        });
-        self.project.set_selected(position);
-    }
-
-    /// The fields as they are now.
-    fn read(&self) -> TaskFields {
-        let buffer = self.notes.buffer();
-        TaskFields {
-            title: self.title.text().to_string(),
-            due: self.due.text().to_string(),
-            repeat: self.repeat.text().to_string(),
-            priority: lumenna_records::priorities()
-                .get(self.priority.selected() as usize)
-                .and_then(|p| p.id.parse().ok())
-                .unwrap_or(4),
-            estimate: self.estimate.text().to_string(),
-            sittings: self.sittings.text().to_string(),
-            start: self.start.text().to_string(),
-            deadline: self.deadline.text().to_string(),
-            energy: energy_choices().get(self.energy.selected() as usize).map(|c| c.id.clone()).unwrap_or_default(),
-            project: self.projects.string(self.project.selected()).map(|s| s.to_string()).unwrap_or_default(),
-            section: self
-                .section_choices
-                .borrow()
-                .as_ref()
-                .and_then(|choices| choices.get(self.section.selected() as usize))
-                .map(|choice| choice.id.clone())
-                .unwrap_or_default(),
-            labels: self.labels.text().to_string(),
-            emoji: self.emoji.text().to_string(),
-            notes: buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string(),
-        }
-    }
-
     /// Saves what changed: the app's to work out, and to say.
     pub fn save(&self, app: &App) {
         if self.shown.borrow().is_some() {
@@ -676,14 +583,4 @@ fn set_destructive(button: &gtk::Button, destructive: bool) {
     } else {
         button.remove_css_class("destructive-action");
     }
-}
-
-/// Whether focus is in `widget`, or in what it holds.
-/// The task form's energy choices, Not Rated first: the core's, as the form names them.
-fn energy_choices() -> Vec<Choice> {
-    lumenna_records::task_form().into_iter().find(|f| f.key == "energy").map(|f| f.options).unwrap_or_default()
-}
-
-fn within(widget: &impl IsA<gtk::Widget>) -> bool {
-    widget.root().and_then(|root| root.focus()).is_some_and(|focus| &focus == widget.as_ref() || focus.is_ancestor(widget))
 }

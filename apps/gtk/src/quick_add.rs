@@ -26,8 +26,10 @@ struct Dialog {
     add: gtk::Button,
     /// Whether the line is being set from the app, not typed.
     filling: Rc<Cell<bool>>,
-    /// The refusal last told, so each is told once.
+    /// What the line was last refused for, and the app's count of refusals then, so each is told
+    /// once.
     refused: RefCell<Option<String>>,
+    refusals: Cell<u32>,
 }
 
 thread_local! {
@@ -70,11 +72,11 @@ pub fn draw(app: &App) {
         }
         (Some(line), open) => {
             let dialog = open.unwrap_or_else(|| {
-                let dialog = build(app);
+                let dialog = build(app, view.refusals);
                 OPEN.set(Some(Rc::clone(&dialog)));
                 dialog
             });
-            dialog.show(&line, view.add_refused.as_deref());
+            dialog.show(&line, view.add_refused.as_deref(), view.refusals);
         }
     }
 }
@@ -86,7 +88,7 @@ pub fn say(text: &str) -> bool {
 }
 
 impl Dialog {
-    fn show(self: &Rc<Self>, line: &lumenna_app::LineView, refused: Option<&str>) {
+    fn show(self: &Rc<Self>, line: &lumenna_app::LineView, refused: Option<&str>, refusals: u32) {
         let first = !self.window.is_visible();
         if self.line.text() != line.text {
             self.filling.set(true);
@@ -106,16 +108,16 @@ impl Dialog {
             self.line.set_position(-1);
         }
         // A line refused stays as typed, and why is told once.
-        let told = self.refused.replace(refused.map(str::to_owned));
-        if let Some(why) = refused
-            && told.as_deref() != Some(why)
+        self.refused.replace(refused.map(str::to_owned));
+        if self.refusals.replace(refusals) != refusals
+            && let Some(why) = refused
         {
             prompts::fail(&self.window, why);
         }
     }
 }
 
-fn build(app: &App) -> Rc<Dialog> {
+fn build(app: &App, refusals: u32) -> Rc<Dialog> {
     let anywhere = ANYWHERE.take();
     // Every label and button the core's; the mnemonics this app's.
     let said = lumenna_records::fields::quick_add_words(false);
@@ -189,5 +191,5 @@ fn build(app: &App) -> Rc<Dialog> {
         glib::Propagation::Proceed
     });
     window.add_controller(escape);
-    Rc::new(Dialog { window, line, shown, add, filling, refused: RefCell::new(None) })
+    Rc::new(Dialog { window, line, shown, add, filling, refused: RefCell::new(None), refusals: Cell::new(refusals) })
 }

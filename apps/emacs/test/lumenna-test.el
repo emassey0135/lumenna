@@ -1307,7 +1307,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
                    '("Replan from Now. Lunch moves from 10:30 to 11:00; Review moves from 11:00 to 11:30 and shortens from 1 hour to 30 minutes."
                      "Lunch moves from 10:30 to 11:00, checked"
                      "Review moves from 11:00 to 11:30 and shortens from 1 hour to 30 minutes, checked"
-                     "Make the Changes Checked. A change left unchecked is not made: what it would move stays where it is, and the rest of the day is proposed again around it."
+                     "Make the Changes Checked. A change left unchecked is not made: what it would move stays where it is, and the rest of the day is proposed again around it"
                      "Other options"
                      "  Let Lunch shorten from 30 minutes to 15 minutes: 15 minutes less break. Then Review moves from 11:00 to 11:15 and shortens from 1 hour to 45 minutes."
                      "  Skip Lunch today, your only break left today. Then nothing else needs to change."
@@ -1355,7 +1355,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "task.add" :text "email bob 30m")
     (lumenna-plan-the-day "2030-01-15")
     (should (equal (caar said) "Plans 2 tasks: write report and email bob in Deep work."))
-    (should (member "write report goes in Deep work at 09:00, for 15 minutes, checked, Suggested because priority 1 and its estimate of 15 minutes fits the 1 hour left."
+    (should (member "write report goes in Deep work at 09:00, for 15 minutes, checked. Suggested because priority 1 and its estimate of 15 minutes fits the 1 hour left."
                     (lumenna-test--lines)))
     (lumenna-test--goto "email bob goes in")
     (lumenna-activate)
@@ -1747,6 +1747,255 @@ Its id."
         (should (equal offered '("Keep It" "Take Its Date Away" "Drop It"))))
       (should-not (plist-get (lumenna-call "task.show" :id id) :due))
       (should-not (seq-find (lambda (l) (string-match-p "call the dentist" l)) (lumenna-test--lines))))))
+
+;;;; What is typed is never lost, nor written over what came in meanwhile
+
+(defun lumenna-test--id ()
+  "The identifier of the store's one task."
+  (plist-get (aref (plist-get (lumenna-call "task.list") :rows) 0) :id))
+
+(defun lumenna-test--notes ()
+  "The notes of the store's one task, as the store has them."
+  (plist-get (lumenna-call "task.show" :id (lumenna-test--id)) :notes))
+
+(ert-deftest lumenna-notes-are-saved-though-their-tasks-buffer-is-gone ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (lumenna-task-show (lumenna-test--id))
+    (let ((origin (current-buffer)))
+      (lumenna-task-edit "notes")
+      (should (derived-mode-p 'lumenna-notes-mode))
+      (insert "not the cactus")
+      (kill-buffer origin))
+    (let ((notes (current-buffer)))
+      (lumenna-notes-save)
+      (should-not (buffer-live-p notes)))
+    (should (equal (lumenna-test--notes) "not the cactus"))))
+
+(ert-deftest lumenna-notes-that-could-not-be-saved-are-still-there-to-save-again ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (lumenna-task-show (lumenna-test--id))
+    (lumenna-task-edit "notes")
+    (insert "not the cactus")
+    (let ((notes (current-buffer)) (program lumenna-lum-program))
+      (jsonrpc-shutdown lumenna--connection)
+      (let ((lumenna-lum-program "no-such-lum")) (should-error (lumenna-notes-save)))
+      (should (equal lumenna-lum-program program))
+      (should (buffer-live-p notes))
+      (with-current-buffer notes
+        (should (equal (buffer-string) "not the cactus"))
+        (lumenna-notes-save))
+      (should-not (buffer-live-p notes)))
+    (should (equal (lumenna-test--notes) "not the cactus"))))
+
+(ert-deftest lumenna-notes-being-typed-are-gone-back-to-never-written-over ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (let ((id (lumenna-test--id)))
+      (lumenna-task-show id)
+      (lumenna-task-edit "notes")
+      (insert "half typed")
+      (lumenna-task-show id)
+      (lumenna-task-edit "notes")
+      (should (equal (buffer-string) "half typed"))
+      ;; Another task of the same title has notes of its own.
+      (lumenna-test--seed "task.add" :text "water plants")
+      (let ((other (seq-find (lambda (row) (not (equal (plist-get row :id) id)))
+                             (plist-get (lumenna-call "task.list") :rows))))
+        (lumenna-task-show (plist-get other :id))
+        (lumenna-task-edit "notes")
+        (should (equal (buffer-string) "")))
+      (set-buffer-modified-p nil))))
+
+(ert-deftest lumenna-a-field-or-notes-left-as-they-were-write-nothing-over-an-edit-from-elsewhere ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (let ((id (lumenna-test--id)))
+      (lumenna-test--seed "task.edit" :id id :notes "old")
+      (lumenna-task-show id)
+      ;; The prompt is open while another device's edit comes in; RET with nothing typed.
+      (cl-letf (((symbol-function 'read-from-minibuffer)
+                 (lambda (_prompt initial &rest _)
+                   (lumenna-test--seed "task.edit" :id id :title "water the ferns")
+                   initial)))
+        (lumenna-task-edit "title"))
+      (should (equal (lumenna-test--titles) '("water the ferns")))
+      (lumenna-task-edit "notes")
+      (lumenna-test--seed "task.edit" :id id :notes "new")
+      (lumenna-notes-save)
+      (should (equal (lumenna-test--notes) "new")))))
+
+(ert-deftest lumenna-a-field-refused-is-asked-again-with-why-and-left-as-it-was-on-quitting ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (lumenna-task-show (lumenna-test--id))
+    (let ((answers '("not a day" "tomorrow")) asked)
+      (cl-letf (((symbol-function 'read-from-minibuffer)
+                 (lambda (prompt initial &rest _) (push (cons prompt initial) asked) (pop answers))))
+        (lumenna-task-edit "due"))
+      (should (= (length asked) 2))
+      (should (string-match-p "not a day" (car (car asked))))
+      (should (equal (cdr (car asked)) "not a day")))
+    (should (plist-get (lumenna-call "task.show" :id (lumenna-test--id)) :due))
+    ;; Refused, then let go: nothing of it is left to be saved with the next field.
+    (let ((answers '("not a day")))
+      (cl-letf (((symbol-function 'read-from-minibuffer)
+                 (lambda (&rest _) (or (pop answers) (signal 'quit nil)))))
+        (should (eq 'quit (condition-case nil (lumenna-task-edit "due") (quit 'quit))))))
+    (should-not (lumenna--true (plist-get (plist-get lumenna--view :details) :dirty)))
+    (lumenna-test--answering ("water the ferns")
+      (lumenna-task-edit "title"))
+    (should (equal (lumenna-test--titles) '("water the ferns")))))
+
+(ert-deftest lumenna-going-to-now-puts-point-on-it-though-it-was-in-hand-already ()
+  (lumenna-test--with-store
+    (lumenna-today)
+    (lumenna-day-today)
+    (let ((now (lumenna-test--line)))
+      (goto-char (point-min))
+      (should-not (equal (lumenna-test--line) now))
+      (lumenna-day-today)
+      (should (equal (lumenna-test--line) now)))))
+
+(ert-deftest lumenna-the-same-wrong-answer-twice-is-refused-and-asked-again ()
+  (lumenna-test--with-store
+    (lumenna-today)
+    (let ((answers '("blursday" "blursday" "2030-01-15")) (count 0))
+      (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) (cl-incf count) (pop answers))))
+        (lumenna-day-go-to))
+      (should (= count 3)))
+    (should (equal (plist-get (plist-get lumenna--view :day) :date) "2030-01-15"))))
+
+(ert-deftest lumenna-reading-a-filter-back-leaves-the-list-as-it-was ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "ring the bank p1")
+    (lumenna-test--seed "task.add" :text "buy milk")
+    (lumenna-tasks)
+    (let (said (lumenna--reading-for (current-buffer)))
+      (cl-letf (((symbol-function 'minibuffer-contents-no-properties) (lambda () "p1"))
+                (lumenna-announce-function (lambda (text _) (setq said text))))
+        (with-temp-buffer
+          (setq lumenna--syntax "filter")
+          (lumenna-read-back)))
+      (should (string-match-p "1 task" said)))
+    (lumenna-refresh)
+    (lumenna-test--goto "ring the bank")
+    (lumenna-test--goto "buy milk")))
+
+;;;; What asks by itself waits for the minibuffer
+
+(ert-deftest lumenna-a-question-that-comes-by-itself-waits-for-the-minibuffer-to-be-free ()
+  (let ((depth 1) asked)
+    (cl-letf (((symbol-function 'minibuffer-depth) (lambda () depth)))
+      (lumenna--when-minibuffer-free (lambda (what) (push what asked)) "the words")
+      (should-not asked)
+      ;; Another question opened as the first closed: it waits again.
+      (run-hooks 'minibuffer-exit-hook)
+      (sleep-for 0.05)
+      (should-not asked)
+      (setq depth 0)
+      (run-hooks 'minibuffer-exit-hook)
+      (sleep-for 0.05)
+      (should (equal asked '("the words")))
+      (run-hooks 'minibuffer-exit-hook)
+      (sleep-for 0.05)
+      (should (equal asked '("the words"))))))
+
+(ert-deftest lumenna-quitting-the-words-question-gives-up-the-pairing ()
+  (let (sent)
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (signal 'quit nil)))
+              ((symbol-function 'lumenna--pairing-words-now) (lambda (_) '("a" "b" "c")))
+              ((symbol-function 'lumenna-send) (lambda (event &optional screen) (push (list event screen) sent))))
+      (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?")
+      (should (equal sent '(((:Devices (:Pair "Cancel")) 3))))
+      ;; Asked for a pairing that has gone since, it asks nothing.
+      (setq sent nil)
+      (cl-letf (((symbol-function 'lumenna--pairing-words-now) (lambda (_) nil)))
+        (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?"))
+      (should-not sent))))
+
+;;;; A connection made again
+
+(ert-deftest lumenna-a-new-connection-keeps-point-the-filter-and-the-day ()
+  (lumenna-test--with-store
+    (dolist (text '("ring the bank p1" "buy stamps p1" "sort the post p1" "buy milk"))
+      (lumenna-test--seed "task.add" :text text))
+    (lumenna-tasks)
+    (lumenna-tasks-filter "p1")
+    (lumenna-test--goto "sort the post")
+    (let ((tasks (current-buffer)) day)
+      (lumenna-today)
+      (setq day (current-buffer))
+      (lumenna-day-next)
+      (let ((shown (plist-get (plist-get lumenna--view :day) :date)) said)
+        (jsonrpc-shutdown lumenna--connection)
+        (let ((lumenna-announce-function (lambda (text _) (push text said))))
+          (lumenna--connection))
+        (should-not said)
+        (with-current-buffer day
+          (should (equal (plist-get (plist-get lumenna--view :day) :date) shown))))
+      (with-current-buffer tasks
+        (should (string-match-p "sort the post" (lumenna-test--line)))
+        (should-not (save-excursion (goto-char (point-min)) (search-forward "buy milk" nil t)))))))
+
+;;;; Places in buffers of their own
+
+(ert-deftest lumenna-ret-on-a-project-in-the-review-opens-its-own-buffer ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Orchard")
+    ;; A project made two years ago, by its identifier, and never reviewed: due for it.
+    (let* ((exported (plist-get (lumenna-call "export" :format "json") :content))
+           (id (and (string-match "\"id\": *\"\\([^\"]+\\)\",[^{}]*\"name\": *\"Orchard\"" exported) (match-string 1 exported)))
+           (file (expand-file-name "old.json" profile)))
+      (with-temp-file file
+        (insert (string-replace "Orchard" "Garden" (string-replace id "0190a000-0000-7000-8000-000000000001" exported))))
+      (lumenna-test--seed "import" :file file))
+    (lumenna-test--seed "task.add" :text "sow beans #Garden")
+    (lumenna-review)
+    (let ((review (current-buffer)))
+      (lumenna-test--goto "Garden")
+      (lumenna-activate)
+      (should (equal (buffer-name) "*Lumenna: Garden*"))
+      (should (derived-mode-p 'lumenna-tasks-mode))
+      (lumenna-test--goto "sow beans")
+      (with-current-buffer review
+        (should (equal (plist-get lumenna--view :place) "Review"))
+        (lumenna-test--goto "Garden")))))
+
+(ert-deftest lumenna-the-projects-are-listed-though-home-folds-them ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Garden")
+    (lumenna)
+    (lumenna-test--goto "Projects")
+    (lumenna-toggle)
+    (should-not (save-excursion (goto-char (point-min)) (search-forward "Garden" nil t)))
+    (lumenna-projects)
+    (lumenna-test--goto "Garden")))
+
+(ert-deftest lumenna-about-says-every-line-the-core-gives ()
+  (lumenna-test--with-store
+    (lumenna)
+    (let (said)
+      (let ((lumenna-announce-function (lambda (first rest) (setq said (cons first rest)))))
+        (lumenna-about))
+      (should (equal said (append (lumenna-words :about_lines) nil)))
+      (should (seq-find (lambda (line) (string-match-p "issues" line)) said)))))
+
+(ert-deftest lumenna-a-new-block-asks-every-field-with-a-prefix ()
+  (lumenna-test--with-store
+    (lumenna-today)
+    (let ((current-prefix-arg '(4)) asked)
+      (cl-letf (((symbol-function 'read-from-minibuffer)
+                 (lambda (prompt initial &rest _) (push prompt asked)
+                   (cond ((string-prefix-p "Name:" prompt) "Garden") ((string-prefix-p "Notes:" prompt) "bring gloves") (t initial))))
+                ((symbol-function 'completing-read)
+                 (lambda (prompt choices &rest _) (push prompt asked) (car (car choices))))
+                ((symbol-function 'y-or-n-p) (lambda (prompt &rest _) (push prompt asked) t)))
+        (call-interactively #'lumenna-day-add-block))
+      (should (> (length asked) (length lumenna--new-block-fields))))
+    (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
+      (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
 
 (provide 'lumenna-test)
 

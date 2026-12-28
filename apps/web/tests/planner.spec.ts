@@ -5,7 +5,7 @@
 // clock too: its script is served with a `Date` running from a fixed morning in 2030, in this
 // machine's zone. Nothing depends on when the tests run.
 
-import { expect, test } from "./fixtures";
+import { announced, expect, record, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -54,25 +54,6 @@ async function addBlock(page: Page, title: string, start: string, minutes: numbe
   await form.getByRole("button", { name: "Add", exact: true }).click();
   await expect(form).toBeHidden();
   await expect(page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: new RegExp(title) })).toBeVisible();
-}
-
-/** Records everything the live region is given, since the announcer clears it again. */
-async function record(page: Page) {
-  await page.addInitScript(() => {
-    const announced: string[] = [];
-    (window as unknown as { announced: string[] }).announced = announced;
-    new MutationObserver((changes) => {
-      for (const change of changes) {
-        if ((change.target as Element).closest?.("[aria-live]")) {
-          for (const node of change.addedNodes) if (node.textContent) announced.push(node.textContent);
-        }
-      }
-    }).observe(document, { childList: true, subtree: true });
-  });
-}
-
-function announced(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { announced: string[] }).announced);
 }
 
 async function axe(page: Page) {

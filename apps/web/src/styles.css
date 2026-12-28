@@ -543,6 +543,14 @@ table.keys td:first-child {
   margin: 0 0 var(--gap);
   padding: 0;
 }
+/* What one says is a button that opens what it is about: read as the line it is. */
+.due .opens {
+  background: none;
+  border-color: transparent;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+}
 .due li,
 .reminders li {
   display: flex;

@@ -27,11 +27,6 @@ whole, a line each, which RET does, asking first.
   (setq-local lumenna--draw #'lumenna--setting-rows)
   (setq-local lumenna--activate #'lumenna--change-setting))
 
-(defun lumenna--setting-value (setting typed)
-  "What SETTING holds, as its line says it: TYPED, or an option's own words."
-  (let ((option (seq-find (lambda (o) (equal (plist-get o :id) typed)) (append (plist-get setting :options) nil))))
-    (if option (plist-get option :title) typed)))
-
 (defun lumenna--setting-rows ()
   "Devices and sync, then every setting, shared ones first."
   (let* ((view (plist-get lumenna--view :settings))
@@ -52,8 +47,7 @@ whole, a line each, which RET does, asking first.
                  (mapcar (lambda (shown)
                            (let ((setting (plist-get shown :setting)))
                              (list :key (plist-get setting :key) :setting setting :problem (plist-get shown :problem)
-                                   :text (format "%s, %s" (plist-get setting :title)
-                                                 (lumenna--setting-value setting (plist-get shown :typed))))))
+                                   :text (plist-get shown :line))))
                          (append shared own))
                  (lumenna--store-rows))))))
 
@@ -312,7 +306,7 @@ given while this one waits gives up the wait and joins with it."
   (lumenna--on-devices
     (unless (lumenna--pairing) (lumenna--pair (list :Open (system-name))))
     (if code
-        (progn (lumenna--pair (list :Code (replace-regexp-in-string "[[:space:]]" "" code)))
+        (progn (lumenna--pair (list :Code code))
                (lumenna--pair "Join"))
       (lumenna--pair "Wait"))))
 
@@ -348,22 +342,32 @@ they come: a pairing's steps arrive by themselves, in TURN."
     (when-let* ((code (plist-get pairing :mine)))
       (unless (equal code lumenna--code-shown)
         (setq lumenna--code-shown code)
-        (let ((words (plist-get devices :words)))
-          (message "%s %s" (plist-get words :waiting) (plist-get pairing :mine_line)))))
+        (message "%s %s" (plist-get (plist-get devices :words) :waiting) (plist-get pairing :mine_line))))
     (let ((shown (append (plist-get pairing :words) nil)))
       (when (and shown (not (equal shown lumenna--words-asked)))
         (setq lumenna--words-asked shown)
         ;; Asked after the process filter has returned: a question from inside it
         ;; would hold up every other message.
-        (run-at-time 0 nil #'lumenna--ask-words screen (plist-get pairing :matching) (plist-get devices :words))))))
+        (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--ask-words screen shown
+                     (lumenna--prompt (plist-get pairing :matching) (plist-get (plist-get devices :words) :match_title)))))))
 
 (add-hook 'lumenna-turned-functions #'lumenna--pairing-turned)
 
-(defun lumenna--ask-words (screen matching words)
-  "Ask MATCHING, whether the three words match the other device's; tell SCREEN.
-MATCHING is the question whole and WORDS are pairing's, the core's both."
-  (let* ((matched (yes-or-no-p (lumenna--prompt matching (plist-get words :match_title)))))
-    (lumenna-send (list :Devices (list :Pair (list :Confirm (if matched t :json-false)))) screen)))
+(defun lumenna--pairing-words-now (screen)
+  "The three words SCREEN asks about now, if a pairing there still does."
+  (when-let* ((buffer (car (lumenna--buffers-of screen))))
+    (with-current-buffer buffer (append (plist-get (lumenna--pairing) :words) nil))))
+
+(defun lumenna--ask-words (screen shown prompt)
+  "Ask PROMPT, whether the three words SHOWN match the other device's; tell SCREEN.
+Let go with \\[keyboard-quit], the pairing is given up, so the other device is
+told rather than left waiting; a pairing gone since asks nothing."
+  (when (equal shown (lumenna--pairing-words-now screen))
+    (lumenna-send
+     (list :Devices (list :Pair (condition-case nil
+                                    (list :Confirm (if (yes-or-no-p prompt) t :json-false))
+                                  (quit "Cancel"))))
+     screen)))
 
 ;;;; Backups, export and import
 

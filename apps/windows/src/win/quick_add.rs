@@ -6,10 +6,10 @@
 //! speech on every keystroke buries the typing — but Tab reaches it, and it is what is
 //! announced when the task is added. A line refused stays as typed, why said once.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
-use lumenna_app::{LineView, Typing};
+use lumenna_app::{LineView, Typing, ViewModel};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::Syntax;
 use lumenna_records::fields::QuickAddWords;
@@ -36,20 +36,28 @@ pub struct QuickAdd {
     words: QuickAddWords,
     /// What the line starts with: the app's, the place's own (`#Work `).
     initial: String,
-    /// The refusal last said, so it is said once.
-    refused: RefCell<Option<String>>,
+    /// The app's count of refusals when one was last said (`ViewModel::refusals`), so each is
+    /// said once.
+    refusals: Cell<u32>,
     closed: Cell<bool>,
 }
 
 impl QuickAdd {
+    /// Brings it in front of whatever is, as it was typed.
+    pub fn show(&self) {
+        unsafe {
+            let _ = SetForegroundWindow(self.hwnd.get());
+        }
+    }
+
     /// Draws the app's line as it now is: its readback, and whether it is refused. The app
     /// closing it — the task added — closes the dialog.
-    pub fn draw(&self, app: &App, line: Option<&LineView>, refused: Option<&String>) {
+    pub fn draw(&self, app: &App, view: &ViewModel) {
         let hwnd = self.hwnd.get();
         if hwnd.is_invalid() || self.closed.get() {
             return;
         }
-        let Some(line) = line else {
+        let Some(line) = &view.line else {
             self.closed.set(true);
             unsafe {
                 let _ = EndDialog(hwnd, 1);
@@ -57,13 +65,10 @@ impl QuickAdd {
             return;
         };
         Self::read_back(hwnd, line);
-        if refused.is_some() && self.refused.borrow().as_ref() != refused {
-            *self.refused.borrow_mut() = refused.cloned();
-            if let Some(why) = refused.cloned() {
-                app.defer(move |_| prompts::fail(hwnd, &speech::sentence(&why)));
-            }
-        } else if refused.is_none() {
-            self.refused.replace(None);
+        if self.refusals.replace(view.refusals) != view.refusals
+            && let Some(why) = view.add_refused.clone()
+        {
+            app.defer(move |_| prompts::fail(hwnd, &speech::sentence(&why)));
         }
     }
 
@@ -156,12 +161,12 @@ impl Dialog for QuickAdd {
 /// prefix), and has the app add it.
 pub fn run(app: &App, owner: Option<HWND>) {
     app.crux.send(ShellEvent::Typing(Typing::Open));
-    let initial = app.crux.view().line.map(|line| line.text).unwrap_or_default();
+    let now = app.crux.view();
     let open = Rc::new(QuickAdd {
         hwnd: Cell::new(HWND::default()),
         words: lumenna_records::fields::quick_add_words(false),
-        initial,
-        refused: RefCell::new(None),
+        initial: now.line.map(|line| line.text).unwrap_or_default(),
+        refusals: Cell::new(now.refusals),
         closed: Cell::new(false),
     });
     app.open_quick_add(Some(Rc::clone(&open)));

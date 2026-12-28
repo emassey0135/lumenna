@@ -2,7 +2,7 @@
 //! of the app's rows, each with its actions in short, drawn as the app lands them, and what the
 //! person does in it sent as the app's.
 //!
-//! Selecting a row sends `Focus`; Delete and Space send the core's keys (`keys::runs`), Space
+//! Selecting a row sends `Focus`; Delete and Space send the core's keys with their row (`KeyOn`), Space
 //! staying the tree's own on a row it does nothing to, and a checkbox's flip being the tree's,
 //! which then sends it; folding is the row's Expand or Collapse; and the context menu offers the
 //! row's actions. A row's selection moves only when the app lands it (`view.landing`), or when
@@ -10,7 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use lumenna_app::keys;
+use lumenna_app::{ActingOn, keys};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::{ActionKind, Offered};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
@@ -78,11 +78,10 @@ impl<R: Clone> Rows<R> {
     /// row offers it — a task's details, a block's form, a new block in free time, a cancelled
     /// day restored — or, where it offers none, the app's refusal in its words.
     pub fn open(&self, app: &App) {
-        let kinds = keys::runs("open").unwrap_or_default();
-        let action = self.selected_actions().and_then(|offered| actions::of_kind(&offered, kinds));
+        let action = self.selected_actions().and_then(|offered| keys::runs_on("open", &offered));
         match (self.selected_key(), action) {
             (Some(key), Some(action)) => actions::act_on_row(app, &key, &action),
-            _ => app.crux.send(ShellEvent::Key("open".into())),
+            (key, _) => press(app, key, "open"),
         }
     }
 
@@ -135,10 +134,7 @@ impl<R: Clone> Rows<R> {
                 // redraw then says whether it took, and puts it back if not.
                 let notice = unsafe { &*(lparam.0 as *const NMTVSTATEIMAGECHANGING) };
                 if let Some(key) = self.tree.index_of_handle(notice.hti).and_then(|index| self.tree.key(index)) {
-                    if self.selected_key().as_ref() != Some(&key) {
-                        app.crux.send(ShellEvent::Focus(key));
-                    }
-                    app.crux.send(ShellEvent::Key("toggle".into()));
+                    press(app, Some(key), "toggle");
                 }
                 Some(0)
             }
@@ -148,16 +144,16 @@ impl<R: Clone> Rows<R> {
                 // the core says why not. Space on a checkbox is the tree's, which flips it; on
                 // another row it stays the tree's where the row has none of its actions.
                 if key == VK_DELETE.0 {
-                    app.crux.send(ShellEvent::Key("delete".into()));
+                    press(app, self.selected_key(), "delete");
                     // Not part of an incremental search.
                     return Some(1);
                 }
-                if key == VK_SPACE.0 && !self.checkboxes {
-                    let kinds = keys::runs("toggle").unwrap_or_default();
-                    if self.selected_actions().is_some_and(|offered| actions::of_kind(&offered, kinds).is_some()) {
-                        app.crux.send(ShellEvent::Key("toggle".into()));
-                        return Some(1);
-                    }
+                if key == VK_SPACE.0
+                    && !self.checkboxes
+                    && self.selected_actions().is_some_and(|offered| keys::runs_on("toggle", &offered).is_some())
+                {
+                    press(app, self.selected_key(), "toggle");
+                    return Some(1);
                 }
                 Some(0)
             }
@@ -201,4 +197,13 @@ impl<R: Clone> Rows<R> {
         }
         true
     }
+}
+
+/// Presses one of the core's keys on row `key`; on none, the app says so.
+fn press(app: &App, key: Option<String>, id: &str) {
+    let id = id.to_owned();
+    app.crux.send(match key {
+        Some(key) => ShellEvent::KeyOn(ActingOn::Row(key), id),
+        None => ShellEvent::Key(id),
+    });
 }

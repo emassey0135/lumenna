@@ -7,7 +7,7 @@
 // whose buttons are the core's Dismiss and Snooze, at a block's end with work left short its
 // Carry Forward, when a block's work outruns its time its Replan, and when a sitting's planned
 // length runs out with its timer running its Stop timer and no Snooze, each handed back by its id
-// (`DueEvent::Press`). When each fires, what it says and what its buttons do are the core's; this
+// (`DueEvent::Press`). Its text is a button too, which opens what it is about. When each fires, what it says and what its buttons do are the core's; this
 // decides nothing about them.
 //
 // A browser has no device settings the core can keep (no file system), so whether reminders
@@ -16,7 +16,7 @@
 import { useEffect, useRef } from "react";
 import { Button, Dialog, Heading, Modal } from "react-aria-components";
 import { send } from "./session";
-import type { ActingOn, Due, DueEvent, ShortAction, ShownReminders } from "./core";
+import type { ActingOn, Due, DueEvent, DueReminder, ShortAction, ShownReminders } from "./core";
 import { actOn, rowHeld } from "./actions";
 import { ActionKind, Side } from "./core";
 import { words } from "./words";
@@ -98,16 +98,29 @@ export function RemindersDue(props: { due: Due[] }) {
       setTimeout(() => document.querySelector<HTMLElement>(".app > header button")?.focus(), 0);
     }
   };
+  // What one is about, opened: its task with its details, its block in its day, or the day's
+  // energy check-in asked. It stays listed until it is dealt with.
+  const open = ({ kind, target, occurrence }: DueReminder) => {
+    if (kind === "block") void send({ tag: "ShowBlock", series: target, date: occurrence });
+    else void send({ tag: "Launch", value0: kind === "day" ? "energy-today" : `task:${target}` });
+  };
   return (
     <section className="due" aria-labelledby="due-heading" data-list="due">
       <h2 id="due-heading">{words().remindersDue}</h2>
       <ul>
         {props.due.map((due) => (
           <li key={due.id} id={`due-${due.id}`} data-key={due.id}>
-            <span id={`due-text-${due.id}`}>{due.text}</span>
+            {/* A summary of what was missed is about no one thing. */}
+            {due.block && due.firings[0] ? (
+              <Button id={`due-text-${due.id}`} className="react-aria-Button opens" onPress={() => open(due.firings[0])}>
+                {due.text}
+              </Button>
+            ) : (
+              <span id={`due-text-${due.id}`}>{due.text}</span>
+            )}
             {due.buttons.map((button) => (
               // Handed back by the reminder's id and the button's: which event that is, the core's.
-              <Button key={button.id} aria-describedby={`due-text-${due.id}`} onPress={() => void deal({ tag: "Press", id: due.id, button: button.id })}>
+              <Button key={button.id} data-button={button.id} aria-describedby={`due-text-${due.id}`} onPress={() => void deal({ tag: "Press", id: due.id, button: button.id })}>
                 {button.title}
               </Button>
             ))}

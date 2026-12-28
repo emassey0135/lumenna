@@ -17,15 +17,17 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
 - **A list's selection moves only when the app lands it** (`view.landing`, a side list's
   `*_held.landing`) or the rows were rebuilt, never for a sync or a minute; focus goes into the
   tree on landing only when it is lost. Selecting a row sends `Focus` (a side list's `Hold`), and
-  Space and Delete send the key (`Key("toggle")`, `Key("delete")`: what each runs is
-  `keys::runs`, the core's), a side list's after holding its row; Enter and a double-click run
-  the row's Open as it offers it (`keys::runs("open")`, `Rows::open`), else hand `Key("open")`
-  to the app to refuse; a context menu or a button the one chosen (`ActOn`, naming the row),
+  Space and Delete send the key with its row ("toggle", "delete": `KeyOn`, naming a side list's row
+  too); Enter and a double-click run the row's Open as it offers it (`keys::runs_on`,
+  `Rows::open`), else hand "open" to the app to refuse; a context menu or a button the one chosen (`ActOn`, naming the row),
   only a task's own form the window's (the details pane, also opened for a `Question::Form` the
   app leaves open). The tasks, the Blocks list and the day are one tree of rows (`rows.rs`:
   drawing, landing, keys, folding, the context menu), each view adding its own. The sidebar's
   selection is its held row when the app lands it there, else the place shown; moving through
   it opens each place.
+- **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
+  and focus goes into the view when `view.went` goes up (`App::take_turn`). Focus in the list of a
+  place renamed elsewhere stays in it.
 - **The menu bar, the tray's menu and the accelerators are the core's tables** (`menu.rs`:
   `keys::menus`, `keys::tray`, `keys::SHARED`). What is Windows' own: each command's number
   (`menu::NUMBERS`, which the UI tests post), its access key, Exit for Quit, the ellipsis where it
@@ -37,7 +39,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   Done), grey only where they act on what the app judged, and are enabled again as it closes,
   since an accelerator does nothing while its item is grey. The tray adds the timer's control
   (`Device::timer_control`, `toggle_timer`) before Exit, named as the core reads it at the
-  moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left").
+  moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"),
+  and Pause Timer over it while one runs.
 - **The toolbar is the screen's own actions** (`toolbar.rs`, `ViewModel::screen_actions`, drawn
   from the app's current view each turn), above the list, as the Mac's toolbar and the web's
   buttons: the core's order and Title Case titles, "..." after one that `asks`, greyed where not
@@ -55,7 +58,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   and presses the hot one after the key is handled, since a command can rebuild it. Its buttons
   are made again only when what they are changes, else enabled or greyed in place, so a turn
   that changes nothing leaves focus alone; a button greyed under focus hands it on first. It is
-  transparent, the window drawing its background, and while dark its text is the dark theme's
+  transparent, the window drawing its background; where the list's pane is too narrow its buttons
+  go on to another row (`TBSTYLE_WRAPABLE`, `Toolbar::height`); and while dark its text is the dark theme's
   (`NM_CUSTOMDRAW`).
 - **The app's dialogs are opened from the turn that has them** (`App::ask`, after the turn):
   its open question (`asking.rs`), the block form (`block_form.rs`), a proposal's screen
@@ -64,7 +68,7 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   only once refused, starting from what was typed (`Asking::typed`), so a turn made while its
   answer is written never asks it twice. Only a question counts as asking, since a dialog of
   the app's asks questions of its own. Each dialog draws from the app's current view and closes
-  when the app's screen does; a refusal is said once. Put in a Block's pick ends in the app's own
+  when the app's screen does; a refusal is said once, each time `view.refusals` goes up. Put in a Block's pick ends in the app's own
   Another Day, which the app follows with Go to Day's question and that day's blocks.
 - **What the app says goes to the status line of the dialog in front** (`App::open_live`), a
   dialog hiding the window's: a proposal's screen, a settings page, pairing, a reminder list.
@@ -99,9 +103,10 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   `hotkey_words`), the devices on Devices and Sync, the exports on Export and Import. Each
   page draws `view.settings` and `view.devices` once it exists (a sheet makes a page the first
   time it is shown), a page coming to the front taking the app's sayings to its status line.
-  A line is sent as typed (`SettingsEvent::Type`) and applied when left. Rename and Unpair hold
-  the device first. Back Up Now is the device's own backup (`Device::backup`); an export the
-  app makes is saved where the person chooses, and an import is read and handed to the app.
+  A line is sent as typed (`SettingsEvent::Type`) and applied when left. Rename and Unpair are keys
+  pressed on the device (`KeyOn`). Back Up Now is the device's own backup (`Device::backup`); an
+  export the app makes is saved where the person chooses, whole or not at all
+  (`lumenna_ffi::save_file`), and an import is read and handed to the app.
   The store's own actions (`SettingsView::offered`, Erase Everything Deleted) are buttons on
   Export and Import after the rest, taken as the sheet opens, handed back with
   `ActOn(ActingOn::Settings, …)`, `offered_caption` under them and as each one's description;
@@ -155,11 +160,12 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   definition for each of the core's widgets (`glance_widgets()`, whose test checks the
   manifest's names and descriptions), the card chosen by size: Now, small, the headline and the
   timer running (counted down to its planned length where it has one, `glance::countdown`);
-  Today, medium, the headline, the next block and the tasks due,
+  Today, medium, the headline, the timer, the next block and the tasks due,
   each the glance's own line (`GlanceEntry::tasks`) beside a button named as the glance names
-  Mark Done (`mark_done`, Title Case), run as `assist("complete_task")`, then New Task (the
-  core's `NewTask` part, its launch shortcut's name), whose `launch` verb starts the app with
-  `--launch new-task` as the Jump List does, and only on an id the core has. The text is the card's data, never its template, so a `${` typed in
+  Mark Done (`mark_done`, Title Case), run as `assist("complete_task")`, then how energy is
+  today, Energy Today and New Task (the core's `Energy` and `NewTask` parts, named by their launch
+  shortcuts), whose `launch` verb starts the app with `--launch <id>` as the Jump List does, and
+  only on an id the core has. The text is the card's data, never its template, so a `${` typed in
   a title stays text. While a widget is on screen it looks every two seconds whether the store
   moved, and draws again then, at each moment the timeline names and each minute a timer runs.
   The Widgets API is the Windows App SDK's, not the `windows` crate's: generated once into
@@ -178,7 +184,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   A second copy started with `--launch` hands the id to the one
   running (`WM_COPYDATA`, `tray::claim`). Either way the window is shown and `Launch(id)` sent
   once the app is still, so it runs over the store read; New Task's line, opened by the app,
-  then opens the window's quick add, which draws it.
+  then opens the window's quick add, which draws it. Showing the window with a dialog open brings
+  the dialog forward (`GetLastActivePopup`), since the window under it is disabled; and quick add
+  asked for while it is open comes forward as it was typed, never a second.
 - **Quick add sends its line as it is typed** (`Typing::Text`); its readback and adding are the
   app's (`QuickAdd`), which holds what it added. Completion asks the store at keystroke rate
   (`App::complete`): the view's offer can lag the typing.
@@ -258,10 +266,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   Back Up Now's backup is taken; their buttons writing through the device), under an app
   identity of their own (`LUMENNA_APP_ID` for tests), each as the app lists it
   (`lumenna_app::due::arrived`: the summary of what was missed, then each due) with its buttons
-  in the core's order and words (`Due::buttons`): Carry Forward and Replan where a firing has
-  them, then Dismiss and Snooze; a sitting's time run out has Stop Timer and Dismiss alone, Stop
-  Timer stopping `sitting`'s timer and dismissing the firing; a button's sentence is its change's,
-  else the core's `said`.
+  in the core's order and words (`Due::buttons`), each what `Device::answer_reminder` does, which
+  says it and deals with the reminder on every device. One dealt with elsewhere is taken away at the
+  next look (`Device::reminders_dealt_with`), off the screen and out of the notification centre.
   An overrun's Replan is `DueEvent::ReplanFiring`, naming the firing as the device delivered it
   (not `DueEvent::Replan`, which works on the reminders the app looked for itself): the app opens
   Today with Replan from Now and dismisses the warning once something is replanned. Tests can read a shown toast's XML from the
@@ -285,7 +292,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   control Windows has no dark style for (check and group boxes, tabs, a picker, its arrows and
   calendar, the hotkey control) goes in the list that is drawn with its lightness turned round, never painted by hand.
   The UI test in dark mode (`LUMENNA_DARK=1`) reads the screen: every control dark behind, its
-  words at least 3:1, so a new kind of control left light fails it.
+  words at least 3:1, so a new kind of control left light fails it. As Windows changes mode every
+  window of the app's is drawn again (`App::setting_changed`), a dialog open among them.
 - **A dialog too tall for the screen scrolls** (`dialog.rs`, `scroll.rs`), every dialog and page of
   Settings alike: text is shrunk only for width (or a screen too short for a few lines at all). In
   order, blank space above the bottom row goes, then a list or a text that scrolls what it holds is
@@ -294,7 +302,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   children in their order, moved and clipped by a window region, so what a screen reader finds
   is the same; the one that takes focus is brought into view, and Page Up and Page Down scroll from
   a button or a line, for words that take no focus. Controls added to an open dialog go through
-  `scroll::grow`. Where all fits nothing is changed.
+  `scroll::grow`. Where all fits nothing is changed. The main window's details pane scrolls the
+  same way, with no bottom row (`scroll::lay_out`, from `Detail::layout`).
   `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
   window asks for no more than the screen has (`WM_GETMINMAXINFO`).
 - **`examples/inspect.rs`** is the same automation by hand (`cargo run -p lumenna-windows

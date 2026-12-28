@@ -554,7 +554,7 @@ fn a_blocks_day_opens_from_anywhere_with_that_block_in_hand_and_lands_there() {
     let admin = app.view().day.unwrap().items.into_iter().find(|i| i.block.as_ref().is_some_and(|b| b.title == "Admin")).unwrap();
     let (key, series) = (admin.key, admin.block.unwrap().series);
     app.send(Event::Open(Place::Tasks));
-    let landing = app.view().landing;
+    let (landing, went) = (app.view().landing, app.view().went);
     // As a reminder names it: the series and the occurrence's day.
     let shell = app.send(Event::ShowBlock { series, date });
     let view = app.view();
@@ -562,6 +562,8 @@ fn a_blocks_day_opens_from_anywhere_with_that_block_in_hand_and_lands_there() {
     assert!(!view.day.unwrap().today);
     assert_eq!(view.focus, Some(key));
     assert!(view.landing > landing);
+    // From a list of reminders due, focus is in no list of the day's: it goes there all the same.
+    assert_eq!(view.went, went + 1);
     assert!(shell.iter().any(|s| matches!(s, Shell::Heading(summary) if summary.starts_with("2 blocks"))), "{shell:?}");
 }
 

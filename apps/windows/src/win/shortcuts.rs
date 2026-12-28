@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW};
+use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 use windows::core::BOOL;
 
 use super::system;
@@ -51,10 +51,7 @@ pub fn another_copy_open(main: HWND) -> bool {
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
         unsafe {
             let search = &mut *(lparam.0 as *mut (HWND, bool));
-            let mut class = [0u16; 64];
-            let length = GetClassNameW(hwnd, &mut class);
-            let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
-            if hwnd != search.0 && class.starts_with(CLASS_PREFIX) {
+            if hwnd != search.0 && super::controls::class(hwnd).starts_with(CLASS_PREFIX) {
                 search.1 = true;
                 return false.into();
             }

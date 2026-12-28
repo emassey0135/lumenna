@@ -56,8 +56,7 @@ impl Content {
     }
 
     fn has_focus(&self) -> bool {
-        let widget = self.widget();
-        widget.root().and_then(|root| root.focus()).is_some_and(|focus| focus.is_ancestor(&widget) || focus == widget)
+        prompts::within(&self.widget())
     }
 }
 
@@ -74,8 +73,12 @@ pub struct App {
     content_slot: gtk::Box,
     content: RefCell<Option<Content>>,
     pub detail: Rc<Detail>,
-    /// Whether focus goes into the middle pane once the app has gone to the place it shows.
+    /// Whether focus goes into the middle pane once the app shows a reminder's block on its day.
     focus_on_show: Cell<bool>,
+    /// The app's count of the times a command went somewhere (`ViewModel::went`), as last drawn.
+    went: Cell<u32>,
+    /// Whether a field being typed in waits for the app to be still (`draw_forms`).
+    settling: Cell<bool>,
     /// Opening at sign-in, which the app's background setting asks for.
     autostart: crate::autostart::Autostart,
 }
@@ -170,6 +173,7 @@ pub fn receive(event: Event) {
         Event::Command(id) if id == "new-task" => app.quick_add(true),
         Event::Command(id) => app.command(&id),
         Event::ToggleTimer => crate::tray::toggle_timer(&app),
+        Event::PauseTimer => crate::tray::pause_timer(&app),
     }
 }
 
@@ -289,6 +293,8 @@ impl App {
             content: RefCell::new(None),
             detail,
             focus_on_show: Cell::new(false),
+            went: Cell::new(0),
+            settling: Cell::new(false),
             autostart,
         });
         app.add_actions();
@@ -436,13 +442,43 @@ impl App {
         if let Some(day) = self.day() {
             day.draw(self);
         }
-        self.detail.draw(self);
-        crate::block_form::draw(self);
+        // A command went to a place or a day: focus goes into it, wherever it was, but for a
+        // toolbar button, to be pressed again. The details take it after, where they were asked for.
+        let went = self.model.view().went;
+        if self.went.replace(went) != went && !self.toolbar.has_focus() {
+            self.focus_content();
+        }
+        self.draw_forms();
         crate::proposal::draw(self);
         crate::settings::draw(self);
         crate::reminders::draw(self);
         crate::quick_add::draw(self);
         crate::asking::update(self);
+    }
+
+    /// Draws the details and the block form. Once the app is still they are drawn as it holds them
+    /// now, a turn queued before the last typing being older; until then a field being typed in is
+    /// left as it is, and looked at again.
+    fn draw_forms(self: &Rc<Self>) {
+        let still = self.model.is_still();
+        let held = if still {
+            let now = self.model.current().0;
+            self.detail.draw(&now, true) | crate::block_form::draw(self, &now, true)
+        } else {
+            let view = self.model.view().clone();
+            self.detail.draw(&view, false) | crate::block_form::draw(self, &view, false)
+        };
+        if held && !self.settling.replace(true) {
+            glib::timeout_add_local(std::time::Duration::from_millis(50), || {
+                let Some(app) = app() else { return glib::ControlFlow::Break };
+                if !app.model.is_still() {
+                    return glib::ControlFlow::Continue;
+                }
+                app.settling.set(false);
+                app.draw_forms();
+                glib::ControlFlow::Break
+            });
+        }
     }
 
     // -------------------------------------------------------------------------------------
@@ -504,19 +540,13 @@ impl App {
             return;
         }
         if self.model.current().0.place.as_ref() == Some(&place) {
+            // Focus in the list of a place renamed elsewhere stays in it, by its new name.
+            let had_focus = self.content().is_some_and(|content| content.has_focus());
             self.set_content(place);
-            if self.focus_on_show.take() {
+            if self.focus_on_show.take() || had_focus {
                 self.focus_content();
             }
         }
-    }
-
-    /// Moves through the days, going to the day first from another place, focus with it.
-    fn day_move(&self, step: lumenna_app::DayMove) {
-        if self.day().is_none() {
-            self.focus_on_show.set(true);
-        }
-        self.model.send(lumenna_ffi::ShellEvent::Day(step));
     }
 
     /// Shows a block's day with the block in hand, as a reminder of it opens it.
@@ -656,16 +686,15 @@ impl App {
         }
     }
 
-    /// The commands this window does itself: its windows, its panes, and what focus decides.
+    /// The commands this window does itself, its windows, its panes and what focus decides; any
+    /// other is the app's.
     fn own_command(self: &Rc<Self>, id: &str) {
         use lumenna_ffi::ShellEvent;
         match id {
             "show" => self.show_window(),
             "new-task" => self.quick_add(false),
-            "sync-now" => self.model.send(ShellEvent::Devices(lumenna_app::DevicesEvent::SyncNow)),
-            "settings" => crate::settings::show(self, crate::settings::Page::General),
-            "devices" => crate::settings::show(self, crate::settings::Page::Devices),
-            "export-import" => crate::settings::show(self, crate::settings::Page::Export),
+            "settings" => crate::settings::show(self, "general"),
+            "devices" | "export-import" => crate::settings::show(self, lumenna_app::keys::settings_page_of(id).unwrap_or("general")),
             "back-up" => self.model.back_up(|done| {
                 let Some(app) = self::app() else { return };
                 match done {
@@ -675,7 +704,7 @@ impl App {
             }),
             "restore-backup" => {
                 let window = self.window.clone().upcast::<gtk::Window>();
-                spawn(async move { crate::settings::import(&window, crate::command_title("restore-backup"), &crate::settings::backup_files()).await });
+                spawn(async move { crate::settings::import(&window, crate::command_title("restore-backup"), crate::settings::backup_files()).await });
             }
             "new-project" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Projects),
             "new-label" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Labels),
@@ -699,37 +728,14 @@ impl App {
                     list.focus_filter();
                 }
             }
-            "go-today" => self.go(Place::Today, true),
-            "go-tasks" => self.go(Place::Tasks, true),
-            "go-blocks" => self.go(Place::Blocks, true),
-            "go-trash" => self.go(Place::Trash, true),
-            "go-history" => self.go(Place::History, true),
-            "go-upcoming" => self.go(Place::Upcoming, true),
-            "go-review" => self.go(Place::Review, true),
-            "go-report" => self.go(Place::Report, true),
-            // The timer as it is, said by the app: its countdown on request.
-            "time-left" => self.model.send(ShellEvent::Key(id.to_owned())),
-            // Today, its check-in asked: the app's.
-            "energy-today" => self.model.send(ShellEvent::Key(id.to_owned())),
             "next-pane" => self.move_pane(1),
             "previous-pane" => self.move_pane(-1),
             "save-task" => self.detail.save(self),
-            "new-block" => {
-                // Added where blocks are shown, to land on: the day, or the Blocks list.
-                let blocks = self.task_list().is_some_and(|list| list.place == Place::Blocks);
-                if self.day().is_none() && !blocks {
-                    self.go(Place::Today, false);
-                }
-                crate::block_form::add(self);
-            }
-            // The day's moves go to Today first, from anywhere: the app's to do.
-            "previous-day" => self.day_move(lumenna_app::DayMove::Previous),
-            "next-day" => self.day_move(lumenna_app::DayMove::Next),
-            "go-to-now" => self.day_move(lumenna_app::DayMove::Now),
-            "go-to-day" => self.day_move(lumenna_app::DayMove::Ask),
             "keyboard-help" => crate::help::show(self),
             "about" => self.about(),
-            _ => {}
+            // The app's own: a place, a day, a new block, the timer as it is, Energy Today, Sync
+            // Now. Focus follows where it goes (`ViewModel::went`).
+            _ => self.model.send(ShellEvent::Key(id.to_owned())),
         }
     }
 

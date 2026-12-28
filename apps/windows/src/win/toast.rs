@@ -6,8 +6,11 @@
 //! buttons and its own activation come back here only while the app runs, which is whenever
 //! it gives reminders: one left in the notification centre after it exits does nothing.
 
+use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use lumenna_app::Due;
-use lumenna_records::reminders::DueReminder;
+use lumenna_records::reminders::{DueReminder, ReminderFiring};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier};
@@ -49,8 +52,8 @@ pub enum Answered {
     /// Its body: open what it is about.
     Open(Box<DueReminder>),
     /// One of its buttons, by the core's id (`carry`, `replan`, `dismiss`, `snooze`), for the
-    /// firings it is about, with what the core says once it is done.
-    Button { id: String, said: String, firings: Vec<DueReminder> },
+    /// firings it is about.
+    Button { id: String, firings: Vec<ReminderFiring> },
     /// The summary of what was missed: open the window.
     Summary,
 }
@@ -59,8 +62,18 @@ pub enum Answered {
 pub struct Toasts {
     notifier: ToastNotifier,
     /// Kept while they may still be answered: an event handler lives as long as its toast.
-    shown: std::cell::RefCell<Vec<ToastNotification>>,
+    shown: RefCell<Vec<Shown>>,
 }
+
+/// A toast shown: what Windows knows it by, and the firings it stands for.
+struct Shown {
+    toast: ToastNotification,
+    tag: String,
+    firings: Vec<ReminderFiring>,
+}
+
+/// What every reminder's toast is grouped under, its tag naming it within.
+const GROUP: &str = "reminders";
 
 /// How many toasts are kept answerable. Older ones have long since been dealt with or left.
 const KEPT: usize = 50;
@@ -72,7 +85,7 @@ impl Toasts {
         // A package is named for Windows already, by its manifest, and its toasts are its own.
         if super::package::packaged() {
             let notifier = ToastNotificationManager::CreateToastNotifier().ok()?;
-            return Some(Self { notifier, shown: std::cell::RefCell::new(Vec::new()) });
+            return Some(Self { notifier, shown: RefCell::new(Vec::new()) });
         }
         let id = app_id();
         let key = format!("Software\\Classes\\AppUserModelId\\{id}");
@@ -89,7 +102,7 @@ impl Toasts {
             let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&id));
         }
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&id)).ok()?;
-        Some(Self { notifier, shown: std::cell::RefCell::new(Vec::new()) })
+        Some(Self { notifier, shown: RefCell::new(Vec::new()) })
     }
 
     /// One reminder, or the summary of what was missed (`summary`), as the app lists it
@@ -108,10 +121,15 @@ impl Toasts {
             r#"<toast{scenario} launch="open"><visual><binding template="ToastGeneric">{title}<text>{}</text></binding></visual><actions>{actions}</actions></toast>"#,
             escape(&due.text),
         );
-        let due = due.clone();
-        self.show(&xml, move |arguments| {
+        let firings: Vec<ReminderFiring> = due.firings.iter().map(Into::into).collect();
+        // A tag is short: the summary's its own, a reminder's from which one it is.
+        let mut hasher = DefaultHasher::new();
+        firings.first().filter(|_| !summary).map(|first| (&first.key, &first.occurrence)).hash(&mut hasher);
+        let tag = format!("{:016x}", hasher.finish());
+        let (due, answers) = (due.clone(), firings.clone());
+        self.show(&xml, tag, firings, move |arguments| {
             let answered = match due.buttons.iter().find(|button| button.id == arguments) {
-                Some(button) => Answered::Button { id: button.id.clone(), said: button.said.clone(), firings: due.firings.clone() },
+                Some(button) => Answered::Button { id: button.id.clone(), firings: answers.clone() },
                 None if summary => Answered::Summary,
                 None => match due.firings.first() {
                     Some(reminder) => Answered::Open(Box::new(reminder.clone())),
@@ -122,11 +140,31 @@ impl Toasts {
         });
     }
 
-    fn show(&self, xml: &str, answered: impl Fn(&str) + Send + Sync + 'static) {
+    /// The firings of the toasts shown, for the core to say which are dealt with
+    /// (`Device::reminders_dealt_with`).
+    pub fn firings(&self) -> Vec<ReminderFiring> {
+        self.shown.borrow().iter().flat_map(|shown| shown.firings.clone()).collect()
+    }
+
+    /// Takes away the toasts whose every firing is `gone`: dealt with on another device, in the
+    /// app, or its task done.
+    pub fn withdraw(&self, gone: &[ReminderFiring]) {
+        self.shown.borrow_mut().retain(|shown| {
+            let keep = !shown.firings.iter().all(|firing| gone.contains(firing));
+            if !keep {
+                hide(&self.notifier, shown);
+            }
+            keep
+        });
+    }
+
+    fn show(&self, xml: &str, tag: String, firings: Vec<ReminderFiring>, answered: impl Fn(&str) + Send + Sync + 'static) {
         let shown = (|| -> windows::core::Result<ToastNotification> {
             let document = XmlDocument::new()?;
             document.LoadXml(&HSTRING::from(xml))?;
             let toast = ToastNotification::CreateToastNotification(&document)?;
+            toast.SetTag(&HSTRING::from(&tag))?;
+            toast.SetGroup(&HSTRING::from(GROUP))?;
             toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
                 let arguments = args
                     .as_ref()
@@ -142,12 +180,28 @@ impl Toasts {
         })();
         if let Ok(toast) = shown {
             let mut kept = self.shown.borrow_mut();
-            kept.push(toast);
+            // The same reminder shown again, as after a snooze, takes its toast's place.
+            kept.retain(|shown| shown.tag != tag);
+            kept.push(Shown { toast, tag, firings });
             if kept.len() > KEPT {
                 kept.remove(0);
             }
         }
     }
+}
+
+/// Takes a toast off the screen and out of the notification centre.
+fn hide(notifier: &ToastNotifier, shown: &Shown) {
+    let _ = notifier.Hide(&shown.toast);
+    let (tag, group) = (HSTRING::from(&shown.tag), HSTRING::from(GROUP));
+    let _ = ToastNotificationManager::History().and_then(|history| {
+        // A package's toasts are its own; any other app names itself.
+        if super::package::packaged() {
+            history.RemoveGroupedTag(&tag, &group)
+        } else {
+            history.RemoveGroupedTagWithId(&tag, &group, &HSTRING::from(app_id()))
+        }
+    });
 }
 
 /// Text as XML holds it.

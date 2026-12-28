@@ -280,6 +280,17 @@ class CarryTest(unittest.TestCase):
         self.assertIn("Write the report", self.session.lum("plan", "tomorrow"))
 
 
+    def test_carrying_forward_from_a_notification_deals_with_the_reminder(self):
+        number, _ = self.notifications.wait_for("Deep work")
+        self.assertIn("Deep work", self.session.lum("reminder", "due"))
+        self.notifications.press(number, "Carry Forward")
+        pump(1)
+        self.assertNotIn("Deep work", self.session.lum("reminder", "due"))
+        # One change: one undo has it all back.
+        self.session.press("Control+z", wait=1)
+        self.assertIn("Deep work", self.session.lum("reminder", "due"))
+
+
 class UrgencyTest(unittest.TestCase):
     def test_how_urgency_is_weighed_is_a_planning_setting(self):
         session = Session([])
