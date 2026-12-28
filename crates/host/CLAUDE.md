@@ -86,8 +86,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   (`lumenna_ffi::rpc`, given by whoever serves: `lum rpc`, the daemon, a desktop app,
   `Device::keep_in_sync`), each of the client's buffers a screen. `app.send {screen, event}`
   takes a `ShellEvent` in its serde shape; every turn comes back as a `lumenna/turn`
-  notification (`screen`, `seq`, `view`, `lines`, `said`, `files` with base64 `data`,
-  `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
+  notification (`screen`, `seq`, `view`, `lines`, `said`, `refused` where that says why something was
+  refused, `files` with base64 `data`, `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
   `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front` and `app.complete` (at
   keystroke rate, straight from the store) answer the rest. A client keeps no copy of any rule
   and writes no word of its own: there are no form helpers over RPC, since the app's own forms,

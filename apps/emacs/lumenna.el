@@ -494,7 +494,10 @@ A question it asks by then is asked, though its command has long returned."
   "The action whose sentence is still to come, as `SUBJECT/KIND'.")
 
 (defvar lumenna--heard nil
-  "While bound to a list, what turns say is kept there instead of said: a refusal.")
+  "While bound to a list, what turns say is kept there instead of said.")
+
+(defvar lumenna--refused nil
+  "While bound to a list, why a turn refuses is kept there instead of said.")
 
 (defun lumenna--turned (turn)
   "Draw TURN in every buffer drawing its screen, then say what it says."
@@ -507,9 +510,10 @@ A question it asks by then is asked, though its command has long returned."
     (dolist (file (append (plist-get turn :files) nil))
       ;; Where to keep it is asked after the process filter has returned.
       (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--save-file file))
-    (let ((said (append (plist-get turn :said) nil)))
-      (when (and said lumenna--heard)
-        (setcdr (last lumenna--heard) said)
+    (let ((said (append (plist-get turn :said) nil))
+          (kept (or lumenna--heard (and (lumenna--true (plist-get turn :refused)) lumenna--refused))))
+      (when (and said kept)
+        (setcdr (last kept) said)
         (setq said nil))
       (when said
         (cond ((not (seq-empty-p (plist-get turn :notices)))
@@ -1033,25 +1037,31 @@ it asks is asked."
 (defun lumenna-act-kind (kinds)
   "Do the action of one of KINDS that point's row offers.
 Where it offers several (one Stop Waiting per task waited for), choose one;
-where it offers none, the core's sentence says why."
+where it offers none, the app runs what the row's own task offers, or says why
+not."
   (let* ((actions (lumenna-actions))
          (row (lumenna--row-here))
          (matching (seq-filter (lambda (a) (member (plist-get a :kind) kinds)) actions)))
     (cond ((cdr matching) (lumenna-act (lumenna--choose-action (lumenna--prompt (lumenna-words :which)) matching) row))
           (matching (lumenna-act (car matching) row))
           ((null actions) (lumenna--refusal :nothing_to_do))
-          (t (lumenna--refuse row kinds)))))
+          (t (lumenna--run-kinds row kinds)))))
 
-(defun lumenna--refuse (row kinds)
-  "Run KINDS on ROW, which offers none of them, and refuse in the app's words.
-A task's buffer runs them on the details' task, which no row holds."
+(defun lumenna--run-kinds (row kinds)
+  "Have the app run KINDS on ROW, whose own actions hold none of them.
+A sitting's go to its task, and what nothing there offers is refused in the
+app's words.  A task's buffer runs them on the details' task, which no row
+holds."
   (unless lumenna--actions-function (lumenna--hold row))
-  (let ((lumenna--heard (list 'heard)))
+  (setq lumenna--acted-on row lumenna--acting nil)
+  (let ((lumenna--refused (list 'refused)))
     (lumenna-send (if lumenna--actions-function
                       (list :Details (list :Run (vconcat kinds)))
                     (list :Run (vconcat kinds))))
     (lumenna--settle)
-    (user-error "%s" (string-join (or (cdr lumenna--heard) (list (lumenna-word :nothing_to_do))) " "))))
+    (when (cdr lumenna--refused)
+      (user-error "%s" (string-join (cdr lumenna--refused) " "))))
+  (lumenna--follow))
 
 (defun lumenna-act-at-point ()
   "Choose one of the actions offered on this line, by name, and do it."

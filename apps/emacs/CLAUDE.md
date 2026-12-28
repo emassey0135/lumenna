@@ -80,7 +80,9 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   takes them: Emacs's own (`:next_line`), a command's (`(command "undo")`), a group's, or the
   row action kinds it runs (`(kinds "rename")`); the menu reads them as it is drawn (`:label`). A row's key runs the row's action of
   that kind (`lumenna-define-action`, `lumenna-act-kind`); `.` offers them all by title, and a
-  key the row does not offer refuses with the app's sentence (`Run`, `lumenna--refuse`). A key
+  key the row does not offer is still the app's to run (`Run`, `lumenna--run-kinds`), since a
+  sitting's lacks go to its task: only what it refuses (a turn's `refused`) is an error, in its
+  sentence. A key
   of the shared table is the core's whole: `d` sends `KeyOn(row, "delete")`, naming the
   row at point, so a key never runs on the row that took the place of one gone
   (`lumenna-press`), and what it runs (`keys::what_runs`) is never listed here; so do RET on the

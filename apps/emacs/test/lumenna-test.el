@@ -2075,6 +2075,27 @@ Its id."
     (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
       (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
 
+(ert-deftest lumenna-a-command-a-sitting-lacks-goes-to-its-task ()
+  (lumenna-test--with-store
+    (let ((task (plist-get (plist-get (lumenna-test--seed "task.add" :text "write the chapter") :task) :id)))
+      (lumenna-test--seed "block.add" :title "Focus" :at "00:00" :minutes 1440 :date "today")
+      (lumenna-test--seed "assign" :task task :block (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id) :date "today")
+      (lumenna-today)
+      (lumenna-test--goto "write the chapter")
+      (should (eq (key-binding "c") 'lumenna-act-done))
+      (should (eq (key-binding "b") 'lumenna-act-put-in-block))
+      ;; Its reminders are its task's, listed as a task's own are.
+      (save-window-excursion
+        (lumenna-act-reminders)
+        (should (derived-mode-p 'lumenna-reminder-list-mode)))
+      (let (said)
+        (let ((lumenna-announce-function (lambda (text _) (push text said)))) (lumenna-act-done))
+        (should (equal said '("Completed write the chapter"))))
+      (should (equal (lumenna-test--titles) nil))
+      ;; A block holds no one task: refused, in the app's words.
+      (lumenna-test--goto "Focus")
+      (should-error (lumenna-act-done) :type 'user-error))))
+
 (ert-deftest lumenna-a-block-longer-than-a-day-is-refused-in-the-cores-words-and-asked-again ()
   (lumenna-test--with-store
     (let (shown asked)
