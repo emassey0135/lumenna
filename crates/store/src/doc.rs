@@ -32,6 +32,7 @@ use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{Result, StoreError};
 use crate::records::{Record, read_settings, write_settings};
+use crate::seen::Seen;
 use crate::value::{Reader, Writer};
 
 /// The actor that writes every document's genesis change.
@@ -1463,6 +1464,31 @@ impl Doc {
         Ok(())
     }
 
+    /// Every change this document holds, each after those it follows on from.
+    pub(crate) fn changes(&mut self) -> Vec<automerge::Change> {
+        self.doc.get_changes(&[])
+    }
+
+    /// The change that said what this document was rebuilt from, where it was.
+    pub(crate) fn rebuild_change(&mut self) -> Option<automerge::Change> {
+        let Ok(Some((_, ObjId::Id(counter, actor, _)))) = self.doc.get(ROOT, "rebuilt_from") else { return None };
+        let made = |change: &automerge::Change| (change.start_op().get()..=change.max_op()).contains(&counter);
+        self.changes().into_iter().find(|change| *change.actor_id() == actor && made(change))
+    }
+
+    /// The heads of what this document holds of `seen`: the last that both it and a history with
+    /// exactly that had, whatever either has besides.
+    pub(crate) fn heads_within(&mut self, seen: &Seen) -> Vec<ChangeHash> {
+        let mut heads = std::collections::BTreeSet::new();
+        for change in self.changes().iter().filter(|change| seen.holds(change)) {
+            for dep in change.deps() {
+                heads.remove(dep);
+            }
+            heads.insert(change.hash());
+        }
+        heads.into_iter().collect()
+    }
+
     /// This document as it stood at `heads`, as many of them as it holds: as it began when it
     /// holds none of them, which a document the heads were never of does not.
     pub(crate) fn at(&mut self, heads: &[ChangeHash]) -> Result<Self> {
@@ -1519,8 +1545,13 @@ impl Doc {
     /// keeps one and loses whatever was written into the other, and each field two values, of
     /// which an edit made after on one device would replace only its own.
     pub(crate) fn fold(&mut self, base: &mut Self, mine: &mut Self, keep: Keep<'_>, generation: &str, apart: bool) -> Result<()> {
-        let since = mine.doc.get_changes(&base.heads());
-        let mut maker = Maker::new(self.id, generation, &since);
+        let began = base.heads();
+        let mut since = mine.doc.get_changes(&began);
+        // In one order wherever they are held, which is not the one they arrived in: each after
+        // those it follows on from, whose operations are all numbered below its own.
+        since.sort_by_key(|change| (change.start_op(), change.hash()));
+        let rebuild = self.rebuild_change().map(|change| change.hash());
+        let mut maker = Maker::new(self.id, generation, rebuild, began, &since);
         let roots: std::collections::BTreeSet<String> = base.doc.keys(ROOT).chain(mine.doc.keys(ROOT)).collect();
         for root in roots {
             if GENERATION_KEYS.contains(&root.as_str()) {
@@ -1624,7 +1655,8 @@ impl Mine<'_> {
 ///   never heard of) its later links stand on the shared ones and replace them, as the rename
 ///   replaced the name in the history before.
 /// - **A text** is made empty as a map is, then given the chain of texts this device's history
-///   gave it, each link the splices from the one before: devices with the same history make the
+///   gave it, each link the splices from the one before, made to the text the newer history has
+///   where that had moved on from what this device's did: devices with the same history make the
 ///   same links, and two that edited it apart each splice onto the shared links, so their edits
 ///   merge as any concurrent text edits do, rather than one whole text replacing the other.
 /// - **A list** is made whole, its contents in the change and in its actor's name.
@@ -1634,12 +1666,16 @@ impl Mine<'_> {
 struct Maker {
     doc: DocId,
     generation: String,
+    /// The newer history's rebuild, where it began with one.
+    rebuild: Option<ChangeHash>,
+    /// This device's document where the history below begins.
+    began: Vec<ChangeHash>,
     /// The values each field took in this device's history since the base, by the object
     /// holding it there and its key, oldest first.
     history: BTreeMap<(String, String), Vec<automerge::ScalarValue>>,
-    /// Each change since the base, oldest first, with the objects it wrote inside: a text's
-    /// edits are written inside it.
-    within: Vec<(ChangeHash, std::collections::BTreeSet<String>)>,
+    /// Each change since the base, oldest first, after those it follows on from, with the objects
+    /// it wrote inside: a text's edits are written inside it.
+    within: Vec<([Vec<ChangeHash>; 2], std::collections::BTreeSet<String>)>,
     /// The change that made each object this has made.
     made: BTreeMap<ObjId, ChangeHash>,
     /// The document as it stood at each change built on.
@@ -1649,7 +1685,7 @@ struct Maker {
 }
 
 impl Maker {
-    fn new(doc: DocId, generation: &str, since: &[automerge::Change]) -> Self {
+    fn new(doc: DocId, generation: &str, rebuild: Option<ChangeHash>, began: Vec<ChangeHash>, since: &[automerge::Change]) -> Self {
         let mut history: BTreeMap<(String, String), Vec<automerge::ScalarValue>> = BTreeMap::new();
         let mut within = Vec::new();
         for change in since {
@@ -1660,11 +1696,13 @@ impl Maker {
                 }
                 objects.insert(op.obj.to_string());
             }
-            within.push((change.hash(), objects));
+            within.push(([change.deps().to_vec(), vec![change.hash()]], objects));
         }
         Self {
             doc,
             generation: generation.to_owned(),
+            rebuild,
+            began,
             history,
             within,
             made: BTreeMap::new(),
@@ -1714,9 +1752,20 @@ impl Maker {
                 doc.delete(obj, key)?;
                 Ok(())
             }
+            // A text both changed holds both edits, as after any merge.
+            (Some(Raw::Text(m)), Some(Raw::Text(_))) if base != mine => self.text(doc, obj, key, m, at),
+            // Another device wrote in there what this one had too and has changed since.
+            (Some(m @ Raw::Scalar(_)), Some(Raw::Scalar(t))) if self.gave(at, key).is_some_and(|gave| gave.contains(t)) => {
+                self.write(doc, obj, key, m, at)
+            }
             // Both changed it: the newer history's stands.
             _ => Ok(()),
         }
+    }
+
+    /// The values this device's history since the base gave `key` of `at`, oldest first.
+    fn gave(&self, at: &Mine<'_>, key: &str) -> Option<&Vec<automerge::ScalarValue>> {
+        self.history.get(&(at.obj.as_ref()?.to_string(), key.to_owned()))
     }
 
     /// Writes `raw` at `key` of `obj`: a map into the map already there, field by field, as
@@ -1743,7 +1792,9 @@ impl Maker {
     /// Writes `text` at `key` of `obj` as the chain of the texts this device's history gave
     /// it since the base, ending in `text`, into the text already there or one made empty.
     fn text(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, text: &str, at: &Mine<'_>) -> Result<()> {
-        let target = match doc.get(obj, key)? {
+        let there = doc.get(obj, key)?;
+        let standing = matches!(there, Some((Value::Object(ObjType::Text), _)));
+        let target = match there {
             Some((Value::Object(ObjType::Text), id)) => id,
             _ => match self.make(doc, obj, key, Some(&Raw::Text(String::new())))? {
                 Some(id) => id,
@@ -1751,23 +1802,30 @@ impl Maker {
             },
         };
         let mut values: Vec<String> = Vec::new();
+        let mut was = String::new();
         if let Some(mine) = at.child(key).obj {
+            was = at.doc.text_at(&mine, &self.began).unwrap_or_default();
             let name = mine.to_string();
-            for (hash, objects) in &self.within {
-                if objects.contains(&name)
-                    && let Ok(then) = at.doc.text_at(&mine, &[*hash])
-                    && values.last() != Some(&then)
+            // Two edits made apart meet in no change of their own, so each edit is after what it
+            // was made to: a device with only the two gives that as its last.
+            for heads in self.within.iter().filter(|(_, objects)| objects.contains(&name)).flat_map(|(heads, _)| heads) {
+                if let Ok(then) = at.doc.text_at(&mine, heads)
+                    && *values.last().unwrap_or(&was) != then
                 {
                     values.push(then);
                 }
             }
         }
-        if values.last().map(String::as_str) != Some(text) {
+        if values.last().unwrap_or(&was) != text {
             values.push(text.to_owned());
         }
         let mut state = self.base(doc, &target)?;
+        // What this device's edits are to be made to here: what they were made to there, unless
+        // the rebuild had the text otherwise.
+        let there = if standing { state.text(&target)? } else { was.clone() };
         let mut before = state.get_heads().first().map(ToString::to_string).unwrap_or_default();
-        for link in &values {
+        for link in values {
+            let link = &crate::texts::edited(&was, link, &there)?;
             let name = format!(
                 "lumenna-fold-text\0{}\0{}\0{target}\0{before}\0{}",
                 self.generation,
@@ -1790,16 +1848,11 @@ impl Maker {
     /// Puts `value` at `key` of `obj` as the chain of the values this device's history gave it
     /// since the base, ending in `value`.
     fn put(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, value: &automerge::ScalarValue, at: &Mine<'_>) -> Result<()> {
-        let mut values = at
-            .obj
-            .as_ref()
-            .and_then(|mine| self.history.get(&(mine.to_string(), key.to_owned())))
-            .cloned()
-            .unwrap_or_default();
+        let mut values = self.gave(at, key).cloned().unwrap_or_default();
         if values.last() != Some(value) {
             values.push(value.clone());
         }
-        let mut state = self.base(doc, obj)?;
+        let mut state = self.value_base(doc, obj)?;
         let mut before = state.get_heads().first().map(ToString::to_string).unwrap_or_default();
         for link in &values {
             let name = format!(
@@ -1915,6 +1968,25 @@ impl Maker {
         let Some(hash) = hash else {
             return Err(StoreError::MalformedDocument { doc: self.doc.name(), detail: format!("no change made {obj}") });
         };
+        self.stood(doc, hash)
+    }
+
+    /// Where a value of `obj` is built on: as [`base`](Self::base), but in what the genesis made,
+    /// where a rebuild has its own beside this, on the rebuild. Built before it, the first link
+    /// would stand beside that value and not over it, and so would every device's last.
+    fn value_base(&mut self, doc: &mut AutoCommit, obj: &ObjId) -> Result<AutoCommit> {
+        let by_genesis = matches!(obj, ObjId::Id(_, by, _) if *by == ActorId::from(GENESIS_ACTOR));
+        if let Some(rebuild) = self.rebuild.filter(|_| by_genesis) {
+            let state = self.stood(doc, rebuild)?;
+            if state.object_type(obj).is_ok() {
+                return Ok(state);
+            }
+        }
+        self.base(doc, obj)
+    }
+
+    /// The document as it stood at `hash`.
+    fn stood(&mut self, doc: &mut AutoCommit, hash: ChangeHash) -> Result<AutoCommit> {
         if let std::collections::btree_map::Entry::Vacant(vacant) = self.states.entry(hash) {
             vacant.insert(doc.fork_at(&[hash])?);
         }

@@ -2,6 +2,7 @@
 //! takes in, keeping what it did that the rebuild never saw, and which nothing older can
 //! bring back.
 
+
 use lumenna_core::ProjectId;
 use lumenna_core::edit::{create_task, purge_task, update_task};
 use lumenna_core::model::Task;
@@ -753,5 +754,88 @@ fn an_erasure_is_taken_in_after_another_device_gave_and_took_back_a_due_date_thi
     for store in stores.iter_mut() {
         assert_eq!(store.snapshot().0.tasks[&groceries.id].due, None);
         assert_eq!(titles(store), ["the groceries"]);
+    }
+}
+
+#[test]
+fn erasing_after_an_edit_no_other_device_has_keeps_what_they_changed_offline() {
+    let mut phone = Store::open_in_memory().unwrap();
+    let mut laptop = Store::open_in_memory().unwrap();
+    let secret = add(&mut phone, "the secret");
+    let groceries = add(&mut phone, "the groceries");
+    sync(&mut phone, &mut laptop);
+
+    // The phone's own change, which the laptop has not seen, comes before the erasure.
+    add(&mut phone, "the post");
+    erase(&mut phone, &secret);
+    rename(&mut laptop, &groceries, "the groceries for Sunday");
+
+    sync(&mut phone, &mut laptop);
+    sync(&mut phone, &mut laptop);
+    for store in [&mut phone, &mut laptop] {
+        assert_eq!(titles(store), ["the groceries for Sunday", "the post"]);
+    }
+}
+
+#[test]
+fn a_device_two_erasures_behind_keeps_what_it_changed_and_what_was_removed_stays_so() {
+    let mut phone = Store::open_in_memory().unwrap();
+    let mut laptop = Store::open_in_memory().unwrap();
+    let first = add(&mut phone, "the first secret");
+    let second = add(&mut phone, "the second secret");
+    let removed = add(&mut phone, "removed outright");
+    let essay = add(&mut phone, "the essay");
+    sync(&mut phone, &mut laptop);
+
+    rename(&mut laptop, &essay, "the essay, renamed offline");
+    erase(&mut phone, &first);
+    let edit = purge_task(&phone.snapshot().0, removed.id).unwrap();
+    phone.apply(&edit).unwrap();
+    add(&mut phone, "the post");
+    erase(&mut phone, &second);
+    sync(&mut phone, &mut laptop);
+    sync(&mut phone, &mut laptop);
+    for store in [&mut phone, &mut laptop] {
+        assert_eq!(titles(store), ["the essay, renamed offline", "the post"]);
+    }
+}
+
+#[test]
+fn a_task_renamed_after_another_device_wrote_in_its_first_name_keeps_the_last() {
+    let mut stores = [Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap()];
+    let [phone, laptop, tablet] = &mut stores;
+    let (first, second) = (add(phone, "the first secret"), add(phone, "the second secret"));
+    sync_all(phone, laptop, tablet);
+    let essay = add(phone, "the essay");
+    sync(phone, laptop);
+    erase(tablet, &first);
+    // The phone writes its name in the first history begun again, the laptop the one before in
+    // the second.
+    rename(phone, &essay, "the essay, renamed");
+    sync(phone, tablet);
+    erase(tablet, &second);
+    sync(laptop, tablet);
+    for _ in 0..2 {
+        sync_all(phone, laptop, tablet);
+    }
+    for store in stores.iter_mut() {
+        assert_eq!(titles(store), ["the essay, renamed"]);
+    }
+}
+
+#[test]
+fn notes_edited_on_both_sides_of_an_erasure_hold_both_edits() {
+    let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let (secret, essay) = (add(&mut phone, "the secret"), add(&mut phone, "the essay"));
+    note(&mut phone, &essay, "Outline.");
+    sync(&mut phone, &mut laptop);
+    note(&mut laptop, &essay, "Outline. Sources.");
+    note(&mut phone, &essay, "Draft. Outline.");
+    erase(&mut phone, &secret);
+    for _ in 0..2 {
+        sync(&mut phone, &mut laptop);
+    }
+    for store in [&mut phone, &mut laptop] {
+        assert_eq!(notes_of(store, &essay), "Draft. Outline. Sources.");
     }
 }

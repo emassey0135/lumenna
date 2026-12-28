@@ -10,8 +10,8 @@
 //!
 //! A device that meets a newer generation **adopts** it: it syncs the newer documents into
 //! documents held aside, then writes into them, field by field, whatever it changed that the
-//! rebuild never saw (`Doc::fold`, against each document as it stood at the heads the
-//! rebuild started from), and replaces its own. Nothing erased comes back that way: each
+//! rebuild never saw (`Doc::fold`, against each document as it stood with only the changes the
+//! rebuild had), and replaces its own. Nothing erased comes back that way: each
 //! generation names everything erased so far (`erased`, at core's root), and a record named
 //! there, or one belonging to a task named there, is never written into a generation.
 //!
@@ -20,16 +20,17 @@
 //! holds both.
 //!
 //! Each generation's documents say at their root which generation they are (`generation`),
-//! what they were rebuilt from (`rebuilt_from`: the generation before and its heads), and in
-//! core what has been erased and how often each task's date was put off, which the history
-//! the tally reads from no longer holds (`postponed`).
+//! what they were rebuilt from (`rebuilt_from`: the generation before, its heads, and every
+//! change it had, `crate::seen`), and in core what has been erased and how often each task's
+//! date was put off, which the history the tally reads from no longer holds (`postponed`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use automerge::ChangeHash;
 
-use crate::doc::{DocId, Documents, Raw};
+use crate::doc::{Doc, DocId, Documents, Raw};
 use crate::error::Result;
+use crate::seen::Seen;
 
 /// A new generation, after `after` if there is one: identifiers are time-ordered, and newest
 /// wins, so one made on a clock behind another device's must still be the newer. Its time is
@@ -53,6 +54,9 @@ pub(crate) struct RebuiltFrom {
     pub generation: Option<String>,
     /// That generation's heads of the same document, when the rebuild had it.
     pub heads: Vec<ChangeHash>,
+    /// Every change the rebuild had, of that generation and of those before it: what a device
+    /// without all of the heads still shares with it. `None` from a build from before it was said.
+    pub seen: Option<Seen>,
 }
 
 impl RebuiltFrom {
@@ -60,6 +64,7 @@ impl RebuiltFrom {
         serde_json::json!({
             "generation": self.generation,
             "heads": self.heads.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "seen": self.seen.as_ref().map(Seen::encode),
         })
         .to_string()
     }
@@ -69,8 +74,23 @@ impl RebuiltFrom {
         Some(Self {
             generation: value.get("generation")?.as_str().map(str::to_owned),
             heads: value.get("heads")?.as_array()?.iter().filter_map(|h| h.as_str()?.parse().ok()).collect(),
+            seen: value.get("seen").and_then(|seen| Seen::decode(seen.as_str()?)),
         })
     }
+
+    /// What `doc` says of itself.
+    fn of(doc: &Doc) -> Option<Self> {
+        Self::decode(&doc.root_text("rebuilt_from")?)
+    }
+}
+
+/// Every change `doc` has of any generation, held still or not.
+fn seen_by(doc: &mut Doc) -> Seen {
+    let mut seen = Seen::of(doc);
+    if let Some(before) = RebuiltFrom::of(doc).and_then(|rebuilt| rebuilt.seen) {
+        seen.join(&before);
+    }
+    seen
 }
 
 /// What a generation has erased, as `<collection>/<key>`.
@@ -222,7 +242,7 @@ pub(crate) fn rebuild(
     for doc in docs.iter_mut() {
         let id = doc.id();
         let heads = heads.map_or_else(|| doc.heads(), |heads| heads.get(&id).cloned().unwrap_or_default());
-        let rebuilt_from = RebuiltFrom { generation: from.clone(), heads };
+        let rebuilt_from = RebuiltFrom { generation: from.clone(), heads, seen: Some(seen_by(doc)) };
         let target = fresh.get_mut(id);
         target.ensure_schema()?;
         // Changes every device makes alike, a newer build's schema among them, are carried as
@@ -242,11 +262,12 @@ pub(crate) fn rebuild(
 /// Writes into `newer`, a newer generation synced from a peer, what `mine` changed that the
 /// rebuild never saw, leaving out everything `newer` has erased.
 ///
-/// Each document's base is where the two histories part: the heads its rebuild started from,
-/// when it was rebuilt from this device's own generation, else where this device's
-/// generation began (`began`), since the newer one was rebuilt from some other, which may
-/// never have had what this device made before then (`Doc::fold`'s `apart`). A document
-/// the rebuild never had is all this device's.
+/// Each document's base is where the two histories part: what this device holds of the changes
+/// the rebuild had. Where this device's own rebuild is none of those, two devices erased apart,
+/// and it is where this device's generation began (`began`): what was made before then is gone
+/// from its history, though the newer may never have had it (`Doc::fold`'s `apart`). A rebuild
+/// by a build that does not say what it had names its heads alone, of which this device may lack
+/// some. A document the rebuild never had is all this device's.
 pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTreeMap<DocId, Vec<ChangeHash>>) -> Result<()> {
     let my_generation = of(mine);
     let generation = of(newer).unwrap_or_default();
@@ -259,8 +280,9 @@ pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTree
         theirs.ensure_schema()?;
         // As in a rebuild: what every device makes alike goes across as it is.
         theirs.load_incremental(&doc.genesis_changes())?;
-        let rebuilt = theirs.root_text("rebuilt_from").and_then(|text| RebuiltFrom::decode(&text));
-        let (base, apart) = match rebuilt {
+        let own = doc.rebuild_change();
+        let (base, apart) = match RebuiltFrom::of(theirs) {
+            Some(RebuiltFrom { seen: Some(seen), .. }) if own.is_none_or(|own| seen.holds(&own)) => (doc.heads_within(&seen), false),
             Some(rebuilt) if rebuilt.generation == my_generation => (rebuilt.heads, false),
             Some(_) => (began.get(&id).cloned().unwrap_or_default(), true),
             None => (Vec::new(), false),

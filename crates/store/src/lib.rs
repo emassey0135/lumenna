@@ -21,6 +21,7 @@ pub mod export;
 mod generation;
 mod postponed;
 mod records;
+mod seen;
 pub mod store;
 mod texts;
 pub mod undo;

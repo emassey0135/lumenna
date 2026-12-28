@@ -93,36 +93,51 @@ History is never pruned, except by a real erasure (`generation.rs`, `Store::eras
 document begun again from its genesis holding the current state, less what was erased, as a
 new **generation** (a UUIDv7; newest wins). What is easy to break:
 
-- **Two generations' histories must never meet.** A generation's documents sync, link and
-  back up as `core@<generation>` (`SyncName`), which a build from before generations does not
-  read, and whose sessions (protocol 0) a build that knows generations (protocol 2) refuses. `take_changes` and
-  `changes_since` ignore another generation; `restore` refuses one, older or newer.
+- **Two generations' histories must never meet.** A generation's documents sync, link and back up
+  as `core@<generation>` (`SyncName`), which a build from before generations does not read, and
+  whose sessions (protocol 0) a build that knows generations (protocol 2) refuses. `take_changes`
+  and `changes_since` ignore another generation; `restore` refuses one, older or newer.
 - **A rebuild writes into the genesis's collections and the Inbox** (`Doc::copy_into`,
   `Raw::write_into`), never over them: a year's document another device begins from its
   genesis in the new generation must still share them.
-- **Adoption keeps what the device did that the rebuild never saw**: a newer generation syncs
-  into documents held aside, each session or exchange holding its own (`Adoption`, owned by its
+- **Adoption keeps what the device did that the rebuild never saw**: a newer generation syncs into
+  documents held aside, each session or exchange holding its own (`Adoption`, owned by its
   `Rounds`, so one never takes in or throws away another's, and one cut short, cancelled or
-  abandoned drops it with itself), and `finish_adoption` folds this device's changes into it
-  field by field against the base the two share (`Doc::fold`: the rebuild's `rebuilt_from`
-  heads, or `generation-began` after a rebuild of some other generation), the newer history
-  winning where both changed. Only once whole: every document of it the two sides named heard
-  from, and its core saying it is that generation; a year folded before it arrived would be
-  rewritten whole, as maps of this device's own.
-- **The base is only as good as what the two histories shared.** `rebuilt_from` names the heads
-  the rebuild began from, so a device lacking one of them compares with less, and its edits lose
-  to values nobody else touched. `erase` therefore needs nothing removed first, and the host
-  removes nothing first (`Store::erase_all`): a purge just written is a head no other device has.
-- **Where the newer generation was rebuilt from another than this device's** (two devices erasing
-  at once), the base holds what this device alone had made before its own rebuild. A whole
-  record the newer one lacks and does not name as erased is therefore written in (`Doc::fold`'s
-  `apart`): one the other device removed without erasing comes back, but nothing it never had is
-  lost. Never a device, which would be trusted again after being unpaired. What this device had
-  changed of a record both have still goes to the newer history's value.
+  abandoned drops it with itself), and `finish_adoption` folds this device's changes into it field
+  by field against the base the two share (`Doc::fold`), the newer history winning where both
+  changed, but a text, which keeps both edits. Only once whole: every document of it the two sides
+  named heard from, and its core saying it is that generation; a year folded before it arrived
+  would be rewritten whole, as maps of this device's own.
+- **The base is what this device holds of all the rebuild had** (`seen`, in `rebuilt_from`:
+  each actor's highest sequence number, through every generation before), so a device behind by
+  any change or any erasure still finds it. An actor is named by six bytes, about seven in the
+  file, and each run of `lum` is one: 10,000 add some 65 KB to a document, for good. Builds
+  from before read `heads` alone, and a device lacking one of those compares with less, so its
+  edits lose to values nobody else touched: the same goes for a rebuild made by one. So `erase`
+  needs nothing removed first, and the host removes nothing first (`Store::erase_all`).
+- **A fold's changes are one per value, on the change that made what holds it**, or on the
+  rebuild where that was the genesis (`Maker::value_base`): two devices write the same. They
+  carry no word of the change they stand for, so a value written into one generation and again
+  into the next is known only by being the same (`Maker::gave`).
+- **Where the rebuild had not seen this device's own** (two devices erasing at once), the base
+  holds what this device alone had made before its own rebuild. A whole record the newer one lacks
+  and does not name as erased is therefore written in (`Doc::fold`'s `apart`): one the other
+  device removed without erasing comes back, but nothing it never had is lost. Never a device,
+  which would be trusted again after being unpaired. What this device had changed of a record both
+  have still goes to the newer history's value.
 - **One step, and a fresh fork each try**: `finish_adoption` forks what it received, folds, and
   where this device's own erasures are missing begins the generation again in memory, then
   replaces once. Nothing half taken in is ever on disk, and a try another process's write undid
   leaves nothing in what the next folds into.
+- **What erasing can still lose**, all of it said by the random test in `tests/erasure.rs`
+  (`devices_erasing_editing_and_syncing_apart_agree_and_lose_nothing`; `PROPTEST_CASES=20000` when
+  any of this changes). Where two devices each erased before hearing of the other: which change to
+  a record both had stands, and what one had removed without erasing may be back. Where a change
+  the erasure had not heard of reached a third device, and its maker then took it back or, for a
+  due date (written whole, with no chain), changed it again: the first change may stand, a
+  deletion undone among them. After a second erasure: a word added to notes edited on two devices
+  may be there twice. With a build from before `seen` among them: what a device changed offline of
+  a record both have. Otherwise nothing: never a whole record, but by such a deletion.
 - **A rebuild never deletes what another process wrote meanwhile**: `erase` and
   `finish_adoption` read the sequence before reading the store, and `Db::replace_generation`
   replaces the documents only while the file holds the generation read and nothing has been
@@ -141,11 +156,11 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
 - **What only the history held is carried**: core's `postponed`, the tally `Store::tally`
   adds to. Anything else read from history needs the same.
 - **Every process follows**: the file's generation is in `local_state`, replaced with the
-  documents in one transaction (`Db::replace_generation`, which also clears undo, the parts,
-  the kept heads and the watch's agreed heads), the watch cursor going to the sequence read
-  before it, never the file's highest after, which may be another process's news; `refresh` reloads on seeing another (asked
-  inside its read transaction, so it never reads the new generation's changes into the old
-  history), and a write or compaction from the history before is refused
+  documents in one transaction (`Db::replace_generation`, which also clears undo, the parts, the
+  kept heads and the watch's agreed heads), the watch cursor going to the sequence read before it,
+  never the file's highest after, which may be another process's news; `refresh` reloads on seeing
+  another (asked inside its read transaction, so it never reads the new generation's changes into
+  the old history), and a write or compaction from the history before is refused
   (`StoreError::Rebuilt`, checked inside its transaction), the process reading the new history
   then, so the write can be made again.
 - `tests/erasure.rs` is where this is proved, against stores synced in every order.
@@ -173,16 +188,15 @@ update. So:
 - **A field a newer build added beside one an older build still writes** is believed only while
   the two agree: a sitting's `accumulated_secs` (every second logged) beside `accumulated_mins`,
   which a build from before writes alone; when its minutes no longer match the seconds, the
-  minutes stand, with none over. So do the two places that build a record from the model alone: an undo that
-  creates again what its edit removed writes the record back as it stood first
+  minutes stand, with none over. So do the two places that build a record from the model alone: an
+  undo that creates again what its edit removed writes the record back as it stood first
   (`Documents::removed_by`, kept in the undo entry, format 2), and the JSON export carries what
   each record holds beyond what this build reads, at any depth (`export_json_keeping`, its
   `unknown` list: a field it does not name, a value it reads as a default), which an import reads
   with the record, since it may name what the build exporting did not (`Documents::filled`), and
-  writes back whole into each record it creates (`Documents::revive`), reminders included.
-  Not kept: a record
-  stored a key per field (an exception, an acknowledgement, a device), and a block's sittings
-  in an export.
+  writes back whole into each record it creates (`Documents::revive`), reminders included. Not
+  kept: a record stored a key per field (an exception, an acknowledgement, a device), and a
+  block's sittings in an export.
 
 ## Backup and export
 

@@ -1806,6 +1806,84 @@ mod tests {
         }
     }
 
+    /// Leaves out of `store`'s documents what a build from before it was said would not say.
+    fn as_an_older_build_says_it(store: &mut Store) {
+        store
+            .write(|docs| {
+                for doc in docs.iter_mut() {
+                    let text = doc.root_text("rebuilt_from").unwrap();
+                    let mut said: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    assert!(said.as_object_mut().unwrap().remove("seen").is_some());
+                    doc.set_root_text("rebuilt_from", &said.to_string())?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn an_older_builds_generation_which_does_not_say_what_it_had_seen_is_still_taken_in() {
+        // The two heads agree, so the older build's own account is enough.
+        let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let (secret, essay) = (add(&mut phone, "the secret"), add(&mut phone, "the essay"));
+        sync(&mut phone, &mut laptop);
+        rename(&mut laptop, &essay, "the essay, renamed");
+        erase(&mut phone, &secret);
+        as_an_older_build_says_it(&mut phone);
+        for _ in 0..2 {
+            sync(&mut phone, &mut laptop);
+        }
+        for store in [&mut phone, &mut laptop] {
+            assert_eq!(titles(store), ["the essay, renamed"]);
+        }
+    }
+
+    #[test]
+    fn what_an_older_build_reads_of_a_generation_is_as_it_was_and_the_rest_is_beside_it() {
+        let mut phone = Store::open_in_memory().unwrap();
+        let secret = add(&mut phone, "the secret");
+        let heads: Vec<String> = phone.docs.core().heads().iter().map(ToString::to_string).collect();
+        erase(&mut phone, &secret);
+        let said: serde_json::Value = serde_json::from_str(&phone.docs.core().root_text("rebuilt_from").unwrap()).unwrap();
+        assert_eq!(said["generation"], serde_json::Value::Null);
+        assert_eq!(said["heads"], serde_json::json!(heads));
+        assert!(said["seen"].is_string());
+    }
+
+    #[test]
+    fn a_rebuild_on_an_older_builds_names_what_both_had_and_nothing_it_cannot_know() {
+        for older_first in [true, false] {
+            let mut stores = [Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap()];
+            let [phone, laptop, tablet] = &mut stores;
+            let (first, second) = (add(phone, "the first secret"), add(phone, "the second secret"));
+            let essay = add(phone, "the essay");
+            sync(phone, laptop);
+            sync(phone, tablet);
+            // The tablet misses both.
+            add(tablet, "from the tablet");
+            erase(phone, &first);
+            if older_first {
+                as_an_older_build_says_it(phone);
+            }
+            sync(phone, laptop);
+            erase(laptop, &second);
+            if !older_first {
+                as_an_older_build_says_it(laptop);
+            }
+            sync(laptop, phone);
+            rename(phone, &essay, "the essay, renamed");
+            add(phone, "the post");
+            for _ in 0..2 {
+                sync(phone, laptop);
+                sync(phone, tablet);
+                sync(laptop, tablet);
+            }
+            for store in &mut stores {
+                assert_eq!(titles(store), ["from the tablet", "the essay, renamed", "the post"], "older first: {older_first}");
+            }
+        }
+    }
+
     #[test]
     fn an_erasure_after_a_generation_from_tomorrow_finishes_without_waiting_for_the_clock() {
         let mut store = Store::open_in_memory().unwrap();

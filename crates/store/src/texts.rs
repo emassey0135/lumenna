@@ -7,7 +7,7 @@ use crate::error::Result;
 
 /// `after`, an edit of a text that was `before`, made to one that is `now`: the same everywhere
 /// from the same texts.
-fn edited(before: &str, after: String, now: &str) -> Result<String> {
+pub(crate) fn edited(before: &str, after: String, now: &str) -> Result<String> {
     if before == now {
         return Ok(after);
     }
