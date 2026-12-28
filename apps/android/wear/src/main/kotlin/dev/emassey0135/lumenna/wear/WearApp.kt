@@ -219,30 +219,30 @@ data class Confirming(val title: String, val message: String, val yes: String, v
 @Composable
 private fun Confirmation(navigator: Navigator) {
     val asked = navigator.confirming
-    AlertDialog(
-        visible = asked != null,
-        onDismissRequest = {
-            navigator.answered()
-            asked?.dismissed?.invoke()
-        },
-        title = { Text(asked?.title.orEmpty()) },
-        text = asked?.message?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-        confirmButton = {
-            AlertDialogDefaults.ConfirmButton(onClick = {
-                navigator.answered()
-                asked?.confirmed?.invoke()
-            }) { Icon(glyph(CHECK), contentDescription = asked?.yes) }
-        },
-        dismissButton = {
-            AlertDialogDefaults.DismissButton(onClick = {
-                navigator.answered()
-                asked?.dismissed?.invoke()
-            }) {
-                Icon(glyph(CLOSE), contentDescription = dev.emassey0135.lumenna.appWords.quickAdd.cancel)
-            }
-        },
-    )
+    val dismissed = {
+        navigator.answered()
+        asked?.dismissed?.invoke()
+        Unit
+    }
+    AskDialog(asked != null, asked?.title.orEmpty(), asked?.message, asked?.yes, dev.emassey0135.lumenna.appWords.quickAdd.cancel, dismissed, no = dismissed) {
+        navigator.answered()
+        asked?.confirmed?.invoke()
+    }
 }
+
+/** Wear OS's AlertDialog asking [title] and [message], its two buttons named in words; [closed] is a swipe or back. */
+@Composable
+internal fun AskDialog(
+    visible: Boolean, title: String, message: String?, yesName: String?, noName: String,
+    closed: () -> Unit, no: () -> Unit, yes: () -> Unit,
+) = AlertDialog(
+    visible = visible,
+    onDismissRequest = closed,
+    title = { Text(title) },
+    text = message?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+    confirmButton = { AlertDialogDefaults.ConfirmButton(onClick = yes) { Icon(glyph(CHECK), contentDescription = yesName) } },
+    dismissButton = { AlertDialogDefaults.DismissButton(onClick = no) { Icon(glyph(CLOSE), contentDescription = noName) } },
+)
 
 private const val CHECK = "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"
 private const val CLOSE = "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"
@@ -302,7 +302,8 @@ fun WearApp(
     // AppScaffold shows the time at the top of every screen, as Wear OS asks of an app; each
     // screen's ScreenScaffold (`WearList`) moves it out of the way as its list scrolls.
     val scope = rememberCoroutineScope()
-    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry { to, text -> scope.launch { deliver(core, navigator, to, text) } })) {
+    val name = dev.emassey0135.lumenna.deviceName(androidx.compose.ui.platform.LocalContext.current)
+    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry { to, text -> scope.launch { deliver(core, navigator, name, to, text) } })) {
         AppScaffold {
             Box(Modifier.fillMaxSize()) {
                 SwipeDismissableNavHost(navController = controller, startDestination = "places") {

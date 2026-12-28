@@ -4,9 +4,14 @@ import dev.emassey0135.lumenna.ReminderAccess
 import dev.emassey0135.lumenna.app.ControlSends
 import dev.emassey0135.lumenna.app.ControlShown
 import dev.emassey0135.lumenna.app.ControlType
+import dev.emassey0135.lumenna.app.DevicesEvent
 import dev.emassey0135.lumenna.app.DialogShown
 import dev.emassey0135.lumenna.app.Due
 import dev.emassey0135.lumenna.app.NotificationWords
+import dev.emassey0135.lumenna.app.PairEvent
+import dev.emassey0135.lumenna.app.PairingView
+import dev.emassey0135.lumenna.app.PairingWords
+import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.appWords
 
 // The few dialogs the core does not describe, since what they are about is Android's or the
@@ -74,6 +79,33 @@ fun heldBackDialog(held: HeldBack, focus: Int, words: NotificationWords = appWor
         focus = focus.toUInt(), cancel = emptyList(),
     )
 }
+
+/**
+ * Whether the words both devices show match, asked over whatever is shown: null while the app asks
+ * nothing. Its [DialogShown.id] is of the question's number, so that a new one is a new dialog, and
+ * its answers carry that number: one pressed as another question comes is not to that one. It opens
+ * on the control at [focus], the words or the first answer; what it says first is the whole question,
+ * unless it opens on the words themselves.
+ */
+fun pairingQuestion(pairing: PairingView?, words: PairingWords, focus: Int): DialogShown? {
+    val matching = pairing?.matching ?: return null
+    val answer = { key: String, label: String, matched: Boolean ->
+        val event = ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Answer(pairing.number, matched)))
+        ownControl(key, ControlType.BUTTON, label, sends = ControlSends.Press(listOf(event)))
+    }
+    return DialogShown(
+        id = "question:pairing:${pairing.number}", title = words.matchTitle,
+        prompt = if (focus == 0) words.matchTitle else pairing.question ?: matching,
+        controls = listOf(ownText("match", matching), answer("yes", words.matchYes, true), answer("no", words.matchNo, false)),
+        focus = focus.toUInt(), cancel = emptyList(),
+    )
+}
+
+/**
+ * This device's pairing [code] a group to a line, its letters apart, so that speech says each letter
+ * and a person gives it to the other device a group at a time.
+ */
+fun codeGroups(code: String): List<String> = code.split('-').map { it.toList().joinToString(" ") }
 
 /** What Android allows reminders, after the Reminders page's own controls: Android's, so the shell's to add. */
 fun reminderControls(access: ReminderAccess, front: Boolean, words: NotificationWords = appWords.notifications): List<ControlShown> = buildList {

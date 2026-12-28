@@ -154,6 +154,20 @@ class RecreationTest {
     }
 
     /** Another process on the same store: the task's form, with what was said in it. */
+    /** The code is too short to be one, so that it is refused and nothing looks on a network. */
+    @Test
+    fun aPairingCodeGivenWhileTheScreensWereClosedIsJoinedWith() {
+        press("Settings")
+        press("Devices and sync", substring = true)
+        press(app.view.value!!.devices!!.words.theirCode)
+        recreate { answer("bcdf") }
+        rule.waitUntil(5_000) { app.view.value?.devices?.pairing?.problem != null }
+        assertEquals("bcdf", app.view.value!!.devices!!.pairing!!.theirs)
+        assertHeading("Devices and sync")
+        // Kept where it was refused, to be given again.
+        assertShown("bcdf", substring = true)
+    }
+
     @Test
     fun aTasksFieldSaidWhileTheAppWasClosedIsInItsForm() {
         core!!.device.addTask("call the bank")

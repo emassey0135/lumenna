@@ -240,15 +240,24 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   checks them in the wide layout for real. The desktop system images end at API 34:
   `desktop_medium` on 36 is a large screen without freeform windows. A real Googlebook
   (Android 17) has those, a title bar per window, and no menu bar.
-- **A device paired closes the app's pairing**, which then takes neither a wait nor a code: a
-  screen that stays open past one (the watch's Settings, the BrailleSense's devices page) sends
-  them through shared's `pairing`, which opens another first. The phone's and the Orbit's pairing
-  screens close with it and open one each time.
+- **A device paired closes the app's pairing**, which then neither looks, waits nor takes a
+  code: a screen that stays open past one (the watch's Settings, the BrailleSense's devices page)
+  sends them through shared's `pairing`, which opens another first. The phone's and the Orbit's
+  pairing screens close with it and open one each time.
+- **The words are asked about once for each `PairingView.number`**, in a dialog of its own over
+  wherever the person is (`PairingQuestion` on the phone and the watch, `:braille`'s
+  `pairingQuestion` on the braille devices), and answered with the number it was shown with, never
+  one read from the view as it is pressed. It closes by itself as the words go. Back on it answers
+  nothing: the phone and the watch go on asking, a braille device gives the pairing up.
+- **This device's code is read letter by letter** on a braille device as a list of its groups, each
+  letter apart (`codeGroups`): Select on its row on the Orbit, the button named for it on the
+  BrailleSense.
 - **Pairing is tested against `lum`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
   takes the code of a `lum pair --wait` as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
   the first sync, which brings a task called "written on the mac"), and
-  `pairingOnTheLocalNetworkNeedsNoCode` runs beside a `lum pair` with `PAIR_LOCAL=1` on a real phone; both skip
-  without them. The emulator pairs over the relays.
+  `pairingOnTheLocalNetworkNeedsNoCode` runs beside a `lum pair` with `PAIR_LOCAL=1` on a real phone, both looking; both skip
+  without them. **No test looks on the network unasked**: the app looks under the one service name,
+  so it would meet other tests, or a person pairing. The emulator pairs over the relays.
 - **`run-instrumented-tests.sh`** runs the instrumented tests from APKs already built, with
   `am instrument`, which exits 0 whatever happened, so its summary decides. CI builds once
   and runs it on each emulator. It never uninstalls, unlike `connectedAndroidTest`, but

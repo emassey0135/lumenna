@@ -1,7 +1,10 @@
 package dev.emassey0135.lumenna.orbit
 
 import dev.emassey0135.lumenna.braille.OwnButtons
+import dev.emassey0135.lumenna.braille.codeGroups
+import dev.emassey0135.lumenna.braille.pairingQuestion
 import dev.emassey0135.lumenna.braille.reminderControls
+import dev.emassey0135.lumenna.takesCode
 import dev.emassey0135.lumenna.rowKeys
 import dev.emassey0135.lumenna.SettingsPages
 import dev.emassey0135.lumenna.app.ActingOn
@@ -194,17 +197,21 @@ class DevicesScreen : AppList() {
                     device.offered, ActingOn.Held(Side.DEVICES, device.nodeId)))
             }
             add(Row("sync", titleOf("sync-now"), { host.send(ShellEvent.Key("sync-now")) }, letter = buttonLetter("sync-now")))
-            add(Row("wait", view.words.wait, { pair(null) }, letter = buttonLetter("pair")))
-            add(Row("join", view.words.join, { host.askCode { pair(it) } }))
+            view.words.find?.let { find -> add(Row("find", find, { pair { host.pair(PairEvent.Find) } }, letter = buttonLetter("find"))) }
+            add(Row("wait", view.words.wait, { pair { host.pair(PairEvent.Wait) } }, letter = buttonLetter("wait")))
+            add(Row("join", view.words.join, { host.askCode { code -> pair { host.join(code) } } }))
         }
     }
 
-    private fun pair(code: String?) {
-        host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(host.deviceName))))
-        if (code != null) host.join(code) else host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Wait)))
+    /** A pairing of its own, whatever is left of the last, begun by [start]. */
+    private fun pair(start: () -> Unit) {
+        host.pair(PairEvent.Open(host.deviceName))
+        start()
         host.push(PairingScreen())
     }
 }
+
+private fun Ui.pair(event: PairEvent) = send(ShellEvent.Devices(DevicesEvent.Pair(event)))
 
 /** Asks for the other device's code, and hands on what was typed, as typed, spaces and all: the core reads the code. */
 private fun Ui.askCode(then: (String) -> Unit) {
@@ -216,45 +223,63 @@ private fun Ui.askCode(then: (String) -> Unit) {
 
 /** Joins the device showing [code]. */
 private fun Ui.join(code: String) {
-    send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Code(code))))
-    send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Join)))
+    pair(PairEvent.Code(code))
+    pair(PairEvent.Join)
 }
 
-/** Pairing under way: the code to give, the words to compare, the answer, what went wrong. */
+/**
+ * Pairing under way: where it stands, the code to give (Select reads it a group at a time, its
+ * letters apart), and the other way to pair, gone over to. The words are asked about over it
+ * ([PairingQuestionScreen]). Leaving it gives the pairing up.
+ */
 class PairingScreen : AppList() {
-    private var answered = false
+    private var began = false
 
     override val page: Boolean get() = true
 
     override val title: String get() = host.view.devices?.words?.title.orEmpty()
 
-    override fun stands(view: ViewModel): Boolean = view.devices == null || view.devices?.pairing != null || !answered
+    override fun stands(view: ViewModel): Boolean = view.devices == null || view.devices?.pairing != null || !began
 
     override fun leaving() {
-        if (host.view.devices?.pairing != null) host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel)))
+        if (host.view.devices?.pairing != null) host.pair(PairEvent.Cancel)
     }
 
     override fun rows(): List<Row> {
         val view = host.view.devices ?: return emptyList()
         val pairing = view.pairing ?: return listOf(Row("status", view.pairingStatus))
-        answered = true
+        began = true
         val words = view.words
-        // Where pairing stands and the question about the words are the core's lines.
+        // Where pairing stands is the core's line.
         return buildList {
             pairing.status.takeIf { it.isNotEmpty() }?.let { add(Row("status", it)) }
-            val question = pairing.question
-            if (question != null) {
-                add(Row("match", question))
-                add(Row("yes", words.matchYes, { confirm(true) }))
-                add(Row("no", words.matchNo, { confirm(false) }))
-            } else {
-                pairing.mineLine?.let { add(Row("code", it)) }
-                // While it waits to be joined, the other device's code may be given here instead.
-                if (pairing.waiting) add(Row("join", words.join, { host.askCode(host::join) }))
+            val mine = pairing.mine
+            if (mine != null) add(Row("code", pairing.mineLine ?: mine, { host.stack.choose(words.myCode, codeGroups(mine)) {} }))
+            // The way under way stays a row and does nothing, so that Select pressed twice on one does not go over to the other in its place.
+            if (pairing.takesCode) {
+                words.find?.let { find -> add(Row("find", find, { host.pair(PairEvent.Find) }, letter = buttonLetter("find"))) }
+                add(Row("wait", words.wait, { host.pair(PairEvent.Wait) }, letter = buttonLetter("wait")))
+                add(Row("join", words.join, { host.askCode(host::join) }))
             }
             add(Row("cancel", appWords.cancel, { host.pop() }))
         }
     }
+}
 
-    private fun confirm(yes: Boolean) = host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Confirm(yes))))
+/**
+ * Whether the words both devices show match ([pairingQuestion]), over whatever is shown as they come
+ * ([Ui]'s `follow`), the words themselves first: they are what is compared. It goes by itself once
+ * the app asks no more of question [number]. Back gives the pairing up, which answers nothing.
+ */
+class PairingQuestionScreen(val number: UInt) : CoreDialog() {
+    private val devices get() = host.view.devices?.takeIf { it.pairing?.number == number }
+
+    override fun shown(): DialogShown? = devices?.let { pairingQuestion(it.pairing, it.words, focus = 0) }
+
+    override fun stands(view: ViewModel): Boolean = shown() != null
+
+    // Unanswered, that is: answered or let go, the app asks it no more.
+    override fun leaving() {
+        if (stands()) host.pair(PairEvent.Cancel)
+    }
 }

@@ -498,6 +498,7 @@ class Ui(
             stack.close(screen)
         }
         followRinging(v)
+        followPairing(v)
         v.asking?.let { asking ->
             // Open already, under something it opened (its completions).
             if (stack.screens.any { (it as? AskingScreen)?.number == asking.number } && stack.top !is AskingScreen) return
@@ -539,6 +540,16 @@ class Ui(
     private fun followRinging(v: ViewModel) {
         val come = coming.come(v.due) ?: return
         if (stack.screens.none { it is RingingScreen && it.id == come.id }) push(RingingScreen(come.id, come.fromBackground))
+    }
+
+    /** The words of a pairing begun here, asked about once for each question: one given up is not asked again before the app has let it go. */
+    private var pairingAsked: UInt? = null
+
+    private fun followPairing(v: ViewModel) {
+        val pairing = v.devices?.pairing?.takeIf { it.matching != null } ?: return run { pairingAsked = null }
+        if (pairing.number == pairingAsked || stack.screens.none { it is PairingScreen }) return
+        pairingAsked = pairing.number
+        push(PairingQuestionScreen(pairing.number))
     }
 
     /** Settings were left here, and the app has not yet said they are closed. */
