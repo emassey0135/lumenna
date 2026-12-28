@@ -174,6 +174,9 @@ final class Core: ObservableObject {
         let device = app.device
         DispatchQueue.global(qos: .utility).async {
             do {
+                #if !os(watchOS)
+                BackupFolder.resume(device)
+                #endif
                 _ = try device.backUpIfDue()
             } catch {
                 DispatchQueue.main.async { failed(LumennaApp.backupFailed(reason: error.sentence)) }
@@ -188,6 +191,9 @@ final class Core: ObservableObject {
         let device = app.device
         DispatchQueue.global(qos: .userInitiated).async {
             do {
+                #if !os(watchOS)
+                BackupFolder.resume(device)
+                #endif
                 let done = try device.backup()
                 DispatchQueue.main.async { Announcer.say(done.announcement, notices: done.notices) }
             } catch {

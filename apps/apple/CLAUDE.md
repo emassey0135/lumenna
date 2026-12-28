@@ -304,7 +304,8 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   Mac's Mark Done takes its name from `ViewModel.commands` (Mark Not Done on a done task).
 - **Settings are the core's pages** (`SettingsView.pages`, `settingsPages`): the Mac's tabs, the
   iPhone's and iPad's list and the watch's, each page the shared `SettingsPageForm` (its
-  settings in order, a choice a section of its own, its buttons, its caption), what is a
+  settings in order, a choice a section of its own, a folder by its name with a button that opens
+  the system's picker, its buttons, its caption), what is a
   platform's own drawn beside: the Mac's login item and shortcuts on General, the exports and the
   store's own actions on Export and Import. Which pages have something on them here is the
   core's (`SettingsView.pages` lists only those: no General on iOS), never filtered by an app; the
@@ -506,7 +507,7 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   a device's Unpair) asks there. Asked over the main window, they opened behind Settings. The
   store's own actions (`SettingsView.offered`) are destructive buttons on Export and Import, the
   page the core's words put erasing on (`StoreActions`, shared with iOS), the core's
-  `offeredCaption` beneath them; the watch has no such page, so it offers none.
+  `offeredCaption` beneath them; the watch, which has no such page, has them after its pages.
 - **Global shortcuts through Carbon's `RegisterEventHotKey`**, which needs no accessibility
   permission. Never Control-Option: it is VoiceOver's. The recorder warns of clashes with
   VoiceOver, VOCR (Control-Command S, P, L, I; Shift-Control-Command more) and macOS
@@ -608,9 +609,10 @@ What the App Store edition does differently, and why:
   forbids), and no Sparkle, since the store updates the app. Neither is in the app yet; when
   they come they go under `#if !APP_STORE`, left out rather than replaced, so nothing needs words
   in their place.
-- **A backup folder the person picks is kept as a security-scoped bookmark** (`BackupFolder`,
-  `files.bookmarks.app-scope`), taken up again at launch before the first backup: the open
-  panel's choice lasts only until the app quits. The default folder, beside the profile in the
+- **A backup folder the person picks is kept as a security-scoped bookmark**
+  (`Shared/BackupFolder.swift`, `files.bookmarks.app-scope`; the iPhone and iPad keep theirs the
+  same way), taken up again before the first backup: the picker's choice lasts only until the app
+  quits. One moved since is followed, the setting with it. The default folder, beside the profile in the
   group, needs none. On the Mac the folder is only ever chosen in its panel, in both editions,
   so no path is typed that the sandbox would refuse. Exports, imports and restores go through
   the save and open panels (`files.user-selected.read-write`), as in the direct download.

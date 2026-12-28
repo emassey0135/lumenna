@@ -33,6 +33,8 @@ struct SettingsView: View {
                         NavigationLink(page.title) { SettingsPageForm(model: model, id: page.id).navigationTitle(page.title) }
                     }
                 }
+                // What is done to the store as a whole, the watch's own whole like every device's.
+                StoreActions(model: model)
             }
         }
     }
