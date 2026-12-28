@@ -100,11 +100,7 @@ fn sittings_detail(snapshot: &Snapshot, series: lumenna_core::SeriesId, date: ji
     if !block.flags.accepts_tasks {
         return None;
     }
-    let reference = if block.is_recurring() {
-        lumenna_core::model::BlockRef::Occurrence(series, date)
-    } else {
-        lumenna_core::model::BlockRef::OneOff(series)
-    };
+    let (reference, _) = block.reference(date);
     let mut assigned: Vec<_> = snapshot.assignments.values().filter(|a| a.block_ref == reference).collect();
     assigned.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
     let first = assigned.first().and_then(|a| snapshot.tasks.get(&a.task_id)).map(|t| t.title.clone());

@@ -55,20 +55,8 @@ impl Lumenna {
                         .filter(|t| snapshot.section_of(t).is_some_and(|s| s.id == section.id))
                         .count();
                     Row {
-                        id: RowId::Section(section.id),
-                        role: Role::Section,
-                        depth: 0,
-                        index: u32::try_from(index).unwrap_or(u32::MAX) + 1,
-                        count,
-                        expanded: None,
-                        checked: None,
-                        title: section.name.clone(),
-                        state: Vec::new(),
-                        due: None,
-                        due_time: None,
                         value: Some(crate::words::count_line(open, "open task")),
-                        hint: None,
-                        priority: None,
+                        ..Row::new(RowId::Section(section.id), Role::Section, index, count, section.name.clone())
                     }
                 })
                 .collect();

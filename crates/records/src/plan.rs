@@ -235,20 +235,10 @@ pub fn blocks(snapshot: &Snapshot, today: jiff::civil::Date) -> Result<Rows> {
             }
             let value = value.join(", ");
             Row {
-                id: RowId::Occurrence(series.id, series.start_date),
-                role: Role::Block,
-                depth: 0,
-                index: to_u32(index) + 1,
-                count,
-                expanded: None,
-                checked: None,
-                title: series.title.clone(),
-                state: Vec::new(),
                 due: Some(when),
                 due_time: Some(series.start_time),
                 value: Some(value),
-                hint: None,
-                priority: None,
+                ..Row::new(RowId::Occurrence(series.id, series.start_date), Role::Block, index, count, series.title.clone())
             }
         })
         .collect();

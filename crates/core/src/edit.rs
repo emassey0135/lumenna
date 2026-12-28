@@ -1258,6 +1258,22 @@ pub fn assign_task(
     block: BlockRef,
     year: i16,
 ) -> Result<Edit, EditError> {
+    assign_task_with(snapshot, task_id, block, year, |_| {})
+}
+
+/// [`assign_task`], the new sitting finished by `with`: how long it is planned for, its timer
+/// running.
+///
+/// # Errors
+///
+/// As [`assign_task`].
+pub fn assign_task_with(
+    snapshot: &Snapshot,
+    task_id: TaskId,
+    block: BlockRef,
+    year: i16,
+    with: impl FnOnce(&mut BlockAssignment),
+) -> Result<Edit, EditError> {
     let task = snapshot.tasks.get(&task_id).ok_or(EditError::NotFound { kind: "task" })?;
     if task.is_deleted() {
         return Err(EditError::Trashed);
@@ -1274,15 +1290,12 @@ pub fn assign_task(
         .map(|a| a.order.clone())
         .max();
     let order = last.map_or_else(OrderKey::middle, |last| OrderKey::after(&last));
+    let mut sitting = BlockAssignment::new(block, task_id, order);
+    with(&mut sitting);
 
     Ok(Edit {
         description: format!("Scheduled {}", task.title),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::created(BlockAssignment::new(
-                block, task_id, order,
-            ))),
-        }],
+        changes: vec![Change::Assignment { year, transition: Box::new(Transition::created(sitting)) }],
     })
 }
 

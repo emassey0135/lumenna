@@ -3,7 +3,7 @@
 
 
 use lumenna_core::edit::{self, Edit};
-use lumenna_core::model::{AssignmentStatus, BlockRef};
+use lumenna_core::model::AssignmentStatus;
 
 use crate::error::{LumennaError, Result};
 use crate::replan::{TimeStyle, now_or};
@@ -82,11 +82,7 @@ impl Lumenna {
                 let block = snapshot.series.get(&series_id).ok_or_else(|| stale("a block is gone"))?;
                 let day: jiff::civil::Date =
                     day.parse().map_err(|_| LumennaError::new(format!("'{day}' is not a day")))?;
-                let (target, year) = if block.is_recurring() {
-                    (BlockRef::Occurrence(series_id, day), day.year())
-                } else {
-                    (BlockRef::OneOff(series_id), block.start_date.year())
-                };
+                let (target, year) = block.reference(day);
                 // A sitting already worked there is no obstacle: a task takes as many as it needs.
                 if snapshot
                     .assignments
@@ -95,13 +91,7 @@ impl Lumenna {
                 {
                     return Err(stale(&format!("{} was put in {}", task.title, block.title)));
                 }
-                let mut assign = edit::assign_task(&snapshot, task_id, target, year)?;
-                if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                    && let Some(new) = transition.after.as_mut()
-                {
-                    new.planned_mins = Some(sitting.minutes);
-                }
-                edits.push(assign);
+                edits.push(edit::assign_task_with(&snapshot, task_id, target, year, |new| new.planned_mins = Some(sitting.minutes))?);
             }
             if edits.is_empty() {
                 return Ok(Change::unchanged("nothing was planned"));

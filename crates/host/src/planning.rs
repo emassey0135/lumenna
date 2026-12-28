@@ -3,7 +3,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
-use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction, ReminderAck};
+use lumenna_core::model::{AssignmentStatus, BlockKind, BlockSeries, ExceptionAction, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::time::minutes_words;
 
@@ -442,22 +442,9 @@ impl Lumenna {
             let series =
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?;
 
-            // A one-off block's assignments name only the series, so that moving the block
-            // carries them with it. A repeating block's name the day, and are sharded
-            // by it; a one-off's follow the series' year.
-            let (block_ref, year, day) = if series.is_recurring() {
-                (BlockRef::Occurrence(series_id, day), day.year(), day)
-            } else {
-                (BlockRef::OneOff(series_id), series.start_date.year(), series.start_date)
-            };
-
-            let mut change = edit::assign_task(&snapshot, task_id, block_ref, year)?;
-            if let Some(minutes) = minutes
-                && let Some(edit::Change::Assignment { transition, .. }) = change.changes.first_mut()
-                && let Some(assignment) = transition.after.as_mut()
-            {
-                assignment.planned_mins = Some(minutes);
-            }
+            let day = if series.is_recurring() { day } else { series.start_date };
+            let (block_ref, year) = series.reference(day);
+            let change = edit::assign_task_with(&snapshot, task_id, block_ref, year, |sitting| sitting.planned_mins = minutes)?;
             let announcement = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("{} into {}", change.description, series.title)
             } else {
