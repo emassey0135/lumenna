@@ -88,12 +88,41 @@ async fn pairing_shows_the_same_words_enrolls_both_and_syncs_at_once() {
 #[tokio::test]
 async fn a_no_on_either_device_pairs_nothing() {
     let (a, b) = (store(), store());
-    let (left, right, _, _) = pair(&a, &b, true, false).await;
-    assert!(matches!(left, Err(SyncError::NotPaired(_))), "{left:?}");
-    assert!(matches!(right, Err(SyncError::NotPaired(_))), "{right:?}");
-    for side in [&a, &b] {
-        assert!(side.lock().unwrap().snapshot().0.devices.is_empty());
+    for (yes_a, yes_b) in [(true, false), (false, true), (false, false)] {
+        let (left, right, _, _) = pair(&a, &b, yes_a, yes_b).await;
+        assert!(matches!(left, Err(SyncError::NotPaired(_))), "{left:?}");
+        assert!(matches!(right, Err(SyncError::NotPaired(_))), "{right:?}");
+        for side in [&a, &b] {
+            assert!(side.lock().unwrap().snapshot().0.devices.is_empty());
+        }
     }
+}
+
+#[tokio::test]
+async fn pairing_again_puts_right_a_device_listed_on_one_side_alone() {
+    let (a, b) = (store(), store());
+    let added = add(&b, "written on the phone");
+    // The phone goes once both have said yes, before it has listed the laptop.
+    let waiting = Invitation::wait(Network::LocalOnly).await.unwrap();
+    let Some(Typed::Code(code)) = Code::read(&waiting.code().unwrap()) else { panic!("its code reads back") };
+    let joining = Invitation::join(Network::LocalOnly, code).await.unwrap().at(waiting.addr());
+    let laptop = tokio::spawn(side(waiting, a.clone(), "laptop", "linux", true));
+    let me = identity(&b, "phone", "android").unwrap();
+    let mut met = joining.meet(|_| {}).await.unwrap();
+    joining.agree(&mut met, &me).await.unwrap();
+    // What it said arrives, and then nothing more does.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    joining.close().await;
+    let left = laptop.await.unwrap().0.unwrap();
+    assert_eq!(left.peer.name, "phone");
+    assert!(left.synced.is_err(), "paired here, and not synced");
+    let listed = |store: &SharedStore| store.lock().unwrap().snapshot().0.devices.len();
+    assert_eq!((listed(&a), listed(&b)), (2, 0));
+
+    let (left, right, _, _) = pair(&a, &b, true, true).await;
+    assert!(left.unwrap().synced.is_ok() && right.unwrap().synced.is_ok());
+    assert_eq!((listed(&a), listed(&b)), (2, 2), "each once, on both");
+    assert!(has(&a, &added));
 }
 
 #[tokio::test]

@@ -94,7 +94,7 @@ pub use settings::{parse_every, parse_keep};
 #[cfg(feature = "link")]
 pub use link::PhoneLink;
 #[cfg(feature = "sync")]
-pub use sync::{PairingPrompt, SyncListener, SyncLoop};
+pub use sync::{PairingAnswers, PairingStep, SyncListener, SyncLoop};
 #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
 pub use sync::{LinkStream, SyncService};
 pub use types::*;

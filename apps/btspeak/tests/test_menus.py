@@ -1532,7 +1532,7 @@ class Menus(unittest.TestCase):
 
             def confirm_there():
                 event = other.pairing.get(timeout=60)
-                other.call("pair.confirm", match=bool(event.get("words")))
+                other.call("pair.confirm", match=bool(event.get("words")), number=event.get("number"))
 
             threading.Thread(target=confirm_there, daemon=True).start()
             # Something else on the clipboard is never taken for the code.

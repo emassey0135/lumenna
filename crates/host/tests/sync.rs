@@ -5,58 +5,49 @@
 #![cfg(feature = "sync")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use lumenna_host::{Lumenna, PairBy, PairingNote, PairingPrompt, Reach, SyncListener};
+use lumenna_host::types::PairedWith;
+use lumenna_host::{Lumenna, PairBy, PairingAnswers, PairingNote, PairingStep, Reach, SyncListener};
+use lumenna_sync::invite::Invitation;
+use lumenna_sync::node::Network;
+use lumenna_sync::pairing::{Code, Identity, Typed};
 
-struct Yes {
-    code: Mutex<Option<mpsc::Sender<String>>>,
-    words: Mutex<Vec<String>>,
+/// Held while two devices find each other: a dozen sessions announced at once are more than the
+/// system's resolver answers in time, and one it misses is not found.
+static PAIRING: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    PAIRING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Yes {
-    fn new(code: Option<mpsc::Sender<String>>) -> Arc<Self> {
-        Arc::new(Self { code: Mutex::new(code), words: Mutex::default() })
-    }
-}
-
-impl PairingPrompt for Yes {
-    fn show_code(&self, code: String) {
-        if let Some(sender) = self.code.lock().unwrap().take() {
-            sender.send(code).unwrap();
+/// One device's side of a pairing, its person answering each set of words as `reply` says, in turn:
+/// `None` leaves them unanswered. Its code goes to `code`.
+fn pair_as(
+    lumenna: &Lumenna,
+    by: PairBy,
+    (name, platform): (&str, &str),
+    code: Option<&mpsc::Sender<String>>,
+    mut reply: impl FnMut(Vec<String>) -> Option<bool>,
+    mut note: impl FnMut(PairingNote),
+) -> lumenna_host::Result<PairedWith> {
+    let answers = PairingAnswers::default();
+    lumenna.pair(by, Reach::LocalOnly, name.into(), platform.into(), &answers, |step| match step {
+        PairingStep::Code(shown) => code.expect("only one that waits shows a code").send(shown).unwrap(),
+        PairingStep::Words { number, words } => {
+            if let Some(matched) = reply(words) {
+                assert!(answers.answer(number, matched), "it is asked about");
+                assert!(!answers.answer(number, !matched), "and only once");
+            }
         }
-    }
-    fn confirm(&self, words: Vec<String>) -> bool {
-        *self.words.lock().unwrap() = words;
-        true
-    }
-    fn note(&self, _: PairingNote) {}
-    fn is_cancelled(&self) -> bool {
-        false
-    }
+        PairingStep::Note(told) => note(told),
+    })
 }
 
-/// A person who says no to the first words they are asked about, and yes to any after.
-struct NoThenYes {
-    code: Mutex<Option<mpsc::Sender<String>>>,
-    asked: AtomicUsize,
-    notes: Mutex<Vec<PairingNote>>,
-}
-
-impl PairingPrompt for NoThenYes {
-    fn show_code(&self, code: String) {
-        self.code.lock().unwrap().take().expect("one code for the whole pairing").send(code).unwrap();
-    }
-    fn confirm(&self, _: Vec<String>) -> bool {
-        self.asked.fetch_add(1, Ordering::SeqCst) > 0
-    }
-    fn note(&self, note: PairingNote) {
-        self.notes.lock().unwrap().push(note);
-    }
-    fn is_cancelled(&self) -> bool {
-        false
-    }
+/// Joins with `code` as a phone whose person says the words match.
+fn join(lumenna: &Lumenna, code: &str) -> lumenna_host::Result<PairedWith> {
+    pair_as(lumenna, PairBy::Join(code.to_owned()), ("phone", "ios"), None, |_| Some(true), |_| {})
 }
 
 #[derive(Default)]
@@ -92,27 +83,29 @@ fn paired() -> (tempfile::TempDir, Arc<Lumenna>, Arc<Lumenna>) {
     a.add_task("written on a before pairing").unwrap();
 
     let (code, heard) = mpsc::channel();
-    let waiting_prompt = Yes::new(Some(code));
+    let _pairing = one_at_a_time();
     let waiting = {
-        let (a, prompt) = (Arc::clone(&a), Arc::clone(&waiting_prompt));
+        let a = Arc::clone(&a);
         std::thread::spawn(move || {
-            a.pair(PairBy::Wait, Reach::LocalOnly, "laptop".into(), "macos".into(), prompt)
+            let mut shown = Vec::new();
+            let paired = pair_as(&a, PairBy::Wait, ("laptop", "macos"), Some(&code), |words| {
+                shown = words;
+                Some(true)
+            }, |_| {});
+            (paired, shown)
         })
     };
     let code = heard.recv_timeout(Duration::from_secs(30)).unwrap();
-    let joining_prompt = Yes::new(None);
-    let joined = b
-        .pair(PairBy::Join(code), Reach::LocalOnly, "phone".into(), "ios".into(), joining_prompt.clone())
-        .unwrap();
-    let waited = waiting.join().unwrap().unwrap();
+    let mut shown = Vec::new();
+    let joined = pair_as(&b, PairBy::Join(code), ("phone", "ios"), None, |words| {
+        shown = words;
+        Some(true)
+    }, |_| {});
+    let (waited, shown_there) = waiting.join().unwrap();
 
-    assert_eq!(joined.name, "laptop");
-    assert_eq!(waited.name, "phone");
-    assert_eq!(
-        *waiting_prompt.words.lock().unwrap(),
-        *joining_prompt.words.lock().unwrap(),
-        "both devices showed the same words"
-    );
+    assert_eq!(joined.unwrap().name, "laptop");
+    assert_eq!(waited.unwrap().name, "phone");
+    assert_eq!(shown, shown_there, "both devices showed the same words");
     (dir, a, b)
 }
 
@@ -128,35 +121,111 @@ fn pairing_by_code_enrolls_both_devices_and_brings_everything_across() {
     assert!(titles(&b).contains(&"written on a before pairing".to_owned()));
 }
 
-#[test]
-fn a_no_to_the_words_goes_back_to_waiting_and_the_same_code_then_pairs() {
+/// A laptop that waits, its person replying in turn as `replies` has it, and a phone's store to join
+/// with; the code, and what the laptop's pairing came to with the notes it heard.
+#[expect(clippy::type_complexity, reason = "what a test takes apart")]
+fn waiting(
+    replies: Vec<Option<bool>>,
+) -> ((tempfile::TempDir, MutexGuard<'static, ()>), Arc<Lumenna>, Lumenna, String, std::thread::JoinHandle<(lumenna_host::Result<PairedWith>, Vec<PairingNote>)>) {
+    let pairing = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
     let a = Arc::new(Lumenna::open_at(&dir.path().join("a")).unwrap());
     let b = Lumenna::open_at(&dir.path().join("b")).unwrap();
     let (code, heard) = mpsc::channel();
-    let person = Arc::new(NoThenYes { code: Mutex::new(Some(code)), asked: AtomicUsize::new(0), notes: Mutex::default() });
-    let waiting = {
-        let (a, person) = (Arc::clone(&a), Arc::clone(&person));
-        std::thread::spawn(move || a.pair(PairBy::Wait, Reach::LocalOnly, "laptop".into(), "macos".into(), person))
+    let went = {
+        let a = Arc::clone(&a);
+        std::thread::spawn(move || {
+            let (mut replies, mut notes) = (replies.into_iter(), Vec::new());
+            let reply = |_| replies.next().expect("words shown more often than the test means");
+            (pair_as(&a, PairBy::Wait, ("laptop", "macos"), Some(&code), reply, |note| notes.push(note)), notes)
+        })
     };
     let code = heard.recv_timeout(Duration::from_secs(30)).unwrap();
-    let join = || b.pair(PairBy::Join(code.clone()), Reach::LocalOnly, "phone".into(), "ios".into(), Yes::new(None));
-    let refused = join().unwrap_err();
-    assert!(refused.message().contains("the other device said the words did not match"), "{}", refused.message());
-    assert_eq!(b.devices().unwrap().devices.len(), 0, "nothing was written");
-    assert_eq!(join().unwrap().name, "laptop");
-    assert_eq!(waiting.join().unwrap().unwrap().name, "phone");
-    assert_eq!(*person.notes.lock().unwrap(), [PairingNote::Refused], "said once, as it went back to waiting");
+    ((dir, pairing), a, b, code, went)
 }
 
 #[test]
-fn what_is_not_a_code_is_refused_before_anything_opens_and_an_older_builds_says_to_update() {
+fn a_no_to_the_words_goes_back_to_waiting_and_the_same_code_then_pairs() {
+    let (_dir, a, b, code, waiting) = waiting(vec![Some(false), Some(true)]);
+    // Its person has not answered yet, and is not left with words nobody else shows.
+    let refused = pair_as(&b, PairBy::Join(code.clone()), ("phone", "ios"), None, |_| None, |_| {}).unwrap_err();
+    assert!(refused.message().contains("the other device said the words did not match"), "{}", refused.message());
+    for store in [&*a, &b] {
+        assert_eq!(store.devices().unwrap().devices.len(), 0, "nothing was written");
+    }
+    assert_eq!(join(&b, &code).unwrap().name, "laptop");
+    let (paired, notes) = waiting.join().unwrap();
+    assert_eq!(paired.unwrap().name, "phone");
+    assert_eq!(notes, [PairingNote::Refused], "said once, as it went back to waiting");
+}
+
+#[test]
+fn words_the_other_person_refuses_first_are_taken_back_and_it_goes_on_waiting() {
+    let (_dir, _a, b, code, waiting) = waiting(vec![None, Some(true)]);
+    let says_no = |_| {
+        // Sooner than anyone reads them, but not before the laptop shows them too.
+        std::thread::sleep(Duration::from_secs(1));
+        Some(false)
+    };
+    let refused = pair_as(&b, PairBy::Join(code.clone()), ("phone", "ios"), None, says_no, |_| {}).unwrap_err();
+    assert!(refused.message().contains("you said the words did not match"), "{}", refused.message());
+    assert_eq!(join(&b, &code).unwrap().name, "laptop");
+    let (paired, notes) = waiting.join().unwrap();
+    assert_eq!(paired.unwrap().name, "phone");
+    assert!(matches!(&notes[..], [PairingNote::Again(why)] if why.contains("said the words did not match")), "{notes:?}");
+}
+
+#[test]
+fn giving_up_while_the_words_are_asked_about_ends_the_pairing_on_both() {
+    let (_dir, a, b, code, waiting) = waiting(vec![None]);
+    drop(waiting);
+    let answers = PairingAnswers::default();
+    let started = Instant::now();
+    let ended = b.pair(PairBy::Join(code), Reach::LocalOnly, "phone".into(), "ios".into(), &answers, |step| {
+        if matches!(step, PairingStep::Words { .. }) {
+            answers.give_up();
+        }
+    });
+    assert!(ended.unwrap_err().message().contains("cancelled"));
+    assert!(started.elapsed() < Duration::from_secs(20), "nothing is waited for");
+    assert_eq!(a.devices().unwrap().devices.len(), 0);
+
+    // And one given up before it began.
+    let answers = PairingAnswers::default();
+    answers.give_up();
+    let ended = b.pair(PairBy::Wait, Reach::LocalOnly, "phone".into(), "ios".into(), &answers, |_| {});
+    assert!(ended.unwrap_err().message().contains("cancelled"));
+}
+
+#[test]
+fn a_device_that_goes_once_both_have_said_yes_is_paired_and_its_first_sync_said_to_have_failed() {
+    let (_dir, a, _b, code, waiting) = waiting(vec![Some(true)]);
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let Some(Typed::Code(code)) = Code::read(&code) else { panic!("its code reads back") };
+        let phone = Invitation::join(Network::LocalOnly, code).await.unwrap();
+        let mut met = phone.meet(|_| {}).await.unwrap();
+        let me = Identity { node_id: iroh_key(), name: "phone".into(), platform: "ios".into(), schema: 1 };
+        phone.agree(&mut met, &me).await.unwrap();
+        // What it said arrives, and then nothing more does.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        phone.close().await;
+    });
+    let paired = waiting.join().unwrap().0.unwrap();
+    assert_eq!((paired.name.as_str(), paired.announcement.as_str()), ("phone", "Paired with phone."));
+    assert!(paired.notices[0].starts_with("The first sync did not finish: "), "{:?}", paired.notices);
+    assert_eq!(a.devices().unwrap().devices.len(), 2);
+}
+
+/// A device key nobody else has.
+fn iroh_key() -> String {
+    iroh::SecretKey::generate().public().to_string()
+}
+
+#[test]
+fn what_is_not_a_code_is_refused_and_an_older_builds_says_to_update() {
     let dir = tempfile::tempdir().unwrap();
     let a = Lumenna::open_at(&dir.path().join("a")).unwrap();
-    let join = |code: &str| {
-        let refused = a.pair(PairBy::Join(code.into()), Reach::LocalOnly, "phone".into(), "ios".into(), Yes::new(None));
-        refused.unwrap_err().message().to_owned()
-    };
+    let join = |code: &str| join(&a, code).unwrap_err().message().to_owned();
     assert!(join("not-a-code").contains("'not-a-code' is not a pairing code"));
     // As a build from before shows it: a key, whole.
     let older = join("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");

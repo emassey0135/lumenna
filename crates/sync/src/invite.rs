@@ -21,7 +21,7 @@
 //!   is given it, on this network or another. The one waiting meets only a device that proves it
 //!   has the code, so nobody else can so much as put words on its screen.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use iroh::endpoint::{Connection, ConnectionError, Incoming, RecvStream, SendStream};
@@ -29,11 +29,13 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use n0_future::boxed::BoxFuture;
 use n0_future::time::{Duration, Instant, timeout};
 use n0_future::{FuturesUnordered, StreamExt};
+use tokio::sync::oneshot;
 
 use crate::discovery::{Announce, Found, LocalLookup, Pairing};
 use crate::error::{Result, SyncError};
 use crate::framing::{read_frame_within, write_frame};
-use crate::node::{Network, finish};
+use crate::moving::while_moving;
+use crate::node::{Network, PEER_TIMEOUT, finish};
 use crate::pairing::{self, Code, Identity, Role};
 use crate::session::{self, Summary};
 use crate::{ALPN_PAIR, ALPN_PAIR_BEFORE, SharedStore};
@@ -49,8 +51,25 @@ const LOCATE_WAIT: Duration = Duration::from_secs(10);
 /// short enough that a stale announcement costs seconds rather than the connection timeout.
 const HEARD_DIAL_WAIT: Duration = Duration::from_secs(3);
 
-/// How long the part of the exchange that waits for no person gets, each way.
+/// How long the part of the exchange that waits for no person gets where a code is shown, perhaps over
+/// a slow relay: only a device with the code gets that far to hold it up. And how long one that
+/// dialled gets to show what it is there for, which holds up nobody ([`AT_ONCE`]).
 const EXCHANGE_WAIT: Duration = Duration::from_secs(10);
+
+/// The same between devices that look, on one network, where the one being answered or dialled holds
+/// up the rest.
+const LOOK_WAIT: Duration = Duration::from_secs(3);
+
+/// How long a device that looks and was dialled may take to answer while there is nothing else to do:
+/// past the longest it may be spacing its meetings ([`SPACED`]). Once [`LOOK_WAIT`] is over, another
+/// to dial or to answer comes first.
+const LOOK_ANSWER_WAIT: Duration = Duration::from_secs(12);
+
+/// The seconds between one meeting that came to nothing and the next, as they add up; the last from
+/// then on. A stranger knows the words of a meeting before they show, and can go unless they are the
+/// ones it wants, so this is what each of its tries costs. It stops at eight, or a few would close a
+/// session to everyone.
+const SPACED: [u64; 4] = [1, 2, 4, 8];
 
 /// How long a session that did not answer is left before it is dialled again.
 const RETRY_AFTER: Duration = Duration::from_secs(5);
@@ -59,8 +78,13 @@ const RETRY_AFTER: Duration = Duration::from_secs(5);
 /// meet another first, and short enough that a no by mistake is put right by waiting.
 const REFUSED_FOR: Duration = Duration::from_secs(30);
 
-/// The most devices heard out at once before any has shown what it is there for.
-const AT_ONCE: usize = 16;
+/// The most devices heard out at once before each has shown what it is there for. Another then takes
+/// the place of the one that has been silent longest, so that silence shuts nobody out.
+const AT_ONCE: usize = 64;
+
+/// The most that have shown it and wait their turn, and the most older builds told at once.
+const WAITING: usize = 16;
+const TELLING: usize = 4;
 
 /// The label for the TLS exporter secret the words come from.
 const EXPORTER_LABEL: &[u8] = b"lumenna pairing v1";
@@ -83,12 +107,13 @@ const OLDER_CODE: &str = "that code is from an older version of Lumenna. Update 
 pub struct Paired {
     /// The device now paired with this one.
     pub peer: Identity,
-    /// The first sync, run straight after over the same connection.
-    pub summary: Summary,
+    /// The first sync, run straight after over the same connection. One that failed undoes nothing:
+    /// this device lists the other, and syncs with it as with any it is paired with.
+    pub synced: Result<Summary>,
 }
 
 /// Something else on the network, worth telling the person while a session looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Nearby {
     /// More than one other device is looking too, so the one met may not be the person's.
     Several,
@@ -115,8 +140,34 @@ pub struct Invitation {
     way: Way,
     /// Sessions met or dialled to no end, and when each may be again.
     later: Mutex<HashMap<EndpointId, Instant>>,
-    /// Older builds told already, and whether more than one device was looking.
-    told: Mutex<(HashSet<EndpointId>, bool)>,
+    /// What the person has been told of, once each.
+    said: Mutex<HashSet<Nearby>>,
+    /// Older builds told to update.
+    told: Mutex<HashSet<EndpointId>>,
+    /// The waits between meetings that come to nothing: those dialled and those answered apart, so
+    /// that a stranger who dials does not keep this device from dialling the person's own.
+    dialling: Mutex<Spacing>,
+    answering: Mutex<Spacing>,
+}
+
+/// How meetings of one kind have gone, and so when there may be another.
+#[derive(Debug, Default)]
+struct Spacing {
+    wasted: usize,
+    due: Option<Instant>,
+}
+
+impl Spacing {
+    /// One came to nothing, with nobody here having answered its words.
+    fn waste(&mut self) {
+        let wait = SPACED[self.wasted.min(SPACED.len() - 1)];
+        self.wasted += 1;
+        self.due = Some(Instant::now() + Duration::from_secs(wait));
+    }
+
+    fn is_due(&self) -> bool {
+        self.due.is_none_or(|due| due <= Instant::now())
+    }
 }
 
 /// The other device, met: the words to compare, and the connection they are of.
@@ -135,16 +186,23 @@ struct Opened {
     conn: Connection,
     send: SendStream,
     recv: RecvStream,
+    /// What it committed to, of the words.
+    committed: Vec<u8>,
+}
+
+/// A device being dialled: since when, and how it comes out.
+struct Dialling {
+    since: Instant,
+    them: EndpointId,
+    met: BoxFuture<Option<Met>>,
 }
 
 /// How something under way while a session looks or waits came out.
 enum Step {
     /// A device that dialled is one this session may meet, or was not.
-    Opened(Option<Opened>),
-    /// The device dialled was met, or was not.
-    Dialled(EndpointId, Option<Met>),
-    /// An older build was told.
-    Told,
+    Opened(u64, Option<Opened>),
+    /// An older build was told, or could not be reached to be.
+    Told(EndpointId),
 }
 
 impl Invitation {
@@ -202,8 +260,12 @@ impl Invitation {
     ///
     /// Always: such a session pairs a way this one no longer does.
     pub async fn older(network: Network, id: EndpointId) -> Result<std::convert::Infallible> {
+        Self::older_under(PAIRING_SERVICE, network, id).await
+    }
+
+    async fn older_under(service: &str, network: Network, id: EndpointId) -> Result<std::convert::Infallible> {
         let code = Code::fresh()?;
-        let session = Self::open(SecretKey::generate(), network, PAIRING_SERVICE, Announce::Nothing, Way::Join(code, None)).await?;
+        let session = Self::open(SecretKey::generate(), network, service, Announce::Nothing, Way::Join(code, None)).await?;
         let addr = session.locate(id, HEARD_DIAL_WAIT).await;
         tell_older(session.endpoint.clone(), addr).await;
         session.close().await;
@@ -212,7 +274,7 @@ impl Invitation {
 
     async fn open(key: SecretKey, network: Network, service: &str, announce: Announce, way: Way) -> Result<Self> {
         let (endpoint, local) = crate::node::bind(key, ALPN_PAIR, network, service, announce).await?;
-        Ok(Self { endpoint, local, way, later: Mutex::default(), told: Mutex::default() })
+        Ok(Self { endpoint, local, way, later: Mutex::default(), said: Mutex::default(), told: Mutex::default(), dialling: Mutex::default(), answering: Mutex::default() })
     }
 
     /// The code, for a session that waits: for the other device to be given, and good for this
@@ -234,7 +296,7 @@ impl Invitation {
     /// Meets the other device and works out the words, each session in its own way. Asked again
     /// after a refusal, a session that looks or waits goes on as it was, another device first.
     ///
-    /// `nearby` hears once each what else is on the network while a session looks.
+    /// `nearby` hears once each what else is on the network while a session looks or waits.
     ///
     /// # Errors
     ///
@@ -251,105 +313,165 @@ impl Invitation {
                         "no device answered that code. Check the code, and that the other device still shows it ({e})"
                     ))
                 })?;
-                timeout(EXCHANGE_WAIT, greet(&conn, Some(code))).await.map_err(|_| left())?.map_err(|e| ended(&conn, e))
+                // The other may first leave this one waiting, spacing its meetings.
+                let spaced = Duration::from_secs(SPACED[SPACED.len() - 1]);
+                timeout(EXCHANGE_WAIT + spaced, greet(&conn, Some(code))).await.map_err(|_| left())?.map_err(|e| ended(&conn, e))
             }
             Way::Wait(code) => self.found(Some(code), &mut nearby).await,
             Way::Look => self.found(None, &mut nearby).await,
         }
     }
 
-    /// Waits to be dialled by a device with `code`, or, without one, by another that looks, and
-    /// looks for one to dial.
+    /// Waits to be dialled by a device with `code`, dialling nobody, or, without one, by another that
+    /// looks, and looks for one to dial.
     ///
     /// When two sessions that look find each other, the one with the smaller key dials and the
     /// other waits, so they meet once rather than twice. One is dialled at a time, and nobody
-    /// who dialled is met while a dial is out, or the device dialled could show words for a
-    /// meeting this one has left.
+    /// who dialled is met meanwhile, or the device dialled could show words for a meeting this one
+    /// has left. A dial that goes unanswered is left first, when there is another to turn to.
     async fn found(&self, code: Option<&Code>, nearby: &mut impl FnMut(Nearby)) -> Result<Met> {
         let mut heard = self.local.subscribe().1;
         let mut under_way: FuturesUnordered<BoxFuture<Step>> = FuturesUnordered::new();
-        let mut dialling = false;
-        let mut opened: Vec<Opened> = Vec::new();
+        let mut dialling: Option<Dialling> = None;
+        let mut telling: HashSet<EndpointId> = HashSet::new();
+        // Each being heard out, oldest first, let go of by dropping its sender.
+        let mut opening: VecDeque<(u64, oneshot::Sender<()>)> = VecDeque::new();
+        let mut opened: VecDeque<Opened> = VecDeque::new();
+        let mut number = 0;
         loop {
-            if code.is_none()
-                && !dialling
-                && let Some(them) = self.next_to_dial(&mut under_way, nearby)
-            {
-                dialling = true;
-                under_way.push(Box::pin(dialled(self.endpoint.clone(), them)));
-            }
-            if !dialling && let Some(next) = opened.pop() {
-                if self.is_for_later(next.conn.remote_id()) {
-                    continue;
+            self.say_who_is_nearby(code.is_none(), nearby);
+            let unanswered = dialling.as_ref().is_none_or(|dial| dial.since.elapsed() >= LOOK_WAIT);
+            // Before another is dialled, so that dialling those who never answer leaves room for one that
+            // dials. One heard to be looking comes first, as the person's own is, and the newest, which
+            // is the likeliest to be there still.
+            opened.retain(|one| one.conn.close_reason().is_none() && !self.is_for_later(one.conn.remote_id()));
+            let next = if unanswered && lock(&self.answering).is_due() {
+                let looking = self.looking();
+                let best = opened.iter().rposition(|one| looking.contains(&one.conn.remote_id()));
+                best.or(opened.len().checked_sub(1)).and_then(|at| opened.remove(at))
+            } else {
+                None
+            };
+            if let Some(next) = next {
+                if let Some(dial) = dialling.take() {
+                    self.leave(dial.them, RETRY_AFTER);
                 }
                 let conn = next.conn.clone();
-                if let Ok(Ok(met)) = timeout(EXCHANGE_WAIT, exchange(next, Role::Answered)).await {
+                let limit = if code.is_some() { EXCHANGE_WAIT } else { LOOK_WAIT };
+                if let Ok(Ok(met)) = timeout(limit, answered(next)).await {
                     return Ok(met);
                 }
+                // It had this side's nonce, and so may have known the words.
+                lock(&self.answering).waste();
                 conn.close(0u32.into(), b"no words");
                 continue;
+            }
+            if code.is_none() {
+                if telling.len() < TELLING
+                    && let Some(older) = self.older_to_tell(&telling)
+                {
+                    telling.insert(older.id);
+                    under_way.push(Box::pin(told(self.endpoint.clone(), older)));
+                }
+                if unanswered
+                    && lock(&self.dialling).is_due()
+                    && let Some(them) = self.next_to_dial(dialling.as_ref().map(|dial| dial.them))
+                {
+                    if let Some(dial) = dialling.take() {
+                        self.leave(dial.them, RETRY_AFTER);
+                    }
+                    dialling = Some(Dialling {
+                        since: Instant::now(),
+                        them: them.id,
+                        met: Box::pin(dialled(self.endpoint.clone(), them)),
+                    });
+                }
             }
             tokio::select! {
                 incoming = self.endpoint.accept() => {
                     let incoming = incoming.ok_or_else(|| {
                         SyncError::Network("the pairing session closed".to_owned())
                     })?;
-                    if under_way.len() < AT_ONCE {
-                        under_way.push(Box::pin(open(incoming, code.cloned())));
-                    } else {
-                        incoming.refuse();
+                    if opening.len() >= AT_ONCE {
+                        opening.pop_front();
                     }
+                    let (keep, let_go) = oneshot::channel();
+                    number += 1;
+                    opening.push_back((number, keep));
+                    under_way.push(Box::pin(open(number, incoming, code.cloned(), let_go)));
                 }
                 Some(step) = under_way.next(), if !under_way.is_empty() => match step {
-                    Step::Opened(one) => opened.extend(one),
-                    Step::Dialled(_, Some(met)) => return Ok(met),
-                    Step::Dialled(id, None) => {
-                        dialling = false;
-                        self.leave(id, RETRY_AFTER);
+                    Step::Opened(which, one) => {
+                        opening.retain(|(number, _)| *number != which);
+                        if one.is_some() && opened.len() >= WAITING {
+                            opened.pop_front();
+                        }
+                        opened.extend(one);
                     }
-                    Step::Told => {}
+                    Step::Told(id) => {
+                        telling.remove(&id);
+                        lock(&self.told).insert(id);
+                    }
                 },
+                met = async { dialling.as_mut().expect("one is being dialled").met.as_mut().await }, if dialling.is_some() => {
+                    if let Some(met) = met {
+                        return Ok(met);
+                    }
+                    if let Some(dial) = dialling.take() {
+                        self.leave(dial.them, RETRY_AFTER);
+                    }
+                }
                 _ = heard.recv() => {}
-                // A session left for later is due again without anything being heard.
-                () = n0_future::time::sleep(Duration::from_secs(1)) => {}
+                // A session left for later is due again without anything being heard, as is the next
+                // meeting after one that came to nothing.
+                () = n0_future::time::sleep(Duration::from_millis(500)) => {}
             }
         }
     }
 
-    /// The next session on this network to dial, one never dialled first, having said to `nearby`
-    /// what else is there.
-    fn next_to_dial(&self, under_way: &mut FuturesUnordered<BoxFuture<Step>>, nearby: &mut impl FnMut(Nearby)) -> Option<Found> {
-        let me = self.endpoint.id();
+    /// Tells `nearby`, once each, what else is on this network that its person should know of.
+    fn say_who_is_nearby(&self, looks: bool, nearby: &mut impl FnMut(Nearby)) {
         let heard = self.local.subscribe().0;
-        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
-        for older in heard.iter().filter(|found| found.pairing.is_none()) {
-            if told.0.insert(older.id) {
-                nearby(Nearby::Older);
-                let (endpoint, addr) = (self.endpoint.clone(), address(older));
-                under_way.push(Box::pin(async move {
-                    tell_older(endpoint, addr).await;
-                    Step::Told
-                }));
+        let several = looks && heard.iter().filter(|found| found.pairing == Some(Pairing::Look)).count() > 1;
+        let older = heard.iter().any(|found| found.pairing.is_none());
+        for (there, what) in [(older, Nearby::Older), (several, Nearby::Several)] {
+            if there && lock(&self.said).insert(what) {
+                nearby(what);
             }
         }
-        let looking: Vec<Found> = heard.into_iter().filter(|found| found.pairing == Some(Pairing::Look)).collect();
-        if looking.len() > 1 && !std::mem::replace(&mut told.1, true) {
-            nearby(Nearby::Several);
-        }
-        let later = self.later.lock().unwrap_or_else(PoisonError::into_inner);
+    }
+
+    /// A session of an older build that nobody here has told to update, or is `telling`. Only a
+    /// session that looks tells one, since it ends that session, which would have met this one.
+    fn older_to_tell(&self, telling: &HashSet<EndpointId>) -> Option<Found> {
+        let told = lock(&self.told);
+        self.local.subscribe().0.into_iter().find(|found| found.pairing.is_none() && !told.contains(&found.id) && !telling.contains(&found.id))
+    }
+
+    /// The sessions heard to be looking on this network.
+    fn looking(&self) -> HashSet<EndpointId> {
+        self.local.subscribe().0.into_iter().filter(|found| found.pairing == Some(Pairing::Look)).map(|found| found.id).collect()
+    }
+
+    /// The next session on this network to dial, one never dialled first, and not the one `dialling`.
+    fn next_to_dial(&self, dialling: Option<EndpointId>) -> Option<Found> {
+        let me = self.endpoint.id();
+        let later = lock(&self.later);
         let now = Instant::now();
-        looking
+        self.local
+            .subscribe()
+            .0
             .into_iter()
-            .filter(|them| me < them.id && later.get(&them.id).is_none_or(|due| *due <= now))
+            .filter(|them| them.pairing == Some(Pairing::Look) && me < them.id && dialling != Some(them.id) && later.get(&them.id).is_none_or(|due| *due <= now))
             .min_by_key(|them| later.get(&them.id).copied())
     }
 
     fn is_for_later(&self, id: EndpointId) -> bool {
-        self.later.lock().unwrap_or_else(PoisonError::into_inner).get(&id).is_some_and(|due| *due > Instant::now())
+        lock(&self.later).get(&id).is_some_and(|due| *due > Instant::now())
     }
 
     fn leave(&self, id: EndpointId, wait: Duration) {
-        self.later.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Instant::now() + wait);
+        lock(&self.later).insert(id, Instant::now() + wait);
     }
 
     /// Where the session with this key is on the local network, when mDNS can say.
@@ -388,6 +510,20 @@ impl Invitation {
         met.conn.close(REFUSED.into(), b"the words differ");
     }
 
+    /// Waits for the other device to end the meeting while the words are compared here, and says why:
+    /// its person said no first, or it has gone. The words are then of no use, and a session that
+    /// looks or waits can [`meet`](Self::meet) another.
+    pub async fn ended(&self, met: &Met) -> SyncError {
+        met.conn.closed().await;
+        self.leave(met.conn.remote_id(), REFUSED_FOR);
+        // Nobody here answered it, so it cost a stranger no more than one whose words never showed.
+        match met.role {
+            Role::Dialled => lock(&self.dialling).waste(),
+            Role::Answered => lock(&self.answering).waste(),
+        }
+        ended(&met.conn, left())
+    }
+
     /// The person says the words match: waits for the other device's person to say so too, then
     /// swaps who each device is.
     ///
@@ -406,24 +542,39 @@ impl Invitation {
     }
 
     /// Writes both devices into `devices` and runs the first sync over the same connection, so the
-    /// new device has everything before this returns.
+    /// new device has everything before this returns. Once written they are paired here, however the
+    /// sync then goes: it is given up as any session is, once nothing has moved for a while.
     ///
     /// # Errors
     ///
-    /// A network, protocol or store failure.
+    /// If the devices cannot be written, and nothing is paired here.
     pub async fn complete(&self, met: Met, store: &SharedStore, me: &Identity, peer: Identity) -> Result<Paired> {
+        self.complete_within(PEER_TIMEOUT, met, store, me, peer).await
+    }
+
+    async fn complete_within(&self, quiet: Duration, met: Met, store: &SharedStore, me: &Identity, peer: Identity) -> Result<Paired> {
         let Met { conn, role, mut send, mut recv, .. } = met;
         pairing::enroll(store, me, &peer)?;
-        let summary = session::run(store, &mut recv, &mut send).await?;
-        finish(&mut send, &mut recv).await?;
-        close(&conn, role).await;
-        Ok(Paired { peer, summary })
+        let synced = while_moving(quiet, |moved| async move {
+            let summary = session::run(store, &mut moved.on(&mut recv), &mut moved.on(&mut send)).await?;
+            finish(&mut send, &mut recv).await?;
+            Ok(summary)
+        })
+        .await;
+        if synced.is_ok() {
+            close(&conn, role).await;
+        }
+        Ok(Paired { peer, synced })
     }
 
     /// Closes the session.
     pub async fn close(&self) {
         self.endpoint.close().await;
     }
+}
+
+fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Where a session heard on the local network is.
@@ -433,30 +584,26 @@ fn address(found: &Found) -> EndpointAddr {
 
 /// Dials a session that looks, as this one does. One that has gone without saying so (a closed
 /// laptop, a phone off the network) can stay announced for a while, so the dial gives up quickly.
-async fn dialled(endpoint: Endpoint, them: Found) -> Step {
-    let met = async {
-        let conn = timeout(HEARD_DIAL_WAIT, endpoint.connect(address(&them), ALPN_PAIR)).await.ok()?.ok()?;
-        timeout(EXCHANGE_WAIT, greet(&conn, None)).await.ok()?.ok()
-    };
-    let met = met.await;
-    Step::Dialled(them.id, met)
+async fn dialled(endpoint: Endpoint, them: Found) -> Option<Met> {
+    let conn = timeout(HEARD_DIAL_WAIT, endpoint.connect(address(&them), ALPN_PAIR)).await.ok()?.ok()?;
+    timeout(LOOK_ANSWER_WAIT, greet(&conn, None)).await.ok()?.ok()
 }
 
 /// The dialler's side of meeting: shows it has `code`, where the other asks for one, then works
 /// out the words.
 async fn greet(conn: &Connection, code: Option<&Code>) -> Result<Met> {
-    let (mut send, recv) = conn.open_bi().await.map_err(|e| SyncError::Network(e.to_string()))?;
-    let proof = match code {
-        Some(code) => code.proof(&secret(conn)?).as_bytes().to_vec(),
-        None => Vec::new(),
-    };
+    let (mut send, mut recv) = conn.open_bi().await.map_err(|e| SyncError::Network(e.to_string()))?;
+    let secret = secret(conn)?;
+    let proof = code.map(|code| code.proof(&secret).as_bytes().to_vec()).unwrap_or_default();
     write_frame(&mut send, &proof).await?;
-    exchange(Opened { conn: conn.clone(), send, recv }, Role::Dialled).await
+    let words = pairing::dial(&mut recv, &mut send, &secret).await?;
+    Ok(Met { words, conn: conn.clone(), role: Role::Dialled, send, recv })
 }
 
-/// The answerer's side of being dialled: nothing is sent back to a device that does not show it has
-/// `code`, or, where any that looks will do, that does not say that is what it is doing.
-async fn open(incoming: Incoming, code: Option<Code>) -> Step {
+/// The answerer's side of being dialled, up to where something has to be sent back: nothing is to a
+/// device that does not show it has `code`, or, where any that looks will do, that does not say that
+/// is what it is doing. Given up when `let_go` is.
+async fn open(which: u64, incoming: Incoming, code: Option<Code>, let_go: oneshot::Receiver<()>) -> Step {
     let opened = async {
         let conn = incoming.accept().ok()?.await.ok()?;
         let (send, mut recv) = conn.accept_bi().await.ok()?;
@@ -468,17 +615,23 @@ async fn open(incoming: Incoming, code: Option<Code>) -> Step {
         };
         if !right {
             conn.close(0u32.into(), b"");
+            return None;
         }
-        right.then_some(Opened { conn, send, recv })
+        let committed = read_frame_within(&mut recv, blake3::OUT_LEN).await.ok()?;
+        Some(Opened { conn, send, recv, committed })
     };
-    Step::Opened(timeout(EXCHANGE_WAIT, opened).await.ok().flatten())
+    let opened = tokio::select! {
+        opened = timeout(EXCHANGE_WAIT, opened) => opened.ok().flatten(),
+        _ = let_go => None,
+    };
+    Step::Opened(which, opened)
 }
 
-/// Works out the words with a device that may be met.
-async fn exchange(opened: Opened, role: Role) -> Result<Met> {
-    let Opened { conn, mut send, mut recv } = opened;
-    let words = pairing::compare(role, &mut recv, &mut send, &secret(&conn)?).await?;
-    Ok(Met { words, conn, role, send, recv })
+/// Works out the words with a device that dialled, and may be met.
+async fn answered(opened: Opened) -> Result<Met> {
+    let Opened { conn, mut send, mut recv, committed } = opened;
+    let words = pairing::answer(&committed, &mut recv, &mut send, &secret(&conn)?).await?;
+    Ok(Met { words, conn, role: Role::Answered, send, recv })
 }
 
 /// What only the two ends of this one connection have.
@@ -501,7 +654,14 @@ fn ended(conn: &Connection, error: SyncError) -> SyncError {
 }
 
 fn left() -> SyncError {
-    SyncError::NotPaired("the other device stopped pairing, so nothing was paired".to_owned())
+    // Not that nothing was paired: past both yeses it may list this device, which does not list it.
+    SyncError::NotPaired("the other device stopped pairing before it was done".to_owned())
+}
+
+/// Tells the session of an older build heard on this network.
+async fn told(endpoint: Endpoint, older: Found) -> Step {
+    tell_older(endpoint, address(&older)).await;
+    Step::Told(older.id)
 }
 
 /// Tells a session of a build from before this exchange to be updated, as it can show: it takes the
@@ -570,6 +730,11 @@ mod tests {
         timeout(SOON, what).await.expect("it hung")
     }
 
+    /// Whether the session answered with nothing at all, not even part of a frame.
+    async fn nothing_came_back(recv: &mut RecvStream) -> bool {
+        !matches!(recv.read(&mut [0]).await, Ok(Some(_)))
+    }
+
     /// A waiting session, and one joined to it with its code.
     async fn met() -> (Invitation, Met, Invitation, Met) {
         let waiting = Invitation::wait(Network::LocalOnly).await.unwrap();
@@ -592,7 +757,7 @@ mod tests {
                 let (mut send, mut recv) = conn.open_bi().await.unwrap();
                 write_frame(&mut send, &shown).await.unwrap();
                 write_frame(&mut send, &[0; 32]).await.unwrap();
-                assert!(read_frame(&mut recv).await.is_err(), "not a byte came back");
+                assert!(nothing_came_back(&mut recv).await, "not a byte came back");
             }
             let joining = Invitation::join(Network::LocalOnly, code).await.unwrap().at(address.clone());
             let met = joining.meet(|_| {}).await.unwrap();
@@ -603,11 +768,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stranger_who_stays_silent_holds_up_nobody() {
+    async fn strangers_who_stay_silent_hold_up_nobody_however_many() {
         let waiting = Invitation::wait(Network::LocalOnly).await.unwrap();
         let (stranger, address, code) = (stranger(ALPN_PAIR).await, waiting.addr(), code_of(&waiting));
         let joining = async {
-            let _silent = stranger.connect(address.clone(), ALPN_PAIR).await.unwrap();
+            let mut silent = Vec::new();
+            for _ in 0..=AT_ONCE {
+                silent.push(stranger.connect(address.clone(), ALPN_PAIR).await.unwrap());
+            }
             let started = Instant::now();
             let joining = Invitation::join(Network::LocalOnly, code).await.unwrap().at(address.clone());
             let met = joining.meet(|_| {}).await.unwrap();
@@ -629,7 +797,7 @@ mod tests {
             let proof = code.proof(&secret(&conn).unwrap()).as_bytes().to_vec();
             write_frame(&mut send, &proof).await.unwrap();
             let mut sent = Vec::new();
-            let words = pairing::compare(Role::Dialled, &mut recv, &mut Kept(&mut send, &mut sent), &secret(&conn).unwrap()).await;
+            let words = pairing::dial(&mut recv, &mut Kept(&mut send, &mut sent), &secret(&conn).unwrap()).await;
             (proof, sent, words.unwrap(), conn)
         };
         let (here, (proof, sent, words, _conn)) = soon(async { tokio::join!(waiting.meet(|_| {}), recording) }).await;
@@ -641,9 +809,12 @@ mod tests {
             let again = stranger(ALPN_PAIR).await;
             let conn = again.connect(address.clone(), ALPN_PAIR).await.unwrap();
             let (mut send, mut recv) = conn.open_bi().await.unwrap();
-            write_frame(&mut send, &proof).await.unwrap();
-            let _ = tokio::io::AsyncWriteExt::write_all(&mut send, &sent).await;
-            read_frame(&mut recv).await.is_err()
+            // As one write, so that it is all sent before the first of it is refused.
+            let mut whole = Vec::new();
+            write_frame(&mut whole, &proof).await.unwrap();
+            whole.extend_from_slice(&sent);
+            send.write_all(&whole).await.unwrap();
+            nothing_came_back(&mut recv).await
         };
         let nobody = async { timeout(Duration::from_secs(3), waiting.meet(|_| {})).await.is_err() };
         let (nobody, refused) = soon(async { tokio::join!(nobody, replaying) }).await;
@@ -675,44 +846,56 @@ mod tests {
     async fn a_stranger_answering_in_the_place_of_the_device_with_the_code_is_not_met() {
         let code = Code::fresh().unwrap();
         let impostor = stranger(ALPN_PAIR).await;
+        let (reached, mut dialled) = tokio::sync::mpsc::unbounded_channel();
         let answering = tokio::spawn({
             let impostor = impostor.clone();
-            async move { while let Some(incoming) = impostor.accept().await { let _ = incoming.accept().unwrap().await; } }
+            async move {
+                while let Some(incoming) = impostor.accept().await {
+                    let _ = reached.send(());
+                    let _ = incoming.accept().unwrap().await;
+                }
+            }
         });
         let there = EndpointAddr::from_parts(code.key().public(), impostor.addr().addrs);
         let joining = Invitation::join(Network::LocalOnly, code).await.unwrap().at(there);
         let failed = timeout(SOON * 2, joining.meet(|_| {})).await.expect("it hung").unwrap_err();
         assert!(failed.to_string().contains("no device answered that code"), "{failed}");
+        assert!(dialled.try_recv().is_ok(), "the stranger was there to be met");
         answering.abort();
     }
 
     #[tokio::test]
-    async fn a_wrong_code_meets_nobody_and_the_session_waiting_never_hears_of_it() {
+    async fn a_wrong_code_meets_nobody_and_the_right_one_then_does() {
         let waiting = Invitation::wait(Network::LocalOnly).await.unwrap();
-        let wrong = Code::fresh().unwrap();
+        let (wrong, right) = (Code::fresh().unwrap(), code_of(&waiting));
         // Where the right one is, as someone who misheard a letter would have it at best.
         let there = EndpointAddr::from_parts(wrong.key().public(), waiting.addr().addrs);
-        let joining = Invitation::join(Network::LocalOnly, wrong).await.unwrap().at(there);
-        let joining = timeout(SOON * 2, joining.meet(|_| {}));
-        tokio::select! {
-            failed = joining => assert!(failed.expect("it hung").unwrap_err().to_string().contains("Check the code")),
-            met = waiting.meet(|_| {}) => panic!("it met {met:?}"),
-        }
+        let joining = async {
+            let joining = Invitation::join(Network::LocalOnly, wrong).await.unwrap().at(there);
+            let failed = joining.meet(|_| {}).await.unwrap_err();
+            assert!(failed.to_string().contains("Check the code"), "{failed}");
+            let joining = Invitation::join(Network::LocalOnly, right).await.unwrap().at(waiting.addr());
+            let met = joining.meet(|_| {}).await.unwrap();
+            (joining, met)
+        };
+        let both = async { tokio::join!(waiting.meet(|_| {}), joining) };
+        let (here, (_joining, there)) = timeout(SOON * 2, both).await.expect("it hung");
+        assert_eq!(here.unwrap().words, there.words);
     }
 
     #[tokio::test]
-    async fn a_no_tells_neither_who_the_other_is_and_the_code_is_good_for_another_try() {
+    async fn a_no_on_either_device_is_all_the_other_is_told_and_the_code_is_good_for_another_try() {
+        let me = identity("laptop", 1);
         let (waiting, mut here, joining, there) = met().await;
         // Yes here, no there.
-        let me = identity("laptop", 1);
-        let (refused, ()) = soon(async {
-            tokio::join!(waiting.agree(&mut here, &me), async {
-                tokio::time::sleep(Duration::from_millis(200)).await;
-                joining.refuse(there);
-            })
-        })
-        .await;
+        let (refused, ()) = soon(async { tokio::join!(waiting.agree(&mut here, &me), async { joining.refuse(there) }) }).await;
         assert!(matches!(&refused, Err(SyncError::NotPaired(why)) if why.contains("said the words did not match")), "{refused:?}");
+        // No here, where nobody there has answered yet.
+        let other = Invitation::join(Network::LocalOnly, code_of(&waiting)).await.unwrap().at(waiting.addr());
+        let (here, there) = soon(async { tokio::join!(waiting.meet(|_| {}), other.meet(|_| {})) }).await;
+        waiting.refuse(here.unwrap());
+        let why = soon(other.ended(&there.unwrap())).await.to_string();
+        assert!(why.contains("said the words did not match"), "{why}");
         // The same code, on both, as the person tries again.
         let again = Invitation::join(Network::LocalOnly, code_of(&waiting)).await.unwrap().at(waiting.addr());
         let (here, there) = soon(async { tokio::join!(waiting.meet(|_| {}), again.meet(|_| {})) }).await;
@@ -732,16 +915,16 @@ mod tests {
             // Yes, and who it is, before being asked.
             write_frame(&mut met.send, b"yes").await.unwrap();
             write_frame(&mut met.send, &serde_json::to_vec(&identity("eager", 3)).unwrap()).await.unwrap();
-            let heard = read_frame(&mut met.recv).await;
-            (heard.is_err(), conn.close_reason())
+            (nothing_came_back(&mut met.recv).await, conn.close_reason())
         };
         let refusing = async {
             let met = waiting.meet(|_| {}).await.unwrap();
             tokio::time::sleep(Duration::from_millis(300)).await;
             waiting.refuse(met);
         };
-        let ((nothing, _), ()) = soon(async { tokio::join!(eager, refusing) }).await;
-        assert!(nothing, "not even whether the words matched, but that it ended");
+        let ((nothing, ended), ()) = soon(async { tokio::join!(eager, refusing) }).await;
+        assert!(nothing, "not a byte came back");
+        assert!(matches!(ended, Some(ConnectionError::ApplicationClosed(closed)) if closed.error_code == REFUSED.into()));
     }
 
     #[tokio::test]
@@ -760,8 +943,9 @@ mod tests {
         let other = Invitation::join(Network::LocalOnly, code.clone()).await.unwrap().at(between.addr());
         let onward = stranger(ALPN_PAIR).await;
         let middle = async {
-            let Step::Opened(Some(opened)) = open(between.accept().await.unwrap(), Some(code.clone())).await else { panic!("it was not dialled") };
-            let there = exchange(opened, Role::Answered).await.unwrap();
+            let (_keep, let_go) = oneshot::channel();
+            let Step::Opened(_, Some(opened)) = open(0, between.accept().await.unwrap(), Some(code.clone()), let_go).await else { panic!("it was not dialled") };
+            let there = answered(opened).await.unwrap();
             let conn = onward.connect(victim.addr(), ALPN_PAIR).await.unwrap();
             (there, greet(&conn, Some(&code)).await.unwrap())
         };
@@ -847,25 +1031,138 @@ mod tests {
         meetings.iter().for_each(tokio::task::JoinHandle::abort);
     }
 
+    /// A code whose key is above or below `than`, which decides who would dial.
+    fn code_whose_key_is(above: bool, than: EndpointId) -> Code {
+        std::iter::repeat_with(|| Code::fresh().unwrap()).find(|code| (code.key().public() > than) == above).unwrap()
+    }
+
     #[tokio::test]
-    async fn a_session_waiting_with_a_code_is_never_met_by_one_that_looks() {
-        let service = service("d");
-        let code = Code::fresh().unwrap();
-        let waiting = Invitation::open(code.key(), Network::LocalOnly, &service, Announce::Session(Pairing::Code), Way::Wait(code)).await.unwrap();
-        let looks = looking(&service).await;
-        soon(async {
-            while looks.local.subscribe().0.is_empty() {
-                tokio::time::sleep(Duration::from_millis(50)).await;
+    async fn a_session_waiting_with_a_code_is_never_met_by_one_that_looks_whichever_would_dial() {
+        for (test, above) in [("d", true), ("f", false)] {
+            let service = service(test);
+            let looks = looking(&service).await;
+            let code = code_whose_key_is(above, looks.endpoint.id());
+            let waiting = Invitation::open(code.key(), Network::LocalOnly, &service, Announce::Session(Pairing::Code), Way::Wait(code)).await.unwrap();
+            soon(async {
+                while looks.local.subscribe().0.is_empty() || waiting.local.subscribe().0.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await;
+            let heard = Mutex::new(Vec::new());
+            tokio::select! {
+                met = waiting.meet(|nearby| heard.lock().unwrap().push(nearby)) => panic!("it met {met:?}"),
+                met = looks.meet(|nearby| heard.lock().unwrap().push(nearby)) => panic!("it met {met:?}"),
+                () = tokio::time::sleep(Duration::from_secs(4)) => {}
             }
-        })
-        .await;
-        let heard = Mutex::new(Vec::new());
-        tokio::select! {
-            met = waiting.meet(|_| {}) => panic!("it met {met:?}"),
-            met = looks.meet(|nearby| heard.lock().unwrap().push(nearby)) => panic!("it met {met:?}"),
-            () = tokio::time::sleep(Duration::from_secs(4)) => {}
+            assert!(heard.lock().unwrap().is_empty(), "nor is either an older build's, or one of several looking");
         }
-        assert!(heard.lock().unwrap().is_empty(), "nor is it an older build's");
+    }
+
+    /// One try of a stranger's at a device that looks: it says it looks too, commits, reads the
+    /// other's nonce, from which it knows the words, and goes. Whether it was answered.
+    async fn a_try(from: &Endpoint, to: &EndpointAddr) -> bool {
+        let Ok(conn) = from.connect(to.clone(), ALPN_PAIR).await else { return false };
+        let Ok((mut send, mut recv)) = conn.open_bi().await else { return false };
+        let _ = write_frame(&mut send, &[]).await;
+        let _ = write_frame(&mut send, &[7; 32]).await;
+        matches!(timeout(Duration::from_secs(20), read_frame(&mut recv)).await, Ok(Ok(_)))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stranger_who_goes_from_each_words_it_does_not_want_is_answered_more_and_more_seldom() {
+        let looks = looking(&service("g")).await;
+        let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let tries: Vec<_> = (0..8)
+            .map(|_| {
+                let (to, answered) = (looks.addr(), std::sync::Arc::clone(&answered));
+                tokio::spawn(async move {
+                    // Each from a key of its own, as many at once as it likes.
+                    let from = stranger(ALPN_PAIR).await;
+                    loop {
+                        if a_try(&from, &to).await {
+                            answered.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                })
+            })
+            .collect();
+        // At once, then a second, two, and four after: the next is eight later.
+        let met = timeout(Duration::from_secs(12), looks.meet(|_| {})).await;
+        assert!(met.is_err(), "it met {met:?}");
+        tries.iter().for_each(tokio::task::JoinHandle::abort);
+        let answered = answered.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((3..=4).contains(&answered), "{answered} tries in twelve seconds");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn strangers_who_go_quiet_do_not_keep_two_that_look_from_meeting() {
+        // Whichever of the two dials.
+        for test in ["h", "i"] {
+            let service = service(test);
+            let here = looking(&service).await;
+            let quiet: Vec<_> = (0..6)
+                .map(|_| {
+                    let to = here.addr();
+                    tokio::spawn(async move {
+                        let from = stranger(ALPN_PAIR).await;
+                        loop {
+                            let Ok(conn) = from.connect(to.clone(), ALPN_PAIR).await else { continue };
+                            let Ok((mut send, _recv)) = conn.open_bi().await else { continue };
+                            let _ = write_frame(&mut send, &[]).await;
+                            let _ = write_frame(&mut send, &[7; 32]).await;
+                            conn.closed().await;
+                        }
+                    })
+                })
+                .collect();
+            let there = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let there = looking(&service).await;
+                let met = there.meet(|_| {}).await.unwrap();
+                (there, met)
+            };
+            let started = Instant::now();
+            let (met, (_there, too)) = soon(async { tokio::join!(here.meet(|_| {}), there) }).await;
+            let took = started.elapsed();
+            assert!(took < Duration::from_secs(9), "it took {took:?}");
+            quiet.iter().for_each(tokio::task::JoinHandle::abort);
+            assert_eq!(met.unwrap().words, too.words);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_device_refused_that_dials_again_at_once_is_not_answered() {
+        let looks = looking(&service("j")).await;
+        let (from, to) = (stranger(ALPN_PAIR).await, looks.addr());
+        let first = async {
+            let conn = from.connect(to.clone(), ALPN_PAIR).await.unwrap();
+            greet(&conn, None).await.unwrap()
+        };
+        let (met, _theirs) = soon(async { tokio::join!(looks.meet(|_| {}), first) }).await;
+        looks.refuse(met.unwrap());
+        tokio::select! {
+            met = looks.meet(|_| {}) => panic!("it met {met:?}"),
+            answered = a_try(&from, &to) => assert!(!answered, "it was answered"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_first_sync_that_stalls_is_given_up_and_the_devices_are_paired() {
+        let (waiting, mut here, joining, mut there) = met().await;
+        let (me, you) = (identity("laptop", 1), identity("phone", 2));
+        let (peer, _) = soon(async { tokio::join!(waiting.agree(&mut here, &me), joining.agree(&mut there, &you)) }).await;
+        let store = std::sync::Arc::new(Mutex::new(lumenna_store::Store::open_in_memory().unwrap()));
+        // The other stays, and says nothing more.
+        let paired = soon(waiting.complete_within(Duration::from_millis(500), here, &store, &real(&me), real(&peer.unwrap()))).await.unwrap();
+        assert!(paired.synced.is_err());
+        assert_eq!(store.lock().unwrap().snapshot().0.devices.len(), 2, "both are listed");
+        drop(there);
+    }
+
+    /// `of` with a key that is one.
+    fn real(of: &Identity) -> Identity {
+        Identity { node_id: SecretKey::generate().public().to_string(), ..of.clone() }
     }
 
     /// What a build from before shows, waiting to be dialled as it did.
@@ -877,10 +1174,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_code_of_an_older_build_is_refused_and_both_sides_say_to_update() {
+        let service = service("k");
         let (older, _heard) =
-            crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, PAIRING_SERVICE, Announce::Device).await.unwrap();
-        let (shows, refused) =
-            soon(async { tokio::join!(an_older_build_shows(&older), Invitation::older(Network::LocalOnly, older.id())) }).await;
+            crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, &service, Announce::Device).await.unwrap();
+        let telling = Invitation::older_under(&service, Network::LocalOnly, older.id());
+        let (shows, refused) = soon(async { tokio::join!(an_older_build_shows(&older), telling) }).await;
         assert!(shows.contains(UPDATE), "{shows}");
         let Err(refused) = refused;
         assert!(refused.to_string().contains("Update Lumenna on the other device"), "{refused}");
@@ -901,5 +1199,25 @@ mod tests {
         .await;
         assert!(shows.contains(UPDATE), "{shows}");
         assert_eq!(*heard.lock().unwrap(), [Nearby::Older]);
+    }
+
+    #[tokio::test]
+    async fn a_session_waiting_with_a_code_says_an_older_build_is_there_and_leaves_it_be() {
+        let service = service("l");
+        let (older, _heard) = crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, &service, Announce::Device).await.unwrap();
+        let code = Code::fresh().unwrap();
+        let waiting = Invitation::open(code.key(), Network::LocalOnly, &service, Announce::Session(Pairing::Code), Way::Wait(code)).await.unwrap();
+        let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+        let said = async {
+            assert_eq!(soon(told.recv()).await, Some(Nearby::Older));
+            // It would have been dialled by now.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        };
+        tokio::select! {
+            shows = an_older_build_shows(&older) => panic!("its session was ended: {shows}"),
+            met = waiting.meet(|nearby| tell.send(nearby).unwrap()) => panic!("it met {met:?}"),
+            () = said => {}
+        }
+        assert!(told.try_recv().is_err(), "said once");
     }
 }

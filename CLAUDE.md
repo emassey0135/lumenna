@@ -361,7 +361,11 @@ directly (8805659 is the last commit before the move). How the app works inside 
   Find a Device on This Network (`PairEvent::Find`, `PairingWords::find`, none where the shell hears
   no network), which both devices choose and which shows no code, and Wait with a Code
   (`PairEvent::Wait`), whose code the other device is given (`Join`). Choosing one while another is
-  under way goes over to it; a no to the words goes back to it. A pairing code is taken as typed, spaces
+  under way goes over to it; a no to the words goes back to it. Each set of words is a question with a
+  number of its own (`PairingView::number`), which its answer names (`PairEvent::Answer`), so a yes
+  never reaches the words of another device: a shell asks once for each new number, and closes the
+  question when `words` go by themselves, the other device's person having said no first or it having
+  gone. A pairing is given up as its screen closes or opens again. A pairing code is taken as typed, spaces
   between its groups and all (`PairEvent::Code`, `lum pair`): no shell strips it.
 - **Each screen's own actions are the core's** (`ViewModel::screen_actions`, `ScreenAction`,
   `screen_actions.rs`): what the place shown offers beside its rows, in order (New Task, the

@@ -51,7 +51,7 @@ impl EffectMiddleware for Network {
     fn try_process_effect(&self, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>) {
         let answer = match request {
             // Syncing is the link's, which the shell runs; nothing to start here.
-            NetworkRequest::StartSync | NetworkRequest::Confirm(_) | NetworkRequest::CancelPairing => NetworkAnswer::Done,
+            NetworkRequest::StartSync | NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
             NetworkRequest::SyncNow | NetworkRequest::Status => NetworkAnswer::Said(ELSEWHERE.to_owned()),
             NetworkRequest::Pair { .. } => NetworkAnswer::Paired(Err(ELSEWHERE.to_owned())),
         };

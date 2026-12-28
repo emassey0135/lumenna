@@ -328,6 +328,12 @@ pub fn sync_stopped() -> String {
     "Syncing has stopped.".to_owned()
 }
 
+/// What is said beside a device just paired when its first sync failed, and why.
+#[must_use]
+pub fn first_sync_unfinished(why: &str) -> String {
+    format!("The first sync did not finish: {why}. It is tried again the next time the two sync.")
+}
+
 /// What is said as a round of syncing starts.
 #[must_use]
 pub fn syncing() -> String {

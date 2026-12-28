@@ -34,7 +34,12 @@ pub enum NetworkRequest {
         name: String,
     },
     /// Whether the words shown match on the other device.
-    Confirm(bool),
+    Confirm {
+        /// Which words: the number they came with.
+        number: u32,
+        /// Whether they match.
+        matched: bool,
+    },
     /// Give up the pairing under way.
     CancelPairing,
 }
@@ -49,8 +54,13 @@ pub enum NetworkAnswer {
     /// A pairing waiting to be dialled shows this code.
     Code(String),
     /// The words to compare on both devices.
-    Words(Vec<String>),
-    /// Something happened while the pairing goes on.
+    Words {
+        /// Which question this is, for its answer to name.
+        number: u32,
+        /// The three words, in order.
+        words: Vec<String>,
+    },
+    /// Something happened while the pairing goes on. Words asked about before it are no longer.
     Note(PairingNote),
     /// The pairing ended: what it made, or why not.
     Paired(Result<String, String>),
@@ -76,7 +86,8 @@ pub enum DevicesEvent {
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PairEvent {
-    /// The pairing screen opens, this device's name to start from.
+    /// The pairing screen opens, this device's name to start from. A pairing still under way on it is
+    /// given up.
     Open(String),
     /// What this device is to be called.
     Name(String),
@@ -89,8 +100,17 @@ pub enum PairEvent {
     Wait,
     /// Go to the device showing the code typed; while looking or waiting, that is given up first.
     Join,
-    /// Whether the words match.
+    /// Whether the words match, for a shell that does not say which: taken for those shown now, so a
+    /// press on its way as they change answers others. [`Answer`](Self::Answer) is the one to send.
     Confirm(bool),
+    /// Whether the words of question `number` match, as [`PairingView::number`] had it. Nothing is
+    /// done if those are not asked about any more.
+    Answer {
+        /// Which words.
+        number: u32,
+        /// Whether they match.
+        matched: bool,
+    },
     /// Give up: the pairing under way, else the screen.
     Cancel,
 }
@@ -112,6 +132,8 @@ pub struct Pairing {
     pub finding: bool,
     /// The words to compare, while they are asked about.
     pub words: Option<Vec<String>>,
+    /// Which question about words was asked last.
+    pub number: u32,
     /// Whether the person here has said the words match, the other device's answer still to come.
     pub agreed: bool,
     /// What went wrong.
@@ -120,6 +142,8 @@ pub struct Pairing {
     pub note: Option<PairingNote>,
     /// What was chosen while another way was under way: begun once that has been given up.
     pub then: Option<PairBy>,
+    /// How many have been started on this screen, the one under way the last of them.
+    pub which: u64,
 }
 
 /// The Devices page's state.
@@ -144,14 +168,21 @@ pub struct PairingView {
     pub mine: Option<String>,
     /// Whether a pairing is under way.
     pub running: bool,
-    /// Whether it looks or waits, so that a code may be entered instead.
+    /// Whether it looks or waits, so that a code may be entered instead: not while words are asked
+    /// about, or agreed to here.
     pub waiting: bool,
     /// Whether it looks on this network, showing no code.
     #[serde(default)]
     pub finding: bool,
-    /// The words to compare, while asked about: the question is the core's words'.
+    /// The words to compare, while asked about: the question is the core's words'. They go when they
+    /// are answered, and by themselves when the other device's person said no first or it has gone:
+    /// a dialog asking about them closes then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<String>>,
+    /// Which question about words this is, for [`PairEvent::Answer`]: a new number is a new question,
+    /// even of the same words.
+    #[serde(default)]
+    pub number: u32,
     /// What went wrong.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
@@ -215,6 +246,12 @@ pub struct DevicesView {
 }
 
 impl Pairing {
+    /// Whether another way to pair may be gone over to: while it looks or waits, but not once words
+    /// are asked about or agreed to, which another device's person may be answering.
+    fn may_change(&self) -> bool {
+        self.waiting && self.words.is_none() && !self.agreed
+    }
+
     /// As shown.
     #[must_use]
     pub fn view(&self, words: &PairingWords) -> PairingView {
@@ -223,9 +260,10 @@ impl Pairing {
             theirs: self.theirs.clone(),
             mine: self.mine.clone(),
             running: self.running,
-            waiting: self.waiting,
+            waiting: self.may_change(),
             finding: self.finding,
             words: self.words.clone(),
+            number: self.number,
             problem: self.problem.clone(),
             going_on: if self.agreed {
                 Some(words.finishing.clone())
@@ -243,8 +281,20 @@ impl Pairing {
 }
 
 
-/// Starts a pairing, the two devices meeting `by`.
+/// Gives up the pairing `screen` has under way, if it has one: nobody would be there to answer for it,
+/// and a yes meant for another must never be its.
+pub(crate) fn give_up(screen: &Screen) -> Command<Effect, Event> {
+    match &screen.pairing {
+        Some(pairing) if pairing.running => network_tell(NetworkRequest::CancelPairing),
+        _ => Command::done(),
+    }
+}
+
+/// Starts a pairing, the two devices meeting `by`. What comes of it is said with a number of its own,
+/// so that nothing one given up still says is taken for the next.
 fn start_pairing(pairing: &mut Pairing, by: PairBy, words: &PairingWords) -> Command<Effect, Event> {
+    pairing.which += 1;
+    let which = pairing.which;
     pairing.problem = None;
     pairing.note = None;
     pairing.running = true;
@@ -255,8 +305,9 @@ fn start_pairing(pairing: &mut Pairing, by: PairBy, words: &PairingWords) -> Com
         PairBy::Wait => words.opening.clone(),
         PairBy::Join(_) => words.connecting.clone(),
     };
+    pairing.then = None;
     let name = pairing.name.trim().to_owned();
-    let pair: Command<Effect, Event> = Command::stream_from_shell(NetworkRequest::Pair { by, name }).then_send(Event::Pairing);
+    let pair: Command<Effect, Event> = Command::stream_from_shell(NetworkRequest::Pair { by, name }).then_send(move |answer| Event::Pairing(which, answer));
     render().and(say(said)).and(pair)
 }
 
@@ -276,8 +327,10 @@ impl Lumenna {
 
     pub(crate) fn pair(&self, event: PairEvent, model: &mut Screen) -> Command<Effect, Event> {
         if let PairEvent::Open(name) = event {
-            model.pairing = Some(Pairing { name, ..Pairing::default() });
-            return render();
+            let given_up = give_up(model);
+            let which = model.pairing.as_ref().map_or(0, |pairing| pairing.which);
+            model.pairing = Some(Pairing { name, which, ..Pairing::default() });
+            return render().and(given_up);
         }
         let words = model.pairing_words();
         let Some(pairing) = &mut model.pairing else { return Command::done() };
@@ -293,17 +346,18 @@ impl Lumenna {
             }
             PairEvent::Find | PairEvent::Wait => {
                 let by = if event == PairEvent::Find { PairBy::Find } else { PairBy::Wait };
+                if !pairing.running {
+                    return start_pairing(pairing, by, &words);
+                }
                 // One pairing at a time: the same way again does nothing, and the other gives up
-                // the one under way first. One that joins, or has words to answer, goes on.
-                if pairing.running {
-                    let goes_on = !pairing.waiting || pairing.words.is_some() || pairing.agreed;
-                    if goes_on || pairing.finding == (by == PairBy::Find) {
-                        return Command::done();
-                    }
+                // the one under way first, as the last one chosen before that is done.
+                if pairing.then.is_some() {
+                    pairing.then = Some(by);
+                } else if pairing.may_change() && pairing.finding != (by == PairBy::Find) {
                     pairing.then = Some(by);
                     return network_tell(NetworkRequest::CancelPairing);
                 }
-                start_pairing(pairing, by, &words)
+                Command::done()
             }
             PairEvent::Join => {
                 // Taken as typed: a code read out in groups and typed with spaces between them is
@@ -313,21 +367,36 @@ impl Lumenna {
                     pairing.problem = Some(words.need_code.clone());
                     return render().and(say(words.need_code));
                 }
+                if !pairing.running {
+                    return start_pairing(pairing, PairBy::Join(code), &words);
+                }
                 // One pairing at a time: a code entered while looking or waiting gives that up first.
-                if pairing.running {
+                if pairing.then.is_some() {
+                    pairing.then = Some(PairBy::Join(code));
+                } else if pairing.may_change() {
                     pairing.then = Some(PairBy::Join(code));
                     return render().and(say(words.switching)).and(network_tell(NetworkRequest::CancelPairing));
                 }
-                start_pairing(pairing, PairBy::Join(code), &words)
+                Command::done()
             }
-            PairEvent::Confirm(matched) => {
+            PairEvent::Confirm(_) | PairEvent::Answer { .. } => {
+                let (number, matched) = match event {
+                    PairEvent::Answer { number, matched } => (number, matched),
+                    PairEvent::Confirm(matched) => (pairing.number, matched),
+                    _ => return Command::done(),
+                };
+                if pairing.words.is_none() || number != pairing.number {
+                    return Command::done();
+                }
                 pairing.words = None;
                 pairing.agreed = matched;
                 let said = if matched { words.finishing } else { words.refusing };
-                render().and(say(said)).and(network_tell(NetworkRequest::Confirm(matched)))
+                render().and(say(said)).and(network_tell(NetworkRequest::Confirm { number, matched }))
             }
             PairEvent::Cancel => {
                 if pairing.running {
+                    // What was to begin once it ended is given up with it.
+                    pairing.then = None;
                     return network_tell(NetworkRequest::CancelPairing);
                 }
                 model.pairing = None;
@@ -336,22 +405,26 @@ impl Lumenna {
         }
     }
 
-    pub(crate) fn pairing(&self, answer: NetworkAnswer, model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn pairing(&self, which: u64, answer: NetworkAnswer, model: &mut Screen) -> Command<Effect, Event> {
         let words = model.pairing_words();
-        let Some(pairing) = &mut model.pairing else { return Command::done() };
+        let Some(pairing) = model.pairing.as_mut().filter(|pairing| pairing.running && pairing.which == which) else {
+            return Command::done();
+        };
         match answer {
             NetworkAnswer::Done | NetworkAnswer::Said(_) => Command::done(),
             NetworkAnswer::Code(code) => {
                 pairing.mine = Some(code);
                 render().and(say(words.waiting))
             }
-            NetworkAnswer::Words(three) => {
+            NetworkAnswer::Words { number, words: three } => {
                 pairing.note = None;
+                pairing.number = number;
                 pairing.words = Some(three);
                 render()
             }
             NetworkAnswer::Note(note) => {
                 pairing.agreed = false;
+                pairing.words = None;
                 // That the words differ was said as the person answered.
                 let said = match note {
                     PairingNote::Refused if pairing.finding => words.still_looking,

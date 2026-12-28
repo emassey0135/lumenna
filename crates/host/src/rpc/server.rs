@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::{
-    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, PairBy, PairingNote, Reach, SyncReport,
+    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, PairBy, PairingAnswers, PairingStep, Reach, SyncReport,
     TaskEdit,
 };
 use serde::Serialize;
@@ -27,12 +27,9 @@ const BACKUP_CHECK: Duration = Duration::from_secs(60 * 60);
 /// The notification a client listens for. Everything else is a reply.
 const CHANGED: &str = "lumenna/changed";
 
-/// What a pairing tells its client while it runs: the code to give the other device, then the
-/// words to compare.
+/// What a pairing tells its client while it runs: the code to give the other device, the words to
+/// compare with the number their answer names, and what happened as it goes on.
 const PAIRING: &str = "lumenna/pairing";
-
-/// How long a pairing waits for the person to say whether the words match.
-const CONFIRM_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// Every method this server answers: the app's, then every one in [`TAKES`].
 fn methods() -> impl Iterator<Item = &'static str> {
@@ -151,7 +148,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("undo", &[]),
     ("redo", &[]),
     ("pair", &["code", "find", "local_only", "name"]),
-    ("pair.confirm", &["match"]),
+    ("pair.confirm", &["match", "number"]),
     ("pair.cancel", &[]),
     ("sync", &["local_only"]),
     ("sync.status", &[]),
@@ -257,7 +254,7 @@ struct Server {
     running: AtomicBool,
     /// The pairing under way, if there is one. One at a time: two would each show words,
     /// and a person could not tell which answer went where.
-    pairing: Mutex<Option<Arc<Pairing>>>,
+    pairing: Mutex<Option<Arc<PairingAnswers>>>,
     /// The right to give this device's reminders, once this client asked to and no other
     /// process had it; let go with the connection.
     reminders: Mutex<Option<Arc<crate::ReminderLock>>>,
@@ -322,7 +319,7 @@ pub fn serve_streams(
     // gives up rather than waiting out its ten minutes.
     server.running.store(false, Ordering::Relaxed);
     if let Some(pairing) = server.pairing.lock().ok().and_then(|p| p.clone()) {
-        pairing.cancel();
+        pairing.give_up();
     }
     // The app's threads stop with it.
     server.app.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
@@ -843,11 +840,16 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             let Some(answer) = params.get("match").and_then(Value::as_bool) else {
                 return Err(invalid("'match' is required: true if the words are the same"));
             };
-            current_pairing(server)?.answer(answer);
+            let Some(number) = maybe_number(params, "number")? else {
+                return Err(invalid("'number' is required: the one the words came with"));
+            };
+            if !current_pairing(server)?.answer(number, answer) {
+                return Err(failed("those words are not asked about any more"));
+            }
             Response::unchanged(if answer { "Confirming" } else { "Refusing" })
         }
         "pair.cancel" => {
-            current_pairing(server)?.cancel();
+            current_pairing(server)?.give_up();
             Response::unchanged("Cancelling the pairing")
         }
         "sync" => Response::new(match &server.host.sync {
@@ -1104,111 +1106,47 @@ fn extras(params: &Value) -> std::result::Result<Extras, RpcError> {
 // Pairing
 // ---------------------------------------------------------------------------------------
 
-/// One pairing's conversation with its client: whether the words matched, and whether the
-/// person gave up.
-#[derive(Default)]
-struct Pairing {
-    answer: Mutex<Option<bool>>,
-    answered: std::sync::Condvar,
-    cancelled: AtomicBool,
-}
-
-impl Pairing {
-    fn answer(&self, matched: bool) {
-        if let Ok(mut answer) = self.answer.lock() {
-            *answer = Some(matched);
-        }
-        self.answered.notify_all();
-    }
-
-    /// Ends the wait for the other device, and says no to the words if they were asked.
-    fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
-        self.answer(false);
-    }
-}
-
-/// The pairing's questions, as notifications to the client that asked for it.
-struct RpcPrompt {
-    server: Arc<Server>,
-    pairing: Arc<Pairing>,
-    name: String,
-    /// Whether it looks on this network, rather than waiting with a code.
-    finding: bool,
-}
-
-impl crate::PairingPrompt for RpcPrompt {
-    fn show_code(&self, code: String) {
-        self.server.send(&json!({
-            "jsonrpc": "2.0",
-            "method": PAIRING,
-            "params": { "code": code, "name": self.name },
-        }));
-    }
-
-    fn confirm(&self, words: Vec<String>) -> bool {
-        // An answer to the words before these is not one to these.
-        if let Ok(mut answer) = self.pairing.answer.lock() {
-            *answer = None;
-        }
-        self.server.send(&json!({
-            "jsonrpc": "2.0",
-            "method": PAIRING,
-            "params": { "words": words },
-        }));
-        let Ok(answer) = self.pairing.answer.lock() else { return false };
-        let waited = self.pairing.answered.wait_timeout_while(answer, CONFIRM_WAIT, |answer| {
-            answer.is_none() && !self.pairing.cancelled.load(Ordering::Relaxed)
-        });
-        waited.ok().and_then(|(answer, _)| *answer).unwrap_or(false)
-    }
-
-    fn note(&self, note: PairingNote) {
-        // Given up, which answers no to words shown: it goes on no more.
-        if self.pairing.cancelled.load(Ordering::Relaxed) {
-            return;
-        }
-        let words = crate::pairing_words(self.name.clone(), true);
-        self.server.send(&json!({
-            "jsonrpc": "2.0",
-            "method": PAIRING,
-            "params": { "note": lumenna_records::fields::pairing_note(&words, &note, self.finding) },
-        }));
-    }
-
-    fn is_cancelled(&self) -> bool {
-        self.pairing.cancelled.load(Ordering::Relaxed) || !self.server.running.load(Ordering::Relaxed)
-    }
-}
-
-fn current_pairing(server: &Server) -> std::result::Result<Arc<Pairing>, RpcError> {
+fn current_pairing(server: &Server) -> std::result::Result<Arc<PairingAnswers>, RpcError> {
     server.pairing.lock().ok().and_then(|pairing| pairing.clone()).ok_or_else(|| failed("no pairing is under way"))
 }
 
-/// Starts `pair` on a thread of its own, which sends the reply when the pairing ends.
-fn start_pairing(server: &Arc<Server>, id: Value, params: &Value) -> std::result::Result<(), RpcError> {
+/// How a client asked to pair: how the two meet, over which networks, and what this device is
+/// called, if it said.
+fn pair_asked(params: &Value) -> std::result::Result<(PairBy, Reach, Option<String>), RpcError> {
     let by = match (maybe_text(params, "code")?, flag(params, "find")?) {
         (Some(_), true) => return Err(failed("find looks on this network without a code; give one or the other")),
         (Some(code), false) => PairBy::Join(code),
         (None, true) => PairBy::Find,
         (None, false) => PairBy::Wait,
     };
-    let pairing = Arc::new(Pairing::default());
+    Ok((by, reach(params)?, maybe_text(params, "name")?))
+}
+
+/// Starts `pair` on a thread of its own, which sends the reply when the pairing ends.
+fn start_pairing(server: &Arc<Server>, id: Value, params: &Value) -> std::result::Result<(), RpcError> {
+    let (by, reach, name) = pair_asked(params)?;
+    let name = name.unwrap_or_else(|| server.host.device_name.clone());
+    let answers = Arc::new(PairingAnswers::default());
     {
         let mut current = server.pairing.lock().map_err(|_| failed("store is wedged"))?;
         if current.is_some() {
             return Err(failed("a pairing is already under way; cancel it first"));
         }
-        *current = Some(Arc::clone(&pairing));
+        *current = Some(Arc::clone(&answers));
     }
-    let lumenna = Arc::clone(&server.lumenna);
-    let reach = reach(params)?;
-    let name = maybe_text(params, "name")?.unwrap_or_else(|| server.host.device_name.clone());
-    let platform = server.host.platform.clone();
     let server = Arc::clone(server);
     std::thread::spawn(move || {
-        let prompt = Arc::new(RpcPrompt { server: Arc::clone(&server), pairing, name: name.clone(), finding: by == PairBy::Find });
-        let result = lumenna.pair(by, reach, name, platform, prompt);
+        let finding = by == PairBy::Find;
+        let words = crate::pairing_words(name.clone(), true);
+        let tell = |step| {
+            let told = match step {
+                PairingStep::Code(code) => json!({ "code": code, "name": name }),
+                PairingStep::Words { number, words } => json!({ "words": words, "number": number }),
+                PairingStep::Note(note) => json!({ "note": lumenna_records::fields::pairing_note(&words, &note, finding) }),
+            };
+            server.send(&json!({ "jsonrpc": "2.0", "method": PAIRING, "params": told }));
+        };
+        let result = server.lumenna.pair(by, reach, name.clone(), server.host.platform.clone(), &answers, tell);
         if let Ok(mut current) = server.pairing.lock() {
             *current = None;
         }
@@ -1294,5 +1232,18 @@ mod tests {
         assert!(path(&json!({ "file": "backup.lumbak" }), "file").is_err());
         let whole = if cfg!(windows) { r"C:\backups\b.lumbak" } else { "/backups/b.lumbak" };
         assert_eq!(path(&json!({ "file": whole }), "file").unwrap(), whole);
+    }
+
+    #[test]
+    fn everything_asked_of_a_pairing_is_read_before_one_begins() {
+        let asked = |params: Value| pair_asked(&params).map_err(|error| error.message);
+        assert_eq!(asked(json!({ "find": true })).unwrap(), (PairBy::Find, Reach::Internet, None));
+        assert_eq!(
+            asked(json!({ "code": "bcdf", "local_only": true, "name": "laptop" })).unwrap(),
+            (PairBy::Join("bcdf".to_owned()), Reach::LocalOnly, Some("laptop".to_owned()))
+        );
+        for wrong in [json!({ "find": 1 }), json!({ "code": 1 }), json!({ "local_only": "yes" }), json!({ "name": 7 }), json!({ "find": true, "code": "bcdf" })] {
+            assert!(asked(wrong.clone()).is_err(), "{wrong}");
+        }
     }
 }

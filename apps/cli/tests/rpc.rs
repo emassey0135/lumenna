@@ -343,12 +343,15 @@ fn field(line: &str, key: &str) -> String {
 fn a_pairing_can_be_cancelled_and_only_one_runs_at_a_time() {
     let rpc = Rpc::new();
     let mut live = Live::start(&rpc);
-    live.send(r#"{"jsonrpc":"2.0","id":1,"method":"pair.confirm","params":{"match":true}}"#);
+    live.send(r#"{"jsonrpc":"2.0","id":1,"method":"pair.confirm","params":{"match":true,"number":1}}"#);
     assert!(live.wait_for(r#""id":1"#).contains("no pairing is under way"));
 
     live.send(r#"{"jsonrpc":"2.0","id":2,"method":"pair","params":{"local_only":true}}"#);
     let waiting = live.wait_for("lumenna/pairing");
     assert!(!field(&waiting, "code").is_empty(), "the code to give the other device: {waiting}");
+    // An answer before anything is asked, which must not wait for the first words to come.
+    live.send(r#"{"jsonrpc":"2.0","id":6,"method":"pair.confirm","params":{"match":true,"number":1}}"#);
+    assert!(live.wait_for(r#""id":6"#).contains("not asked about any more"));
 
     // The server goes on answering while the pairing waits.
     live.send(r#"{"jsonrpc":"2.0","id":3,"method":"task.list"}"#);
@@ -362,18 +365,25 @@ fn a_pairing_can_be_cancelled_and_only_one_runs_at_a_time() {
 }
 
 #[test]
-fn a_pairing_that_finds_a_device_shows_no_code_and_takes_none() {
+fn a_pairing_asked_for_wrongly_leaves_room_for_the_next() {
+    let rpc = Rpc::new();
+    let mut live = Live::start(&rpc);
+    live.send(r#"{"jsonrpc":"2.0","id":1,"method":"pair","params":{"local_only":true,"name":7}}"#);
+    assert!(live.wait_for(r#""id":1"#).contains("'name' has to be a string"));
+    live.send(r#"{"jsonrpc":"2.0","id":2,"method":"pair","params":{"local_only":"yes"}}"#);
+    assert!(live.wait_for(r#""id":2"#).contains("local_only"));
+    live.send(r#"{"jsonrpc":"2.0","id":3,"method":"pair","params":{"local_only":true}}"#);
+    assert!(!field(&live.wait_for("lumenna/"), "code").is_empty());
+    live.send(r#"{"jsonrpc":"2.0","id":4,"method":"pair.cancel"}"#);
+    live.wait_for(r#""id":3"#);
+}
+
+#[test]
+fn a_pairing_is_asked_to_look_or_to_take_a_code_and_not_both() {
     let rpc = Rpc::new();
     let mut live = Live::start(&rpc);
     live.send(r#"{"jsonrpc":"2.0","id":1,"method":"pair","params":{"find":true,"code":"bcdf"}}"#);
     assert!(live.wait_for(r#""id":1"#).contains("one or the other"));
-    live.send(r#"{"jsonrpc":"2.0","id":2,"method":"pair","params":{"find":true}}"#);
-    // Under way, nothing shown, until it is given up.
-    live.send(r#"{"jsonrpc":"2.0","id":3,"method":"pair","params":{"find":true}}"#);
-    assert!(live.wait_for(r#""id":3"#).contains("already under way"));
-    live.send(r#"{"jsonrpc":"2.0","id":4,"method":"pair.cancel"}"#);
-    let ended = live.wait_for(r#""id":2"#);
-    assert!(ended.contains("cancelled"), "{ended}");
 }
 
 #[test]
@@ -395,8 +405,13 @@ fn two_servers_pair_by_code_comparing_words_through_notifications() {
         serde_json::from_str(&waiting.wait_for(r#""words""#)).unwrap();
     assert_eq!(words_here["params"]["words"], words_there["params"]["words"]);
 
-    joining.send(r#"{"jsonrpc":"2.0","id":2,"method":"pair.confirm","params":{"match":true}}"#);
-    waiting.send(r#"{"jsonrpc":"2.0","id":3,"method":"pair.confirm","params":{"match":true}}"#);
+    let confirm = |id: u32, number: &serde_json::Value| {
+        serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "pair.confirm", "params": { "match": true, "number": number } }).to_string()
+    };
+    joining.send(r#"{"jsonrpc":"2.0","id":4,"method":"pair.confirm","params":{"match":true}}"#);
+    assert!(joining.wait_for(r#""id":4"#).contains("'number' is required"), "an answer says which words it is to");
+    joining.send(&confirm(2, &words_here["params"]["number"]));
+    waiting.send(&confirm(3, &words_there["params"]["number"]));
     let joined = joining.wait_for(r#""id":1"#);
     assert!(joined.contains(r#""result":"paired""#) && joined.contains("laptop"), "{joined}");
     assert!(waiting.wait_for(r#""id":2"#).contains(r#""result":"paired""#));

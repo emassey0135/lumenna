@@ -137,7 +137,7 @@ test("a browser and lum pair by code, and lum's sync brings its task to the brow
   const words = page.getByRole("alertdialog", { name: "Do these words match?" });
   await expect(words).toBeVisible({ timeout: 120_000 });
   await expect.poll(() => heard, { timeout: 60_000 }).toContain("Type yes or no");
-  const theirs = /The words are: (.*)\./.exec(heard)?.[1];
+  const theirs = /in the same order: (.*?)\./.exec(heard)?.[1];
   expect(await words.locator("p").textContent()).toContain(theirs);
   pairing.stdin.write("yes\n");
   await words.getByRole("button", { name: "Yes, they match" }).click();

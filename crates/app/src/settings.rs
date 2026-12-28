@@ -295,9 +295,12 @@ impl Lumenna {
                 render().and(host(HostRequest::Settings))
             }
             SettingsEvent::Close => {
+                // A pairing is shown among the devices, which close with it.
+                let given_up = crate::network::give_up(model);
+                model.pairing = None;
                 model.settings = None;
                 model.devices = None;
-                render()
+                render().and(given_up)
             }
             SettingsEvent::Type { key, value } => {
                 if let Some(settings) = &mut model.settings {

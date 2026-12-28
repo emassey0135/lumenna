@@ -7,7 +7,7 @@ Read when working in `crates/sync/`, or on driving sync in `crates/host/src/sync
 byte stream; `pairing` is the word comparison; `node` is the device's Iroh endpoint;
 `invite` is the short-lived endpoint a pairing runs on; `exchange` is the Apple Watch's link
 to its iPhone, and `introduce` a Wear OS watch's to its phone. Driving sync (pairing through a
-`PairingPrompt`, `sync_now`, status, devices, the `SyncService` loop) is the host's `sync.rs`;
+`PairingAnswers`, `sync_now`, status, devices, the `SyncService` loop) is the host's `sync.rs`;
 the CLI adds only the terminal prompt, the daemon's socket and signals.
 
 - **Say whose failure it was**: `SyncError::Protocol` is the other device's ("sent something
@@ -139,8 +139,8 @@ from the key. On one stream, opened by whoever dials, inside a connection both k
 | 0 | both | TLS 1.3, raw public keys | To the other end, this pairing's key; to the network, the dialled key (it is the server name) |
 | 1 | dialler | The code's proof, keyed by the code over the connection's exporter secret; empty when looking | That it has the code, to a device that has it too; replayed on another connection it is wrong |
 | 2 | dialler | The commitment to its nonce | Nothing |
-| 3 | answerer | Its nonce | Nothing |
-| 4 | dialler | Its nonce; both show the words | The words, to the two ends |
+| 3 | answerer | Its nonce | The words, to the dialler, who has not shown its own yet |
+| 4 | dialler | Its nonce; both show the words | The words, to the answerer |
 | 5 | each | `yes`, once its own person said so; a no closes the connection (code 2) | The answer |
 | 6 | each | `Identity`: device key, name, platform, schema. Only after its own yes **and** the other's | Who it is |
 | 7 | both | Both enrolled, then a first sync on the same stream | The store |
@@ -149,7 +149,26 @@ from the key. On one stream, opened by whoever dials, inside a connection both k
   so a stranger with no code cannot put words on the screen of a device waiting with one.
 - **A no, or the other device going, puts nobody out**: a session that looks or waits goes on, the
   code the same, and the device refused is left for thirty seconds (`REFUSED_FOR`) while others are
-  met first. Another device's pairing ends with why, which its person may start again.
+  met first. Another device's pairing ends with why, which its person may start again. The ten
+  minutes it goes on for begin again once someone here has answered, since a person is there, and not
+  because another device went, or a stranger could keep a session open that its person has left.
+- **Words are asked about only while the other device stands by them** (`Invitation::ended`): when its
+  person says no first, or it goes, the question is taken back and why is said.
+- **The words can be known without being shown, so meetings are spaced** (`SPACED`). Whoever dials
+  knows them once the answerer's nonce comes, and can go rather than reveal its own; unspaced, a
+  stranger looking for one set of words had 1,300 tries a second. Each meeting that ends with nobody
+  here having answered, its words shown or not, puts off the next by 1, 2, 4, then 8 seconds, over
+  the whole session and not by key, a new key costing nothing; those dialled and those answered are
+  counted apart. It stops at eight, or a stranger could shut a session with ten tries. That is at
+  most some 80 tries each way in ten minutes. One is answered at a time, so many at once buys no more.
+- **Nobody is shut out by silence**: another that dials takes the place of the one silent longest
+  (`AT_ONCE`), one answered while looking has three seconds to finish (`LOOK_WAIT`; ten by code, for a
+  slow relay, where only a device with the code gets so far), and of those waiting, one heard to be
+  looking is answered first.
+- **Once this device has listed the other they are paired here**, however the first sync goes: it is
+  given up when nothing has moved for a while, as any session is, and tried again as the two sync. One
+  that goes just after both have said yes can be left listed on one side alone. Nothing follows that
+  up: neither syncs until they pair again, which puts both lists right.
 - **More than two looking at once**: they meet in pairs, one dial out at a time and nobody answered
   meanwhile, so no device shows words for a meeting the other has left. The person is told once that
   there are others (`Nearby::Several`); two that belong to different people show the same words as
@@ -157,15 +176,16 @@ from the key. On one stream, opened by whoever dials, inside a connection both k
 - **What a stranger can still do**, left so because stopping it would cost more than it is worth.
   On the network: see that a device is pairing, which way, its addresses and its host's name (the
   DNS-SD record needs one). Looking too: have its words shown, again after each no if it takes a new
-  key each time; the way out is a code. Dialling over and over: slow a pairing (`AT_ONCE`,
-  `EXCHANGE_WAIT`), never join it. Away from this network, n0's lookup service and relay see the
+  key each time; the way out is a code. Dialling over and over: slow a pairing of two that look, or,
+  announcing itself as looking too, keep it from happening while it goes on, never join it. Away from this network, n0's lookup service and relay see the
   pairing's key and addresses.
 - **There is no going back to the old exchange** (`lumenna/pair/0`), which said who a device was
   before the other person had answered, and whose code was the key it announced. A build from before
-  is told why instead: a session of one heard, or whose code was typed, is dialled the old way and
+  is told why instead: a session of one heard while looking, or whose code was typed, is dialled the old way and
   closed with `UPDATE` as the reason, which it shows ("closed by peer: the other device has a newer
   Lumenna. Update Lumenna on this one, then pair again (code 3)"). A new code typed there gets its
-  own "is not a pairing code", which nothing here can change. Devices already paired are not
+  own "is not a pairing code", which nothing here can change. One waiting with a code says that an older build is there and
+  leaves it be: telling it ends its pairing, which may be with a third device. Devices already paired are not
   touched: syncing knows nothing of this.
 - **A browser cannot look**, hearing no network, and the Apple Watch pairs through its phone; every
   other device can do both.

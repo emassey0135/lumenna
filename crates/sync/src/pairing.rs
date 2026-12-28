@@ -16,8 +16,16 @@
 //!   value is fixed by a handshake neither party controls alone.
 //! - On top of it, a **commit-then-reveal** exchange of nonces: the dialler commits to its
 //!   nonce before seeing the other's, and only then reveals it. Neither side — nor anyone in
-//!   between — can choose its contribution after seeing the other's, so an attacker gets one
-//!   guess per pairing attempt at a 1 in 16,777,216 chance, and a person sees each attempt.
+//!   between — can choose its contribution after seeing the other's, so each meeting is one try at
+//!   a 1 in 16,777,216 chance.
+//!
+//! **A try need not be seen.** The dialler knows the words before it reveals its nonce, and either
+//! can go the moment they show, so a stranger who wants the words another device shows could try
+//! meeting after meeting. What holds that down is the session ([`crate::invite`]): one meeting at a
+//! time, and a wait after each that ends with nobody here having answered, up to eight seconds. That
+//! leaves some 160 tries in the ten minutes a device looks, dialling and dialled, and as many on the
+//! person's other one: about 1 in 50,000 that any has the words wanted. Only a device that looks is
+//! open to it: one that waits with a code meets nobody without that code.
 //!
 //! # What goes across, in order
 //!
@@ -27,7 +35,7 @@
 //!    else an empty message. The answerer sends nothing before this, and nothing at all to one
 //!    whose proof is wrong.
 //! 2. The dialler's commitment to its nonce, the answerer's nonce, then the dialler's
-//!    ([`compare`]). Both show the words.
+//!    ([`dial`], [`answer`]). Both show the words.
 //! 3. Each side's yes, once its own person has said the words match ([`agree`]). A no closes the
 //!    connection instead.
 //! 4. Each side's [`Identity`], sent only by one that has said yes **and** read the other's yes.
@@ -54,6 +62,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::{Result, SyncError};
 use crate::framing::{read_frame_within, write_frame};
+use crate::node::short;
 use crate::{SharedStore, lock};
 
 /// Writes both devices into `devices`, through the undo history: unpairing by mistake, or
@@ -64,7 +73,7 @@ pub(crate) fn enroll(store: &SharedStore, me: &Identity, peer: &Identity) -> Res
     let device = |identity: &Identity| -> Result<lumenna_core::model::Device> {
         Ok(lumenna_core::model::Device {
             node_id: identity.node_id.parse().map_err(|_| {
-                SyncError::Protocol(format!("'{}' is not a device key", identity.node_id))
+                SyncError::Protocol(format!("'{}' is not a device key", short(&identity.node_id)))
             })?,
             name: identity.name.clone(),
             platform: identity.platform.clone(),
@@ -223,50 +232,53 @@ pub struct Identity {
     pub schema: u32,
 }
 
-/// Exchanges nonces with the commit-then-reveal order and returns the words for this
-/// connection.
+/// The dialler's side of working out the words, commit-then-reveal: it is bound to its nonce before
+/// it reads the other's.
 ///
 /// `channel_secret` must be the same on both sides of one connection and different on any
 /// other — the TLS exporter output of the connection.
 ///
 /// # Errors
 ///
-/// If the stream fails, or the dialler's revealed nonce does not match its commitment, which
-/// only tampering produces.
-pub async fn compare<R, W>(
-    role: Role,
-    reader: &mut R,
-    writer: &mut W,
-    channel_secret: &[u8; 32],
-) -> Result<Vec<String>>
+/// If the stream fails.
+pub async fn dial<R, W>(reader: &mut R, writer: &mut W, channel_secret: &[u8; 32]) -> Result<Vec<String>>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let (dialler, answerer) = match role {
-        Role::Dialled => {
-            let mine = nonce()?;
-            write_frame(writer, commitment(&mine).as_bytes()).await?;
-            let theirs = read_nonce(reader).await?;
-            write_frame(writer, &mine).await?;
-            (mine, theirs)
-        }
-        Role::Answered => {
-            let committed = read_frame_within(reader, 32).await?;
-            let mine = nonce()?;
-            write_frame(writer, &mine).await?;
-            let theirs = read_nonce(reader).await?;
-            if commitment(&theirs).as_bytes().as_slice() != committed.as_slice() {
-                return Err(SyncError::Protocol(
-                    "its nonce does not match what it committed to, which only interference \
-                     produces; nothing was paired"
-                        .to_owned(),
-                ));
-            }
-            (theirs, mine)
-        }
-    };
-    Ok(words(channel_secret, &dialler, &answerer))
+    let mine = nonce()?;
+    write_frame(writer, commitment(&mine).as_bytes()).await?;
+    let theirs = read_nonce(reader).await?;
+    write_frame(writer, &mine).await?;
+    Ok(words(channel_secret, &mine, &theirs))
+}
+
+/// The answerer's side of the same, once it has read what the dialler `committed` to.
+///
+/// From the nonce this sends, the dialler knows the words before it reveals its own, and can go
+/// rather than have them shown. What an answerer lets one do that, over and over, is the caller's to
+/// hold down.
+///
+/// # Errors
+///
+/// If the stream fails, or the dialler's revealed nonce does not match its commitment, which
+/// only tampering produces.
+pub async fn answer<R, W>(committed: &[u8], reader: &mut R, writer: &mut W, channel_secret: &[u8; 32]) -> Result<Vec<String>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mine = nonce()?;
+    write_frame(writer, &mine).await?;
+    let theirs = read_nonce(reader).await?;
+    if commitment(&theirs).as_bytes().as_slice() != committed {
+        return Err(SyncError::Protocol(
+            "its nonce does not match what it committed to, which only interference \
+             produces; nothing was paired"
+                .to_owned(),
+        ));
+    }
+    Ok(words(channel_secret, &theirs, &mine))
 }
 
 /// What says a person confirmed the words.
@@ -300,7 +312,7 @@ where
     let theirs: Identity = serde_json::from_slice(&read_frame_within(reader, MOST).await?)
         .map_err(|e| SyncError::Protocol(format!("who it is, but it does not read: {e}")))?;
     if theirs.node_id.parse::<lumenna_core::id::NodeId>().is_err() {
-        return Err(SyncError::Protocol(format!("'{}' is not a device key", theirs.node_id)));
+        return Err(SyncError::Protocol(format!("'{}' is not a device key", short(&theirs.node_id))));
     }
     if theirs.node_id == me.node_id {
         return Err(SyncError::Local(
@@ -360,6 +372,16 @@ mod tests {
         (a.await.unwrap(), b.await.unwrap())
     }
 
+    /// The answerer's whole side: the commitment read, then its answer to it.
+    async fn answered<R, W>(reader: &mut R, writer: &mut W, secret: &[u8; 32]) -> Result<Vec<String>>
+    where
+        R: AsyncRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let committed = read_frame(reader).await?;
+        answer(&committed, reader, writer, secret).await
+    }
+
     #[tokio::test]
     async fn both_ends_of_one_connection_see_the_same_three_words() {
         let (left, right) = tokio::io::duplex(1024);
@@ -367,11 +389,11 @@ mod tests {
         let (a, b) = both(
             async move {
                 let (mut r, mut w) = tokio::io::split(left);
-                compare(Role::Dialled, &mut r, &mut w, &secret).await.unwrap()
+                dial(&mut r, &mut w, &secret).await.unwrap()
             },
             async move {
                 let (mut r, mut w) = tokio::io::split(right);
-                compare(Role::Answered, &mut r, &mut w, &secret).await.unwrap()
+                answered(&mut r, &mut w, &secret).await.unwrap()
             },
         )
         .await;
@@ -387,11 +409,11 @@ mod tests {
         let (a, b) = both(
             async move {
                 let (mut r, mut w) = tokio::io::split(left);
-                compare(Role::Dialled, &mut r, &mut w, &[1u8; 32]).await.unwrap()
+                dial(&mut r, &mut w, &[1u8; 32]).await.unwrap()
             },
             async move {
                 let (mut r, mut w) = tokio::io::split(right);
-                compare(Role::Answered, &mut r, &mut w, &[2u8; 32]).await.unwrap()
+                answered(&mut r, &mut w, &[2u8; 32]).await.unwrap()
             },
         )
         .await;
@@ -410,7 +432,7 @@ mod tests {
         };
         let honest = async move {
             let (mut r, mut w) = tokio::io::split(right);
-            compare(Role::Answered, &mut r, &mut w, &[0u8; 32]).await
+            answered(&mut r, &mut w, &[0u8; 32]).await
         };
         let ((), result) = both(cheat, honest).await;
         assert!(matches!(result, Err(SyncError::Protocol(m)) if m.contains("committed")));
@@ -454,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn a_code_reads_back_however_it_is_typed_and_nothing_else_reads_as_one() {
+    fn a_code_reads_back_however_it_is_typed_and_not_when_a_letter_is_missing() {
         let code = Code::fresh().unwrap();
         let shown = code.to_string();
         assert_eq!(shown.len(), LETTERS + LETTERS / GROUP - 1);
@@ -499,6 +521,7 @@ mod tests {
         let base = words(&[0; 32], &[1; 32], &[2; 32]);
         assert_eq!(base.len(), 3);
         assert_ne!(base, words(&[0; 32], &[1; 32], &[3; 32]));
+        assert_ne!(base, words(&[0; 32], &[3; 32], &[2; 32]));
         assert_ne!(base, words(&[9; 32], &[1; 32], &[2; 32]));
         assert!(pgp_words::to_bytes(&base).is_some(), "{base:?}");
     }

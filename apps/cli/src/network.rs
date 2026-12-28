@@ -15,14 +15,15 @@
 //! person can pair from a terminal while the daemon carries on syncing beside it.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use anstream::eprint;
 use anstream::eprintln;
 use lumenna_app::words::{ThisDevice, device_named};
-use lumenna_host::fields::pairing_note;
-use lumenna_host::{LumennaError, PairBy, PairingNote, PairingPrompt, Reach, SyncListener, pairing_words};
+use lumenna_host::fields::{pairing_match, pairing_note};
+use lumenna_host::{LumennaError, PairBy, PairingAnswers, PairingStep, Reach, SyncListener, pairing_words, sentence_case};
 
 use crate::api::Response;
 use crate::error::{CliError, Result};
@@ -59,42 +60,44 @@ pub(crate) fn platform() -> &'static str {
     if Path::new("/BTSpeak").exists() { "btspeak" } else { std::env::consts::OS }
 }
 
-/// Pairing at a terminal: the code and the question go to standard error, so that standard
-/// output stays the response.
-struct TerminalPrompt {
-    name: String,
-    finding: bool,
+/// Asks about each pairing's words on a thread of its own, since a line being typed cannot be taken
+/// back: the question it was typed for may have gone, the other device's person having said no first.
+///
+/// That line, whenever it is finished, is then nobody's answer, and only after it are the next
+/// words shown.
+struct Questions {
+    next: mpsc::Sender<(u32, String)>,
+    /// How many are still to be answered at the terminal, one that has gone among them.
+    open: Arc<AtomicUsize>,
 }
 
-impl PairingPrompt for TerminalPrompt {
-    fn show_code(&self, code: String) {
-        eprintln!(
-            "Waiting to pair, as {}, with a device that has this code. In Lumenna there, enter it \
-             where you pair a device, or run:\nlum pair {code}",
-            self.name
-        );
+impl Questions {
+    /// `finishing` is what a yes is answered with: the other device's person has still to say so.
+    fn new(answers: Arc<PairingAnswers>, finishing: String) -> Self {
+        let (next, asked) = mpsc::channel::<(u32, String)>();
+        let open = Arc::new(AtomicUsize::new(0));
+        let still_open = Arc::clone(&open);
+        std::thread::spawn(move || {
+            for (number, question) in asked {
+                eprint!("{question} Type yes or no: ");
+                let mut answer = String::new();
+                let read = std::io::stdin().read_line(&mut answer).is_ok();
+                let yes = read && matches!(answer.trim().to_lowercase().as_str(), "yes" | "y");
+                // Answered to these words or to none: `answer` takes no other's.
+                if answers.answer(number, yes) && yes {
+                    eprintln!("{finishing}");
+                }
+                still_open.fetch_sub(1, Ordering::Relaxed);
+            }
+        });
+        Self { next, open }
     }
 
-    fn confirm(&self, words: Vec<String>) -> bool {
-        eprintln!("The words are: {}.", words.join(", "));
-        if self.finding {
-            eprintln!("If your other device shows others or none, say no, and this one looks again.");
+    fn ask(&self, number: u32, question: String) {
+        if self.open.fetch_add(1, Ordering::Relaxed) > 0 {
+            eprintln!("Press Enter to see the words of the next device.");
         }
-        eprint!("Do the same three words show on the other device? Type yes or no: ");
-        let mut answer = String::new();
-        if std::io::stdin().read_line(&mut answer).is_err() {
-            return false;
-        }
-        matches!(answer.trim().to_lowercase().as_str(), "yes" | "y")
-    }
-
-    fn note(&self, note: PairingNote) {
-        eprintln!("{}", pairing_note(&pairing_words("this device".to_owned(), true), &note, self.finding));
-    }
-
-    fn is_cancelled(&self) -> bool {
-        // Control-C ends the process, which is how a terminal cancels.
-        false
+        let _ = self.next.send((number, question));
     }
 }
 
@@ -109,25 +112,30 @@ impl SyncListener for Quietly {
 // Pairing and syncing
 // ---------------------------------------------------------------------------------------
 
-/// `lum pair`: finds or dials the other device, compares words, and syncs.
+/// `lum pair`: finds or dials the other device, compares words, and syncs. The code and the
+/// question go to standard error, so that standard output stays the response. Control-C is how a
+/// terminal gives it up.
 pub(crate) fn pair(profile: &Profile, by: PairBy, local_only: bool) -> Result<Response> {
-    let name = default_name();
+    let words = pairing_words("this device".to_owned(), true);
+    let finding = by == PairBy::Find;
     match by {
         PairBy::Find => eprintln!(
-            "Looking for a device on this network, as {name}. Run `lum pair` on the other one too, \
-             or have Lumenna there look for a device. For one on another network, use `lum pair --wait`."
+            "{}\nIn a terminal there, run `lum pair` too. For a device on another network, use `lum pair --wait`.",
+            words.looking
         ),
-        PairBy::Join(_) => eprintln!("Connecting to the other device..."),
+        PairBy::Join(_) => eprintln!("{}", words.connecting),
         PairBy::Wait => {}
     }
-    let prompt = Arc::new(TerminalPrompt { name: name.clone(), finding: by == PairBy::Find });
-    Ok(Response::new(profile.pair(
-        by,
-        network(local_only),
-        name,
-        platform().to_owned(),
-        prompt,
-    )?))
+    let answers = Arc::new(PairingAnswers::default());
+    let questions = Questions::new(Arc::clone(&answers), words.finishing.clone());
+    let tell = |step| match step {
+        PairingStep::Code(code) => eprintln!("{}\nIn a terminal there, run:\nlum pair {code}", words.waiting),
+        PairingStep::Words { number, words: three } => {
+            questions.ask(number, format!("{} {}", pairing_match(&words, &three, finding), sentence_case(words.match_title.clone())));
+        }
+        PairingStep::Note(note) => eprintln!("{}", pairing_note(&words, &note, finding)),
+    };
+    Ok(Response::new(profile.pair(by, network(local_only), default_name(), platform().to_owned(), &answers, tell)?))
 }
 
 /// `lum sync`: one round with every paired device — on the endpoint the daemon or an app

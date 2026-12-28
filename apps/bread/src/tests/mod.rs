@@ -672,6 +672,7 @@ fn the_words_to_compare_are_asked_as_they_come() {
             running: true,
             waiting: true,
             finding: false,
+            number: 1,
             problem: None,
             going_on: None,
             mine_line: None,

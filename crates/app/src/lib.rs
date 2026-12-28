@@ -272,9 +272,9 @@ pub enum Event {
     /// How syncing is going.
     #[serde(skip)]
     SyncStatus(NetworkAnswer),
-    /// What a pairing under way says.
+    /// What a pairing said, by its number on its screen: only the one under way is heard.
     #[serde(skip)]
-    Pairing(NetworkAnswer),
+    Pairing(u64, NetworkAnswer),
     /// What this shell keeps running in the background, or how turning it on or off went.
     Background(settings::BackgroundEvent),
     /// The clock this shell says times in, for the sentences the core composes whole.
@@ -366,7 +366,7 @@ pub(crate) fn network_request(request: NetworkRequest, then: fn(NetworkAnswer) -
 
 /// Something told the network that needs no answer: the words' answer, giving up.
 pub(crate) fn network_tell(request: NetworkRequest) -> Command<Effect, Event> {
-    Command::request_from_shell(request).then_send(|_| Event::Pairing(NetworkAnswer::Done))
+    Command::request_from_shell(request).then_send(|_| Event::Pairing(0, NetworkAnswer::Done))
 }
 
 /// What a change says: its sentence, then anything else worth saying.
@@ -411,7 +411,7 @@ impl Event {
                 | Event::SyncStarted(_)
                 | Event::Synced(_)
                 | Event::SyncStatus(_)
-                | Event::Pairing(_)
+                | Event::Pairing(..)
                 | Event::Background(_)
                 | Event::Clock(_)
                 | Event::ClockSetting(_)
@@ -470,8 +470,8 @@ impl App for Lumenna {
             return Command::all(screens.into_iter().map(|screen| self.on(screen, event.clone(), model)));
         }
         if let Event::CloseScreen(closed) = event {
-            model.screens.remove(&closed);
-            return render();
+            let given_up = model.screens.remove(&closed).map_or_else(Command::done, |screen| network::give_up(&screen));
+            return render().and(given_up);
         }
         // A screen opens with the person's first event on it; an answer for one closed since
         // goes nowhere.
@@ -841,7 +841,7 @@ impl Lumenna {
             Event::SyncStarted(answer) => self.sync_started(answer, model),
             Event::Synced(answer) => self.synced(answer),
             Event::SyncStatus(answer) => self.sync_status(answer, model),
-            Event::Pairing(answer) => self.pairing(answer, model),
+            Event::Pairing(which, answer) => self.pairing(which, answer, model),
             Event::Answered(HostAnswer::Devices(result)) => self.devices_listed(result, model),
             Event::Answered(HostAnswer::Found(result, store)) => self.found(result, store, model),
             Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
