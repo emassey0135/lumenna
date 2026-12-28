@@ -120,9 +120,13 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
             (Subject::Project, ActionKind::Rename) => named(project, &action.target),
             (Subject::Label, ActionKind::Rename) => named(label, &action.target),
             (Subject::Filter, ActionKind::Rename | ActionKind::ChangeQuery) => named(filter, &action.target),
-            // The one it was merged into, as the pick answered.
-            (Subject::Label, ActionKind::MergeInto) => named(label, open.answered.as_deref()?),
-            (Subject::Project, ActionKind::MergeInto) => named(project, open.answered.as_deref()?),
+            // The one kept: the one picked, or of two of one name whichever is older.
+            (Subject::Label, ActionKind::MergeInto) => {
+                open.answered.as_deref().and_then(|id| named(label, id)).or_else(|| named(label, &action.target))
+            }
+            (Subject::Project, ActionKind::MergeInto) => {
+                open.answered.as_deref().and_then(|id| named(project, id)).or_else(|| named(project, &action.target))
+            }
             _ => None,
         },
         _ => None,
@@ -585,8 +589,7 @@ impl Lumenna {
         // A side list with no row in hand refuses a key as its rows would.
         let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };
-        let found = kinds.iter().find_map(|kind| actions.iter().find(|a| a.kind == *kind));
-        match (found, kinds.first()) {
+        match (crate::keys::first_of(&kinds, &actions, &model.held_task(&actions)), kinds.first()) {
             (Some(action), _) => self.on_row(action.clone(), model),
             (None, Some(kind)) => refuse(*kind, &actions, model),
             (None, None) => Command::done(),
