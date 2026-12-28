@@ -26,12 +26,10 @@ import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { TaskList } from "./TaskList";
 import { useFolderBackups } from "./backups";
+import { profile } from "./profile";
 import { keyPressed } from "./actions";
 import { commandTitle, loadWords, words } from "./words";
 import type { Words } from "./words";
-
-/** The store's name in this browser: one, unless a page asks for another (`?profile=`). */
-const profile = new URLSearchParams(location.search).get("profile") ?? "default";
 
 /** A launch shortcut the page was opened with (the manifest's `/?launch=<id>`), taken from the
  * address so a reload or a bookmark does not do it again, and handed to the app, which does it. */

@@ -2,7 +2,7 @@
 // Erase Everything Deleted; and the backups a folder holds, which hold what was erased, replaced
 // afterwards — read back through the accessibility tree, as the other tests are.
 
-import { expect, test } from "./fixtures";
+import { announced, expect, filesIn, pickFolders, record, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -99,72 +99,183 @@ test("Settings offers Erase everything deleted beside the backups, described by 
   await expect(page.getByRole("main").getByRole("row", { name: /^Old receipt/ })).toHaveCount(0);
 });
 
+const OLD = ["lumenna-20260110T090000.000Z.lumbak", "lumenna-20260111T090000.000Z.lumbak"];
+const onlyChromium = "only Chromium can be given a folder";
+
+/** Chooses the next folder the picker gives, from Settings' Backups page. */
+async function chooseFolder(page: Page, name: string, button = "Choose a folder for backups") {
+  await page.getByRole("button", { name: button }).click();
+  await expect(page.getByText(`Backing up to the folder ${name}.`)).toBeVisible();
+}
+
+const backupsIn = async (page: Page, ...folder: string[]) => (await filesIn(page, ...folder)).filter((name) => name.endsWith(".lumbak"));
+
 test("a folder chosen after an erasure keeps the backups already in it", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "only Chromium can be given a folder");
-  await page.addInitScript(() => {
-    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
-      const root = await navigator.storage.getDirectory();
-      const folder = await root.getDirectoryHandle("picked", { create: true });
-      await (await (await folder.getFileHandle("lumenna-20260110T090000.000Z.lumbak", { create: true })).createWritable()).close();
-      return folder;
-    };
-  });
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked"], [OLD[0]]);
   await open(page);
   await trashed(page, "Bank details");
   await backups(page);
   await eraseEverything(page);
   // Another device's, or this one's from before: not what this browser's erasure is about.
-  await page.getByRole("button", { name: "Choose a folder for backups" }).click();
-  await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
-  const names = () =>
-    page.evaluate(async () => {
-      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
-      const found: string[] = [];
-      for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
-      return found.sort();
-    });
-  await expect.poll(names).toHaveLength(2);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
   // Nor at the look that follows an erasure, every five seconds.
   await page.waitForTimeout(6000);
-  expect(await names()).toContain("lumenna-20260110T090000.000Z.lumbak");
+  expect(await backupsIn(page, "picked")).toContain(OLD[0]);
 });
 
 test("after an erasure every backup in the chosen folder is replaced by one of the history begun again", async ({ page, browserName }) => {
   // The File System Access API's folder is Chromium's; elsewhere the page offers only downloads.
-  test.skip(browserName !== "chromium", "only Chromium can be given a folder");
-  // The folder picker stands in for the system's, as in manage.spec.ts: a folder in this origin's
-  // private storage, holding two old backups and a file of the person's own.
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked"], OLD);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(3);
+  const before = await backupsIn(page, "picked");
+
+  await eraseEverything(page);
+  // Each of the three held the task erased: gone, one taken afresh, and the person's file kept.
+  await expect.poll(() => backupsIn(page, "picked"), { timeout: 20_000 }).toHaveLength(1);
+  expect(before).not.toContain((await backupsIn(page, "picked"))[0]);
+  expect(await filesIn(page, "picked")).toContain("notes.txt");
+});
+
+test("another profile opened after an erasure leaves the first one's backups, and has a place of its own in its folder", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked"], [OLD[0]]);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
+  await eraseEverything(page);
+  await expect.poll(() => backupsIn(page, "picked"), { timeout: 20_000 }).toHaveLength(1);
+  const first = await backupsIn(page, "picked");
+
+  await page.goto("/?profile=another");
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  // As it opens, and at the look that follows an erasure.
+  await page.waitForTimeout(6500);
+  expect(await backupsIn(page, "picked")).toEqual(first);
+  // Given the same folder, neither profile's erasures nor its limit reach the other's backups.
+  await trashed(page, "Card number");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await eraseEverything(page);
+  await page.waitForTimeout(6500);
+  expect(await backupsIn(page, "picked")).toEqual(first);
+  expect(await backupsIn(page, "picked", "lumenna-another")).toHaveLength(1);
+});
+
+test("a backup an erasure could not remove is tried again in its own folder, never in the one chosen since", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked", "other"], [OLD[0]]);
+  // A file another program holds, until it lets go of it.
   await page.addInitScript(() => {
-    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
-      const root = await navigator.storage.getDirectory();
-      const folder = await root.getDirectoryHandle("picked", { create: true });
-      for (const name of ["lumenna-20260110T090000.000Z.lumbak", "lumenna-20260111T090000.000Z.lumbak", "notes.txt"]) {
-        await (await (await folder.getFileHandle(name, { create: true })).createWritable()).close();
-      }
-      return folder;
+    const remove = FileSystemDirectoryHandle.prototype.removeEntry;
+    FileSystemDirectoryHandle.prototype.removeEntry = function (name: string, options?: FileSystemRemoveOptions) {
+      if ((window as unknown as { held?: boolean }).held && this.name === "picked") return Promise.reject(new DOMException("in use", "NoModificationAllowedError"));
+      return remove.call(this, name, options);
     };
   });
   await open(page);
   await trashed(page, "Bank details");
   await backups(page);
-  await page.getByRole("button", { name: "Choose a folder for backups" }).click();
-  await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
-  const names = () =>
-    page.evaluate(async () => {
-      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
-      const found: string[] = [];
-      for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
-      return found.sort();
-    });
-  await expect.poll(names).toHaveLength(4);
-  const before = (await names()).filter((name) => name.endsWith(".lumbak"));
-
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
+  const held = await backupsIn(page, "picked");
+  await page.evaluate(() => ((window as unknown as { held: boolean }).held = true));
   await eraseEverything(page);
-  // Each of the three held the task erased: gone, one taken afresh, and the person's file kept.
-  await expect.poll(names, { timeout: 20_000 }).toHaveLength(2);
-  const after = await names();
-  expect(after).toContain("notes.txt");
-  const fresh = after.filter((name) => name.endsWith(".lumbak"));
-  expect(fresh).toHaveLength(1);
-  expect(before).not.toContain(fresh[0]);
+  await expect.poll(() => backupsIn(page, "picked"), { timeout: 20_000 }).toHaveLength(3);
+  await chooseFolder(page, "other", "Choose another folder");
+  await page.waitForTimeout(6000);
+  expect(await backupsIn(page, "other")).toContain(OLD[0]);
+  // Let go of, what holds the task erased goes from the folder it is in, though left behind.
+  await page.evaluate(() => ((window as unknown as { held: boolean }).held = false));
+  await expect.poll(async () => (await backupsIn(page, "picked")).filter((name) => held.includes(name)), { timeout: 20_000 }).toEqual([]);
+  expect(await backupsIn(page, "other")).toContain(OLD[0]);
+});
+
+test("a folder gone back to after an erasure holds nothing erased", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked"], []);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(1);
+  const before = await backupsIn(page, "picked");
+  await page.getByRole("button", { name: "Stop backing up", exact: false }).click();
+  await eraseEverything(page);
+  await page.waitForTimeout(6000);
+  // Stopped, what is there stays.
+  expect(await backupsIn(page, "picked")).toEqual(before);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked"), { timeout: 20_000 }).toHaveLength(1);
+  expect(await backupsIn(page, "picked")).not.toEqual(before);
+});
+
+test("a backup that could not be written leaves no file, is said to have failed, and an empty one counts as none", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await pickFolders(page, ["picked"]);
+  await page.addInitScript(() => {
+    const writable = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = function (options?: FileSystemCreateWritableOptions) {
+      if (localStorage.getItem("full") && this.name.endsWith(".lumbak")) return Promise.reject(new DOMException("The disk is full.", "QuotaExceededError"));
+      return writable.call(this, options);
+    };
+  });
+  await open(page);
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(1);
+  const [taken] = await backupsIn(page, "picked");
+  // Interrupted as its file was made: there, by its name of today, and empty.
+  await page.evaluate(async (name) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
+    await (await (await folder.getFileHandle(name)).createWritable()).close();
+    localStorage.setItem("full", "yes");
+  }, taken);
+  await page.reload();
+  await expect.poll(async () => (await announced(page)).join(" "), { timeout: 30_000 }).toContain("The disk is full.");
+  expect(await backupsIn(page, "picked")).toEqual([taken]);
+  await page.evaluate(() => localStorage.removeItem("full"));
+  await page.reload();
+  // Room again: one is due, though the empty one's name is today's, which goes.
+  await expect.poll(async () => (await backupsIn(page, "picked")).filter((name) => name !== taken), { timeout: 30_000 }).toHaveLength(1);
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(1);
+});
+
+test("a folder deleted since it was chosen can be left for another, though an erasure was owed there", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await pickFolders(page, ["picked", "other"]);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(1);
+  await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry("picked", { recursive: true }));
+  await eraseEverything(page);
+  await chooseFolder(page, "other", "Choose another folder");
+  await expect.poll(() => backupsIn(page, "other")).toHaveLength(1);
+});
+
+test("a folder chosen that cannot be written to says so", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await pickFolders(page, ["picked"]);
+  await open(page);
+  await page.evaluate(() => {
+    FileSystemFileHandle.prototype.createWritable = () => Promise.reject(new DOMException("The disk is full.", "QuotaExceededError"));
+  });
+  await backups(page);
+  await page.getByRole("button", { name: "Choose a folder for backups" }).click();
+  await expect.poll(async () => (await announced(page)).join(" ")).toContain("The disk is full.");
+  // It is the folder all the same, to try again.
+  await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
+  expect(await backupsIn(page, "picked")).toEqual([]);
 });

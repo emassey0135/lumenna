@@ -162,17 +162,25 @@ pairing with `lum`.
   app opens and hourly when the core says one is due among the folder's names (`backup_due`,
   `backups_to_remove`: the core's naming and policy), written through a writable stream so an
   interrupted one never looks whole. A folder the browser asks about again after a restart is
-  written to only once allowed, a button's press. Playwright's Chromium crashes reading an OPFS
-  folder's handle back from IndexedDB, so the test's stand-in folder is the one in memory.
+  written to only once allowed, a button's press. A file is made before it is written, so an empty
+  one is one interrupted: it counts as no backup, for what is due or kept, and goes at the next.
+  A backup taken by itself that fails is said (`backupFailed`), once until one is taken. **Each
+  profile keeps its own** (`?profile=`): its folder and what is known of it are kept under its
+  name, and its backups go in a folder of its own within the one chosen (`lumenna-<profile>`; the
+  default's in the folder itself), since a backup's name does not say whose it is.
+  Playwright's Chromium crashes reading an OPFS folder's handle back from IndexedDB, so the tests'
+  stand-in (`pickFolders`) is kept there by name.
 - **The folder follows a real erasure itself**, since the host's `follow_erasure` cannot reach
   it: beside the handle it keeps which generation its backups were taken of (`backed-up-of`,
   none being the first), and when the store's (`App::generation`, looked at every five seconds
   and before every backup) is another, every backup there (`folder_backups`, the core's naming)
   is deleted and one taken afresh, one write to the folder at a time. One whose removal fails (a
   file another program holds) is kept beside the handle (`erasure-left`) and tried again at each
-  look, while backups go on. A folder newly chosen starts at the store's generation as it is: an
-  erasure from before is nothing to do with the backups already in it, which may be another
-  device's.
+  look, while backups go on. Both stay with their folder when another is chosen or backing up is
+  stopped (`folders-before`), so what is left is retried there, never in the folder chosen since,
+  and a folder gone back to is not taken for new. A folder newly chosen starts at the store's
+  generation as it is: an erasure from before is nothing to do with the backups already in it,
+  which may be another device's.
 - **What is done to the store as a whole is Settings'** (`SettingsView::offered`: Erase
   Everything Deleted), a destructive button each on the Backups page, `offered_caption` beneath
   and describing each (`aria-describedby`), handed back as `ActOn(ActingOn::Settings, …)`; its

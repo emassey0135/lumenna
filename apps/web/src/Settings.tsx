@@ -330,7 +330,8 @@ function BackupFolder() {
     say(said);
     look();
   };
-  const chosen = (name: string | undefined) => void (name && core.backingUpTo(name).then(done));
+  const failed = async (error: Error) => done(await core.backupFailed(error?.message ?? ""));
+  const choose = () => void folders.choose().then(async (name) => name && done(await core.backingUpTo(name)), failed);
   return (
     <section aria-label={folder.section}>
       <p>{about}</p>
@@ -343,7 +344,7 @@ function BackupFolder() {
                 onPress={() =>
                   void folders.backUp(true).then(
                     async (name) => done(name ? await core.backedUpTo(shown.name, name) : await core.backupFailed("")),
-                    async (error: Error) => done(await core.backupFailed(error?.message ?? "")),
+                    failed,
                   )
                 }
               >
@@ -358,13 +359,13 @@ function BackupFolder() {
                 {shown.allow}
               </Button>
             )}
-            <Button onPress={() => void folders.choose().then(chosen)}>{folder.chooseAnother}</Button>
+            <Button onPress={choose}>{folder.chooseAnother}</Button>
             <Button onPress={() => void folders.stop().then(() => done(folder.stopped))}>{folder.stop}</Button>
           </div>
         </>
       ) : (
         <div className="buttons">
-          <Button onPress={() => void folders.choose().then(chosen)}>{folder.choose}</Button>
+          <Button onPress={choose}>{folder.choose}</Button>
         </div>
       )}
     </section>
