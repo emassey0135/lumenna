@@ -403,3 +403,19 @@ fn stopping_the_timer_or_saying_low_from_a_reminder_dismisses_it_in_the_same_cha
     lumenna.undo().unwrap();
     assert_eq!(low(), before);
 }
+
+#[test]
+fn a_reminder_too_fresh_to_be_called_missed_is_caught_up_at_the_next_look() {
+    let (_directory, lumenna) = open();
+    block_in(&lumenna, "Deep work", 60, None);
+    let fire: Timestamp = lumenna.upcoming_reminders(hours(3)).unwrap().due[0].at.parse().unwrap();
+    let after = |seconds: i64| fire.checked_add(SignedDuration::from_secs(seconds)).unwrap();
+    let look = |seconds| lumenna.missed_at(Vec::new(), false, after(seconds)).unwrap();
+    look(-600);
+    // Half a minute late may be the system about to give it.
+    assert!(look(30).due.is_empty());
+    let found = look(300);
+    assert_eq!(found.due.len() + found.missed.len(), 1, "never given, so said now");
+    let found = look(400);
+    assert_eq!(found.due.len() + found.missed.len(), 0, "and once");
+}

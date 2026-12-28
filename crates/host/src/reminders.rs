@@ -222,7 +222,9 @@ impl Lumenna {
     #[doc(hidden)]
     pub fn missed_at(&self, shown: Vec<String>, kept: bool, now: Timestamp) -> Result<DueReminders> {
         let last = self.device_setting("reminders-caught-up").and_then(|t| t.parse::<Timestamp>().ok());
-        self.write_device_setting("reminders-caught-up", Some(&now.to_string()))?;
+        // Looked through up to a minute ago, since one fresher may be about to be given; the next
+        // look starts there, and only once this one has succeeded.
+        let caught_up = |to: Timestamp| self.write_device_setting("reminders-caught-up", Some(&to.to_string()));
         let empty = || DueReminders {
             announcement: "No reminders".to_owned(),
             notices: Vec::new(),
@@ -231,7 +233,10 @@ impl Lumenna {
             missed_summary: String::new(),
             elsewhere: false,
         };
-        let Some(last) = last else { return Ok(empty()) };
+        let Some(last) = last else {
+            caught_up(now)?;
+            return Ok(empty());
+        };
         // Never further back than a day, as delivery does.
         let since = last.max(now.checked_sub(SignedDuration::from_hours(24)).unwrap_or(now));
         let until = now.checked_sub(SignedDuration::from_mins(1)).unwrap_or(now);
@@ -240,6 +245,7 @@ impl Lumenna {
         }
         let armed = self.device_setting("reminders-armed-until").and_then(|t| t.parse::<Timestamp>().ok());
         let mut found = self.notifications(since, until, now)?;
+        caught_up(until)?;
         let given = |n: &DueReminder| {
             let at = n.at.parse::<Timestamp>().ok();
             shown.iter().any(|s| *s == format!("{}@{}", n.key, n.occurrence))
