@@ -116,7 +116,10 @@ crosses the FFI.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
   others, each with what tells it apart; a label always does, one of its own name first
-  (`merge_projects`, `merge_labels`). It is a row's action, not a line of the Review: two projects
+  (`merge_projects`, `merge_labels`). **Of two of one name the older identifier is kept, whichever
+  was chosen**, so two devices merging the pair each way retire the same one, and it looks as the
+  chosen one did (name, place, colour, emoji, weight, review), with what only the other had; an app
+  goes on to the one still there, never to the one picked. It is a row's action, not a line of the Review: two projects
   under different parents may share a name and mean it, and a line would ask again for good.
 - **What every client's forms share is the core's**, as free functions in `form.rs`:
   `task_fields`/`task_edit`, `block_fields`/`block_edit`/`new_block`, `parse_weight`, the
@@ -428,7 +431,10 @@ directly (8805659 is the last commit before the move). How the app works inside 
   hand, in the side list focus is in or the main list; else, with no row in hand, the details' task.
   A shell says only where focus is, and never decides by the place shown: `KeyOn(ActingOn::Details,
   id)` for a key or a menu's command while focus is in the details, bare `Key(id)` otherwise,
-  having sent `Focus` or `Hold` as focus moved in a list.
+  having sent `Focus` or `Hold` as focus moved in a list. **What a sitting lacks goes to its own
+  task** (`Screen::held_task`: Mark Done, Put in a Block, Move to Project), as `commands` names and
+  greys it, the sitting's own first (Space is its timer) and a destructive one never (Delete
+  unassigns, Move to Trash is refused); its row's `offered` stays its own.
 - **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
   to Day's answer, a reminder's block shown (`ShowBlock`), a launch, and New Block, which from any place but Today and Blocks goes to today
   first. When it goes up a shell puts focus in the list, wherever focus was, though the place was
@@ -459,7 +465,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   holds: a shell shows it beside the thing, and presses it with `Event::Letter`, which runs the
   row's action of that letter (the shared table's command where it has one, asking which where a
   row has several), else the reminder list's, the day's or the screen's own (on Home its places'
-  and its actions' first), else says why; a letter of an action that is the shell's own
+  and its actions' first), else what a sitting has from its task (`held_letter`: Mark Done's c, but
+  no letter a sitting or the day has a use for, whether or not it is offered now), else says why; a letter of an action that is the shell's own
   (`ScreenAction::shell`) the shell runs itself. First-letter moving is `Event::FindLetter`
   (`first_letter` for a list a shell draws). **Which key presses a letter is one rule, the
   core's** (`lumenna_app::key_help`, by `KeyDevice`): on a BTSpeak a plain letter is the command

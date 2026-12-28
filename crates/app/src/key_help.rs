@@ -215,7 +215,7 @@ fn row_actions(device: KeyDevice, view: &ViewModel, taken: &[&str], sentence: bo
     } else {
         let list = view.list.iter().flat_map(|list| &list.offered);
         let day = view.day.iter().flat_map(|day| day.offered.iter().chain(day.items.iter().flat_map(|item| &item.offered)));
-        list.chain(day).collect()
+        list.chain(day).chain(held_task(view)).collect()
     };
     let mut lettered: Vec<(&str, Vec<&str>)> = Vec::new();
     for offered in offered {
@@ -233,6 +233,16 @@ fn row_actions(device: KeyDevice, view: &ViewModel, taken: &[&str], sentence: bo
     }
     lettered.sort_by_key(|(letter, _)| *letter);
     lettered.into_iter().filter_map(|(letter, titles)| press_name(device, letter).map(|keys| DeviceKey::new(keys, titles.join(", ")))).collect()
+}
+
+/// What a sitting in hand has from its task, which the details show, by a letter of its own there
+/// (`braille::held_letter`).
+fn held_task(view: &ViewModel) -> impl Iterator<Item = &lumenna_records::Offered> {
+    let sitting = view.day_row_in_hand().and_then(|item| item.sitting.as_ref());
+    let held = view.details.as_ref().filter(|details| sitting.is_some_and(|sitting| sitting.task == details.task.id));
+    held.into_iter()
+        .flat_map(|details| &details.task.offered)
+        .filter(|offered| !offered.destructive && crate::braille::held_letter(offered.kind).is_some())
 }
 
 /// The device's own keys: how it moves, opens, goes back, deletes and types, as its own apps and

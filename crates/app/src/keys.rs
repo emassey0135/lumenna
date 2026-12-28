@@ -410,23 +410,34 @@ pub struct CommandState {
     pub id: String,
     /// Its name now, in the shell's capitals.
     pub title: String,
-    /// Whether the row in hand, or the day shown, offers it.
+    /// Whether the row in hand (or the task a sitting in hand holds), or the day shown, offers it.
     pub enabled: bool,
 }
 
-/// Every row and day command's state, given the actions of the row in hand and the day's own.
-/// Its name is the menu's, but for Mark Done, which takes the row's own (Mark Not Done).
+/// What a command that runs the first of `kinds` runs on a row offering `row`: its own first, all
+/// of them, then those of the task it holds (`held`, a sitting's; `Screen::held_task`).
+pub(crate) fn first_of<'a>(
+    kinds: &[ActionKind],
+    row: &'a [lumenna_records::Action],
+    held: &'a [lumenna_records::Action],
+) -> Option<&'a lumenna_records::Action> {
+    let among = |actions: &'a [lumenna_records::Action]| kinds.iter().find_map(|kind| actions.iter().find(|a| a.kind == *kind));
+    among(row).or_else(|| among(held))
+}
+
+/// Every row and day command's state, given the actions of the row in hand, of the task it holds
+/// (`first_of`) and the day's own. Its name is the menu's, but for Mark Done, which takes the one
+/// the task has (Mark Not Done).
 #[must_use]
-pub fn states(row: &[lumenna_records::Action], day: &[lumenna_records::Action], sentence: bool) -> Vec<CommandState> {
+pub fn states(row: &[lumenna_records::Action], held: &[lumenna_records::Action], day: &[lumenna_records::Action], sentence: bool) -> Vec<CommandState> {
     COMMANDS
         .iter()
         .filter_map(|command| {
-            let (kinds, actions) = match what_runs(command.id) {
-                Runs::Row(kinds) => (kinds, row),
-                Runs::Day(kinds) => (kinds, day),
+            let found = match what_runs(command.id) {
+                Runs::Row(kinds) => first_of(kinds, row, held),
+                Runs::Day(kinds) => first_of(kinds, day, &[]),
                 Runs::App | Runs::Shell => return None,
             };
-            let found = kinds.iter().find_map(|kind| actions.iter().find(|a| a.kind == *kind));
             let title = match found {
                 Some(action) if action.kind == ActionKind::MarkNotDone => {
                     if sentence && !action.sentence.is_empty() { action.sentence.clone() } else { action.title.clone() }

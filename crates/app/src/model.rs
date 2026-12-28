@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crux_core::Command;
 use crux_core::render::render;
 use jiff::civil::Date;
-use lumenna_records::Action;
+use lumenna_records::{Action, ActionKind};
 use lumenna_records::places::Place;
 
 use crate::asking::Open;
@@ -532,6 +532,18 @@ impl Screen {
             Some(side) => self.side_actions(side),
             None => self.actions_in_hand().or_else(|| self.details_shown().map(|task| task.actions)),
         }
+    }
+
+    /// What a command a row offering `row` lacks goes to: a sitting's own task, as the row offers
+    /// editing it, with all it offers but what is destructive, which is only ever done to a row that
+    /// says so. Empty for a row that holds no other record's task.
+    pub(crate) fn held_task(&self, row: &[Action]) -> Vec<Action> {
+        let held = row.iter().find(|action| action.kind == ActionKind::EditTask).zip(self.store.as_ref());
+        let Some((edit, store)) = held else { return Vec::new() };
+        let shown = lumenna_records::plan::task_shown(&store.snapshot, &edit.target, &store.now);
+        let mut actions = shown.map(|shown| shown.task.actions).unwrap_or_default();
+        actions.retain(|action| !action.destructive);
+        actions
     }
 
     /// Shows a day: Today shows today, and a new day opens on its summary, which it says.

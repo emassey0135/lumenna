@@ -107,6 +107,31 @@ fn a_field_changed_since_is_kept_and_said() {
 }
 
 #[test]
+fn what_another_device_put_in_the_trash_too_comes_back_with_undo_and_goes_with_redo() {
+    let (_dir, path) = profile();
+    let mut store = Store::open(&path).unwrap();
+    let task = add(&mut store, "Review PR");
+    let trash = lumenna_core::edit::trash_task(&store.snapshot().0, task.id).unwrap();
+    store.apply_recorded(&trash).unwrap();
+    // The other device's moment is the one the merge kept.
+    let theirs = |store: &mut Store| {
+        let now = store.snapshot().0.tasks[&task.id].clone();
+        let at = "2026-05-06T10:00:00Z".parse().unwrap();
+        store.apply(&update_task(now.clone(), Task { deleted_at: Some(at), ..now })).unwrap();
+    };
+    theirs(&mut store);
+
+    let undone = done(store.undo().unwrap());
+    assert_eq!(undone.kept, Vec::<String>::new());
+    assert!(!store.snapshot().0.tasks[&task.id].is_deleted());
+
+    theirs(&mut store);
+    let redone = done(store.redo().unwrap());
+    assert_eq!(redone.kept, Vec::<String>::new(), "already where it was going");
+    assert!(store.snapshot().0.tasks[&task.id].is_deleted());
+}
+
+#[test]
 fn doing_something_new_clears_what_could_have_been_redone() {
     let (_dir, path) = profile();
     let mut store = Store::open(&path).unwrap();
@@ -222,7 +247,7 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
         Box::new(move |s| merge_labels(s, from, into).unwrap()),
         // Before the project goes to the trash, which then leaves nothing in it to move.
         Box::new(move |s| merge_projects(s, w, o).unwrap()),
-        Box::new(move |s| trash_project(s, o, ProjectDeletion::TrashTasks).unwrap()),
+        Box::new(move |s| trash_project(s, w, ProjectDeletion::TrashTasks).unwrap()),
         Box::new(move |s| {
             assign_task(s, c, BlockRef::Occurrence(f, date(2026, 5, 6)), 2026).unwrap()
         }),
