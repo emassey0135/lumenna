@@ -1772,6 +1772,21 @@ Its id."
       (should-not (buffer-live-p notes)))
     (should (equal (lumenna-test--notes) "not the cactus"))))
 
+(ert-deftest lumenna-notes-whose-task-was-deleted-for-good-meanwhile-stay-in-their-buffer ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (let ((id (lumenna-test--id)))
+      (lumenna-task-show id)
+      (lumenna-task-edit "notes")
+      (insert "not the cactus")
+      (let ((notes (current-buffer)))
+        (lumenna-test--seed "task.rm" :id id)
+        (lumenna-test--seed "task.erase" :id id :confirm t)
+        (with-current-buffer notes
+          (should-error (lumenna-notes-save) :type 'user-error)
+          (should (equal (buffer-string) "not the cactus")))
+        (should (buffer-live-p notes))))))
+
 (ert-deftest lumenna-notes-that-could-not-be-saved-are-still-there-to-save-again ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "water plants")

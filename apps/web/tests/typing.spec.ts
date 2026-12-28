@@ -105,3 +105,19 @@ test("what is typed on while a completion is asked for is kept, and nothing is o
     await expect(line).toHaveValue("@ca & milk");
   }
 });
+
+test("a key pressed on a row acts on that row, though another is moved to before the answer comes", async ({ page }) => {
+  await slowWorker(page, 300);
+  await open(page);
+  await add(page, "Buy milk");
+  await add(page, "Water the plants");
+  const row = (name: RegExp) => page.getByRole("main").getByRole("row", { name });
+  await row(/^Buy milk/).focus();
+  await page.waitForTimeout(700);
+  // At once, as fast hands do.
+  await page.keyboard.press("Space");
+  await row(/^Water the plants/).focus();
+  await expect(row(/^Buy milk/)).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await expect(row(/^Water the plants/)).toBeVisible();
+});
