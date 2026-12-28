@@ -856,3 +856,54 @@ fn a_menu_command_chosen_for_a_row_gone_since_leaves_the_next_alone() {
     assert!(flow.lumenna.view.list.as_ref().is_some_and(|list| list.items.iter().any(|item| item.row.title == "Call the bank" && item.row.checked == Some(false))), "{:?}", flow.rows());
     assert!(flow.reader.said.iter().any(|said| said.contains("no longer here")), "{:?}", flow.reader.said);
 }
+
+#[test]
+fn a_day_refused_is_asked_again_with_why_on_what_was_typed() {
+    let mut flow = Flow::start();
+    flow.enter("Today");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("go-to-day".to_owned()));
+    flow.settle();
+    flow.type_line("the thirty-third of never");
+    assert_eq!(flow.top().kind, Kind::Line, "asked again");
+    assert!(flow.top().title.contains("could not read a date"), "{:?}", flow.top().title);
+    assert_eq!(flow.reader.value, "the thirty-third of never");
+    flow.type_line("tomorrow");
+    assert_eq!(flow.top().kind, Kind::List);
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().expect("a day").to_string();
+    assert_eq!(flow.lumenna.view.day.as_ref().map(|day| day.date.clone()), Some(tomorrow));
+}
+
+#[test]
+fn a_new_task_refused_is_asked_again_with_why_on_what_was_typed() {
+    let mut flow = Flow::start();
+    flow.enter("New task");
+    flow.type_line("Call mum #Nowhere");
+    assert_eq!(flow.top().kind, Kind::Line, "asked again");
+    assert!(flow.top().title.contains("Nowhere"), "{:?}", flow.top().title);
+    assert_eq!(flow.reader.value, "Call mum #Nowhere");
+    // Refused again for the same reason, it is asked again as well.
+    flow.type_line("Call mum #Nowhere");
+    assert_eq!(flow.top().kind, Kind::Line, "and again");
+    flow.type_line("Call mum");
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|row| row.starts_with("Call mum")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_pick_refused_is_asked_again() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    let id = |flow: &Flow, title: &str| flow.lumenna.view.list.as_ref().and_then(|l| l.items.iter().find(|i| i.row.title == title)).map(|i| i.row.id.clone()).expect("the task");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let (milk, bank) = (id(&flow, "Buy milk"), id(&flow, "Call the bank"));
+    let under = flow.lumenna.view.list.as_ref().expect("the list").offered.iter().find(|o| o.kind == lumenna_records::ActionKind::MakeSubtaskOf).cloned().expect("Make Subtask Of");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(milk.clone()), under));
+    flow.settle();
+    assert_eq!(flow.top().kind, Kind::Choice);
+    // Under it already by the time it is picked, on another device: a loop.
+    flow.lumenna.device.move_task(bank, lumenna_records::MoveTarget::Parent { id: milk }).expect("moved");
+    flow.choose("Call the bank");
+    assert_eq!(flow.top().kind, Kind::Choice, "asked again: {:?}", flow.reader.said);
+}

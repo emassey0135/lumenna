@@ -158,6 +158,7 @@ impl Lumenna {
             turn.described.changes.len(),
             turn.said
         ));
+        let refused = turn.view.refusals != self.view.refusals;
         self.view = turn.view;
         self.lines = turn.lines;
         self.described = turn.described;
@@ -175,7 +176,7 @@ impl Lumenna {
                 ui.land(key);
             }
         }
-        let refused: Vec<String> = self
+        let reasons: Vec<String> = self
             .described
             .changes
             .iter()
@@ -187,10 +188,10 @@ impl Lumenna {
         // A reminder due is asked, or its summary shown, as a notification (`due::notify`): not said
         // a second time over it.
         let given: Vec<&str> = turn.notices.iter().map(|notice| notice.text.as_str()).collect();
-        let said: Vec<String> = turn.said.into_iter().filter(|text| !given.contains(&text.as_str())).chain(refused).collect();
+        let said: Vec<String> = turn.said.into_iter().filter(|text| !given.contains(&text.as_str())).chain(reasons).collect();
         let said = said_together(&said.iter().map(String::as_str).collect::<Vec<_>>());
         let asking = self.asking.is_some();
-        self.ask(ui);
+        self.ask(ui, refused);
         if said.is_empty() {
             return;
         }
@@ -236,9 +237,9 @@ impl Lumenna {
         }
     }
 
-    /// What the app has open that the reader asks: its dialog, once (again only after a refusal).
+    /// What the app has open that the reader asks: its dialog, once (again only once `refused`).
     /// A task's form asked for is the app's dialog too, the app showing the task as it asks.
-    fn ask(&mut self, ui: &mut Ctx<Lumenna>) {
+    fn ask(&mut self, ui: &mut Ctx<Lumenna>, refused: bool) {
         let Some(dialog) = self.described.dialog.clone() else {
             // The app closed it: whatever the reader was asking of it is moot (a live form closes
             // itself, as it no longer stands).
@@ -252,7 +253,6 @@ impl Lumenna {
         if self.asking.as_deref() == Some(dialog.id.as_str()) {
             return;
         }
-        let refused = self.described.changes.iter().any(|change| matches!(change, ScreenChange::Refused { .. }));
         if self.answered.as_deref() == Some(dialog.id.as_str()) && !refused {
             return;
         }
