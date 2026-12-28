@@ -2,21 +2,29 @@
 // store being in this browser already (OPFS). The page itself is fetched afresh while online,
 // so an update arrives at the next load, and so are the manifest and the icons, whose names
 // carry no hash; every other file of this origin, the scripts and the core's WebAssembly, is
-// kept as it is first fetched, their names carrying their contents' hash. Syncing (other
-// origins: the relays) is never touched.
+// taken from what was kept, their names carrying their contents' hash. Syncing (other origins:
+// the relays) is never touched.
 //
 // Each build registers this worker under its own address (`?build=`, main.tsx), so a new build
-// installs it afresh and keeps its files in a cache of its own; the caches of the builds before
-// it are deleted as it takes over, since what they hold shares the origin's storage with the
-// store, and a browser short of space may evict the store with them.
+// installs it afresh and keeps its files in a cache of its own: every one of them, from the list
+// the build wrote (`/files.json`, vite.config.ts), before it takes over. What the page fetched
+// is not enough: a first visit's page loads before any worker, and a new build's through the
+// worker before it, into the cache deleted next. The caches of the builds before are deleted as
+// it takes over, since what they hold shares the origin's storage with the store, and a browser
+// short of space may evict the store with them.
 
 const BUILD = new URL(self.location.href).searchParams.get("build") ?? "unbuilt";
 const PREFIX = "lumenna";
 const CACHE = `${PREFIX}-${BUILD}`;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.webmanifest"])));
-  self.skipWaiting();
+  event.waitUntil(
+    fetch("/files.json", { cache: "no-store" })
+      .then((listed) => listed.json())
+      // The page is asked for afresh, so it is this build's and names the files kept with it.
+      .then((files) => caches.open(CACHE).then((cache) => cache.addAll(files.map((file) => (file === "/" ? new Request(file, { cache: "reload" }) : file)))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {

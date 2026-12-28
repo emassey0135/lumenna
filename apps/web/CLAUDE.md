@@ -132,12 +132,17 @@ pairing with `lum`.
   `[workspace.metadata.lumenna]`, which `vite.config.ts` reads and writes in, as it serves it in
   development; `package.json` has no version, so a bump is one edit; `public/sw.js`, registered only in a
   production build): the page is fetched afresh while online and kept for when there is none, and
-  every other file of the origin kept as first fetched, its name carrying its hash, so the app
+  every other file of the origin taken from what was kept, its name carrying its hash, so the app
   opens offline with its store; the manifest and the icons, named without a hash, are fetched
   afresh too, and a page that is not a whole answer is never kept as the page. Each build
   registers the worker as `/sw.js?build=<__BUILD__>` (`vite.config.ts`), so a new build installs
   it afresh, its cache named by the build, and the caches before it are deleted as it activates:
-  they share the quota with the store, which a browser short of space may evict with them.
+  they share the quota with the store, which a browser short of space may evict with them. The
+  new worker keeps **every file of its build as it installs**, from the list the build writes
+  (`/files.json`, `files()` in `vite.config.ts`): kept only as the page fetched them, a first
+  visit's files were kept nowhere, and a new build's went into the cache deleted next, so the app
+  opened blank offline until loaded once more. It is registered once the page has the core's
+  module (`main.tsx`), whose fetch the same one beside it could fail.
   Other origins (the relays) are never touched. Notifications go
   through the service worker where there is one (an installed app on Android shows them no other
   way), a click handed back to the page; what is due is the app icon's badge. `npm run test:pwa`
