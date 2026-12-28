@@ -538,6 +538,12 @@ directly (8805659 is the last commit before the move). How the app works inside 
   sidebar row by its entry's `key`, a reminder by `id`, a device by `node_id`). A change made
   from one lands there; it stays where changes land only while the person goes on acting from
   it, and anything else hands landing back to the main list.
+- **Where the person was is kept as text the core reads** (`lumenna_app::route`: `route_id(route)`
+  for each screen open, `App::reopened(texts)` as the app starts again), for a platform that ends
+  the app in the background: a place by its record's identifier, a heading, a task's details,
+  settings and one of its pages, or a screen of the shell's own by its own text; what has gone, and
+  what was opened from it, is not opened. A shell opens a place with `Open` and a task with
+  `Details(Show)`, never with `Launch`, which moves focus and speaks as a way in from outside does.
 - **A shell follows the app's own moves between places**: when the app goes on from the place
   shown (a rename, a merge, a delete), the screen showing it goes too.
 - **A shell's clock is the shell's** (`Event::Clock`), for the sentences the core composes

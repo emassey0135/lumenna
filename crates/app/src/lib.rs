@@ -48,6 +48,7 @@ mod model;
 pub mod network;
 pub mod outline;
 pub mod proposal;
+pub mod route;
 pub mod screen;
 pub mod screen_actions;
 pub mod settings;

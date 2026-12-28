@@ -41,6 +41,7 @@ use lumenna_bridge::{Stack, Store, stack};
 use lumenna_host::{Lumenna, Reach};
 use lumenna_app::lines::{Lines, lines};
 use lumenna_app::dialog::DialogShown;
+use lumenna_app::route::Route;
 use lumenna_app::screen::ScreenView;
 use lumenna_app::key_help::{KeyDevice, KeyHelp};
 use lumenna_app::speech::{self, Clock, Spoken};
@@ -242,6 +243,15 @@ impl App {
         braille::offered_now(bar, &self.view_on(screen))
     }
 
+    /// What the screens open when the app last ended are now, from the texts [`route_id`] gave, the
+    /// first opened first: each place under its name now, up to the first whose record has gone. A
+    /// platform that ends an app in the background (Android) opens each in turn, a place with
+    /// `Open` and a task with `Details(Show)`, neither of which says anything or moves focus as a
+    /// launch does. A store that cannot be read opens none, and the app says why itself.
+    pub fn reopened(&self, routes: Vec<String>) -> Vec<Route> {
+        self.lumenna.snapshot().map(|(snapshot, _)| lumenna_app::route::reopened(&routes, &snapshot)).unwrap_or_default()
+    }
+
     /// What a widget, complication or tile shows for the next `hours` (at most two days),
     /// worded in this device's clock: the moment now, then one wherever that changes, each
     /// whole, for the platform's widget system to be handed as a timeline.
@@ -414,6 +424,13 @@ pub fn launch_shortcuts() -> Vec<LaunchShortcut> {
 #[export]
 pub fn glance_widgets() -> Vec<GlanceWidget> {
     lumenna_records::glance::widgets()
+}
+
+/// A screen as text, for a platform to keep while the app is not running and hand back to
+/// `App::reopened`.
+#[export]
+pub fn route_id(route: Route) -> String {
+    route.id()
 }
 
 /// The complications a watch offers of the glance (`lumenna_records::glance::watch_complications`):
