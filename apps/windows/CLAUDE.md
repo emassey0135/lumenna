@@ -281,9 +281,17 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   main Windows VM, in a checkout of its own, and run in the test VM, which goes back to its `clean`
   snapshot first. Use it rather than `cargo test` in a Windows in use. Its screen is 2560 by 1600
   at 200%, where CI's is at 100%.
-- **The Settings sheet needs a work area some 590 pixels high (at 100%)**, whatever the text size:
-  dialog text is shrunk to fit, but not below 8 points. The main window asks for no more than the
-  screen has (`WM_GETMINMAXINFO`).
+- **A dialog too tall for the screen scrolls** (`dialog.rs`, `scroll.rs`), every dialog and page of
+  Settings alike: text is shrunk only for width (or a screen too short for a few lines at all). In
+  order, blank space above the bottom row goes, then a list or a text that scrolls what it holds is
+  made shorter, then the rest scrolls above the bottom row, which stays: OK and Cancel, or from
+  `Template::footer` down for one with a status line over them. The controls stay the dialog's own
+  children in their order, moved and clipped by a window region, so what a screen reader finds
+  is the same; the one that takes focus is brought into view, and Page Up and Page Down scroll from
+  a button or a line, for words that take no focus. Controls added to an open dialog go through
+  `scroll::grow`. Where all fits nothing is changed.
+  `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
+  window asks for no more than the screen has (`WM_GETMINMAXINFO`).
 - **`examples/inspect.rs`** is the same automation by hand (`cargo run -p lumenna-windows
   --example inspect -- "- Lumenna"`, with `--post` steps). Match `- Lumenna`: a terminal
   named after the checkout matches `Lumenna`. UI Automation's SetFocus does not move focus

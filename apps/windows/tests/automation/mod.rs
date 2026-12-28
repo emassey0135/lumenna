@@ -11,18 +11,21 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetWindowRgnBox, RGN_ERROR};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor,
     GetForegroundWindow, GetGUIThreadInfo, GetParent, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
-    WM_NEXTDLGCTL,
+    WM_NEXTDLGCTL, GA_PARENT, GWL_STYLE, GetClientRect, GetScrollInfo, GetWindowLongW, GetWindowRect, SB_VERT, SCROLLINFO,
+    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL,
 };
 use windows::core::{BOOL, w};
 
@@ -37,6 +40,8 @@ impl Automation {
     pub fn new() -> Self {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            // Windows' places as UI Automation's are: in the screen's own pixels.
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             Self { uia: CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).expect("UI Automation") }
         }
     }
@@ -72,7 +77,8 @@ impl Automation {
     }
 
     /// A window's own rectangle, and each element directly in it — described, with where it
-    /// is on the screen — for checking that a layout fits and nothing overlaps.
+    /// is seen on the screen, which is nowhere for one scrolled out of view — for checking that a
+    /// layout fits and nothing overlaps.
     pub fn boxes(&self, window: HWND) -> (RECT, Vec<(String, RECT)>) {
         let mut found = Vec::new();
         let mut own = RECT::default();
@@ -81,11 +87,18 @@ impl Automation {
             let mut child = unsafe { walker.GetFirstChildElement(&root) }.ok();
             while let Some(current) = child {
                 let place = unsafe { current.CurrentBoundingRectangle() }.unwrap_or_default();
+                let control = HWND(unsafe { current.CurrentNativeWindowHandle() }.unwrap_or_default().0);
+                let place = if control.is_invalid() { place } else { common(place, seen(control)) };
                 found.push((describe(&current), place));
                 child = unsafe { walker.GetNextSiblingElement(&current) }.ok();
             }
         }
         (own, found)
+    }
+
+    /// The control that has focus in `app`'s thread.
+    pub fn focused(&self, app: HWND) -> HWND {
+        thread_focus(app)
     }
 
     /// Where focus is in `app`, as a screen reader would say it: the focused control, and in
@@ -280,6 +293,65 @@ impl Automation {
 }
 
 /// Waits up to `timeout` for `found` to find something.
+/// What two places have in common, which may be nothing.
+fn common(a: RECT, b: RECT) -> RECT {
+    let (left, top) = (a.left.max(b.left), a.top.max(b.top));
+    RECT { left, top, right: a.right.min(b.right).max(left), bottom: a.bottom.min(b.bottom).max(top) }
+}
+
+/// Where a window is on the screen.
+pub fn place(hwnd: HWND) -> RECT {
+    let mut place = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut place);
+    }
+    place
+}
+
+/// What is seen of a control: what its own region and the windows it is in leave of it.
+pub fn seen(control: HWND) -> RECT {
+    let mut left = place(control);
+    let mut region = RECT::default();
+    if unsafe { GetWindowRgnBox(control, &mut region) } != RGN_ERROR {
+        let (x, y) = (left.left, left.top);
+        left = common(left, RECT { left: x + region.left, top: y + region.top, right: x + region.right, bottom: y + region.bottom });
+    }
+    let root = unsafe { GetAncestor(control, GA_ROOT) };
+    let mut within = control;
+    while within != root {
+        within = unsafe { GetAncestor(within, GA_PARENT) };
+        let mut client = RECT::default();
+        let mut corner = POINT::default();
+        unsafe {
+            let _ = GetClientRect(within, &mut client);
+            let _ = ClientToScreen(within, &mut corner);
+        }
+        left = common(left, RECT { left: corner.x, top: corner.y, right: corner.x + client.right, bottom: corner.y + client.bottom });
+    }
+    left
+}
+
+/// The dialog, or page of a sheet, that `control` is directly in.
+pub fn dialog_of(control: HWND) -> HWND {
+    unsafe { GetAncestor(control, GA_PARENT) }
+}
+
+/// How far down a dialog is scrolled, and how far it can be: `None` for one that does not scroll.
+pub fn scrolled(dialog: HWND) -> Option<(i32, i32)> {
+    if unsafe { GetWindowLongW(dialog, GWL_STYLE) } as u32 & WS_VSCROLL.0 == 0 {
+        return None;
+    }
+    let mut info = SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_ALL, ..Default::default() };
+    unsafe { GetScrollInfo(dialog, SB_VERT, &mut info) }.ok()?;
+    Some((info.nPos, info.nMax + 1 - info.nPage as i32))
+}
+
+/// Turns the mouse wheel over a dialog, `notches` towards the person.
+pub fn wheel(dialog: HWND, notches: i16) {
+    post(dialog, WM_MOUSEWHEEL, usize::from((-120 * notches) as u16) << 16, 0);
+    std::thread::sleep(SETTLE);
+}
+
 pub fn wait<T>(timeout: Duration, mut found: impl FnMut() -> Option<T>) -> Option<T> {
     let until = Instant::now() + timeout;
     loop {

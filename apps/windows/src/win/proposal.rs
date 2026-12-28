@@ -20,8 +20,7 @@ use lumenna_app::{ProposalEvent, ProposalView};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::ProposalWords;
 use lumenna_records::proposals::TimeStyle;
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
 use windows::Win32::UI::Controls::{
     NM_TVSTATEIMAGECHANGING, NMHDR, NMTVSTATEIMAGECHANGING, TVN_SELCHANGEDW, TVS_DISABLEDRAGDROP, TVS_NOHSCROLL,
@@ -29,7 +28,7 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_DEFPUSHBUTTON, BS_MULTILINE, BS_PUSHBUTTON, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, EndDialog,
-    GetWindowRect, IDCANCEL, IDOK, MapDialogRect, PostMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    IDCANCEL, IDOK, MapDialogRect, PostMessageW, SWP_NOACTIVATE,
     SetWindowPos, WM_APP, WM_GETFONT, WM_NOTIFY, WM_SETFONT, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 
@@ -37,7 +36,7 @@ use super::app::{self, App};
 use super::clock::Locale;
 use super::dialog::{self, Class, Dialog, Template};
 use super::tree::{Item, Tree};
-use super::{a11y, controls, dark};
+use super::{a11y, controls, dark, scroll};
 use crate::speech::{self, Clock};
 
 const STATUS: u16 = 100;
@@ -196,32 +195,18 @@ impl Screen {
             after = dialog::item(hwnd, OTHERS_LABEL);
         }
         for index in made..count {
-            let at = pixels(7, 222 + OTHER_STEP * index as i16, 286, OTHER_HEIGHT);
+            // Under the last, wherever it now is: the list above may have been shortened to fit,
+            // and all of it scrolled.
+            let under = scroll::place(hwnd, after).top + pixels(0, 0, 0, if index == 0 { 10 } else { OTHER_STEP }).bottom;
+            let at = pixels(7, 0, 286, OTHER_HEIGHT);
             let button = controls::create(hwnd, WC_BUTTONW, "", style, 0, OTHERS + index);
             controls::send(button, WM_SETFONT, font as usize, 0);
             unsafe {
-                let _ = SetWindowPos(button, Some(after), at.left, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
+                let _ = SetWindowPos(button, Some(after), at.left, under, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
             }
             after = button;
         }
-        // What is beneath the options moves down by as many, and the dialog grows by it.
-        let grown = pixels(0, 0, 0, OTHER_STEP * (count - made) as i16).bottom;
-        for id in [STATUS, IDCANCEL.0 as u16] {
-            let control = dialog::item(hwnd, id);
-            let mut rect = RECT::default();
-            unsafe {
-                let _ = GetWindowRect(control, &mut rect);
-                let mut corner = POINT { x: rect.left, y: rect.top };
-                let _ = ScreenToClient(hwnd, &mut corner);
-                let _ = SetWindowPos(control, None, corner.x, corner.y + grown, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-        }
-        let mut window = RECT::default();
-        unsafe {
-            let _ = GetWindowRect(hwnd, &mut window);
-            let (width, height) = (window.right - window.left, window.bottom - window.top + grown);
-            let _ = SetWindowPos(hwnd, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
+        scroll::grow(hwnd, pixels(0, 0, 0, OTHER_STEP * (count - made) as i16).bottom);
         self.others.set(count);
         dark::controls_in(hwnd);
     }
@@ -253,6 +238,7 @@ impl Dialog for Screen {
         let count = u16::try_from(self.first.others.len()).unwrap_or(u16::MAX);
         let below = OTHER_STEP * count as i16;
         let mut template = Template::new(&self.words.title, 300, 252 + below)
+            .footer(224 + below)
             .item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, 224 + below, 230, 21)
             .item(Class::Static, "", ANNOUNCED, SS_NOPREFIX.0, 7, 7, 286, 36)
             .named("SysTreeView32", "", LIST, tree, 7, 46, 286, 84)

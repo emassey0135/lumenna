@@ -121,6 +121,7 @@ impl Dialog for Pairing {
         let words = &self.words;
         let key = |text: &str, letter| devices::marked(text, letter, '&');
         Template::new(&words.title, 280, 197)
+            .footer(144)
             .item(Class::Static, &words.intro, u16::MAX, SS_NOPREFIX.0, 7, 7, 266, 36)
             .item(Class::Button, &key(&words.wait, 'W'), WAIT, button, 7, 46, 120, 14)
             .item(Class::Static, &format!("{}:", key(&words.my_code, 'c')), MY_CODE_LABEL, 0, 7, 66, 266, 9)

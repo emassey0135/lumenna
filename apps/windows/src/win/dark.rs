@@ -41,7 +41,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_TYPEMASK, ES_MULTILINE, EnumChildWindows, GWL_STYLE, GetClassNameW, GetWindowLongW,
     SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
-    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WS_VSCROLL,
 };
 use windows::core::{PCSTR, PCWSTR, w};
 
@@ -156,8 +156,18 @@ pub fn controls_in(parent: HWND) {
         true.into()
     }
     unsafe {
+        if GetWindowLongW(parent, GWL_STYLE) as u32 & WS_VSCROLL.0 != 0 {
+            scroll_bar(parent);
+        }
         let _ = EnumChildWindows(Some(parent), Some(visit), LPARAM(0));
         let _ = RedrawWindow(Some(parent), None, None, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    }
+}
+
+/// A dialog's own scroll bar, in the mode's colours.
+pub fn scroll_bar(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowTheme(hwnd, if on() { w!("DarkMode_Explorer") } else { PCWSTR::null() }, PCWSTR::null());
     }
 }
 

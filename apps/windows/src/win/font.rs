@@ -3,11 +3,12 @@
 //! DPI.
 //!
 //! `LUMENNA_TEXT_SCALE` multiplies it, for the UI tests: they check every dialog at the
-//! largest Text size, 225%, without changing the person's own setting.
+//! largest Text size, 225%, without changing the person's own setting. `LUMENNA_WORK_AREA`
+//! ("960x552", in pixels at 100%) makes the screen's work area no larger than that, for them too.
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, GetDC, GetMonitorInfoW, GetTextExtentPoint32W, GetTextMetricsW, HGDIOBJ, LOGFONTW,
+    CreateFontW, DeleteObject, GetDC, GetMonitorInfoW, GetTextExtentPoint32W, GetTextMetricsW, HFONT, HGDIOBJ, LOGFONTW,
     MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow, ReleaseDC, SelectObject,
     TEXTMETRICW,
 };
@@ -50,21 +51,17 @@ pub fn dialog_font() -> DialogFont {
     DialogFont { points: points.max(8), face: if face.is_empty() { "Segoe UI".to_owned() } else { face } }
 }
 
-/// The largest size up to `wanted` points at which a template of `width` by `height` dialog
-/// units, plus `extra` around it, fits the work area of the monitor `owner` is on. Text size
-/// at its largest would otherwise put a large form off the screen.
-pub fn fitting_points(owner: Option<HWND>, face: &str, wanted: u16, width: i16, height: i16, extra: (i16, i16)) -> u16 {
-    let (dpi, area) = screen(owner);
-    let RECT { left, top, right, bottom } = area;
-    // The frame and caption, generously, at this DPI.
-    let chrome = (dpi as i32 * 40 / 96, dpi as i32 * 70 / 96);
-    let fits = |points: u16| {
-        let (unit_x, unit_y) = base_units(face, points, dpi);
-        let w = i32::from(width + extra.0) * unit_x / 4 + chrome.0;
-        let h = i32::from(height + extra.1) * unit_y / 8 + chrome.1;
-        w <= right - left && h <= bottom - top
-    };
-    (8..=wanted).rev().find(|&points| fits(points)).unwrap_or(8)
+/// The largest size up to `wanted` points at which `fits`, given the size and a letter's base
+/// units, says a dialog fits: never under 8, which is as small as can be read.
+pub fn largest(face: &str, wanted: u16, dpi: u32, fits: impl Fn(u16, (i32, i32)) -> bool) -> u16 {
+    (8..=wanted).rev().find(|&points| fits(points, base_units(face, points, dpi))).unwrap_or(8)
+}
+
+/// The test override of the work area, in pixels at 100%, if one is set.
+fn area_override() -> Option<(i32, i32)> {
+    let set = std::env::var("LUMENNA_WORK_AREA").ok()?;
+    let (width, height) = set.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 /// The DPI of `window` (the system's without one) and the work area of the monitor it is on
@@ -78,17 +75,27 @@ pub fn screen(window: Option<HWND>) -> (u32, RECT) {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(monitor, &mut info);
         let dpi = window.map_or_else(|| GetDpiForSystem(), |window| GetDpiForWindow(window)).max(96);
-        (dpi, info.rcWork)
+        let mut work = info.rcWork;
+        if let Some((width, height)) = area_override() {
+            work.right = work.right.min(work.left + width * dpi as i32 / 96);
+            work.bottom = work.bottom.min(work.top + height * dpi as i32 / 96);
+        }
+        (dpi, work)
     }
+}
+
+/// A font of `points` at `dpi`, for the caller to delete.
+pub fn create(face: &str, points: u16, dpi: u32) -> HFONT {
+    let face: Vec<u16> = face.encode_utf16().chain(Some(0)).collect();
+    let height = -(i32::from(points) * dpi as i32 / 72);
+    unsafe { CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, PCWSTR(face.as_ptr())) }
 }
 
 /// A font's dialog base units at `dpi`: the average width of its letters and its height, in
 /// pixels, as the dialog manager reckons them.
-fn base_units(face: &str, points: u16, dpi: u32) -> (i32, i32) {
-    let face: Vec<u16> = face.encode_utf16().chain(Some(0)).collect();
-    let height = -(i32::from(points) * dpi as i32 / 72);
+pub fn base_units(face: &str, points: u16, dpi: u32) -> (i32, i32) {
     unsafe {
-        let font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, PCWSTR(face.as_ptr()));
+        let font = create(face, points, dpi);
         let dc = GetDC(None);
         let old = SelectObject(dc, HGDIOBJ(font.0));
         let mut metrics = TEXTMETRICW::default();

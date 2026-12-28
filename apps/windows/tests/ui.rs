@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use automation::Automation;
 use lumenna_host::{Lumenna, NewBlock};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 
 
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -45,7 +45,9 @@ struct App {
     window: HWND,
     automation: Automation,
     profile: tempfile::TempDir,
-    _backups: tempfile::TempDir,
+    /// The size of screen it is told it has, at 100%, if one is given.
+    area: Option<(i32, i32)>,
+    backups: tempfile::TempDir,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -84,7 +86,9 @@ impl App {
         automation.activate(window);
         automation::wait(Duration::from_secs(10), || automation.focus(window).contains("TreeItem").then_some(()))
             .expect("focus is on the day");
-        Self { child, window, automation, profile, _backups: backups, _turn: turn }
+        let area = env.iter().find(|(name, _)| *name == "LUMENNA_WORK_AREA").and_then(|(_, area)| area.split_once('x'));
+        let area = area.map(|(width, height)| (width.parse().unwrap(), height.parse().unwrap()));
+        Self { child, window, automation, profile, area, backups, _turn: turn }
     }
 
     /// Takes these steps, in order.
@@ -474,14 +478,20 @@ const TEAL: [u8; 3] = [0x00, 0x79, 0x6B];
 
 /// Whether `colour` is on the screen along the middle of `place`, or as far as `before` to its
 /// left, where a tree draws an item's image beside the text it reports.
-fn marked(place: windows::Win32::Foundation::RECT, before: i32, colour: [u8; 3]) -> bool {
+fn marked(place: RECT, before: i32, colour: [u8; 3]) -> bool {
+    // A strip five pixels high.
+    let middle = (place.top + place.bottom) / 2;
+    let strip = RECT { left: place.left - before, top: middle - 2, right: place.right, bottom: middle + 3 };
+    on_screen(strip).iter().any(|pixel| pixel.iter().zip(colour).all(|(got, want)| got.abs_diff(want) <= 12))
+}
+
+/// What is drawn at `place` on the screen, a colour a pixel, copied off it at once.
+fn on_screen(place: RECT) -> Vec<[u8; 3]> {
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
         DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
     };
-    // A strip five pixels high, copied off the screen at once.
-    let (left, top) = (place.left - before, (place.top + place.bottom) / 2 - 2);
-    let (width, height) = (place.right - left, 5);
+    let (left, top, width, height) = (place.left, place.top, place.right - place.left, place.bottom - place.top);
     let mut pixels = vec![0u8; (width * height * 4).max(0) as usize];
     unsafe {
         let screen = GetDC(None);
@@ -507,7 +517,7 @@ fn marked(place: windows::Win32::Foundation::RECT, before: i32, colour: [u8; 3])
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
     }
-    pixels.chunks(4).any(|pixel| [pixel[2], pixel[1], pixel[0]].iter().zip(colour).all(|(got, want)| got.abs_diff(want) <= 12))
+    pixels.chunks(4).map(|pixel| [pixel[2], pixel[1], pixel[0]]).collect()
 }
 
 #[test]
@@ -1078,8 +1088,7 @@ fn unpaired_lum_sync_says_it_is_not_paired_without_finding_the_app() {
     assert!(said.contains("not paired"), "{said}");
     assert!(lumenna_host::endpoint::connect(app.profile.path()).is_none(), "the app holds no endpoint");
 }
-/// Checks the window in front fits its screen's work area, and that nothing directly in it
-/// lies outside it or over anything else: what Text size at its largest would break.
+
 /// The work area of the screen `window` is on.
 fn work_area(window: windows::Win32::Foundation::HWND) -> windows::Win32::Foundation::RECT {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
@@ -1091,19 +1100,29 @@ fn work_area(window: windows::Win32::Foundation::HWND) -> windows::Win32::Founda
     monitor.rcWork
 }
 
+/// Checks the window in front fits its screen's work area, and that nothing directly in it, or in
+/// the page it shows, is seen outside it or over anything else: what Text size at its largest
+/// would break. What is scrolled out of view is seen nowhere.
 fn fits_and_nothing_overlaps(app: &App, what: &str) {
-    use windows::Win32::Foundation::RECT;
-
     let front = app.automation.front(app.window);
     // Otherwise what is measured is the main window, and a dialog that never opened reads as
     // one that does not fit.
     assert!(front != app.window, "{what} did not open: {:#?}", app.front());
-    let (window, items) = app.automation.boxes(front);
+    let (window, mut items) = app.automation.boxes(front);
+    let page = automation::dialog_of(app.automation.focused(app.window));
+    if page != front {
+        items.extend(app.automation.boxes(page).1);
+    }
     let work = work_area(front);
     assert!(
         window.left >= work.left && window.top >= work.top && window.right <= work.right && window.bottom <= work.bottom,
         "{what} is off the screen: {window:?} in {work:?}"
     );
+    if let Some((width, height)) = app.area {
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(front) } as i32;
+        let size = (window.right - window.left, window.bottom - window.top);
+        assert!(size.0 <= width * dpi / 96 && size.1 <= height * dpi / 96, "{what} is {size:?}, larger than {width} by {height} at {dpi} DPI");
+    }
     let inside = |r: &RECT| r.left >= window.left && r.top >= window.top && r.right <= window.right && r.bottom <= window.bottom;
     let over = |a: &RECT, b: &RECT| a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     // A property sheet's tab strip spans its page, and the title bar is the frame's.
@@ -1164,6 +1183,144 @@ fn every_dialog_fits_the_screen_at_the_largest_text_size_with_nothing_overlappin
     fits_and_nothing_overlaps(&app, "Pair a Device");
     app.post(&["esc", "esc", "f1"]);
     fits_and_nothing_overlaps(&app, "Keyboard Shortcuts");
+    app.post(&["esc"]);
+}
+
+/// A block at 11 at night, and a screen `LUMENNA_WORK_AREA` says is this size at 100%.
+fn on_a_screen_of(area: Option<&str>) -> App {
+    let env: Vec<(&str, &str)> = area.map(|area| ("LUMENNA_WORK_AREA", area)).into_iter().collect();
+    App::launch_with(&env, |lumenna| add(lumenna, "Write report"))
+}
+
+/// Checks the dialog, or page, focus is in while each control is reached with Tab: the one with
+/// focus is seen whole, and so is the button called `button`. Returns whether it scrolled, the
+/// height of its first single-line field, and what a screen reader finds in it, in order.
+fn tabbed_through(app: &App, what: &str, button: &str) -> (bool, i32, Vec<String>) {
+    let front = app.automation.front(app.window);
+    let first = app.automation.focused(app.window);
+    let mut dialog = automation::dialog_of(first);
+    let (mut scrolled, mut height, mut seen) = (false, 0, Vec::new());
+    for _ in 0..60 {
+        let control = app.automation.focused(app.window);
+        // A sheet's tabs and Close are the sheet's own, the page beside them.
+        let at = automation::dialog_of(control);
+        if at != front || dialog == front {
+            dialog = at;
+        }
+        let line = app.focus();
+        assert_eq!(automation::seen(control), automation::place(control), "{what}: {line} has focus and is not all in view");
+        let (_, items) = app.automation.boxes(front);
+        let shown = items.iter().find(|(line, _)| line.starts_with(&format!("Button '{button}'")));
+        assert!(shown.is_some_and(|(_, r)| r.bottom > r.top && r.right > r.left), "{what}: {button} is in view at {line}: {items:#?}");
+        scrolled |= automation::scrolled(at).is_some_and(|(down, _)| down > 0);
+        if height == 0 && line.starts_with("Edit ") {
+            let place = automation::place(control);
+            height = place.bottom - place.top;
+        }
+        seen.push(line);
+        app.post(&["tab"]);
+        if app.automation.focused(app.window) == first {
+            return (scrolled, height, seen);
+        }
+    }
+    panic!("{what}: Tab never came back to where it began: {seen:#?}");
+}
+
+/// The page or dialog focus is in as a screen reader finds it, but its scroll bar.
+fn without_scroll_bar(lines: Vec<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut inside = None;
+    let level = |line: &str| line.len() - line.trim_start().len();
+    for line in lines {
+        if inside.is_some_and(|at| level(&line) > at) {
+            continue;
+        }
+        inside = line.trim_start().starts_with("ScrollBar ").then(|| level(&line));
+        if inside.is_none() {
+            found.push(line);
+        }
+    }
+    found
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn on_a_short_screen_a_dialog_scrolls_to_what_has_focus_at_the_same_text_size_with_its_buttons_in_view() {
+    // Everything each dialog holds, and how tall a field is, on the whole screen; then on one 420
+    // pixels high, which the block form and most of Settings are taller than.
+    let walk = |area: Option<&str>| {
+        let app = on_a_screen_of(area);
+        // Each start's folder of backups is its own.
+        let folder = app.backups.path().display().to_string();
+        let same = |lines: Vec<String>| lines.into_iter().map(|line| line.replace(&folder, "backups")).collect::<Vec<_>>();
+        let tabbed = |what: &str, button: &str| {
+            let (scrolled, height, stops) = tabbed_through(&app, what, button);
+            (scrolled, height, same(stops))
+        };
+        let mut walked = Vec::new();
+        app.post(&["cmd:101"]);
+        fits_and_nothing_overlaps(&app, "New Block");
+        let tree = same(without_scroll_bar(app.front()));
+        walked.push(("New Block".to_owned(), tabbed("New Block", "Cancel"), tree));
+        app.post(&["esc", SETTINGS]);
+        for page in shown_settings_pages() {
+            app.post(&[&format!("select:{page}")]);
+            let what = format!("Settings, {page}");
+            fits_and_nothing_overlaps(&app, &what);
+            let tree = same(without_scroll_bar(app.front()));
+            walked.push((page, tabbed(&what, "Close"), tree));
+        }
+        app.post(&["esc"]);
+        walked
+    };
+    let whole = walk(None);
+    let short = walk(Some("1200x420"));
+    for ((name, (_, height, stops), tree), (_, (_, short_height, short_stops), short_tree)) in whole.iter().zip(&short) {
+        assert_eq!(height, short_height, "{name}: the text is as large");
+        assert_eq!(stops, short_stops, "{name}: Tab stops at the same controls");
+        assert_eq!(tree, short_tree, "{name}: a screen reader finds the same");
+    }
+    for name in ["New Block", "General"] {
+        assert!(short.iter().any(|(n, (scrolled, ..), _)| n == name && *scrolled), "{name} scrolled");
+    }
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_dialog_too_tall_for_the_screen_scrolls_with_the_wheel_and_comes_back_to_the_field_in_hand() {
+    let app = on_a_screen_of(Some("1200x420"));
+    app.post(&["cmd:101"]);
+    let form = app.automation.front(app.window);
+    let title = app.automation.focused(app.window);
+    let (down, most) = automation::scrolled(form).expect("the form scrolls");
+    assert!(down == 0 && most > 0, "{down} of {most}");
+    // Beside the buttons is nothing, wherever it is scrolled: what is clipped is not drawn there.
+    let beside_the_buttons_is_clear = || {
+        let (window, items) = app.automation.boxes(form);
+        let add = items.iter().find(|(line, _)| line.starts_with("Button 'Add'")).expect("Add is there").1;
+        let bar = on_screen(RECT { left: window.left + 40, top: add.top, right: add.left - 8, bottom: add.bottom });
+        assert!(!bar.is_empty() && bar.iter().all(|pixel| *pixel == bar[0]), "something is drawn beside the buttons at {:?}", automation::scrolled(form));
+    };
+    beside_the_buttons_is_clear();
+    for _ in 0..4 {
+        automation::wheel(form, 1);
+        beside_the_buttons_is_clear();
+    }
+    automation::wheel(form, 50);
+    assert_eq!(automation::scrolled(form), Some((most, most)), "the wheel reaches the end, and stops there");
+    let seen = automation::seen(title);
+    assert!(seen.bottom <= seen.top, "the title is out of view: {seen:?}");
+    // Page Up and Page Down scroll from a line of text, for reading what takes no focus.
+    app.post(&["pageup"]);
+    let (up, _) = automation::scrolled(form).unwrap();
+    assert!(up < most, "Page Up scrolls back: {up} of {most}");
+    app.post(&["pagedown"]);
+    assert_eq!(automation::scrolled(form), Some((most, most)));
+    // Scrolling leaves focus alone; Tab brings what it comes to into view.
+    assert_eq!(app.automation.focused(app.window), title);
+    app.post(&["tab"]);
+    let next = app.automation.focused(app.window);
+    assert_eq!(automation::seen(next), automation::place(next), "{} is in view", app.focus());
     app.post(&["esc"]);
 }
 

@@ -26,6 +26,7 @@ mod picker;
 mod proposal;
 mod reminders;
 mod rows;
+mod scroll;
 mod settings;
 mod shell;
 mod shortcuts;

@@ -148,6 +148,7 @@ impl Dialog for Reminders {
         let button = BS_PUSHBUTTON as u32 | WS_TABSTOP.0;
         // The status line first, so Windows does not name it after the label before it.
         let mut template = Template::new(&self.title, 260, 192)
+            .footer(148)
             .item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, 148, 246, 18)
             .item(Class::Static, &self.first.announcement, ANNOUNCED, SS_NOPREFIX.0, 7, 7, 246, 9)
             .item(Class::Static, &format!("&{}:", super::words().notifications.channel), u16::MAX, 0, 7, 20, 246, 9)

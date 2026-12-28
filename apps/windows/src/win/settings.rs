@@ -200,7 +200,7 @@ pub fn importable() -> [(&'static str, &'static str); 2] {
 /// Windows names an empty static after the label made just before it — and a status line
 /// named after the page's footer would read that footer out twice.
 fn page_template(title: &str) -> Template {
-    Template::page(title, WIDTH, HEIGHT).item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, HEIGHT - 30, WIDTH - 14, 24)
+    Template::page(title, WIDTH, HEIGHT).item(Class::Static, "", STATUS, SS_NOPREFIX.0, 7, HEIGHT - 30, WIDTH - 14, 24).footer(HEIGHT - 30)
 }
 
 /// Says something on a page's status line: what the window, not the app, has to say.

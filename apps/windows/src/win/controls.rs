@@ -18,12 +18,17 @@ pub fn instance() -> HINSTANCE {
 
 /// Creates a visible child control.
 pub fn create(parent: HWND, class: PCWSTR, text: &str, style: u32, ex: u32, id: u16) -> HWND {
+    create_hidden(parent, class, text, WS_VISIBLE.0 | style, ex, id)
+}
+
+/// Creates a child control, not shown.
+pub fn create_hidden(parent: HWND, class: PCWSTR, text: &str, style: u32, ex: u32, id: u16) -> HWND {
     unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(ex),
             class,
             &HSTRING::from(text),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
+            WINDOW_STYLE(WS_CHILD.0 | style),
             0,
             0,
             0,
