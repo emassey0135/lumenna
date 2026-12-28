@@ -2672,3 +2672,32 @@ fn typing_fast_in_the_details_loses_and_reorders_nothing() {
         assert!(app.lands(|focus| focus.contains(&format!("value='{title}'"))), "{}", app.focus());
     }
 }
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn the_days_and_the_blocks_views_have_no_buttons_the_toolbar_has() {
+    let app = App::launch(|lumenna| {
+        work_block(lumenna, "Deep work", today_clear_of_midnight(), "23:00", 30);
+    });
+    let buttons = |name: &str| -> usize {
+        app.automation.dump(app.window, 10).iter().filter(|l| l.trim_start().starts_with(&format!("Button '{name}'"))).count()
+    };
+    let shown = automation::wait(Duration::from_secs(5), || (!toolbar(&app).is_empty()).then_some(()));
+    assert!(shown.is_some(), "the toolbar is there");
+    for name in ["New Block...", "Previous Day", "Next Day", "Go to Day...", "Go to Now"] {
+        assert_eq!(buttons(name), 1, "{name}: {:#?}", app.automation.dump(app.window, 10));
+    }
+    assert_eq!(buttons("Today") + buttons("Add Block..."), 0, "{:#?}", app.automation.dump(app.window, 10));
+    // Each by the keyboard: Tab from the places, the arrows, Enter. New Block, Previous Day.
+    app.post(&["f6"]);
+    assert!(app.focus().starts_with("Tree 'Places'"), "{}", app.focus());
+    app.post(&["tab", "right", "enter"]);
+    let went = automation::wait(Duration::from_secs(5), || {
+        rows_of(&app, "The Day").first().is_some_and(|row| row.contains("TreeItem 'Yesterday")).then_some(())
+    });
+    assert!(went.is_some(), "Previous Day goes to yesterday: {:#?}", rows_of(&app, "The Day"));
+    app.post(&["cmd:142"]);
+    let shown = automation::wait(Duration::from_secs(5), || (toolbar(&app) == ["New Block...", "Undo", "Redo"]).then_some(()));
+    assert!(shown.is_some(), "the blocks' own actions: {:?}", toolbar(&app));
+    assert_eq!(buttons("New Block...") + buttons("Add Block..."), 1, "{:#?}", app.automation.dump(app.window, 10));
+}

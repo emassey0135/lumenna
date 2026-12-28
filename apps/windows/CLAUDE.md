@@ -28,6 +28,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
 - **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
   and focus goes into the view when `view.went` goes up (`App::take_turn`). Focus in the list of a
   place renamed elsewhere stays in it.
+- **The day and the Blocks list hold their rows and nothing else**: New Block, the day's moves and
+  Go to Day are the toolbar's over them (below), the menus' and their keys', never buttons of the
+  view's own as well.
 - **The menu bar, the tray's menu and the accelerators are the core's tables** (`menu.rs`:
   `keys::menus`, `keys::tray`, `keys::SHARED`). What is Windows' own: each command's number
   (`menu::NUMBERS`, which the UI tests post), its access key, Exit for Quit, the ellipsis where it
