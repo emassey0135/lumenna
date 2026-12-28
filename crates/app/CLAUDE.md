@@ -49,6 +49,12 @@ contract with every shell; this is how the app keeps it.
   place shown and the day's plan, kept with the store they were read from until it, the place or
   the query moves. `Views::one` builds one screen's view alone, for a shell drawing one of
   several. When the store moves, every other screen settles its rows in hand (`Model::share`).
+- **A row in hand that goes leaves its place to another** (`held::Spot`, the main list's and each
+  side list's): the place is just after the nearest row that was above it and is still shown,
+  never an index, so rows that went or came above it in the same change do not move it. Something
+  new put right there has it; with none left above it is the first row, with nothing after it the
+  last. A filter typed is another listing, not a change to this one: there the row as far down is
+  in hand (`Screen::settle_filtered`).
 - **A side list acted from holds what a write made there** (`settle_sides`), else the row in
   hand, else its first; while the person acts from one, a key is that list's and never falls back
   to the main list's row, an empty list's too. Going to a place or a day hands acting back to the

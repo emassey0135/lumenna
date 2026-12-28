@@ -4420,3 +4420,110 @@ fn a_new_section_goes_to_the_one_in_hand_of_two_projects_of_the_name_shown() {
         app.send(Event::Cancel);
     }
 }
+
+#[test]
+fn marking_a_task_listed_on_two_days_done_puts_the_next_task_in_hand_not_the_row_after_it() {
+    let mut app = App::new();
+    app.add("Essay in 3 days at 9am");
+    app.add("Email in 3 days at 10am");
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let starting = lumenna_host::TaskEdit { start: Some("tomorrow".to_owned()), ..Default::default() };
+    elsewhere.edit_task(&app.id_of("Essay"), starting).unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Upcoming));
+    let later = app.items().into_iter().rfind(|item| item.row.title == "Essay").unwrap().key;
+    let email = app.items().into_iter().find(|item| item.row.title == "Email").unwrap().key;
+    app.send(Event::KeyOn(ActingOn::Row(later), "mark-done".to_owned()));
+    assert!(!app.titles().contains(&"Essay".to_owned()), "off both days");
+    assert_eq!(app.view().focus, Some(email), "the next task that day, though a row went above it too");
+}
+
+/// Five tasks listed, the store open a second time as another device's changes arrive, and the
+/// tasks' keys in the order shown.
+fn five_listed() -> (App, Arc<Lumenna>, Vec<String>) {
+    let mut app = App::new();
+    for title in ["One", "Two", "Three", "Four", "Five"] {
+        app.add(title);
+    }
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let keys = app.items().into_iter().map(|item| item.key).collect();
+    (app, elsewhere, keys)
+}
+
+#[test]
+fn a_row_gone_with_others_above_it_leaves_the_one_after_it_in_hand() {
+    let (mut app, elsewhere, keys) = five_listed();
+    app.send(Event::Focus(keys[2].clone()));
+    for gone in [0, 1, 2] {
+        elsewhere.trash_task(&keys[gone]).unwrap();
+    }
+    app.session.tick();
+    assert_eq!(app.view().focus, Some(keys[3].clone()));
+}
+
+#[test]
+fn a_row_gone_as_others_come_above_it_leaves_the_one_after_it_in_hand() {
+    let (mut app, elsewhere, keys) = five_listed();
+    app.send(Event::Focus(keys[2].clone()));
+    elsewhere.add_task("Urgent p1").unwrap();
+    elsewhere.add_task("Pressing p1").unwrap();
+    elsewhere.trash_task(&keys[2]).unwrap();
+    app.session.tick();
+    let now: Vec<String> = app.items().into_iter().map(|item| item.key).collect();
+    assert_eq!(now[2..4], keys[..2], "two came above");
+    assert_eq!(app.view().focus, Some(keys[3].clone()));
+}
+
+#[test]
+fn the_last_row_gone_with_others_leaves_the_last_there_is_in_hand() {
+    let (mut app, elsewhere, keys) = five_listed();
+    app.send(Event::Focus(keys[4].clone()));
+    for gone in [0, 3, 4] {
+        elsewhere.trash_task(&keys[gone]).unwrap();
+    }
+    app.session.tick();
+    assert_eq!(app.view().focus, Some(keys[2].clone()));
+}
+
+#[test]
+fn a_place_gone_back_to_has_what_now_holds_the_place_of_a_row_gone_with_others_above_it() {
+    let (mut app, elsewhere, keys) = five_listed();
+    app.send(Event::Open(Place::Tasks));
+    app.send(Event::Focus(keys[2].clone()));
+    app.send(Event::Open(Place::Review));
+    for gone in [0, 2] {
+        elsewhere.trash_task(&keys[gone]).unwrap();
+    }
+    app.session.tick();
+    app.send(Event::Open(Place::Tasks));
+    assert_eq!(app.view().focus, Some(keys[3].clone()));
+}
+
+#[test]
+fn a_sidebar_row_gone_with_others_above_it_leaves_the_one_after_it_in_hand() {
+    let mut app = App::new();
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    for name in ["Calls", "Errands", "Garden", "Writing"] {
+        elsewhere.add_label(name).unwrap();
+    }
+    app.session.tick();
+    let garden = sidebar_key(&app, "Garden");
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, garden));
+    for name in ["Calls", "Errands", "Garden"] {
+        elsewhere.delete_label(name).unwrap();
+    }
+    app.session.tick();
+    assert_eq!(app.view().sidebar_held.focus, Some(sidebar_key(&app, "Writing")));
+}
+
+#[test]
+fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand() {
+    let mut app = App::new();
+    for line in ["One", "Two @home", "Three", "Four @home", "Five @home"] {
+        app.add(line);
+    }
+    app.send(Event::Focus(app.id_of("Three")));
+    app.send(Event::Filter("@home".to_owned()));
+    assert_eq!(app.titles(), ["Two", "Four", "Five"]);
+    assert_eq!(app.view().focus, Some(app.id_of("Five")), "third, as Three was");
+}

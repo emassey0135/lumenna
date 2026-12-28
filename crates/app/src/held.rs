@@ -2,6 +2,8 @@
 //! devices — kept as the main list's is: the same row after a change if it is still shown, else
 //! whatever now holds its place, and a landing count a shell moves focus by.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Screen;
@@ -38,13 +40,39 @@ pub enum ActingOn {
     Settings,
 }
 
+/// The place of a row in hand, kept for when it goes: the rows above it, nearest last. Its place
+/// is just after the nearest of them still shown, however many went or came above it meanwhile;
+/// what was put right there has it.
+#[derive(Debug, Default, Clone)]
+pub struct Spot(Vec<String>);
+
+impl Spot {
+    /// The place of the row at `at` among `keys`.
+    pub(crate) fn of(keys: &[String], at: usize) -> Self {
+        Self(keys[..at].to_vec())
+    }
+
+    /// Where among `keys` the row now in this place is: the first where none above it is left, the
+    /// last where nothing comes after, none in an empty list.
+    pub(crate) fn now_at(&self, keys: &[String]) -> Option<usize> {
+        let at: HashMap<&String, usize> = keys.iter().enumerate().map(|(at, key)| (key, at)).collect();
+        let after = self.0.iter().rev().find_map(|above| at.get(above)).map_or(0, |above| above + 1);
+        Some(after.min(keys.len().checked_sub(1)?))
+    }
+
+    /// The place as far down `keys`, another listing than the one it was kept in.
+    pub(crate) fn as_far_down(&self, keys: &[String]) -> Self {
+        Self::of(keys, self.0.len().min(keys.len()))
+    }
+}
+
 /// One side list's row in hand, as the model keeps it.
 #[derive(Debug, Default, Clone)]
 pub struct Held {
     /// The row in hand, by key: a sidebar entry's `key`, a reminder's `id`, a device's `node_id`.
     pub key: Option<String>,
     /// Where it was among the rows shown, for when it goes.
-    pub position: usize,
+    pub spot: Spot,
     /// Counted: each time the app moves the row itself.
     pub landing: u32,
 }
@@ -65,20 +93,18 @@ impl Held {
     pub(crate) fn hold(&mut self, key: &str, keys: &[String]) {
         self.key = Some(key.to_owned());
         if let Some(at) = keys.iter().position(|k| k == key) {
-            self.position = at;
+            self.spot = Spot::of(keys, at);
         }
     }
 
     /// Keeps the row in hand after `keys` changed: the same row, else the one now in its place.
     pub(crate) fn settle(&mut self, keys: &[String]) {
-        if self.key.is_none() {
-            return;
+        let Some(key) = &self.key else { return };
+        let at = keys.iter().position(|k| k == key).or_else(|| self.spot.now_at(keys));
+        self.key = at.map(|at| keys[at].clone());
+        if let Some(at) = at {
+            self.spot = Spot::of(keys, at);
         }
-        if let Some(at) = self.key.as_ref().and_then(|key| keys.iter().position(|k| k == key)) {
-            self.position = at;
-            return;
-        }
-        self.key = keys.get(self.position.min(keys.len().saturating_sub(1))).cloned();
     }
 
     pub(crate) fn view(&self) -> HeldView {

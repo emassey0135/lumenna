@@ -728,7 +728,7 @@ impl Lumenna {
         // Where focus goes is the app's to say; the shell moves it only when this moves. Not when
         // the person reports moving, or a late answer would pull them back; always after a
         // write, whose rows a shell redraws.
-        let before = model.focus.clone();
+        let (before, spot) = (model.focus.clone(), model.spot.clone());
         let place = model.place.clone();
         let reported = matches!(event, Event::Focus(_));
         let wrote = matches!(event, Event::Wrote(..) | Event::Answered(HostAnswer::Imported(..)));
@@ -771,7 +771,7 @@ impl Lumenna {
         // The person's own row put back is where focus is already: nothing lands.
         let put_back = moved_since && model.place == place && before.is_some();
         if put_back {
-            model.focus = before.clone();
+            (model.focus, model.spot) = (before.clone(), spot);
             model.settle();
         }
         model.settle_sides(wrote, side_before.as_deref());

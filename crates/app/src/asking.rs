@@ -518,7 +518,7 @@ impl Lumenna {
         if reads {
             model.read = model.filter.clone();
         }
-        model.settle();
+        model.settle_filtered();
         render()
     }
 

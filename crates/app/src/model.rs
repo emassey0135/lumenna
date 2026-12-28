@@ -11,6 +11,7 @@ use lumenna_records::Action;
 use lumenna_records::places::Place;
 
 use crate::asking::Open;
+use crate::held::Spot;
 use crate::host::{Arrival, For, Writing};
 use crate::{Announce, DayView, Effect, Event, Item, blockform, day, details, due, list, network, proposal, settings, typing, view};
 
@@ -93,7 +94,7 @@ pub struct Screen {
     /// The row in hand, by identifier.
     pub focus: Option<String>,
     /// Where it was in the rows shown, for whatever takes its place if it goes.
-    pub position: usize,
+    pub spot: Spot,
     /// Rows folded away, by identifier.
     pub folded: BTreeSet<String>,
     /// The question open, if any.
@@ -367,26 +368,18 @@ impl Screen {
         Some(Rows { shown })
     }
 
-    /// Keeps the row in hand where the person left it, after the list changed under it.
+    /// Keeps the row in hand where the person left it, after the list changed under it: the same
+    /// row, else whatever now holds its place ([`Spot`]).
     pub(crate) fn settle(&mut self) {
         let Some(rows) = self.rows() else { return };
-        let keys: Vec<&String> = rows.shown.iter().map(|(key, _)| key).collect();
-        if let Some(at) = self.focus.as_ref().and_then(|focus| keys.iter().position(|key| *key == focus)) {
-            self.position = at;
-            return;
-        }
+        let keys: Vec<String> = rows.shown.into_iter().map(|(key, _)| key).collect();
+        let find = |wanted: &str| keys.iter().position(|key| key == wanted);
         // One of several rows of a record, the first of them gone: the record's own is there still.
-        if let Some(at) = self.focus.as_ref().and_then(|focus| keys.iter().position(|key| *key == list::record_of(focus))) {
-            self.position = at;
-            self.focus = Some(keys[at].clone());
-            return;
-        }
-        match keys.len().checked_sub(1) {
-            Some(last) => {
-                self.position = self.position.min(last);
-                self.focus = Some(keys[self.position].clone());
-            }
-            None => self.focus = None,
+        let same = self.focus.as_ref().and_then(|focus| find(focus).or_else(|| find(list::record_of(focus))));
+        let at = same.or_else(|| self.spot.now_at(&keys));
+        self.focus = at.map(|at| keys[at].clone());
+        if let Some(at) = at {
+            self.spot = Spot::of(&keys, at);
         }
     }
 
@@ -446,7 +439,7 @@ impl Screen {
     /// next key the main list's, whatever side list was acted from.
     fn leave(&mut self) {
         if let Some(from) = self.place.clone() {
-            let left = Left { focus: self.focus.take(), position: self.position, filter: self.filter.take(), read: self.read.take() };
+            let left = Left { focus: self.focus.take(), spot: self.spot.clone(), filter: self.filter.take(), read: self.read.take() };
             self.left.insert(from, left);
         }
         self.home = false;
@@ -467,7 +460,7 @@ impl Screen {
         self.filter = kept.filter;
         self.read = kept.read;
         self.focus = kept.focus;
-        self.position = kept.position;
+        self.spot = kept.spot;
         self.day = None;
         if first_today && let Some(view) = self.day_view() {
             self.day_opened = true;
@@ -478,17 +471,25 @@ impl Screen {
         self.settle();
     }
 
+    /// Keeps the row in hand as the place is filtered: the same row, else the one as far down, since
+    /// a filter typed lists other rows rather than changing these.
+    pub(crate) fn settle_filtered(&mut self) {
+        let keys: Vec<String> = self.rows().map(|rows| rows.shown.into_iter().map(|(key, _)| key).collect()).unwrap_or_default();
+        // With nothing listed the place is kept, for the filter as it is typed on.
+        if !keys.is_empty() {
+            self.spot = self.spot.as_far_down(&keys);
+        }
+        self.settle();
+    }
+
     /// Puts `key` in hand, if it is shown.
     pub(crate) fn hold(&mut self, key: &str) -> bool {
         let Some(rows) = self.rows() else { return false };
-        match rows.shown.iter().position(|(k, _)| k == key) {
-            Some(at) => {
-                self.focus = Some(key.to_owned());
-                self.position = at;
-                true
-            }
-            None => false,
-        }
+        let keys: Vec<String> = rows.shown.into_iter().map(|(key, _)| key).collect();
+        let Some(at) = keys.iter().position(|k| k == key) else { return false };
+        self.focus = Some(key.to_owned());
+        self.spot = Spot::of(&keys, at);
+        true
     }
 
     /// Puts the task `id` in hand where it is listed: among the tasks, else in its project (one
@@ -591,7 +592,7 @@ impl Screen {
             self.focus = focus;
             return render();
         }
-        self.position = 0;
+        self.spot = Spot::default();
         self.settle();
         let summary = self.day_view().map(|view| view.summary).unwrap_or_default();
         render().and(Command::notify_shell(Announce { text: summary, heading: true, screen: 0, refusal: false }).into())
@@ -604,7 +605,7 @@ pub struct Left {
     /// The row in hand.
     pub focus: Option<String>,
     /// Where it was in the rows shown, for whatever takes its place if it has gone since.
-    pub position: usize,
+    pub spot: Spot,
     /// The filter typed above the list.
     pub filter: Option<String>,
     /// The last filter typed that read.
