@@ -555,7 +555,7 @@ impl App {
         // Once the app is still the details are drawn as it holds them now: this turn may be from
         // before the last typing, with others still in the window's queue.
         let mut typing = if still { self.detail.draw(&now, &self.crux.lines(), true) } else { self.detail.draw(&turn.view, &turn.lines, false) };
-        let list = self.task_list().filter(|list| turn.view.place.as_ref() == Some(&list.place));
+        let list = self.task_list().filter(|list| turn.view.place.as_ref().is_some_and(|place| place.id() == list.place().id()));
         if let Some(list) = &list {
             list.draw(self, &turn.view, &turn.lines, landed);
         }
@@ -629,7 +629,7 @@ impl App {
         }
     }
 
-    /// Where the app went by itself — a place renamed, merged or deleted, the day — the window
+    /// Where the app went by itself — a place merged or deleted, the day — the window
     /// goes too. Judged by where the app is now: a turn made before the person opened a place
     /// still names the one they left.
     fn follow_place(&self) {
@@ -637,14 +637,25 @@ impl App {
     }
 
     fn follow(&self, place: Option<Place>) {
-        if let Some(now) = place
-            && self.place_shown().as_ref() != Some(&now)
-        {
-            // Focus in the list of a place renamed elsewhere stays in it, by its new name.
-            let had_focus = controls::within(self.panes[1], controls::focused());
-            self.present(now);
-            if had_focus && let Some(content) = self.content() {
-                controls::focus(content.view().focus_target());
+        let Some(now) = place else { return };
+        match self.place_shown() {
+            Some(shown) if shown.id() == now.id() => {
+                // Renamed, here or elsewhere: the same list, focus and what is typed in it left
+                // alone.
+                if shown != now
+                    && let Some(list) = self.task_list()
+                {
+                    self.set_title(&now.title());
+                    list.rename(now);
+                }
+            }
+            _ => {
+                // Focus in the list of a place that has gone goes to the list shown instead.
+                let had_focus = controls::within(self.panes[1], controls::focused());
+                self.present(now);
+                if had_focus && let Some(content) = self.content() {
+                    controls::focus(content.view().focus_target());
+                }
             }
         }
     }
@@ -876,7 +887,7 @@ impl App {
     /// The place the middle pane shows.
     pub fn place_shown(&self) -> Option<Place> {
         Some(match self.content()? {
-            Content::Tasks(list) => list.place.clone(),
+            Content::Tasks(list) => list.place(),
             Content::Day(_) => Place::Today,
             Content::Blocks(_) => Place::Blocks,
         })
@@ -1157,6 +1168,9 @@ impl App {
     /// Done on a task done; and greys what the row in hand or the day shown does not offer
     /// (`ViewModel::commands`), or the details' task while focus is there (`DetailsView::commands`).
     fn name_menu(&self, popup: HMENU) {
+        if self.sidebar.held().is_some() {
+            self.sidebar.hold(self);
+        }
         let view = self.crux.view();
         let today = self.day().is_some();
         let commands = view.details.as_ref().filter(|_| self.in_details()).map_or(&view.commands, |details| &details.commands);
@@ -1215,8 +1229,8 @@ impl App {
     }
 
     /// A command of the core's table, by its id (`keys::COMMANDS`): the window's own, or handed
-    /// to the app as its key (`Key`, or `KeyOn` the details where focus is there), what it runs the
-    /// core's.
+    /// to the app as its key (`Key`, or `KeyOn` the details or the place where focus is there), what
+    /// it runs the core's.
     fn run_command(&self, id: &str) {
         let in_details = self.in_details();
         match id {
@@ -1267,7 +1281,11 @@ impl App {
                 }
                 // A row command: the details' task's where focus is there, else the app's to place,
                 // the row in hand's first; the app runs it, or says why not.
-                Runs::Row(_) if in_details => self.crux.send(ShellEvent::KeyOn(ActingOn::Details, id.to_owned())),
+                Runs::Row(_) if in_details => {
+                    self.detail.keep(self);
+                    self.crux.send(ShellEvent::KeyOn(ActingOn::Details, id.to_owned()));
+                }
+                Runs::Row(_) if let Some(place) = self.sidebar.held() => self.crux.send(ShellEvent::KeyOn(place, id.to_owned())),
                 Runs::Row(_) | Runs::App | Runs::Shell => self.crux.send(ShellEvent::Key(id.to_owned())),
             },
         }

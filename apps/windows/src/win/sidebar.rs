@@ -15,7 +15,7 @@ use lumenna_ffi::ShellEvent;
 use lumenna_records::{ActionKind, Offered};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::UI::Controls::{
-    NMHDR, NMTREEVIEWW, NMTVKEYDOWN, TVIS_EXPANDED, TVN_ITEMEXPANDEDW, TVN_KEYDOWN, TVN_SELCHANGEDW,
+    NM_SETFOCUS, NMHDR, NMTREEVIEWW, NMTVKEYDOWN, TVIS_EXPANDED, TVN_ITEMEXPANDEDW, TVN_KEYDOWN, TVN_SELCHANGEDW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_F2};
 
@@ -34,6 +34,8 @@ pub struct Sidebar {
     shown: RefCell<String>,
     /// The landing count of the sidebar's row in hand when last drawn.
     landing: Cell<u32>,
+    /// Whether a row here was put in hand since the main list's last was.
+    acting: Cell<bool>,
     /// A row the tree itself just folded or unfolded, which the tree has already said.
     pub folded_by_tree: Cell<bool>,
 }
@@ -45,6 +47,7 @@ impl Sidebar {
             entries: RefCell::new(Vec::new()),
             shown: RefCell::new(String::new()),
             landing: Cell::new(0),
+            acting: Cell::new(false),
             folded_by_tree: Cell::new(false),
         }
     }
@@ -101,6 +104,28 @@ impl Sidebar {
         }
     }
 
+    /// Puts the row selected in hand here, for what is done next.
+    pub fn hold(&self, app: &App) {
+        if let Some(entry) = self.selected() {
+            app.crux.send(ShellEvent::Hold(Side::Sidebar, entry.key()));
+            self.acting.set(true);
+        }
+    }
+
+    /// The row selected, as what a command is for, while focus is here.
+    pub fn held(&self) -> Option<ActingOn> {
+        (controls::focused() == self.tree.hwnd).then(|| self.selected()).flatten().map(|entry| ActingOn::Held(Side::Sidebar, entry.key()))
+    }
+
+    /// Focus came into the main list: its row is in hand again, if one here was.
+    pub fn left(&self, app: &App) {
+        if self.acting.take()
+            && let Some(key) = app.crux.view().focus
+        {
+            app.crux.send(ShellEvent::Focus(key));
+        }
+    }
+
     fn selected(&self) -> Option<SidebarEntry> {
         let index = self.tree.selected()?;
         self.entries.borrow().get(index).cloned()
@@ -112,14 +137,19 @@ impl Sidebar {
         }
         match header.code {
             TVN_SELCHANGEDW if !self.tree.busy() => {
-                if let Some(entry) = self.selected() {
-                    app.crux.send(ShellEvent::Hold(Side::Sidebar, entry.key()));
-                    if let SidebarKind::Place(place) = entry.kind
-                        && app.place_shown().as_ref() != Some(&place)
-                    {
-                        app.show_place(place);
-                    }
+                if let Some(entry) = self.selected()
+                    && let SidebarKind::Place(place) = entry.kind
+                    && app.place_shown().is_none_or(|shown| shown.id() != place.id())
+                {
+                    app.show_place(place);
                 }
+                // After the place opens, which puts its own list's row in hand.
+                self.hold(app);
+                Some(0)
+            }
+            // Come back to with no move made, the row there is in hand again.
+            NM_SETFOCUS if !self.tree.busy() => {
+                self.hold(app);
                 Some(0)
             }
             TVN_ITEMEXPANDEDW if !self.tree.busy() => {
@@ -136,8 +166,8 @@ impl Sidebar {
                     // holds to fold it: the selected one is held again after.
                     let selected = self.selected().map(|selected| selected.key()).filter(|selected| *selected != entry.key());
                     self.act(app, &entry, action);
-                    if let Some(selected) = selected {
-                        app.crux.send(ShellEvent::Hold(Side::Sidebar, selected));
+                    if selected.is_some() {
+                        self.hold(app);
                     }
                 }
                 Some(0)

@@ -15,7 +15,7 @@ use lumenna_ffi::ShellEvent;
 use lumenna_records::{ActionKind, Offered};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::UI::Controls::{
-    NM_TVSTATEIMAGECHANGING, NMHDR, NMTREEVIEWW, NMTVKEYDOWN, NMTVSTATEIMAGECHANGING, TVIS_EXPANDED, TVN_ITEMEXPANDEDW,
+    NM_SETFOCUS, NM_TVSTATEIMAGECHANGING, NMHDR, NMTREEVIEWW, NMTVKEYDOWN, NMTVSTATEIMAGECHANGING, TVIS_EXPANDED, TVN_ITEMEXPANDEDW,
     TVN_KEYDOWN, TVN_SELCHANGEDW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_SPACE};
@@ -123,6 +123,10 @@ impl<R: Clone> Rows<R> {
             return None;
         }
         match header.code {
+            NM_SETFOCUS => {
+                app.sidebar.left(app);
+                Some(0)
+            }
             TVN_SELCHANGEDW if !self.tree.busy() => {
                 if let Some(key) = self.selected_key() {
                     app.crux.send(ShellEvent::Focus(key));
