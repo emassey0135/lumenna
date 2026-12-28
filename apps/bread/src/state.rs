@@ -4,17 +4,18 @@
 //! thread through its `Sender`, in order; the screens read the view again after it, as after
 //! everything that happens.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use bread_ui::{Ctx, FormKey, ScreenKey, Sender};
+use bread_ui::{Ctx, FormKey, Item, ScreenKey, Sender};
 use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
 use lumenna_app::screen::{ScreenChange, ScreenView, said_together};
 use lumenna_app::words::{ShellWords, ThisDevice};
-use lumenna_app::{Abilities, Capitals, ViewModel};
+use lumenna_app::{Abilities, Capitals, HeldView, Side, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::proposals::TimeStyle;
 
@@ -23,6 +24,25 @@ const PLATFORM: &str = "bread";
 
 /// How long what the app says stays on the display, unless a key takes it away first.
 pub const MESSAGE_TIME: Duration = Duration::from_secs(4);
+
+/// A list of the app's as a screen shows it, whose row in hand is the app's too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum List {
+    /// The place's, the main list.
+    Place,
+    /// One beside it: Home's places, a reminder list, the devices, the reminders due.
+    Side(Side),
+}
+
+/// A list's row in hand as this last had it.
+#[derive(Default)]
+struct Followed {
+    /// The count of landings followed; none for a list newly shown, which opens on its row in hand.
+    landing: Option<u32>,
+    focus: Option<String>,
+    /// Whether the person is on a row of this app's own instead, under the list's (Home's Undo).
+    own: bool,
+}
 
 /// The app, and the turn the screens draw.
 pub struct Lumenna {
@@ -37,8 +57,12 @@ pub struct Lumenna {
     pub lines: Lines,
     pub described: ScreenView,
     seq: u32,
-    /// The view's `landing` last followed: the app moved the row in hand when it rises.
-    landing: u32,
+    /// The list on the screen in front, if it shows one of the app's.
+    front: Option<List>,
+    /// Each list shown, as its row in hand was last followed.
+    followed: HashMap<List, Followed>,
+    /// The rows last drawn, by key.
+    drawn: RefCell<Vec<String>>,
     /// Every fixed word the screens show, in sentence case.
     pub words: ShellWords,
     /// A place the app showed, over Home: until it is, Home's last place is no move of its own.
@@ -105,7 +129,9 @@ impl Lumenna {
             lines,
             described,
             seq: 0,
-            landing: 0,
+            front: None,
+            followed: HashMap::new(),
+            drawn: RefCell::default(),
             words,
             awaiting_home: true,
             place_shown: false,
@@ -175,12 +201,7 @@ impl Lumenna {
         for file in turn.files {
             crate::files::save(ui, file);
         }
-        if self.view.landing != self.landing {
-            self.landing = self.view.landing;
-            if let Some(key) = self.held() {
-                ui.land(key);
-            }
-        }
+        self.land(ui);
         let reasons: Vec<String> = self
             .described
             .changes
@@ -227,9 +248,76 @@ impl Lumenna {
         }
     }
 
-    /// The row in hand on the screen shown: Home's is the sidebar's.
-    fn held(&self) -> Option<String> {
-        if self.view.home.is_some() { self.view.sidebar_held.focus.clone() } else { self.view.focus.clone() }
+    /// The screen of `list` came to the front: its row in hand is `at`, else the app's.
+    pub fn show(&mut self, ui: &mut Ctx<Lumenna>, list: List, at: Option<String>) {
+        self.front = Some(list);
+        if let Some(key) = at {
+            let landing = self.held(list).landing;
+            *self.followed.entry(list).or_default() = Followed { landing: Some(landing), focus: Some(key.clone()), own: false };
+            ui.land(key);
+        } else {
+            self.land(ui);
+        }
+    }
+
+    /// The screen of `list` closed: opened again, it opens on the row in hand.
+    pub fn left(&mut self, list: List) {
+        self.followed.remove(&list);
+    }
+
+    /// The person moved to the row `key` of `list`, or to one of this app's own under it (none).
+    pub fn moved(&mut self, list: List, key: Option<&str>) {
+        let followed = self.followed.entry(list).or_default();
+        followed.own = key.is_none();
+        let Some(key) = key.map(str::to_owned) else { return };
+        followed.focus = Some(key.clone());
+        self.send(match list {
+            List::Place => ShellEvent::Focus(key),
+            List::Side(side) => ShellEvent::Hold(side, key),
+        });
+    }
+
+    /// The rows of the screen in front, as they are drawn.
+    pub fn drawing(&self, items: &[Item<Lumenna>]) {
+        *self.drawn.borrow_mut() = items.iter().map(|item| item.key.clone()).collect();
+    }
+
+    /// `list`'s row in hand, as the app has it.
+    fn held(&self, list: List) -> HeldView {
+        match list {
+            List::Place => HeldView { focus: self.view.focus.clone(), landing: self.view.landing },
+            List::Side(Side::Sidebar) => self.view.sidebar_held.clone(),
+            List::Side(Side::Reminders) => self.view.reminders_held.clone(),
+            List::Side(Side::Devices) => self.view.devices_held.clone(),
+            List::Side(Side::Due) => self.view.due_held.clone(),
+        }
+    }
+
+    /// Puts the reader on the row in hand of the list in front, where the app moved it (its count of
+    /// landings rose): a list under another screen is followed once it is in front again. On a row of
+    /// this app's own the person stays, unless what they did there put another of the list's in hand.
+    fn land(&mut self, ui: &mut Ctx<Lumenna>) {
+        let Some(list) = self.front else { return };
+        let held = self.held(list);
+        let followed = self.followed.entry(list).or_default();
+        if followed.landing == Some(held.landing) {
+            return;
+        }
+        let stays = followed.own && followed.focus == held.focus;
+        followed.landing = Some(held.landing);
+        followed.focus.clone_from(&held.focus);
+        let Some(key) = held.focus.filter(|_| !stays) else { return };
+        let key = if list == List::Side(Side::Devices) { crate::devices::row_key(&key) } else { key };
+        if !self.drawn.borrow().contains(&key) {
+            // bread-ui puts the cursor only on a row drawn already: again once this one is.
+            let key = key.clone();
+            ui.sender().send(move |lumenna: &mut Lumenna, ui| {
+                if lumenna.front == Some(list) {
+                    ui.land(key);
+                }
+            });
+        }
+        ui.land(key);
     }
 
     /// The app's own moves between Home and a place: a place Home opened is shown over it.
@@ -275,6 +363,8 @@ impl Lumenna {
     /// Shows `screen` over the others.
     pub fn push(&mut self, ui: &mut Ctx<Lumenna>, screen: impl bread_ui::Screen<Lumenna> + 'static) {
         let key = ui.push(screen);
+        // Until it says which list it shows, as it comes to the front.
+        self.front = None;
         crate::log::log(format!("push {key:?} over_home={:?}", self.over_home));
         if self.over_home.is_none() {
             self.over_home = Some(key);

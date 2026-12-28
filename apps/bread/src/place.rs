@@ -8,21 +8,25 @@ use lumenna_ffi::ShellEvent;
 
 use crate::menus;
 use crate::rows;
-use crate::state::Lumenna;
+use crate::state::{List, Lumenna};
 
 pub struct PlaceScreen;
 
 impl Screen<Lumenna> for PlaceScreen {
     fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
-        if lumenna.view.day.is_some() {
-            return View::List { items: day(lumenna), empty: String::new() };
-        }
-        let empty = lumenna.view.list.as_ref().map(|list| list.refusal.clone().unwrap_or_else(|| list.empty.clone())).unwrap_or_default();
-        View::List { items: list(lumenna), empty }
+        let shown = lumenna.view.list.as_ref().filter(|_| lumenna.view.day.is_none());
+        let empty = shown.map(|list| list.refusal.clone().unwrap_or_else(|| list.empty.clone())).unwrap_or_default();
+        let items = if lumenna.view.day.is_some() { day(lumenna) } else { list(lumenna) };
+        lumenna.drawing(&items);
+        View::List { items, empty }
     }
 
     fn loaded(&self, lumenna: &Lumenna) -> bool {
         lumenna.view.list.is_some() || lumenna.view.day.is_some()
+    }
+
+    fn on_top(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.show(ui, List::Place, None);
     }
 
     fn menu(&self, lumenna: &Lumenna, in_hand: Option<&str>) -> Option<Vec<MenuItem<Lumenna>>> {
@@ -38,13 +42,12 @@ impl Screen<Lumenna> for PlaceScreen {
     }
 
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
-        if let Some(key) = key {
-            lumenna.send(ShellEvent::Focus(key.to_owned()));
-        }
+        lumenna.moved(List::Place, key);
     }
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         lumenna.place_shown = false;
+        lumenna.left(List::Place);
         lumenna.closed_screen(ui);
     }
 }

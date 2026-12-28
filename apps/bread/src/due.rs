@@ -15,7 +15,7 @@ use lumenna_app::{ActingOn, DueEvent, Side};
 use lumenna_ffi::ShellEvent;
 
 use crate::menus;
-use crate::state::Lumenna;
+use crate::state::{List, Lumenna};
 
 /// How often to look for what came due.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
@@ -69,7 +69,7 @@ pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| match answer {
             Some(true) => {
                 ui.focus(lumenna.activity);
-                open(lumenna, ui);
+                open_at(lumenna, ui, Some(id.clone()));
                 lumenna.send(ShellEvent::Hold(Side::Due, id.clone()));
             }
             Some(false) => lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: "dismiss".to_owned() })),
@@ -91,13 +91,20 @@ fn asked(due: &lumenna_app::Due) -> bool {
 
 /// The reminders due, looked back for over the last day by the app's own clock as the list opens.
 pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    open_at(lumenna, ui, None);
+}
+
+/// The reminders due, on the reminder `at`.
+fn open_at(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, at: Option<String>) {
     lumenna.send(ShellEvent::Due(DueEvent::LookBack));
-    lumenna.push(ui, DueScreen { shown: false });
+    lumenna.push(ui, DueScreen { shown: false, at });
 }
 
 struct DueScreen {
     /// Whether any has been shown, so that the last dealt with closes the list.
     shown: bool,
+    /// The reminder to open on.
+    at: Option<String>,
 }
 
 impl Screen<Lumenna> for DueScreen {
@@ -105,7 +112,7 @@ impl Screen<Lumenna> for DueScreen {
         if !lumenna.view.due.is_empty() {
             self.shown = true;
         }
-        let items = lumenna
+        let items: Vec<_> = lumenna
             .view
             .due
             .iter()
@@ -129,6 +136,7 @@ impl Screen<Lumenna> for DueScreen {
                 menus::with_letters(item, Some(&ActingOn::Held(Side::Due, due.id.clone())), &[])
             })
             .collect();
+        lumenna.drawing(&items);
         View::List { items, empty: lumenna.words.braille.nothing_due.clone() }
     }
 
@@ -136,13 +144,16 @@ impl Screen<Lumenna> for DueScreen {
         !(self.shown && lumenna.view.due.is_empty())
     }
 
+    fn on_top(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.show(ui, List::Side(Side::Due), self.at.take());
+    }
+
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
-        if let Some(key) = key {
-            lumenna.send(ShellEvent::Hold(Side::Due, key.to_owned()));
-        }
+        lumenna.moved(List::Side(Side::Due), key);
     }
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.left(List::Side(Side::Due));
         lumenna.closed_screen(ui);
     }
 }

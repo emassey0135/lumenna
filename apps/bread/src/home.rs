@@ -8,7 +8,7 @@ use lumenna_ffi::ShellEvent;
 
 use crate::menus;
 use crate::rows;
-use crate::state::Lumenna;
+use crate::state::{List, Lumenna};
 
 #[derive(Default)]
 pub struct HomeScreen {
@@ -17,7 +17,9 @@ pub struct HomeScreen {
 
 impl Screen<Lumenna> for HomeScreen {
     fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
-        View::List { items: items(lumenna), empty: String::new() }
+        let items = items(lumenna);
+        lumenna.drawing(&items);
+        View::List { items, empty: String::new() }
     }
 
     fn loaded(&self, lumenna: &Lumenna) -> bool {
@@ -34,6 +36,7 @@ impl Screen<Lumenna> for HomeScreen {
         // Back from a place, or opening: Home is asked for again.
         lumenna.awaiting_home = true;
         lumenna.send(ShellEvent::Home);
+        lumenna.show(ui, List::Side(Side::Sidebar), None);
     }
 
     fn menu(&self, lumenna: &Lumenna, in_hand: Option<&str>) -> Option<Vec<MenuItem<Lumenna>>> {
@@ -46,9 +49,7 @@ impl Screen<Lumenna> for HomeScreen {
     }
 
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
-        if let Some(key) = key.filter(|key| !key.starts_with("action:")) {
-            lumenna.send(ShellEvent::Hold(Side::Sidebar, key.to_owned()));
-        }
+        lumenna.moved(List::Side(Side::Sidebar), key.filter(|key| !key.starts_with("action:")));
     }
 
     fn foreground(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, foreground: bool) {

@@ -8,7 +8,7 @@ use lumenna_app::{ActingOn, DevicesEvent, PairEvent, Side};
 use lumenna_ffi::ShellEvent;
 
 use crate::{menus, rows};
-use crate::state::Lumenna;
+use crate::state::{List, Lumenna};
 
 /// The devices, from anywhere: pairing opened as this reader calls itself.
 pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
@@ -49,25 +49,38 @@ fn pair(event: PairEvent) -> ShellEvent {
     ShellEvent::Devices(DevicesEvent::Pair(event))
 }
 
+/// What a device's row is known by here before its own key, among this screen's other rows.
+const DEVICE: &str = "device:";
+
+/// The row of the device `node_id`.
+pub fn row_key(node_id: &str) -> String {
+    format!("{DEVICE}{node_id}")
+}
+
 struct DevicesScreen;
 
 impl Screen<Lumenna> for DevicesScreen {
     fn view(&mut self, lumenna: &Lumenna) -> View<Lumenna> {
-        View::List { items: items(lumenna), empty: String::new() }
+        let items = items(lumenna);
+        lumenna.drawing(&items);
+        View::List { items, empty: String::new() }
     }
 
     fn loaded(&self, lumenna: &Lumenna) -> bool {
         lumenna.view.devices.is_some()
     }
 
+    fn on_top(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.show(ui, List::Side(Side::Devices), None);
+    }
+
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
-        if let Some(key) = key.and_then(|key| key.strip_prefix("device:")) {
-            lumenna.send(ShellEvent::Hold(Side::Devices, key.to_owned()));
-        }
+        lumenna.moved(List::Side(Side::Devices), key.and_then(|key| key.strip_prefix(DEVICE)));
     }
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         lumenna.send(pair(PairEvent::Cancel));
+        lumenna.left(List::Side(Side::Devices));
         lumenna.closed_screen(ui);
     }
 }
@@ -85,7 +98,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let said = lumenna.lines.devices.get(index).map_or_else(|| device.name.clone(), |line| line.text.clone());
         let on = ActingOn::Held(Side::Devices, device.node_id.clone());
         let opening = on.clone();
-        let item = Item::new(format!("device:{}", device.node_id), said).open(move |lumenna: &mut Lumenna, _| {
+        let item = Item::new(row_key(&device.node_id), said).open(move |lumenna: &mut Lumenna, _| {
             rows::open(lumenna, &opening);
         });
         items.push(menus::with_letters(rows::with_actions(item, &on, &device.offered), Some(&on), &device.offered));

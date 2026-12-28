@@ -837,6 +837,12 @@ fn projects_on_the_menu_opens_home_on_them_unfolded() {
     assert_eq!((entry.title.as_str(), entry.expanded), ("Projects", Some(true)));
 }
 
+/// The row of the list in front the reader's cursor was last put on, by the words it starts with.
+fn cursor_row(flow: &Flow) -> String {
+    let at = flow.reader.cursor.expect("the cursor was put on a row");
+    flow.rows()[at].split(',').next().unwrap_or_default().to_owned()
+}
+
 #[test]
 fn a_menu_command_chosen_for_a_row_gone_since_leaves_the_next_alone() {
     let mut flow = Flow::start();
@@ -923,4 +929,100 @@ fn space_with_s_on_a_place_of_home_opens_settings_once() {
     flow.focus("Tasks");
     flow.key(Key::space('s'));
     assert!(flow.rows().iter().any(|row| row.starts_with("Planning")), "and again: {:?}", flow.rows());
+}
+
+#[test]
+fn a_project_made_on_home_is_put_in_hand_there() {
+    let mut flow = Flow::start();
+    flow.focus("Projects");
+    flow.reader.cursor = None;
+    let new = flow.lumenna.view.sidebar.iter().find(|entry| entry.title == "Projects").and_then(|entry| entry.offered.first()).cloned().expect("New Project");
+    let on = lumenna_app::ActingOn::Held(lumenna_app::Side::Sidebar, flow.lumenna.view.sidebar_held.focus.clone().expect("a row"));
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(on, new));
+    flow.settle();
+    flow.type_line("Work");
+    assert_eq!(cursor_row(&flow), "Work", "{:?}", flow.rows());
+}
+
+#[test]
+fn undo_pressed_on_home_leaves_the_cursor_on_undo() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.focus("Tasks");
+    flow.reader.cursor = None;
+    flow.enter("Undo");
+    assert_eq!(flow.reader.cursor, None);
+    flow.enter("Redo");
+    assert_eq!(flow.reader.cursor, None);
+}
+
+#[test]
+fn a_new_task_in_a_place_is_put_in_hand_there() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.reader.cursor = None;
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("new-task".to_owned()));
+    flow.settle();
+    flow.type_line("Dust");
+    let held = flow.lumenna.view.focus.clone().expect("a row in hand");
+    let at = flow.lumenna.view.list.as_ref().expect("the list").items.iter().position(|item| item.key == held);
+    assert_eq!(flow.reader.cursor, at, "{:?}", flow.rows());
+}
+
+#[test]
+fn a_place_opened_again_is_on_the_row_it_was_left_on() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Call the bank");
+    flow.exit();
+    flow.reader.cursor = None;
+    flow.enter("Tasks");
+    assert_eq!(cursor_row(&flow), "Call the bank");
+}
+
+#[test]
+fn a_reminder_added_and_the_one_after_one_removed_are_put_in_hand() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk tomorrow at 9am");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let reminders = flow.lumenna.view.list.as_ref().expect("the list").offered.iter().find(|o| o.kind == lumenna_records::ActionKind::Reminders).cloned().expect("Reminders");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(flow.lumenna.view.focus.clone().expect("a row")), reminders));
+    flow.settle();
+    flow.reader.cursor = None;
+    flow.enter("Add");
+    flow.type_line("1h before");
+    let held = |flow: &Flow| {
+        let held = flow.lumenna.view.reminders_held.focus.clone().expect("a reminder in hand");
+        flow.lumenna.view.reminders.as_ref().expect("the list").reminders.iter().position(|reminder| reminder.id == held)
+    };
+    assert!(flow.reader.cursor.is_some(), "{:?}", flow.rows());
+    assert_eq!(flow.reader.cursor, held(&flow), "the one added: {:?}", flow.rows());
+}
+
+#[test]
+fn a_reminder_due_opened_from_its_question_is_the_one_in_hand() {
+    let mut flow = Flow::start();
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    block_begun(&flow.lumenna.device, "Email", -4);
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.lumenna.looked = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(6)).expect("a moment ago");
+    flow.timers();
+    let last = flow.lumenna.view.due.last().expect("two due").text.clone();
+    let question = flow.reader.system.iter().find(|(_, text, _)| *text == last).map(|(id, ..)| *id).expect("asked");
+    flow.event(Event::System { id: question, answer: 1 });
+    flow.settle();
+    assert_eq!(flow.rows().len(), 2);
+    assert_eq!(flow.reader.cursor, Some(1), "{:?}", flow.rows());
+    // Dismissed, what takes its place.
+    let (index, id) = flow.row(&last);
+    flow.focus_at(index, id);
+    flow.reader.cursor = None;
+    flow.key(Key::space('d'));
+    assert_eq!(flow.reader.cursor, Some(0), "{:?}", flow.rows());
 }

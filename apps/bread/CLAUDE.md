@@ -36,6 +36,12 @@ is the SDK's to reach.
   (`ShellEvent::LetterOn`, `KeyOn` for Enter and Space with D), on every list: a row gone since it was
   drawn says so, never acting on the next. Settings' pages and buttons have theirs too. Key help is
   the core's (`key_help`), worded for a reader.
+- **The reader's cursor follows the app's row in hand in every list** (`Lumenna::land`, `List`): the
+  place's, Home's, a reminder list's, the devices' and the reminders due's, each by its own count of
+  landings, as its screen comes to the front and as a turn moves it. A new list screen says which it
+  is (`Lumenna::show` in `on_top`), what it drew (`drawing`), the person's moves (`moved`) and that it
+  closed (`left`). bread-ui puts the cursor only on a row drawn already, so a row the same turn made
+  is landed on again once drawn.
 - **A form's field says its hint on the menu key** (`LiveForm::actions`), the reader's form having
   nowhere else for one; a line asked alone has it in its label.
 - **The clock is Lumenna's own `clock` setting**: the SDK gives an app the reader's language but no
