@@ -165,6 +165,28 @@ final class LumennaWatchUITests: XCTestCase {
         XCTAssertTrue(block.waitForExistence(timeout: 5) || reveal(block).exists)
     }
 
+    /// Which tasks a block is offered is the filter language, whose names a watch cannot complete
+    /// as they are typed: what could finish the last is offered under the line once it is entered.
+    func testABlocksTasksFromIsFinishedByAChoiceAndKeptOnceSaved() throws {
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
+        app.buttons["Today"].tap()
+        reveal(app.buttons["New Block"]).tap()
+        type("Deep work", into: app.textFields["Name"])
+        let from = app.textFields["Tasks from"]
+        reveal(from, form: true)
+        type("#In", into: from)
+        reveal(app.buttons["project Inbox"], form: true).tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        XCTAssertEqual((from.value as? String)?.trimmingCharacters(in: .whitespaces), "#Inbox")
+        reveal(app.buttons["blockForm.save"], form: true).tap()
+        let block = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Deep work'")).firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5) || reveal(block).exists)
+        reveal(block).tap()
+        reveal(app.buttons["Edit Block"]).tap()
+        reveal(from, form: true)
+        XCTAssertEqual((from.value as? String)?.trimmingCharacters(in: .whitespaces), "#Inbox", "kept with the block")
+    }
+
     /// The day's heading offers the day's own actions; Plan the Day opens the phone's screen,
     /// each sitting a switch named by its sentence, and planning closes it when nothing more is
     /// proposed.
