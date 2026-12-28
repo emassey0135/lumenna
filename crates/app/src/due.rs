@@ -64,6 +64,10 @@ pub enum DueEvent {
     },
 }
 
+/// Every button a reminder can have, by `DueButton::id`, in the order each reminder's own
+/// (`Due::buttons`) are in: for a device whose menu or keys are the whole list's rather than a row's.
+pub const BUTTONS: &[&str] = &["carry", "replan", "stop", "low", "dismiss", "snooze"];
+
 /// How far back a list of reminders due looks as it opens (`DueEvent::LookBack`).
 pub const LOOK_BACK_HOURS: i64 = 24;
 
@@ -405,10 +409,18 @@ impl Lumenna {
 
 #[cfg(test)]
 mod tests {
-    use super::covering;
+    use super::{BUTTONS, DueEvent, buttons, covering};
 
     fn look(since: &str, now: Option<&str>) -> (String, Option<String>) {
         (since.to_owned(), now.map(str::to_owned))
+    }
+
+    #[test]
+    fn every_button_a_reminder_can_have_is_listed_in_its_order_and_is_an_event() {
+        let title = &String::new();
+        let every = buttons(Some(title), Some(title), Some(title), Some(title), title, Some(title));
+        assert_eq!(every.iter().map(|button| button.id.as_str()).collect::<Vec<_>>(), BUTTONS);
+        assert!(BUTTONS.iter().all(|button| DueEvent::pressed("reminder", button).is_some()));
     }
 
     #[test]

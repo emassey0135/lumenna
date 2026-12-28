@@ -522,6 +522,13 @@ pub fn due_letter(id: String) -> Option<String> {
     lumenna_app::braille::due_letter(&id).map(str::to_owned)
 }
 
+/// Every button a reminder due can have, by `DueButton::id`, in the order each reminder's own are
+/// in: for a device whose menu or keys are the whole list's.
+#[export]
+pub fn due_buttons() -> Vec<String> {
+    lumenna_app::due::BUTTONS.iter().map(|&button| button.to_owned()).collect()
+}
+
 /// A screen's own command's letter, by the shared table's `id` or `projects`, `labels`,
 /// `filters`, `reminders-due`, `add-task-in`, `new-project-inside`, `new-section`, `read-back`.
 #[export]

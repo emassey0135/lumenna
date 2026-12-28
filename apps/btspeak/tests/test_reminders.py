@@ -349,6 +349,22 @@ class Reminders(unittest.TestCase):
         running = [a for b in self.client.call("plan")["blocks"] for a in b["assignments"] if a["id"] == sitting]
         self.assertFalse(running[0]["running"])
 
+    def test_a_due_reminders_buttons_are_offered_in_the_cores_order_whichever_came_first(self):
+        self.block_at("Deep work", 3)
+        self.store.caught_up()
+        self.session.send(L.ShellEventDue(L.DueEventLookBack()))
+        self.running_today("Essay", 25)
+        self.store.caught_up()
+        self.session.send(L.ShellEventDue(L.DueEventLook(since=self.moment(-60), now=self.moment(25 * 60 + 30))))
+        self.assertEqual([[b.id for b in due.buttons] for due in self.session.view().due], [["dismiss", "snooze"], ["stop", "dismiss"]])
+        script = self.run_script([("back",)], lambda: reminder_lists.due(self.session))
+        menu = script.menus[0]
+        dialog = btspeak_stub._Menu(menu["items"])
+        offered = []
+        for dialog.selection in range(2):
+            offered.append([command.get_label(dialog).split(",")[0] for command in menu["context"] if command.applies(dialog)])
+        self.assertEqual(offered, [["Dismiss", "Snooze 10 minutes"], ["Stop timer", "Dismiss"]])
+
     def test_replan_where_a_reminder_does_not_offer_it_says_why(self):
         self.block_at("Deep work", 3)
         script = self.run_script(
