@@ -19,6 +19,10 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   showing the buffer (`lumenna--draw-listing`), and moved to the row in hand only when the
   view's `landing` or `went` went up (`lumenna--landing`, `lumenna--redraw`). What a turn says goes to
   `lumenna-announce-function`, `lumenna-changed-functions` first with the action that led to it.
+- **A project, a label or a saved filter has a buffer by its identifier**
+  (`lumenna--place-buffer-name`, `lumenna--same-place-p`), since two can share a name: the buffer
+  whose screen shows it already is shown again, renamed as the place now is, and a second of one
+  name is `*Lumenna: Work*<2>`, as Emacs tells buffers apart.
 - **A list's row is known by the app's key** (`Item::key`, the row's `:key`), never its `:id`: a
   task is on two days of Upcoming, and by its `:id` a redraw took point from the later to the
   earlier.
@@ -81,7 +85,7 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   row at point, so a key never runs on the row that took the place of one gone
   (`lumenna-press`), and what it runs (`keys::what_runs`) is never listed here; so do RET on the
   day (`open`) and a task's `b`, `m`, `s` and `w` (`lumenna-define-command`). In a task's own
-  buffer the command goes to the details' task (`Details(Key)`), and a refusal there is the
+  buffer the command names the details' task (`KeyOn(Details, id)`), and a refusal there is the
   details' (`Details(Run)`). `W` stays the row's own action, one Stop Waiting per task waited
   for, so the person chooses which. Sounds key on the
   action's `subject/kind`; a key's is learnt from the question it opens (`asking.action`), so an

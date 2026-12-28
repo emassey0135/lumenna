@@ -70,6 +70,26 @@ until the app has taken it in."
     (lumenna--tick)
     (lumenna--settle)))
 
+(defun lumenna-test--places (title)
+  "The places called TITLE, as the app names them, in the sidebar's order."
+  (delq nil (mapcar (lambda (entry) (and (equal (plist-get entry :title) title) (plist-get (plist-get entry :kind) :Place)))
+                    (append (plist-get (buffer-local-value 'lumenna--view (lumenna--home-buffer)) :sidebar) nil))))
+
+(defun lumenna-test--place (title)
+  "The one place called TITLE, as the app names it."
+  (car (lumenna-test--places title)))
+
+(defun lumenna-test--twin (name)
+  "Make a second project called NAME, as another device making its own would.
+NAME's project is there already; its export is taken in again under an
+identifier of its own."
+  (let* ((exported (plist-get (lumenna-call "export" :format "json") :content))
+         (id (and (string-match (format "\"id\": *\"\\([^\"]+\\)\",[^{}]*\"name\": *\"%s\"" name) exported) (match-string 1 exported)))
+         (file (expand-file-name "twin.json" lumenna-profile)))
+    (with-temp-file file
+      (insert (string-replace id "0190a000-0000-7000-8000-000000000001" exported)))
+    (lumenna-test--seed "import" :file file)))
+
 (defun lumenna-test--goto (text)
   "Point on the line containing TEXT."
   (goto-char (point-min))
@@ -721,6 +741,24 @@ until the app has taken it in."
     (goto-char (point-min))
     (should (search-forward "ship it" nil t))))
 
+(ert-deftest lumenna-two-projects-of-one-name-are-made-one-by-a-key ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Work")
+    (lumenna-test--twin "Work")
+    (lumenna-test--seed "project.add" :name "Garden")
+    (lumenna-projects)
+    (lumenna-test--goto "Work")
+    (should (eq (key-binding "M") 'lumenna-act-merge))
+    (let ((asked nil))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _) (setq asked (mapcar #'car choices)) (car asked))))
+        (lumenna-act-merge))
+      (should (= (length asked) 1)))
+    (should (= (length (lumenna-test--places "Work")) 1))
+    ;; One whose name none shares has nothing to merge with, in the app's words.
+    (lumenna-test--goto "Garden")
+    (should-error (lumenna-act-merge) :type 'user-error)))
+
 (ert-deftest lumenna-labels-merge-and-filters-are-saved-and-requeried ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "ring the bank @calls")
@@ -1020,7 +1058,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
 (ert-deftest lumenna-a-screens-own-actions-are-the-apps-chosen-by-name-and-in-its-menu ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Garden")
-    (lumenna-open-place '(:Project "Garden"))
+    (lumenna-open-place (lumenna-test--place "Garden"))
     (should (equal (mapcar (lambda (item) (aref item 0)) (lumenna--screen-action-menu nil))
                    '("New Task..." "Filter Tasks" "New Project Inside..." "New Section..." "Undo" "Redo")))
     ;; One the app runs, by its key: what it asks is asked.
@@ -1120,7 +1158,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
     (lumenna-test--seed "section.add" :project "Writing" :name "Ideas")
     (lumenna-test--seed "task.add" :text "outline the essay #Writing /Drafts")
-    (lumenna-open-place (list :Project "Writing"))
+    (lumenna-open-place (lumenna-test--place "Writing"))
     (let ((buffer (current-buffer)))
       (lumenna-test--goto "Drafts")
       (lumenna-activate)
@@ -1180,7 +1218,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
     (lumenna-test--seed "task.add" :text "outline the essay #Writing")
     (should (equal (lumenna-word '(command "move-to-section")) "Move to Section"))
-    (lumenna-open-place (list :Project "Writing"))
+    (lumenna-open-place (lumenna-test--place "Writing"))
     (lumenna-test--goto "outline the essay")
     (let (offered)
       (cl-letf (((symbol-function 'completing-read)
@@ -1956,6 +1994,31 @@ Its id."
 
 ;;;; Places in buffers of their own
 
+(ert-deftest lumenna-two-projects-of-one-name-each-have-a-buffer-of-their-own ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Work")
+    (lumenna-test--twin "Work")
+    (let* ((places (lumenna-test--places "Work"))
+           (buffers (mapcar (lambda (place) (save-window-excursion (lumenna-open-place place) (current-buffer))) places)))
+      (should (= (length places) 2))
+      (should-not (eq (car buffers) (cadr buffers)))
+      (should (equal (mapcar #'buffer-name buffers) '("*Lumenna: Work*" "*Lumenna: Work*<2>")))
+      ;; A task added in each goes to that one, and is listed there alone.
+      (cl-loop for buffer in buffers for title in '("ship it" "bill it") do
+               (with-current-buffer buffer
+                 (lumenna-test--answering ((concat (plist-get lumenna--view :quick_add) title))
+                   (lumenna-add))))
+      (cl-loop for buffer in buffers for (here there) in '(("ship it" "bill it") ("bill it" "ship it")) do
+               (with-current-buffer buffer
+                 (lumenna-test--goto here)
+                 (should-not (save-excursion (goto-char (point-min)) (search-forward there nil t)))))
+      ;; Opened again, each is shown in its own.
+      (should (equal (mapcar (lambda (place) (save-window-excursion (lumenna-open-place place) (current-buffer))) places) buffers))
+      ;; Renamed, it is still its own, under its new name.
+      (lumenna-test--seed "project.rename" :name (plist-get (plist-get (cadr places) :Project) :id) :to "Office")
+      (should (eq (save-window-excursion (lumenna-open-place (lumenna-test--place "Office")) (current-buffer)) (cadr buffers)))
+      (should (equal (buffer-name (cadr buffers)) "*Lumenna: Office*")))))
+
 (ert-deftest lumenna-ret-on-a-project-in-the-review-opens-its-own-buffer ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Orchard")
@@ -2011,6 +2074,18 @@ Its id."
       (should (> (length asked) (length lumenna--new-block-fields))))
     (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
       (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
+
+(ert-deftest lumenna-a-block-longer-than-a-day-is-refused-in-the-cores-words-and-asked-again ()
+  (lumenna-test--with-store
+    (let (shown asked)
+      (cl-letf (((symbol-function 'message) (lambda (&rest args) (when (car args) (push (apply #'format args) shown)))))
+        (lumenna-test--answering ("Sabbath" "today" "00:00" "1500" "Work" "" "Lasts, in minutes" "1440")
+          (let ((read (symbol-function 'completing-read)))
+            (cl-letf (((symbol-function 'completing-read) (lambda (prompt &rest rest) (push prompt asked) (apply read prompt rest))))
+              (lumenna-add-block)))))
+      (should (member "a block can last at most 24 hours" shown))
+      (should (string-prefix-p "a block can last at most 24 hours. " (car asked))))
+    (should (equal (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :title) "Sabbath"))))
 
 ;;;; Rows of one record
 

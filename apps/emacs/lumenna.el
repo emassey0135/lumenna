@@ -1085,7 +1085,7 @@ details' task, which no row holds."
       (lumenna--refusal :nothing_to_do))
     (setq lumenna--acted-on row lumenna--acting nil)
     (if lumenna--actions-function
-        (lumenna-send (list :Details (list :Key key)))
+        (lumenna-send (list :KeyOn (vector "Details" key)))
       ;; Named with its row, a key never runs on the row that took the place of one gone.
       (lumenna-send (list :KeyOn (vector (lumenna--acting-on row) key))))
     (lumenna--follow)))
