@@ -2882,6 +2882,7 @@ dependencies = [
  "hyper-util",
  "iroh",
  "jiff",
+ "lumenna-app",
  "lumenna-core",
  "lumenna-ffi",
  "lumenna-host",

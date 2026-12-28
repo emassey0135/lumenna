@@ -28,7 +28,6 @@ fn listing_command(kind: &str) -> &'static str {
 /// The open store, and what the last listing showed.
 pub struct Profile {
     lumenna: Arc<Lumenna>,
-    rows_addressable: bool,
 }
 
 impl Deref for Profile {
@@ -57,7 +56,7 @@ impl Profile {
                 })?,
             },
         };
-        Ok(Self { lumenna: Arc::new(Lumenna::open_at(&directory)?), rows_addressable: true })
+        Ok(Self { lumenna: Arc::new(Lumenna::open_at(&directory)?) })
     }
 
     /// The store, for work that outlives one request — a pairing, which waits minutes for
@@ -65,14 +64,6 @@ impl Profile {
     #[must_use]
     pub fn shared(&self) -> Arc<Lumenna> {
         Arc::clone(&self.lumenna)
-    }
-
-    /// Whether this is the terminal, rather than a client over `lum rpc` or the daemon's
-    /// socket. A hint naming a `lum` command helps only here: a client says it its own way,
-    /// and a screen reader would read the backticks out.
-    #[must_use]
-    pub const fn at_terminal(&self) -> bool {
-        self.rows_addressable
     }
 
     /// The profile directory.
@@ -102,12 +93,13 @@ impl Profile {
     /// identifier, so its number is refused as that listing's. The newest listing comes
     /// first, which is how a number of another kind is told which was listed last.
     ///
-    /// Failing to write this is not worth failing a command over — the listing already
-    /// printed, and the next one will overwrite it — so the error is dropped deliberately.
-    pub fn remember(&self, kinds: &[String], rows: &[(String, String)]) {
-        if !self.rows_addressable {
-            return;
-        }
+    /// Failing to write this is not worth failing a command over, the listing being the answer,
+    /// but its numbers must not then mean an older listing's rows: that is removed.
+    ///
+    /// # Errors
+    ///
+    /// Why it was not kept, for the listing to say.
+    pub fn remember(&self, kinds: &[String], rows: &[(String, String)]) -> std::io::Result<()> {
         let mut lines: Vec<String> = rows.iter().map(|(kind, id)| format!("{kind}\t{id}")).collect();
         lines.extend(
             kinds.iter().filter(|kind| rows.iter().all(|(listed, _)| listed != *kind)).map(|kind| format!("{kind}\t")),
@@ -118,7 +110,9 @@ impl Profile {
                 .filter(|(kind, _)| !kinds.contains(kind))
                 .map(|(kind, id)| format!("{kind}\t{id}")),
         );
-        let _ = std::fs::write(self.listing_path(), lines.join("\n"));
+        lumenna_host::write_whole(&self.listing_path(), lines.join("\n").as_bytes()).inspect_err(|_| {
+            let _ = std::fs::remove_file(self.listing_path());
+        })
     }
 
     /// What the last listing of each kind showed, as `(kind, identifier)` pairs, newest
@@ -134,6 +128,18 @@ impl Profile {
             .unwrap_or_default()
     }
 
+    /// [`row`](Self::row), for what may be of any of `kinds`: a number is a row of whichever of
+    /// them was listed last.
+    ///
+    /// # Errors
+    ///
+    /// As [`row`](Self::row).
+    pub fn row_of_any(&self, input: &str, kinds: &[&str]) -> Result<String> {
+        let listing = self.recall_all();
+        let last = listing.iter().find_map(|(listed, _)| kinds.iter().find(|kind| *kind == listed));
+        self.row(input, last.or(kinds.first()).copied().unwrap_or_default())
+    }
+
     /// Turns a row number into the identifier it showed, and passes anything else through
     /// for the surface to resolve as an identifier or a prefix of one.
     ///
@@ -147,10 +153,6 @@ impl Profile {
         let Ok(row) = input.trim().parse::<usize>() else {
             return Ok(input.to_owned());
         };
-        if !self.rows_addressable {
-            // The surface refuses bare numbers with the same explanation.
-            return Ok(input.to_owned());
-        }
         let listing = self.recall_all();
         let of_kind: Vec<&String> = listing
             .iter()

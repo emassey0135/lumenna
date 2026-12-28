@@ -23,8 +23,16 @@ pub(crate) fn record(store: &mut Store, change: &Edit) -> Result<Change> {
     Ok(Change::of(change))
 }
 
-/// The same, unless there was nothing to do — in which case nothing is written, and the
-/// undo history does not fill with entries that appear to do nothing when reversed.
+/// The task `id` names, in the trash.
+fn trashed<'a>(snapshot: &'a lumenna_core::Snapshot, id: &str) -> Result<&'a Task> {
+    let task = &snapshot.tasks[&resolve::task_id(snapshot, id)?];
+    if task.is_deleted() {
+        Ok(task)
+    } else {
+        Err(LumennaError::new(format!("{} is not in the trash; move it there first", task.title)))
+    }
+}
+
 /// Refuses a real erasure while a paired device runs a version from before generations, which
 /// would go on syncing the history erased with any device that still had it, saying which.
 fn too_old_to_follow(snapshot: &lumenna_core::snapshot::Snapshot) -> Result<()> {
@@ -42,6 +50,8 @@ fn too_old_to_follow(snapshot: &lumenna_core::snapshot::Snapshot) -> Result<()> 
     )))
 }
 
+/// The same, unless there was nothing to do — in which case nothing is written, and the
+/// undo history does not fill with entries that appear to do nothing when reversed.
 pub(crate) fn record_or(store: &mut Store, change: &Edit, otherwise: &str) -> Result<Change> {
     if change.is_empty() {
         return Ok(Change::unchanged(otherwise));
@@ -532,17 +542,18 @@ impl Lumenna {
         })
     }
 
-    /// Deletes a task outright rather than moving it to the trash, so a client asks first —
-    /// nothing here can. Undo brings it back, and its content stays in the document's history
-    /// and in backups until it is erased permanently (`erase_task_permanently`).
+    /// Deletes a task from the trash, so a client asks first — nothing here can. Undo brings it
+    /// back, and its content stays in the document's history and in backups until it is erased
+    /// permanently (`erase_task_permanently`).
     ///
     /// # Errors
     ///
-    /// If no task matches `id`.
+    /// If no task matches `id`, or it is not in the trash.
     pub fn erase_task(&self, id: &str) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let change = edit::purge_task(&snapshot, resolve::task_id(&snapshot, id)?)?;
+            let task = trashed(&snapshot, id)?.id;
+            let change = edit::purge_task(&snapshot, task)?;
             record(store, &change)
         })
     }
@@ -559,11 +570,8 @@ impl Lumenna {
     pub fn erase_task_permanently(&self, id: &str) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let task = resolve::task_id(&snapshot, id)?;
-            let title = snapshot.tasks[&task].title.clone();
-            if !snapshot.tasks[&task].is_deleted() {
-                return Err(LumennaError::new(format!("{title} is not in the trash; move it there first")));
-            }
+            let found = trashed(&snapshot, id)?;
+            let (task, title) = (found.id, found.title.clone());
             too_old_to_follow(&snapshot)?;
             let edit = edit::purge_task(&snapshot, task)?;
             store.apply(&edit)?;
