@@ -126,3 +126,25 @@ fn a_project_offers_new_section_and_a_section_named_twice_is_refused() {
     assert!(lumenna.act(new, Answer::Text { text: "reading".to_owned() }).is_err());
     assert_eq!(lumenna.list_sections("Work").unwrap().rows.len(), 3);
 }
+
+#[test]
+fn a_task_moved_to_a_project_and_a_section_goes_under_that_projects_section() {
+    use lumenna_records::assistant::{Argument, ArgumentValue};
+    let (_directory, lumenna) = work();
+    lumenna.add_project("Home", None).unwrap();
+    lumenna.add_section("Home", "Errands").unwrap();
+    let id = lumenna.list_tasks("#Work").unwrap().rows.into_iter().find(|r| r.title == "Tidy the desk").unwrap().id;
+    let text = |name: &str, value: &str| Argument { name: name.to_owned(), value: ArgumentValue::Text(value.to_owned()) };
+    let place = || {
+        let task = lumenna.show_task(&id).unwrap().task;
+        (task.project, task.section)
+    };
+    // Both projects have an Errands: the one named is meant, not the task's own.
+    lumenna.assist("move_task", vec![text("id", &id), text("project", "Home"), text("section", "Errands")]).unwrap();
+    assert_eq!(place(), (Some("Home".to_owned()), Some("Errands".to_owned())));
+    // And under no section of the project named.
+    lumenna.assist("move_task", vec![text("id", &id), text("project", "Work"), text("section", "none")]).unwrap();
+    assert_eq!(place(), (Some("Work".to_owned()), None));
+    let refused = lumenna.assist("move_task", vec![text("id", &id), text("project", "Home"), text("section", "Calls")]);
+    assert!(refused.is_err(), "Calls is Work's alone");
+}

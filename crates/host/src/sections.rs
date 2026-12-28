@@ -143,19 +143,35 @@ impl Lumenna {
     ///
     /// If the task or section cannot be found.
     pub fn move_task_to_section(&self, task: &str, section: Option<&str>) -> Result<Change> {
+        self.move_task_into(task, None, section)
+    }
+
+    /// [`move_task_to_section`](Self::move_task_to_section), within `project` where one is
+    /// named: under that project's section, or with no section, in it and under none.
+    ///
+    /// # Errors
+    ///
+    /// If the task or the project cannot be found, or the project has no such section.
+    pub fn move_task_into(&self, task: &str, project: Option<&str>, section: Option<&str>) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
             let id = resolve::task_id(&snapshot, task)?;
-            let project = snapshot.tasks.get(&id).map(|t| t.project_id.to_string());
+            let own = snapshot.tasks.get(&id).map(|t| t.project_id);
+            let into = project.map(|name| resolve::project(&snapshot, name).map(|p| p.id)).transpose()?;
             let named = section.map(str::trim).filter(|s| !s.is_empty() && *s != lumenna_records::choices::NO_SECTION);
-            let section = match named {
+            let section = match (named, into) {
+                (Some(name), Some(into)) => Some(resolve::section(&snapshot, name, Some(&into.to_string()))?.id),
                 // Named alone, a section of the task's own project first.
-                Some(name) => Some(
-                    resolve::section(&snapshot, name, project.as_deref())
+                (Some(name), None) => Some(
+                    resolve::section(&snapshot, name, own.map(|p| p.to_string()).as_deref())
                         .or_else(|_| resolve::section(&snapshot, name, None))?
                         .id,
                 ),
-                None => None,
+                // Another project's, and under no section there: the move to it.
+                (None, Some(into)) if Some(into) != own => {
+                    return record(store, &edit::move_task(&snapshot, id, MoveTo::Project(into))?);
+                }
+                (None, _) => None,
             };
             let change = edit::move_task(&snapshot, id, MoveTo::Section(section))?;
             let unchanged = if section.is_some() { "it is already under that section" } else { "it is under no section" };

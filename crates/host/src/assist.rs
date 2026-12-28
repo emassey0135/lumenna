@@ -163,7 +163,8 @@ impl Lumenna {
                 let task = given.required("id")?;
                 if let Some(section) = given.text("section")?.filter(|s| !s.trim().is_empty()) {
                     let section = Some(section.as_str()).filter(|s| !s.trim().eq_ignore_ascii_case("none"));
-                    return Ok(Assisted::Change(self.move_task_to_section(&task, section)?));
+                    let project = given.text("project")?.filter(|p| !p.trim().is_empty());
+                    return Ok(Assisted::Change(self.move_task_into(&task, project.as_deref(), section)?));
                 }
                 let to = match (given.text("parent")?, given.text("project")?, given.flag("top")?) {
                     (Some(id), _, _) if !id.trim().is_empty() => MoveTarget::Parent { id },

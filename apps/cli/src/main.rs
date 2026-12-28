@@ -1717,7 +1717,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         TaskCommand::Move { id: input, parent, project, top, section } => {
             if let Some(section) = section {
                 let section = Some(section.as_str()).filter(|s| !s.eq_ignore_ascii_case("none"));
-                return Ok(Response::new(profile.move_task_to_section(&id(input)?, section)?));
+                return Ok(Response::new(profile.move_task_into(&id(input)?, project.as_deref(), section)?));
             }
             let to = match (parent, project, top) {
                 (Some(parent), _, _) => MoveTarget::Parent { id: id(parent)? },
