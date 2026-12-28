@@ -2258,6 +2258,26 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     assert!(offered.is_some(), "Autumn is offered: {:#?}", app.front());
     app.post(&["esc"]);
 }
+
+// ---------------------------------------------------------------------------------------
+// Dialogs and the window met from outside
+// ---------------------------------------------------------------------------------------
+
+/// Sent as the shortcuts from anywhere are, with their numbers (`HotKind::number`), and as the
+/// notification area sends a menu asked for (`src/win/tray.rs`).
+const HOTKEY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
+const SHOW: usize = 1;
+const QUICK_ADD: usize = 2;
+const TRAY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 4;
+
+fn send_window(app: &App, message: u32, wparam: usize, lparam: isize) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(app.window), message, WPARAM(wparam), LPARAM(lparam));
+    }
+    std::thread::sleep(automation::SETTLE);
+}
+
 /// Makes the main window as small as it goes.
 fn smallest(app: &App) {
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
@@ -2374,6 +2394,64 @@ fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
     });
     assert!(removed.is_some(), "{:?}", store.reminders_of(series).unwrap());
     app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_reminder_dealt_with_elsewhere_takes_its_notification_away() {
+    use windows::UI::Notifications::ToastNotificationManager;
+    use windows::core::HSTRING;
+
+    const ID: &str = "dev.emassey0135.Lumenna.UiTest";
+    let due = jiff::ZonedDateTime::now().checked_sub(jiff::Span::new().minutes(1)).unwrap();
+    let app = App::launch_with(&[("LUMENNA_APP_ID", ID)], |lumenna| {
+        lumenna.set_setting("reminders", "true").unwrap();
+        lumenna.add_task(&format!("Call the bank {} at {}", due.date(), due.strftime("%H:%M"))).unwrap();
+        let task = lumenna.list_tasks("").unwrap().rows[0].id.clone();
+        lumenna.add_reminder(task, "due".to_owned(), 0).unwrap();
+        let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(3)).unwrap();
+        let settings = lumenna.path().join("device-settings");
+        let mut text = std::fs::read_to_string(&settings).unwrap_or_default();
+        text.push_str(&format!("reminders-delivered\t{since}\n"));
+        std::fs::write(&settings, text).unwrap();
+    });
+    let history = ToastNotificationManager::History().unwrap();
+    let showing = || history.GetHistoryWithId(&HSTRING::from(ID)).and_then(|toasts| toasts.Size()).unwrap_or(0);
+    let shown = automation::wait(Duration::from_secs(15), || (showing() > 0).then_some(()));
+    // As the phone does, its change synced here.
+    let store = app.store();
+    let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(5)).unwrap();
+    for reminder in store.reminders_due(since.to_string(), None).unwrap().due {
+        store.dismiss_reminder(reminder.key, reminder.occurrence).unwrap();
+    }
+    let gone = automation::wait(Duration::from_secs(30), || (showing() == 0).then_some(()));
+    let _ = history.ClearWithId(&HSTRING::from(ID));
+    windows_registry_forget(ID);
+    assert!(shown.is_some(), "a toast was shown");
+    assert!(gone.is_some(), "and taken away once dismissed");
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_running_timer_can_be_paused_or_stopped_from_the_notification_area() {
+    let today = today_clear_of_midnight();
+    let app = App::launch(|lumenna| {
+        let deep = all_day(lumenna, today);
+        let task = lumenna.add_task("Write report").unwrap().task.unwrap().id;
+        lumenna.assign(&task, &deep, Some(today.to_string()), Some(30)).unwrap();
+        lumenna.toggle_timer(None).unwrap();
+    });
+    let store = app.store();
+    assert!(store.timer_control(None).unwrap().timer.is_some(), "one runs");
+    let words = lumenna_app::words::shell_words(lumenna_app::Capitals::Title, lumenna_app::words::ThisDevice::Computer);
+    send_window(&app, TRAY, 0, windows::Win32::UI::WindowsAndMessaging::WM_CONTEXTMENU as isize);
+    let items = app.automation.menu_items();
+    let at = |name: &str| items.iter().position(|item| item.contains(&format!("'{name}")));
+    assert_eq!(at(&words.pause_timer).map(|pause| pause + 1), at("Stop Timer"), "{items:#?}");
+    choose_from_menu(&app, &words.pause_timer);
+    let paused = automation::wait(Duration::from_secs(5), || store.timer_control(None).unwrap().timer.is_none().then_some(()));
+    assert!(paused.is_some(), "it is paused");
+    assert!(app.says(|said| said.starts_with("Paused timer")), "{}", app.status());
 }
 
 

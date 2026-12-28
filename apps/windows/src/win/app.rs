@@ -63,6 +63,7 @@ use super::tray::{self, WM_SHOW_RUNNING, WM_TRAY};
 use super::view::{Metrics, View};
 use super::{a11y, core::sentence};
 use lumenna_records::places::{Place, SidebarGroup};
+use lumenna_records::reminders::ReminderFiring;
 use crate::{keys, profile, speech};
 use lumenna_app::keys::Runs;
 
@@ -1170,6 +1171,7 @@ impl App {
                 return;
             }
             menu::TIMER => return self.toggle_timer(),
+            menu::PAUSE_TIMER => return self.pause_timer(),
             _ => {}
         }
         if let Some(id) = menu::command(number) {
@@ -1288,7 +1290,22 @@ impl App {
     /// The tray's timer pressed: the device's own toggle (`Device::toggle_timer`), which stops
     /// the timer running, else starts on what to work on now, its sentence said.
     fn toggle_timer(&self) {
-        match self.device.toggle_timer() {
+        self.changed_outside(self.device.toggle_timer());
+    }
+
+    /// The tray's Pause Timer pressed: the timer running as it is now, its menu having been open.
+    fn pause_timer(&self) {
+        let paused = self.device.timer_control().and_then(|control| {
+            let sitting = control.timer.map(|timer| timer.sitting).unwrap_or_default();
+            let timer = self.device.pause_timer(sitting)?;
+            Ok(Change { announcement: timer.announcement, notices: timer.notices, ..Change::unchanged(String::new()) })
+        });
+        self.changed_outside(paused);
+    }
+
+    /// What a write through the device did, said, the app having taken it in; or why it could not.
+    fn changed_outside(&self, done: Result<Change>) {
+        match done {
             Ok(change) => {
                 self.store_changed();
                 self.say_change(&change);
@@ -1296,7 +1313,6 @@ impl App {
             Err(error) => self.fail(&sentence(&error)),
         }
     }
-
 
     fn on_command(&self, wparam: WPARAM, lparam: LPARAM) {
         let id = controls::low_word(wparam.0);
@@ -1388,7 +1404,7 @@ impl App {
                 // what a press does, beside what it runs or would start, or why nothing would.
                 let timer = self.device.timer_control().ok();
                 let name = timer.as_ref().map(|timer| lumenna_app::glance::control_line(timer, jiff::Timestamp::now(), false));
-                let items = menu::tray(name.as_deref());
+                let items = menu::tray(name.as_deref(), timer.as_ref().is_some_and(|timer| timer.timer.is_some()));
                 let items: Vec<(u16, &str)> = items.iter().map(|(id, text)| (*id, text.as_str())).collect();
                 let popup = menu::popup(&items);
                 if timer.is_some_and(|timer| !timer.enabled) {
@@ -1408,8 +1424,7 @@ impl App {
                 match chosen.and_then(|number| menu::command(number).map(|id| (number, id))) {
                     Some((_, "new-task")) => self.quick_add(true),
                     Some((number, _)) => self.menu_command(number),
-                    None if chosen == Some(menu::TIMER) => self.toggle_timer(),
-                    None => {}
+                    None => chosen.into_iter().for_each(|number| self.menu_command(number)),
                 }
             }
             _ => {}
@@ -1441,13 +1456,21 @@ impl App {
         if self.toasts.is_none() || self.delivering.replace(true) {
             return;
         }
+        let shown = self.toasts.as_ref().map(Toasts::firings).unwrap_or_default();
         let device = Arc::clone(&self.device);
         let window = Poster::new(self.main);
         std::thread::spawn(move || {
+            // First, so what was snoozed and is due again is given, and not taken away.
+            let gone = device.reminders_dealt_with(shown, None).unwrap_or_default();
             // The device's own, as the Mac gives them: it takes the right to give them while no
             // other process has it, and keeps it.
             let due = device.deliver_reminders(None);
-            let then: Then = Box::new(move |app: &App| app.reminders_due(due.ok()));
+            let then: Then = Box::new(move |app: &App| {
+                if let Some(toasts) = &app.toasts {
+                    toasts.withdraw(&gone);
+                }
+                app.reminders_due(due.ok());
+            });
             window.send(WM_THEN, then);
         });
     }
@@ -1466,54 +1489,19 @@ impl App {
         }
     }
 
-    /// A toast answered: one of its buttons, written through the device, or what it is about
-    /// opened.
+    /// A toast answered: one of its buttons, which is the core's to answer
+    /// (`Device::answer_reminder`), or what it is about opened.
     fn reminder_answered(&self, answered: Answered) {
-        let Answered::Button { id, said, firings } = answered else { return self.reminder_opened(answered) };
-        let done: Vec<Result<Change>> = match id.as_str() {
-            "dismiss" => firings.iter().map(|f| self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())).collect(),
-            "snooze" => firings.iter().map(|f| self.device.snooze_reminder(f.key.clone(), f.occurrence.clone(), None)).collect(),
-            "carry" => firings.iter().map(|f| self.device.carry_rest_forward(format!("{}@{}", f.target, f.occurrence))).collect(),
-            // A sitting's time run out: its timer stopped, said as the stop's own sentence, and
-            // the firing dismissed on every device.
-            "stop" => firings
-                .iter()
-                .map(|f| {
-                    let stopped = self.device.stop_timer(f.sitting.clone(), None)?;
-                    self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())?;
-                    Ok(Change::unchanged(stopped.announcement))
-                })
-                .collect(),
-            // The day's energy check-in: low today, said as the host says it, and the firing
-            // dismissed on every device.
-            "low" => firings
-                .iter()
-                .map(|f| {
-                    let said = self.device.check_in_energy("low".to_owned())?;
-                    self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())?;
-                    Ok(said)
-                })
-                .collect(),
-            // The app's Today with Replan from Now open over it, the window in front: the firing
-            // named as the device delivered it, so the app dismisses its warning once something
-            // is replanned.
-            "replan" => {
-                let Some(firing) = firings.into_iter().next() else { return };
-                self.show_window();
-                let replan = lumenna_app::DueEvent::ReplanFiring { key: firing.key, occurrence: firing.occurrence };
-                return self.crux.send(ShellEvent::Due(replan));
-            }
-            _ => return,
-        };
-        self.store_changed();
-        match done.as_slice() {
-            // One change: its own sentence, else what the core says of the button.
-            [Ok(change)] if !change.announcement.is_empty() => self.say_change(change),
-            _ => match done.iter().find_map(|done| done.as_ref().err()) {
-                Some(error) => self.fail(&sentence(error)),
-                None => self.say(&said),
-            },
+        let Answered::Button { id, firings } = answered else { return self.reminder_opened(answered) };
+        // The app's Today with Replan from Now open over it, the window in front: the firing
+        // named as the device delivered it, so the app dismisses its warning once something
+        // is replanned.
+        if id == "replan" {
+            let Some(ReminderFiring { key, occurrence, .. }) = firings.into_iter().next() else { return };
+            self.show_window();
+            return self.crux.send(ShellEvent::Due(lumenna_app::DueEvent::ReplanFiring { key, occurrence }));
         }
+        self.changed_outside(self.device.answer_reminder(id, firings));
     }
 
     /// A toast's body: the window, at what it is about.

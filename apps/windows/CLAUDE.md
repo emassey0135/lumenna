@@ -37,7 +37,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   Done), grey only where they act on what the app judged, and are enabled again as it closes,
   since an accelerator does nothing while its item is grey. The tray adds the timer's control
   (`Device::timer_control`, `toggle_timer`) before Exit, named as the core reads it at the
-  moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left").
+  moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"),
+  and Pause Timer over it while one runs.
 - **The toolbar is the screen's own actions** (`toolbar.rs`, `ViewModel::screen_actions`, drawn
   from the app's current view each turn), above the list, as the Mac's toolbar and the web's
   buttons: the core's order and Title Case titles, "..." after one that `asks`, greyed where not
@@ -260,10 +261,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   Back Up Now's backup is taken; their buttons writing through the device), under an app
   identity of their own (`LUMENNA_APP_ID` for tests), each as the app lists it
   (`lumenna_app::due::arrived`: the summary of what was missed, then each due) with its buttons
-  in the core's order and words (`Due::buttons`): Carry Forward and Replan where a firing has
-  them, then Dismiss and Snooze; a sitting's time run out has Stop Timer and Dismiss alone, Stop
-  Timer stopping `sitting`'s timer and dismissing the firing; a button's sentence is its change's,
-  else the core's `said`.
+  in the core's order and words (`Due::buttons`), each what `Device::answer_reminder` does, which
+  says it and deals with the reminder on every device. One dealt with elsewhere is taken away at the
+  next look (`Device::reminders_dealt_with`), off the screen and out of the notification centre.
   An overrun's Replan is `DueEvent::ReplanFiring`, naming the firing as the device delivered it
   (not `DueEvent::Replan`, which works on the reminders the app looked for itself): the app opens
   Today with Replan from Now and dismisses the warning once something is replanned. Tests can read a shown toast's XML from the
