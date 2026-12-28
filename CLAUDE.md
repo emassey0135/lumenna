@@ -168,7 +168,7 @@ crosses the FFI.
   in one record**, `lumenna_app::words::ShellWords`, asked for once as it starts in its capitals
   and as it calls itself (`shell_words(capitals, ThisDevice)` over the FFI and the web's core,
   `app.words` over RPC): its panes' and lists' names, its dialogs' buttons, its file dialogs'
-  kinds, a row's hint, a keyboard help's headings, the words of quick add, the details, the
+  kinds with the extensions each admits, a row's hint, a keyboard help's headings, the words of quick add, the details, the
   file and folder dialogs, notifications and the shortcuts from anywhere, and what the device
   calls itself (`this_device`, what it says as `PairingAs`). A word with parts is a function,
   since it is said with them (`could_not_read(what, reason)`, `press_to_add(key)`,

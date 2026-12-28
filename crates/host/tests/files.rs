@@ -66,3 +66,13 @@ fn device_settings_written_at_once_are_all_kept() {
         assert!(kept.lines().any(|line| line.starts_with(&format!("{key}\t"))), "{key} is gone: {kept}");
     }
 }
+
+#[test]
+fn a_dialog_for_a_backup_or_an_import_admits_the_files_lumenna_makes() {
+    use lumenna_records::exports;
+    let (_directory, lumenna) = open();
+    let extension = |name: &str| name.rsplit_once('.').unwrap().1.to_owned();
+    assert_eq!(extension(&lumenna.backup_file().unwrap().name), exports::BACKUP);
+    let export = exports::export_name(ExportFormat::Json, jiff::civil::date(2026, 10, 4));
+    assert_eq!(exports::IMPORTABLE, [extension(&export).as_str(), exports::BACKUP]);
+}

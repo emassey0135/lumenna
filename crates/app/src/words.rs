@@ -9,6 +9,7 @@
 //! pairing's words, a reminder's buttons) comes with the view.
 
 use boltffi::data;
+use lumenna_records::exports;
 use lumenna_records::fields::{
     DetailsWords, FileWords, FolderWords, NotificationWords, QuickAddWords, ReadBackWords, SettingWords, file_words,
     folder_words, notification_words, picker_words, quick_add_words, read_back_words, setting_words,
@@ -276,8 +277,12 @@ pub struct ShellWords {
     pub all_files: String,
     /// Its kind for a backup: "Lumenna backups".
     pub backups: String,
+    /// The extensions of that kind, without their dot, for a dialog that shows only such files.
+    pub backup_extensions: Vec<String>,
     /// Its kind for what can be read in: "Lumenna exports and backups".
     pub importable: String,
+    /// The extensions of that kind, without their dot.
+    pub importable_extensions: Vec<String>,
     /// Said when the store is being synced: "Syncing".
     pub syncing: String,
     /// A shortcut turned off, where its keys would be: "Off".
@@ -973,7 +978,9 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         nothing_planned: "Nothing planned.".to_owned(),
         all_files: "All files".to_owned(),
         backups: "Lumenna backups".to_owned(),
+        backup_extensions: vec![exports::BACKUP.to_owned()],
         importable: "Lumenna exports and backups".to_owned(),
+        importable_extensions: exports::IMPORTABLE.map(str::to_owned).to_vec(),
         syncing: core::syncing(),
         shortcut_off: crate::hotkeys::off(),
         no_key_for_them: "This keyboard has no key for them.".to_owned(),

@@ -30,6 +30,23 @@ use lumenna_records::{
 #[cfg(feature = "network")]
 use lumenna_records::{LinkSynced, SyncReport, SyncStatus};
 
+/// Writes a file the person saves (an export, a backup) whole or not at all: beside it first, then
+/// moved into its place, so a full disk leaves the file it replaces as it was. For a path the app
+/// may write beside; what a platform hands over some other way (Android's documents) is its own to
+/// write. The error is the sentence to say, `could_not_save`'s.
+///
+/// # Errors
+///
+/// If the file cannot be written.
+#[export]
+pub fn save_file(path: String, bytes: Vec<u8>) -> Result<(), LumennaError> {
+    let path = std::path::Path::new(&path);
+    lumenna_host::write_whole(path, &bytes).map_err(|error| {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        LumennaError::new(lumenna_app::words::could_not_save(&name, &format!("{error}.")))
+    })
+}
+
 /// A stream of bytes to another device, which the platform carries: the watch's link to its phone.
 #[cfg(feature = "network")]
 #[export]
@@ -592,6 +609,18 @@ mod tests {
     fn scratch(name: &str) -> std::path::PathBuf {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
         std::env::temp_dir().join(format!("lumenna-ffi-{name}-{}-{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_saved_is_said_by_its_name_and_why() {
+        let folder = scratch("save");
+        let file = folder.join("Tasks.json").display().to_string();
+        let refused = save_file(file.clone(), b"{}".to_vec()).unwrap_err();
+        assert!(refused.message().starts_with("Lumenna could not save Tasks.json. "), "{refused:?}");
+        std::fs::create_dir_all(&folder).unwrap();
+        save_file(file.clone(), b"{}".to_vec()).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"{}");
+        std::fs::remove_dir_all(&folder).ok();
     }
 
     #[test]
