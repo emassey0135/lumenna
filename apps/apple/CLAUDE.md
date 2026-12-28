@@ -526,7 +526,8 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   once through `UNUserNotificationCenter` with the iPhone's category, the missed summary as one
   of its own. Without notification permission it lets the right go, for a process that can say
   them. The Reminders list is the shared SwiftUI form (`Shared/Forms/ReminderList.swift`) in a
-  sheet, shared with the watch: its Add Reminder answers the app's question itself, a refusal
+  sheet, shared with the watch (where a question asked from it, such as Change Time's, takes its
+  sheet's place and gives it back once answered: `WatchAsker.under`): its Add Reminder answers the app's question itself, a refusal
   kept in its field with the app's reason.
 - **A menu item is the core's command, run by its id** (`MainMenu.command`,
   `AppDelegate.run`): what the window has a part in (a place, a settings page, quick add's sheet)

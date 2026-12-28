@@ -10,6 +10,9 @@ final class WatchAsker: ObservableObject {
     private var showing: Asked?
     /// What to show once the sheet in front has gone.
     private var next: Asked?
+    /// The screen a question was asked from, set aside while it is asked: a watch shows one sheet
+    /// at a time, and the list or form is still open in the app.
+    private var under: Asked?
     /// The sheet of the app's question, while it is up or waiting to be.
     private var question: Asked?
     /// The day asked for, while its sheet is up.
@@ -22,8 +25,8 @@ final class WatchAsker: ObservableObject {
     /// Shows `view`, once the sheet in front has closed, so the two do not collide. `gone` is
     /// what its closing without an answer means — Cancel, or the sheet swiped away.
     @discardableResult
-    func show(_ view: some View, gone: (() -> Void)? = nil) -> Asked {
-        let shown = Asked(view, gone: gone)
+    func show(_ view: some View, stays: Bool = false, gone: (() -> Void)? = nil) -> Asked {
+        let shown = Asked(view, stays: stays, gone: gone)
         if asked == nil, showing == nil {
             showing = shown
             asked = shown
@@ -34,8 +37,15 @@ final class WatchAsker: ObservableObject {
         return shown
     }
 
-    /// Closes the sheet shown, its closing meaning nothing: the app let it go.
+    /// Closes the screen shown, its closing meaning nothing: the app let it go. One set aside for
+    /// a question does not come back.
     func close() {
+        guard under == nil else { return under = nil }
+        put()
+    }
+
+    /// Puts away the sheet in front, which is nobody's cancelling.
+    private func put() {
         showing?.gone = nil
         asked = nil
     }
@@ -44,13 +54,14 @@ final class WatchAsker: ObservableObject {
     func dismissed() {
         let closed = showing
         showing = nil
-        closed?.gone?()
-        guard let next else { return }
-        self.next = nil
+        if closed !== under { closed?.gone?() }
+        guard next != nil || under != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            guard let self, self.asked == nil, self.showing == nil else { return }
-            self.showing = next
-            self.asked = next
+            // The question asked from a screen, then the screen itself.
+            guard let self, self.asked == nil, self.showing == nil, let coming = self.next ?? self.under else { return }
+            if coming === self.next { self.next = nil } else { self.under = nil }
+            self.showing = coming
+            self.asked = coming
         }
     }
 
@@ -78,6 +89,7 @@ extension WatchAsker: QuestionAsking {
     /// Shows `view` for one of the app's questions, `gone` its answer if it closes unanswered.
     private func ask(_ view: some View, gone: @escaping () -> Void) {
         withdraw()
+        if let front = asked, front.stays { under = front }
         question = show(view, gone: gone)
     }
 
@@ -86,7 +98,7 @@ extension WatchAsker: QuestionAsking {
         self.question = nil
         dayAsked = nil
         if next === question { next = nil }
-        if showing === question { close() }
+        if showing === question { put() }
     }
 
     func confirm(title: String, message: String, yes: String, destructive: Bool, answered: @escaping (Bool) -> Void) {
