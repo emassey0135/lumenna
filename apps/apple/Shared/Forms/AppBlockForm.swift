@@ -309,7 +309,7 @@ struct AppBlockForm: View {
         // The stepper says what it stands for, the length in words, rather than the core's
         // name for a field of minutes to type.
         Stepper(value: $model.minutes, in: 5...720, step: 5) {
-            Text(LumennaApp.lasts(minutes: UInt32(max(model.minutes, 0))))
+            Text(LumennaApp.lasts(minutes: Clock.minutes(model.minutes)))
         }
         #else
         if let field = model.field("minutes") {
@@ -318,8 +318,8 @@ struct AppBlockForm: View {
                     TextField(field.label, value: $model.minutes, format: .number)
                         .frame(width: 70)
                     // Says the length it stands for, as VoiceOver hears it.
-                    SpokenStepper(value: $model.minutes, in: 1...720, step: 5, name: Wording.length) { Clock.length(UInt32(max($0, 0))) }
-                    Text(Clock.length(UInt32(max(model.minutes, 0)))).foregroundStyle(Color.quietLabel)
+                    SpokenStepper(value: $model.minutes, in: 1...720, step: 5, name: Wording.length) { Clock.length($0) }
+                    Text(Clock.length(model.minutes)).foregroundStyle(Color.quietLabel)
                 }
             }
         }
