@@ -2427,6 +2427,26 @@ fn every_command_key_runs_what_the_table_says_and_a_menu_names_mark_done_as_the_
 }
 
 #[test]
+fn a_menu_names_what_deletes_as_the_row_in_hand_has_it() {
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Work", None).unwrap();
+    app.session.tick();
+    app.add("Buy milk");
+    app.send(Event::Open(Place::Tasks));
+    app.send(Event::Focus(app.id_of("Buy milk")));
+    let delete = |app: &App| {
+        let state = app.view().commands.into_iter().find(|c| c.id == "trash-task").unwrap();
+        (state.title, state.enabled)
+    };
+    assert_eq!(delete(&app), ("Move to Trash".to_owned(), true));
+    let work = app.view().sidebar.into_iter().find(|e| e.title == "Work").unwrap().key;
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, work));
+    assert_eq!(delete(&app), ("Delete".to_owned(), true), "a project goes to no trash");
+    app.send(Event::Open(Place::Trash));
+    assert_eq!(delete(&app), ("Move to Trash".to_owned(), false), "nothing in hand: the menu's own name");
+}
+
+#[test]
 fn the_details_run_a_command_of_the_table_on_the_task_they_show() {
     let mut app = App::new();
     app.add("Buy milk");
