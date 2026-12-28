@@ -1,0 +1,13 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 63912d70b1bd9094b123dbb304eba183ea1bb8ebd805b307974de7bc96ea4784 # shrinks to devices = 3, acts = [(2, Note { on: 1 }), (0, Add), (2, Erase { on: 2 }), (2, Note { on: 0 }), (2, SyncOnce { with: 0 }), (1, Erase { on: 2 })]
+cc a2c683699264dfc4e582c96c7f69bd47b613c52dff9ad4d3b2bcad3458663770 # shrinks to devices = 3, acts = [(2, Add), (0, Sync { with: 1 }), (0, Erase { on: 0 }), (1, Erase { on: 0 }), (0, Label { on: 1, label: 0 }), (2, Sync { with: 1 })]
+cc a9ef39239fd031bee20d1eaa1e83d8238d6342da23a841db7020d42ff17373d1 # shrinks to devices = 3, acts = [(0, Add), (0, Add), (2, Sync { with: 0 }), (2, Erase { on: 0 }), (1, Erase { on: 0 }), (2, Trash { on: 1 })]
+cc b3146ba1a4b4f04d81446f5dafa70dbbfbcec6d1c6fce421259d0df6922d456e # shrinks to devices = 3, acts = [(0, Add), (0, Add), (0, Add), (0, Erase { on: 0 }), (1, Setting { hour: 3 }), (0, Sync { with: 1 }), (2, Sync { with: 1 }), (2, Setting { hour: 1 }), (2, Erase { on: 1 }), (0, Trash { on: 2 }), (0, Erase { on: 0 })]
+cc 379b755ffb265d1a80971111835e150958bb28e4858df8ab6a98c369c0a0da62 # shrinks to devices = 3, acts = [(0, Erase { on: 1 }), (0, Note { on: 0 }), (1, Sync { with: 1 }), (1, Note { on: 0 }), (2, Erase { on: 1 }), (0, Add), (2, SyncOnce { with: 0 })]
+cc 5bda752733b7dc1e3a5259689362333c64cdc95477de475835c0e84bc1f99cd1 # shrinks to devices = 3, acts = [(1, Trash { on: 6 }), (2, Sync { with: 1 }), (2, Erase { on: 0 }), (0, Note { on: 5 }), (1, Note { on: 1 })]
+cc 6c173653d3fc5eac278b5d9320d4fdfb5f567c5e50a8697796680c28b8f58cf2 # shrinks to devices = 3, acts = [(1, Note { on: 0 }), (2, Rename { on: 3 }), (2, Due { on: 3 }), (0, Due { on: 0 }), (2, Day { day: 1 }), (1, Undo), (0, Trash { on: 3 }), (2, Add), (0, EraseDeleted), (0, Label { on: 4, label: 1 }), (1, SyncOnce { with: 0 }), (1, Rename { on: 6 }), (1, Sync { with: 1 }), (1, Day { day: 1 }), (1, SyncOnce { with: 1 }), (0, Undo), (1, Undo), (2, Add), (2, Sync { with: 0 }), (0, Erase { on: 0 }), (1, Due { on: 6 }), (1, Reopen), (2, Day { day: 0 }), (1, Sync { with: 0 }), (1, Day { day: 1 }), (0, Add), (2, Due { on: 2 })]
