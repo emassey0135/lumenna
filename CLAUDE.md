@@ -428,8 +428,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   itself. What Enter does on a row, for a screen reader to name its default action (TalkBack's
   double tap), is `keys::runs_on("open", offered)` (`key_runs_on` over the FFI). The menu bar and the tray's menu
   are the core's (`keys::MENUS`, `TRAY`, `menus()`, `tray_menu()`), and each row or day command's
-  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done;
-  `DetailsView::commands` while focus is in the details). A
+  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done,
+  Delete for Move to Trash on a project; `DetailsView::commands` while focus is in the details). A
   platform adds only what is its own (Cut, Copy and Paste).
 - **A key or a letter pressed on a row is sent with its row** (`Event::KeyOn(ActingOn, id)`,
   `LetterOn(ActingOn, letter)`): the app puts that row in hand and runs it there, whatever list was

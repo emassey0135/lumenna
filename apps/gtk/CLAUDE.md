@@ -120,8 +120,12 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`settings::MNEMONICS`); a toggle or choice is
   `Settings(Set)` as it changes, a line `Settings(Type)` as typed and `Set` when left. The
   Devices page sends `Devices(Show)` as it is shown, its rows held there
-  (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: the words are
-  asked once each time they come, and Cancel while a pairing runs gives it up and then closes.
+  (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: Find a
+  Device and Wait with a Code are on while the view's `waiting` allows. The words are asked about
+  once for each `number`, the answer naming it (`PairEvent::Answer`), opening on the no, which
+  Enter gives; when they go by themselves the question is closed and answers nothing, focus going
+  back where it was, so what is under it is left as it is meanwhile. Cancel while a pairing runs gives it up and then closes.
+  Its tests pair with `lum pair` by code and never press Find, which would look on the network.
   An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
   (`lumenna_ffi::save_file`), Settings closed since or not, each format to its own; Back Up Now is
   the device's. What the store as a whole offers (`SettingsView::offered`: Erase Everything
@@ -232,7 +236,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   `win.<id>`** for each of `keys::COMMANDS` (`App::command`): a row's or the day's is handed on
   as `Key(id)` (the day's going to Today first), the rest are this window's own. The menu bar is
   `keys::menus` (`menus.rs`), made once, since GTK reads it only as the window is made, an item
-  replaced where it stands when `ViewModel::commands` renames it (Mark Not Done), never while the
+  replaced where it stands when `ViewModel::commands` renames it (Mark Not Done, Delete), never while the
   bar is open; its accelerators are the shared keys, plus GNOME's own for Properties and help; the
   mnemonics are `menus::MNEMONICS`. The tray is `keys::tray`, with the timer's control
   (`Device::timer_control`, read every two seconds off the main thread) before its separator,

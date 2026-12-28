@@ -180,13 +180,14 @@ class SidebarTest(Places):
         self.assertIn("'Write the report", self.session.focus())
         self.session.press("Shift+F6", wait=1)
         self.assertIn("'Work, 1 open task'", self.session.focus())
-        # File, Edit, View, Task, whose Move to Trash is Delete there.
+        # File, Edit, View, Task, whose Move to Trash is Delete there, as a project has it.
         self.session.press("F10", *["Right"] * 3, wait=0.7)
         self.assertEqual(self.session.menu_item(), "Mark Done")
         for _ in range(20):
-            if self.session.menu_item() == "Move to Trash":
+            if self.session.menu_item() == "Delete":
                 break
             self.session.press("Down", wait=0.2)
+        self.assertEqual(self.session.menu_item(), "Delete")
         self.session.press("Return", wait=1)
         self.session.wait_for_alert()
         self.assertEqual(self.session.focus(), "[button] 'Cancel'")

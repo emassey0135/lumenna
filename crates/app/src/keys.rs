@@ -211,8 +211,8 @@ const fn command(id: &'static str, title: &'static str, asks: bool) -> Command {
 }
 
 /// Every command a menu lists: the menus (`MENUS`) and the tray (`TRAY`) name them by `id`.
-/// Mark Done's name is the row in hand's own once one is in hand (`ViewModel::commands`): Mark
-/// Not Done on a task done.
+/// Mark Done's name and Move to Trash's are the row in hand's own once one is in hand
+/// (`ViewModel::commands`): Mark Not Done on a task done, Delete on a project.
 pub const COMMANDS: &[Command] = &[
     command("show", "Show Lumenna", false),
     command("new-task", "New Task", true),
@@ -401,8 +401,8 @@ pub fn tray(sentence: bool) -> Vec<MenuItem> {
     TRAY.iter().map(|id| item(id, sentence)).collect()
 }
 
-/// A row or day command as the view offers it now: its name ("Mark Not Done" on a task done),
-/// and whether anything in hand offers it, for a menu to draw and to grey out.
+/// A row or day command as the view offers it now: its name ("Mark Not Done" on a task done, "Delete"
+/// on a project), and whether anything in hand offers it, for a menu to draw and to grey out.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CommandState {
@@ -426,8 +426,9 @@ pub(crate) fn first_of<'a>(
 }
 
 /// Every row and day command's state, given the actions of the row in hand, of the task it holds
-/// (`first_of`) and the day's own. Its name is the menu's, but for Mark Done, which takes the one
-/// the task has (Mark Not Done).
+/// (`first_of`) and the day's own. Its name is the menu's, but where that is one of several a row may
+/// have for it, which is then the row's: Mark Not Done on a task done, and Delete on a project, which
+/// goes to no trash.
 #[must_use]
 pub fn states(row: &[lumenna_records::Action], held: &[lumenna_records::Action], day: &[lumenna_records::Action], sentence: bool) -> Vec<CommandState> {
     COMMANDS
@@ -439,7 +440,7 @@ pub fn states(row: &[lumenna_records::Action], held: &[lumenna_records::Action],
                 Runs::App | Runs::Shell => return None,
             };
             let title = match found {
-                Some(action) if action.kind == ActionKind::MarkNotDone => {
+                Some(action) if matches!(action.kind, ActionKind::MarkNotDone | ActionKind::Delete) => {
                     if sentence && !action.sentence.is_empty() { action.sentence.clone() } else { action.title.clone() }
                 }
                 _ => cased(command.title, sentence),

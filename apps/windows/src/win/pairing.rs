@@ -2,11 +2,10 @@
 //! (`view.devices.pairing`): the code shown, the code typed, the words to compare and how it
 //! went are the app's, and the pairing itself runs on the app's network.
 //!
-//! On one network the two find each other: both wait, and DNS-SD does the rest. Anywhere
-//! else, one shows a code and the other enters it. Either way both show the same three words,
-//! and only if the person says they match on both does anything get paired — the one
-//! mechanism for every platform. What the app says while the dialog is open goes to its own
-//! status line.
+//! On one network both look, and DNS-SD does the rest. Anywhere else, one waits with a code and
+//! the other enters it. Either way both show the same three words, and only if the person says
+//! they match on both does anything get paired — the one mechanism for every platform. What the
+//! app says while the dialog is open goes to its own status line.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -31,6 +30,7 @@ const MY_CODE_LABEL: u16 = 103;
 const THEIR_CODE: u16 = 104;
 const WITH_CODE: u16 = 105;
 const COPY: u16 = 106;
+const FIND: u16 = 107;
 const STATUS: u16 = 199;
 
 /// The pairing dialog, while it is open.
@@ -40,8 +40,13 @@ pub struct Pairing {
     /// Every sentence and button, the app's, as it calls this PC; the access keys are this
     /// dialog's.
     words: PairingWords,
-    /// The words last asked about, so each set is asked once.
-    asked: RefCell<Option<Vec<String>>>,
+    /// The question about words the app asks now, `None` when it asks none: its number
+    /// (`PairingView::number`), and what it says. Each number is asked once.
+    asked: RefCell<Option<(u32, String)>>,
+    /// Whether that is being asked, one question at a time.
+    asking: Cell<bool>,
+    /// The question's dialog, while it is open: closed when the app asks it no more.
+    question: Cell<HWND>,
     /// Whether the app has closed it, or the person has.
     closed: Cell<bool>,
 }
@@ -49,13 +54,15 @@ pub struct Pairing {
 impl Pairing {
     /// Draws the app's pairing as it now is, or closes the dialog when the app has closed it:
     /// paired, which is then said where it goes next.
-    pub fn draw(&self, app: &App, view: Option<&PairingView>) {
+    pub fn draw(self: &Rc<Self>, app: &App, view: Option<&PairingView>) {
         let hwnd = self.hwnd.get();
         if hwnd.is_invalid() || self.closed.get() {
             return;
         }
         let Some(view) = view else {
             self.closed.set(true);
+            *self.asked.borrow_mut() = None;
+            prompts::close(&self.question);
             app.closing_live(self.status.get());
             unsafe {
                 let _ = EndDialog(hwnd, 1);
@@ -79,31 +86,60 @@ impl Pairing {
         if comes {
             controls::focus(code);
         }
-        // While waiting, a code can still be entered: it gives up the wait and dials. One
-        // pairing runs at a time, so while dialling there is nothing more to enter.
-        let wait = !view.running;
-        let join = !view.running || view.waiting;
-        let focus = controls::focused();
-        if (!wait && focus == dialog::item(hwnd, WAIT)) || (!join && focus == dialog::item(hwnd, WITH_CODE)) {
-            // Somewhere that stays: a disabled button that had focus leaves it nowhere.
-            controls::focus(dialog::item(hwnd, IDCANCEL.0 as u16));
+        // While it looks or waits, another way may be chosen, or a code entered: that gives up what is
+        // under way. Left as they are while words are asked about, the question being over them, so
+        // that focus is where it was if they are taken back.
+        if view.words.is_none() {
+            let may = !view.running || view.waiting;
+            let ways = [FIND, WAIT, THEIR_CODE, WITH_CODE].map(|id| dialog::item(hwnd, id));
+            let focus = controls::focused();
+            if !may && !focus.is_invalid() && ways.contains(&focus) {
+                // Somewhere that stays: a disabled button that had focus leaves it nowhere.
+                controls::focus(dialog::item(hwnd, IDCANCEL.0 as u16));
+            }
+            for way in ways {
+                controls::enable(way, may);
+            }
         }
-        controls::enable(dialog::item(hwnd, WAIT), wait);
-        controls::enable(dialog::item(hwnd, WITH_CODE), join);
-        // The words to compare, asked once each, over the dialog.
-        if let Some(words) = &view.words
-            && self.asked.borrow().as_ref() != Some(words)
-        {
-            *self.asked.borrow_mut() = Some(words.clone());
-            let said = self.words.clone();
+        // The words to compare, asked about once each time they come, over the dialog.
+        let asked = view.words.as_ref().map(|_| view.number);
+        if self.asked.borrow().as_ref().map(|(number, _)| *number) != asked {
             // The question whole, as the core words it: what it says, then the words.
-            let message = view.matching.clone().unwrap_or_default();
-            app.defer(move |_| {
-                let answers = [said.match_yes.as_str(), said.match_no.as_str()];
-                let matched = prompts::choose(hwnd, &said.match_title, &message, &answers, false) == Some(0);
-                app::send(ShellEvent::Devices(DevicesEvent::Pair(PairEvent::Confirm(matched))));
-            });
+            *self.asked.borrow_mut() = asked.map(|number| (number, view.matching.clone().unwrap_or_default()));
+            // One open is of words the app asks about no more: it says why.
+            prompts::close(&self.question);
+            if asked.is_some() {
+                let pairing = Rc::clone(self);
+                app.defer(move |_| pairing.ask());
+            }
         }
+    }
+
+    /// Asks whether the words match on the other device, and says what was answered. A question
+    /// taken back answers nothing, however it closed; one that came while it was closing is asked
+    /// after it.
+    fn ask(&self) {
+        if self.asking.replace(true) {
+            return;
+        }
+        let mut last = None;
+        while !self.closed.get() {
+            let Some((number, message)) = self.asked.borrow().clone().filter(|(number, _)| last != Some(*number)) else { break };
+            last = Some(number);
+            let said = &self.words;
+            let hwnd = self.hwnd.get();
+            let matched = prompts::yes_or_no(hwnd, &said.match_title, &message, &said.match_yes, &said.match_no, &self.question);
+            // Focus is back where it was, which may have gone meanwhile: this device's code goes with
+            // the pairing.
+            let focus = controls::focused();
+            if !self.closed.get() && !focus.is_invalid() && !controls::is_visible(focus) {
+                controls::focus(dialog::item(hwnd, IDCANCEL.0 as u16));
+            }
+            if self.asked.borrow().as_ref().is_some_and(|(asked, _)| *asked == number) {
+                app::send(ShellEvent::Devices(DevicesEvent::Pair(PairEvent::Answer { number, matched })));
+            }
+        }
+        self.asking.set(false);
     }
 
     fn say(&self, text: &str) {
@@ -119,10 +155,17 @@ impl Dialog for Pairing {
         let button = BS_PUSHBUTTON as u32 | WS_TABSTOP.0;
         let words = &self.words;
         let key = |text: &str, letter| devices::marked(text, letter, '&');
-        Template::new(&words.title, 280, 197)
+        let mut template = Template::new(&words.title, 280, 197)
             .footer(144)
-            .item(Class::Static, &words.intro, u16::MAX, SS_NOPREFIX.0, 7, 7, 266, 36)
-            .item(Class::Button, &key(&words.wait, 'W'), WAIT, button, 7, 46, 120, 14)
+            .item(Class::Static, &words.intro, u16::MAX, SS_NOPREFIX.0, 7, 7, 266, 36);
+        // The two ways to start side by side.
+        let mut left = 7;
+        if let Some(find) = &words.find {
+            template = template.item(Class::Button, &key(find, 'F'), FIND, button, left, 46, 142, 14);
+            left += 146;
+        }
+        template
+            .item(Class::Button, &key(&words.wait, 'W'), WAIT, button, left, 46, 120, 14)
             .item(Class::Static, &format!("{}:", key(&words.my_code, 'c')), MY_CODE_LABEL, 0, 7, 66, 266, 9)
             .item(Class::Edit, "", MY_CODE, field | ES_READONLY as u32, 7, 76, 196, 14)
             .item(Class::Button, &key(&words.copy_code, 'd'), COPY, button, 207, 76, 66, 14)
@@ -149,6 +192,7 @@ impl Dialog for Pairing {
     fn command(&self, hwnd: HWND, id: u16, code: u16) -> Option<isize> {
         let pair = |event| app::send(ShellEvent::Devices(DevicesEvent::Pair(event)));
         match id {
+            FIND => pair(PairEvent::Find),
             WAIT => pair(PairEvent::Wait),
             // An empty field is never read as the clipboard: nobody could tell it would be, and
             // it would send whatever happened to be copied. The app says what is wanted.
@@ -185,6 +229,8 @@ pub fn run(app: &App, owner: HWND) {
         status: Cell::new(HWND::default()),
         words,
         asked: RefCell::new(None),
+        asking: Cell::new(false),
+        question: Cell::new(HWND::default()),
         closed: Cell::new(false),
     });
     app.open_pairing(Some(Rc::clone(&pairing)));

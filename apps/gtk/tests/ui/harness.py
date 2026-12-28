@@ -288,6 +288,16 @@ class Session:
             raise RuntimeError(f"lum {' '.join(args)}: {result.stderr.strip()}")
         return result.stdout
 
+    def another_device(self, code):
+        """Another device, with a store of its own, pairing by the code this one shows: `lum pair` at
+        a pipe, which takes its answer as a line. Only by code, on which it meets no other device:
+        nothing here may look on the network, where it would meet another test's or a person's."""
+        profile = Path(self.directory) / f"another-{time.monotonic_ns()}"
+        profile.mkdir()
+        environment = {**self.environment, "LUMENNA_PROFILE": str(profile), "LUMENNA_BACKUP_DIR": str(profile / "backups")}
+        return subprocess.Popen([str(LUM), "pair", "--local-only", code], env=environment, text=True,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
     def press(self, *keys, wait=0.35):
         """Presses each key in turn, letting the app answer after each."""
         for key in keys:
