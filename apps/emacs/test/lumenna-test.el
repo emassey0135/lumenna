@@ -1307,7 +1307,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
                    '("Replan from Now. Lunch moves from 10:30 to 11:00; Review moves from 11:00 to 11:30 and shortens from 1 hour to 30 minutes."
                      "Lunch moves from 10:30 to 11:00, checked"
                      "Review moves from 11:00 to 11:30 and shortens from 1 hour to 30 minutes, checked"
-                     "Make the Changes Checked. A change left unchecked is not made: what it would move stays where it is, and the rest of the day is proposed again around it."
+                     "Make the Changes Checked. A change left unchecked is not made: what it would move stays where it is, and the rest of the day is proposed again around it"
                      "Other options"
                      "  Let Lunch shorten from 30 minutes to 15 minutes: 15 minutes less break. Then Review moves from 11:00 to 11:15 and shortens from 1 hour to 45 minutes."
                      "  Skip Lunch today, your only break left today. Then nothing else needs to change."
@@ -1355,7 +1355,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "task.add" :text "email bob 30m")
     (lumenna-plan-the-day "2030-01-15")
     (should (equal (caar said) "Plans 2 tasks: write report and email bob in Deep work."))
-    (should (member "write report goes in Deep work at 09:00, for 15 minutes, checked, Suggested because priority 1 and its estimate of 15 minutes fits the 1 hour left."
+    (should (member "write report goes in Deep work at 09:00, for 15 minutes, checked. Suggested because priority 1 and its estimate of 15 minutes fits the 1 hour left."
                     (lumenna-test--lines)))
     (lumenna-test--goto "email bob goes in")
     (lumenna-activate)

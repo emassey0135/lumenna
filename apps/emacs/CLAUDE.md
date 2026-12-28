@@ -46,7 +46,7 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   `lumenna-screen-action-commands`: the shell's own (`shell`: filter, keyboard help, About,
   reminders due) and those whose screen is a buffer of its own here or whose line is the
   minibuffer (New Task is `lumenna-add`, Settings, Sync Now, What Should I Work On? in today's
-  buffer). The hand-made keys stay (`a`, `[`, `w`…): Emacs binds a key per command. A row's key
+  buffer). They are named together as every app names them (`ShellWords::screen_actions`). The hand-made keys stay (`a`, `[`, `w`…): Emacs binds a key per command. A row's key
   on one of Home's action lines refuses (`lumenna-press`), since it would run on the place the
   app last held.
 - **Enter is the core's `open`** wherever RET was a row's own action: the day, a series in

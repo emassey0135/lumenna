@@ -1090,10 +1090,7 @@ them for the screen shown; with ID, that one."
          (action (if id
                      (seq-find (lambda (a) (equal (plist-get a :id) id)) actions)
                    (and actions
-                        ;; TODO: the core has no word for a screen's own actions as a whole
-                        ;; (EmacsWords `screen_actions', "This Screen's Own Actions, by
-                        ;; Name"); the details' Actions meanwhile.
-                        (lumenna--choose-action (lumenna--prompt (lumenna-words :details :actions)) actions)))))
+                        (lumenna--choose-action (lumenna--prompt (lumenna-words :screen_actions)) actions)))))
     (unless action (lumenna--refusal :nothing_to_do))
     (lumenna-run-screen-action action)))
 
@@ -1109,12 +1106,8 @@ One that asks something first ends \"...\", as Emacs's menus mark one."
 (defun lumenna-about ()
   "Say what Lumenna is: its name and version, what it does, where it lives."
   (interactive)
-  (let ((about (lumenna-words :metadata)))
-    ;; TODO: the core has no About sentence for a shell without an About box; its metadata's
-    ;; parts meanwhile, as an About box lays them out.
-    (funcall lumenna-announce-function
-             (format "%s %s" (plist-get about :name) (plist-get about :version))
-             (list (plist-get about :description) (plist-get about :homepage) (plist-get about :licence)))))
+  (let ((lines (append (lumenna-words :about_lines) nil)))
+    (funcall lumenna-announce-function (car lines) (cdr lines))))
 
 ;;;; Keys, menus and the list mode
 
@@ -1200,8 +1193,7 @@ app lists them while the menu is drawn."
                                          (cdr group))))))
            (lumenna--key-groups owner))
           (when (boundp (derived-mode-map-name owner))
-            ;; TODO: the details' Actions until the core has a word for a screen's own.
-            (list (list "screen" :label '(lumenna--label '(word :details :actions) "screen")
+            (list (list "screen" :label '(lumenna--label '(word :screen_actions) "screen")
                         :filter #'lumenna--screen-action-menu)))))
 
 (defun lumenna--define-menu (owner)
@@ -1234,9 +1226,7 @@ Subtasks sit under their task, a level deeper; TAB folds them, as the app does.
    ("p" :previous_line previous-line)
    ("RET" :main_thing lumenna-activate)
    ("." :line_actions lumenna-act-at-point)
-   ;; TODO: EmacsWords `screen_actions' ("This Screen's Own Actions, by Name") once the
-   ;; core has it; the details' Actions meanwhile.
-   ("," (word :details :actions) lumenna-screen-action)
+   ("," (word :screen_actions) lumenna-screen-action)
    ("TAB" (kinds "collapse" "expand") lumenna-toggle)
    ("g" :read_again lumenna-refresh)
    ("u" (command "undo") lumenna-undo)

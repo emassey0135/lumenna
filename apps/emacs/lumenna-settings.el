@@ -27,11 +27,6 @@ whole, a line each, which RET does, asking first.
   (setq-local lumenna--draw #'lumenna--setting-rows)
   (setq-local lumenna--activate #'lumenna--change-setting))
 
-(defun lumenna--setting-value (setting typed)
-  "What SETTING holds, as its line says it: TYPED, or an option's own words."
-  (let ((option (seq-find (lambda (o) (equal (plist-get o :id) typed)) (append (plist-get setting :options) nil))))
-    (if option (plist-get option :title) typed)))
-
 (defun lumenna--setting-rows ()
   "Devices and sync, then every setting, shared ones first."
   (let* ((view (plist-get lumenna--view :settings))
@@ -52,8 +47,7 @@ whole, a line each, which RET does, asking first.
                  (mapcar (lambda (shown)
                            (let ((setting (plist-get shown :setting)))
                              (list :key (plist-get setting :key) :setting setting :problem (plist-get shown :problem)
-                                   :text (format "%s, %s" (plist-get setting :title)
-                                                 (lumenna--setting-value setting (plist-get shown :typed))))))
+                                   :text (plist-get shown :line))))
                          (append shared own))
                  (lumenna--store-rows))))))
 
@@ -312,7 +306,7 @@ given while this one waits gives up the wait and joins with it."
   (lumenna--on-devices
     (unless (lumenna--pairing) (lumenna--pair (list :Open (system-name))))
     (if code
-        (progn (lumenna--pair (list :Code (replace-regexp-in-string "[[:space:]]" "" code)))
+        (progn (lumenna--pair (list :Code code))
                (lumenna--pair "Join"))
       (lumenna--pair "Wait"))))
 
