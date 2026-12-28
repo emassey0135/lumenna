@@ -20,6 +20,8 @@
 //! So an undo is **rebased**: for each record, only the fields the edit changed are put back,
 //! and only where they still hold what the edit set. A field that has changed since is kept
 //! and reported, never silently overwritten. Redo is the same thing in the other direction.
+//! What another device put in the trash as well is still where the edit put it, whichever of the
+//! two moments it was, so undo brings it back.
 //!
 //! Because the entry is always rebased, the stack never jams on a conflict: an undo that can
 //! only do part of its work does that part and says what it left alone.
@@ -285,7 +287,11 @@ where
             continue;
         }
         let is = target.get(key);
-        if is == was {
+        // In the trash is one state, whenever each device put it there.
+        let same = |a: Option<&Value>, b: Option<&Value>| {
+            a == b || (key == "deleted_at" && [a, b].iter().all(|at| at.is_some_and(|at| !at.is_null())))
+        };
+        if same(is, was) {
             match will {
                 Some(value) => {
                     target.insert(key.clone(), value.clone());
@@ -294,7 +300,7 @@ where
                     target.remove(key);
                 }
             }
-        } else if is != will {
+        } else if !same(is, will) {
             conflicts.push(field_words(key));
         }
     }

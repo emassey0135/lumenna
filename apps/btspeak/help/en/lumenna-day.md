@@ -26,6 +26,7 @@ On a task in a block, one sitting of it:
 - Planned length, l: how long this sitting is meant to take, such as 45m. Leave it empty for none.
 - Log minutes, m: the whole of the sitting, replacing what was logged.
 - Edit task details, e. Unassign, also Control-D.
+- Mark done, c, Put in a block, b, Move to section, h, and Reminders, r, of the task itself.
 - Carry forward, f, on a sitting left short with its task still open: choose the block it goes to.
 
 On free time, Add block here, a. On a cancelled day, Restore this day, o.

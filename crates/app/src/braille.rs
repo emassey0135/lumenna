@@ -166,6 +166,39 @@ pub fn action_letter(kind: ActionKind) -> Option<&'static str> {
     ACTION_LETTERS.iter().find(|(lettered, _)| *lettered == kind).map(|(_, letter)| *letter)
 }
 
+/// Everything a sitting can offer, running or not, whichever day it is on.
+pub const A_SITTINGS: &[ActionKind] = &[
+    K::StartTimer,
+    K::PauseTimer,
+    K::ResumeTimer,
+    K::StopTimer,
+    K::PlannedLength,
+    K::LogMinutes,
+    K::Skip,
+    K::Unskip,
+    K::MoveUp,
+    K::MoveDown,
+    K::CarryForward,
+    K::EditTask,
+    K::Unassign,
+];
+
+/// The letter of a kind of action on a sitting that has it from its task (`Screen::held_task`):
+/// its own, but where a sitting or the day has something of that letter, offered now or not. A
+/// letter means one thing on the day's rows: Stop Timer's, with no timer running, is not Move to
+/// Top Level.
+pub(crate) fn held_letter(kind: ActionKind) -> Option<&'static str> {
+    let letter = action_letter(kind)?;
+    let sittings = A_SITTINGS.iter().filter_map(|kind| action_letter(*kind));
+    let days = crate::keys::COMMANDS.iter().filter_map(|command| match what_runs(command.id) {
+        Runs::Day(kinds) => Some(kinds),
+        _ => None,
+    });
+    let days = days.flatten().filter_map(|kind| action_letter(*kind));
+    let screens = crate::screen_actions::place_action_ids(&Place::Today).iter().filter_map(|id| command_letter(id));
+    (!sittings.chain(days).chain(screens).any(|taken| taken == letter)).then_some(letter)
+}
+
 /// The letter of a settings page, by its `id`.
 #[must_use]
 pub fn page_letter(id: &str) -> Option<&'static str> {
@@ -451,9 +484,15 @@ pub fn menu_bar_on_row(place: Option<&Place>, home: bool, sentence: bool, row: O
 /// `bar` as `view` has it now: a command that does nothing on the row in hand, the day or the
 /// screen is left out, each other takes the name it has there (Mark Not Done on a task done, by
 /// `ViewModel::commands` and `screen_actions`), and a menu left with nothing goes. A row's own
-/// actions (`LetteredItem::action`) are what the row offers already, and stay.
+/// actions (`LetteredItem::action`) are what the row offers already, and stay. A command a sitting
+/// in hand has only from its task is a hot key where its letter runs it there (`held_letter`).
 #[must_use]
 pub fn offered_now(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<LetteredMenu> {
+    let row = view.day_row_in_hand().map(|item| item.offered.as_slice()).unwrap_or_default();
+    let from_its_task = |id: &str| {
+        row.iter().any(|offered| offered.kind == ActionKind::EditTask)
+            && matches!(what_runs(id), Runs::Row(kinds) if !row.iter().any(|offered| kinds.contains(&offered.kind)))
+    };
     bar.into_iter()
         .filter_map(|mut menu| {
             menu.items.retain_mut(|item| {
@@ -465,6 +504,9 @@ pub fn offered_now(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<Lette
                 let named = command.map(|command| &command.title).filter(|title| !title.is_empty()).or_else(|| own.map(|action| &action.title));
                 if let Some(title) = named {
                     item.title.clone_from(title);
+                }
+                if from_its_task(&item.id) {
+                    item.hot_key &= ACTION_COMMANDS.iter().any(|(kind, id)| *id == item.id && held_letter(*kind) == Some(item.letter.as_str()));
                 }
                 command.is_none_or(|command| command.enabled) && own.is_none_or(|action| action.enabled)
             });
@@ -586,17 +628,8 @@ impl Lumenna {
             return ran;
         }
         let row = if pressed == RowPressed::InHand { model.acted_on() } else { None }.unwrap_or_default();
-        let matching: Vec<Action> = row.iter().filter(|action| action_letter(action.kind) == Some(letter.as_str())).cloned().collect();
-        if let Some(first) = matching.first() {
-            if matching.len() > 1 {
-                model.open = Some(Open::new(Purpose::Which(matching)));
-                return crux_core::render::render();
-            }
-            let first = first.clone();
-            return match command_for(first.kind) {
-                Some(id) => self.command(id, model),
-                None => self.on_row(first, model),
-            };
+        if let Some(ran) = self.lettered(&letter, &row, action_letter, model) {
+            return ran;
         }
         // What the list open offers of its own: Add Reminder.
         if model.reminders.is_some()
@@ -624,11 +657,38 @@ impl Lumenna {
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter.as_str())) {
             return self.command(id, model);
         }
+        // What a sitting lacks is its task's.
+        let held = model.held_task(&row);
+        if let Some(ran) = self.lettered(&letter, &held, held_letter, model) {
+            return ran;
+        }
         match pressed {
             RowPressed::InHand => self.refuse_letter(&letter, &row, model),
             RowPressed::Gone => refused(lumenna_records::no_longer_here()),
             RowPressed::None => refused(lumenna_records::words::nothing_on_letter(&letter)),
         }
+    }
+
+    /// The one of `actions`, the row in hand's or those of the task it holds, that `letter` runs
+    /// by `lettered`, asking which where several have it; none where none does.
+    fn lettered(
+        &self,
+        letter: &str,
+        actions: &[Action],
+        lettered: fn(ActionKind) -> Option<&'static str>,
+        model: &mut Screen,
+    ) -> Option<Command<Effect, Event>> {
+        let mut matching = actions.iter().filter(|action| lettered(action.kind) == Some(letter)).cloned();
+        let first = matching.next()?;
+        let rest: Vec<Action> = matching.collect();
+        if !rest.is_empty() {
+            model.open = Some(Open::new(Purpose::Which(std::iter::once(first).chain(rest).collect())));
+            return Some(crux_core::render::render());
+        }
+        Some(match command_for(first.kind) {
+            Some(id) => self.command(id, model),
+            None => self.on_row(first, model),
+        })
     }
 
     /// What `letter` runs on Home: what Enter does on the place of that letter (a place opened, a
