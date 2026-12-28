@@ -79,7 +79,7 @@ fn hint<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> String {
 pub fn project<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a Project> {
     let by_id = name.trim().parse().ok().and_then(|id| snapshot.projects.get(&id)).filter(|p| p.deleted_at.is_none());
     by_id.or_else(|| snapshot.project_by_name(name)).ok_or_else(|| {
-        let names = snapshot.projects.values().map(|p| p.name.as_str());
+        let names = snapshot.projects.values().filter(|p| p.deleted_at.is_none()).map(|p| p.name.as_str());
         LumennaError::new(format!("no project called '{name}'{}", hint(name, names)))
     })
 }
@@ -90,7 +90,7 @@ pub fn label<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a Label> {
     let name = name.trim_start_matches('@');
     let by_id = name.trim().parse().ok().and_then(|id| snapshot.labels.get(&id)).filter(|l| l.deleted_at.is_none());
     by_id.or_else(|| snapshot.label_by_name(name)).ok_or_else(|| {
-        let names = snapshot.labels.values().map(|l| l.name.as_str());
+        let names = snapshot.labels.values().filter(|l| l.deleted_at.is_none()).map(|l| l.name.as_str());
         LumennaError::new(format!("no label called '{name}'{}", hint(name, names)))
     })
 }
