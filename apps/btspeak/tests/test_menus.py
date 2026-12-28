@@ -1246,7 +1246,8 @@ class Menus(unittest.TestCase):
             [("bar",), ("tab",), ("tab",), ("shift-tab",), ("tab",), ("menu", "Undo"), ("back",)],
             lambda: menus.home(self.session),
         )
-        bar = L.braille_menu_bar(None, True, True)
+        # As it is offered now: What should I work on? is not in the last minutes of the day.
+        bar = self.session.app.braille_menu_bar_on(0, True)
         self.assertEqual(script.titles[1:6], ["Home menu", "File menu", "Edit menu", "File menu", "Edit menu"])
         self.assertEqual(script.menus[1]["rows"], [item.title for item in bar[0].items], "the core's, in its order")
         self.assertIn("New task", script.menus[1]["rows"])
