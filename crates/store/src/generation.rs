@@ -32,14 +32,18 @@ use crate::doc::{DocId, Documents, Raw};
 use crate::error::Result;
 
 /// A new generation, after `after` if there is one: identifiers are time-ordered, and newest
-/// wins, so one made on a clock behind another device's is still the newer.
+/// wins, so one made on a clock behind another device's must still be the newer. Its time is
+/// this clock's or, where that is behind, `after`'s, just past it.
 pub(crate) fn mint(after: Option<&str>) -> String {
-    loop {
-        let minted = uuid::Uuid::now_v7().to_string();
-        if after.is_none_or(|after| minted.as_str() > after) {
-            return minted;
-        }
-    }
+    let minted = uuid::Uuid::now_v7().to_string();
+    let Some(after) = after.filter(|after| minted.as_str() <= *after) else { return minted };
+    // The least identifier past it: as a number, one more. What is no identifier is followed by
+    // itself and more, as names are ordered.
+    uuid::Uuid::parse_str(after)
+        .ok()
+        .and_then(|number| Some(uuid::Uuid::from_u128(number.as_u128().checked_add(1)?).to_string()))
+        .filter(|next| next.as_str() > after)
+        .unwrap_or_else(|| format!("{after}0"))
 }
 
 /// What every document of a generation says of where it came from.
@@ -202,12 +206,14 @@ impl<'a> Gone<'a> {
 
 /// Every loaded document of `docs`, begun again as generation `generation` holding what each
 /// holds now, less `erased` (which names everything erased so far): the documents a real
-/// erasure leaves. `postponed` is the tally the old history held.
+/// erasure leaves. `postponed` is the tally the old history held. `heads` are what each document
+/// is said to have been rebuilt from, when `docs` holds more than any other device could.
 pub(crate) fn rebuild(
     docs: &mut Documents,
     generation: &str,
     erased: &Erased,
     postponed: &BTreeMap<String, u32>,
+    heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
     let from = of(docs);
     let gone = Gone::of(erased, docs);
@@ -215,7 +221,8 @@ pub(crate) fn rebuild(
     let mut fresh = Documents::new();
     for doc in docs.iter_mut() {
         let id = doc.id();
-        let rebuilt_from = RebuiltFrom { generation: from.clone(), heads: doc.heads() };
+        let heads = heads.map_or_else(|| doc.heads(), |heads| heads.get(&id).cloned().unwrap_or_default());
+        let rebuilt_from = RebuiltFrom { generation: from.clone(), heads };
         let target = fresh.get_mut(id);
         target.ensure_schema()?;
         // Changes every device makes alike, a newer build's schema among them, are carried as
@@ -237,7 +244,8 @@ pub(crate) fn rebuild(
 ///
 /// Each document's base is where the two histories part: the heads its rebuild started from,
 /// when it was rebuilt from this device's own generation, else where this device's
-/// generation began (`began`), since the newer one was rebuilt from some other. A document
+/// generation began (`began`), since the newer one was rebuilt from some other, which may
+/// never have had what this device made before then (`Doc::fold`'s `apart`). A document
 /// the rebuild never had is all this device's.
 pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTreeMap<DocId, Vec<ChangeHash>>) -> Result<()> {
     let my_generation = of(mine);
@@ -252,13 +260,13 @@ pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTree
         // As in a rebuild: what every device makes alike goes across as it is.
         theirs.load_incremental(&doc.genesis_changes())?;
         let rebuilt = theirs.root_text("rebuilt_from").and_then(|text| RebuiltFrom::decode(&text));
-        let base = match rebuilt {
-            Some(rebuilt) if rebuilt.generation == my_generation => rebuilt.heads,
-            Some(_) => began.get(&id).cloned().unwrap_or_default(),
-            None => Vec::new(),
+        let (base, apart) = match rebuilt {
+            Some(rebuilt) if rebuilt.generation == my_generation => (rebuilt.heads, false),
+            Some(_) => (began.get(&id).cloned().unwrap_or_default(), true),
+            None => (Vec::new(), false),
         };
         let mut base = doc.at(&base)?;
-        theirs.fold(&mut base, doc, &keep, &generation)?;
+        theirs.fold(&mut base, doc, &keep, &generation, apart)?;
     }
     Ok(())
 }

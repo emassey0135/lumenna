@@ -577,8 +577,7 @@ impl Lumenna {
             let (task, title) = (found.id, found.title.clone());
             too_old_to_follow(&snapshot)?;
             let edit = edit::purge_task(&snapshot, task)?;
-            store.apply(&edit)?;
-            store.erase(lumenna_store::Documents::erased_by(&edit))?;
+            store.erase_all(vec![edit])?;
             Ok(Change { changed: true, ..Change::unchanged(format!("Erased {title} permanently")) })
         })
     }
@@ -594,20 +593,12 @@ impl Lumenna {
         self.told(|store| {
             let snapshot = repaired(store);
             too_old_to_follow(&snapshot)?;
-            let trashed: Vec<_> = snapshot.tasks.values().filter(|t| t.is_deleted()).map(|t| t.id).collect();
-            let mut erased = Vec::new();
-            for id in trashed {
-                // A subtask goes with its parent, so may be gone already.
-                let current = repaired(store);
-                if !current.tasks.contains_key(&id) {
-                    continue;
-                }
-                let edit = edit::purge_task(&current, id)?;
-                store.apply(&edit)?;
-                erased.extend(lumenna_store::Documents::erased_by(&edit));
-            }
+            let trashed = snapshot.tasks.values().filter(|t| t.is_deleted());
+            let edits = trashed.map(|task| edit::purge_task(&snapshot, task.id)).collect::<std::result::Result<Vec<_>, _>>()?;
+            // A subtask goes with its parent, so may be named twice.
+            let erased: BTreeSet<_> = edits.iter().flat_map(lumenna_store::Documents::erased_by).collect();
             let tasks = erased.iter().filter(|key| key.starts_with("tasks/")).count();
-            store.erase(erased)?;
+            store.erase_all(edits)?;
             let said = match tasks {
                 0 => "Erased the history of everything deleted".to_owned(),
                 n => format!("Erased {} and the history of everything deleted", crate::words::count_line(n, "task")),

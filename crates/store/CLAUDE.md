@@ -109,6 +109,20 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   winning where both changed. Only once whole: every document of it the two sides named heard
   from, and its core saying it is that generation; a year folded before it arrived would be
   rewritten whole, as maps of this device's own.
+- **The base is only as good as what the two histories shared.** `rebuilt_from` names the heads
+  the rebuild began from, so a device lacking one of them compares with less, and its edits lose
+  to values nobody else touched. `erase` therefore needs nothing removed first, and the host
+  removes nothing first (`Store::erase_all`): a purge just written is a head no other device has.
+- **Where the newer generation was rebuilt from another than this device's** (two devices erasing
+  at once), the base holds what this device alone had made before its own rebuild. A whole
+  record the newer one lacks and does not name as erased is therefore written in (`Doc::fold`'s
+  `apart`): one the other device removed without erasing comes back, but nothing it never had is
+  lost. Never a device, which would be trusted again after being unpaired. What this device had
+  changed of a record both have still goes to the newer history's value.
+- **One step, and a fresh fork each try**: `finish_adoption` forks what it received, folds, and
+  where this device's own erasures are missing begins the generation again in memory, then
+  replaces once. Nothing half taken in is ever on disk, and a try another process's write undid
+  leaves nothing in what the next folds into.
 - **A rebuild never deletes what another process wrote meanwhile**: `erase` and
   `finish_adoption` read the sequence before reading the store, and `Db::replace_generation`
   replaces the documents only while the file holds the generation read and nothing has been
@@ -123,12 +137,13 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   says what it was for, `ReminderAck::target`; one from before that, by the default reminders'
   keys as they are set now), in a rebuild,
   a fold and an import (which counts them in `Imports::erased`). A device whose own erasure the
-  newer generation lacks erases again on top of it.
+  newer generation lacks erases again on top of it, in the same step.
 - **What only the history held is carried**: core's `postponed`, the tally `Store::tally`
   adds to. Anything else read from history needs the same.
 - **Every process follows**: the file's generation is in `local_state`, replaced with the
   documents in one transaction (`Db::replace_generation`, which also clears undo, the parts,
-  the kept heads and the watch's agreed heads); `refresh` reloads on seeing another (asked
+  the kept heads and the watch's agreed heads), the watch cursor going to the sequence read
+  before it, never the file's highest after, which may be another process's news; `refresh` reloads on seeing another (asked
   inside its read transaction, so it never reads the new generation's changes into the old
   history), and a write or compaction from the history before is refused
   (`StoreError::Rebuilt`, checked inside its transaction), the process reading the new history

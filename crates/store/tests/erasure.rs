@@ -634,3 +634,124 @@ fn notes_one_device_went_further_with_are_taken_whole_not_doubled() {
         }
     }
 }
+
+#[test]
+fn two_devices_erasing_at_once_keep_what_each_made_before_erasing() {
+    for phone_first in [true, false] {
+        let mut phone = Store::open_in_memory().unwrap();
+        let mut laptop = Store::open_in_memory().unwrap();
+        let first = add(&mut phone, "the first secret");
+        let second = add(&mut phone, "the second secret");
+        sync(&mut phone, &mut laptop);
+
+        add(&mut phone, "from the phone");
+        add(&mut laptop, "from the laptop");
+        if phone_first {
+            erase(&mut phone, &first);
+            erase(&mut laptop, &second);
+        } else {
+            erase(&mut laptop, &second);
+            erase(&mut phone, &first);
+        }
+        sync(&mut phone, &mut laptop);
+        sync(&mut phone, &mut laptop);
+        for store in [&mut phone, &mut laptop] {
+            assert_eq!(titles(store), ["from the laptop", "from the phone"], "phone first: {phone_first}");
+            assert!(!history_holds(store, "secret"));
+        }
+    }
+}
+
+#[test]
+fn a_task_deleted_from_the_trash_while_another_device_erased_comes_back_to_the_trash_at_most() {
+    let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let (first, second, trashed) = (add(&mut phone, "the first secret"), add(&mut phone, "the second secret"), add(&mut phone, "the draft"));
+    let edit = lumenna_core::edit::trash_task(&phone.snapshot().0, trashed.id).unwrap();
+    phone.apply(&edit).unwrap();
+    sync(&mut phone, &mut laptop);
+    // Deleted from the trash without being erased, which no generation names.
+    let edit = purge_task(&laptop.snapshot().0, trashed.id).unwrap();
+    laptop.apply(&edit).unwrap();
+    erase(&mut phone, &first);
+    erase(&mut laptop, &second);
+    for _ in 0..2 {
+        sync(&mut phone, &mut laptop);
+    }
+    assert_eq!(phone.snapshot().0, laptop.snapshot().0);
+    for task in phone.snapshot().0.tasks.values() {
+        assert!(task.id == trashed.id && task.is_deleted(), "{}", task.title);
+    }
+}
+
+#[test]
+fn an_erasure_is_taken_in_after_two_devices_gave_a_task_the_same_title_apart() {
+    let mut stores = [Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap()];
+    let [phone, laptop, tablet] = &mut stores;
+    let (secret, groceries) = (add(phone, "the secret"), add(phone, "the groceries"));
+    sync(phone, laptop);
+    sync(phone, tablet);
+    rename(phone, &groceries, "Sunday");
+    rename(laptop, &groceries, "Sunday");
+    sync(phone, laptop);
+    erase(tablet, &secret);
+    for _ in 0..2 {
+        sync_all(phone, laptop, tablet);
+    }
+    for store in stores.iter_mut() {
+        assert_eq!(titles(store), ["Sunday"]);
+    }
+}
+
+#[test]
+fn a_day_cancelled_before_two_devices_erase_at_once_stays_cancelled() {
+    use lumenna_core::model::{BlockException, ExceptionAction};
+    for phone_first in [true, false] {
+        let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let (first, second) = (add(&mut phone, "the first secret"), add(&mut phone, "the second secret"));
+        let block = add_block(&mut phone, "Deep work");
+        sync(&mut phone, &mut laptop);
+        let day = BlockException { series_id: block.id, original_date: block.start_date, action: ExceptionAction::Cancelled };
+        phone.write(|docs| docs.put_exception(&day, None)).unwrap();
+        if phone_first {
+            erase(&mut phone, &first);
+            erase(&mut laptop, &second);
+        } else {
+            erase(&mut laptop, &second);
+            erase(&mut phone, &first);
+        }
+        for _ in 0..2 {
+            sync(&mut phone, &mut laptop);
+        }
+        for store in [&mut phone, &mut laptop] {
+            store.load_all_years().unwrap();
+            assert_eq!(store.snapshot().0.exceptions.values().collect::<Vec<_>>(), [&day], "phone first: {phone_first}");
+        }
+    }
+}
+
+#[test]
+fn an_erasure_is_taken_in_after_another_device_gave_and_took_back_a_due_date_this_one_had_too() {
+    let mut stores = [Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap()];
+    let [phone, laptop, tablet] = &mut stores;
+    let (secret, groceries) = (add(phone, "the secret"), add(phone, "the groceries"));
+    sync(phone, laptop);
+    sync(phone, tablet);
+    let due = |store: &mut Store, due: Option<lumenna_core::model::Due>| {
+        let before = store.snapshot().0.tasks[&groceries.id].clone();
+        let after = Task { due, ..before.clone() };
+        store.write(|docs| docs.put_task(&after, Some(&before))).unwrap();
+    };
+    due(phone, Some(lumenna_core::model::Due::on(jiff::civil::date(2027, 4, 1))));
+    sync(phone, laptop);
+    erase(tablet, &secret);
+    // The phone takes it in and takes the date away again, and only then does the laptop.
+    sync(phone, tablet);
+    due(phone, None);
+    for _ in 0..2 {
+        sync_all(phone, laptop, tablet);
+    }
+    for store in stores.iter_mut() {
+        assert_eq!(store.snapshot().0.tasks[&groceries.id].due, None);
+        assert_eq!(titles(store), ["the groceries"]);
+    }
+}

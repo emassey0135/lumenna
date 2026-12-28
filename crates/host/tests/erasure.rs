@@ -275,3 +275,64 @@ fn permanent_erasure_removes_an_interrupted_automatic_backup_without_removing_un
         assert!(unrelated.iter().all(|path| path.exists()));
     }
 }
+
+/// Syncs two profiles as a session does: every document of the newest generation either holds,
+/// then each takes in a newer one it was sent.
+fn sync(a: &Lumenna, b: &Lumenna) {
+    use lumenna_store::{Adoption, SyncState};
+    let (mut a, mut b) = (a.store(), b.store());
+    let mut documents: Vec<_> = a.sync_documents().unwrap().into_iter().chain(b.sync_documents().unwrap()).collect();
+    let newest = documents.iter().map(|name| name.generation.clone()).max().unwrap();
+    documents.retain(|name| name.generation == newest);
+    documents.sort();
+    documents.dedup();
+    let (mut a_adopting, mut b_adopting) = (Adoption::default(), Adoption::default());
+    for name in &documents {
+        let (mut to_b, mut to_a) = (SyncState::new(), SyncState::new());
+        loop {
+            let from_a = a.sync_message(name, &mut to_b, &mut a_adopting).unwrap();
+            let from_b = b.sync_message(name, &mut to_a, &mut b_adopting).unwrap();
+            if let Some(message) = &from_a {
+                b.receive_sync_message(name, &mut to_a, &mut b_adopting, message).unwrap();
+            }
+            if let Some(message) = &from_b {
+                a.receive_sync_message(name, &mut to_b, &mut a_adopting, message).unwrap();
+            }
+            if from_a.is_none() && from_b.is_none() {
+                break;
+            }
+        }
+    }
+    a.finish_adoption(a_adopting, &documents).unwrap();
+    b.finish_adoption(b_adopting, &documents).unwrap();
+}
+
+#[test]
+fn erasing_one_task_through_the_host_keeps_an_offline_rename_of_another() {
+    for everything in [false, true] {
+        let (phone, laptop) = (open(), open());
+        let secret = add(&phone.lumenna, "the secret");
+        let groceries = add(&phone.lumenna, "Groceries");
+        phone.lumenna.trash_task(&secret).unwrap();
+        sync(&phone.lumenna, &laptop.lumenna);
+
+        let renamed = lumenna_host::TaskEdit { title: Some("Sunday groceries".to_owned()), ..Default::default() };
+        laptop.lumenna.edit_task(&groceries, renamed).unwrap();
+        if everything {
+            phone.lumenna.erase_everything_deleted().unwrap();
+        } else {
+            phone.lumenna.erase_task_permanently(&secret).unwrap();
+        }
+        assert!(titles(&phone.lumenna, "deleted").is_empty(), "gone here at once");
+
+        for _ in 0..2 {
+            sync(&phone.lumenna, &laptop.lumenna);
+        }
+        for side in [&phone, &laptop] {
+            let mut open = titles(&side.lumenna, "");
+            open.sort();
+            assert_eq!(open, ["Sunday groceries"], "everything: {everything}");
+            assert!(titles(&side.lumenna, "deleted").is_empty());
+        }
+    }
+}

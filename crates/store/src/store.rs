@@ -333,12 +333,10 @@ impl Store {
             return;
         }
         self.tallied = heads;
-        let mut counts = self.postponed.update(self.docs.core().automerge_mut());
-        // What the history before this generation counted, which it no longer holds.
-        for (task, before) in crate::generation::postponed_before(&self.docs) {
-            *counts.entry(task).or_default() += before;
-        }
-        self.postponements = counts.into_iter().filter_map(|(task, count)| Some((task.parse().ok()?, count))).collect();
+        self.postponements = postponements(&mut self.docs, &mut self.postponed)
+            .into_iter()
+            .filter_map(|(task, count)| Some((task.parse().ok()?, count)))
+            .collect();
     }
 
     /// Loads what showing a day in `year` needs: that year's blocks, and every earlier year
@@ -1096,9 +1094,10 @@ impl Store {
     }
 
     /// Takes in the newer generation a peer synced to this device into `adoption`, once whole:
-    /// what this device changed that it lacks is written into it (`crate::generation`), it
-    /// replaces this device's documents, and anything this device had erased that it had not
-    /// is erased again on top of it.
+    /// what this device changed that it lacks is written into it (`crate::generation`) and it
+    /// replaces this device's documents. Where this device had erased anything it had not, that
+    /// generation is begun again without it, all in one step: cut short anywhere, this device
+    /// still holds its own as it was.
     ///
     /// Whole means every document of that generation among `agreed` (the documents the two
     /// sides named) has been heard from, and its `core` says it is that generation. Nothing
@@ -1142,26 +1141,37 @@ impl Store {
             }
             let began = self.began()?;
             let from = self.generation.clone();
-            crate::generation::fold_in(&mut staging.docs, &mut self.docs, &began)?;
-            let mine = crate::generation::erased(&self.docs);
-            let theirs = crate::generation::erased(&staging.docs);
-            if !self.replace(&mut staging.docs, &generation, from.as_deref(), seen)? {
-                continue;
+            // Each try folds into what was received, never into what a try before it folded.
+            let mut newer = staging.docs.fork();
+            crate::generation::fold_in(&mut newer, &mut self.docs, &began)?;
+            let mut erased = crate::generation::erased(&self.docs);
+            let theirs = crate::generation::erased(&newer);
+            let erased_again = !erased.is_subset(&theirs);
+            let (mut now, now_is) = if erased_again {
+                erased.extend(theirs);
+                // Said to be rebuilt from what was received: what this device folded in, no
+                // other with that generation has.
+                let received = staging.docs.iter_mut().map(|doc| (doc.id(), doc.heads())).collect();
+                let minted = self.mint_after(Some(&generation));
+                let postponed = postponements(&mut newer, &mut crate::postponed::Postponed::default());
+                (begun_again(&mut newer, &minted, &erased, postponed, Some(&received))?, minted)
+            } else {
+                (newer, generation.clone())
+            };
+            if self.replace(&mut now, &now_is, from.as_deref(), seen)? {
+                return Ok(Some(Adopted { generation: now_is, erased_again }));
             }
-            let erased_again = !mine.is_subset(&theirs);
-            if erased_again {
-                self.erase(mine)?;
-            }
-            return Ok(Some(Adopted { generation: self.generation.clone().unwrap_or(generation), erased_again }));
         }
         Err(StoreError::Busy)
     }
 
     /// Erases for good: every document begun again as a new generation holding what it holds
     /// now, less the records `erased` names (`<collection>/<key>`, see
-    /// [`Documents::erased_by`]) and everything erased before. The history before goes from
-    /// this device, its undo history with it; every other device takes the new generation in
-    /// as it next syncs with one that has it.
+    /// [`Documents::erased_by`]) and everything erased before. Nothing has to be removed first,
+    /// and nothing should be: a device that takes the new generation in keeps what it changed
+    /// itself by what the two histories shared, which a change it never heard of leaves it
+    /// without. The history before goes from this device, its undo history with it; every other
+    /// device takes the new generation in as it next syncs with one that has it.
     ///
     /// Made again from what is on disk when another process writes while it is made, since
     /// replacing the documents then would lose that write.
@@ -1179,22 +1189,37 @@ impl Store {
             let mut all = crate::generation::erased(&self.docs);
             let before = all.len();
             all.extend(erased.iter().cloned());
-            let tasks: std::collections::BTreeSet<String> =
-                all.iter().filter_map(|key| key.strip_prefix("tasks/")).map(str::to_owned).collect();
-            let postponed: BTreeMap<String, u32> = self
-                .postponements
-                .iter()
-                .map(|(task, count)| (task.to_string(), *count))
-                .filter(|(task, _)| !tasks.contains(task))
-                .collect();
+            let postponed = self.postponements.iter().map(|(task, count)| (task.to_string(), *count)).collect();
             let from = self.generation.clone();
-            let generation = crate::generation::mint(self.newest_seen.clone().max(from.clone()).as_deref());
-            let mut fresh = crate::generation::rebuild(&mut self.docs, &generation, &all, &postponed)?;
+            let generation = self.mint_after(from.as_deref());
+            let mut fresh = begun_again(&mut self.docs, &generation, &all, postponed, None)?;
             if self.replace(&mut fresh, &generation, from.as_deref(), seen)? {
                 return Ok(Erasure { generation, erased: all.len() - before });
             }
         }
         Err(StoreError::Busy)
+    }
+
+    /// [`erase`](Self::erase), of every record `edits` remove outright; whatever else they
+    /// change is written after, in the new history.
+    ///
+    /// # Errors
+    ///
+    /// As [`erase`](Self::erase), or if what is left of the edits cannot be written.
+    pub fn erase_all(&mut self, edits: Vec<lumenna_core::edit::Edit>) -> Result<Erasure> {
+        let done = self.erase(edits.iter().flat_map(Documents::erased_by))?;
+        for edit in edits {
+            let rest = Documents::left_of(edit);
+            if !rest.changes.is_empty() {
+                self.apply(&rest)?;
+            }
+        }
+        Ok(done)
+    }
+
+    /// A new generation, after `generation` and after any a sync has offered this device.
+    fn mint_after(&self, generation: Option<&str>) -> String {
+        crate::generation::mint(self.newest_seen.as_deref().max(generation))
     }
 
     /// Where this device's generation began, by document.
@@ -1217,9 +1242,13 @@ impl Store {
             saved.push((doc.id(), heads, doc.save()));
         }
         let began = crate::doc::heads_to_text(saved.iter().map(|(id, heads, _)| (id.name(), heads.as_slice())));
+        #[cfg(test)]
+        tests::around_replacing(true);
         if !self.db.replace_generation(from, sequence, generation, &saved, &began)? {
             return Ok(false);
         }
+        #[cfg(test)]
+        tests::around_replacing(false);
         self.generation = Some(generation.to_owned());
         self.persisted = saved.iter().map(|(id, heads, _)| (*id, heads.clone())).collect();
         self.docs = std::mem::take(docs);
@@ -1227,7 +1256,9 @@ impl Store {
         self.postponed = crate::postponed::Postponed::default();
         self.tallied.clear();
         self.linked.clear();
-        self.cursor = self.db.cursor()?.max(self.cursor);
+        // Everything up to here went into what was just written. What another process has
+        // appended since has a number past it, and is news.
+        self.cursor = sequence;
         self.unreported = true;
         self.tally();
         Ok(true)
@@ -1577,6 +1608,29 @@ fn from_disk(
     Some((part, skipped, saved))
 }
 
+/// `docs` begun again as `generation` ([`crate::generation::rebuild`]), its tally of `postponed`
+/// without the tasks `erased` names.
+fn begun_again(
+    docs: &mut Documents,
+    generation: &str,
+    erased: &crate::generation::Erased,
+    mut postponed: BTreeMap<String, u32>,
+    heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
+) -> Result<Documents> {
+    postponed.retain(|task, _| !erased.contains(&format!("tasks/{task}")));
+    crate::generation::rebuild(docs, generation, erased, &postponed, heads)
+}
+
+/// How often each task's date was put off, by `docs`, counted on from `tally`.
+fn postponements(docs: &mut Documents, tally: &mut crate::postponed::Postponed) -> BTreeMap<String, u32> {
+    let mut counts = tally.update(docs.core().automerge_mut());
+    // What the history before this generation counted, which it no longer holds.
+    for (task, before) in crate::generation::postponed_before(docs) {
+        *counts.entry(task).or_default() += before;
+    }
+    counts
+}
+
 /// The postponements' tally an earlier process kept, when this build wrote it and the core
 /// document holds the heads it read to.
 fn tally_from_disk(db: &Db, core: &mut Doc) -> Option<crate::postponed::Postponed> {
@@ -1593,6 +1647,177 @@ mod tests {
     use lumenna_core::order::OrderKey;
 
     use super::*;
+
+    type Meanwhile = Box<dyn FnMut(bool)>;
+
+    thread_local! {
+        static MEANWHILE: std::cell::RefCell<Option<Meanwhile>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Does what a test asked for at the moment another process could act: just before a
+    /// generation replaces another (`true`), and just after (`false`).
+    pub(super) fn around_replacing(before: bool) {
+        let doing = MEANWHILE.with(|meanwhile| meanwhile.borrow_mut().take());
+        if let Some(mut doing) = doing {
+            doing(before);
+            MEANWHILE.with(|meanwhile| *meanwhile.borrow_mut() = Some(doing));
+        }
+    }
+
+    fn meanwhile<T>(doing: impl FnMut(bool) + 'static, work: impl FnOnce() -> T) -> T {
+        MEANWHILE.with(|meanwhile| *meanwhile.borrow_mut() = Some(Box::new(doing)));
+        let done = work();
+        MEANWHILE.with(|meanwhile| *meanwhile.borrow_mut() = None);
+        done
+    }
+
+    fn add(store: &mut Store, title: &str) -> Task {
+        let task = Task::new(ProjectId::INBOX, title, OrderKey::middle());
+        store.apply_recorded(&create_task(task.clone())).unwrap();
+        task
+    }
+
+    fn rename(store: &mut Store, task: &Task, title: &str) {
+        store.refresh().unwrap();
+        let before = store.snapshot().0.tasks[&task.id].clone();
+        let after = Task { title: title.to_owned(), ..before.clone() };
+        store.write(|docs| docs.put_task(&after, Some(&before))).unwrap();
+    }
+
+    fn erase(store: &mut Store, task: &Task) {
+        let edit = purge_task(&store.snapshot().0, task.id).unwrap();
+        store.erase(crate::doc::Documents::erased_by(&edit)).unwrap();
+    }
+
+    fn titles(store: &mut Store) -> Vec<String> {
+        store.refresh().unwrap();
+        let mut titles: Vec<String> = store.snapshot().0.tasks.into_values().map(|t| t.title).collect();
+        titles.sort();
+        titles
+    }
+
+    /// What `from` sends `to`, as a session does, up to where `to` takes a newer generation in.
+    fn send(from: &mut Store, to: &mut Store) -> (Adoption, Vec<SyncName>) {
+        let names: Vec<_> = from.sync_documents().unwrap().into_iter().chain(to.sync_documents().unwrap()).collect();
+        let newest = names.iter().map(|name| name.generation.clone()).max().unwrap();
+        let mut documents: Vec<_> = names.into_iter().filter(|name| name.generation == newest).collect();
+        documents.sort();
+        documents.dedup();
+        let (mut here, mut there) = (Adoption::default(), Adoption::default());
+        for name in &documents {
+            let (mut to_there, mut to_here) = (automerge::sync::State::new(), automerge::sync::State::new());
+            loop {
+                let said = from.sync_message(name, &mut to_there, &mut here).unwrap();
+                let answered = to.sync_message(name, &mut to_here, &mut there).unwrap();
+                if said.is_none() && answered.is_none() {
+                    break;
+                }
+                if let Some(said) = said {
+                    to.receive_sync_message(name, &mut to_here, &mut there, &said).unwrap();
+                }
+                if let Some(answered) = answered {
+                    from.receive_sync_message(name, &mut to_there, &mut here, &answered).unwrap();
+                }
+            }
+        }
+        from.finish_adoption(here, &documents).unwrap();
+        (there, documents)
+    }
+
+    fn sync(a: &mut Store, b: &mut Store) {
+        let (adoption, documents) = send(a, b);
+        b.finish_adoption(adoption, &documents).unwrap();
+    }
+
+    #[test]
+    fn a_write_between_replacement_and_return_is_seen_by_the_rebuilding_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.sqlite");
+        let mut store = Store::open(&path).unwrap();
+        let (first, second) = (add(&mut store, "the first secret"), add(&mut store, "the second secret"));
+        let beside = path.clone();
+        let writing = move |before| {
+            if !before {
+                add(&mut Store::open(&beside).unwrap(), "written meanwhile");
+            }
+        };
+        meanwhile(writing, || erase(&mut store, &first));
+        assert_eq!(titles(&mut store), ["the second secret", "written meanwhile"]);
+        erase(&mut store, &second);
+        assert_eq!(titles(&mut Store::open(&path).unwrap()), ["written meanwhile"]);
+    }
+
+    #[test]
+    fn retrying_adoption_keeps_a_rename_that_invalidated_the_first_attempt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.sqlite");
+        let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open(&path).unwrap());
+        let (secret, essay) = (add(&mut phone, "the secret"), add(&mut phone, "Outline"));
+        sync(&mut phone, &mut laptop);
+        rename(&mut laptop, &essay, "Draft");
+        erase(&mut phone, &secret);
+        let (adoption, documents) = send(&mut phone, &mut laptop);
+        let (beside, mut done) = (path.clone(), false);
+        let renaming = move |before| {
+            if before && !std::mem::replace(&mut done, true) {
+                rename(&mut Store::open(&beside).unwrap(), &essay, "Final");
+            }
+        };
+        let adopted = meanwhile(renaming, || laptop.finish_adoption(adoption, &documents)).unwrap();
+        assert!(adopted.is_some());
+        assert_eq!(titles(&mut laptop), ["Final"]);
+        sync(&mut phone, &mut laptop);
+        for store in [&mut phone, &mut laptop, &mut Store::open(&path).unwrap()] {
+            assert_eq!(titles(store), ["Final"]);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_adoption_never_reinstates_a_locally_erased_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.sqlite");
+        let (mut phone, mut laptop) = (Store::open_in_memory().unwrap(), Store::open(&path).unwrap());
+        let (first, second) = (add(&mut phone, "the first secret"), add(&mut phone, "the second secret"));
+        add(&mut phone, "the groceries");
+        sync(&mut phone, &mut laptop);
+        erase(&mut laptop, &first);
+        erase(&mut phone, &second);
+        let (adoption, documents) = send(&mut phone, &mut laptop);
+        // Another process writing at every try, as the last of a full disk or a killed app would
+        // also leave it: nothing is taken in, and nothing half taken in.
+        let (beside, mut count) = (path.clone(), 0);
+        let writing = move |before| {
+            if before {
+                count += 1;
+                add(&mut Store::open(&beside).unwrap(), &format!("written at try {count}"));
+            }
+        };
+        assert!(matches!(meanwhile(writing, || laptop.finish_adoption(adoption, &documents)), Err(StoreError::Busy)));
+        drop(laptop);
+        let mut laptop = Store::open(&path).unwrap();
+        assert!(!titles(&mut laptop).contains(&"the first secret".to_owned()));
+        for _ in 0..2 {
+            sync(&mut phone, &mut laptop);
+        }
+        for store in [&mut phone, &mut laptop] {
+            let titles = titles(store);
+            assert!(titles.iter().all(|title| !title.contains("secret")), "{titles:?}");
+            assert!(titles.contains(&"the groceries".to_owned()), "{titles:?}");
+        }
+    }
+
+    #[test]
+    fn an_erasure_after_a_generation_from_tomorrow_finishes_without_waiting_for_the_clock() {
+        let mut store = Store::open_in_memory().unwrap();
+        let secret = add(&mut store, "the secret");
+        let tomorrow = u128::try_from(jiff::Timestamp::now().as_millisecond() + 86_400_000).unwrap();
+        let theirs = uuid::Uuid::from_u128((tomorrow << 80) | (0x7 << 76) | (0b10 << 62)).to_string();
+        // Heard of from a device whose clock is a day ahead, and not yet taken in.
+        let core = SyncName { id: DocId::Core, generation: Some(theirs.clone()) };
+        let _ = store.sync_message(&core, &mut automerge::sync::State::new(), &mut Adoption::default());
+        erase(&mut store, &secret);
+        assert!(store.generation() > Some(theirs.as_str()), "{:?}", store.generation());
+    }
 
     #[test]
     fn undoing_an_erase_brings_back_what_a_newer_build_wrote_on_the_task() {

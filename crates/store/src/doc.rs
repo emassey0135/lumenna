@@ -1507,12 +1507,18 @@ impl Doc {
     /// what it did that the rebuild never saw. Where this document changed a field too, its
     /// value stands, as the newer history's. Each record `keep` refuses is left alone.
     ///
+    /// `apart` says the two histories parted before this device's own rebuild, which `base` is.
+    /// It then holds what this device alone had made before it as though both had, so a whole
+    /// record this document lacks and nobody erased is written in: one the other device removed
+    /// without erasing comes back, and none it never had is lost. A device is not: one
+    /// unpaired would be trusted again.
+    ///
     /// Every device taking the same generation in folds into the same history, so what it writes
     /// there is written by changes every device makes alike ([`Maker`]): written with this
     /// device's own actor, a record another device folded too would be two maps, of which merge
     /// keeps one and loses whatever was written into the other, and each field two values, of
     /// which an edit made after on one device would replace only its own.
-    pub(crate) fn fold(&mut self, base: &mut Self, mine: &mut Self, keep: Keep<'_>, generation: &str) -> Result<()> {
+    pub(crate) fn fold(&mut self, base: &mut Self, mine: &mut Self, keep: Keep<'_>, generation: &str, apart: bool) -> Result<()> {
         let since = mine.doc.get_changes(&base.heads());
         let mut maker = Maker::new(self.id, generation, &since);
         let roots: std::collections::BTreeSet<String> = base.doc.keys(ROOT).chain(mine.doc.keys(ROOT)).collect();
@@ -1520,7 +1526,14 @@ impl Doc {
             if GENERATION_KEYS.contains(&root.as_str()) {
                 continue;
             }
-            let (Some(was), Some(now)) = (base.entries(&root), mine.entries(&root)) else { continue };
+            let (Some(mut was), Some(now)) = (base.entries(&root), mine.entries(&root)) else { continue };
+            if apart && root != Device::COLLECTION {
+                let theirs = self.entries(&root).unwrap_or_default();
+                // An inline record's fields are keys of their own, `<record>/<field>`.
+                let record = |key: &str| key.split_once('/').map_or(key, |(record, _)| record).to_owned();
+                let theirs: std::collections::BTreeSet<String> = theirs.keys().map(|key| record(key)).collect();
+                was.retain(|key, _| theirs.contains(&record(key)));
+            }
             let keys: Vec<&String> = was
                 .keys()
                 .chain(now.keys())
@@ -1534,7 +1547,7 @@ impl Doc {
             if keys.is_empty() {
                 continue;
             }
-            let target = maker.map_at(&mut self.doc, &ROOT, &root)?;
+            let Some(target) = maker.map_at(&mut self.doc, &ROOT, &root)? else { continue };
             let from = match mine.doc.get(ROOT, root.as_str())? {
                 Some((Value::Object(ObjType::Map), id)) => Some(id),
                 _ => None,
@@ -1712,7 +1725,7 @@ impl Maker {
         match raw {
             Raw::Scalar(scalar) => self.put(doc, obj, key, scalar, at),
             Raw::Map(fields) => {
-                let target = self.map_at(doc, obj, key)?;
+                let Some(target) = self.map_at(doc, obj, key)? else { return Ok(()) };
                 let within = at.child(key);
                 for (field, value) in fields {
                     self.write(doc, &target, field, value, &within)?;
@@ -1732,7 +1745,10 @@ impl Maker {
     fn text(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, text: &str, at: &Mine<'_>) -> Result<()> {
         let target = match doc.get(obj, key)? {
             Some((Value::Object(ObjType::Text), id)) => id,
-            _ => self.make(doc, obj, key, Some(&Raw::Text(String::new())))?,
+            _ => match self.make(doc, obj, key, Some(&Raw::Text(String::new())))? {
+                Some(id) => id,
+                None => return Ok(()),
+            },
         };
         let mut values: Vec<String> = Vec::new();
         if let Some(mine) = at.child(key).obj {
@@ -1795,7 +1811,11 @@ impl Maker {
             let mut next = state.fork();
             next.set_actor(actor_named(&name));
             next.put(obj, key, link.clone())?;
-            let hash = self.take(doc, &mut next, key)?;
+            // A link giving the value already there (two devices gave it alike) is no change at all.
+            if next.pending_ops() == 0 {
+                continue;
+            }
+            let (hash, _) = self.take(doc, &mut next, key)?;
             before = hash.to_string();
             state = next;
         }
@@ -1811,18 +1831,19 @@ impl Maker {
         Ok(())
     }
 
-    /// The map at `key` of `obj`, made if it is not there.
-    fn map_at(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str) -> Result<ObjId> {
+    /// The map at `key` of `obj`, made if it is not there ([`make`](Self::make)).
+    fn map_at(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str) -> Result<Option<ObjId>> {
         if let Some((Value::Object(ObjType::Map), id)) = doc.get(obj, key)? {
-            return Ok(id);
+            return Ok(Some(id));
         }
         self.make(doc, obj, key, None)
     }
 
     /// Makes an empty map at `key` of `obj`, or `whole` there with everything in it, by the
     /// change every device makes alike, and takes it into `doc`. Returns what stands there
-    /// after.
-    fn make(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, whole: Option<&Raw>) -> Result<ObjId> {
+    /// after; nothing where another device had made it there already and it has been taken away
+    /// since, which is how the newer history has it.
+    fn make(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, whole: Option<&Raw>) -> Result<Option<ObjId>> {
         let mut state = self.base(doc, obj)?;
         let mut name = format!("lumenna-fold\0{}\0{}\0{obj}\0{key}", self.generation, self.doc.name());
         if let Some(raw) = whole {
@@ -1836,23 +1857,34 @@ impl Maker {
                 state.put_object(obj, key, ObjType::Map)?;
             }
         }
-        let hash = self.take(doc, &mut state, key)?;
+        let (hash, held) = self.take(doc, &mut state, key)?;
         if let Some((Value::Object(_), ours)) = state.get(obj, key)? {
             self.made.insert(ours, hash);
             self.states.insert(hash, state);
         }
+        if let Some((Value::Object(_), id)) = doc.get(obj, key)? {
+            return Ok(Some(id));
+        }
+        if held {
+            return Ok(None);
+        }
+        // An edit the newer history made since its rebuild stands beside it, as for a value
+        // ([`put`](Self::put)): this device's goes over it.
+        whole.unwrap_or(&Raw::Map(Vec::new())).write_at(doc, obj, key)?;
         match doc.get(obj, key)? {
-            Some((Value::Object(_), id)) => Ok(id),
+            Some((Value::Object(_), id)) => Ok(Some(id)),
             _ => Err(self.cannot(key)),
         }
     }
 
-    /// Commits what `state` was given, at time zero, and takes the change into `doc`.
-    fn take(&self, doc: &mut AutoCommit, state: &mut AutoCommit, key: &str) -> Result<ChangeHash> {
+    /// Commits what `state` was given, at time zero, and takes the change into `doc`; and whether
+    /// `doc` held it already.
+    fn take(&self, doc: &mut AutoCommit, state: &mut AutoCommit, key: &str) -> Result<(ChangeHash, bool)> {
         let hash = state.commit_with(CommitOptions::default().with_time(0)).ok_or_else(|| self.cannot(key))?;
         let change = state.get_change_by_hash(&hash).ok_or_else(|| self.cannot(key))?;
+        let held = doc.get_change_by_hash(&hash).is_some();
         doc.load_incremental(change.raw_bytes())?;
-        Ok(hash)
+        Ok((hash, held))
     }
 
     fn cannot(&self, key: &str) -> StoreError {
