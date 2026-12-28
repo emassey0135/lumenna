@@ -55,31 +55,35 @@ struct Rule {
     enter: &'static str,
     /// The letters no key reaches the app with.
     neither: &'static str,
+    /// The letter whose press here deletes the row in hand, by the device's own custom: it presses no
+    /// command of that letter, which is a menu away. Empty where deleting is another key.
+    deletes: &'static str,
 }
 
 fn rule(device: KeyDevice) -> Rule {
     match device {
-        KeyDevice::BtSpeak => Rule { command: LetterPress::Alone, enter: "", neither: "" },
+        KeyDevice::BtSpeak => Rule { command: LetterPress::Alone, enter: "", neither: "", deletes: "" },
         // Space with these is the firmware's on a list of some reader: A (the line before), G, H
         // (the eReader's menu key, the others' global shortcuts), M (the eReader's main menu, the
         // others' menu key) and O (the Brailliants'). E (Exit) and L are the firmware's with Space
         // and with Enter both.
-        KeyDevice::Reader => Rule { command: LetterPress::Space, enter: "aghmo", neither: "el" },
+        KeyDevice::Reader => Rule { command: LetterPress::Space, enter: "aghmo", neither: "el", deletes: "d" },
         // Space with these is already a command on every screen of the BrailleSense: Space-1 is A
         // (Up), Space-1-2 B (Shift-Tab), Space-1-3 K (the line's start), Space-1-2-3 L (the first
         // row), and C, D, E, F, H, M, O, R and Z are the manual's own (Repeat, Delete, Escape,
         // Find, Help, Menu, Options, Repeat, Exit).
-        KeyDevice::BrailleSense => Rule { command: LetterPress::Space, enter: "abcdefhklmorz", neither: "" },
+        KeyDevice::BrailleSense => Rule { command: LetterPress::Space, enter: "abcdefhklmorz", neither: "", deletes: "" },
         // Space with these is the Speak's while Lumenna is in front, by Orbit's screen reader and
         // its user guide: the screen reader keeps C (read the line) and T; on every screen A and B
         // are Up and Shift-Tab, E and Z go back, L goes to the top and M opens the menu. G is the
         // screen reader's with Space and with Dot 8 both (the input mode, reading on).
-        KeyDevice::OrbitSpeak => Rule { command: LetterPress::Space, enter: "abcelmtz", neither: "g" },
-        KeyDevice::OrbitPlayer => Rule { command: LetterPress::Neither, enter: "", neither: "" },
+        KeyDevice::OrbitSpeak => Rule { command: LetterPress::Space, enter: "abcelmtz", neither: "g", deletes: "d" },
+        KeyDevice::OrbitPlayer => Rule { command: LetterPress::Neither, enter: "", neither: "", deletes: "" },
     }
 }
 
-/// How `letter`'s command is pressed on `device`. Only a to z have dots: `,`, `.` and `/` are a
+/// How `letter` is pressed on `device`: its command, or on one where that key deletes the row, that
+/// (Space with D on a reader and the Speak). Only a to z have dots: `,`, `.` and `/` are a
 /// menu away on a device that reports dots.
 #[must_use]
 pub fn letter_press(device: KeyDevice, letter: &str) -> LetterPress {
@@ -99,9 +103,12 @@ pub fn letter_press(device: KeyDevice, letter: &str) -> LetterPress {
 /// The keys that press `letter`'s command on `device`, as the device names keys: "u" on a BTSpeak,
 /// "Space+U" and "Enter+A" on a reader (as its firmware's own help names them), "Space-U" and
 /// "Enter-A" on the BrailleSense (as its manual does), "space u" and "dot 8 a" on the Speak (as its
-/// screen reader says them); none where no key reaches the app.
+/// screen reader says them); none where no key reaches the app, or the key deletes the row there.
 #[must_use]
 pub fn press_name(device: KeyDevice, letter: &str) -> Option<String> {
+    if !letter.is_empty() && rule(device).deletes == letter {
+        return None;
+    }
     let capital = letter.to_uppercase();
     match (device, letter_press(device, letter)) {
         (_, LetterPress::Neither) => None,
@@ -352,6 +359,17 @@ mod tests {
         for device in [KeyDevice::BtSpeak, KeyDevice::Reader, KeyDevice::BrailleSense, KeyDevice::OrbitSpeak] {
             assert_eq!(letter_press(device, ","), LetterPress::Neither, "{device:?}");
         }
+    }
+
+    #[test]
+    fn the_key_that_deletes_a_row_is_no_commands_in_any_devices_key_help() {
+        let view = view_with(vec![action("time-left", "Time left", "d"), action("undo", "Undo", "u")]);
+        for (device, deletes) in [(KeyDevice::Reader, "Space+D"), (KeyDevice::OrbitSpeak, "space d"), (KeyDevice::BrailleSense, "Space-D"), (KeyDevice::BtSpeak, "D-Chord")] {
+            let help = key_help(device, &view, Capitals::Sentence);
+            assert!(help.lines.iter().all(|line| !line.starts_with(&format!("{deletes}: Time left"))), "{device:?}: {:?}", help.lines);
+            assert!(!with_press(device, "Time left", "d").ends_with(deletes), "{device:?}");
+        }
+        assert_eq!(with_press(KeyDevice::Reader, "Undo", "u"), "Undo, Space+U");
     }
 
     #[test]
