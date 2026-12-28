@@ -468,6 +468,43 @@ fn a_cascaded_recurring_subtask_does_not_come_back() {
     assert!(world.is_done(child));
 }
 
+#[test]
+fn a_repeating_subtask_comes_round_with_the_repeating_parent_that_closed_it_and_goes_back_with_it() {
+    let mut world = World::new();
+    let parent = world.add("Weekly review");
+    let child = world.child_of(parent, "Clear the inbox");
+    let ahead = world.child_of(parent, "Water the plants");
+    let step = world.child_of(ahead, "Fill the can");
+    for (id, rule, day) in [(parent, "FREQ=WEEKLY", 6), (child, "FREQ=WEEKLY", 6), (ahead, "FREQ=WEEKLY", 13)] {
+        world.snapshot.tasks.get_mut(&id).unwrap().due = Some(recurring(rule, date(2026, 5, day), false));
+    }
+    let due = |world: &World, id| world.task(id).due.as_ref().unwrap().date;
+
+    world.apply(&complete_task(&world.snapshot, parent, &now()).unwrap());
+    assert_eq!((due(&world, parent), due(&world, child)), (date(2026, 5, 13), date(2026, 5, 13)));
+    assert!(!world.is_done(child), "there to do again next week");
+    assert_eq!(due(&world, ahead), date(2026, 5, 13), "done already for this week, and not for the next");
+    assert!(!world.is_done(ahead) && !world.is_done(step));
+
+    world.apply(&uncomplete_task(&world.snapshot, parent).unwrap());
+    assert_eq!((due(&world, parent), due(&world, child)), (date(2026, 5, 6), date(2026, 5, 6)));
+    assert!(world.snapshot.completions.is_empty());
+}
+
+#[test]
+fn a_repeating_subtask_an_earlier_build_left_done_for_good_comes_round_with_its_parent() {
+    let mut world = World::new();
+    let parent = world.add("Weekly review");
+    let child = world.child_of(parent, "Clear the inbox");
+    world.snapshot.tasks.get_mut(&parent).unwrap().due = Some(recurring("FREQ=WEEKLY", date(2026, 5, 6), false));
+    world.snapshot.tasks.get_mut(&child).unwrap().due = Some(recurring("FREQ=WEEKLY", date(2026, 4, 29), false));
+    let stuck = TaskCompletion::cascaded(child, Some(date(2026, 4, 29)), parent);
+    world.snapshot.completions.insert(stuck.id, stuck);
+    world.apply(&complete_task(&world.snapshot, parent, &now()).unwrap());
+    assert!(!world.is_done(child));
+    assert_eq!(world.task(child).due.as_ref().unwrap().date, date(2026, 5, 13), "past the round just closed");
+}
+
 // ---------------------------------------------------------------------------------------
 // Trash, restore, purge
 // ---------------------------------------------------------------------------------------

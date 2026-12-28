@@ -19,8 +19,10 @@ writes nothing, so every rule is testable against plain structs.
 - **Operations own the multi-record rules.** Completing a task writes a completion,
   cascades to subtasks per the setting, and advances a recurring due date.
 - A cascaded completion of a **recurring** subtask must name that subtask's own occurrence,
-  or it reads as unfinished the moment it is written. Cascades never *advance* a subtask:
-  that would resurrect what was just closed out.
+  or it reads as unfinished the moment it is written. A recurring subtask *advances* only when
+  its parent comes round too, past what the parent closed, or nothing would ever open it again;
+  under a parent finished for good that would resurrect what was just closed out. One already
+  past this round is left alone.
 - **A subtask of a recurring task recurs with it.** `Snapshot::occurrence_of` gives the
   occurrence a completion is scoped to: the task's own due date if it recurs, else its
   nearest recurring ancestor's. With none, a completion naming an occurrence counts only for

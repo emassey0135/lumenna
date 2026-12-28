@@ -328,8 +328,8 @@ pub fn update_task(before: Task, after: Task) -> Edit {
 /// - **Subtasks cascade**, if [`Settings::cascade_complete_subtasks`] is on. Their
 ///   completions record what caused them, so uncompleting the parent later reverses only
 ///   these and not a subtask you independently finished last week.
-/// - **A recurring task advances** rather than ending. If the rule has run out, it
-///   simply stays complete.
+/// - **A recurring task advances** rather than ending, and its recurring subtasks with it. If
+///   the rule has run out, it simply stays complete.
 ///
 /// # Errors
 ///
@@ -352,36 +352,58 @@ pub fn complete_task(snapshot: &Snapshot, id: TaskId, now: &ZonedDateTime) -> Re
         ..TaskCompletion::new(id, occurrence)
     }));
 
-    if snapshot.settings.cascade_complete_subtasks {
-        for subtask in descendants(snapshot, id) {
-            if facts.is_completed(subtask) || subtask.is_deleted() {
-                continue;
-            }
+    let next = match &task.due {
+        Some(due) => match recur::advance(due, now.date(), snapshot.completion_count(id).saturating_add(1))? {
+            Advanced::Next(next) => Some((due.date, next)),
+            Advanced::NotRecurring | Advanced::Finished => None,
+        },
+        None => None,
+    };
+    // What a parent coming round again has closed: a subtask already past it was done for this
+    // round, and is left for the next.
+    let closed = next.as_ref().map(|(done, _)| (*done).max(now.date()));
+
+    for subtask in descendants(snapshot, id) {
+        if subtask.is_deleted() {
+            continue;
+        }
+        let occurrence = snapshot.occurrence_of(subtask);
+        let mut count = snapshot.completion_count(subtask.id);
+        let mut done = facts.is_completed(subtask);
+        if !done
+            && snapshot.settings.cascade_complete_subtasks
+            && closed.is_none_or(|closed| occurrence.is_none_or(|date| date <= closed))
+        {
             // The completion names the subtask's *own* occurrence — its own due date if it
             // recurs, its recurring ancestor's otherwise — since that is what `is_completed`
             // checks it against. Under a recurring parent that is the occurrence just closed,
             // so the subtask reopens when the parent comes round again.
-            //
-            // Cascaded completions never *advance* a recurring subtask, though. The cascade
-            // means "the parent is finished, so these are finished too" — moving one to next
-            // week instead would resurrect the very thing that was just closed out.
-            let occurrence = snapshot.occurrence_of(subtask);
             builder.completion(Transition::created(TaskCompletion {
                 completed_at: stamp,
                 ..TaskCompletion::cascaded(subtask.id, occurrence, id)
             }));
+            done = true;
+            count = count.saturating_add(1);
+        }
+        // A subtask that repeats itself comes round with a parent that does: nothing else
+        // would ever open it again. Under one finished for good it stays closed, since moving
+        // it on would resurrect the very thing that was just closed out. A rule that cannot be
+        // read stops its own subtask, never the parent.
+        if done
+            && let Some((parents, _)) = &next
+            && let Some(due) = &subtask.due
+            && let Ok(Advanced::Next(on)) = recur::advance_past(due, now.date(), count, *parents)
+        {
+            let mut advanced = subtask.clone();
+            advanced.due = Some(on);
+            builder.task(Transition::updated(subtask.clone(), advanced));
         }
     }
 
-    if let Some(due) = &task.due
-        && due.recurrence.is_some()
-    {
-        let completed = snapshot.completion_count(id).saturating_add(1);
-        if let Advanced::Next(next) = recur::advance(due, now.date(), completed)? {
-            let mut advanced = task.clone();
-            advanced.due = Some(next);
-            builder.task(Transition::updated(task.clone(), advanced));
-        }
+    if let Some((_, next)) = next {
+        let mut advanced = task.clone();
+        advanced.due = Some(next);
+        builder.task(Transition::updated(task.clone(), advanced));
     }
     Ok(builder.finish())
 }
@@ -397,7 +419,8 @@ const CASCADE_WINDOW_MS: i64 = 1_000;
 /// Reverses the most recent completion of a task.
 ///
 /// For a recurring task this also rolls the due date back to the occurrence that was
-/// completed, which is recoverable exactly because the completion record names it.
+/// completed, which is recoverable exactly because the completion record names it; so it does
+/// for a recurring subtask the completion closed and moved on.
 ///
 /// Only completions **caused by the completion being reversed** go with it. A subtask you
 /// finished independently last week must not be uncompleted because you changed your mind
@@ -422,6 +445,8 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
     let mut builder = Builder::new(format!("Uncompleted {}", task.title));
     builder.completion(Transition::removed(latest.clone()));
 
+    roll_back(&mut builder, task, latest);
+
     if latest.cascaded_from.is_none() {
         let at = latest.completed_at.as_millisecond();
         for completion in snapshot.completions.values() {
@@ -429,13 +454,27 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
                 && (completion.completed_at.as_millisecond() - at).abs() <= CASCADE_WINDOW_MS
             {
                 builder.completion(Transition::removed(completion.clone()));
+                // Unless it has been done again since, on its own.
+                if let Some(subtask) = snapshot.tasks.get(&completion.task_id)
+                    && !snapshot
+                        .completions
+                        .values()
+                        .any(|c| c.task_id == subtask.id && (c.completed_at, c.id) > (completion.completed_at, completion.id))
+                {
+                    roll_back(&mut builder, subtask, completion);
+                }
             }
         }
     }
+    Ok(builder.finish())
+}
 
-    // Only a task that recurs itself moves its date back. A subtask's completion can name
-    // its recurring parent's occurrence, which says nothing about the subtask's own due date.
-    if let Some(occurrence) = latest.occurrence_date
+/// Moves `task` back to the date `completion` closed, where completing it moved it on.
+///
+/// Only a task that recurs itself moves its date back. A subtask's completion can name its
+/// recurring parent's occurrence, which says nothing about the subtask's own due date.
+fn roll_back(builder: &mut Builder, task: &Task, completion: &TaskCompletion) {
+    if let Some(occurrence) = completion.occurrence_date
         && let Some(due) = &task.due
         && due.recurrence.is_some()
         && due.date != occurrence
@@ -446,7 +485,6 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
         }
         builder.task(Transition::updated(task.clone(), rolled));
     }
-    Ok(builder.finish())
 }
 
 /// Moves a task to the trash, along with everything under it.

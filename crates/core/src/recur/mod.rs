@@ -278,6 +278,21 @@ pub fn advance(
     completed_on: civil::Date,
     occurrences_completed: u32,
 ) -> Result<Advanced, RecurError> {
+    advance_past(due, completed_on, occurrences_completed, due.date)
+}
+
+/// [`advance`], to the first occurrence after `past` too: a subtask closed with its parent
+/// comes round past what the parent closed.
+///
+/// # Errors
+///
+/// If the stored rule cannot be parsed or anchored.
+pub fn advance_past(
+    due: &Due,
+    completed_on: civil::Date,
+    occurrences_completed: u32,
+    past: civil::Date,
+) -> Result<Advanced, RecurError> {
     let Some(recurrence) = &due.recurrence else {
         return Ok(Advanced::NotRecurring);
     };
@@ -293,7 +308,7 @@ pub fn advance(
     // Never on or before the occurrence just completed: finished early, `every! day` due
     // tomorrow would otherwise come back tomorrow, the occurrence the completion names, and
     // read as done for good.
-    match rule.next_after(anchor, anchor.max(due.date))? {
+    match rule.next_after(anchor, anchor.max(due.date).max(past))? {
         Some(date) => Ok(Advanced::Next(Due { date, ..due.clone() })),
         None => Ok(Advanced::Finished),
     }
