@@ -4,7 +4,7 @@ import XCTest
 @testable import Lumenna
 
 /// A task's or block's reminder list, the app's: opened by the row's Reminders, its own
-/// reminders swiped away, a default not.
+/// reminders changed and swiped away, a default not.
 @MainActor
 final class ReminderListTests: XCTestCase {
     private var core: Core!
@@ -18,7 +18,7 @@ final class ReminderListTests: XCTestCase {
         waitUntil(still: core.app, until, file: file, line: line)
     }
 
-    func testABlocksReminderListShowsTheDefaultThenItsOwnWhichSwipesRemove() throws {
+    func testABlocksReminderListShowsTheDefaultThenItsOwnWhichSwipesChangeAndRemove() throws {
         // Tomorrow, so its reminder is still to come whenever the test runs.
         _ = try core.app.device.addBlock(block: newBlock(title: "Deep work", at: "09:00", minutes: 30, date: "tomorrow", kind: "work", repeat: nil))
         core.app.tick()
@@ -49,6 +49,6 @@ final class ReminderListTests: XCTestCase {
         settle { list.items.first?.title == "When it ends" }
         XCTAssertEqual(list.items.map(\.title), ["When it ends"])
         let swipes = list.rowActions(for: list.items[0]).trailing.map(\.title)
-        XCTAssertEqual(swipes, ["Remove Reminder"])
+        XCTAssertEqual(swipes, ["Change Time", "Remove Reminder"])
     }
 }

@@ -28,7 +28,7 @@ import dev.emassey0135.lumenna.name
 
 /**
  * A task's or a block's reminders: the app's list, as the phone shows it: the core's
- * announcement as the heading, each reminder in its words, Remove reminder on one of its own
+ * announcement as the heading, each reminder in its words, Change time and Remove reminder on one of its own
  * (a tap or a long press), and Add reminder at the foot, a phrase from the system's input
  * screen, asked as the app's question.
  */

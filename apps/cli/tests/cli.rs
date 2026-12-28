@@ -1422,6 +1422,13 @@ fn assist_sets_reminders_and_moves_and_cancels_one_day_of_a_block() {
     assert!(lum.ok(&["assist", "list_reminders"]).contains("5 minutes before it starts"));
     let reminder = format!("reminder={}", set["reminders"][0]["id"].as_str().unwrap());
     assert!(lum.fails(&["assist", "edit_reminder", &reminder, "devices=only Fridge"]).contains("no device here is called Fridge"));
+    assert!(lum.fails(&["assist", "edit_reminder", &reminder]).contains("say when it goes off, or which devices it goes off on"));
+    lum.ok(&["assist", "edit_reminder", &reminder, "when=at end", "devices=all"]);
+    let changed = json(&lum.ok(&["--json", "assist", "list_reminders", &block]));
+    assert_eq!(changed["reminders"][0]["words"], "when it ends");
+    assert_eq!(changed["reminders"][0]["id"], set["reminders"][0]["id"]);
+    lum.ok(&["undo"]);
+    assert!(lum.ok(&["assist", "list_reminders", &block]).contains("5 minutes before it starts"));
     lum.ok(&["assist", "remove_reminder", &reminder]);
 
     assert!(lum.fails(&["assist", "edit_block", &block, "at=2pm", "every_day=no"]).contains("say which day to change"));
@@ -1463,7 +1470,11 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
     match kind {
         K::MarkDone => &[&["task", "done", "{essay}"]],
         K::MarkNotDone => &[&["task", "done", "{essay}"], &["task", "undone", "{essay}"]],
-        K::Edit => &[&["task", "edit", "{essay}", "--title", "Essay draft"], &["block", "edit", "{now}", "--title", "Focus"]],
+        K::Edit => &[
+            &["task", "edit", "{essay}", "--title", "Essay draft"],
+            &["block", "edit", "{now}", "--title", "Focus"],
+            &["reminder", "edit", "{reminder}", "5m before due"],
+        ],
         K::EditTask => &[&["task", "edit", "{essay}", "--notes", "Two pages", "--priority", "2"]],
         K::PutInBlock | K::AssignTask => &[&["assign", "{groceries}", "--block", "{now}"]],
         K::MoveToProject => &[&["task", "move", "{groceries}", "--project", "Home"]],

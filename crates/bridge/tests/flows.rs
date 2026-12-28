@@ -5098,3 +5098,92 @@ fn a_block_held_to_another_place_is_opened_changed_cancelled_and_restored_on_the
     app.send(Event::Run(vec![ActionKind::RestoreDay]));
     assert!(shown(&app).is_some());
 }
+
+/// The reminder list of the block Deep work, 9:00 tomorrow, opened over the Blocks list.
+fn deep_works_reminders(app: &mut App) -> lumenna_records::reminders::ReminderList {
+    block(app, "Deep work", "09:00", "tomorrow", None);
+    app.send(Event::Open(Place::Blocks));
+    app.send(Event::Run(vec![ActionKind::Reminders]));
+    app.view().reminders.expect("the list is open")
+}
+
+#[test]
+fn enter_or_e_on_a_reminder_asks_its_time_from_what_it_is_set_for_and_changes_it_where_it_stands() {
+    let mut app = App::new();
+    let list = deep_works_reminders(&mut app);
+    app.send(Event::ActOn(ActingOn::Reminders, list.offered[0].clone()));
+    app.send(Event::Answer(Answer::Text { text: "10m before start".to_owned() }));
+    let id = app.view().reminders.unwrap().reminders[0].id.clone();
+    let on = ActingOn::Held(lumenna_app::Side::Reminders, id.clone());
+    for (press, from, to) in [
+        (key_on(on.clone(), "open"), "10m before start", "at end"),
+        (letter_on(on, "e"), "at end", "5m after end"),
+    ] {
+        app.send(press);
+        let lumenna_records::Question::Text { initial, .. } = app.view().asking.expect("it asks").question else { panic!() };
+        assert_eq!(initial, from);
+        app.send(Event::Answer(Answer::Text { text: "when it feels right".to_owned() }));
+        assert!(app.view().asking.expect("still asking").refusal.unwrap().contains("is not a reminder"));
+        app.send(Event::Answer(Answer::Text { text: to.to_owned() }));
+        let view = app.view();
+        assert_eq!((view.asking.is_none(), view.reminders_held.focus.as_deref()), (true, Some(id.as_str())));
+        assert_eq!(view.reminders.unwrap().reminders.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), [id.as_str()]);
+    }
+    assert_eq!(app.view().reminders.unwrap().reminders[0].words, "5 minutes after it ends");
+    app.send(Event::Undo);
+    assert_eq!(app.view().reminders.unwrap().reminders[0].words, "when it ends");
+}
+
+#[test]
+fn a_default_reminder_says_why_it_is_not_changed_or_removed_from_one_block() {
+    let mut app = App::new();
+    let list = deep_works_reminders(&mut app);
+    let default = &list.reminders[0];
+    assert!(!default.own && default.offered.is_empty());
+    let on = ActingOn::Held(lumenna_app::Side::Reminders, default.id.clone());
+    for press in [key_on(on.clone(), "open"), letter_on(on.clone(), "e"), key_on(on, "delete")] {
+        let shell = app.send(press);
+        assert_eq!(said(&shell), [lumenna_records::reminders::DEFAULT]);
+    }
+    assert_eq!(app.view().asking, None);
+}
+
+#[test]
+fn a_reminder_due_and_set_for_later_leaves_the_list_and_comes_again_then() {
+    let mut app = App::new();
+    let list = deep_works_reminders(&mut app);
+    app.send(Event::ActOn(ActingOn::Reminders, list.offered[0].clone()));
+    app.send(Event::Answer(Answer::Text { text: "10m before start".to_owned() }));
+    let id = app.view().reminders.unwrap().reminders[0].id.clone();
+    let day = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
+    let look = |app: &mut App, minute: i8| {
+        let at = |minute| day.at(8, minute, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
+        app.send(Event::Due(lumenna_app::DueEvent::Look { since: at(minute - 1).to_string(), now: Some(at(minute).to_string()) }))
+    };
+    look(&mut app, 50);
+    assert_eq!(app.view().due.len(), 1);
+    app.add("Buy milk");
+    assert_eq!(app.view().due.len(), 1, "it stays until something is done about it");
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    elsewhere.change_reminder(id, Some("5m before start"), None).unwrap();
+    app.session.tick();
+    assert!(app.view().due.is_empty(), "nothing is left to dismiss that would dismiss the later one");
+    let shell = look(&mut app, 55);
+    assert_eq!((app.view().due.len(), said(&shell)), (1, vec!["Deep work starts in 5 minutes — nothing assigned yet"]));
+}
+
+#[test]
+fn a_key_help_over_a_reminder_list_names_the_lists_own_keys() {
+    use lumenna_app::key_help::{KeyDevice, key_help};
+    let mut app = App::new();
+    let list = deep_works_reminders(&mut app);
+    app.send(Event::ActOn(ActingOn::Reminders, list.offered[0].clone()));
+    app.send(Event::Answer(Answer::Text { text: "10m before start".to_owned() }));
+    let keys = |device| {
+        let help = key_help(device, &app.view(), lumenna_app::Capitals::Sentence);
+        help.sections[1..].iter().flat_map(|section| &section.keys).map(|key| key.line.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(keys(KeyDevice::BtSpeak), ["u: Undo", "y: Redo", "a: Add reminder", "e: Change time"]);
+    // A reader keeps Space with E and Enter with E for itself: there it is Enter's, or a menu away.
+    assert_eq!(keys(KeyDevice::Reader), ["Space+U: Undo", "Space+Y: Redo", "Enter+A: Add reminder"]);
+}

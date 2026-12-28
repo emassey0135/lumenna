@@ -425,7 +425,10 @@ Describe 'Round trips' {
         $set[0].PSObject.TypeNames[0] | Should -Be 'Lumenna.Reminder'
         @($set | ForEach-Object { $_.about }) | Should -Be @('call the bank', 'Writing')
         @(Get-LumennaTask | Get-LumennaReminder | ForEach-Object { $_.words }) | Should -Be @('30 minutes before it is due')
-        Set-LumennaReminder $set[0].id 'only Fridge' -ErrorAction SilentlyContinue -ErrorVariable refused | Out-Null
+        $set[0] | Set-LumennaReminder -When '1h before' | Out-Null
+        $changed = @(Get-LumennaReminder)[0]
+        @($changed.id, $changed.words) | Should -Be @($set[0].id, '1 hour before it is due')
+        Set-LumennaReminder $set[0].id -Devices 'only Fridge' -ErrorAction SilentlyContinue -ErrorVariable refused | Out-Null
         $refused[0].Exception.Message | Should -BeLike '*no device here is called Fridge*'
         $set | Remove-LumennaReminder -WhatIf
         @(Get-LumennaReminder).Count | Should -Be 2

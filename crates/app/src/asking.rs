@@ -536,7 +536,7 @@ impl Lumenna {
         let Some(actions) = actions_on(on, model) else { return refused(lumenna_records::no_longer_here()) };
         match actions.iter().find(|action| offered.is(action)) {
             Some(action) => self.perform(action.clone(), model),
-            None if actions.is_empty() => refused(not_offered(offered.kind, offered.subject, false)),
+            None if actions.is_empty() && !model.holds_a_default() => refused(not_offered(offered.kind, offered.subject, false)),
             None => refuse(offered.kind, &actions, model),
         }
     }
@@ -589,7 +589,11 @@ impl Lumenna {
         // A side list with no row in hand refuses a key as its rows would.
         let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };
-        match (crate::keys::first_of(&kinds, &actions, &model.held_task(&actions)), kinds.first()) {
+        let task = model.held_task(&actions);
+        let found = crate::keys::first_of(&kinds, &actions, &task);
+        // What Enter, which runs many kinds, would do to a reminder is change its time.
+        let first = kinds.iter().find(|kind| model.holds_a_default() && **kind == ActionKind::Edit).or(kinds.first());
+        match (found, first) {
             (Some(action), _) => self.on_row(action.clone(), model),
             (None, Some(kind)) => refuse(*kind, &actions, model),
             (None, None) => Command::done(),
@@ -599,6 +603,10 @@ impl Lumenna {
 
 /// Why the row in hand, offering `actions`, does not offer `kind`, in the core's words.
 pub(crate) fn refuse(kind: ActionKind, actions: &[Action], model: &Screen) -> Command<Effect, Event> {
+    // What a reminder of its own offers, asked of a default.
+    if model.holds_a_default() && matches!(kind, ActionKind::Edit | ActionKind::DeliverOn | ActionKind::Delete) {
+        return refused(lumenna_records::reminders::DEFAULT.to_owned());
+    }
     // The day's heading offers the day's own actions, and says the day of one it lacks.
     let heading = model.place() == Place::Today && model.focus.as_deref() == Some("summary");
     let subject = actions.first().map_or(

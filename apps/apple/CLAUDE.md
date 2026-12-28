@@ -261,7 +261,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **A Reminders list is the app's** (`ViewModel.reminders`), opened by `AppSheets` when the
   app opens it and held in its own hand: on iOS an `AppListViewController`
   (`RemindersViewController`), whose Add Reminder in the bar asks the app's Text question,
-  again with the reason when refused, and whose own reminders swipe Remove Reminder.
+  again with the reason when refused, and whose own reminders swipe Change Time and Remove Reminder.
 - **Pairing follows the app's pairing once for every Apple app** (`Shared/Screens/PairingModel`):
   the status, this device's code, and the three words, asked in the platform's own alert,
   whose safe answer, No, is the one a stray Return gives. One SwiftUI screen draws it for all

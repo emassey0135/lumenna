@@ -49,7 +49,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
 - **`reminder.give` gives this device's reminders** (`deliver_reminders`, taking the reminder
   lock for the connection); `reminder.deliver {id, on}` is `lum reminder deliver`'s, which
   devices one fires on. `reminder.deliver` without an `id` still gives them, its name before
-  `reminder.give`, for clients built before it (Emacs's).
+  `reminder.give`, for clients built before it (Emacs's). `reminder.edit {id, when, on}` changes
+  when one goes off, or where, or both in one change (`Lumenna::change_reminder`).
 - **`assist {operation, args}` runs an operation of the assistant table** through
   `Lumenna::assist`, its arguments read by `rpc::assist` (`arguments_of`, which `lum mcp` and
   `lum assist` read theirs with too) and a name the operation does not take refused. One that
