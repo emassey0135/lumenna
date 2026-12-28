@@ -6,7 +6,7 @@ mod reader;
 
 use std::time::Duration;
 
-use bread_app::{Event, ScreenId};
+use bread_app::{Event, Input, ScreenId};
 use bread_ui::{Key, Ui};
 use lumenna_records::places::Place;
 use reader::{Kind, Reader};
@@ -30,10 +30,20 @@ impl Flow {
 
     /// Over the store in `dir`, as a reader started again over its own.
     fn start_in(dir: tempfile::TempDir) -> Self {
+        Self::start_at(dir, false)
+    }
+
+    /// As it starts with the reader, whose own Home is in front.
+    fn start_behind(dir: tempfile::TempDir) -> Self {
+        Self::start_at(dir, true)
+    }
+
+    fn start_at(dir: tempfile::TempDir, behind: bool) -> Self {
         let mut lumenna = Lumenna::open(dir.path(), 2100).expect("the store opens");
         // Backups are kept outside the profile, where the person's own are: a test makes none by itself.
         lumenna.device.set_setting("backup-every".to_owned(), "off".to_owned()).expect("no backups");
         let mut reader = Reader::new();
+        reader.behind = behind;
         let mut ui = Ui::new();
         ui.start(&mut reader, &mut lumenna, HomeScreen::default()).expect("the screens start");
         let mut flow = Self { reader, ui, lumenna, focused: None, _dir: dir };
@@ -57,6 +67,9 @@ impl Flow {
                 self.reader.stack.retain(|s| s.id != message);
                 self.event(Event::Closed { screen: message, timed_out: true });
             }
+            if let Some(closed) = self.reader.closed.take() {
+                self.answer_system(closed, false);
+            }
             if self.lumenna.app.is_still() {
                 quiet += 1;
                 if quiet >= 3 {
@@ -68,6 +81,54 @@ impl Flow {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("the app never settled");
+    }
+
+    /// The person goes to another app, or comes back.
+    fn behind(&mut self, behind: bool) {
+        self.reader.behind = behind;
+        self.ui.input(&mut self.reader, &mut self.lumenna, Input::State).expect("the change is handled");
+        self.settle();
+    }
+
+    /// The system question `id` answered with its first answer, or its second.
+    fn answer_system(&mut self, id: u32, first: bool) {
+        self.reader.waiting.retain(|&waiting| waiting != id);
+        self.event(Event::System { id, answer: i32::from(first) });
+    }
+
+    /// The reminders due looked for, back to `minutes` ago.
+    fn look(&mut self, minutes: i64) {
+        self.lumenna.app.tick();
+        self.settle();
+        self.lumenna.looked = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(minutes)).expect("a moment ago");
+        self.timers();
+    }
+
+    /// The reminder saying `about` answered on another device with `button`, and that taken in.
+    fn answered_elsewhere(&mut self, about: &str, button: &str) {
+        let due = self.lumenna.view.due.iter().find(|due| due.text.contains(about)).expect("due");
+        let firings = due.firings.iter().map(Into::into).collect();
+        self.lumenna.device.answer_reminder(button.to_owned(), firings).expect("answered");
+        self.lumenna.app.tick();
+        self.settle();
+    }
+
+    /// The setting for syncing behind other apps, as its page has it: on or off, and as the check
+    /// box on the reader shows it.
+    fn syncs_behind(&self) -> (bool, bool) {
+        let page = self.lumenna.app.settings_page_on(0, "general".to_owned()).expect("the page");
+        let control = page.controls.into_iter().find(|c| c.key.ends_with("background")).expect("the setting is offered");
+        let row = self.top().controls.iter().find(|c| c.label == control.label);
+        let shown = row.map_or(control.checked, |row| self.reader.toggles[&(self.top().id.0, row.id)]);
+        (control.checked, shown)
+    }
+
+    /// The setting's check box set to `on`.
+    fn set_syncs_behind(&mut self, on: bool) {
+        self.reader.said.clear();
+        let event = lumenna_app::SettingsEvent::Set { key: "background".to_owned(), value: on.to_string() };
+        self.lumenna.send(lumenna_ffi::ShellEvent::Settings(event));
+        self.settle();
     }
 
     fn event(&mut self, event: Event) {
@@ -1015,7 +1076,7 @@ fn a_reminder_due_opened_from_its_question_is_the_one_in_hand() {
     flow.timers();
     let last = flow.lumenna.view.due.last().expect("two due").text.clone();
     let question = flow.reader.system.iter().find(|(_, text, _)| *text == last).map(|(id, ..)| *id).expect("asked");
-    flow.event(Event::System { id: question, answer: 1 });
+    flow.answer_system(question, true);
     flow.settle();
     assert_eq!(flow.rows().len(), 2);
     assert_eq!(flow.reader.cursor, Some(1), "{:?}", flow.rows());
@@ -1025,4 +1086,125 @@ fn a_reminder_due_opened_from_its_question_is_the_one_in_hand() {
     flow.reader.cursor = None;
     flow.key(Key::space('d'));
     assert_eq!(flow.reader.cursor, Some(0), "{:?}", flow.rows());
+}
+
+fn reader_words() -> lumenna_records::background::BackgroundWords {
+    lumenna_records::background::background_words(lumenna_records::background::BackgroundKind::ReaderSync)
+}
+
+#[test]
+fn syncing_goes_on_behind_other_apps_until_it_is_turned_off() {
+    let mut flow = Flow::start();
+    flow.settings_page("General");
+    assert_eq!(flow.syncs_behind(), (true, true), "on where it was never set");
+    flow.behind(true);
+    assert!(flow.lumenna.app.may_sync(), "behind another app");
+    flow.behind(false);
+
+    flow.set_syncs_behind(false);
+    assert_eq!(flow.reader.said, [reader_words().off]);
+    assert_eq!(flow.syncs_behind(), (false, false));
+    assert!(flow.lumenna.app.may_sync(), "in front it syncs all the same");
+    flow.behind(true);
+    assert!(!flow.lumenna.app.may_sync(), "and stops as the person leaves");
+    flow.behind(false);
+    assert!(flow.lumenna.app.may_sync());
+
+    flow.set_syncs_behind(true);
+    assert_eq!(flow.reader.said, [reader_words().on]);
+    flow.behind(true);
+    assert!(flow.lumenna.app.may_sync());
+}
+
+#[test]
+fn a_reader_started_syncs_without_lumenna_being_opened_unless_that_was_turned_off() {
+    let flow = Flow::start_behind(tempfile::tempdir().expect("a profile of the test's own"));
+    assert!(flow.lumenna.app.may_sync());
+    let Flow { _dir: dir, .. } = flow;
+
+    let mut flow = Flow::start_in(dir);
+    flow.settings_page("General");
+    flow.set_syncs_behind(false);
+    let Flow { _dir: dir, .. } = flow;
+
+    let mut flow = Flow::start_behind(dir);
+    assert!(!flow.lumenna.app.may_sync(), "kept across the restart");
+    flow.behind(false);
+    assert!(flow.lumenna.app.may_sync());
+    flow.settings_page("General");
+    assert_eq!(flow.syncs_behind(), (false, false));
+}
+
+#[test]
+fn a_choice_that_cannot_be_kept_is_said_and_changes_nothing() {
+    let mut flow = Flow::start();
+    flow.settings_page("General");
+    // Where the reader's own settings are kept can be neither read nor written.
+    let kept = flow._dir.path().join("device-settings");
+    std::fs::remove_file(&kept).expect("it was kept");
+    std::fs::create_dir(&kept).expect("something else in its place");
+    flow.set_syncs_behind(false);
+    assert_eq!(flow.reader.said.len(), 1, "{:?}", flow.reader.said);
+    assert!(flow.reader.said[0].starts_with(&reader_words().failed), "{:?}", flow.reader.said);
+    assert_eq!(flow.syncs_behind(), (true, true), "as it was");
+    flow.behind(true);
+    assert!(flow.lumenna.app.may_sync());
+}
+
+#[test]
+fn a_reminder_dealt_with_on_another_device_leaves_the_reader() {
+    let mut flow = Flow::start();
+    flow.behind(true);
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    block_begun(&flow.lumenna.device, "Email", -4);
+    flow.look(6);
+    let asked = |flow: &Flow, about: &str| flow.reader.system.iter().find(|(_, text, _)| text.contains(about)).map(|(id, ..)| *id).expect("asked");
+    let (up, waiting) = (flow.reader.waiting[0], flow.reader.waiting[1]);
+    let (first, second) = if up == asked(&flow, "Email") { ("Email", "Deep work") } else { ("Deep work", "Email") };
+
+    // The one waiting behind the other cannot be taken away, so it goes as it comes to the display.
+    flow.answered_elsewhere(second, "dismiss");
+    assert_eq!(flow.reader.waiting, [up, waiting]);
+    flow.answered_elsewhere(first, "dismiss");
+    assert!(flow.reader.waiting.is_empty(), "{:?}", flow.reader.waiting);
+    assert_eq!(flow.reader.system.len(), 2, "and neither is asked again: {:?}", flow.reader.system);
+    assert!(flow.reader.said.is_empty(), "{:?}", flow.reader.said);
+    assert_eq!((flow.reader.brought, flow.reader.stack.len()), (0, 1), "the app in front stays there");
+}
+
+#[test]
+fn a_question_that_was_waiting_leaves_once_the_person_answers_the_one_ahead_of_it() {
+    let mut flow = Flow::start();
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    block_begun(&flow.lumenna.device, "Email", -4);
+    flow.look(6);
+    let (up, waiting) = (flow.reader.waiting[0], flow.reader.waiting[1]);
+    let behind = if flow.reader.system.iter().any(|(id, text, _)| *id == waiting && text.contains("Email")) { "Email" } else { "Deep work" };
+    flow.answered_elsewhere(behind, "snooze");
+    flow.answer_system(up, false);
+    flow.settle();
+    assert!(flow.reader.waiting.is_empty(), "{:?}", flow.reader.waiting);
+    assert!(flow.lumenna.view.due.is_empty(), "{:?}", flow.lumenna.view.due);
+}
+
+#[test]
+fn what_lumenna_says_behind_another_app_waits_until_it_is_in_front() {
+    let mut flow = Flow::start();
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    flow.behind(true);
+    flow.look(4);
+    let question = flow.reader.waiting[0];
+    flow.answer_system(question, false);
+    flow.settle();
+    assert!(flow.lumenna.view.due.is_empty(), "dismissed");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("redo".to_owned()));
+    flow.settle();
+    assert!(flow.reader.said.is_empty(), "nothing over the app in front: {:?}", flow.reader.said);
+    flow.behind(false);
+    assert_eq!(flow.reader.said.len(), 1, "{:?}", flow.reader.said);
+    assert!(flow.reader.said[0].contains("redo"), "what was not seen, but no dismissal: {:?}", flow.reader.said);
+    flow.reader.said.clear();
+    flow.behind(true);
+    flow.behind(false);
+    assert!(flow.reader.said.is_empty(), "once: {:?}", flow.reader.said);
 }

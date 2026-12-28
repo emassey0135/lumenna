@@ -31,6 +31,7 @@ impl Screen<Lumenna> for HomeScreen {
         if !self.started {
             self.started = true;
             lumenna.attach(ui.sender());
+            crate::background::start(lumenna, ui);
             crate::due::start(lumenna, ui);
         }
         // Back from a place, or opening: Home is asked for again.
@@ -52,11 +53,12 @@ impl Screen<Lumenna> for HomeScreen {
         lumenna.moved(List::Side(Side::Sidebar), key.filter(|key| !key.starts_with("action:")));
     }
 
-    fn foreground(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, foreground: bool) {
+    fn foreground(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, foreground: bool) {
         crate::log::log(format!("foreground {foreground}"));
-        lumenna.app.in_front(foreground);
+        crate::background::follow(lumenna, foreground);
         if foreground {
             lumenna.app.tick();
+            lumenna.say_unsaid(ui);
         }
     }
 }

@@ -89,6 +89,14 @@ pub struct Lumenna {
     pub words_asked: bool,
     /// Reminders due already shown, by id.
     pub notified: Vec<String>,
+    /// The questions a reminder due asked that are not answered yet.
+    pub questions: Vec<crate::due::Question>,
+    /// How many have been asked.
+    pub questions_asked: u32,
+    /// What a reminder dismissed at its question will have the app say.
+    pub dismissing: Option<String>,
+    /// What the app said while another was in front, for when this one next is.
+    unsaid: Vec<String>,
     /// When reminders were last looked for.
     pub looked: jiff::Timestamp,
     /// How many times they have been.
@@ -145,6 +153,10 @@ impl Lumenna {
             reminders_shown: false,
             words_asked: false,
             notified: Vec::new(),
+            questions: Vec::new(),
+            questions_asked: 0,
+            dismissing: None,
+            unsaid: Vec::new(),
             looked: jiff::Timestamp::now(),
             looks: 0,
             activity,
@@ -198,6 +210,9 @@ impl Lumenna {
         }
         crate::devices::ask_words(self, ui);
         crate::due::notify(self, ui);
+        if let Some(on) = turn.background {
+            crate::background::chosen(self, ui, on);
+        }
         for file in turn.files {
             crate::files::save(ui, file);
         }
@@ -214,10 +229,28 @@ impl Lumenna {
         // A reminder due is asked, or its summary shown, as a notification (`due::notify`): not said
         // a second time over it.
         let given: Vec<&str> = turn.notices.iter().map(|notice| notice.text.as_str()).collect();
-        let said: Vec<String> = turn.said.into_iter().filter(|text| !given.contains(&text.as_str())).chain(reasons).collect();
-        let said = said_together(&said.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut said: Vec<String> = turn.said.into_iter().filter(|text| !given.contains(&text.as_str())).chain(reasons).collect();
+        if !ui.foreground() {
+            // Nothing is said or shown over the app in front, a reminder due apart: kept until
+            // Lumenna is, each sentence once. That a reminder was dismissed, at its question over
+            // that app, is no news by then.
+            said.retain(|text| self.dismissing.as_ref() != Some(text) && !self.unsaid.contains(text));
+            self.unsaid.append(&mut said);
+        }
         let asking = self.asking.is_some();
         self.ask(ui, refused);
+        self.tell(ui, &said, asking);
+    }
+
+    /// What the app said while another was in front, said now that this one is.
+    pub fn say_unsaid(&mut self, ui: &mut Ctx<Lumenna>) {
+        let said = std::mem::take(&mut self.unsaid);
+        self.tell(ui, &said, false);
+    }
+
+    /// Says what the app said, `asking` being whether a dialog was asked before it did.
+    fn tell(&self, ui: &mut Ctx<Lumenna>, said: &[String], asking: bool) {
+        let said = said_together(&said.iter().map(String::as_str).collect::<Vec<_>>());
         if said.is_empty() {
             return;
         }

@@ -4,13 +4,14 @@
 //!
 //! Each reminder due is the notification centre's question with its alert (a long beep and a long
 //! vibration on the eReader): its first answer opens Lumenna on the reminders due, at it, for every
-//! action; Exit (the E chord) or the second answer dismisses it. A summary of what was missed (the
+//! action; Exit (the E chord) or the second answer dismisses it. One dealt with elsewhere takes its
+//! question off the display, or keeps it from staying there as its turn comes. A summary of what was missed (the
 //! reader was asleep, which Lumenna never wakes it from) is a toast. Reminders due are also a list
 //! of their own, each reminder's buttons its actions, handed back by their ids.
 
 use std::time::Duration;
 
-use bread_ui::{Ctx, Feedback, Item, Notice, Screen, View};
+use bread_ui::{Ctx, Feedback, Item, Notice, Screen, SystemKey, View};
 use lumenna_app::{ActingOn, DueEvent, Side};
 use lumenna_ffi::ShellEvent;
 
@@ -23,6 +24,21 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// How many looks between asking whether an automatic backup is due: at the first, then hourly.
 const BACKUP_EVERY: u32 = 120;
 
+/// How many questions after one it can still be closed: the runtime forgets those older than its
+/// last sixty-four, and refuses to close one it has forgotten.
+const CLOSABLE: u32 = 60;
+
+/// A reminder's question, until it is answered.
+pub struct Question {
+    /// Which it is, of all asked.
+    number: u32,
+    key: SystemKey,
+    /// The reminder it asks about.
+    id: String,
+    /// The reminder was dealt with elsewhere: the answer is the question closing, not the person's.
+    withdrawn: bool,
+}
+
 /// Starts looking, from the moment the screens are up: first back over the last day, for what came
 /// due while the reader was off.
 pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
@@ -34,6 +50,7 @@ pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
 /// What changed elsewhere taken in, and what came due since the last look asked for.
 fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.app.tick();
+    close_withdrawn(lumenna, ui);
     if lumenna.looks.is_multiple_of(BACKUP_EVERY) {
         back_up_if_due(lumenna, ui);
     }
@@ -56,6 +73,7 @@ fn back_up_if_due(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
 
 /// What came due and was not shown yet, shown: each reminder a question, a summary a toast.
 pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    withdraw(lumenna, ui);
     let new: Vec<_> = lumenna.view.due.iter().filter(|due| !lumenna.notified.contains(&due.id)).cloned().collect();
     for due in new {
         lumenna.notified.push(due.id.clone());
@@ -66,19 +84,55 @@ pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         let dismiss = due.buttons.iter().find(|button| button.id == "dismiss").map(|button| button.title.clone()).unwrap_or_default();
         let notice = Notice::new(due.text.clone()).answers(lumenna.words.braille.open_reminder.clone(), dismiss).sound(Feedback::Alert).log();
         let id = due.id.clone();
-        ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| match answer {
-            Some(true) => {
-                ui.focus(lumenna.activity);
-                open_at(lumenna, ui, Some(id.clone()));
-                lumenna.send(ShellEvent::Hold(Side::Due, id.clone()));
+        lumenna.questions_asked = lumenna.questions_asked.wrapping_add(1);
+        let number = lumenna.questions_asked;
+        let key = ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| {
+            let withdrawn = lumenna.questions.iter().any(|asked| asked.number == number && asked.withdrawn);
+            lumenna.questions.retain(|asked| asked.number != number);
+            // The next one is on the display now: closed, if its reminder was dealt with meanwhile.
+            close_withdrawn(lumenna, ui);
+            match answer {
+                Some(true) => {
+                    ui.focus(lumenna.activity);
+                    open_at(lumenna, ui, Some(id.clone()));
+                    lumenna.send(ShellEvent::Hold(Side::Due, id.clone()));
+                }
+                Some(false) if !withdrawn => {
+                    let dismiss = lumenna.view.due.iter().find(|due| due.id == id).and_then(|due| due.buttons.iter().find(|button| button.id == "dismiss"));
+                    lumenna.dismissing = dismiss.map(|button| button.said.clone());
+                    lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: "dismiss".to_owned() }));
+                }
+                Some(false) | None => {}
             }
-            Some(false) => lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: "dismiss".to_owned() })),
-            None => {}
         });
+        lumenna.questions.push(Question { number, key, id: due.id, withdrawn: false });
     }
     // Forget what is no longer due, so the list does not grow.
     let due: Vec<String> = lumenna.view.due.iter().map(|due| due.id.clone()).collect();
     lumenna.notified.retain(|id| due.contains(id));
+}
+
+/// Takes back the questions about reminders no longer due: dealt with on another device, or in
+/// Lumenna's own list.
+fn withdraw(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let mut any = false;
+    for asked in &mut lumenna.questions {
+        if !asked.withdrawn && !lumenna.view.due.iter().any(|due| due.id == asked.id) {
+            asked.withdrawn = true;
+            any = true;
+        }
+    }
+    if any {
+        close_withdrawn(lumenna, ui);
+    }
+}
+
+/// Closes the questions taken back. Only one on the display closes; one waiting behind another
+/// shows in its turn, so they are closed again as each is answered, and at each look.
+fn close_withdrawn(lumenna: &Lumenna, ui: &mut Ctx<Lumenna>) {
+    for asked in lumenna.questions.iter().filter(|asked| asked.withdrawn && lumenna.questions_asked.wrapping_sub(asked.number) < CLOSABLE) {
+        ui.close_system(asked.key);
+    }
 }
 
 /// Whether a reminder due is the notification centre's question, rather than a toast: whatever

@@ -61,7 +61,20 @@ is the SDK's to reach.
   reader, so what a filter found is a message; pairing's words are asked with `confirm` as they come.
 - **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
   not, first back over the last day for what came due while it was off, and at the first look and
-  hourly for an automatic backup. It never wakes a sleeping reader.
+  hourly for an automatic backup. It never wakes a sleeping reader, nor keeps one awake: it takes no
+  wake lock and sets no alarm.
+- **It syncs behind other apps, from boot, unless that is turned off** (`background.rs`): the core's
+  `background` setting as `BackgroundKind::ReaderSync`, kept in the profile's `device-settings`
+  (`Device::syncs_behind`), on where it was never set. `App::in_front` is told `foreground ||
+  syncs_behind`, so turned off, syncing stops as another app comes to the front. A choice that cannot
+  be written is said (`BackgroundEvent::Failed`) and changes nothing. Reminders are given either way.
+- **Nothing is said or shown over the app in front but a reminder due**: a list or a screen changed
+  behind is drawn as Lumenna comes back (the runtime's), and what the app said meanwhile is kept until
+  then (`Lumenna::unsaid`), each sentence once, but for a reminder's dismissal at its question.
+- **A reminder dealt with elsewhere takes its question back** (`due::withdraw`): the question is
+  closed, and the no it then answers is not the person's. Only the one on the display closes, so those
+  waiting behind it are closed again as each is answered and at each look (`close_withdrawn`); never
+  one more than sixty questions old, which the runtime has forgotten and refuses, ending the app.
 - **No search, controls, launch shortcuts, widgets or assistants**: the firmware has no search across
   apps, no controls or shortcuts outside an app, and no assistant to give them to.
 - **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), which
@@ -77,7 +90,8 @@ is the SDK's to reach.
 `src/tests`: the shell over a real store on a fake reader (`tests/reader.rs`, bread-ui's `Native`
 kept as the firmware would show it), events in as the firmware sends them, then what the reader
 shows, as Lumenna's own flow tests are. No firmware is needed, so they run with the workspace's on
-Linux. The firmware itself (bread-uitest) is bread-ui's and the Bread SDK's to test, not Lumenna's.
+Linux. Whether syncing may run is `App::may_sync`; no test pairs a device, so none reaches the
+network. The firmware itself (bread-uitest) is bread-ui's and the Bread SDK's to test, not Lumenna's.
 
 ## Building and trying it
 
@@ -94,7 +108,7 @@ runtime's run path (`build.rs`). `package.yaml` is the breadpkg recipe: its pipe
 `cargo bread build`, its menu step registers the app with bread-menu (`app_id`, an allocated
 activity), and its boot step starts it at boot. bread-menu's launcher passes the activity, name and
 D-Bus name (`BREAD_ACTIVITY`, `BREAD_APP_NAME`, `BREAD_SERVICE`), which `Options::from_env` reads.
-Its version is the workspace's with the package's own release after it (`0.1.0-7`), raised for every
+Its version is the workspace's with the package's own release after it (`0.1.0-8`), raised for every
 package built from a change, so opkg upgrades it; `records`' metadata test holds the rest of it to
 the workspace's. Install with `opkg install`; the menu row appears after a reboot. The app's log is
 `/tmp/lumenna-shell.log`.

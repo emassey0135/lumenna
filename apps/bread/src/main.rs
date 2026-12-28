@@ -6,6 +6,7 @@
 //! The screens are bread-ui's stack over [`state::Lumenna`]: what is shown is the app's view,
 //! this decides only how it is laid out on the reader's lists, dialogs and menus.
 
+mod background;
 mod clock;
 mod complete;
 mod devices;

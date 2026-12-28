@@ -64,6 +64,14 @@ pub struct Reader {
     /// Where the app last put the cursor in a list.
     pub cursor: Option<usize>,
     next_system: u32,
+    /// The system questions waiting, the one on the display first.
+    pub waiting: Vec<u32>,
+    /// The one on the display, closed by the app: it answers no in its turn.
+    pub closed: Option<u32>,
+    /// Whether another app is in front.
+    pub behind: bool,
+    /// How often the app brought itself to the front.
+    pub brought: u32,
 }
 
 impl Reader {
@@ -307,9 +315,14 @@ impl Native for Reader {
     fn system(&mut self, _kind: SystemKind, notice: &Notice) -> Result<u32> {
         self.next_system += 1;
         self.system.push((self.next_system, notice.text.clone(), notice.answers.clone()));
+        self.waiting.push(self.next_system);
         Ok(self.next_system)
     }
-    fn system_close(&mut self, _id: u32) -> Result<()> {
+    /// Only one on the display closes; one waiting behind it shows in its turn.
+    fn system_close(&mut self, id: u32) -> Result<()> {
+        if self.waiting.first() == Some(&id) {
+            self.closed = Some(id);
+        }
         Ok(())
     }
     fn backtranslate(&mut self, dots: u8) -> String {
@@ -324,11 +337,13 @@ impl Native for Reader {
         Ok(())
     }
     fn focus(&mut self, _activity: i32) -> Result<bool> {
+        self.brought += 1;
         Ok(true)
     }
-    // Never in front: in front, the app would start syncing, and reach the network.
+    // In front the app may sync, but asks to only with a device paired, and no test pairs one: none
+    // reaches the network.
     fn foreground(&self) -> bool {
-        false
+        !self.behind
     }
     fn home(&mut self) -> Result<()> {
         Ok(())
