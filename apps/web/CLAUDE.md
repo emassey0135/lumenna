@@ -36,7 +36,7 @@ pairing with `lum`.
 - **A React Aria tree builds its collection in a pass of its own**, so rows can lag the
   data by a render: focus after a change waits for current rows (`TaskList`).
 - **Every line in the filter or quick-add language is one combobox** (`CompletingField`,
-  `Completing.tsx`), completing mid-line, its filter off (the core decides what fits): quick
+  `Completing.tsx`), completing mid-line, an answer for a line since typed on let go, its filter off (the core decides what fits): quick
   add, the list's filter, a saved filter's query (`Asking::syntax`) and a block's Tasks from
   (`FormField::syntax`), on Down or Ctrl+Space, never by itself, asking the core at the
   keystroke (`App::complete`) for where the cursor is *now*, the list opened once its candidates

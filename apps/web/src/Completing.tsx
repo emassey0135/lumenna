@@ -60,12 +60,14 @@ export function CompletingField(props: {
   // be on its way back from the app when Down follows typing at once: offered for "@c" when the
   // field said "@ca", the choice came out "@callsa".
   const offeredFor = useRef("");
-  /** Asks what fits at the cursor now, and opens the list on it; says so when nothing does. */
+  /** Asks what fits at the cursor now, and opens the list on it; says so when nothing does. An
+   * answer that comes once the line or the cursor has moved on is for neither, and is let go. */
   const offerHere = () => {
     const line = input.current?.value ?? props.value;
     const cursor = input.current?.selectionStart ?? line.length;
     const asking = props.offers ? props.offers(line, cursor) : core.complete(line, cursor, props.syntax);
     void asking.then((found) => {
+      if (input.current && (input.current.value !== line || input.current.selectionStart !== cursor)) return;
       if (found.candidates.length > 0) opening.current = true;
       else say(found.announcement || words().quickAdd.nothingToComplete);
       offeredFor.current = line;
