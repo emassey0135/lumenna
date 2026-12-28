@@ -55,6 +55,7 @@ fn last_nights_block_is_in_today_until_it_ends_and_its_hours_are_not_free() {
     assert_eq!(blocks(&snapshot, TUESDAY, &early), ["23:00 07:00 Late shift now", "23:00 07:00 Late shift upcoming"]);
     let today = plan(&snapshot, TUESDAY, &early).unwrap();
     assert_eq!(today.blocks[0].id, format!("{}@2026-10-19", shift.id), "named by its own day");
+    assert_eq!(today.blocks[0].date, "2026-10-19", "and says it began last night");
     assert!(!today.timeline.iter().any(|item| matches!(item, PlanItem::Now { .. })), "now is inside it");
     assert_eq!(free(&snapshot, TUESDAY, &early), ["07:00 22:00"]);
     assert!(matches!(where_now(&snapshot, &early), Now::Block(occurrence, 90) if occurrence.date == date(2026, 10, 19)));
@@ -77,7 +78,7 @@ fn a_block_held_to_another_place_is_on_the_day_and_at_the_time_it_starts_here() 
     assert_eq!(blocks(&snapshot, TUESDAY, &now), ["20:00 21:00 Call Tokyo upcoming"]);
     assert!(blocks(&snapshot, date(2026, 10, 21), &now).is_empty());
     let block = plan(&snapshot, TUESDAY, &now).unwrap().blocks.remove(0);
-    assert_eq!(block.id, format!("{}@2026-10-21", call.id));
+    assert_eq!((block.id.as_str(), block.date.as_str()), (format!("{}@2026-10-21", call.id).as_str(), "2026-10-20"));
     assert!(block.details.contains(&"held to Asia/Tokyo time".to_owned()), "{:?}", block.details);
     // The form for that day keeps the block's own time, which is what saving it writes.
     assert_eq!(lumenna_records::day_block_fields(block).start, "09:00");

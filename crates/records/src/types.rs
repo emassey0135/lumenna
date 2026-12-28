@@ -793,15 +793,20 @@ pub enum PlanItem {
 pub struct PlanBlock {
     /// Its position among blocks, counting from one.
     pub row: u32,
-    /// `<series>@<date>`, which addresses this occurrence.
+    /// `<series>@<date>`, which addresses this occurrence. The date is its series' own, not always
+    /// the day it is in: that is `date`.
     pub id: String,
     /// The series it belongs to.
     pub series: String,
     /// Its name.
     pub title: String,
-    /// When it starts, `HH:MM`.
+    /// The day it starts on by this device's clock, as an ISO date: the day shown, but for one of
+    /// last night's still under way today.
+    #[serde(default)]
+    pub date: String,
+    /// When it starts, `HH:MM`, by this device's clock.
     pub start: String,
-    /// When it ends, `HH:MM`.
+    /// When it ends, `HH:MM`, the day after where that is no later than `start`.
     pub end: String,
     /// How long it runs.
     pub duration_mins: u32,

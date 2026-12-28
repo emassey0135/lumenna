@@ -297,8 +297,7 @@ pub fn hours_at(settings: &Settings, series: Option<&BlockSeries>, start: civil:
 /// Whether `block` is in the person's best or worst hours, by when it starts on `zone`'s clock.
 #[must_use]
 pub fn hours_of(snapshot: &Snapshot, block: BlockRef, zone: &jiff::tz::TimeZone) -> Option<Hours> {
-    let (starts, _) = snapshot.block_span(block, zone)?;
-    hours_at(&snapshot.settings, snapshot.series.get(&block.series_id()), starts.to_zoned_datetime(zone.clone()).time())
+    hours_at(&snapshot.settings, snapshot.series.get(&block.series_id()), snapshot.block_starts(block, zone)?.time())
 }
 
 /// How a task's energy meets a block's hours and the day's check-in: what the planner weighs.

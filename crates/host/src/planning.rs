@@ -447,7 +447,8 @@ impl Lumenna {
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?;
 
             let (block_ref, year) = series.place(day);
-            let day = block_ref.date().unwrap_or(series.start_date);
+            // The day it starts here, as the day it is on is shown.
+            let day = snapshot.block_starts(block_ref, now.time_zone()).map_or(day, |starts| starts.date());
             let change = edit::assign_task_with(&snapshot, task_id, block_ref, year, |sitting| sitting.planned_mins = minutes)?;
             let announcement = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("{} into {}", change.description, series.title)

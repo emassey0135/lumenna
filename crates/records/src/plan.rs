@@ -95,6 +95,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             row: to_u32(index + 1),
             id: format!("{}@{}", occurrence.series_id, occurrence.date),
             series: occurrence.series_id.to_string(),
+            date: starts.date().to_string(),
             title: occurrence.title.clone(),
             start: time_text(starts.time()),
             end: time_text(ends.time()),
@@ -144,8 +145,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
         .filter_map(|e| snapshot.series.get(&e.series_id).map(|series| (series, e.original_date)))
         .filter(|(series, _)| series.deleted_at.is_none())
         .filter_map(|(series, date)| {
-            let (starts, _) = snapshot.block_span(series.reference(date), zone)?;
-            let starts = starts.to_zoned_datetime(zone.clone()).datetime();
+            let starts = snapshot.block_starts(series.reference(date), zone)?;
             (starts.date() == day).then(|| CancelledBlock {
                 series: series.id.to_string(),
                 date: date.to_string(),
@@ -449,8 +449,8 @@ pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now
         let plan = plan(snapshot, day, now)?;
         blocks.extend(plan.blocks.into_iter().filter(|block| block.accepts_tasks).map(|block| WorkBlock {
             assigned: to_u32(block.assignments.len()),
-            // The day it starts, which for one under way since last night is not the day asked of.
-            date: starts_on(snapshot, &block.id, now).map_or_else(|| plan.date.clone(), |day| day.to_string()),
+            // For one under way since last night, not the day asked of.
+            date: block.date,
             id: block.id,
             title: block.title,
             start: block.start,
@@ -478,8 +478,7 @@ pub fn block_named(snapshot: &Snapshot, id: &str) -> Option<BlockRef> {
 /// The day the block `id` (`<series>@<date>`) names starts on, by `now`'s clock.
 #[must_use]
 pub fn starts_on(snapshot: &Snapshot, id: &str, now: &ZonedDateTime) -> Option<jiff::civil::Date> {
-    let (starts, _) = snapshot.block_span(block_named(snapshot, id)?, now.time_zone())?;
-    Some(starts.to_zoned_datetime(now.time_zone().clone()).date())
+    Some(snapshot.block_starts(block_named(snapshot, id)?, now.time_zone())?.date())
 }
 
 /// How sittings name an occurrence: a day of a repeating block, or a one-off block itself.

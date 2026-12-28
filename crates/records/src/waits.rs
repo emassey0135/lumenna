@@ -9,8 +9,7 @@ use lumenna_core::snapshot::Snapshot;
 
 /// When a block starts, by this device's clock; none for one cancelled, deleted or not here.
 fn starts(snapshot: &Snapshot, block: BlockRef, now: &ZonedDateTime) -> Option<DateTime> {
-    let (starts, _) = snapshot.block_span(block, now.time_zone()).filter(|_| snapshot.stands(block))?;
-    Some(starts.to_zoned_datetime(now.time_zone().clone()).datetime())
+    snapshot.block_starts(block, now.time_zone()).filter(|_| snapshot.stands(block))
 }
 
 /// What to say of putting `task` in `block`: for each task it waits for that is not done and

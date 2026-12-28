@@ -66,9 +66,7 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
         let series = planned.block.series_id();
         let block = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
         // On this device's clock, as the day has it, and the day its series has it on, which names it.
-        let start = snapshot
-            .block_span(planned.block, now.time_zone())
-            .map(|(starts, _)| minutes_of(starts.to_zoned_datetime(now.time_zone().clone()).time()));
+        let start = snapshot.block_starts(planned.block, now.time_zone()).map(|starts| minutes_of(starts.time()));
         let dated = snapshot.block_date(planned.block).unwrap_or(day);
         let found = snapshot.tasks.get(&planned.task);
         let estimated = found.is_some_and(|t| t.estimate_mins.is_some());

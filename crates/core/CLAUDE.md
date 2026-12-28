@@ -89,7 +89,7 @@ surface's `reminders.rs` words them and answers the apps.
   Never `Snapshot::day` for that: it is by the date a block's own series gives it, which is what
   names it (`<series>@<date>`, `BlockRef`), and what an exception is keyed by. So a day's block is
   not always named by the day it is in, and a form for that day starts from `PlanBlock::own_start`,
-  the block's own time where the two differ. Re-flow never moves one held to a place whose clock
+  the block's own time where the two differ; `PlanBlock::date` is the day it starts here. Re-flow never moves one held to a place whose clock
   differs, nor one begun yesterday.
 - **A civil time becomes an instant only in `remind::instant`**, by RFC 5545's rule: a time a
   daylight-saving change skips moves forward by the gap (2:30 becomes 3:30 on the spring

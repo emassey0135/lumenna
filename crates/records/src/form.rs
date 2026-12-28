@@ -644,6 +644,7 @@ mod tests {
             id: "s@2026-10-05".to_owned(),
             series: "s".to_owned(),
             title: "Deep work".to_owned(),
+            date: "2026-10-05".to_owned(),
             start: "10:00".to_owned(),
             end: "11:00".to_owned(),
             duration_mins: 60,

@@ -164,6 +164,12 @@ impl Snapshot {
         Some((starts, starts.saturating_add(jiff::SignedDuration::from_mins(i64::from(minutes))).unwrap_or(starts)))
     }
 
+    /// When the block a sitting names starts on `zone`'s clock ([`block_span`](Self::block_span)).
+    #[must_use]
+    pub fn block_starts(&self, block: BlockRef, zone: &TimeZone) -> Option<civil::DateTime> {
+        self.block_span(block, zone).map(|(starts, _)| starts.to_zoned_datetime(zone.clone()).datetime())
+    }
+
     /// The day the block a sitting names is in as it stands at `now`: the one it starts on by
     /// `now`'s clock, or today while it is still under way. One not loaded here is taken by the
     /// date it is named by.
