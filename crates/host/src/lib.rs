@@ -82,7 +82,7 @@ pub use lumenna_records::{
 pub use lumenna_records::{TaskHistory, UrgencyTerm};
 pub use dayplan::{DayPins, DayPlan, DayPlanned, ProposedSitting};
 pub use replan::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, Replanned, TimeStyle};
-pub use reminders::{DueReminder, DueReminders, ReminderList, ReminderView};
+pub use reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView};
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub use reminders::ReminderLock;
 pub use lumenna_records::{QUERY, go_to_day_question, length_question, new_filter_questions, not_offered, Action, ActionKind, Answer, Choice, Choices, Question, Subject};

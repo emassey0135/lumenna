@@ -10,12 +10,13 @@
 
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
-use lumenna_core::model::{BlockRef, ExceptionAction};
+use lumenna_core::model::{BlockRef, ExceptionAction, ReminderAck, ReminderAction};
 
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
 use crate::{Lumenna, repaired, resolve};
 pub(crate) use lumenna_records::plan::minutes_of;
+use lumenna_records::reminders::ReminderFiring;
 pub use lumenna_records::proposals::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, Replanned, TimeStyle};
 
 
@@ -75,6 +76,24 @@ impl Lumenna {
     ///
     /// If the day changed since the proposal was made.
     pub fn apply_replan(&self, proposal: Replan, accepted: Vec<ReplanChange>, now: Option<String>) -> Result<Replanned> {
+        self.apply_replan_answering(proposal, accepted, now, &[])
+    }
+
+    /// [`apply_replan`](Self::apply_replan) for a reminder's Replan: once anything is replanned,
+    /// the overrun warnings `firings` are dismissed on every device, in the same change.
+    ///
+    /// # Errors
+    ///
+    /// As [`apply_replan`](Self::apply_replan), and if a firing's `key` or `occurrence` cannot be
+    /// read.
+    pub fn apply_replan_answering(
+        &self,
+        proposal: Replan,
+        accepted: Vec<ReplanChange>,
+        now: Option<String>,
+        firings: &[ReminderFiring],
+    ) -> Result<Replanned> {
+        let acks = self.acknowledgements(firings, &ReminderAction::Dismissed)?;
         let mut pins = proposal.pins.clone();
         for declined in proposal.changes.iter().filter(|c| !accepted.contains(c)) {
             match declined.kind.as_str() {
@@ -84,7 +103,7 @@ impl Lumenna {
                 _ => {}
             }
         }
-        let change = self.apply_changes(&accepted, &now_or(now.as_deref())?)?;
+        let change = self.apply_changes(&accepted, &now_or(now.as_deref())?, &acks)?;
         let next = self.replan(proposal.style, pins, now)?;
         let announcement = if change.changed {
             format!("{}. {}", change.announcement.trim_end_matches('.'), next.announcement)
@@ -96,7 +115,7 @@ impl Lumenna {
 }
 
 impl Lumenna {
-    fn apply_changes(&self, changes: &[ReplanChange], now: &ZonedDateTime) -> Result<Change> {
+    fn apply_changes(&self, changes: &[ReplanChange], now: &ZonedDateTime, acks: &[ReminderAck]) -> Result<Change> {
         let day = now.date();
         self.told(|store| {
             store.load_all_years()?;
@@ -219,6 +238,7 @@ impl Lumenna {
                 n => format!("Replanned the rest of the day: {}", crate::words::count_line(n, "change")),
             };
             let change = Edit { description, changes: edits.into_iter().flat_map(|e| e.changes).collect() };
+            let change = crate::reminders::answering(&snapshot, change, acks);
             store.apply_recorded(&change)?;
             Ok(Change::of(&change))
         })

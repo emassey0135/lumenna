@@ -3,7 +3,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
-use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction};
+use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::time::minutes_words;
 
@@ -634,6 +634,12 @@ impl Lumenna {
     ///
     /// If no assignment matches `assignment`.
     pub fn stop_timer(&self, assignment: &str, minutes: Option<u32>) -> Result<Timer> {
+        self.stop_timer_answering(assignment, minutes, &[])
+    }
+
+    /// [`stop_timer`](Self::stop_timer), answering the reminders `acks` acknowledges in the same
+    /// change: one that is not running any more is still answered.
+    pub(crate) fn stop_timer_answering(&self, assignment: &str, minutes: Option<u32>, acks: &[ReminderAck]) -> Result<Timer> {
         let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
@@ -679,7 +685,9 @@ impl Lumenna {
                 });
 
             let (change, elapsed) = edit::stop_timer(&snapshot, id, year, cap, &now)?;
-            if change.is_empty() {
+            let stopped = !change.is_empty();
+            store.apply_recorded(&crate::reminders::answering(&snapshot, change, acks))?;
+            if !stopped {
                 return Ok(timer(
                     format!(
                         "that timer is not running; {} logged",
@@ -690,7 +698,6 @@ impl Lumenna {
                     elapsed.capped,
                 ));
             }
-            store.apply_recorded(&change)?;
 
             let stopped =
                 timer(format!("Logged {}", minutes_words(elapsed.mins)), true, elapsed.mins, elapsed.capped);

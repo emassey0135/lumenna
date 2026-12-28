@@ -22,7 +22,7 @@ use lumenna_records::automation::{Automated, AutomationChoice, AutomationGiven};
 use lumenna_records::controls::TimerControl;
 use lumenna_records::energy::EnergyToday;
 use lumenna_records::search::SearchDocument;
-use lumenna_records::reminders::DueReminders;
+use lumenna_records::reminders::{DueReminders, ReminderFiring};
 use lumenna_records::{
     BackupDone, Change, DeviceList, Filters, LumennaError, MoveTarget, NewBlock, Plan, Rows, SettingList, TaskEdit,
     TaskShown, Timer,
@@ -146,6 +146,19 @@ impl Device {
     /// What was missed while nothing ran, `shown` being what the platform showed (`key@occurrence`).
     pub fn reminders_missed(&self, shown: Vec<String>, kept: bool) -> Result<DueReminders, LumennaError> {
         self.lumenna.reminders_missed(shown, kept)
+    }
+
+    /// Does what a reminder's button does (`button` a `DueButton`'s id: `dismiss`, `snooze`,
+    /// `carry`, `stop` or `low`), for the firings the notification stands for: more than one for a
+    /// summary of what was missed. The reminder is dealt with on every device, whichever it is,
+    /// and all of it is one change, which one undo takes back. What it answers is what to say.
+    /// Replan opens a screen of the app's instead (`DueEvent::ReplanFiring`).
+    ///
+    /// # Errors
+    ///
+    /// If what the button does cannot be done: then nothing changes, and the reminder is due yet.
+    pub fn answer_reminder(&self, button: String, firings: Vec<ReminderFiring>) -> Result<Change, LumennaError> {
+        self.lumenna.answer_reminder(&button, &firings)
     }
 
     /// Dismisses a firing, on every device.

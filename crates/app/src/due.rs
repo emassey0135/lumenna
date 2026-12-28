@@ -8,7 +8,7 @@
 use crux_core::Command;
 use crux_core::render::render;
 use lumenna_records::{ActionKind, LumennaError};
-use lumenna_records::reminders::{DueReminder, DueReminders};
+use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring};
 use serde::{Deserialize, Serialize};
 
 use crate::host::HostRequest;
@@ -257,16 +257,6 @@ fn not_offered(kind: ActionKind) -> String {
     lumenna_records::not_offered(kind, lumenna_records::Subject::Reminder, false)
 }
 
-/// What a reminder's button does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Deal {
-    Dismiss,
-    Snooze,
-    Carry,
-    Stop,
-    Low,
-}
-
 /// Whether the store has an acknowledgement — dismissed, snoozed — of `firing`, from this
 /// device or another.
 fn acknowledged(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminder) -> bool {
@@ -285,36 +275,16 @@ impl Screen {
 }
 
 impl Lumenna {
-    /// An overrun warning's Replan from Now closed: once something was replanned, the warning is
-    /// dealt with.
-    pub(crate) fn replanned(&self, model: &mut Screen) -> Command<Effect, Event> {
-        let Some((id, firing)) = model.replanning.take() else { return Command::done() };
-        if !model.proposal_made {
-            return Command::done();
-        }
-        match firing {
-            // A warning this list never held: dismissed as the firing it is, on every device.
-            Some(firing) if !model.due.iter().any(|d| d.id == id) => write(model, HostRequest::Dismiss(vec![firing]), None).1,
-            _ => self.deal(&id, Deal::Dismiss, model),
-        }
-    }
-
-    /// Does what the reminder `id`'s button asks; it leaves the list once the host has done it,
-    /// and stays, its failure said, if the host could not. A second press meanwhile does nothing.
-    fn deal(&self, id: &str, how: Deal, model: &mut Screen) -> Command<Effect, Event> {
+    /// Has the host do what the reminder `id`'s `button` does (`Lumenna::answer_reminder`); it
+    /// leaves the list once the host has done it, and stays, its failure said, if the host could
+    /// not. A second press meanwhile does nothing.
+    fn deal(&self, id: &str, button: &str, model: &mut Screen) -> Command<Effect, Event> {
         let Some(item) = model.due.iter().find(|d| d.id == id).cloned() else { return Command::done() };
         if model.dealing.iter().any(|(_, dealing)| dealing == id) {
             return Command::done();
         }
-        let firings: Vec<(String, String)> = item.firings.iter().map(|f| (f.key.clone(), f.occurrence.clone())).collect();
-        let request = match how {
-            Deal::Dismiss => HostRequest::Dismiss(firings),
-            Deal::Snooze => HostRequest::Snooze(firings),
-            Deal::Carry => HostRequest::CarryForward { block: item.block.unwrap_or_default(), firings },
-            Deal::Stop => HostRequest::StopTimer { sitting: item.sitting.unwrap_or_default(), firings },
-            Deal::Low => HostRequest::CheckIn { level: "low".to_owned(), firings },
-        };
-        let (number, sent) = write(model, request, None);
+        let firings = item.firings.iter().map(Into::into).collect();
+        let (number, sent) = write(model, HostRequest::AnswerReminder { button: button.to_owned(), firings }, None);
         model.dealing.push((number, item.id));
         sent
     }
@@ -345,35 +315,36 @@ impl Lumenna {
                 // No button of the core's: nothing a reminder offered was pressed.
                 None => Command::done(),
             },
-            DueEvent::Dismiss(id) => self.deal(&id, Deal::Dismiss, model),
+            DueEvent::Dismiss(id) => self.deal(&id, "dismiss", model),
             // A summary of what was missed has no Snooze: refused in the core's words.
             DueEvent::Snooze(id) if offers(model, &id, |d| d.stop.is_some()) => refused(lumenna_records::words::time_up_not_snoozed()),
             DueEvent::Snooze(id) if !offers(model, &id, |d| d.snooze.is_some()) => refused(lumenna_records::words::snooze_not_offered()),
-            DueEvent::Snooze(id) => self.deal(&id, Deal::Snooze, model),
+            DueEvent::Snooze(id) => self.deal(&id, "snooze", model),
             // A reminder without the button refuses it, in the core's words.
             DueEvent::Carry(id) if !offers(model, &id, |d| d.carry.is_some()) => refused(not_offered(ActionKind::CarryRest)),
             // One this screen holds without Replan refuses it. One it never held — the system's
             // notification, on a platform that schedules them and never looks here — opens Replan
             // all the same: its button is what was pressed.
             DueEvent::Replan(id) if offers(model, &id, |d| d.replan.is_none()) => refused(not_offered(ActionKind::Replan)),
-            DueEvent::Carry(id) => self.deal(&id, Deal::Carry, model),
+            DueEvent::Carry(id) => self.deal(&id, "carry", model),
             DueEvent::Stop(id) if !offers(model, &id, |d| d.stop.is_some()) => refused(not_offered(ActionKind::StopTimer)),
-            DueEvent::Stop(id) => self.deal(&id, Deal::Stop, model),
+            DueEvent::Stop(id) => self.deal(&id, "stop", model),
             DueEvent::Low(id) if !offers(model, &id, |d| d.low.is_some()) => refused(not_offered(ActionKind::CheckIn)),
-            DueEvent::Low(id) => self.deal(&id, Deal::Low, model),
+            DueEvent::Low(id) => self.deal(&id, "low", model),
             // Today, with Replan from Now open over it. Cancelled, the warning stays; something
             // replanned, it is dismissed.
             DueEvent::Replan(id) => {
-                let shown = model.show_day(None);
+                let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
                 // Only a warning held here is dismissed once something is replanned: the system
                 // dismissed its own as it was pressed.
-                model.replanning = model.due.iter().any(|d| d.id == id).then_some((id, None));
-                shown.and(self.propose(proposal::Kind::Replan, model))
+                model.replanning =
+                    model.due.iter().find(|d| d.id == id).map(|d| d.firings.iter().map(Into::into).collect()).unwrap_or_default();
+                opened
             }
             DueEvent::ReplanFiring { key, occurrence } => {
-                let shown = model.show_day(None);
-                model.replanning = Some((format!("{key}-{occurrence}"), Some((key, occurrence))));
-                shown.and(self.propose(proposal::Kind::Replan, model))
+                let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
+                model.replanning = vec![ReminderFiring { key, occurrence, ..ReminderFiring::default() }];
+                opened
             }
         }
     }

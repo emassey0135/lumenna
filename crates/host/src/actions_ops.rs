@@ -36,7 +36,7 @@ fn length(text: Option<&str>) -> Result<Option<u32>> {
     }
 }
 
-fn timer(timer: crate::types::Timer) -> Change {
+pub(crate) fn timer(timer: crate::types::Timer) -> Change {
     Change {
         announcement: timer.announcement,
         notices: timer.notices,

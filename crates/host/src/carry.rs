@@ -8,7 +8,7 @@ use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::filter::Context;
 use lumenna_core::id::{AssignmentId, SeriesId};
-use lumenna_core::model::{AssignmentStatus, BlockRef};
+use lumenna_core::model::{AssignmentStatus, BlockRef, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
@@ -160,6 +160,12 @@ impl Lumenna {
     ///
     /// If the block is gone, or nothing in it can go anywhere.
     pub fn carry_rest_forward(&self, block: &str) -> Result<Change> {
+        self.carry_rest_answering(block, &[])
+    }
+
+    /// [`carry_rest_forward`](Self::carry_rest_forward), answering the reminders `acks`
+    /// acknowledges in the same change.
+    pub(crate) fn carry_rest_answering(&self, block: &str, acks: &[ReminderAck]) -> Result<Change> {
         let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
@@ -188,6 +194,7 @@ impl Lumenna {
                 description: format!("Carried forward {}", listed(&moved)),
                 changes: edits.into_iter().flat_map(|e| e.changes).collect(),
             };
+            let change = crate::reminders::answering(&snapshot, change, acks);
             store.apply_recorded(&change)?;
             Ok(Change::of(&change))
         })
