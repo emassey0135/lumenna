@@ -36,7 +36,22 @@ function show(next: Screen, seq?: number): boolean {
   }
   screen = next;
   for (const listener of listeners) listener();
+  waitingForTurns = waitingForTurns.filter((waiting) => waiting.seq > shownSeq || waiting.done());
   return true;
+}
+
+/** Those waiting for a turn to be drawn (`drawnTo`). */
+let waitingForTurns: { seq: number; done: () => void }[] = [];
+
+/** Once turn `seq` has been drawn, or a newer one: the answer to an event and the turns it left
+ * come by two ways, and in Firefox the answer is often first. Never waited on for long, since a
+ * page is no worse off for going on with the screen it has. */
+function drawnTo(seq: number): Promise<void> {
+  if (seq <= shownSeq) return Promise.resolve();
+  return new Promise((done) => {
+    waitingForTurns.push({ seq, done });
+    setTimeout(done, 1000);
+  });
 }
 
 /** The screen as the app last drew it, outside a component. */
@@ -343,8 +358,10 @@ let whenSettled: (() => void)[] = [];
 async function tracked(sending: Promise<Said>): Promise<Said> {
   inFlight++;
   try {
-    // Every turn it left has been applied as it came, through the listener.
-    return await sending;
+    // Every turn it left is applied as it comes, through the listener.
+    const answer = await sending;
+    await drawnTo(answer.seq);
+    return answer;
   } catch (error) {
     // The app says itself what it refuses; an event that fails is the core gone.
     stopped();

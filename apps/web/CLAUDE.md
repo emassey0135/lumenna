@@ -223,7 +223,8 @@ pairing with `lum`.
   task, and the network middleware hands each request to a runner on the browser's event loop.
   Whatever the app leaves, at once or later, goes through one outbox to the listener the page
   gave (`listen`), a turn per batch; a call's reply is only the screen once the app is still,
-  with nothing to say, for a field that keeps its own value. Every turn is applied one way
+  with nothing to say, for a field that keeps its own value. The reply can come before the turns
+  it follows (Firefox), so an event is answered only once they are drawn (`drawnTo`). Every turn is applied one way
   (`apply`): drawn, its files saved, its notifications shown, focus landed if `landing` went up,
   then said, after focus so the move does not cut it off. Turns are numbered (`seq`), and an
   older screen is never drawn over a newer one. The page listens before it reads the first
