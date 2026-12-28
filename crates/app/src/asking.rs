@@ -120,9 +120,13 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
             (Subject::Project, ActionKind::Rename) => named(project, &action.target),
             (Subject::Label, ActionKind::Rename) => named(label, &action.target),
             (Subject::Filter, ActionKind::Rename | ActionKind::ChangeQuery) => named(filter, &action.target),
-            // The one it was merged into, as the pick answered.
-            (Subject::Label, ActionKind::MergeInto) => named(label, open.answered.as_deref()?),
-            (Subject::Project, ActionKind::MergeInto) => named(project, open.answered.as_deref()?),
+            // The one kept: the one picked, or of two of one name whichever is older.
+            (Subject::Label, ActionKind::MergeInto) => {
+                open.answered.as_deref().and_then(|id| named(label, id)).or_else(|| named(label, &action.target))
+            }
+            (Subject::Project, ActionKind::MergeInto) => {
+                open.answered.as_deref().and_then(|id| named(project, id)).or_else(|| named(project, &action.target))
+            }
             _ => None,
         },
         _ => None,

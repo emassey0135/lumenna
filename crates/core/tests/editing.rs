@@ -722,17 +722,20 @@ fn merging_labels_rewrites_the_tasks_and_retires_the_loser() {
     assert_eq!(world.snapshot.labels_of(world.task(a)).len(), 1);
 }
 
+/// An identifier made before any a test makes.
+const OLDER: &str = "01900000-0000-7000-8000-000000000000";
+
 #[test]
 fn merging_projects_of_one_name_moves_all_that_is_in_one_to_the_other_and_retires_it() {
     let mut world = World::new();
     let work = world.work;
-    let mut project = |name: &str, parent: Option<ProjectId>| {
-        let made = Project { parent_id: parent, ..Project::new(name, OrderKey::middle()) };
-        let id = made.id;
-        world.snapshot.projects.insert(id, made);
+    let mut project = |id: ProjectId, name: &str, parent| {
+        world.snapshot.projects.insert(id, Project { id, parent_id: parent, ..Project::new(name, OrderKey::middle()) });
         id
     };
-    let (other, inside) = (project("work", None), project("Reports", Some(work)));
+    // The older of the two, so the one kept.
+    let other = project(OLDER.parse().unwrap(), "work", None);
+    let inside = project(ProjectId::new(), "Reports", Some(work));
     let mut section = |project, name: &str| {
         let made = Section::new(project, name, OrderKey::middle());
         let id = made.id;
@@ -766,19 +769,56 @@ fn merging_projects_of_one_name_moves_all_that_is_in_one_to_the_other_and_retire
 
 #[test]
 fn a_project_merged_into_one_inside_it_leaves_no_project_inside_itself() {
-    let mut world = World::new();
-    let (work, home) = (world.work, Project::new("Home", OrderKey::middle()));
-    let between = Project { parent_id: Some(work), ..Project::new("Clients", OrderKey::middle()) };
-    let deep = Project { parent_id: Some(between.id), ..Project::new("Work", OrderKey::middle()) };
-    let (home_id, between_id, deep_id) = (home.id, between.id, deep.id);
-    world.snapshot.projects.extend([home, between, deep].map(|p| (p.id, p)));
-    world.snapshot.projects.get_mut(&work).unwrap().parent_id = Some(home_id);
+    // Whichever of the two is older, and so kept, and whatever the two are called.
+    for (deep_id, name) in [(ProjectId::new(), "Work"), (OLDER.parse().unwrap(), "Work"), (ProjectId::new(), "Jobs")] {
+        let mut world = World::new();
+        let (work, home) = (world.work, Project::new("Home", OrderKey::middle()));
+        let between = Project { parent_id: Some(work), ..Project::new("Clients", OrderKey::middle()) };
+        let deep = Project { id: deep_id, parent_id: Some(between.id), ..Project::new(name, OrderKey::middle()) };
+        let (home_id, between_id) = (home.id, between.id);
+        world.snapshot.projects.extend([home, between, deep].map(|p| (p.id, p)));
+        world.snapshot.projects.get_mut(&work).unwrap().parent_id = Some(home_id);
 
-    let edit = merge_projects(&world.snapshot, work, deep_id).unwrap();
-    assert_eq!(edit.description, "Merged project Work into the other Work");
+        let edit = merge_projects(&world.snapshot, work, deep_id).unwrap();
+        world.apply(&edit);
+        let kept = if name == "Work" { deep_id.min(work) } else { deep_id };
+        assert_eq!(world.snapshot.projects[&kept].parent_id, Some(home_id), "it takes the place of the one it was in");
+        assert_eq!(world.snapshot.projects[&kept].name, name);
+        assert_eq!(world.snapshot.projects[&between_id].parent_id, Some(kept));
+    }
+}
+
+#[test]
+fn of_two_projects_of_one_name_the_older_is_kept_looking_as_the_chosen_one_did() {
+    let mut world = World::new();
+    let work = world.work;
+    let home = Project::new("Home", OrderKey::middle());
+    let other = Project {
+        parent_id: Some(home.id),
+        color: Some("blue".to_owned()),
+        archived: true,
+        review_every_days: Some(30),
+        ..Project::new("work", OrderKey::after(&OrderKey::middle()))
+    };
+    let (home_id, other_id) = (home.id, other.id);
+    world.snapshot.projects.extend([home, other].map(|p| (p.id, p)));
+    let older = world.snapshot.projects.get_mut(&work).unwrap();
+    (older.color, older.emoji, older.weight) = (Some("red".to_owned()), Some("\u{1f4bc}".to_owned()), Some(1.5));
+    let (older, chosen) = (older.clone(), world.snapshot.projects[&other_id].clone());
+    let before = world.snapshot.clone();
+
+    let edit = merge_projects(&world.snapshot, work, other_id).unwrap();
     world.apply(&edit);
-    assert_eq!(world.snapshot.projects[&deep_id].parent_id, Some(home_id), "it takes the place of the one it was in");
-    assert_eq!(world.snapshot.projects[&between_id].parent_id, Some(deep_id));
+    let kept = Project { id: work, emoji: older.emoji.clone(), weight: older.weight, ..chosen.clone() };
+    assert_eq!(world.snapshot.projects[&work], kept, "its name, place, colour and state, and what only the other had");
+    assert!(world.snapshot.projects[&other_id].deleted_at.is_some());
+    assert_eq!(kept.parent_id, Some(home_id));
+
+    world.snapshot = before;
+    let edit = merge_projects(&world.snapshot, other_id, work).unwrap();
+    world.apply(&edit);
+    assert_eq!(world.snapshot.projects[&work], Project { review_every_days: Some(30), ..older }, "chosen itself, its own");
+    assert!(world.snapshot.projects[&other_id].deleted_at.is_some());
 }
 
 // ---------------------------------------------------------------------------------------

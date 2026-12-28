@@ -11,7 +11,8 @@ writes nothing, so every rule is testable against plain structs.
   `Store::apply` and is not recorded; everything the person does is `Store::apply_recorded`.
 - **Undo never rewinds**: Automerge gives history, not undo, and rewinding would discard
   concurrent remote changes. **Rebased**: only fields still holding what the edit set go back;
-  the rest are kept and reported, so the stack never jams on a conflict.
+  the rest are kept and reported, so the stack never jams on a conflict. What another device put in
+  the trash too still holds it, whichever moment the merge kept, so undo brings it back.
 - **The undo history is per device and never syncs**: an `undo` table in the profile's
   SQLite file, so `lum undo` undoes what the BTSpeak app did too. The change an undo makes
   syncs like any other. Entries are the model serialised with serde; one a later version

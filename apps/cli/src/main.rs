@@ -724,7 +724,8 @@ pub(crate) enum ProjectCommand {
     },
     /// Fold one project into another, for two of one name made on two devices.
     ///
-    /// Its tasks, sections and subprojects move into the one kept.
+    /// Its tasks, sections and subprojects move into the one kept. Of two of one name, the older
+    /// keeps its identifier whichever is given, and looks as the one given to keep did.
     Merge {
         /// The project to retire.
         #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]

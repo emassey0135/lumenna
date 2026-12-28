@@ -4506,15 +4506,19 @@ fn two_projects_of_one_name_offer_to_be_merged_and_one_alone_does_not() {
     app.send(Event::Answer(Answer::Picked { id: answers[1].id.clone(), length: None }));
     let choices = app.view().asking.expect("the pick").choices.expect("what it offers").choices;
     assert_eq!(choices.iter().map(|c| (c.id.as_str(), c.title.as_str(), c.detail.as_deref())).collect::<Vec<_>>(), [(projects[1].as_str(), "Work", Some("1 open task"))]);
-    app.send(Event::Open(first.clone()));
-    app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, keys[0].clone()), app.view().sidebar.iter().find(|e| e.key == keys[0]).unwrap().offered.iter().find(|o| o.kind == ActionKind::MergeInto).unwrap().clone()));
-    let shell = app.send(Event::Answer(Answer::Picked { id: projects[1].clone(), length: None }));
-    assert_eq!(said(&shell), ["Merged project Work into the other Work"]);
-    assert_eq!(app.view().place, Some(second), "it goes on to the one kept");
-    assert_eq!(app.titles().len(), 2, "with all that was in both");
-    assert_eq!((called(&app, "Work").len(), offers(&app)), (1, 0));
-    app.send(Event::Undo);
-    assert_eq!((called(&app, "Work").len(), offers(&app)), (2, 2));
+    app.send(Event::Cancel);
+    for (from, into, shown) in [(0, 1, &first), (0, 1, &second), (1, 0, &second)] {
+        app.send(Event::Open(shown.clone()));
+        let merge = app.view().sidebar.iter().find(|e| e.key == keys[from]).unwrap().offered.iter().find(|o| o.kind == ActionKind::MergeInto).unwrap().clone();
+        app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, keys[from].clone()), merge));
+        let shell = app.send(Event::Answer(Answer::Picked { id: projects[into].clone(), length: None }));
+        assert_eq!(said(&shell), ["Merged project Work into the other Work"]);
+        assert_eq!(app.view().place, Some(first.clone()), "it goes on to the one kept, the older whichever was picked");
+        assert_eq!(app.titles().len(), 2, "with all that was in both");
+        assert_eq!((called(&app, "Work").len(), offers(&app)), (1, 0));
+        app.send(Event::Undo);
+        assert_eq!((called(&app, "Work").len(), offers(&app)), (2, 2));
+    }
 }
 
 #[test]

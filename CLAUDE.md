@@ -116,7 +116,10 @@ crosses the FFI.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
   others, each with what tells it apart; a label always does, one of its own name first
-  (`merge_projects`, `merge_labels`). It is a row's action, not a line of the Review: two projects
+  (`merge_projects`, `merge_labels`). **Of two of one name the older identifier is kept, whichever
+  was chosen**, so two devices merging the pair each way retire the same one, and it looks as the
+  chosen one did (name, place, colour, emoji, weight, review), with what only the other had; an app
+  goes on to the one still there, never to the one picked. It is a row's action, not a line of the Review: two projects
   under different parents may share a name and mean it, and a line would ask again for good.
 - **What every client's forms share is the core's**, as free functions in `form.rs`:
   `task_fields`/`task_edit`, `block_fields`/`block_edit`/`new_block`, `parse_weight`, the
