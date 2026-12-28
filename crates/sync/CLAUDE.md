@@ -59,7 +59,9 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   n0-future for time and spawning, never tokio's runtime.
 - **A round that misses a device is retried**, after 5 seconds and doubling to the full
   round's five minutes; otherwise a change sent while a device is briefly unreachable waits
-  for the next full round.
+  for the next full round. **A device that slept syncs as it wakes** (`slept`, in
+  `crates/host/src/sync.rs`): the clock those waits count by stands still in a sleep on every
+  system but Windows, so the loop compares it with the wall clock at each tick.
 - **The session is lockstep, every document in each round** (`rounds.rs`, which the exchange
   shares): both sides send one frame (every document's next message, or empty) and read one, at
   once (`swap_frames`), or two frames larger than the stream holds would wait on each other;

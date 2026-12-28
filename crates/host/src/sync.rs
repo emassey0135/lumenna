@@ -64,6 +64,17 @@ const TICK: Duration = Duration::from_secs(1);
 /// not yet findable through the relay just after it started — otherwise waited minutes.
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 
+/// How much further the wall clock must have moved than the time this ran for it to have slept:
+/// more than a clock put right by the network moves it.
+const SLEPT: Duration = Duration::from_secs(30);
+
+/// Whether the device slept in a time in which this ran for `ran` and the wall clock moved on by
+/// `passed`. The running clock stands still in a sleep on Linux, Android and Apple's systems, and
+/// so did every wait counted by it; where it does not (Windows), those waits ran out by themselves.
+fn slept(ran: Duration, passed: jiff::SignedDuration) -> bool {
+    Duration::try_from(passed).is_ok_and(|passed| passed.saturating_sub(ran) > SLEPT)
+}
+
 /// The sync crate's network for a client's reach.
 fn network(reach: Reach) -> Network {
     match reach {
@@ -879,9 +890,21 @@ async fn run(
         news
     };
     let mut tick = n0_future::time::interval(TICK);
+    // When the last tick was, by both clocks.
+    let mut ticked = (Instant::now(), lumenna_core::time::now());
     loop {
         tokio::select! {
             _ = tick.tick() => {
+                let (ran, at) = (Instant::now(), lumenna_core::time::now());
+                if slept(ran.duration_since(ticked.0), at.duration_since(ticked.1)) {
+                    // Awake again: what the others did meanwhile is asked for now, not when the
+                    // wait the sleep stopped is over, and a round missed as the network comes back
+                    // is tried again soon.
+                    node.woke().await;
+                    dirty = true;
+                    retry = None;
+                }
+                ticked = (ran, at);
                 let now = version();
                 let due = retry.is_some_and(|(at, _)| Instant::now() >= at);
                 if dirty || now != synced || due || last_round.elapsed() >= FULL_ROUND {
@@ -923,6 +946,15 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_slept_when_the_wall_clock_moved_on_without_it() {
+        let (second, minute) = (Duration::from_secs(1), jiff::SignedDuration::from_mins(1));
+        assert!(slept(second, minute));
+        assert!(!slept(second, jiff::SignedDuration::from_secs(1)));
+        assert!(!slept(Duration::from_secs(60), minute), "a round that took the minute is no sleep");
+        assert!(!slept(second, jiff::SignedDuration::from_hours(-1)), "nor is a clock put back");
+    }
 
     #[test]
     fn a_loop_open_to_the_internet_refuses_a_round_kept_to_the_local_network() {

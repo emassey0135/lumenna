@@ -397,6 +397,12 @@ impl Node {
         Arc::clone(&self.arrived)
     }
 
+    /// The device was asleep and is awake: has Iroh look again at the network it is on, which it
+    /// notices by itself only where the wait it counts by goes on in a sleep.
+    pub async fn woke(&self) {
+        self.endpoint.network_change().await;
+    }
+
     /// Closes the endpoint, letting peers know rather than leaving them to time out.
     pub async fn close(&self) {
         if let Ok(mut kept) = self.kept.lock() {
