@@ -283,7 +283,12 @@ foreach ($name in $cmdlets.Keys) {
     Add-Line
     Add-Line '    process {'
     if ($several) {
-        Add-Line '        $operation = $PSCmdlet.ParameterSetName'
+        # By each switch's value, never the parameter set: a switch given as false, as a script
+        # that splats one may give it, picks its set all the same.
+        Add-Line "        `$operation = $(ConvertTo-Literal $base.id)"
+        foreach ($other in $others) {
+            Add-Line "        if (`$$($naming[$other.id].Switch)) { `$operation = $(ConvertTo-Literal $other.id) }"
+        }
         foreach ($other in $others) {
             $raised = Get-Impact $other
             if ($impacts[$raised] -gt $impacts[$impact]) {

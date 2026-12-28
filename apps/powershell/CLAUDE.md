@@ -35,7 +35,8 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   Swift's: an approved verb and a noun per operation, a parameter renamed where the table's name
   reads badly here (`query` is `-Filter`, `assignment` `-Sitting`, the table's name kept as an
   alias), and a `Switch` where one cmdlet runs two operations (`Remove-LumennaTask` trashes;
-  `-Permanently` erases). Nothing else about a cmdlet is decided here.
+  `-Permanently` erases). The switch's value picks the operation, never the parameter set, which
+  `-Permanently:$false` picks too. Nothing else about a cmdlet is decided here.
 - **The record a cmdlet acts on comes down the pipeline by its id**: an operation's first
   required identifier (a task, sitting, choice or block), or with nothing required its first
   parameter when that is one (`Stop-LumennaTimer`'s sitting, the timer running when left out),
@@ -46,7 +47,9 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   one that removes (`destructive`), High for one that `confirms`, which then gets `confirm` once
   ShouldProcess has answered. A cmdlet has one `ConfirmImpact`, the first operation's, so
   `-Permanently` raises `$ConfirmPreference` in the cmdlet's own scope to ask as High would; a
-  test checks it asks where no one can answer, and that trashing does not.
+  test checks it asks where no one can answer, and that trashing does not. A calling
+  function's own `-WhatIf` is read from its session state (`$WhatIfPreference`), since a module's
+  functions do not see it and its dry run would write.
 - **A listing's items are written one by one** (`rows`, `filters`, `choices`, `operations`), so
   the pipeline binds each; anything else is the record whole, without `version` and `result`.
   Each is named `Lumenna.<Kind>` for `Lumenna.Format.ps1xml`. Notices are warnings; a listing's

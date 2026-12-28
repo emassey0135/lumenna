@@ -821,7 +821,8 @@ function Remove-LumennaTask {
     )
 
     process {
-        $operation = $PSCmdlet.ParameterSetName
+        $operation = 'trash_task'
+        if ($Permanently) { $operation = 'erase_task_permanently' }
         # Erase a Task Permanently asks first as ConfirmImpact 'High' would.
         if ($operation -eq 'erase_task_permanently' -and $ConfirmPreference -ne 'None' -and $ConfirmPreference -le 'High') { $ConfirmPreference = 'Medium' }
         Invoke-LumennaAssist $PSCmdlet $operation $PSBoundParameters

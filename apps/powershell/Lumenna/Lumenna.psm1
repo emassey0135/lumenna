@@ -108,6 +108,11 @@ function Invoke-LumennaAssist($Cmdlet, [string] $Operation, $Bound) {
     }
     $target = if ($op.Target -and $Bound.ContainsKey($op.Target)) { [string] $Bound[$op.Target] } else { $null }
     if ($op.Writes) {
+        # A function run with -WhatIf tells what it calls by a variable in its own scope, which a
+        # module's functions do not see: read from there, or its dry run would write here.
+        if (-not $Bound.ContainsKey('WhatIf') -and $Cmdlet.SessionState.PSVariable.GetValue('WhatIfPreference')) {
+            $WhatIfPreference = $true
+        }
         $asked = if ($target) { $Cmdlet.ShouldProcess($target, $op.Title) } else { $Cmdlet.ShouldProcess($op.Title) }
         if (-not $asked) { return }
     }

@@ -152,6 +152,28 @@ Describe 'The cmdlets are the assistant table''s operations' {
         }
     }
 
+    It 'runs the operation a switch picks only when the switch is true, not whenever it is given' {
+        Mock Invoke-LumennaAssist -ModuleName Lumenna { $Operation }
+        $switched = @($mapping.Keys | Where-Object { $mapping[$_].Switch })
+        $switched.Count | Should -BeGreaterThan 0
+        foreach ($id in $switched) {
+            $known = $mapping[$id]
+            $base = @($mapping.Keys | Where-Object { $mapping[$_].Cmdlet -eq $known.Cmdlet -and -not $mapping[$_].Switch })[0]
+            $given = @{}
+            foreach ($parameter in @($table | Where-Object { $_.id -eq $id })[0].parameters) {
+                if (-not $parameter.optional) { $given[@($known.Names.Keys | Where-Object { $known.Names[$_] -eq $parameter.name })[0]] = 'x' }
+            }
+            foreach ($value in $false, $null, [switch] $false) {
+                $given[$known.Switch] = $value
+                & $known.Cmdlet @given | Should -Be $base
+            }
+            $given[$known.Switch] = $true
+            & $known.Cmdlet @given | Should -Be $id
+            $given.Remove($known.Switch)
+            & $known.Cmdlet @given | Should -Be $base
+        }
+    }
+
     It 'offers -WhatIf and -Confirm on whatever writes, erasing for good at ConfirmImpact High' {
         foreach ($op in $table) {
             $known = $mapping[$op.id]
@@ -241,6 +263,36 @@ Describe 'Round trips' {
         $erased = Remove-LumennaTask $id -Permanently -Confirm:$false
         $erased.changed | Should -BeTrue
         @(Get-LumennaTask -Filter deleted).Count | Should -Be 0
+    }
+
+    It 'erases nothing permanently when -Permanently is given as false, typed or splatted' {
+        $id = (Add-LumennaTask 'keep me in the trash').task.id
+        Remove-LumennaTask $id | Out-Null
+        Remove-LumennaTask $id -Permanently:$false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+        foreach ($given in $false, $null, [switch] $false) {
+            $splat = @{ Id = $id; Permanently = $given; Confirm = $false }
+            Remove-LumennaTask @splat -ErrorAction SilentlyContinue | Out-Null
+        }
+        @(Get-LumennaTask -Filter deleted | ForEach-Object { $_.id }) | Should -Be @($id)
+        Restore-LumennaTask $id | Out-Null
+        @(Get-LumennaTask | ForEach-Object { $_.title }) | Should -Be @('keep me in the trash')
+    }
+
+    It 'changes nothing for a function run with -WhatIf, which says so in its own scope alone' {
+        $id = (Add-LumennaTask 'keep me').task.id
+        Remove-LumennaTask $id | Out-Null
+        function Clear-Old {
+            [CmdletBinding(SupportsShouldProcess = $true)]
+            param([switch] $Really)
+            if ($Really) { return Restore-LumennaTask $id -WhatIf:$false }
+            Remove-LumennaTask $id -Permanently -Confirm:$false
+            Clear-LumennaTrash -Confirm:$false
+            $id | ForEach-Object { [pscustomobject] @{ id = $_ } } | Restore-LumennaTask
+        }
+        Clear-Old -WhatIf | Should -BeNullOrEmpty
+        @(Get-LumennaTask -Filter deleted | ForEach-Object { $_.id }) | Should -Be @($id)
+        # What is told to go ahead anyway does.
+        (Clear-Old -Really -WhatIf).changed | Should -BeTrue
     }
 
     It 'says a refusal as an error record carrying the core''s sentence' {
