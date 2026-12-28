@@ -2185,6 +2185,29 @@ fn every_setting_is_on_exactly_one_settings_page() {
     app.send(Event::Clock(lumenna_records::proposals::TimeStyle::TwentyFourHour));
     let pages = app.view().settings.unwrap().pages;
     assert!(!pages.iter().any(|p| p.keys.contains(&"clock".to_owned())), "a shell with its own clock is not offered it");
+    app.send(Event::ClockSetting(lumenna_records::proposals::TimeStyle::TwelveHour));
+    let pages = app.view().settings.unwrap().pages;
+    assert!(pages.iter().any(|p| p.keys.contains(&"clock".to_owned())), "a shell that follows the setting keeps it");
+}
+
+#[test]
+fn a_braille_devices_menu_bar_holds_what_applies_now_under_the_name_it_has_there() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    let named = |app: &App, place: &Place, id: &str| {
+        lumenna_app::braille::offered_now(lumenna_app::braille::menu_bar(Some(place), false, false), &app.view())
+            .into_iter()
+            .flat_map(|menu| menu.items)
+            .find(|item| item.id == id)
+            .map(|item| item.title)
+    };
+    app.send(Event::Open(Place::Tasks));
+    assert_eq!(named(&app, &Place::Tasks, "mark-done").as_deref(), Some("Mark Done"));
+    app.send(Event::Key("mark-done".to_owned()));
+    assert_eq!(named(&app, &Place::Tasks, "mark-done"), None, "no row left to mark");
+    assert!(named(&app, &Place::Tasks, "undo").is_some(), "the screen's own stay");
+    app.send(Event::Open(Place::History));
+    assert_eq!(named(&app, &Place::History, "mark-done").as_deref(), Some("Mark Not Done"), "the row's own name for it");
 }
 
 #[test]

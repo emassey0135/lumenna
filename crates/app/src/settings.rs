@@ -173,7 +173,8 @@ pub struct SettingsView {
     /// What to say under them, as a caption: the core's, so every app says the same.
     pub offered_caption: String,
     /// The pages settings are shown on, in order, each setting on one (`settings_pages`): a shell
-    /// that follows its platform's clock (one that sent `Event::Clock`) is not offered the clock.
+    /// that follows its platform's clock (one that sent `Event::Clock`) is not offered the clock; one that
+    /// follows the setting (`Event::ClockSetting`) is.
     /// Only the pages this device has something on: a page's `keys` are the settings it lists
     /// here, and a page with none and no button is left out (General, where the shell keeps
     /// nothing running and follows its own clock). A shell lists these, never filtering them.

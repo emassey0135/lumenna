@@ -299,6 +299,17 @@ impl Lumenna {
         Ok(Policy { directory, shared, keep, every })
     }
 
+    /// The clock this device's own `clock` setting says, for a client whose platform has none to
+    /// follow; none while it was never set.
+    #[must_use]
+    pub fn clock_setting(&self) -> Option<lumenna_records::proposals::TimeStyle> {
+        use lumenna_records::proposals::TimeStyle;
+        match self.device_setting("clock")?.as_str() {
+            "12-hour" => Some(TimeStyle::TwelveHour),
+            _ => Some(TimeStyle::TwentyFourHour),
+        }
+    }
+
     /// The device settings' current values.
     fn device_settings(&self) -> Result<Vec<Setting>> {
         let policy = self.backup_policy()?;
