@@ -23,7 +23,9 @@ writes nothing, so every rule is testable against plain structs.
   that would resurrect what was just closed out.
 - **A subtask of a recurring task recurs with it.** `Snapshot::occurrence_of` gives the
   occurrence a completion is scoped to: the task's own due date if it recurs, else its
-  nearest recurring ancestor's.
+  nearest recurring ancestor's. With none, a completion naming an occurrence counts only for
+  the date the repetition was left at (its own or an ancestor's); a subtask leaving a repeating
+  parent has this occurrence's completion made to name none (`leave_occurrence`).
 - **Ask many tasks through `Facts`.** `Snapshot::has_state` and friends scan every
   completion and assignment per call; loops use `Context::new` or `Snapshot::facts()`.
 - Every operation returns `Edit::nothing()` when nothing differs, so the undo stack does not

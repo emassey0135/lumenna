@@ -229,6 +229,65 @@ fn the_cascade_can_be_turned_off() {
 }
 
 #[test]
+fn removing_the_repetition_from_an_open_task_keeps_it_open_and_keeps_what_was_done_of_this_occurrence() {
+    let mut world = World::new();
+    let id = world.add("Weekly review");
+    world.snapshot.tasks.get_mut(&id).unwrap().due = Some(recurring("FREQ=DAILY", date(2026, 5, 6), false));
+    let (ticked, last_time) = (world.child_of(id, "Clear the inbox"), world.child_of(id, "Plan the week"));
+    let edit = complete_task(&world.snapshot, last_time, &now()).unwrap();
+    world.apply(&edit);
+    let edit = complete_task(&world.snapshot, id, &now()).unwrap();
+    world.apply(&edit);
+    let edit = complete_task(&world.snapshot, ticked, &now()).unwrap();
+    world.apply(&edit);
+    let before = world.task(id).clone();
+    let mut once = before.clone();
+    once.due.as_mut().unwrap().recurrence = None;
+    world.apply(&update_task(before, once));
+    for done in [Snapshot::is_completed, |s: &Snapshot, t: &Task| s.facts().is_completed(t)] {
+        assert!(!done(&world.snapshot, world.task(id)), "yesterday's was done, not this one");
+        assert!(!done(&world.snapshot, world.task(last_time)));
+        assert!(done(&world.snapshot, world.task(ticked)), "ticked for this one");
+    }
+    let edit = complete_task(&world.snapshot, id, &now()).unwrap();
+    world.apply(&edit);
+    assert!(world.is_done(id));
+}
+
+#[test]
+fn a_subtask_leaving_a_repeating_parent_stays_as_done_as_it_was() {
+    let mut world = World::new();
+    let parent = world.add("Weekly review");
+    world.snapshot.tasks.get_mut(&parent).unwrap().due = Some(recurring("FREQ=WEEKLY", date(2026, 5, 6), false));
+    let (ticked, last_time) = (world.child_of(parent, "Clear the inbox"), world.child_of(parent, "Plan the week"));
+    let under = world.child_of(ticked, "Archive");
+    let edit = complete_task(&world.snapshot, last_time, &now()).unwrap();
+    world.apply(&edit);
+    let edit = complete_task(&world.snapshot, parent, &now()).unwrap();
+    world.apply(&edit);
+    let edit = complete_task(&world.snapshot, ticked, &now()).unwrap();
+    world.apply(&edit);
+    let before = world.snapshot.completions.clone();
+    let (project, inbox) = (MoveTo::Project(world.inbox), MoveTo::Parent(None));
+    for to in [project, inbox, MoveTo::Section(None)] {
+        let mut world = World { snapshot: world.snapshot.clone(), ..world };
+        let edit = move_task(&world.snapshot, ticked, to).unwrap();
+        world.apply(&edit);
+        assert!(world.is_done(ticked) && world.is_done(under), "{to:?}");
+        world.apply(&edit.inverse());
+        assert_eq!(world.snapshot.completions, before);
+        let edit = move_task(&world.snapshot, last_time, to).unwrap();
+        world.apply(&edit);
+        assert!(!world.is_done(last_time), "done last week, not this: {to:?}");
+    }
+    // The same, freed by its parent leaving the trash.
+    world.apply(&trash_task(&world.snapshot, parent).unwrap());
+    world.apply(&restore_task(&world.snapshot, ticked).unwrap());
+    world.apply(&purge_task(&world.snapshot, parent).unwrap());
+    assert!(world.is_done(ticked) && world.is_done(under));
+}
+
+#[test]
 fn uncompleting_reverses_only_the_completions_the_cascade_caused() {
     // A subtask you independently finished last week must not be uncompleted because you
     // changed your mind about the parent.

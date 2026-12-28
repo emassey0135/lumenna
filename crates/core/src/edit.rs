@@ -514,6 +514,7 @@ pub fn purge_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> {
             let mut freed = target.clone();
             freed.parent_id = None;
             builder.task(Transition::updated(target.clone(), freed));
+            leave_occurrence(&mut builder, snapshot, target);
             continue;
         }
         for completion in snapshot.completions.values() {
@@ -652,6 +653,9 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
                 builder.task(Transition::updated(target.clone(), moved));
             }
         }
+        if detach {
+            leave_occurrence(builder, snapshot, task);
+        }
     };
 
     match to {
@@ -698,6 +702,9 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
                 moved.project_id = project;
                 moved.section_id = section;
                 builder.task(Transition::updated(task.clone(), moved));
+                if parent.is_none() {
+                    leave_occurrence(&mut builder, snapshot, task);
+                }
                 for target in descendants(snapshot, id) {
                     let mut moved = target.clone();
                     moved.project_id = project;
@@ -710,6 +717,26 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
         }
     }
     Ok(builder.finish())
+}
+
+/// `task` leaves its parent for none: what was done of it, and of what is under it, for a
+/// repeating parent's current occurrence now stands for good. Without this it would name an
+/// occurrence of a task it no longer belongs to, and read as not done.
+fn leave_occurrence(builder: &mut Builder, snapshot: &Snapshot, task: &Task) {
+    let repeats = |t: &Task| t.due.as_ref().is_some_and(|due| due.recurrence.is_some());
+    let Some(occurrence) = snapshot.occurrence_of(task).filter(|_| !repeats(task)) else { return };
+    // Under one that repeats itself, an occurrence is that one's.
+    let leaving: BTreeSet<TaskId> = std::iter::once(task)
+        .chain(descendants_until(snapshot, task.id, repeats))
+        .filter(|t| !repeats(t))
+        .map(|t| t.id)
+        .collect();
+    for done in snapshot.completions.values() {
+        if leaving.contains(&done.task_id) && done.occurrence_date == Some(occurrence) {
+            let kept = TaskCompletion { occurrence_date: None, ..done.clone() };
+            builder.completion(Transition::updated(done.clone(), kept));
+        }
+    }
 }
 
 /// Every task beneath `root`, at any depth.

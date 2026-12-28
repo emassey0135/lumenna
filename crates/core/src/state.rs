@@ -288,15 +288,14 @@ impl<'a> Facts<'a> {
 
     /// Whether a task's current occurrence is finished.
     ///
-    /// For a task with no recurrence above or on it, any completion. Otherwise, a completion
-    /// recorded against the occurrence now current — see [`Snapshot::occurrence_of`].
+    /// A completion recorded against the occurrence now current — see
+    /// [`Snapshot::occurrence_of`] — or, for a task with no recurrence above or on it, one that
+    /// names no occurrence. What such a task did while it still repeated is history, but for
+    /// the occurrence it was left at when the repetition was taken off.
     #[must_use]
     pub fn is_completed(&self, task: &Task) -> bool {
-        let completions = self.completions_of(task.id);
-        match self.snapshot.occurrence_of(task) {
-            None => !completions.is_empty(),
-            Some(date) => completions.iter().any(|c| c.occurrence_date == Some(date)),
-        }
+        let occurrence = self.snapshot.occurrence_of(task);
+        self.completions_of(task.id).iter().any(|c| self.snapshot.finishes(c, task, occurrence))
     }
 
     /// Whether anything a task depends on is still outstanding.
@@ -420,24 +419,12 @@ impl Snapshot {
     /// advances, the subtask is open again — which is what a checklist under a repeating
     /// task is for. A task with no recurrence on or above it is `None`: one completion
     /// finishes it.
-    ///
-    /// Walks with a visited set, so an unrepaired parent cycle ends the walk.
     #[must_use]
     pub fn occurrence_of(&self, task: &Task) -> Option<civil::Date> {
-        let mut seen = std::collections::BTreeSet::new();
-        let mut current = Some(task);
-        while let Some(t) = current {
-            if !seen.insert(t.id) {
-                return None;
-            }
-            if let Some(due) = &t.due
-                && due.recurrence.is_some()
-            {
-                return Some(due.date);
-            }
-            current = t.parent_id.and_then(|id| self.tasks.get(&id));
-        }
-        None
+        self.with_ancestors(task)
+            .filter_map(|t| t.due.as_ref())
+            .find(|due| due.recurrence.is_some())
+            .map(|due| due.date)
     }
 
     /// The day an assignment's block falls on. See [`Snapshot::block_date`].
@@ -458,9 +445,24 @@ impl Snapshot {
     #[must_use]
     pub fn is_completed(&self, task: &Task) -> bool {
         let occurrence = self.occurrence_of(task);
-        self.completions.values().any(|c| {
-            c.task_id == task.id && (occurrence.is_none() || c.occurrence_date == occurrence)
-        })
+        self.completions.values().any(|c| c.task_id == task.id && self.finishes(c, task, occurrence))
+    }
+
+    /// Whether `completion`, of `task`, finishes it as it is now, `occurrence` being its
+    /// [`Snapshot::occurrence_of`].
+    fn finishes(&self, completion: &TaskCompletion, task: &Task, occurrence: Option<civil::Date>) -> bool {
+        match (occurrence, completion.occurrence_date) {
+            (Some(now), done) => done == Some(now),
+            (None, None) => true,
+            (None, Some(done)) => self.with_ancestors(task).any(|t| t.due.as_ref().is_some_and(|due| due.date == done)),
+        }
+    }
+
+    /// A task, its parent, that one's parent, and so on. An unrepaired cycle ends the walk.
+    fn with_ancestors<'a>(&'a self, task: &'a Task) -> impl Iterator<Item = &'a Task> {
+        let mut seen = std::collections::BTreeSet::new();
+        std::iter::successors(Some(task), |t| t.parent_id.and_then(|id| self.tasks.get(&id)))
+            .take_while(move |t| seen.insert(t.id))
     }
 
     /// The assignments placing a task into blocks, in creation order.
