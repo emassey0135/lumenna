@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { core } from "./core";
+import { Drawn } from "./Drawn";
 import "./styles.css";
 
 // Installed, or opened with no network, the app comes from its service worker (public/sw.js).
@@ -16,6 +17,8 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Drawn>
+      <App />
+    </Drawn>
   </StrictMode>,
 );

@@ -91,6 +91,7 @@ use n0_future::boxed::BoxStream;
 use tokio::sync::broadcast;
 
 use txt::{Announcement, service_type};
+pub use txt::Pairing;
 
 /// What the lookup reports as the source of an address, in Iroh's diagnostics.
 const PROVENANCE: &str = "lumenna-dnssd";
@@ -102,6 +103,19 @@ pub struct Found {
     pub id: EndpointId,
     /// Where it listens.
     pub addrs: Vec<SocketAddr>,
+    /// What it is open to, for a pairing session of a build that says.
+    pub pairing: Option<Pairing>,
+}
+
+/// What an endpoint says of itself on the local network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announce {
+    /// Nothing: it only listens.
+    Nothing,
+    /// That it is a device, where it is.
+    Device,
+    /// That it is a pairing session, and what it is open to.
+    Session(Pairing),
 }
 
 /// What a responder heard: an instance found with what it announces, or an instance gone.
@@ -117,9 +131,49 @@ pub(crate) enum Heard {
 /// Where a responder sends what it hears, from its own thread.
 pub(crate) type Hearing = Arc<dyn Fn(Heard) + Send + Sync>;
 
+/// The longest between one try at reading an instance and the next: the first few come sooner, while
+/// a person may be waiting, and one whose device has gone is asked after for as long as its record
+/// lingers.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+const READ_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Reads what the instance `name` announces and tells `heard`, trying again until it is read or what
+/// this returns is dropped, as the responder drops it once the instance is lost: the system says that
+/// an instance is there once, so one not read in time would never be found.
+///
+/// `read` may take as long as it likes: it is on a thread of its own, without holding up the rest.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn read_while_announced(
+    name: String,
+    heard: Hearing,
+    read: impl Fn(&str) -> Option<Announcement> + Send + 'static,
+) -> std::sync::mpsc::Sender<()> {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError, channel};
+    let (announced, lost) = channel();
+    // One that cannot start leaves the instance unread, as a network that hears nothing does.
+    let _ = std::thread::Builder::new().name("lumenna-dnssd-read".to_owned()).spawn(move || {
+        let mut wait = std::time::Duration::from_secs(1);
+        loop {
+            let found = read(&name);
+            if lost.try_recv() == Err(TryRecvError::Disconnected) {
+                return;
+            }
+            if let Some(found) = found {
+                heard(Heard::Found(name, found));
+                return;
+            }
+            if lost.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                return;
+            }
+            wait = READ_AGAIN.min(wait * 2);
+        }
+    });
+    announced
+}
+
 struct Shared {
     me: EndpointId,
-    advertise: bool,
+    announce: Announce,
     /// Instance name to what it announced.
     heard: Mutex<HashMap<String, Found>>,
     events: broadcast::Sender<Found>,
@@ -144,14 +198,14 @@ impl std::fmt::Debug for LocalLookup {
 }
 
 impl LocalLookup {
-    /// Starts browsing for `service`'s instances, and announcing `me` among them if
-    /// `advertise`. A network that forbids multicast leaves it hearing nothing, not failing.
+    /// Starts browsing for `service`'s instances, and announcing `me` among them as
+    /// `announce` says. A network that forbids multicast leaves it hearing nothing, not failing.
     #[must_use]
-    pub fn start(me: EndpointId, service: &str, advertise: bool) -> Self {
+    pub fn start(me: EndpointId, service: &str, announce: Announce) -> Self {
         let (events, _) = broadcast::channel(64);
         let shared = Arc::new(Shared {
             me,
-            advertise,
+            announce,
             heard: Mutex::default(),
             events,
             responder: Mutex::new(None),
@@ -182,6 +236,13 @@ impl LocalLookup {
         let heard = self.shared.heard.lock().unwrap_or_else(PoisonError::into_inner);
         heard.values().find(|found| found.id == id).map(|found| found.addrs.clone())
     }
+
+    /// Takes `found` for heard, with nothing on the network having said so.
+    #[cfg(test)]
+    pub(crate) fn pretend(&self, found: Found) {
+        let Found { id, addrs, pairing } = found;
+        self.shared.hear(Heard::Found(id.to_string(), Announcement { id, addrs, pairing }));
+    }
 }
 
 impl Shared {
@@ -189,7 +250,7 @@ impl Shared {
         let mut cache = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
         match heard {
             Heard::Found(instance, announced) if announced.id != self.me => {
-                let found = Found { id: announced.id, addrs: announced.addrs };
+                let found = Found { id: announced.id, addrs: announced.addrs, pairing: announced.pairing };
                 cache.insert(instance, found.clone());
                 let _ = self.events.send(found);
             }
@@ -210,11 +271,13 @@ fn item(found: &Found) -> LookupItem {
 
 impl AddressLookup for LocalLookup {
     fn publish(&self, data: &EndpointData) {
-        if !self.shared.advertise {
-            return;
-        }
+        let pairing = match self.shared.announce {
+            Announce::Nothing => return,
+            Announce::Device => None,
+            Announce::Session(pairing) => Some(pairing),
+        };
         let addrs: Vec<SocketAddr> = data.ip_addrs().copied().collect();
-        let announced = Announcement { id: self.shared.me, addrs };
+        let announced = Announcement { id: self.shared.me, addrs, pairing };
         if let Some(responder) =
             self.shared.responder.lock().unwrap_or_else(PoisonError::into_inner).as_ref()
         {
@@ -252,5 +315,47 @@ impl AddressLookup for LocalLookup {
             Some((Ok(item(&heard)), (first, later)))
         });
         Some(Box::pin(stream))
+    }
+}
+
+#[cfg(all(test, any(target_vendor = "apple", target_os = "linux")))]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn an_instance_is_read_again_until_it_answers_and_no_more_once_it_is_lost() {
+        let id = iroh::SecretKey::generate().public();
+        let (tell, heard) = channel();
+        let tell = Mutex::new(tell);
+        let hearing: Hearing = Arc::new(move |what| {
+            if let Heard::Found(name, _) = what {
+                let _ = tell.lock().unwrap().send(name);
+            }
+        });
+        // Never answers.
+        let (asked, times) = channel();
+        let silent = move |_: &str| {
+            asked.send(()).unwrap();
+            None
+        };
+        let lost = read_while_announced("lost".to_owned(), Arc::clone(&hearing), silent);
+        times.recv_timeout(Duration::from_secs(5)).unwrap();
+        times.recv_timeout(Duration::from_secs(5)).expect("it is asked again");
+        drop(lost);
+        // Its thread has ended, and what it asked with is gone.
+        while times.recv_timeout(Duration::from_secs(5)).is_ok() {}
+        assert_eq!(times.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+
+        // Answers the second time it is asked.
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let late = move |_: &str| {
+            let first = tries.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+            (!first).then(|| Announcement { id, addrs: Vec::new(), pairing: None })
+        };
+        let _announced = read_while_announced("late".to_owned(), hearing, late);
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), "late");
     }
 }

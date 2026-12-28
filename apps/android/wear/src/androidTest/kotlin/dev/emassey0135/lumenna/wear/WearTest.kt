@@ -414,6 +414,22 @@ class WearTest {
     }
 
     @Test
+    fun aBlockLongerThanADayIsRefusedInTheCoresWordsWithWhatWasSaidKept() {
+        press("Today")
+        press("New block")
+        answers += "Conference"
+        press("Name")
+        answers += "1500"
+        press("Lasts, in minutes")
+        press(rule.runOnIdle { core.app.view.value!!.blockForm!!.yes })
+        val refusal = rule.runOnIdle { core.app.view.value!!.blockForm!!.refusal!! }
+        assertTrue(refusal, "24 hours" in refusal)
+        said(refusal).assertExists()
+        assertTrue(valueOf("Lasts, in minutes"), valueOf("Lasts, in minutes").startsWith("1500"))
+        assertEquals(emptyList<Any>(), core.device.plan(null).blocks)
+    }
+
+    @Test
     fun aBlocksDayIsFilledByTheWatchsOwnCalendarBesideItsLine() {
         press("Today")
         press("New block")
@@ -476,6 +492,12 @@ class WearTest {
         press("Add reminder")
         assertEquals(listOf("New reminder for Deep work"), asked)
         shown("When it ends").assertExists()
+        // Changed where it stands, by its action.
+        answers += "10m before start"
+        actOnMain("When it ends", "Change time")
+        shown("10 minutes before it starts").assertExists()
+        answers += "at end"
+        actOnMain("10 minutes before it starts", "Change time")
         actOnMain("When it ends", "Remove reminder")
         said("1 reminder, the defaults").assertExists()
     }

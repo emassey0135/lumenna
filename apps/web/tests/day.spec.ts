@@ -4,7 +4,7 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
-import { addBlock } from "./driving";
+import { addBlock, newBlock } from "./driving";
 
 async function open(page: Page) {
   await page.goto("/");
@@ -184,6 +184,20 @@ test("enter on a trashed task restores it, as it does on every platform", async 
   await expect(tasks.getByRole("row", { name: /^Old idea/ })).toHaveCount(0);
   await place(page, /^Tasks/);
   await expect(tasks.getByRole("row", { name: /^Old idea/ })).toBeVisible();
+});
+
+test("a block longer than a day is refused in the core's words, and the form stays", async ({ page }) => {
+  await open(page);
+  await place(page, /^Today/);
+  const form = await newBlock(page);
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Sabbath");
+  await form.getByRole("textbox", { name: "Lasts, in minutes" }).fill("1500");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form.getByRole("alert")).toHaveText(/^a block can last at most 24 hours/i);
+  await form.getByRole("textbox", { name: "Lasts, in minutes" }).fill("1440");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: /Sabbath/ })).toBeVisible();
 });
 
 test("a repeating block asks which occurrences a change is for", async ({ page }) => {

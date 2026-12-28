@@ -70,6 +70,26 @@ until the app has taken it in."
     (lumenna--tick)
     (lumenna--settle)))
 
+(defun lumenna-test--places (title)
+  "The places called TITLE, as the app names them, in the sidebar's order."
+  (delq nil (mapcar (lambda (entry) (and (equal (plist-get entry :title) title) (plist-get (plist-get entry :kind) :Place)))
+                    (append (plist-get (buffer-local-value 'lumenna--view (lumenna--home-buffer)) :sidebar) nil))))
+
+(defun lumenna-test--place (title)
+  "The one place called TITLE, as the app names it."
+  (car (lumenna-test--places title)))
+
+(defun lumenna-test--twin (name)
+  "Make a second project called NAME, as another device making its own would.
+NAME's project is there already; its export is taken in again under an
+identifier of its own."
+  (let* ((exported (plist-get (lumenna-call "export" :format "json") :content))
+         (id (and (string-match (format "\"id\": *\"\\([^\"]+\\)\",[^{}]*\"name\": *\"%s\"" name) exported) (match-string 1 exported)))
+         (file (expand-file-name "twin.json" lumenna-profile)))
+    (with-temp-file file
+      (insert (string-replace id "0190a000-0000-7000-8000-000000000001" exported)))
+    (lumenna-test--seed "import" :file file)))
+
 (defun lumenna-test--goto (text)
   "Point on the line containing TEXT."
   (goto-char (point-min))
@@ -218,6 +238,12 @@ until the app has taken it in."
     (should (equal (lumenna-test--line) "1 reminder, the defaults"))
     (forward-line 1)
     (should (equal (lumenna-test--line) "5 minutes before it starts, a default"))
+    ;; A default is refused by either key, saying where it is changed.
+    (dolist (key '("RET" "e"))
+      (let (said)
+        (let ((lumenna-announce-function (lambda (text _) (setq said text))))
+          (call-interactively (keymap-lookup (current-local-map) key)))
+        (should (string-match-p "Settings" said))))
     (let ((answers '("when it feels right" "10m after end")) prompts)
       (cl-letf (((symbol-function 'read-string) (lambda (prompt &rest _) (push prompt prompts) (pop answers))))
         (lumenna-reminders-add))
@@ -730,6 +756,24 @@ until the app has taken it in."
     (goto-char (point-min))
     (should (search-forward "ship it" nil t))))
 
+(ert-deftest lumenna-two-projects-of-one-name-are-made-one-by-a-key ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Work")
+    (lumenna-test--twin "Work")
+    (lumenna-test--seed "project.add" :name "Garden")
+    (lumenna-projects)
+    (lumenna-test--goto "Work")
+    (should (eq (key-binding "M") 'lumenna-act-merge))
+    (let ((asked nil))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _) (setq asked (mapcar #'car choices)) (car asked))))
+        (lumenna-act-merge))
+      (should (= (length asked) 1)))
+    (should (= (length (lumenna-test--places "Work")) 1))
+    ;; One whose name none shares has nothing to merge with, in the app's words.
+    (lumenna-test--goto "Garden")
+    (should-error (lumenna-act-merge) :type 'user-error)))
+
 (ert-deftest lumenna-labels-merge-and-filters-are-saved-and-requeried ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "ring the bank @calls")
@@ -1029,7 +1073,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
 (ert-deftest lumenna-a-screens-own-actions-are-the-apps-chosen-by-name-and-in-its-menu ()
   (lumenna-test--with-store
     (lumenna-test--seed "project.add" :name "Garden")
-    (lumenna-open-place '(:Project "Garden"))
+    (lumenna-open-place (lumenna-test--place "Garden"))
     (should (equal (mapcar (lambda (item) (aref item 0)) (lumenna--screen-action-menu nil))
                    '("New Task..." "Filter Tasks" "New Project Inside..." "New Section..." "Undo" "Redo")))
     ;; One the app runs, by its key: what it asks is asked.
@@ -1129,7 +1173,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
     (lumenna-test--seed "section.add" :project "Writing" :name "Ideas")
     (lumenna-test--seed "task.add" :text "outline the essay #Writing /Drafts")
-    (lumenna-open-place (list :Project "Writing"))
+    (lumenna-open-place (lumenna-test--place "Writing"))
     (let ((buffer (current-buffer)))
       (lumenna-test--goto "Drafts")
       (lumenna-activate)
@@ -1189,7 +1233,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-test--seed "section.add" :project "Writing" :name "Drafts")
     (lumenna-test--seed "task.add" :text "outline the essay #Writing")
     (should (equal (lumenna-word '(command "move-to-section")) "Move to Section"))
-    (lumenna-open-place (list :Project "Writing"))
+    (lumenna-open-place (lumenna-test--place "Writing"))
     (lumenna-test--goto "outline the essay")
     (let (offered)
       (cl-letf (((symbol-function 'completing-read)
@@ -1926,18 +1970,101 @@ Its id."
       (sleep-for 0.05)
       (should (equal asked '("the words"))))))
 
+;; Nothing here looks for a device or waits for one: `lum rpc' looks under the
+;; one service name every Lumenna does, so a test that looked could meet another
+;; test, or a person pairing.  What the app would say of a pairing is given instead.
+
+(defmacro lumenna-test--with-pairing (&rest body)
+  "Run BODY in the Devices buffer with a pairing open, SENT what is sent of it.
+\(told PLIST) has the app say PLIST of the pairing."
+  (declare (indent 0))
+  `(lumenna-test--with-store
+     (lumenna-devices)
+     (lumenna--pair (list :Open "here"))
+     (let ((sent nil) (lumenna--words-asked nil) (lumenna--code-shown nil)
+           (send (symbol-function 'lumenna-send)))
+       (cl-letf (((symbol-function 'lumenna-send)
+                  (lambda (event &optional screen)
+                    (let ((of (plist-get (plist-get event :Devices) :Pair)))
+                      (if of (push of sent) (funcall send event screen)))))
+                 ((symbol-function 'told)
+                  (lambda (pairing)
+                    (let* ((view (copy-sequence lumenna--view))
+                           (devices (copy-sequence (plist-get view :devices))))
+                      (setq devices (plist-put devices :pairing pairing))
+                      (lumenna--turned (list :screen lumenna--screen :lines lumenna--lines
+                                             :view (plist-put view :devices devices)))))))
+         ,@body))))
+
+(defun lumenna-test--asked (number &rest words)
+  "A pairing asking question NUMBER about WORDS."
+  (list :running t :waiting :json-false :number number :words (vconcat words)
+        :matching (format "Compare them: %s." (string-join words ", "))))
+
+(ert-deftest lumenna-pairing-looks-on-this-network-waits-with-a-code-or-takes-one ()
+  (lumenna-test--with-pairing
+    (call-interactively #'lumenna-pair)
+    (should (equal sent '("Find")))
+    (setq sent nil)
+    (call-interactively #'lumenna-pair-wait)
+    (should (equal sent '("Wait")))
+    (setq sent nil)
+    (lumenna-pair "bcdf-ghjk")
+    (should (equal sent '("Join" (:Code "bcdf-ghjk"))))))
+
+(ert-deftest lumenna-an-answer-about-the-words-names-its-question-and-each-is-asked-once ()
+  (lumenna-test--with-pairing
+    (let ((asked 0) (answers '(nil t)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) (setq asked (1+ asked)) (pop answers))))
+        (told (lumenna-test--asked 4 "aardvark" "bison" "cobra"))
+        (told (lumenna-test--asked 4 "aardvark" "bison" "cobra"))
+        (sleep-for 0.05)
+        (should (equal sent '((:Answer (:number 4 :matched :json-false)))))
+        ;; The same words again are another question.
+        (told (lumenna-test--asked 5 "aardvark" "bison" "cobra"))
+        (sleep-for 0.05)
+        (should (= asked 2))
+        (should (equal (car sent) '(:Answer (:number 5 :matched t))))))))
+
+(ert-deftest lumenna-a-question-taken-back-closes-and-answers-nothing ()
+  (lumenna-test--with-pairing
+    (let ((outcome 'unasked) (buffer (current-buffer)))
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (_)
+                   (setq outcome 'open)
+                   (with-current-buffer buffer
+                     (told (list :running t :waiting t :mine "bcdf-ghjk" :number 1)))
+                   (sleep-for 0.2)
+                   (setq outcome 'answered)
+                   t)))
+        (told (lumenna-test--asked 1 "aardvark" "bison" "cobra"))
+        (sleep-for 0.3)
+        (should (eq outcome 'open))
+        (should-not sent)
+        ;; One taken back before it could be asked is not asked at all.
+        (setq outcome 'unasked)
+        (told (lumenna-test--asked 2 "aardvark" "bison" "cobra"))
+        (told (list :running t :waiting t :mine "bcdf-ghjk" :number 2))
+        (sleep-for 0.05)
+        (should (eq outcome 'unasked))
+        (should-not sent)))))
+
 (ert-deftest lumenna-quitting-the-words-question-gives-up-the-pairing ()
-  (let (sent)
-    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (signal 'quit nil)))
-              ((symbol-function 'lumenna--pairing-words-now) (lambda (_) '("a" "b" "c")))
-              ((symbol-function 'lumenna-send) (lambda (event &optional screen) (push (list event screen) sent))))
-      (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?")
-      (should (equal sent '(((:Devices (:Pair "Cancel")) 3))))
-      ;; Asked for a pairing that has gone since, it asks nothing.
-      (setq sent nil)
-      (cl-letf (((symbol-function 'lumenna--pairing-words-now) (lambda (_) nil)))
-        (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?"))
-      (should-not sent))))
+  (lumenna-test--with-pairing
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) (signal 'quit nil))))
+      (told (lumenna-test--asked 1 "aardvark" "bison" "cobra"))
+      (sleep-for 0.05)
+      (should (equal sent '("Cancel"))))))
+
+(ert-deftest lumenna-killing-the-devices-buffer-closes-its-screen-and-the-pairing-with-it ()
+  (lumenna-test--with-pairing
+    (let ((screen lumenna--screen) (notify (symbol-function 'jsonrpc-notify)) closed)
+      (cl-letf (((symbol-function 'jsonrpc-notify)
+                 (lambda (connection method params)
+                   (when (eq method 'app.close) (push (plist-get params :screen) closed))
+                   (funcall notify connection method params))))
+        (kill-buffer))
+      (should (equal closed (list screen))))))
 
 ;;;; A connection made again
 
@@ -1964,6 +2091,31 @@ Its id."
         (should-not (save-excursion (goto-char (point-min)) (search-forward "buy milk" nil t)))))))
 
 ;;;; Places in buffers of their own
+
+(ert-deftest lumenna-two-projects-of-one-name-each-have-a-buffer-of-their-own ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Work")
+    (lumenna-test--twin "Work")
+    (let* ((places (lumenna-test--places "Work"))
+           (buffers (mapcar (lambda (place) (save-window-excursion (lumenna-open-place place) (current-buffer))) places)))
+      (should (= (length places) 2))
+      (should-not (eq (car buffers) (cadr buffers)))
+      (should (equal (mapcar #'buffer-name buffers) '("*Lumenna: Work*" "*Lumenna: Work*<2>")))
+      ;; A task added in each goes to that one, and is listed there alone.
+      (cl-loop for buffer in buffers for title in '("ship it" "bill it") do
+               (with-current-buffer buffer
+                 (lumenna-test--answering ((concat (plist-get lumenna--view :quick_add) title))
+                   (lumenna-add))))
+      (cl-loop for buffer in buffers for (here there) in '(("ship it" "bill it") ("bill it" "ship it")) do
+               (with-current-buffer buffer
+                 (lumenna-test--goto here)
+                 (should-not (save-excursion (goto-char (point-min)) (search-forward there nil t)))))
+      ;; Opened again, each is shown in its own.
+      (should (equal (mapcar (lambda (place) (save-window-excursion (lumenna-open-place place) (current-buffer))) places) buffers))
+      ;; Renamed, it is still its own, under its new name.
+      (lumenna-test--seed "project.rename" :name (plist-get (plist-get (cadr places) :Project) :id) :to "Office")
+      (should (eq (save-window-excursion (lumenna-open-place (lumenna-test--place "Office")) (current-buffer)) (cadr buffers)))
+      (should (equal (buffer-name (cadr buffers)) "*Lumenna: Office*")))))
 
 (ert-deftest lumenna-ret-on-a-project-in-the-review-opens-its-own-buffer ()
   (lumenna-test--with-store
@@ -2020,6 +2172,39 @@ Its id."
       (should (> (length asked) (length lumenna--new-block-fields))))
     (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
       (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
+
+(ert-deftest lumenna-a-command-a-sitting-lacks-goes-to-its-task ()
+  (lumenna-test--with-store
+    (let ((task (plist-get (plist-get (lumenna-test--seed "task.add" :text "write the chapter") :task) :id)))
+      (lumenna-test--seed "block.add" :title "Focus" :at "00:00" :minutes 1440 :date "today")
+      (lumenna-test--seed "assign" :task task :block (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id) :date "today")
+      (lumenna-today)
+      (lumenna-test--goto "write the chapter")
+      (should (eq (key-binding "c") 'lumenna-act-done))
+      (should (eq (key-binding "b") 'lumenna-act-put-in-block))
+      ;; Its reminders are its task's, listed as a task's own are.
+      (save-window-excursion
+        (lumenna-act-reminders)
+        (should (derived-mode-p 'lumenna-reminder-list-mode)))
+      (let (said)
+        (let ((lumenna-announce-function (lambda (text _) (push text said)))) (lumenna-act-done))
+        (should (equal said '("Completed write the chapter"))))
+      (should (equal (lumenna-test--titles) nil))
+      ;; A block holds no one task: refused, in the app's words.
+      (lumenna-test--goto "Focus")
+      (should-error (lumenna-act-done) :type 'user-error))))
+
+(ert-deftest lumenna-a-block-longer-than-a-day-is-refused-in-the-cores-words-and-asked-again ()
+  (lumenna-test--with-store
+    (let (shown asked)
+      (cl-letf (((symbol-function 'message) (lambda (&rest args) (when (car args) (push (apply #'format args) shown)))))
+        (lumenna-test--answering ("Sabbath" "today" "00:00" "1500" "Work" "" "Lasts, in minutes" "1440")
+          (let ((read (symbol-function 'completing-read)))
+            (cl-letf (((symbol-function 'completing-read) (lambda (prompt &rest rest) (push prompt asked) (apply read prompt rest))))
+              (lumenna-add-block)))))
+      (should (member "a block can last at most 24 hours" shown))
+      (should (string-prefix-p "a block can last at most 24 hours. " (car asked))))
+    (should (equal (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :title) "Sabbath"))))
 
 ;;;; Rows of one record
 

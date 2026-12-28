@@ -10,7 +10,7 @@ use lumenna_app::{
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::Lumenna;
 use lumenna_records::places::{Place, SidebarKind};
-use lumenna_records::{ActionKind, Answer, Question};
+use lumenna_records::{ActionKind, Answer, PairBy, PairingNote, Question};
 
 /// A request of the network: its id, what it asks, and the way to answer it until answered.
 type Request = (u64, NetworkRequest, Option<EffectResolver<NetworkAnswer>>);
@@ -132,7 +132,7 @@ impl App {
     /// Answers the network's request `id`, as the platform's runner would; a pairing's stream
     /// stays open until it ends.
     fn answer_network(&mut self, id: u64, answer: NetworkAnswer) -> Vec<Shell> {
-        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words(_));
+        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_));
         let taken = self.asked.0.lock().unwrap()[id as usize].2.take();
         let Some(mut resolver) = taken else { panic!("request {id} was answered already") };
         resolver.resolve(answer);
@@ -1234,7 +1234,7 @@ fn pairing_shows_its_code_then_asks_about_the_words_and_ends_closed() {
     app.network();
     pair(&mut app, PairEvent::Wait);
     let asked = app.network();
-    let [(id, NetworkRequest::Pair { code: None, name })] = &asked[..] else { panic!("{asked:?}") };
+    let [(id, NetworkRequest::Pair { by: PairBy::Wait, name })] = &asked[..] else { panic!("{asked:?}") };
     let id = *id;
     assert_eq!(name, "Test browser");
     let devices = app.view().devices.unwrap();
@@ -1245,14 +1245,14 @@ fn pairing_shows_its_code_then_asks_about_the_words_and_ends_closed() {
     let pairing = devices.pairing.unwrap();
     assert_eq!(pairing.mine.as_deref(), Some("ab12"));
     assert_eq!(pairing.status, devices.words.waiting);
-    app.answer_network(id, NetworkAnswer::Words(vec!["adroitness".to_owned(), "tycoon".to_owned(), "village".to_owned()]));
+    app.answer_network(id, NetworkAnswer::Words { number: 1, words: vec!["adroitness".to_owned(), "tycoon".to_owned(), "village".to_owned()] });
     let devices = app.view().devices.unwrap();
     let pairing = devices.pairing.unwrap();
     assert_eq!(pairing.words.map(|w| w.len()), Some(3));
     let question = pairing.question.expect("the words asked about, as one line");
     assert!(question.starts_with(&devices.words.match_title) && question.ends_with("adroitness, tycoon, village."), "{question}");
-    pair(&mut app, PairEvent::Confirm(true));
-    assert!(matches!(app.network()[..], [(_, NetworkRequest::Confirm(true))]));
+    pair(&mut app, PairEvent::Answer { number: pairing.number, matched: true });
+    assert!(matches!(app.network()[..], [(_, NetworkRequest::Confirm { number: 1, matched: true })]));
     let shell = app.answer_network(id, NetworkAnswer::Paired(Ok("Paired with Kitchen Mac".to_owned())));
     assert!(said(&shell).contains(&"Paired with Kitchen Mac"));
     assert!(app.view().devices.unwrap().pairing.is_none());
@@ -1272,8 +1272,215 @@ fn a_code_typed_while_waiting_gives_up_the_wait_and_then_dials_it() {
     assert!(matches!(app.network()[..], [(_, NetworkRequest::CancelPairing)]));
     app.answer_network(wait, NetworkAnswer::Paired(Err("The pairing was given up.".to_owned())));
     let dialled = app.network();
-    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { code: Some(code), .. })] if code == "cd34"), "{dialled:?}");
+    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { by: PairBy::Join(code), .. })] if code == "cd34"), "{dialled:?}");
     assert!(app.view().devices.unwrap().pairing.unwrap().problem.is_none());
+}
+
+#[test]
+fn finding_a_device_shows_no_code_and_goes_on_looking_after_a_no() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    let shell = pair(&mut app, PairEvent::Find);
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(said(&shell), [words.looking.as_str()]);
+    let asked = app.network();
+    let [(id, NetworkRequest::Pair { by: PairBy::Find, .. })] = &asked[..] else { panic!("{asked:?}") };
+    let id = *id;
+    let shown = |app: &mut App| app.view().devices.unwrap().pairing.unwrap();
+    let pairing = shown(&mut app);
+    assert!(pairing.finding && pairing.waiting && pairing.running && pairing.mine.is_none(), "{pairing:?}");
+    assert_eq!(pairing.status, words.looking);
+
+    // More than one device about: said, and where it stands.
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Several));
+    assert!(said(&shell)[0].starts_with(&words.several), "{shell:?}");
+    let three = |number| NetworkAnswer::Words { number, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] };
+    app.answer_network(id, three(2));
+    let asked = shown(&mut app).matching.unwrap();
+    assert!(asked.starts_with(&words.match_message_found) && asked.ends_with(" apple, river, stone."), "{asked}");
+    let shell = pair(&mut app, PairEvent::Confirm(false));
+    assert_eq!(said(&shell), [words.refusing.as_str()]);
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Refused));
+    assert_eq!(said(&shell), [words.still_looking.as_str()], "why was said already");
+    let pairing = shown(&mut app);
+    assert!(pairing.running && pairing.words.is_none(), "{pairing:?}");
+    assert_eq!(pairing.status, format!("{} {}", words.refusing, words.still_looking));
+
+    // Yes here and no there: waiting for the answer, then why it goes on.
+    app.answer_network(id, three(3));
+    pair(&mut app, PairEvent::Answer { number: 3, matched: true });
+    assert_eq!(shown(&mut app).status, words.finishing);
+    let why = "the other device said the words did not match, so nothing was paired";
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Again(why.to_owned())));
+    assert_eq!(said(&shell), ["The other device said the words did not match, so nothing was paired. Still looking."]);
+    assert_eq!(shown(&mut app).status, said(&shell)[0]);
+}
+
+#[test]
+fn an_answer_is_only_to_the_words_it_names_and_is_taken_once() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    pair(&mut app, PairEvent::Find);
+    let id = app.network()[0].0;
+    let shown = |app: &mut App| app.view().devices.unwrap().pairing.unwrap();
+    let three = |number, last: &str| NetworkAnswer::Words { number, words: vec!["apple".to_owned(), "river".to_owned(), last.to_owned()] };
+    // With none asked about, whichever way it is said.
+    pair(&mut app, PairEvent::Confirm(true));
+    pair(&mut app, PairEvent::Answer { number: 0, matched: true });
+    assert!(app.network().is_empty());
+
+    app.answer_network(id, three(7, "stone"));
+    pair(&mut app, PairEvent::Answer { number: 7, matched: false });
+    pair(&mut app, PairEvent::Answer { number: 7, matched: true });
+    assert!(matches!(app.network()[..], [(_, NetworkRequest::Confirm { number: 7, matched: false })]));
+    app.answer_network(id, NetworkAnswer::Note(PairingNote::Refused));
+
+    // Another device's, and a yes to the last one that was slow to come.
+    app.answer_network(id, three(8, "tiger"));
+    assert_eq!(shown(&mut app).number, 8);
+    pair(&mut app, PairEvent::Answer { number: 7, matched: true });
+    assert!(app.network().is_empty());
+    assert!(shown(&mut app).words.is_some(), "the question stands");
+}
+
+#[test]
+fn words_the_other_device_no_longer_stands_by_are_taken_back() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    pair(&mut app, PairEvent::Wait);
+    let id = app.network()[0].0;
+    app.answer_network(id, NetworkAnswer::Code("bcdf".to_owned()));
+    app.answer_network(id, NetworkAnswer::Words { number: 1, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] });
+    let why = "the other device said the words did not match, so nothing was paired";
+    let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Again(why.to_owned())));
+    assert_eq!(said(&shell), ["The other device said the words did not match, so nothing was paired. Still waiting, with the same code."]);
+    let pairing = app.view().devices.unwrap().pairing.unwrap();
+    assert_eq!((pairing.words, pairing.question), (None, None));
+    assert!(pairing.running && pairing.waiting && pairing.mine.is_some());
+    pair(&mut app, PairEvent::Confirm(true));
+    assert!(app.network().is_empty());
+}
+
+#[test]
+fn choosing_the_other_way_to_pair_gives_up_the_one_under_way_but_never_words_being_asked_about() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    pair(&mut app, PairEvent::Find);
+    let find = app.network()[0].0;
+    pair(&mut app, PairEvent::Find);
+    assert!(app.network().is_empty(), "the same way again does nothing");
+    pair(&mut app, PairEvent::Wait);
+    assert!(matches!(app.network()[..], [(_, NetworkRequest::CancelPairing)]));
+    app.answer_network(find, NetworkAnswer::Paired(Err("pairing was cancelled".to_owned())));
+    let asked = app.network();
+    let [(wait, NetworkRequest::Pair { by: PairBy::Wait, .. })] = &asked[..] else { panic!("{asked:?}") };
+    assert!(!app.view().devices.unwrap().pairing.unwrap().finding);
+    app.answer_network(*wait, NetworkAnswer::Words { number: 3, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] });
+    pair(&mut app, PairEvent::Find);
+    assert!(app.network().is_empty());
+    assert!(app.view().devices.unwrap().pairing.unwrap().words.is_some(), "the question stands");
+}
+
+#[test]
+fn cancelling_while_going_over_to_another_way_to_pair_begins_neither() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    for (first, second) in [(PairEvent::Wait, PairEvent::Find), (PairEvent::Find, PairEvent::Wait), (PairEvent::Wait, PairEvent::Join)] {
+        pair(&mut app, PairEvent::Code("bcdf".to_owned()));
+        pair(&mut app, first);
+        let under_way = app.network()[0].0;
+        pair(&mut app, second.clone());
+        pair(&mut app, PairEvent::Cancel);
+        app.network();
+        app.answer_network(under_way, NetworkAnswer::Paired(Err("pairing was cancelled".to_owned())));
+        assert!(app.network().is_empty(), "{second:?} was cancelled too");
+        assert!(!app.view().devices.unwrap().pairing.unwrap().running);
+    }
+}
+
+#[test]
+fn a_pairing_whose_screen_goes_or_opens_again_is_given_up_and_no_longer_heard() {
+    use lumenna_app::{PairEvent, SettingsEvent};
+    let mut app = App::new();
+    let words = |app: &App| app.view().devices.and_then(|devices| devices.pairing).and_then(|pairing| pairing.words);
+    let asked = |number| NetworkAnswer::Words { number, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] };
+    let open = |app: &mut App| {
+        app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+        pair(app, PairEvent::Open("Test phone".to_owned()));
+    };
+    open(&mut app);
+    app.network();
+    pair(&mut app, PairEvent::Wait);
+    let first = app.network()[0].0;
+    // A reader that chooses Devices again, having said nothing as it left it.
+    open(&mut app);
+    assert!(app.network().iter().any(|(_, asked)| *asked == NetworkRequest::CancelPairing));
+    pair(&mut app, PairEvent::Wait);
+    let second = app.network()[0].0;
+    // The first is met before it hears, and ends: nothing of it reaches the second.
+    app.answer_network(first, asked(1));
+    assert_eq!(words(&app), None, "nobody is asked about a pairing given up");
+    app.answer_network(first, NetworkAnswer::Paired(Err("pairing was cancelled".to_owned())));
+    assert!(app.view().devices.unwrap().pairing.unwrap().running, "the second goes on");
+    app.answer_network(second, asked(2));
+    assert!(words(&app).is_some());
+
+    app.send(Event::Settings(SettingsEvent::Close));
+    assert!(app.network().iter().any(|(_, asked)| *asked == NetworkRequest::CancelPairing), "and it goes with the devices");
+    open(&mut app);
+    pair(&mut app, PairEvent::Wait);
+    app.network();
+    app.send(Event::CloseScreen(0));
+    assert!(app.network().iter().any(|(_, asked)| *asked == NetworkRequest::CancelPairing), "and with its screen");
+}
+
+#[test]
+fn a_code_entered_while_words_are_asked_about_or_agreed_to_starts_nothing() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    pair(&mut app, PairEvent::Open("Test phone".to_owned()));
+    app.network();
+    pair(&mut app, PairEvent::Code("bcdf".to_owned()));
+    pair(&mut app, PairEvent::Wait);
+    let wait = app.network()[0].0;
+    app.answer_network(wait, NetworkAnswer::Words { number: 4, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] });
+    pair(&mut app, PairEvent::Join);
+    assert!(app.network().is_empty());
+    let pairing = app.view().devices.unwrap().pairing.unwrap();
+    assert!(pairing.words.is_some(), "the question stands");
+    assert!(!pairing.waiting, "and no shell offers a code's field meanwhile");
+}
+
+#[test]
+fn a_browser_offers_no_looking_and_every_button_reads_in_the_shells_capitals() {
+    let mut app = App::new();
+    app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(words.find.as_deref(), Some("Find a device on this network"));
+    assert_eq!(words.wait, "Wait with a code");
+    assert!(words.intro_sentence.contains("choose Find a device on this network on both"), "{}", words.intro_sentence);
+    assert!(words.intro_sentence.contains("choose Wait with a code on one"), "{}", words.intro_sentence);
+    app.send(Event::PairingAs { called: "this browser".to_owned(), nearby: false });
+    let words = app.view().devices.unwrap().words;
+    assert_eq!(words.find, None);
+    assert!(!words.intro_sentence.contains("network"), "{}", words.intro_sentence);
 }
 
 #[test]
@@ -1560,9 +1767,9 @@ fn pairings_words_come_with_the_devices_as_the_shell_is_called_in_them() {
     app.send(Event::PairingAs { called: "this watch".to_owned(), nearby: true });
     app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
     let words = app.view().devices.unwrap().words;
-    assert!(words.waiting.contains("this watch"), "{}", words.waiting);
+    assert!(words.match_message_found.contains("this watch looks again"), "{}", words.match_message_found);
     app.send(Event::PairingAs { called: "this browser".to_owned(), nearby: false });
-    assert!(!app.view().devices.unwrap().words.waiting.contains("On this network"), "by code alone");
+    assert!(!app.view().devices.unwrap().words.intro.contains("network"), "by code alone");
 }
 
 #[test]
@@ -2121,7 +2328,7 @@ fn cancelling_a_pairing_gives_it_up_and_waiting_twice_waits_once() {
     app.answer_network(wait, NetworkAnswer::Code("ab12".to_owned()));
     let pairing = app.view().devices.unwrap().pairing.unwrap();
     assert!(pairing.mine_line.unwrap().ends_with(": ab12"));
-    app.answer_network(wait, NetworkAnswer::Words(vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()]));
+    app.answer_network(wait, NetworkAnswer::Words { number: 5, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] });
     assert!(app.view().devices.unwrap().pairing.unwrap().matching.unwrap().ends_with(" apple, river, stone."));
     pair(&mut app, PairEvent::Cancel);
     assert!(matches!(app.network()[..], [(_, NetworkRequest::CancelPairing)]));
@@ -2217,6 +2424,26 @@ fn every_command_key_runs_what_the_table_says_and_a_menu_names_mark_done_as_the_
     assert!(!said(&shell).is_empty(), "a command the row does not offer is refused in the core's words");
     app.send(Event::Key("new-task".to_owned()));
     assert!(app.view().line.is_some(), "quick add opens");
+}
+
+#[test]
+fn a_menu_names_what_deletes_as_the_row_in_hand_has_it() {
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Work", None).unwrap();
+    app.session.tick();
+    app.add("Buy milk");
+    app.send(Event::Open(Place::Tasks));
+    app.send(Event::Focus(app.id_of("Buy milk")));
+    let delete = |app: &App| {
+        let state = app.view().commands.into_iter().find(|c| c.id == "trash-task").unwrap();
+        (state.title, state.enabled)
+    };
+    assert_eq!(delete(&app), ("Move to Trash".to_owned(), true));
+    let work = app.view().sidebar.into_iter().find(|e| e.title == "Work").unwrap().key;
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, work));
+    assert_eq!(delete(&app), ("Delete".to_owned(), true), "a project goes to no trash");
+    app.send(Event::Open(Place::Trash));
+    assert_eq!(delete(&app), ("Move to Trash".to_owned(), false), "nothing in hand: the menu's own name");
 }
 
 #[test]
@@ -2805,7 +3032,7 @@ fn a_pairing_code_typed_with_spaces_is_dialled_as_one() {
     pair(&mut app, PairEvent::Code("ab12 cd34\tef56 ".to_owned()));
     pair(&mut app, PairEvent::Join);
     let dialled = app.network();
-    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { code: Some(code), .. })] if code == "ab12cd34ef56"), "{dialled:?}");
+    assert!(matches!(&dialled[..], [(_, NetworkRequest::Pair { by: PairBy::Join(code), .. })] if code == "ab12cd34ef56"), "{dialled:?}");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -4876,6 +5103,27 @@ fn a_block_or_free_time_lacks_what_a_task_has_still() {
         let shell = app.send(Event::KeyOn(ActingOn::Row(item.key.clone()), "mark-done".to_owned()));
         assert_eq!(said(&shell).len(), 1, "{}: refused, in words: {shell:?}", item.key);
     }
+}
+
+#[test]
+fn a_braille_menu_bar_over_a_tasks_details_names_its_commands_for_that_task_whatever_row_is_in_hand() {
+    use lumenna_app::braille::{menu_bar, offered_in_details, offered_now};
+    let mut app = App::new();
+    app.add("Essay");
+    let done = app.items()[0].row.id.clone();
+    app.send(Event::KeyOn(ActingOn::Row(app.items()[0].key.clone()), "mark-done".to_owned()));
+    app.add("Call Sam");
+    let row = app.items().into_iter().find(|item| item.row.title == "Call Sam").unwrap().key;
+    app.send(Event::Focus(row));
+    app.send(Event::Details(DetailsEvent::Show(done.clone())));
+    let named = |bar: Vec<lumenna_app::braille::LetteredMenu>| {
+        bar.into_iter().flat_map(|menu| menu.items).find(|item| item.id == "mark-done").map(|item| item.title)
+    };
+    let bar = || menu_bar(None, false, false);
+    assert_eq!(named(offered_now(bar(), &app.view())).as_deref(), Some("Mark Done"), "the row in hand's");
+    assert_eq!(named(offered_in_details(bar(), &app.view())).as_deref(), Some("Mark Not Done"), "the task's shown");
+    app.send(Event::KeyOn(ActingOn::Details, "mark-done".to_owned()));
+    assert!(app.items().iter().any(|item| item.row.id == done), "not done again");
 }
 
 #[test]

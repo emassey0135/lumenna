@@ -662,6 +662,20 @@ class LumennaTest {
     }
 
     @Test
+    fun aBlockLongerThanADayIsRefusedInTheCoresWordsWithWhatWasTypedKept() {
+        tab("Today")
+        press("New block")
+        replace("Name", "Conference")
+        replace("Lasts, in minutes", "1500")
+        press(rule.runOnIdle { core.app.view.value!!.blockForm!!.yes })
+        val refusal = rule.runOnIdle { core.app.view.value!!.blockForm!!.refusal!! }
+        assertTrue(refusal, "24 hours" in refusal)
+        rule.onNodeWithText(refusal).assertExists()
+        assertEquals("1500", valueOf("Lasts, in minutes"))
+        assertEquals(emptyList<Any>(), core.device.plan(null).blocks)
+    }
+
+    @Test
     fun aBlocksDayAndStartAreFilledByAndroidsOwnPickersBesideTheirLines() {
         tab("Today")
         press("New block")
@@ -938,6 +952,8 @@ class LumennaTest {
         rule.waitForIdle()
         press("Pair a device")
         val words = core.app.view.value!!.devices!!.words
+        rule.onNodeWithText(words.find!!).assertExists()
+        rule.onNodeWithText(words.wait).assertExists()
         button(words.join)
         shows(words.needCode)
         rule.onNode(hasSetTextAction() and hasText(words.theirCode)).assert(
@@ -969,7 +985,7 @@ class LumennaTest {
     }
 
     /**
-     * Pairs with a device waiting in `lum pair`, its code given as the `PAIR_CODE` argument
+     * Pairs with a device waiting in `lum pair --wait`, its code given as the `PAIR_CODE` argument
      * (`-e PAIR_CODE …`), as the iPhone's test does; skipped without one. The other device holds a
      * task called "written on the mac", which the first sync brings.
      */
@@ -990,9 +1006,10 @@ class LumennaTest {
     }
 
     /**
-     * Pairs with a `lum pair` waiting on this network with no code, found by DNS-SD; skipped
+     * Pairs with a `lum pair` looking on this network as this phone does, found by DNS-SD; skipped
      * unless the `PAIR_LOCAL` argument is given. The emulator's NAT passes no multicast, so this
-     * is for a real phone on the same network.
+     * is for a real phone on the same network, with nobody else pairing on it: the app has no way to
+     * look apart from others.
      */
     @Test
     fun pairingOnTheLocalNetworkNeedsNoCode() {
@@ -1002,7 +1019,7 @@ class LumennaTest {
         row("Devices and sync").performClick()
         rule.waitForIdle()
         press("Pair a device")
-        button(core.app.view.value!!.devices!!.words.wait)
+        button(core.app.view.value!!.devices!!.words.find!!)
         theyMatch()
         pairedAndSynced()
     }

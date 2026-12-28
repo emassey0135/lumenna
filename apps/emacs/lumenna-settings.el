@@ -298,17 +298,29 @@ Nothing is taken from the kill ring unasked, as in every other client."
 ;;;###autoload
 (defun lumenna-pair (&optional code)
   "Pair this device with another of yours.
-Start pairing on both: on one network they find each other.  Otherwise type
-on one the CODE the other shows; with a prefix argument, this asks for it.
-Both show three words; say yes only if they are the same on both.  A code
-given while this one waits gives up the wait and joins with it."
+On one network, do this on both: they look for each other there.  Otherwise
+use \\[lumenna-pair-wait] on one, and give this the CODE it shows on the other;
+with a prefix argument, this asks for it.  Both show three words; say yes only
+if they are the same on both.  Whatever pairing this device had begun, looking
+or waiting, is given up for this one, and killing the Devices buffer gives up
+either."
   (interactive (list (and current-prefix-arg (lumenna--read-code))))
+  (when code (lumenna--pair-by (list :Code code)))
+  (lumenna--pair-by (if code "Join" "Find")))
+
+;;;###autoload
+(defun lumenna-pair-wait ()
+  "Show a code here, and wait for the device it is given to.
+For devices on different networks.  Type the code where the other device asks
+for it: in another Emacs, \\[lumenna-pair] with a prefix argument."
+  (interactive)
+  (lumenna--pair-by "Wait"))
+
+(defun lumenna--pair-by (event)
+  "Send EVENT, a way to pair or its code, opening pairing if it is not."
   (lumenna--on-devices
     (unless (lumenna--pairing) (lumenna--pair (list :Open (system-name))))
-    (if code
-        (progn (lumenna--pair (list :Code code))
-               (lumenna--pair "Join"))
-      (lumenna--pair "Wait"))))
+    (lumenna--pair event)))
 
 (defun lumenna-pair-copy-code ()
   "Copy the code this device shows while it waits, to paste on the other device.
@@ -328,14 +340,19 @@ Only when asked: the clipboard is the person's own."
     (lumenna--pair "Cancel")))
 
 (defvar lumenna--words-asked nil
-  "The words last asked about, so a turn that shows them again does not ask twice.")
+  "The question about words last seen, as (SCREEN . NUMBER), while it stands.
+A turn that shows it again does not ask it twice.")
+
+(defvar lumenna--words-open nil
+  "The question about words open in the minibuffer, as (SCREEN . NUMBER).")
 
 (defvar lumenna--code-shown nil
   "The code last shown, said once.")
 
 (defun lumenna--pairing-turned (turn)
   "Say this device's code once it shows one, and ask whether the words match once
-they come: a pairing's steps arrive by themselves, in TURN."
+they come: a pairing's steps arrive by themselves, in TURN.  Each question has
+a number of its own, and one that no longer stands closes."
   (let* ((devices (plist-get (plist-get turn :view) :devices))
          (pairing (plist-get devices :pairing))
          (screen (plist-get turn :screen)))
@@ -343,31 +360,43 @@ they come: a pairing's steps arrive by themselves, in TURN."
       (unless (equal code lumenna--code-shown)
         (setq lumenna--code-shown code)
         (message "%s %s" (plist-get (plist-get devices :words) :waiting) (plist-get pairing :mine_line))))
-    (let ((shown (append (plist-get pairing :words) nil)))
-      (when (and shown (not (equal shown lumenna--words-asked)))
-        (setq lumenna--words-asked shown)
-        ;; Asked after the process filter has returned: a question from inside it
-        ;; would hold up every other message.
-        (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--ask-words screen shown
-                     (lumenna--prompt (plist-get pairing :matching) (plist-get (plist-get devices :words) :match_title)))))))
+    (let ((asked (lumenna--words-of screen pairing)))
+      (cond ((equal asked lumenna--words-asked))
+            ((or asked (equal screen (car lumenna--words-asked)))
+             (setq lumenna--words-asked asked)
+             ;; Closed, and asked, after the process filter has returned: a question
+             ;; from inside it would hold up every other message.
+             (when lumenna--words-open
+               (run-at-time 0 nil #'lumenna--close-words lumenna--words-open))
+             (when asked
+               (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--ask-words asked
+                            (lumenna--prompt (plist-get pairing :matching)
+                                             (plist-get (plist-get devices :words) :match_title)))))))))
 
 (add-hook 'lumenna-turned-functions #'lumenna--pairing-turned)
 
-(defun lumenna--pairing-words-now (screen)
-  "The three words SCREEN asks about now, if a pairing there still does."
-  (when-let* ((buffer (car (lumenna--buffers-of screen))))
-    (with-current-buffer buffer (append (plist-get (lumenna--pairing) :words) nil))))
+(defun lumenna--words-of (screen pairing)
+  "The question about words PAIRING on SCREEN asks, as (SCREEN . NUMBER), if any."
+  (and (plist-get pairing :words) (cons screen (plist-get pairing :number))))
 
-(defun lumenna--ask-words (screen shown prompt)
-  "Ask PROMPT, whether the three words SHOWN match the other device's; tell SCREEN.
-Let go with \\[keyboard-quit], the pairing is given up, so the other device is
-told rather than left waiting; a pairing gone since asks nothing."
-  (when (equal shown (lumenna--pairing-words-now screen))
-    (lumenna-send
-     (list :Devices (list :Pair (condition-case nil
-                                    (list :Confirm (if (yes-or-no-p prompt) t :json-false))
-                                  (quit "Cancel"))))
-     screen)))
+(defun lumenna--close-words (asked)
+  "Close the question ASKED if it is the one open: the app says why it went."
+  (when (equal asked lumenna--words-open)
+    (throw 'lumenna--words-gone nil)))
+
+(defun lumenna--ask-words (asked prompt)
+  "Ask PROMPT, whether the words of question ASKED match the other device's.
+The answer names the question.  Let go with \\[keyboard-quit], the pairing is
+given up, so the other device is told rather than left waiting; a question
+taken back, before it is asked or while it is, answers nothing."
+  (when-let* (((equal asked lumenna--words-asked))
+              (answer (catch 'lumenna--words-gone
+                        (let ((lumenna--words-open asked))
+                          (condition-case nil
+                              (list :Answer (list :number (cdr asked)
+                                                  :matched (if (yes-or-no-p prompt) t :json-false)))
+                            (quit "Cancel"))))))
+    (lumenna-send (list :Devices (list :Pair answer)) (car asked))))
 
 ;;;; Backups, export and import
 
@@ -420,6 +449,7 @@ the file, and where to keep it is asked."
   (:syncing
    ("s" (command "sync-now") lumenna-sync-now)
    ("P" :pair_a_device lumenna-pair)
+   ("W" :wait_with_code lumenna-pair-wait)
    ("w" :copy_code lumenna-pair-copy-code)
    ("c" :cancel_pairing lumenna-pair-cancel)))
 

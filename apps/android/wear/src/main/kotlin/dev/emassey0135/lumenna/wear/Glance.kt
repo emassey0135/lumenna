@@ -33,11 +33,16 @@ import androidx.wear.tiles.timeline
 import androidx.wear.tiles.timelineEntry
 import androidx.wear.tiles.tile
 import androidx.wear.watchface.complications.data.ComplicationData
+import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
+import androidx.wear.watchface.complications.data.CountDownTimeReference
+import androidx.wear.watchface.complications.data.CountUpTimeReference
 import androidx.wear.watchface.complications.data.NoDataComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
+import androidx.wear.watchface.complications.data.TimeDifferenceComplicationText
+import androidx.wear.watchface.complications.data.TimeDifferenceStyle
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationDataTimeline
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
@@ -51,13 +56,14 @@ import dev.emassey0135.lumenna.Launching
 import dev.emassey0135.lumenna.withEmoji
 import dev.emassey0135.lumenna.app.GlanceEntry
 import dev.emassey0135.lumenna.app.GlanceTimer
+import dev.emassey0135.lumenna.app.glanceTimerLine
 import java.time.Duration
 import java.time.Instant
 import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// The watch's tile and its complication for watch faces, drawn from the core's glance
+// The watch's tile and its complications for watch faces, Now and Timer, drawn from the core's glance
 // (`Glances`): what it says and in its order, and nothing decided here. Each takes the glance's
 // timeline whole, an entry for each moment, so the system switches between them by itself.
 
@@ -170,57 +176,94 @@ internal fun launching(context: Context, id: String): Clickable = clickable(
 )
 
 /**
- * What is happening now, for a watch face: as short text, the glance's headline; as a ranged
- * value, how far through the block under way it is, from its start and end, counted by the
- * watch itself where it can (Wear OS 4 and later). Its description is the glance's `spoken`.
+ * A complication of the core's glance (`watch_complications`): its timeline whole, an entry for each
+ * moment, each opening the app on Today.
  */
-class LumennaComplication : SuspendingTimelineComplicationDataSourceService() {
+abstract class GlanceComplication : SuspendingTimelineComplicationDataSourceService() {
+    /** What [entry] shows from [from] on, as [type]. */
+    internal abstract fun data(context: Context, entry: GlanceEntry, type: ComplicationType, from: Instant): ComplicationData
+
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
         val entries = entries(this)
         if (entries.isEmpty()) return null
         val now = Instant.now()
         val data = entries.mapIndexed { index, entry ->
             val start = Glances.at(entry)?.takeIf { it.isAfter(now) } ?: now
-            TimeInterval(start, until(entries, index, start)) to data(entry, request.complicationType, start)
+            TimeInterval(start, until(entries, index, start)) to data(this, entry, request.complicationType, start)
         }
         return ComplicationDataTimeline(data.first().second, data.drop(1).map { (validity, shown) -> TimelineEntry(validity, shown) })
     }
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? = null
 
-    private fun tap() = PendingIntent.getActivity(
-        this, 0, Launching.intent(this, MainActivity::class.java, Launching.TODAY),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    companion object {
+        /** Asks every watch face showing one to take it again. */
+        fun refresh(context: Context) = listOf(LumennaComplication::class.java, TimerComplication::class.java).forEach {
+            ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, it)).requestUpdateAll()
+        }
+    }
+}
 
-    /** What [entry] shows from [from] on. */
-    private fun data(entry: GlanceEntry, type: ComplicationType, from: Instant): ComplicationData {
-        val said = PlainComplicationText.Builder(entry.spoken).build()
+private fun plain(text: String) = PlainComplicationText.Builder(text).build()
+
+private fun opensToday(context: Context) = PendingIntent.getActivity(
+    context, 0, Launching.intent(context, MainActivity::class.java, Launching.TODAY),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+)
+
+/**
+ * How far from [start] to [end] the moment [from] is, as a ranged value, counted by the watch
+ * itself where it can (Wear OS 4 and later).
+ */
+private fun passed(start: Instant, end: Instant, from: Instant, said: ComplicationText): RangedValueComplicationData.Builder {
+    val length = Duration.between(start, end).seconds.toFloat().coerceAtLeast(1f)
+    val gone = Duration.between(start, from).seconds.toFloat().coerceIn(0f, length)
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return RangedValueComplicationData.Builder(gone, 0f, length, said)
+    val passed = DynamicInstant.withSecondsPrecision(start).durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntSeconds().asFloat()
+    return RangedValueComplicationData.Builder(passed, gone, 0f, length, said)
+}
+
+/**
+ * What is happening now, for a watch face: as short text, the glance's headline; as a ranged
+ * value, how far through the block under way it is, from its start and end. Its description is the
+ * glance's `spoken`.
+ */
+class LumennaComplication : GlanceComplication() {
+    override fun data(context: Context, entry: GlanceEntry, type: ComplicationType, from: Instant): ComplicationData {
+        val said = plain(entry.spoken)
         if (type == ComplicationType.RANGED_VALUE) {
             val block = entry.moment.current ?: return NoDataComplicationData()
             val start = Glances.instant(block.startsAt) ?: return NoDataComplicationData()
             val end = Glances.instant(block.endsAt) ?: return NoDataComplicationData()
-            val length = Duration.between(start, end).seconds.toFloat().coerceAtLeast(1f)
-            val gone = Duration.between(start, from).seconds.toFloat().coerceIn(0f, length)
-            val builder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                val passed = DynamicInstant.withSecondsPrecision(start)
-                    .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision())
-                    .toIntSeconds().asFloat()
-                RangedValueComplicationData.Builder(passed, gone, 0f, length, said)
-            } else {
-                RangedValueComplicationData.Builder(gone, 0f, length, said)
-            }
-            return builder.setText(PlainComplicationText.Builder(withEmoji(block.emoji, block.title)).build()).setTapAction(tap()).build()
+            return passed(start, end, from, said).setText(plain(withEmoji(block.emoji, block.title))).setTapAction(opensToday(context)).build()
         }
         // The emoji before the headline is drawn; the description, `spoken`, never holds it.
-        return ShortTextComplicationData.Builder(PlainComplicationText.Builder(withEmoji(entry.headlineEmoji, entry.headline.title)).build(), said)
-            .setTapAction(tap())
-            .build()
+        return ShortTextComplicationData.Builder(plain(withEmoji(entry.headlineEmoji, entry.headline.title)), said).setTapAction(opensToday(context)).build()
     }
+}
 
-    companion object {
-        /** Asks every watch face showing it to take it again. */
-        fun refresh(context: Context) =
-            ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, LumennaComplication::class.java)).requestUpdateAll()
+/**
+ * The running timer, for a watch face that keeps it in one place: what is left of its planned
+ * length, else how long so far, counted by the watch, over the task it runs on; as a ranged value,
+ * how much of the planned length is gone. With none running it says so. Its description is the
+ * core's line (`glance_timer_line`), taken again each minute (`Glances.next`).
+ */
+class TimerComplication : GlanceComplication() {
+    override fun data(context: Context, entry: GlanceEntry, type: ComplicationType, from: Instant): ComplicationData {
+        val line = glanceTimerLine(entry, from.toString())
+        val said = plain(line.text)
+        val timer = entry.moment.timer
+        val end = timer?.runsOutAt?.let(Glances::instant)?.takeIf { it.isAfter(from) }
+        val since = timer?.countingFrom?.let(Glances::instant)
+        val counted = end?.let(::CountDownTimeReference)?.let { TimeDifferenceComplicationText.Builder(TimeDifferenceStyle.STOPWATCH, it).build() }
+            ?: since?.let(::CountUpTimeReference)?.let { TimeDifferenceComplicationText.Builder(TimeDifferenceStyle.STOPWATCH, it).build() }
+        // The emoji before the task is drawn only, as every line here is.
+        val name = plain(withEmoji(timer?.emoji, line.title))
+        val title = name.takeIf { counted != null }
+        if (type == ComplicationType.RANGED_VALUE) {
+            val shown = if (end != null && since != null) passed(since, end, from, said) else RangedValueComplicationData.Builder(0f, 0f, 1f, said)
+            return shown.setText(counted ?: name).setTitle(title).setTapAction(opensToday(context)).build()
+        }
+        return ShortTextComplicationData.Builder(counted ?: name, said).setTitle(title).setTapAction(opensToday(context)).build()
     }
 }

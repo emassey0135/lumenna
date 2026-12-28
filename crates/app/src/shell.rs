@@ -211,7 +211,7 @@ impl TryFrom<Event> for ShellEvent {
             | Event::SyncStarted(_)
             | Event::Synced(_)
             | Event::SyncStatus(_)
-            | Event::Pairing(_)
+            | Event::Pairing(..)
             | Event::Arrived(_)
             | Event::Answered(_)
             | Event::Wrote(..)

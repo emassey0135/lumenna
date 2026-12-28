@@ -234,6 +234,31 @@ pub fn form_yes(adding: bool) -> String {
     if adding { "Add" } else { "Save" }.to_owned()
 }
 
+/// How a person chose to meet the device to pair with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairBy {
+    /// Both devices look on this network. Nothing is shown or typed, and any other device looking
+    /// there may be the one met.
+    Find,
+    /// This device shows a code, and meets only a device that has it.
+    Wait,
+    /// The code another device shows, as typed.
+    Join(String),
+}
+
+/// Something that happened while a pairing goes on, which ends nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairingNote {
+    /// The person here said the words differ: it looks or waits again.
+    Refused,
+    /// The other device said so, or went, in these words: it looks or waits again.
+    Again(String),
+    /// More than one other device is looking on this network.
+    Several,
+    /// A device waits to pair with a version of Lumenna too old to pair with this one.
+    Older,
+}
+
 /// What the pairing screen says, every sentence and button of it. Only what names the
 /// device is the client's: how it calls itself where it finds the other by itself.
 #[boltffi::data]
@@ -243,7 +268,11 @@ pub struct PairingWords {
     pub title: String,
     /// What it says before anything starts.
     pub intro: String,
-    /// The button that waits to be found, and shows a code.
+    /// The button that looks for a device on this network, which looks too. `None` where this
+    /// device can look on none: a browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub find: Option<String>,
+    /// The button that shows a code, and waits for a device that has it.
     pub wait: String,
     /// The button that joins with the other device's code.
     pub join: String,
@@ -251,11 +280,13 @@ pub struct PairingWords {
     pub my_code: String,
     /// The field for the other device's code.
     pub their_code: String,
+    /// Said while it looks on this network.
+    pub looking: String,
     /// Said once a session opens to wait.
     pub opening: String,
     /// Said once it dials the other device.
     pub connecting: String,
-    /// Said when a code is entered while waiting: the wait stops first.
+    /// Said when a code is entered while looking or waiting: that stops first.
     pub switching: String,
     /// Said when it waits, the code shown.
     pub waiting: String,
@@ -267,14 +298,24 @@ pub struct PairingWords {
     pub match_title: String,
     /// What it says under the question, before the words.
     pub match_message: String,
+    /// The same, for a device found on this network, which may not be the person's.
+    pub match_message_found: String,
     /// The answer that they match.
     pub match_yes: String,
     /// The answer that they differ.
     pub match_no: String,
-    /// Said once the words are confirmed, while the devices finish pairing.
+    /// Said once the words are confirmed here, until the other device's person says so too.
     pub finishing: String,
-    /// Said once the words are refused, while the other device is told.
+    /// Said once the words are refused.
     pub refusing: String,
+    /// Said after why, when a refusal goes back to looking.
+    pub still_looking: String,
+    /// Said after why, when a refusal goes back to waiting.
+    pub still_waiting: String,
+    /// Said when more than one other device is looking.
+    pub several: String,
+    /// Said when a device nearby pairs with a version too old for this one.
+    pub older: String,
     /// The button that copies this device's code.
     pub copy_code: String,
     /// The screen's title and what it says before anything starts, as one line to read: "Pair a
@@ -285,48 +326,68 @@ pub struct PairingWords {
 }
 
 /// The pairing screen's words. `this_device` is how the device calls itself ("this Mac",
-/// "this PC", "this phone"); `local` whether it can be found on the network by itself, which a
+/// "this PC", "this phone"); `local` whether it can look for devices on its network, which a
 /// browser cannot.
 #[must_use]
 pub fn pairing_words(this_device: String, local: bool) -> PairingWords {
-    let waiting = if local {
+    let (find, wait) = ("Find a Device on This Network", "Wait with a Code");
+    let intro = if local {
         format!(
-            "Waiting for the other device. On this network it finds {this_device} by itself. On another network, \
-             enter this code on the other device. Waiting up to ten minutes."
+            "On the same network, choose {find} on both devices. On different networks, choose {wait} on one, and \
+             enter its code on the other. Both then show the same three words."
         )
     } else {
-        "Waiting for the other device. Enter this code on the other device. Waiting up to ten minutes.".to_owned()
-    };
-    let intro = if local {
-        "On the same network, start pairing on both devices and they find each other: choose Wait for the Other \
-         Device here, and pair on the other one too. On different networks, one shows a code and the other enters it."
-    } else {
-        "One device shows a code and the other enters it: choose Wait for the Other Device to show one here, or \
-         enter the code the other device shows."
+        format!("Choose {wait} to show a code here and enter it on the other device, or enter the code the other device shows.")
     };
     PairingWords {
         title: "Pair a Device".to_owned(),
-        intro: intro.to_owned(),
-        wait: "Wait for the Other Device".to_owned(),
+        intro: intro.clone(),
+        find: local.then(|| find.to_owned()),
+        wait: wait.to_owned(),
         join: "Pair Using This Code".to_owned(),
         my_code: "This device's code".to_owned(),
         their_code: "Code from the other device".to_owned(),
+        looking: "Looking for a device on this network. Have the other one look too. Looking for up to ten minutes.".to_owned(),
         opening: "Opening a pairing session.".to_owned(),
         connecting: "Connecting to the other device.".to_owned(),
-        switching: "Stopping the wait, then connecting with this code.".to_owned(),
-        waiting,
+        switching: "Stopping that, then connecting with this code.".to_owned(),
+        waiting: "Waiting for a device with this code. Enter it on the other device. Waiting up to ten minutes.".to_owned(),
         copied: "The code is copied, so it can be pasted on the other device.".to_owned(),
         need_code: "Type or paste the code the other device shows.".to_owned(),
         match_title: "Do These Words Match?".to_owned(),
         match_message: "The other device shows three words too. Pair only if they are the same, in the same order:".to_owned(),
+        match_message_found: format!(
+            "Your other device shows three words too. Pair only if they are the same, in the same order. If it shows \
+             others or none, say no, and {this_device} looks again:"
+        ),
         match_yes: "Yes, They Match".to_owned(),
         match_no: "No, They Differ".to_owned(),
-        finishing: "The words match. Finishing pairing.".to_owned(),
+        finishing: "The words match. Waiting for the same answer on the other device.".to_owned(),
         refusing: "The words differ, so the devices are not paired.".to_owned(),
+        still_looking: "Still looking.".to_owned(),
+        still_waiting: "Still waiting, with the same code.".to_owned(),
+        several: "More than one other device is looking on this network. If the words differ, say no.".to_owned(),
+        older: "A device on this network is pairing with an older version of Lumenna. If it is yours, update Lumenna on it, then pair again."
+            .to_owned(),
         copy_code: "Copy Code".to_owned(),
         heading: format!("Pair a Device. {intro}"),
-        intro_sentence: intro.replace("Wait for the Other Device", "Wait for the other device"),
+        intro_sentence: [find, wait].into_iter().fold(intro, |intro, button| intro.replace(button, &sentence_case(button.to_owned()))),
     }
+}
+
+/// What is said of `note`: what happened, then that it goes on looking (`finding`) or waiting.
+#[must_use]
+pub fn pairing_note(words: &PairingWords, note: &PairingNote, finding: bool) -> String {
+    let what = match note {
+        PairingNote::Refused => words.refusing.clone(),
+        PairingNote::Again(why) => {
+            let why = crate::words::capitalised(why);
+            if why.ends_with('.') { why } else { format!("{why}.") }
+        }
+        PairingNote::Several => words.several.clone(),
+        PairingNote::Older => words.older.clone(),
+    };
+    format!("{what} {}", if finding { &words.still_looking } else { &words.still_waiting })
 }
 
 /// What a shell's own day or time picker says, where the platform's control does not say it
@@ -1030,10 +1091,10 @@ pub fn notification_words(this_device: &str, sentence: bool) -> NotificationWord
 }
 
 /// The question pairing asks once both devices show their words, whole: what it says, then the
-/// words in order. "The other device shows three words too. … same order: apple, river, stone."
+/// words in order, `found` for one met by looking on this network. "The other device shows three words too. … same order: apple, river, stone."
 #[must_use]
-pub fn pairing_match(words: &PairingWords, three: &[String]) -> String {
-    format!("{} {}.", words.match_message, three.join(", "))
+pub fn pairing_match(words: &PairingWords, three: &[String], found: bool) -> String {
+    format!("{} {}.", if found { &words.match_message_found } else { &words.match_message }, three.join(", "))
 }
 
 /// This device's code, as a line: "This device's code: 1234-5678".
@@ -1192,6 +1253,27 @@ pub fn backing_up_to_folder(folder: &str) -> String {
 #[must_use]
 pub fn needs_asking_again(this_device: &str, folder: &str) -> String {
     format!("{} needs asking again before it backs up to {folder}.", crate::words::capitalised(this_device))
+}
+
+/// A folder whose backups an erasure was to remove and could not, `this_device` being how the
+/// device calls itself: said once, and shown while it is so. A folder deleted cannot be told from
+/// one on a drive taken out, so it only may hold them.
+#[must_use]
+pub fn erased_may_be_in(this_device: &str, folder: &str) -> String {
+    format!("The folder {folder} may still hold backups of what was erased, which {this_device} could not remove. Choose that folder again, or delete them yourself.")
+}
+
+/// The button that stops saying so of a folder no longer backed up to, which may be gone for good:
+/// "Forget the Folder Documents".
+#[must_use]
+pub fn forget_folder(folder: &str, sentence: bool) -> String {
+    format!("{} {folder}", cased("Forget the Folder", sentence))
+}
+
+/// Said once a folder is forgotten: nothing there is removed, now or later.
+#[must_use]
+pub fn forgot_folder(folder: &str) -> String {
+    format!("Forgot the folder {folder}. Delete any backups left in it yourself.")
 }
 
 /// The button that allows backups into a folder again: "Allow Backups to Documents".

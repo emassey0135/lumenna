@@ -25,12 +25,17 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   Right (the row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
   app's "Expanded" or "Collapsed" after a fold the tree asked for is not said (`QUIET_FOLD`):
   the tree item reports its state. The one form the app hands back is a task's details.
-- **The sidebar is the app's places** (`view.sidebar`, `sidebar_held`): a move holds the row
-  (`Hold(Side::Sidebar, …)`) and opens a place; a row's actions are held there, so a change
+- **The sidebar is the app's places** (`view.sidebar`, `sidebar_held`): a move opens a place
+  and then holds the row (`Hold(Side::Sidebar, …)`: opening one puts its list's own row in hand),
+  focus coming in with no move made holds it again, and focus coming into the main list hands
+  commands back to that list's (`Sidebar::left`); a row's actions are held there, so a change
   made there lands there. The middle pane follows the app's place (`window::follow_place`) as
   the app holds it now, since a turn made before the person last went somewhere still names
   where they were. The window opens before the places come, so the first drawn take focus
-  from their empty pane. Focus in a list whose place is renamed elsewhere stays in it.
+  from their empty pane. A place is
+  the same place while its `id()` is, never its whole value: a renamed one keeps its list, which
+  is only called by its new name, with focus and a filter being typed left alone, and two projects
+  of one name are two places. The details' Project choices are held by the core's `Choice::id` for the same.
 - **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
   and focus goes into the list when `view.went` goes up (`App::draw`), wherever it was, but not
   from a toolbar button, which is pressed again. A reminder's block (`ShowBlock`) does not count
@@ -59,7 +64,9 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   buttons, after Save, the task's `primary` offered actions, the same button relabelled (Mark
   Done, Mark Not Done); Actions… opens every action it offers, as a row's menu does. The Task
   menu sends its command to them (`KeyOn(ActingOn::Details, id)`) where focus is in them, and is
-  named by their `commands`; anywhere else it sends `Key(id)`, the row in hand's.
+  named by their `commands`; in the sidebar the place in hand's (`KeyOn(ActingOn::Held(…), id)`), and
+  anywhere else `Key(id)`, the row in hand's. No item is greyed: a disabled action would silence
+  its key too, which then could not say why not.
 - **The block form is a window the app opens and closes** (`view.block_form`): every field
   the core's form has for its purpose is made once, and shown or hidden as the app lists them
   (Until while it repeats). A refusal is told once, and again when `view.refusals` goes up.
@@ -113,8 +120,12 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`settings::MNEMONICS`); a toggle or choice is
   `Settings(Set)` as it changes, a line `Settings(Type)` as typed and `Set` when left. The
   Devices page sends `Devices(Show)` as it is shown, its rows held there
-  (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: the words are
-  asked once each time they come, and Cancel while a pairing runs gives it up and then closes.
+  (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: Find a
+  Device and Wait with a Code are on while the view's `waiting` allows. The words are asked about
+  once for each `number`, the answer naming it (`PairEvent::Answer`), opening on the no, which
+  Enter gives; when they go by themselves the question is closed and answers nothing, focus going
+  back where it was, so what is under it is left as it is meanwhile. Cancel while a pairing runs gives it up and then closes.
+  Its tests pair with `lum pair` by code and never press Find, which would look on the network.
   An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
   (`lumenna_ffi::save_file`), Settings closed since or not, each format to its own; Back Up Now is
   the device's. What the store as a whole offers (`SettingsView::offered`: Erase Everything
@@ -224,8 +235,9 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   the devices, each sent with its row (`KeyOn`). **Every command is the window's action
   `win.<id>`** for each of `keys::COMMANDS` (`App::command`): a row's or the day's is handed on
   as `Key(id)` (the day's going to Today first), the rest are this window's own. The menu bar is
-  `keys::menus` (`menus.rs`), made again when `ViewModel::commands` renames one (Mark Not
-  Done); its accelerators are the shared keys, plus GNOME's own for Properties and help; the
+  `keys::menus` (`menus.rs`), made once, since GTK reads it only as the window is made, an item
+  replaced where it stands when `ViewModel::commands` renames it (Mark Not Done, Delete), never while the
+  bar is open; its accelerators are the shared keys, plus GNOME's own for Properties and help; the
   mnemonics are `menus::MNEMONICS`. The tray is `keys::tray`, with the timer's control
   (`Device::timer_control`, read every two seconds off the main thread) before its separator,
   named as the core reads it (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"), and

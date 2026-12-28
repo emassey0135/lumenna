@@ -80,15 +80,20 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   holder's.
 - **Spans are UTF-8 byte offsets.** A client that indexes by code point converts both ways.
 - **`pair` replies when the pairing ends**, talking in between through `lumenna/pairing`
-  notifications (`{code, name}`, then `{words}`); the client answers `pair.confirm {match}`
-  or `pair.cancel`, and the server keeps answering everything else. One pairing at a time.
+  notifications (`{code, name}`, then `{words, number}`, and `{note}`, a sentence on what happened as it
+  goes on, any words before it no longer asked about); the client answers `pair.confirm {match,
+  number}`, the number the words came with and each once, or `pair.cancel`, and the server keeps
+  answering everything else. One pairing at a time. `find: true` looks on this network with no
+  code, `code` joins, and neither waits with a code. A no goes back to looking or waiting, so
+  `{words}` may come more than once. In the host it is `PairingStep` told and `PairingAnswers`
+  answered, one made for each pairing before it starts, its numbers never another pairing's.
 - **The app, for a client that cannot link it** (`app.*`, `Apps`, `AppSession`): at a client's
   first `app.*` call the server opens an `App` over the client's own connection
   (`lumenna_ffi::rpc`, given by whoever serves: `lum rpc`, the daemon, a desktop app,
   `Device::keep_in_sync`), each of the client's buffers a screen. `app.send {screen, event}`
   takes a `ShellEvent` in its serde shape; every turn comes back as a `lumenna/turn`
-  notification (`screen`, `seq`, `view`, `lines`, `said`, `files` with base64 `data`,
-  `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
+  notification (`screen`, `seq`, `view`, `lines`, `said`, `refused` where that says why something was
+  refused, `files` with base64 `data`, `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
   `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front` and `app.complete` (at
   keystroke rate, straight from the store) answer the rest. A client keeps no copy of any rule
   and writes no word of its own: there are no form helpers over RPC, since the app's own forms,

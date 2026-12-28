@@ -32,9 +32,10 @@ fn response_label(text: &str) -> String {
     text.replace('_', "__")
 }
 
-/// Says something went wrong, with a Close button.
+/// Says something went wrong, with a Close button: a sentence, though the core gives a reason in
+/// lower case, for putting in one.
 pub fn fail(parent: &impl IsA<gtk::Widget>, message: &str) {
-    let dialog = alert(message, "");
+    let dialog = alert(&lumenna_app::speech::sentence(message), "");
     dialog.add_response("close", &marked(&crate::words().close, 'C', '_'));
     dialog.set_default_response(Some("close"));
     dialog.set_close_response("close");
@@ -43,7 +44,7 @@ pub fn fail(parent: &impl IsA<gtk::Widget>, message: &str) {
 
 /// Says something went wrong, and waits for Close.
 pub async fn tell(parent: &impl IsA<gtk::Widget>, message: &str) {
-    let dialog = alert(message, "");
+    let dialog = alert(&lumenna_app::speech::sentence(message), "");
     dialog.add_response("close", &marked(&crate::words().close, 'C', '_'));
     dialog.set_default_response(Some("close"));
     dialog.set_close_response("close");
@@ -60,7 +61,18 @@ pub async fn confirm(parent: &impl IsA<gtk::Widget>, heading: &str, detail: &str
 /// Asks a question answered yes or no, `no` first and the default, as GNOME puts the safe
 /// answer: on the left, and what Escape and Enter give.
 pub async fn yes_or_no(parent: &impl IsA<gtk::Widget>, heading: &str, detail: &str, no: &str, yes: &str) -> bool {
-    answer(parent, heading, detail, &response_label(no), yes, adw::ResponseAppearance::Suggested).await
+    yes_to(parent, &question(heading, detail, no, yes)).await
+}
+
+/// The question `yes_or_no` asks, for `yes_to` to ask and its caller to close if it is asked no
+/// more.
+pub fn question(heading: &str, detail: &str, no: &str, yes: &str) -> adw::AlertDialog {
+    two_answers(heading, detail, &response_label(no), yes, adw::ResponseAppearance::Suggested)
+}
+
+/// Whether `question` is answered yes: closing it is no.
+pub async fn yes_to(parent: &impl IsA<gtk::Widget>, question: &adw::AlertDialog) -> bool {
+    question.clone().choose_future(Some(parent)).await == "yes"
 }
 
 async fn answer(
@@ -71,13 +83,17 @@ async fn answer(
     yes: &str,
     appearance: adw::ResponseAppearance,
 ) -> bool {
+    yes_to(parent, &two_answers(heading, detail, no, yes, appearance)).await
+}
+
+fn two_answers(heading: &str, detail: &str, no: &str, yes: &str, appearance: adw::ResponseAppearance) -> adw::AlertDialog {
     let dialog = alert(heading, detail);
     dialog.add_response("no", no);
     dialog.add_response("yes", &response_label(yes));
     dialog.set_response_appearance("yes", appearance);
     dialog.set_default_response(Some("no"));
     dialog.set_close_response("no");
-    dialog.choose_future(Some(parent)).await == "yes"
+    dialog
 }
 
 /// Asks which of `options` to go ahead with, or none: Cancel first, as GNOME orders a

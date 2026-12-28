@@ -360,7 +360,15 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **What a shell used to ask the core for itself is the app's too.** Put in a Block's pick ends
   in the app's Another Day (`ANOTHER_DAY`), which asks Go to Day's question and offers that
   day's blocks. Pairing's words come with the Devices view, worded as the shell says it is
-  called (`Event::PairingAs`, sent once like the clock). A pairing code is taken as typed, spaces
+  called (`Event::PairingAs`, sent once like the clock). **Pairing has two ways, a button each**:
+  Find a Device on This Network (`PairEvent::Find`, `PairingWords::find`, none where the shell hears
+  no network), which both devices choose and which shows no code, and Wait with a Code
+  (`PairEvent::Wait`), whose code the other device is given (`Join`). Choosing one while another is
+  under way goes over to it; a no to the words goes back to it. Each set of words is a question with a
+  number of its own (`PairingView::number`), which its answer names (`PairEvent::Answer`), so a yes
+  never reaches the words of another device: a shell asks once for each new number, and closes the
+  question when `words` go by themselves, the other device's person having said no first or it having
+  gone. A pairing is given up as its screen closes or opens again. A pairing code is taken as typed, spaces
   between its groups and all (`PairEvent::Code`, `lum pair`): no shell strips it.
 - **Each screen's own actions are the core's** (`ViewModel::screen_actions`, `ScreenAction`,
   `screen_actions.rs`): what the place shown offers beside its rows, in order (New Task, the
@@ -420,8 +428,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   itself. What Enter does on a row, for a screen reader to name its default action (TalkBack's
   double tap), is `keys::runs_on("open", offered)` (`key_runs_on` over the FFI). The menu bar and the tray's menu
   are the core's (`keys::MENUS`, `TRAY`, `menus()`, `tray_menu()`), and each row or day command's
-  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done;
-  `DetailsView::commands` while focus is in the details). A
+  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done,
+  Delete for Move to Trash on a project; `DetailsView::commands` while focus is in the details). A
   platform adds only what is its own (Cut, Copy and Paste).
 - **A key or a letter pressed on a row is sent with its row** (`Event::KeyOn(ActingOn, id)`,
   `LetterOn(ActingOn, letter)`): the app puts that row in hand and runs it there, whatever list was
@@ -462,7 +470,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   kept with the notification), for every button but Replan. A list of reminders due opening looks back over the last day by
   the app's own clock (`DueEvent::LookBack`), never by the shell's arithmetic.
 - **A braille device's letters are the core's** (`lumenna_app::braille`): a letter per kind of
-  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`, `button_letter`), per
+  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`,
+  `button_letter`, which has pairing's two ways too, `find` and `wait`), per
   reminder's button (`due_letter`), per screen's own action and Home's place (`ScreenAction::letter`,
   `HomePlace::letter`, `command_letter`), each asked for over the FFI by what a shell already
   holds: a shell shows it beside the thing, and presses it with `Event::Letter`, which runs the
@@ -508,7 +517,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   row's name the others leave free; on a place an item of another menu whose letter the row's
   action takes is no hot key (but the shared command that is that action), and on Home a row's
   action of one of Home's letters is none. The screen's own menu follows it. Over one of Home's own
-  actions, listed among its rows, nothing done to a row is offered (`braille::off_the_rows`). The bar holds
+  actions, listed among its rows, nothing done to a row is offered (`braille::off_the_rows`,
+  `braille_off_the_rows` over the FFI), and what is picked is sent with `ActingOn::ScreenAction`. The bar holds
   every one of the screen's own actions (Home's on Home), each with its letter as a real hot key,
   and everything the menu bar offers but a window's or a pane's own is reachable without it: on
   Home, among a place's actions, as a row's or the day's, on a heading, or as a settings page or

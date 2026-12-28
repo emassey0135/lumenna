@@ -11,6 +11,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +36,12 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import dev.emassey0135.lumenna.Option
+import dev.emassey0135.lumenna.AppModel
 import dev.emassey0135.lumenna.Core
+import dev.emassey0135.lumenna.isPlace
+import dev.emassey0135.lumenna.kept
+import dev.emassey0135.lumenna.reopened
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.Reminded
 import dev.emassey0135.lumenna.Said
 import dev.emassey0135.lumenna.replan
@@ -82,12 +89,41 @@ sealed interface Screen {
     }
 }
 
+/** The screens that are this app's own, by the text each is kept as while Wear OS has the app closed. */
+private val OWN = mapOf("devices" to Screen.Devices, "reminder-settings" to Screen.ReminderSettings)
+
+/**
+ * What this screen is kept as while Wear OS has the app closed, or null for one that is there only
+ * while the app has something open (quick add, a form, a proposal, a reminder list, a question's
+ * choices), which goes with the app. A day is kept as today.
+ */
+private fun Screen.route(): Route? = when (this) {
+    is Screen.Day -> Route.Place(Place.Today)
+    is Screen.Tasks -> Route.Place(place)
+    Screen.Blocks -> Route.Place(Place.Blocks)
+    is Screen.Task -> Route.Task(id)
+    Screen.Settings -> Route.Settings
+    is Screen.SettingsPage -> Route.SettingsPage(id)
+    else -> OWN.entries.firstOrNull { it.value == this }?.let { Route.Shell(it.key) }
+}
+
+/** The screen [route] is, if it is still one of this app's. */
+private fun screenOf(route: Route): Screen? = when (route) {
+    is Route.Place -> placeScreen(route.field0)
+    is Route.Task -> Screen.Task(route.field0)
+    Route.Settings -> Screen.Settings
+    is Route.SettingsPage -> Screen.SettingsPage(route.field0)
+    is Route.Shell -> OWN[route.field0]
+    // The root list has every group's places on it.
+    is Route.Group -> null
+}
+
 /**
  * Opens screens over the one before, as swiping right closes each: Wear's own navigation, by
- * route, with each route standing for the screen opened under it.
+ * route, with each route standing for the screen opened under it ([opened], the first opened first).
  */
-class Navigator(private val controller: NavHostController) {
-    private val opened = mutableMapOf<String, Screen>()
+class Navigator private constructor(private val controller: NavHostController, private val opened: MutableMap<String, Screen>) {
+    constructor(controller: NavHostController) : this(controller, linkedMapOf())
 
     fun open(screen: Screen) {
         // Never one that a stack kept from before Wear OS closed the screens still holds.
@@ -97,12 +133,15 @@ class Navigator(private val controller: NavHostController) {
     }
 
     /**
-     * Back to the places when the stack is one Wear OS kept while it had the screens closed: its
-     * routes name nothing now, and each would show the places over again.
+     * Back to the last screen that is still there, when the stack is one Wear OS kept while it had
+     * the screens closed: the rest of its routes name nothing now, and each would show the places
+     * over again.
      */
     fun settle() {
-        val route = controller.currentBackStackEntry?.arguments?.getString("n")?.let { "screen/$it" } ?: return
-        if (route !in opened) controller.popBackStack("places", inclusive = false)
+        while (true) {
+            val route = controller.currentBackStackEntry?.arguments?.getString("n")?.let { "screen/$it" } ?: return
+            if (route in opened || !controller.popBackStack()) return
+        }
     }
 
     /** Back to the screen before. */
@@ -157,6 +196,16 @@ class Navigator(private val controller: NavHostController) {
         confirming = null
     }
 
+    companion object {
+        /**
+         * The screens open as Wear OS keeps them while it has the app closed ([kept]), each beside
+         * the route [controller] keeps for it itself.
+         */
+        fun saver(controller: NavHostController, app: AppModel) = Saver<Navigator, ArrayList<ArrayList<String>>>(
+            save = { arrayListOf(ArrayList(it.opened.keys), kept(it.opened.values) { screen -> screen.route() }) },
+            restore = { (routes, screens) -> Navigator(controller, routes.zip(app.reopened(screens, ::screenOf)).toMap(linkedMapOf())) },
+        )
+    }
 }
 
 /** A question before something that cannot be taken back: the core's title, message and button. */
@@ -170,30 +219,30 @@ data class Confirming(val title: String, val message: String, val yes: String, v
 @Composable
 private fun Confirmation(navigator: Navigator) {
     val asked = navigator.confirming
-    AlertDialog(
-        visible = asked != null,
-        onDismissRequest = {
-            navigator.answered()
-            asked?.dismissed?.invoke()
-        },
-        title = { Text(asked?.title.orEmpty()) },
-        text = asked?.message?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-        confirmButton = {
-            AlertDialogDefaults.ConfirmButton(onClick = {
-                navigator.answered()
-                asked?.confirmed?.invoke()
-            }) { Icon(glyph(CHECK), contentDescription = asked?.yes) }
-        },
-        dismissButton = {
-            AlertDialogDefaults.DismissButton(onClick = {
-                navigator.answered()
-                asked?.dismissed?.invoke()
-            }) {
-                Icon(glyph(CLOSE), contentDescription = dev.emassey0135.lumenna.appWords.quickAdd.cancel)
-            }
-        },
-    )
+    val dismissed = {
+        navigator.answered()
+        asked?.dismissed?.invoke()
+        Unit
+    }
+    AskDialog(asked != null, asked?.title.orEmpty(), asked?.message, asked?.yes, dev.emassey0135.lumenna.appWords.quickAdd.cancel, dismissed, no = dismissed) {
+        navigator.answered()
+        asked?.confirmed?.invoke()
+    }
 }
+
+/** Wear OS's AlertDialog asking [title] and [message], its two buttons named in words; [closed] is a swipe or back. */
+@Composable
+internal fun AskDialog(
+    visible: Boolean, title: String, message: String?, yesName: String?, noName: String,
+    closed: () -> Unit, no: () -> Unit, yes: () -> Unit,
+) = AlertDialog(
+    visible = visible,
+    onDismissRequest = closed,
+    title = { Text(title) },
+    text = message?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+    confirmButton = { AlertDialogDefaults.ConfirmButton(onClick = yes) { Icon(glyph(CHECK), contentDescription = yesName) } },
+    dismissButton = { AlertDialogDefaults.DismissButton(onClick = no) { Icon(glyph(CLOSE), contentDescription = noName) } },
+)
 
 private const val CHECK = "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"
 private const val CLOSE = "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"
@@ -211,7 +260,7 @@ fun WearApp(
     launched: kotlinx.coroutines.flow.StateFlow<Pair<Long, String>?>? = null,
 ) {
     val controller = rememberSwipeDismissableNavController()
-    val navigator = remember(controller) { Navigator(controller) }
+    val navigator = rememberSaveable(controller, saver = Navigator.saver(controller, core.app)) { Navigator(controller) }
     LaunchedEffect(navigator) { navigator.settle() }
     // A reminder's notification, tapped: its task, or its block on its day, in hand, as the
     // phone opens it.
@@ -253,7 +302,8 @@ fun WearApp(
     // AppScaffold shows the time at the top of every screen, as Wear OS asks of an app; each
     // screen's ScreenScaffold (`WearList`) moves it out of the way as its list scrolls.
     val scope = rememberCoroutineScope()
-    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry { to, text -> scope.launch { deliver(core, navigator, to, text) } })) {
+    val name = dev.emassey0135.lumenna.deviceName(androidx.compose.ui.platform.LocalContext.current)
+    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry { to, text -> scope.launch { deliver(core, navigator, name, to, text) } })) {
         AppScaffold {
             Box(Modifier.fillMaxSize()) {
                 SwipeDismissableNavHost(navController = controller, startDestination = "places") {
@@ -328,6 +378,7 @@ private fun Follow(core: Core, navigator: Navigator) {
         val current = navigator.current()
         val shown = when (current) {
             is Screen.Day -> place == Place.Today
+            is Screen.Tasks -> current.place isPlace place
             else -> current == placeScreen(place)
         }
         if (!shown) navigator.open(placeScreen(place))

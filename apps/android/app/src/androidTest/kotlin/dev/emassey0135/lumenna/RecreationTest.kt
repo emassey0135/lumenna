@@ -16,6 +16,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +30,9 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.ExportFormat
+import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import java.io.File
@@ -186,5 +194,136 @@ class RecreationTest {
         }
         rule.waitUntil(5_000) { system.asked.isNotEmpty() }
         assertEquals(1, system.asked.size)
+    }
+
+    private fun row(title: String) = rule.onNode(SemanticsMatcher("row titled $title") { it.config.getOrNull(RowTitle) == title })
+
+    private fun open(title: String) {
+        row(title).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun tab(name: String) {
+        rule.onNode(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun back() {
+        rule.onNode(hasContentDescription("Back")).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun heading(title: String) = rule.onNode(hasText(title) and isHeading())
+
+    /** The Garden's task's details, over the Garden, over the projects, in Browse. */
+    private fun openWeeding() {
+        core!!.device.addProject("Garden", null)
+        core!!.device.addTask("weed #Garden")
+        rule.runOnIdle { core!!.changed() }
+        tab("Browse")
+        open("Projects")
+        open("Garden")
+        open("weed")
+        rule.onNode(hasSetTextAction() and hasText("weed")).assertExists()
+    }
+
+    private fun elsewhere(project: String, key: String, answer: (Question) -> Answer) = rule.elsewhere(directory, project, key, answer)
+
+    @Test
+    fun theScreensOpenAreOpenAgainOnceTheAppWasClosed() {
+        openWeeding()
+        recreate(Core(directory))
+        rule.onNode(hasSetTextAction() and hasText("weed")).assertExists()
+        back()
+        heading("Garden").assertExists()
+        row("weed").assertExists()
+        back()
+        heading("Projects").assertExists()
+        back()
+        heading("Browse").assertExists()
+    }
+
+    @Test
+    fun theScreensOpenAreOpenAgainAsTheActivityIsMadeAgain() {
+        openWeeding()
+        recreate()
+        rule.onNode(hasSetTextAction() and hasText("weed")).assertExists()
+        back()
+        row("weed").assertExists()
+    }
+
+    @Test
+    fun aProjectRenamedWhileTheAppWasClosedIsOpenUnderItsNewName() {
+        openWeeding()
+        recreate(Core(directory)) { elsewhere("Garden", "rename") { Answer.Text("Allotment") } }
+        back()
+        heading("Allotment").assertExists()
+        row("weed").assertExists()
+    }
+
+    @Test
+    fun aScreenWhoseProjectWasDeletedWhileTheAppWasClosedIsNotOpenedNorWhatWasOverIt() {
+        openWeeding()
+        recreate(Core(directory)) { elsewhere("Garden", "delete", ::confirming) }
+        heading("Projects").assertExists()
+        row("Garden").assertDoesNotExist()
+    }
+
+    @Test
+    fun aScreenWhoseProjectWasDeletedWhileOnlyTheScreensWereClosedIsNotOpened() {
+        openWeeding()
+        recreate { elsewhere("Garden", "delete", ::confirming) }
+        heading("Projects").assertExists()
+        back()
+        heading("Browse").assertExists()
+    }
+
+    @Test
+    fun aSettingsPageIsOpenAgainOnceTheAppWasClosed() {
+        tab("Settings")
+        open("Planning")
+        rule.waitForIdle()
+        heading("Planning").assertExists()
+        recreate(Core(directory))
+        heading("Planning").assertExists()
+        back()
+        heading("Settings").assertExists()
+    }
+
+    @Test
+    fun quickAddLeftOpenIsNotOpenedAgainOnceTheAppWasClosed() {
+        tab("Tasks")
+        rule.onNode(hasContentDescription("New task")).performClick()
+        rule.waitForIdle()
+        assertTrue(app.view.value!!.line != null)
+        recreate(Core(directory))
+        heading("Tasks").assertExists()
+        assertEquals(null, app.view.value!!.line)
+    }
+
+    /** The app's filter goes with it, so the field does not show one that is not applied. */
+    @Test
+    fun aFilterTypedIsNotShownOnceTheAppThatAppliedItWasClosed() {
+        core!!.device.addTask("weed")
+        core!!.device.addTask("mow")
+        rule.runOnIdle { core!!.changed() }
+        tab("Tasks")
+        rule.onNode(hasSetTextAction()).performTextInput("search weed")
+        rule.waitForIdle()
+        row("mow").assertDoesNotExist()
+        recreate(Core(directory))
+        row("mow").assertExists()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasSetTextAction() and hasText("search weed")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** The day shown is not kept: a day reopened days later would be taken for today. */
+    @Test
+    fun theDayReopensOnToday() {
+        rule.runOnIdle { app.send(ShellEvent.Key("next-day")) }
+        rule.waitForIdle()
+        val today = java.time.LocalDate.now().toString()
+        assertTrue(app.view.value!!.day!!.date != today)
+        recreate(Core(directory))
+        assertEquals(today, app.view.value!!.day!!.date)
     }
 }

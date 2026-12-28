@@ -57,12 +57,15 @@ pairing with `lum`.
   here. What the tasks', the day's and the blocks' trees do with their rows is one hook
   (`useRows`, `rows.ts`). A row is known by `Item::key`, never `row.id`: a task is on two days of
   Upcoming, and two rows of one key are an error React Aria throws, which takes the whole page
-  away, leaving it blank. A Mac's Delete key is
+  away (`Drawn`, below). A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
-  `Key("mark-done")` and the rest on the row in hand, `Details(Key(id))` on the details' task, so
+  `KeyOn(Details, "mark-done")` and the rest while focus is in the details, `Key("mark-done")`
+  anywhere else (`App.tsx`), the app having been told as focus came into a list from beside it
+  (`Focus` in `rows.ts`, `Hold` in the places), though on the row already in hand, so
   what each runs, or why it runs nothing, is the core's (`keys::what_runs`); only with no task in
-  hand does the page say so, in the details' own words. A reminder due's button is handed back
+  hand does the page say so, in the details' own words. A place is told from another by its
+  identifier (`placeId`), never its name, which two can share. A reminder due's button is handed back
   by the reminder's id and the button's (`DueEvent::Press`), never mapped to an event here. Its
   text is a button before them that opens what it is about (its task, its block's day, the energy
   check-in), as the other platforms' notifications do; focus still lands on the first of the
@@ -110,6 +113,11 @@ pairing with `lum`.
   it forever: tests focus it and press Space.
 - **A browser is an ordinary Iroh peer, always through a relay** (no UDP from a sandbox),
   and pairs by code. Its randomness is the browser's, through getrandom's `wasm_js` feature.
+- **A pairing goes on only while the Devices page shows it**: another Settings page gives it up
+  (`DevicesPage`, as it goes), as closing Settings does in the core, and closing the tab ends the
+  worker it runs in. The words are a dialog per question (`PairingQuestion`, keyed by
+  `PairingView::number`), whose answer names the question drawn. `sync.spec.ts` tests this with a
+  stand-in for the network's answers (`standIn`), a real pairing needing the internet.
 - **The page's listener reaches the core through the worker**: the core calls a `Listener`
   object (`turn`), which the worker makes around the page's Comlink proxy, never the proxy
   itself, which answers any property.
@@ -181,7 +189,14 @@ pairing with `lum`.
   stopped (`folders-before`), so what is left is retried there, never in the folder chosen since,
   and a folder gone back to is not taken for new. A folder newly chosen starts at the store's
   generation as it is: an erasure from before is nothing to do with the backups already in it,
-  which may be another device's.
+  which may be another device's. **A folder an erasure could not be followed in is said to hold,
+  perhaps, what was erased** (`erased_may_be_in`): not allowed, out of reach, a removal that
+  failed, or left for another with the erasure still owed (`owed`). It is said once, when that is
+  found (`told`, kept with the folder), and shown on the Backups page until it is no longer so, or
+  until the person has a folder no longer backed up to forgotten, which one gone for good needs.
+- **Whether reminders are on is kept in the browser's storage**, which can refuse it: the choice
+  then stands for the page alone (`remindersUnkept`), which is said, and shown in Settings, only
+  where opened again the browser would give the other.
 - **What is done to the store as a whole is Settings'** (`SettingsView::offered`: Erase
   Everything Deleted), a destructive button each on the Backups page, `offered_caption` beneath
   and describing each (`aria-describedby`), handed back as `ActOn(ActingOn::Settings, …)`; its
@@ -214,7 +229,8 @@ pairing with `lum`.
   task, and the network middleware hands each request to a runner on the browser's event loop.
   Whatever the app leaves, at once or later, goes through one outbox to the listener the page
   gave (`listen`), a turn per batch; a call's reply is only the screen once the app is still,
-  with nothing to say, for a field that keeps its own value. Every turn is applied one way
+  with nothing to say, for a field that keeps its own value. The reply can come before the turns
+  it follows (Firefox), so an event is answered only once they are drawn (`drawnTo`). Every turn is applied one way
   (`apply`): drawn, its files saved, its notifications shown, focus landed if `landing` went up,
   then said, after focus so the move does not cut it off. Turns are numbered (`seq`), and an
   older screen is never drawn over a newer one. The page listens before it reads the first
@@ -248,6 +264,14 @@ pairing with `lum`.
   may never answer, so the worker, which alone hears of it, posts `STOPPED` (`stopped.ts`), and
   the page shows the core's Lumenna Stopped Responding with a Start Again button, a reload, and
   nothing left to type in. An event sent that fails is the same.
+- **An error while drawing is said the same way** (`Drawn.tsx`, an error boundary around the page
+  within `App`, so the reminders, the ticks and the backups go on, and another around `App`): the
+  app is alive in the worker, holding the drafts, the lines and the dialogs, so nothing is loaded
+  again. The page is drawn again only as Start Again is pressed, never by itself, and each press
+  the error comes straight back from does more: the page as it was, then from Tasks, then loaded
+  afresh, which alone loses what was typed. Each time it is a new alert, or it would not be said.
+  The page's keys do nothing meanwhile (`keyed`), since an undo would be neither seen nor heard.
+  `tests/stopped.spec.ts` throws in a component by name (`window.breaks`).
 - **The page's title says the running timer** (`App::timer_line`, the menu bar item's own words),
   from any place and in another tab's strip, and is the app's name with none running.
 - **A build's page has a policy** (`policy()` in `vite.config.ts`, a meta tag: this origin's own

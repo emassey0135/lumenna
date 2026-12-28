@@ -100,5 +100,5 @@ Pairing on the local network is untested on Android, because the emulator sits b
 network address translation and multicast does not cross it: it needs a real phone. Discovery uses
 `mdns-sd`, which hears multicast only while the app holds a multicast lock — held while it syncs
 in front and while it pairs; it is not exclusive, and the socket shares port 5353 with every
-other mDNS user. Pairing by code is the dependable way for now, as on the iPhone. The two pairing tests the iPhone has need a second
+other mDNS user. Both devices look there (Find a Device on This Network). Pairing by code (Wait with a Code on one, the code entered on the other) is the dependable way for now, as on the iPhone. The two pairing tests the iPhone has need a second
 device and are not ported. Wear OS is its own module, not begun.

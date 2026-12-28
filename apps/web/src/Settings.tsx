@@ -42,7 +42,7 @@ import { core, SettingKind } from "./core";
 import * as folders from "./backups";
 import { TimePicker } from "./Pickers";
 import { send } from "./session";
-import { remindersOn, setRemindersOn } from "./Reminders";
+import { remindersOn, remindersUnkept, setRemindersOn } from "./Reminders";
 import { say } from "./say";
 import { useTyped } from "./typed";
 import { commandTitle, words } from "./words";
@@ -131,6 +131,9 @@ function Linked(props: { line: string }) {
   );
 }
 
+/** What is said of reminders turned `on` or off where the browser would not keep the choice. */
+const untilClosed = (on: boolean) => (remindersUnkept() ? (on ? words().remindersOnUntilClosed : words().remindersOffUntilClosed) : undefined);
+
 /** Settings, each a control as the core describes it. */
 function SettingRows(props: { rows: SettingView[]; settings: SettingsView | null }) {
   const [on, setOn] = useState(remindersOn());
@@ -150,12 +153,13 @@ function SettingRows(props: { rows: SettingView[]; settings: SettingsView | null
             onChange={(checked) => {
               setRemindersOn(checked);
               setOn(checked);
-              say(checked ? words().remindersOn : words().remindersOff);
+              say(untilClosed(checked) ?? (checked ? words().remindersOn : words().remindersOff));
             }}
           >
             <span className="box" aria-hidden="true" />
             {title}
           </Checkbox>
+          {untilClosed(on) && <p>{untilClosed(on)}</p>}
           {hint && <p className="quiet">{hint} {words().remindersWhileOpen}</p>}
         </div>
       );
@@ -309,7 +313,14 @@ function BackupFolder() {
   // again, and the button that allows it. The core's words, which name the folder.
   const [shown, setShown] = useState<{ name: string; allowed: boolean; state: string; allow: string } | undefined>();
   const [about, setAbout] = useState("");
+  // What is said of each folder that may still hold what was erased, and the button that forgets it.
+  const [erased, setErased] = useState<{ name: string; said: string; button: string; forget?: () => Promise<void> }[]>([]);
   const folder = words().folder;
+  const lookForErased = () =>
+    void folders
+      .holdingErased()
+      .then((found) => Promise.all(found.map(async (one) => ({ ...one, said: await core.erasedMayBeIn(one.name), button: await core.forgetFolder(one.name) }))))
+      .then(setErased, () => undefined);
   const look = () =>
     void folders.folder().then(
       async (found) =>
@@ -324,17 +335,30 @@ function BackupFolder() {
     );
   useEffect(() => {
     look();
+    lookForErased();
     void core.folderBackupWords().then(setAbout);
+    return folders.onErased(lookForErased);
   }, []);
   const done = (said: string) => {
     say(said);
     look();
+    lookForErased();
   };
   const failed = async (error: Error) => done(await core.backupFailed(error?.message ?? ""));
   const choose = () => void folders.choose().then(async (name) => name && done(await core.backingUpTo(name)), failed);
   return (
     <section aria-label={folder.section}>
       <p>{about}</p>
+      {erased.map(({ name, said, button, forget }, at) => (
+        <div key={at}>
+          <p>{said}</p>
+          {forget && (
+            <div className="buttons">
+              <Button onPress={() => void forget().then(async () => done(await core.forgotFolder(name)))}>{button}</Button>
+            </div>
+          )}
+        </div>
+      ))}
       {shown ? (
         <>
           <p>{shown.state}</p>

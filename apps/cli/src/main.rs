@@ -37,7 +37,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 // The envelope `--json` writes is the one every RPC server writes.
 pub(crate) use lumenna_host::rpc::api;
-use lumenna_host::{BlockEdit, Direction, MoveTarget, NewBlock, Subject, TaskEdit};
+use lumenna_host::{BlockEdit, Direction, MoveTarget, NewBlock, PairBy, Subject, TaskEdit};
 
 use api::{Outcome, Response};
 use error::{CliError, Result};
@@ -266,12 +266,16 @@ pub(crate) enum Command {
 
     /// Pair this device with another of yours.
     ///
-    /// Run it on both devices. On one network they find each other; otherwise run it on one
-    /// and give the other the code it prints. Both show the same three words — check they
-    /// match, and say yes on both.
+    /// On one network, run it on both devices and they find each other. Otherwise run it with
+    /// --wait on one and give the other the code it prints. Both show the same three words:
+    /// check they match, and say yes on both.
     Pair {
-        /// The other device's pairing code, when it is not on this network.
+        /// The code the other device shows.
         code: Option<String>,
+        /// Print a code and wait for a device that has it, on this network or another, instead of
+        /// looking for one on this network.
+        #[arg(long, conflicts_with = "code")]
+        wait: bool,
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]
         local_only: bool,
@@ -1597,8 +1601,13 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Config(ConfigCommand::Set { key, value }) => {
             Response::new(profile.set_setting(key, value)?)
         }
-        Command::Pair { code, local_only } => {
-            return network::pair(profile, code.as_deref(), *local_only);
+        Command::Pair { code, wait, local_only } => {
+            let by = match code {
+                Some(code) => PairBy::Join(code.clone()),
+                None if *wait => PairBy::Wait,
+                None => PairBy::Find,
+            };
+            return network::pair(profile, by, *local_only);
         }
         Command::Sync { what: None, local_only } => return network::sync_once(profile, *local_only),
         Command::Sync { what: Some(SyncCommand::Status), .. } => return network::status(profile),

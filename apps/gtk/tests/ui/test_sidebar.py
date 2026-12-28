@@ -1,8 +1,10 @@
 """The places: projects, labels and saved filters, and what can be done to them."""
 
+import json
 import os
 import signal
 import unittest
+from pathlib import Path
 
 from harness import Session, pump
 
@@ -15,14 +17,7 @@ SEED = [
 ]
 
 
-class SidebarTest(unittest.TestCase):
-    def setUp(self):
-        self.session = Session(SEED)
-        self.session.said()
-
-    def tearDown(self):
-        self.session.close()
-
+class Places(unittest.TestCase):
     def go_to(self, text):
         """Moves down the places to the first whose line starts with `text`."""
         for _ in range(20):
@@ -30,6 +25,25 @@ class SidebarTest(unittest.TestCase):
                 return
             self.session.press("Down", wait=0.2)
         self.fail(f"no place {text!r}")
+
+    def choose(self, title):
+        """Chooses `title` from the menu of the row in hand."""
+        self.session.press("Menu")
+        for _ in range(20):
+            if self.session.menu_item().startswith(title):
+                self.session.press("Return")
+                return
+            self.session.press("Down", wait=0.2)
+        self.fail(f"no {title!r} in the menu")
+
+
+class SidebarTest(Places):
+    def setUp(self):
+        self.session = Session(SEED)
+        self.session.said()
+
+    def tearDown(self):
+        self.session.close()
 
     def test_going_back_to_a_place_at_once_shows_it_again(self):
         self.go_to("Tasks")
@@ -158,6 +172,123 @@ class SidebarTest(unittest.TestCase):
         # The app's refusal, in the core's words; the Inbox is still there and still in hand.
         self.assertEqual(self.session.said(), ["The Inbox keeps its name and its place; only its order and weight change."])
         self.assertIn("'Inbox", self.session.focus())
+
+    def test_a_menus_command_acts_on_the_place_in_hand_while_focus_is_in_the_places(self):
+        # The list's row in hand first; then the places, gone back to with no arrow pressed.
+        self.go_to("Work")
+        self.session.press("F6", wait=1)
+        self.assertIn("'Write the report", self.session.focus())
+        self.session.press("Shift+F6", wait=1)
+        self.assertIn("'Work, 1 open task'", self.session.focus())
+        # File, Edit, View, Task, whose Move to Trash is Delete there, as a project has it.
+        self.session.press("F10", *["Right"] * 3, wait=0.7)
+        self.assertEqual(self.session.menu_item(), "Mark Done")
+        for _ in range(20):
+            if self.session.menu_item() == "Delete":
+                break
+            self.session.press("Down", wait=0.2)
+        self.assertEqual(self.session.menu_item(), "Delete")
+        self.session.press("Return", wait=1)
+        self.session.wait_for_alert()
+        self.assertEqual(self.session.focus(), "[button] 'Cancel'")
+        self.assertEqual(self.session.active_window(), "Delete Work?")
+        self.session.press("Escape", wait=1)
+        self.assertIn("Write the report", self.session.lum("task", "list"))
+        # The list once focus is in it again: GTK leaves focus in the menu bar, ahead of the places.
+        self.session.press("F6", "F6", wait=1)
+        self.assertIn("'Write the report", self.session.focus())
+        self.session.said()
+        self.session.press("Control+k", wait=1)
+        self.assertEqual(self.session.said(), ["Completed Write the report"])
+
+    def test_a_place_arrowed_to_is_what_a_command_acts_on(self):
+        self.go_to("Work")
+        self.session.press("Control+k", wait=1)
+        self.assertIn("Write the report", self.session.lum("task", "list"), "the place's list is not where focus is")
+
+
+def from_another_device(session, *commands):
+    """What these `lum` commands make, as another device of the person's made it before the two met:
+    a Work of its own, unlike this one's, with a task in it."""
+    other = Path(session.directory) / f"other-{len(commands)}"
+    for command in commands or [("project", "add", "Work"), ("task", "add", "Theirs #Work")]:
+        session.lum(*command, "--profile", str(other))
+    export = str(other) + ".json"
+    session.lum("export", "-o", export, "--profile", str(other))
+    session.lum("import", export)
+
+
+class NamesakesTest(Places):
+    def setUp(self):
+        self.session = Session([("project", "add", "Work"), ("task", "add", "Mine #Work"), from_another_device])
+        self.session.said()
+
+    def tearDown(self):
+        self.session.close()
+
+    def listed(self):
+        return [name for name in (row.get_name() for row in self.session.find_all("tree item")) if name in ("Mine", "Theirs")]
+
+    def projects(self):
+        return [row["title"] for row in json.loads(self.session.lum("project", "list", "--json"))["rows"]]
+
+    def test_two_projects_of_one_name_each_show_and_act_on_their_own(self):
+        self.go_to("Work")
+        pump(1)
+        first = self.listed()
+        self.assertEqual(len(first), 1, first)
+        self.session.press("Down", wait=1)
+        self.assertIn("'Work, 1 open task'", self.session.focus())
+        second = self.listed()
+        self.assertEqual(sorted(first + second), ["Mine", "Theirs"])
+        # Back at once, and what is done to the second is done to it alone.
+        self.session.press("Up", wait=1)
+        self.assertEqual(self.listed(), first)
+        self.session.press("Down", wait=1)
+        self.choose("Rename")
+        self.session.wait_for_window("Rename Work")
+        self.session.press("Control+a")
+        self.session.type("Job")
+        self.session.press("Return", wait=1)
+        self.assertEqual(self.projects(), ["Inbox", "Work", "Job"])
+        self.assertEqual(self.session.active_window(), "Job – Lumenna")
+        self.assertEqual(self.listed(), second)
+
+    def test_a_project_is_merged_into_the_other_of_its_name(self):
+        self.go_to("Work")
+        self.session.press("Down", wait=1)
+        self.choose("Merge Into")
+        pump(1)
+        self.assertEqual(self.session.focus(), "[tree item] 'Work, 1 open task' level 1 1 of 1")
+        self.session.press("Return", wait=1)
+        self.assertEqual(self.projects(), ["Inbox", "Work"])
+        self.assertEqual(sorted(self.listed()), ["Mine", "Theirs"])
+
+    def test_a_project_to_choose_says_its_level_though_others_have_its_name(self):
+        from_another_device(self.session, ("project", "add", "Trips"), ("project", "add", "Work", "--parent", "Trips"))
+        self.go_to("Work")
+        self.session.press("F6", "Return", wait=1)
+        self.session.press("Alt+j", "Home", wait=0.5)
+        rows = {}
+        for _ in range(9):
+            row = self.session.focused()
+            if row.get_role_name() == "list item":
+                rows[row.get_index_in_parent()] = (row.get_child_at_index(0).get_name(), row.get_description())
+            self.session.press("Down")
+        self.assertEqual(sorted(rows.values()), [("Inbox", ""), ("Trips", ""), ("Work", ""), ("Work", ""), ("Work", "level 2")])
+
+    def test_a_tasks_project_is_the_one_of_two_of_a_name_chosen(self):
+        self.go_to("Work")
+        self.session.press("F6", "Return", wait=1)
+        self.session.said()
+        shown = self.listed()
+        self.assertEqual(len(shown), 1, shown)
+        # The other Work is beside it in the open list, by its name alone.
+        self.session.press("Alt+j", "Down", "End", "Return", "Control+s", wait=0.7)
+        self.assertEqual(self.session.said(), ["Edited Mine"])
+        self.assertEqual(self.listed(), [], "moved to the other")
+        counts = [row["value"] for row in json.loads(self.session.lum("project", "list", "--json"))["rows"]]
+        self.assertEqual(counts, ["no open tasks", "no open tasks", "2 open tasks"])
 
 
 if __name__ == "__main__":

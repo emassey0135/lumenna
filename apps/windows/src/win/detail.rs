@@ -486,9 +486,19 @@ impl Detail {
         ]
     }
 
+    /// Has the details keep the task they show through what is about to be done to it here, which
+    /// can take its row out of the list: a second Ctrl+K never marks done a task nobody chose. The
+    /// next row moved to in the list is shown instead.
+    pub fn keep(&self, app: &App) {
+        if let Some(details) = app.crux.view().details {
+            app.crux.send(ShellEvent::Details(DetailsEvent::Show(details.task.id)));
+        }
+    }
+
     /// Saves what changed, as the app does: it says what that did, or that nothing changed.
     pub fn save(&self, app: &App) {
         if self.shown.borrow().is_some() {
+            self.keep(app);
             app.crux.send(ShellEvent::Details(DetailsEvent::Save));
         }
     }
@@ -560,6 +570,7 @@ impl Detail {
         if actions::opens_details(&action) {
             app.open_detail();
         } else {
+            self.keep(app);
             app.crux.send(ShellEvent::ActOn(ActingOn::Details, action));
         }
     }

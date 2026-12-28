@@ -4,12 +4,19 @@
 // hand. What each key runs is the core's.
 
 import { useMemo, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { FocusEvent, KeyboardEvent, MouseEvent } from "react";
 import type { Key, Selection } from "react-aria-components";
 import { keyOn, rowShown, sharedKey } from "./actions";
-import { rowKey } from "./landing";
+import { isPlacing, rowKey } from "./landing";
 import { asksForMenu } from "./RowMenu";
 import { send } from "./session";
+
+// Whether focus was last beside the place shown, in the places, the details or the reminders due. A
+// dialog is over all of them, and its closing gives focus back where it was.
+let beside = false;
+document.addEventListener("focusin", (event) => {
+  if ((event.target as Element).closest(".app > nav, .app > aside, .app > header")) beside = true;
+});
 
 /** The rows of the place shown: `focus` the one in hand, `has` whether a key is one of them. */
 export function useRows(focus: string | null | undefined, has: (key: string) => boolean) {
@@ -27,6 +34,14 @@ export function useRows(focus: string | null | undefined, has: (key: string) => 
     /** For the element around the tree: Space and Delete are caught on the way down, before the
      * tree takes Space for selection. */
     around: {
+      // Focus coming in from beside, on the row in hand as before, is no selection to the tree, and
+      // the app would go on acting from the list the person has left.
+      onFocusCapture(event: FocusEvent) {
+        const key = rowKey(event);
+        const entered = beside && !isPlacing();
+        beside = false;
+        if (entered && key && has(key)) void send({ tag: "Focus", value0: key });
+      },
       onKeyDownCapture(event: KeyboardEvent) {
         const key = rowKey(event);
         if (!key || !has(key)) return;

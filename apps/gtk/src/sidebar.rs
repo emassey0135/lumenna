@@ -27,22 +27,33 @@ pub struct Sidebar {
     entries: RefCell<Vec<SidebarEntry>>,
     /// The app's landing count for the sidebar last drawn: focus moves when it goes up.
     landed: Cell<Option<u32>>,
+    /// Whether a row here was put in hand since the main list's last was.
+    acting: Cell<bool>,
 }
 
 impl Sidebar {
     pub fn new() -> Rc<Self> {
-        let sidebar = Rc::new(Self { tree: Tree::new(&lumenna_records::sentence_case(crate::words().places.clone())), entries: RefCell::new(Vec::new()), landed: Cell::new(None) });
+        let sidebar = Rc::new(Self { tree: Tree::new(&lumenna_records::sentence_case(crate::words().places.clone())), entries: RefCell::new(Vec::new()), landed: Cell::new(None), acting: Cell::new(false) });
         let weak = Rc::downgrade(&sidebar);
         sidebar.tree.connect_selected(move |index| {
             let (Some(sidebar), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
             let Some(entry) = index.and_then(|index| sidebar.entries.borrow().get(index).cloned()) else { return };
             // By what the window shows and not the last turn drawn, which may be from before the
             // move ahead of this one.
-            app.model.send(ShellEvent::Hold(Side::Sidebar, entry.key.clone()));
-            if let SidebarKind::Place(chosen) = entry.kind
-                && app.content_place().as_ref() != Some(&chosen)
+            if let SidebarKind::Place(chosen) = &entry.kind
+                && app.content_place().is_none_or(|shown| shown.id() != chosen.id())
             {
-                app.show_place(chosen);
+                app.show_place(chosen.clone());
+            }
+            // After the place opens, which puts its own list's row in hand.
+            sidebar.hold(&app, &entry);
+        });
+        // Come back to with no move made, the row there is in hand again.
+        let weak = Rc::downgrade(&sidebar);
+        sidebar.tree.connect_entered(move || {
+            let (Some(sidebar), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
+            if let Some(entry) = sidebar.selected() {
+                sidebar.hold(&app, &entry);
             }
         });
         let weak = Rc::downgrade(&sidebar);
@@ -141,6 +152,26 @@ impl Sidebar {
             && self.tree.selected() != Some(index)
         {
             self.tree.select_quietly(index);
+        }
+    }
+
+    /// Puts a row in hand here, for what is done next.
+    fn hold(&self, app: &App, entry: &SidebarEntry) {
+        app.model.send(ShellEvent::Hold(Side::Sidebar, entry.key.clone()));
+        self.acting.set(true);
+    }
+
+    /// The row selected, as what a command is for.
+    pub fn held(&self) -> Option<ActingOn> {
+        Some(ActingOn::Held(Side::Sidebar, self.selected()?.key))
+    }
+
+    /// Focus came into the main list: its row is in hand again, if one here was.
+    pub fn left(&self, app: &App) {
+        if self.acting.take()
+            && let Some(key) = app.model.current().0.focus
+        {
+            app.model.send(ShellEvent::Focus(key));
         }
     }
 

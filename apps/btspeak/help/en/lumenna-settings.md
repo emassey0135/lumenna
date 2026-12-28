@@ -22,7 +22,11 @@ On the Settings page itself, r turns this on or off. When it is on, a task you t
 
 Your paired devices and how syncing with each last went. Enter renames one. Its context menu has Rename, r, and, for every device but this one, Unpair, which leaves that device with what it already has; Control-D does the same.
 
-Its menu, M-Chord, has Sync now, s, and Pair a device, p. On Home, Sync now is n. To pair, start pairing on both devices. Choose Wait for the other device on both: on the same network they find each other. Otherwise choose Pair using this code on one, and type or paste the code the other shows. While waiting, Copy code puts this device's code on the clipboard, to paste on the other device, and Pair using this code gives up the wait and joins with a code instead. Both show three words: say yes only if they match.
+Its menu, M-Chord, has Sync now, n, and Pair a device, p. On Home, Sync now is n too. To pair two devices on the same network, choose Pair a device on both, then Find a device on this network on both. On different networks, or where they do not find each other, choose Wait with a code on one. On the other choose Pair using this code, and type or paste the code the first one shows.
+
+The code is 24 letters, in groups of four with a hyphen between them. Enter on it shows it alone, to read a letter at a time, and Copy code puts it on the clipboard, to paste on the other device. Typing it, capitals, hyphens and spaces do not matter.
+
+Both devices then show three words: say yes only if they are the same, in the same order. After a no, the device goes on looking, or waiting with the same code, and asks again when it meets another. While it looks, Wait with a code, w, does that instead. While it waits, Find a device on this network, p, does that instead, and Pair using this code takes the other device's code. Cancel stops.
 
 To keep in sync while Lumenna is not open, turn on Background reminders and sync, on the General page.
 

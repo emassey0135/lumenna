@@ -1,6 +1,8 @@
 package dev.emassey0135.lumenna.wear
 
+import dev.emassey0135.lumenna.offers
 import dev.emassey0135.lumenna.pairing
+import dev.emassey0135.lumenna.takesCode
 import dev.emassey0135.lumenna.appWords
 import dev.emassey0135.lumenna.on
 import dev.emassey0135.lumenna.SettingsPages
@@ -14,9 +16,12 @@ import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.SettingView
 import dev.emassey0135.lumenna.app.SettingKind
 import dev.emassey0135.lumenna.app.PairEvent
+import dev.emassey0135.lumenna.app.PairingView
+import dev.emassey0135.lumenna.app.PairingWords
 import dev.emassey0135.lumenna.app.DevicesEvent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -127,8 +132,20 @@ fun SettingsPageScreen(core: Core, id: String) {
 fun DevicesScreen(core: Core, navigator: Navigator) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(Unit) { app.send(ShellEvent.Devices(DevicesEvent.Show)) }
+    val context = LocalContext.current
+    val entry = LocalTextEntry.current
+    val pair = { event: PairEvent -> app.send(ShellEvent.Devices(DevicesEvent.Pair(event))) }
+    LaunchedEffect(Unit) {
+        // What pairing's sentences call this watch, which finds others on its network.
+        app.send(ShellEvent.PairingAs(appWords.thisDevice, true))
+        app.send(ShellEvent.Devices(DevicesEvent.Show))
+        // Not over one begun with a code given while the screens were closed ([deliver]).
+        if (entry?.answeredAlready(PAIRING_CODE) != true) pair(PairEvent.Open(deviceName(context)))
+    }
+    // Leaving the screen gives up, wherever on it the person was.
+    DisposableEffect(Unit) { onDispose { pair(PairEvent.Cancel) } }
     val devices = view?.devices
+    devices?.let { PairingQuestion(it.words, it.pairing) { number, matched -> pair(PairEvent.Answer(number, matched)) } }
     val lines by app.lines.collectAsState()
     WearList {
         item { Heading(SettingsPages.of("devices")?.title.orEmpty()) }
@@ -154,8 +171,27 @@ fun DevicesScreen(core: Core, navigator: Navigator) {
     }
 }
 
+/** The other device's code, as the input screen answers for it. */
+internal val PAIRING_CODE = AnswerTo(AnswerTo.What.CODE)
+
 /**
- * Pairing, as the app runs it: wait to be found, or join with a code; then compare the words.
+ * Whether the words both devices show match, over the devices wherever the list is, once for each
+ * [PairingView.number]: an answer is to the question it was pressed on, whatever is asked by then;
+ * a swipe answers nothing, and neither does its closing once the app asks no more.
+ */
+@Composable
+internal fun PairingQuestion(words: PairingWords, pairing: PairingView?, answer: (UInt, Boolean) -> Unit) {
+    val number = pairing?.number ?: return
+    key(number) {
+        AskDialog(
+            pairing.matching != null, words.matchTitle, pairing.matching, words.matchYes, words.matchNo,
+            closed = {}, no = { answer(number, false) },
+        ) { answer(number, true) }
+    }
+}
+
+/**
+ * Pairing, as the app runs it: look on this network, wait with a code, or join with one.
  * Every sentence and button is the core's (`pairingWords`), buttons in sentence case. The code
  * is asked for as a field is, by the system's input screen, and joined with once given.
  */
@@ -164,35 +200,26 @@ private fun PairingButtons(core: Core) {
     val app = core.app
     val view by app.view.collectAsState()
     val pairing = view?.devices?.pairing
-    val pair = { event: PairEvent -> app.send(ShellEvent.Devices(DevicesEvent.Pair(event))) }
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        // What pairing's sentences call this watch, which finds others on its network.
-        app.send(ShellEvent.PairingAs(appWords.thisDevice, true))
-        app.send(ShellEvent.Devices(DevicesEvent.Show))
-        pair(PairEvent.Open(deviceName(context)))
-    }
     // This screen stays open once a device is paired, which closes the app's pairing.
     val start = { events: Array<PairEvent> ->
         pairing(app.view.value?.devices?.pairing, deviceName(context), *events).forEach(app::send)
     }
     // Pairing's words come with the Devices page, in the watch's capitals.
     val words = view?.devices?.words ?: return
-    DisposableEffect(Unit) { onDispose { pair(PairEvent.Cancel) } }
     androidx.compose.foundation.layout.Column {
         Heading(words.title)
         Text(view?.devices?.pairingStatus.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         pairing?.mineLine?.let { Text(it) }
-        Button(onClick = { start(arrayOf(PairEvent.Wait)) }, enabled = pairing?.running != true, modifier = Modifier.fillMaxWidth(), label = { Text(words.wait) })
-        if (pairing?.running != true || pairing.waiting) {
-            TextFieldButton(words.theirCode, "") { code ->
+        words.find?.let { find ->
+            Button(onClick = { start(arrayOf(PairEvent.Find)) }, enabled = pairing.offers(finding = true), modifier = Modifier.fillMaxWidth(), label = { Text(find) })
+        }
+        Button(onClick = { start(arrayOf(PairEvent.Wait)) }, enabled = pairing.offers(finding = false), modifier = Modifier.fillMaxWidth(), label = { Text(words.wait) })
+        if (pairing.takesCode) {
+            // As it was given, where one was refused.
+            TextFieldButton(words.theirCode, pairing?.theirs.orEmpty(), to = PAIRING_CODE) { code ->
                 start(arrayOf(PairEvent.Code(code), PairEvent.Join))
             }
-        }
-        pairing?.question?.let { question ->
-            Text(question, Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            Button(onClick = { pair(PairEvent.Confirm(true)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchYes) })
-            Button(onClick = { pair(PairEvent.Confirm(false)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchNo) })
         }
     }
 }

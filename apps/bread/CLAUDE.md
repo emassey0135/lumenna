@@ -62,7 +62,13 @@ is the SDK's to reach.
   the core's buttons and never by a missing Snooze, since a timer run out has none but its Stop Timer;
   a sync says nothing. The app says each reminder due as well and leaves a `Notice` for it, which are
   both left out here (`state.rs`): the question or the toast has said it. A list has no title on a
-  reader, so what a filter found is a message; pairing's words are asked with `confirm` as they come.
+  reader, so what a filter found is a message; pairing's words are asked once for each new
+  `PairingView::number`, on a form of our own (`devices::ask_words`) since only the person closes a `confirm`: it closes,
+  answering nothing, once they are taken back, before the message saying why (a form closed under it would take it
+  away). `devices::answer`, the one place that sends `Answer`, sends the number shown. Every screen pushed over the
+  devices gives up a pairing there, as leaving them does (`devices::covered`). This reader's code opens in the viewer (`document`), to be read a letter at a time, and the other
+  device's is typed uncontracted, whatever braille the person types. The devices screen's
+  own letters (`button_letter`: Sync Now's, `find` and `wait`) press from any of its rows.
 - **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
   not, first back over the last day for what came due while it was off, and at the first look and
   hourly for an automatic backup. It never wakes a sleeping reader, nor keeps one awake: it takes no
@@ -112,7 +118,7 @@ runtime's run path (`build.rs`). `package.yaml` is the breadpkg recipe: its pipe
 `cargo bread build`, its menu step registers the app with bread-menu (`app_id`, an allocated
 activity), and its boot step starts it at boot. bread-menu's launcher passes the activity, name and
 D-Bus name (`BREAD_ACTIVITY`, `BREAD_APP_NAME`, `BREAD_SERVICE`), which `Options::from_env` reads.
-Its version is the workspace's with the package's own release after it (`0.1.0-9`), raised for every
+Its version is the workspace's with the package's own release after it (`0.1.0-11`), raised for every
 package built from a change, so opkg upgrades it; `records`' metadata test holds the rest of it to
 the workspace's. Install with `opkg install`; the menu row appears after a reboot. The app's log is
 `/tmp/lumenna-shell.log`.

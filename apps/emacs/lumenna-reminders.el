@@ -412,7 +412,8 @@ One the core cannot read is asked again, with the core's sentence first."
 (lumenna-define-keys lumenna-reminder-list-mode
   (:reminders
    ("a" (kinds "new") lumenna-reminders-add)
-   ("e" (kinds "edit") lumenna-act-edit)
+   ;; The core's Enter, which says of a default where it is changed.
+   ("e" (kinds "edit") lumenna-activate)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (provide 'lumenna-reminders)

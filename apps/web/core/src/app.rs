@@ -17,7 +17,6 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use boltffi::{data, export};
 use lumenna_records::{Completions, Syntax};
@@ -28,7 +27,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use lumenna_app::{Effect, Event, NetworkAnswer, NetworkRequest, Notice, SaveFile, ShellEvent, ViewModel};
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
-use lumenna_host::{Lumenna, Reach, SyncLoop};
+use lumenna_host::{Lumenna, PairingAnswers, PairingStep, Reach, SyncLoop};
 use lumenna_records::LumennaError;
 use lumenna_records::words::spoken;
 use wasm_bindgen_futures::spawn_local;
@@ -62,12 +61,10 @@ pub trait Listener: Send + Sync {
     fn turn(&self, turn: Turn);
 }
 
-/// What this browser's sync is doing: the loop while it runs, and whether a pairing in
-/// progress has been given up.
+/// What this browser's sync is doing: the loop while it runs.
 #[derive(Default)]
 pub(crate) struct Syncing {
     pub(crate) running: RefCell<Option<SyncLoop>>,
-    pub(crate) cancelled: Cell<bool>,
 }
 
 /// A backup for a folder: what it is called there, and the whole of it.
@@ -218,8 +215,8 @@ struct Runner {
     lumenna: Arc<Lumenna>,
     store: Store,
     syncing: Rc<Syncing>,
-    /// The pairing's question about the words, while it waits for the person.
-    confirm: RefCell<Option<oneshot::Sender<bool>>>,
+    /// The person's side of the last pairing asked for.
+    pairing: RefCell<Rc<PairingAnswers>>,
 }
 
 impl Runner {
@@ -228,11 +225,22 @@ impl Runner {
     async fn run(self: Rc<Self>, mut requests: UnboundedReceiver<(NetworkRequest, EffectResolver<NetworkAnswer>)>) {
         while let Some((request, resolver)) = requests.next().await {
             let runner = Rc::clone(&self);
-            spawn_local(async move { runner.answer(request, resolver).await });
+            // What is said of a pairing is taken here, in the order it is said, as the native
+            // runner takes it.
+            match &request {
+                NetworkRequest::Pair { .. } => runner.pairing.take().give_up(),
+                NetworkRequest::Confirm { number, matched } => {
+                    runner.pairing.borrow().answer(*number, *matched);
+                }
+                NetworkRequest::CancelPairing => runner.pairing.borrow().give_up(),
+                _ => {}
+            }
+            let answers = Rc::clone(&runner.pairing.borrow());
+            spawn_local(async move { runner.answer(request, resolver, &answers).await });
         }
     }
 
-    async fn answer(self: Rc<Self>, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>) {
+    async fn answer(&self, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>, answers: &PairingAnswers) {
         let answer = match request {
             NetworkRequest::StartSync => self.start_sync().await,
             NetworkRequest::SyncNow => self.sync_now().await,
@@ -243,27 +251,22 @@ impl Runner {
                     Err(error) => NetworkAnswer::Said(error.message().to_owned()),
                 }
             }
-            NetworkRequest::Pair { code, name } => {
+            NetworkRequest::Pair { by, name } => {
                 // A pairing answers more than once: its code, its words, how it ended.
-                let resolver = Rc::new(RefCell::new(resolver));
-                let answer = self.pair(Rc::clone(&resolver), code, name).await;
-                resolver.borrow_mut().resolve(answer);
-                return;
+                let tell = |step| {
+                    resolver.resolve(match step {
+                        PairingStep::Code(code) => NetworkAnswer::Code(code),
+                        PairingStep::Words { number, words } => NetworkAnswer::Words { number, words },
+                        PairingStep::Note(note) => NetworkAnswer::Note(note),
+                    });
+                };
+                NetworkAnswer::Paired(match self.lumenna.pair_async(by, Reach::Internet, name, "web".to_owned(), answers, tell).await {
+                    Ok(paired) => Ok(spoken(&paired.announcement, &paired.notices)),
+                    Err(error) => Err(error.message().to_owned()),
+                })
             }
-            NetworkRequest::Confirm(matched) => {
-                if let Some(answer) = self.confirm.borrow_mut().take() {
-                    let _ = answer.send(matched);
-                }
-                NetworkAnswer::Done
-            }
-            NetworkRequest::CancelPairing => {
-                self.syncing.cancelled.set(true);
-                // A pairing waiting on the words gives up too, as the native runner's does.
-                if let Some(answer) = self.confirm.borrow_mut().take() {
-                    let _ = answer.send(false);
-                }
-                NetworkAnswer::Done
-            }
+            // Taken as they were asked.
+            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };
         resolver.resolve(answer);
     }
@@ -302,43 +305,6 @@ impl Runner {
             Err(error) => NetworkAnswer::Said(error.message().to_owned()),
         }
     }
-
-    async fn pair(
-        self: &Rc<Self>,
-        resolver: Rc<RefCell<EffectResolver<NetworkAnswer>>>,
-        code: Option<String>,
-        name: String,
-    ) -> NetworkAnswer {
-        self.syncing.cancelled.set(false);
-        let showing = Rc::clone(&resolver);
-        let asking = Rc::clone(self);
-        let watching = Rc::clone(&self.syncing);
-        let paired = self
-            .lumenna
-            .pair_async(
-                code,
-                Reach::Internet,
-                name,
-                "web".to_owned(),
-                move |code| showing.borrow_mut().resolve(NetworkAnswer::Code(code)),
-                async move {
-                    while !watching.cancelled.get() {
-                        n0_future::time::sleep(Duration::from_millis(250)).await;
-                    }
-                },
-                move |words| async move {
-                    let (answer, answered) = oneshot::channel();
-                    *asking.confirm.borrow_mut() = Some(answer);
-                    resolver.borrow_mut().resolve(NetworkAnswer::Words(words));
-                    answered.await.unwrap_or(false)
-                },
-            )
-            .await;
-        NetworkAnswer::Paired(match paired {
-            Ok(paired) => Ok(spoken(&paired.announcement, &paired.notices)),
-            Err(error) => Err(error.message().to_owned()),
-        })
-    }
 }
 
 /// Opens the profile called `name`, creating it on first use — SQLite in OPFS, durable across
@@ -366,7 +332,7 @@ fn start(lumenna: &Arc<Lumenna>) -> Rc<Inner> {
         lumenna: Arc::clone(lumenna),
         store: store.clone(),
         syncing: Rc::default(),
-        confirm: RefCell::new(None),
+        pairing: RefCell::default(),
     });
     spawn_local(runner.run(asked));
     let (outbox, delivering) = unbounded();

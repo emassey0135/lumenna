@@ -24,19 +24,26 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   app leaves open). The tasks, the Blocks list and the day are one tree of rows (`rows.rs`:
   drawing, landing, keys, folding, the context menu), each view adding its own. The sidebar's
   selection is its held row when the app lands it there, else the place shown; moving through
-  it opens each place.
+  it opens each place, and only then holds its row (`Sidebar::hold`: opening one puts the list's
+  own row in hand). Focus coming into the sidebar with no move made holds its row again, and
+  coming into the main list hands commands back to that list's (`Sidebar::left`).
 - **A command that goes somewhere is the app's** (a place, a day's move, New Block: `Key(id)`),
-  and focus goes into the view when `view.went` goes up (`App::take_turn`). Focus in the list of a
-  place renamed elsewhere stays in it.
+  and focus goes into the view when `view.went` goes up (`App::take_turn`). A place is
+  the same place while its `id()` is, never its whole value: one renamed, here or elsewhere, keeps
+  its list, which is only called by its new name (`TaskList::rename`), with focus and a filter
+  being typed left alone, and two projects of one name are two places.
+- **The day and the Blocks list hold their rows and nothing else**: New Block, the day's moves and
+  Go to Day are the toolbar's over them (below), the menus' and their keys', never buttons of the
+  view's own as well.
 - **The menu bar, the tray's menu and the accelerators are the core's tables** (`menu.rs`:
   `keys::menus`, `keys::tray`, `keys::SHARED`). What is Windows' own: each command's number
   (`menu::NUMBERS`, which the UI tests post), its access key, Exit for Quit, the ellipsis where it
   `asks`, Cut, Copy, Paste and Select All, and the keys a control answers written beside its
   command (Enter, Delete, Alt+Enter). Their words are the core's all the same: every fixed word
   the app draws is `super::words()`, the core's `ShellWords` taken once (`win/mod.rs`). A command is run as its id (`App::run_command`): the
-  window's own, else `Key(id)`, a Task-menu row command `Details(Key)` away from a task list's
-  row. As a menu opens its items take the app's names and states (`ViewModel::commands`: Mark Not
-  Done), grey only where they act on what the app judged, and are enabled again as it closes,
+  window's own, else `Key(id)`, a row command with what it is for (`KeyOn`) while focus is in the
+  details or the places. As a menu opens its items take the app's names and states (`ViewModel::commands`, the
+  details' own `commands` while focus is there: Mark Not Done, Delete), grey only where they act on what the app judged, and are enabled again as it closes,
   since an accelerator does nothing while its item is grey. The tray adds the timer's control
   (`Device::timer_control`, `toggle_timer`) before Exit, named as the core reads it at the
   moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"),
@@ -112,7 +119,12 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   The store's own actions (`SettingsView::offered`, Erase Everything Deleted) are buttons on
   Export and Import after the rest, taken as the sheet opens, handed back with
   `ActOn(ActingOn::Settings, …)`, `offered_caption` under them and as each one's description;
-  their questions open over the sheet. Pairing (`pairing.rs`) is a dialog over `view.devices.pairing`, on the app's network. The
+  their questions open over the sheet. Pairing (`pairing.rs`) is a dialog over `view.devices.pairing`, on the app's network:
+  Find a Device and Wait with a Code are on while the view's `waiting` allows. The words are asked
+  about once for each `number`, the answer naming it (`PairEvent::Answer`), opening on the no, which
+  Enter gives; when they go by themselves the question is closed (`prompts::yes_or_no`, `close`)
+  and answers nothing, focus going back where it was, so what is under it is left as it is
+  meanwhile. Its tests pair with `lum pair` by code and never press Find, which would look on the network. The
   shortcuts from anywhere, this PC's alone, stay the window's.
 - **Opening at sign-in is the app's background setting** (`background`, `WindowsSignIn`): the
   General page's box and the hint under it are the row's words, its toggle `SettingsEvent::Set`;
@@ -219,9 +231,11 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   in short (`offered`, a list's by place in `ListView::offered`) by kind, and run them as the
   app's with `ActOn`, the keys excepted. A trashed task's Erase Permanently is its menu's and
   the Task menu's alone, with no accelerator. The Task menu acts on the details' task where focus is
-  there (`KeyOn(ActingOn::Details, id)`, named and greyed by `DetailsView::commands`), and on the row
-  in hand from anywhere else (`Key(id)`), the day's and the Blocks list's too. A row the tree folds by a click is put in hand to fold it, and the
-  selected row put back after (`actions::fold`). The details pane's buttons are Save and the
+  there (`KeyOn(ActingOn::Details, id)`, named and greyed by `DetailsView::commands`; that task is
+  kept shown first, `Detail::keep`, so Mark Done twice never reaches the next one), on
+  the place in hand where it is in the sidebar, and on the row in hand from anywhere else
+  (`Key(id)`), the day's and the Blocks list's too. A row the tree folds by a click is put in hand
+  to fold it, and the selected row put back after (`actions::fold`). The details pane's buttons are Save and the
   task's `primary` actions as it offers them now (made again only when they change), then
   Actions, a menu of every one; its words and its lines besides the form (`Lines::details`) are
   the core's (`details_words`).

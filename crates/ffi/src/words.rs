@@ -167,6 +167,14 @@ pub fn time_typed(text: String) -> Option<String> {
     lumenna_records::fields::time_typed(&text)
 }
 
+/// `bar` without the commands done to a row (`braille::off_the_rows`): for a menu opened with the
+/// cursor on one of the screen's own actions, as Home lists them. What is picked from it is sent
+/// with `ActingOn::ScreenAction`.
+#[export]
+pub fn braille_off_the_rows(bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+    lumenna_app::braille::off_the_rows(bar)
+}
+
 /// How long, in words: "1 hour 30 minutes".
 #[export]
 pub fn duration_words(minutes: u32) -> String {

@@ -85,8 +85,12 @@ pub struct Lumenna {
     /// Whether the proposal and a reminder list are shown.
     pub proposal_shown: bool,
     pub reminders_shown: bool,
-    /// Whether pairing's words have been asked about, until they are answered.
-    pub words_asked: bool,
+    /// The question about pairing's words last asked, by its number: each is asked once.
+    pub words_asked: Option<u32>,
+    /// The form asking it, while it is up.
+    pub words_form: Option<(u32, FormKey)>,
+    /// How many devices screens are up.
+    pub devices_open: u32,
     /// Reminders due already shown, by id.
     pub notified: Vec<String>,
     /// The questions a reminder due asked that are not answered yet.
@@ -103,6 +107,9 @@ pub struct Lumenna {
     pub looks: u32,
     /// This app's activity, which a reminder's answer brings to the front.
     pub activity: i32,
+    /// What was sent, for a test to see: a pairing's answer shows nowhere else.
+    #[cfg(test)]
+    pub sent: RefCell<Vec<ShellEvent>>,
 }
 
 impl Lumenna {
@@ -151,7 +158,9 @@ impl Lumenna {
             settings_open: 0,
             proposal_shown: false,
             reminders_shown: false,
-            words_asked: false,
+            words_asked: None,
+            words_form: None,
+            devices_open: 0,
             notified: Vec::new(),
             questions: Vec::new(),
             questions_asked: 0,
@@ -160,6 +169,8 @@ impl Lumenna {
             looked: jiff::Timestamp::now(),
             looks: 0,
             activity,
+            #[cfg(test)]
+            sent: RefCell::default(),
         })
     }
 
@@ -177,6 +188,8 @@ impl Lumenna {
 
     /// Sends what the person did.
     pub fn send(&self, event: ShellEvent) {
+        #[cfg(test)]
+        self.sent.borrow_mut().push(event.clone());
         self.app.send(event);
     }
 
@@ -400,6 +413,7 @@ impl Lumenna {
 
     /// Shows `screen` over the others.
     pub fn push(&mut self, ui: &mut Ctx<Lumenna>, screen: impl bread_ui::Screen<Lumenna> + 'static) {
+        crate::devices::covered(self, ui);
         let key = ui.push(screen);
         // Until it says which list it shows, as it comes to the front.
         self.front = None;

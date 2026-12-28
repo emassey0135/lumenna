@@ -34,6 +34,10 @@ interface Given {
   /** Those an erasure left because removing them failed (a file another program held), which
    * every look tries again until they are gone. */
   left: string[];
+  /** Whether it was left for another with an erasure still owed there, which could not be read. */
+  owed?: boolean;
+  /** Whether it has been said that it may still hold what was erased. */
+  told?: boolean;
 }
 
 const DATABASE = "lumenna-backups";
@@ -42,6 +46,7 @@ const key = (name: string) => (profile === "default" ? name : `${name}:${profile
 const FOLDER = key("folder");
 const OF = key("backed-up-of");
 const LEFT = key("erasure-left");
+const TOLD = key("erasure-told");
 /** The folders given before the one chosen now. */
 const BEFORE = key("folders-before");
 
@@ -70,10 +75,10 @@ let held: { chosen?: Given; before: Given[] } | undefined;
 
 async function given(): Promise<{ chosen?: Given; before: Given[] }> {
   if (held) return held;
-  const [folder, of, left, before] = await handles("readonly", (store) => [FOLDER, OF, LEFT, BEFORE].map((name) => store.get(name)));
+  const [folder, of, left, told, before] = await handles("readonly", (store) => [FOLDER, OF, LEFT, TOLD, BEFORE].map((name) => store.get(name)));
   return (held ??= {
     // Backups taken before generations were kept are of the first, as the store's history was.
-    chosen: folder.result && { folder: folder.result, of: of.result ?? "", left: left.result ?? [] },
+    chosen: folder.result && { folder: folder.result, of: of.result ?? "", left: left.result ?? [], told: told.result },
     before: before.result ?? [],
   });
 }
@@ -86,6 +91,7 @@ async function keep(): Promise<void> {
     else store.delete(FOLDER);
     store.put(chosen?.of ?? "", OF);
     store.put(chosen?.left ?? [], LEFT);
+    store.put(chosen?.told ?? false, TOLD);
     store.put(before, BEFORE);
   });
 }
@@ -165,6 +171,7 @@ async function leave(now: { chosen?: Given; before: Given[] }): Promise<void> {
       chosen.of = generation;
     }
   }
+  chosen.owed = chosen.of !== generation;
   now.before.push(chosen);
   now.chosen = undefined;
 }
@@ -252,6 +259,47 @@ async function followErasure(): Promise<string | undefined> {
   return undefined;
 }
 
+const listening = new Set<() => void>();
+
+/** Calls `then` whenever a folder comes to be known to hold what was erased, or no longer to. */
+export function onErased(then: () => void): () => void {
+  listening.add(then);
+  return () => void listening.delete(then);
+}
+
+/** The folders said to hold, perhaps, backups of what was erased, by name. One no longer backed up
+ * to can be forgotten, as one gone for good has to be: nothing there is looked for or said again. */
+export async function holdingErased(): Promise<{ name: string; forget?: () => Promise<void> }[]> {
+  const { chosen, before } = await given();
+  const forget = (one: Given) => () =>
+    inTurn(async () => {
+      const now = await given();
+      now.before = now.before.filter((other) => other !== one);
+      await keep();
+    });
+  return [...(chosen ? [chosen] : []), ...before]
+    .filter((one) => one.told)
+    .map((one) => ({ name: one.folder.name, forget: one === chosen ? undefined : forget(one) }));
+}
+
+/** Says of each folder an erasure could not be followed in that it may still hold what was erased,
+ * once, when that is found: nothing else would tell the person that it is there. */
+function tellOfErased(): Promise<void> {
+  return inTurn(async () => {
+    const { chosen, before } = await given();
+    const all = [...(chosen ? [chosen] : []), ...before];
+    if (all.length === 0) return;
+    const generation = await core.generation();
+    const holds = (one: Given) => one.left.length > 0 || (one === chosen ? one.of !== generation : Boolean(one.owed));
+    const changed = all.filter((one) => holds(one) !== Boolean(one.told));
+    if (changed.length === 0) return;
+    for (const one of changed) one.told = holds(one);
+    await keep();
+    for (const one of changed) if (one.told) say(await core.erasedMayBeIn(one.folder.name));
+    for (const then of listening) then();
+  });
+}
+
 /** Whether the last backup taken by itself failed, which is said once until one is taken. */
 let failing = false;
 
@@ -265,6 +313,8 @@ async function byItself(work: () => Promise<string | undefined>): Promise<void> 
     if (failing) return;
     failing = true;
     say(await core.backupFailed(error instanceof Error ? error.message : ""));
+  } finally {
+    await tellOfErased().catch(() => undefined);
   }
 }
 

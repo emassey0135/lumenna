@@ -74,13 +74,42 @@ that goes there names it, and the day's buffer is its group's."
     ("Review" (lumenna-word '(command "go-review")))
     ("Report" (lumenna-word '(command "go-report")))
     ("Today" (lumenna-word '(group "day")))
-    ((pred (lambda (p) (plist-get p :Project))) (plist-get place :Project))
-    ((pred (lambda (p) (plist-get p :Label))) (plist-get place :Label))
-    ((pred (lambda (p) (plist-get p :Filter))) (plist-get (plist-get place :Filter) :name))
+    ;; A project, a label or a saved filter: (:Project (:id ID :name NAME)).
+    ((pred consp) (plist-get (cadr place) :name))
     (_ (format "%s" place))))
 
 (defvar-local lumenna--place nil
   "The place this buffer was opened on, as the app names it.")
+
+(defun lumenna--same-place-p (a b)
+  "Whether A and B, as the app names places, are one place.
+A project, a label or a saved filter is known by its identifier: two can share
+a name, and one renamed is still itself."
+  (if (and (consp a) (consp b))
+      (and (eq (car a) (car b)) (equal (plist-get (cadr a) :id) (plist-get (cadr b) :id)))
+    (equal a b)))
+
+(defun lumenna--place-buffer-name (place)
+  "The name of PLACE's buffer, its own though another place has its name.
+The buffer showing a project, label or saved filter already is renamed as the
+place now is; a second of one name is told from the first as Emacs tells
+buffers, by a number."
+  (let* ((name (lumenna--buffer-name (lumenna--place-title place)))
+         (showing (and (consp place)
+                       (seq-find (lambda (buffer)
+                                   (and (buffer-local-value 'lumenna--place buffer)
+                                        (lumenna--same-place-p place (plist-get (buffer-local-value 'lumenna--view buffer) :place))))
+                                 (buffer-list))))
+         (named (get-buffer name)))
+    (cond (showing
+           (with-current-buffer showing
+             (unless (string-match-p (concat "\\`" (regexp-quote name) "\\(?:<[0-9]+>\\)?\\'") (buffer-name))
+               (rename-buffer name t))
+             (buffer-name)))
+          ;; Another place's, or a list searched for by that name.
+          ((and named (if (consp place) t (consp (buffer-local-value 'lumenna--place named))))
+           (generate-new-buffer-name name))
+          (t name))))
 
 (declare-function lumenna-today "lumenna-day" ())
 (declare-function lumenna-blocks-mode "lumenna-day" ())
@@ -93,7 +122,7 @@ A buffer that shows it already is shown again."
     (let ((mode (pcase place ("Trash" #'lumenna-trash-mode) ("Review" #'lumenna-review-mode)
                   ("Blocks" #'lumenna-blocks-mode) ("Report" #'lumenna-report-mode)
                   ("Upcoming" #'lumenna-upcoming-mode) (_ #'lumenna-tasks-mode)))
-          (name (lumenna--buffer-name (lumenna--place-title place))))
+          (name (lumenna--place-buffer-name place)))
       (lumenna--show-screen name mode (list (list :Open place)))
       (setq lumenna--place place))))
 

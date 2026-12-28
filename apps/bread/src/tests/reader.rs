@@ -47,11 +47,15 @@ pub struct Shown {
 pub struct Reader {
     pub stack: Vec<Shown>,
     pub said: Vec<String>,
+    /// The messages taken off the display with a screen closed under them, before their time.
+    pub lost: Vec<String>,
     pub toasts: Vec<String>,
     /// System questions and messages, by id: the text and the two answers.
     pub system: Vec<SystemDialog>,
     /// What the person typed or chose in a form's controls and in a line, by control.
     pub texts: HashMap<(u32, u32), String>,
+    /// The lines typed a letter at a time whatever braille the person types, by label.
+    pub uncontracted: Vec<String>,
     pub choices: HashMap<(u32, u32), usize>,
     pub toggles: HashMap<(u32, u32), bool>,
     pub value: String,
@@ -178,7 +182,10 @@ impl Native for Reader {
     fn toggle(&self, screen: ScreenId, id: u32) -> Result<bool> {
         Ok(self.toggles.get(&(screen.0, id)).copied().unwrap_or(false))
     }
-    fn add_text(&mut self, screen: ScreenId, id: u32, label: &str, value: &str, _flags: TextFlags) -> Result<()> {
+    fn add_text(&mut self, screen: ScreenId, id: u32, label: &str, value: &str, flags: TextFlags) -> Result<()> {
+        if flags.uncontracted {
+            self.uncontracted.push(label.to_owned());
+        }
         self.texts.insert((screen.0, id), value.to_owned());
         self.control(screen, id, "line", label);
         Ok(())
@@ -228,7 +235,8 @@ impl Native for Reader {
     }
     fn pop(&mut self, screen: ScreenId) -> Result<()> {
         if let Some(at) = self.stack.iter().position(|s| s.id == screen) {
-            self.stack.truncate(at);
+            let gone = self.stack.split_off(at);
+            self.lost.extend(gone.into_iter().skip(1).filter(|s| s.kind == Kind::Message).map(|s| s.title));
         }
         Ok(())
     }

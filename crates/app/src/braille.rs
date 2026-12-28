@@ -109,9 +109,11 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
 const PAGE_LETTERS: &[(&str, &str)] =
     &[("general", "g"), ("planning", "p"), ("reminders", "m"), ("devices", "d"), ("backups", "b"), ("export", "e"), ("energy", "n")];
 
-/// The letter of each settings page's button, by `SettingsButton::id`.
+/// The letter of each settings page's button, by `SettingsButton::id`, and of pairing's two ways on
+/// the devices screen that button opens: `find` keeps Pair a Device's own letter, the way most take,
+/// and `wait` has its W, which nothing else there has.
 const BUTTON_LETTERS: &[(&str, &str)] =
-    &[("sync-now", "n"), ("pair", "p"), ("back-up", "b"), ("restore-backup", "r"), ("import", "i")];
+    &[("sync-now", "n"), ("pair", "p"), ("find", "p"), ("wait", "w"), ("back-up", "b"), ("restore-backup", "r"), ("import", "i")];
 
 /// The letter of each of a reminder's buttons, by `DueButton::id`. Dismiss is the delete keys'.
 const DUE_LETTERS: &[(&str, &str)] = &[("carry", "f"), ("replan", "p"), ("stop", "t"), ("low", "l"), ("snooze", "z")];
@@ -515,6 +517,18 @@ pub fn offered_now(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<Lette
         .collect()
 }
 
+/// [`offered_now`] while focus is in the task's details, a page of their own over the place: what
+/// its commands are for is that task (`DetailsView::commands`), whatever row is in hand beneath.
+#[must_use]
+pub fn offered_in_details(bar: Vec<LetteredMenu>, view: &crate::ViewModel) -> Vec<LetteredMenu> {
+    let mut view = view.clone();
+    view.focus = None;
+    if let Some(details) = &view.details {
+        view.commands.clone_from(&details.commands);
+    }
+    offered_now(bar, &view)
+}
+
 /// `bar` without the commands done to a row, for a cursor on none: one of the screen's own actions
 /// listed among its rows ([`ActingOn::ScreenAction`](crate::ActingOn::ScreenAction)). `offered_now`
 /// goes by the row last in hand, which is no longer the one the person is on.
@@ -797,6 +811,16 @@ mod tests {
             assert_eq!(braille_letter(bits), Some(letter));
             assert!(seen.insert(bits), "{letter} shares its dots");
         }
+    }
+
+    #[test]
+    fn the_devices_screens_letters_are_each_its_own() {
+        let buttons = ["sync-now", "find", "wait"].map(|id| button_letter(id).unwrap());
+        assert_eq!(buttons, ["n", "p", "w"]);
+        let rows = [K::Rename, K::Unpair].map(action_letter);
+        let every: std::collections::BTreeSet<&str> = buttons.into_iter().chain(rows.into_iter().flatten()).collect();
+        assert_eq!(every.len(), buttons.len() + rows.iter().flatten().count(), "{every:?}");
+        assert!(every.is_disjoint(&["undo", "redo"].map(|id| command_letter(id).unwrap()).into()), "{every:?}");
     }
 
     #[test]

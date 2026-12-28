@@ -11,7 +11,7 @@ import { Button, Collection, Tree, TreeItem, TreeItemContent } from "react-aria-
 import type { Key, Selection } from "react-aria-components";
 import type { ShortAction, SidebarEntry, Place } from "./core";
 import { ActionKind, Side } from "./core";
-import { actOn, byKind, isDelete, keyOn, rowHeld } from "./actions";
+import { actOn, byKind, isDelete, keyOn, placeId, rowHeld } from "./actions";
 import { rowKey } from "./landing";
 import { asksForMenu, RowMenu } from "./RowMenu";
 import { send } from "./session";
@@ -23,7 +23,7 @@ import { words } from "./words";
 
 /** What identifies a place's entry across reloads. */
 export function placeKey(entries: SidebarEntry[], place: Place): string | undefined {
-  return entries.find((entry) => entry.kind.tag === "Place" && JSON.stringify(entry.kind.value0) === JSON.stringify(place))?.key;
+  return entries.find((entry) => entry.kind.tag === "Place" && placeId(entry.kind.value0) === placeId(place))?.key;
 }
 
 /** What identifies an entry across reloads: the app's key, which its row in hand is named by. */

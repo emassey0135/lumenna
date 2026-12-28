@@ -112,6 +112,13 @@ class ReminderScreenTest {
         rule.waitForIdle()
     }
 
+    /** The line of the question open, answered with [text]. */
+    private fun answer(text: String) {
+        val asked = rule.runOnIdle { core.app.view.value!!.asking!!.question } as dev.emassey0135.lumenna.app.Question.Text
+        replace(asked.label, text)
+        button(asked.yes)
+    }
+
     @Test
     fun aBlocksRemindersAreItsDefaultsUntilOneOfItsOwnIsAddedAndRemoved() {
         seed { it.addBlock(newBlock(title = "Deep work", at = "9:00", minutes = 90u, date = "today", kind = "work", repeat = null)) }
@@ -132,6 +139,15 @@ class ReminderScreenTest {
         row("When it ends").assertExists()
         rule.onNode(isHeading() and hasText("1 reminder")).assertExists()
         assertTrue(row("5 minutes before it starts").let { runCatching { it.assertExists() }.isFailure })
+
+        // Changed where it stands, by its action and by a tap, which is Enter.
+        act("When it ends", "Change time")
+        answer("10m before start")
+        row("10 minutes before it starts").performClick()
+        rule.waitForIdle()
+        answer("at end")
+        row("When it ends").assertExists()
+        rule.onNode(isHeading() and hasText("1 reminder")).assertExists()
 
         act("When it ends", "Remove reminder")
         rule.onNode(isHeading() and hasText("1 reminder, the defaults")).assertExists()

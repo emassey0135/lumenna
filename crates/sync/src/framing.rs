@@ -25,10 +25,16 @@ pub(crate) async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[
 }
 
 pub(crate) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Vec<u8>> {
+    read_frame_within(reader, MAX_FRAME).await
+}
+
+/// As [`read_frame`], for a message known to be no longer than `most`: what a device nobody has
+/// vouched for yet may have this one hold.
+pub(crate) async fn read_frame_within<R: AsyncRead + Unpin>(reader: &mut R, most: usize) -> Result<Vec<u8>> {
     let mut length = [0u8; 4];
     reader.read_exact(&mut length).await?;
     let length = u32::from_be_bytes(length) as usize;
-    if length > MAX_FRAME {
+    if length > most {
         return Err(SyncError::Protocol(format!("a message of {length} bytes, over the limit")));
     }
     let mut bytes = vec![0u8; length];

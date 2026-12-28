@@ -328,6 +328,12 @@ pub fn sync_stopped() -> String {
     "Syncing has stopped.".to_owned()
 }
 
+/// What is said beside a device just paired when its first sync failed, and why.
+#[must_use]
+pub fn first_sync_unfinished(why: &str) -> String {
+    format!("The first sync did not finish: {why}. It is tried again the next time the two sync.")
+}
+
 /// What is said as a round of syncing starts.
 #[must_use]
 pub fn syncing() -> String {
@@ -636,6 +642,13 @@ pub fn place_actions(sentence: bool) -> String {
 #[must_use]
 pub fn reminders_on_here(on: bool, this_device: &str) -> String {
     format!("Reminders are {} in {this_device}", if on { "on" } else { "off" })
+}
+
+/// The same where the choice could not be kept, so it goes with the page: "Reminders are off in
+/// this browser, but only until Lumenna is closed: the choice could not be saved."
+#[must_use]
+pub fn reminders_on_until_closed(on: bool, this_device: &str) -> String {
+    format!("{}, but only until Lumenna is closed: the choice could not be saved.", reminders_on_here(on, this_device))
 }
 
 /// Where reminders come only while Lumenna is open: what a browser tab adds to the setting's hint.

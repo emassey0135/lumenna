@@ -76,7 +76,7 @@ use lumenna_core::snapshot::Snapshot;
 use lumenna_store::Store;
 
 pub use lumenna_records::{
-    unsayable_repeat_note, FieldKind, FormField, PairingWords, ProposalWords, block_form, pairing_words, proposal_words, sentence_case,
+    unsayable_repeat_note, FieldKind, FormField, PairBy, PairingNote, PairingWords, ProposalWords, block_form, pairing_words, proposal_words, sentence_case,
     task_form,
 };
 pub use lumenna_records::{TaskHistory, UrgencyTerm};
@@ -94,7 +94,7 @@ pub use settings::{parse_every, parse_keep};
 #[cfg(feature = "link")]
 pub use link::PhoneLink;
 #[cfg(feature = "sync")]
-pub use sync::{PairingPrompt, SyncListener, SyncLoop};
+pub use sync::{PairingAnswers, PairingStep, SyncListener, SyncLoop};
 #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
 pub use sync::{LinkStream, SyncService};
 pub use types::*;

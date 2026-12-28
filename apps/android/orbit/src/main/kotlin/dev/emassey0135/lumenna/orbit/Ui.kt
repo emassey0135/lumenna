@@ -30,6 +30,8 @@ import dev.emassey0135.lumenna.app.firstLetter
 import dev.emassey0135.lumenna.app.noRowStartsWith
 import dev.emassey0135.lumenna.app.nothingOnLetter
 import dev.emassey0135.lumenna.app.KeyDevice
+import dev.emassey0135.lumenna.app.letterEvent
+import dev.emassey0135.lumenna.isPlace
 import dev.emassey0135.lumenna.app.LetterPress
 import dev.emassey0135.lumenna.app.letterPress
 import dev.emassey0135.lumenna.app.pressInstead
@@ -198,8 +200,8 @@ abstract class AppList : ListScreen("", { emptyList() }, ""), AppScreen {
 
     /**
      * Space (or Dot 8) with a letter: a row's own letter, this screen's, a screen action this app
-     * runs itself; then on the app's own lists the core's `Letter` on the row in hand (D the delete
-     * key, which the core's table does not have). Elsewhere the stack's actions of that letter.
+     * runs itself; then on the app's own lists the core's of that letter (`letter_event`: D the
+     * delete key). Elsewhere the stack's actions of that letter.
      */
     override fun letter(letter: Char): Boolean {
         val text = letter.toString()
@@ -215,9 +217,9 @@ abstract class AppList : ListScreen("", { emptyList() }, ""), AppScreen {
             }
         }
         if (lands == Lands.NONE) return false
-        // The app acts on the row in hand: a list beside the main one's is held first, so it answers there.
-        currentRow?.let { moved(it) }
-        host.send(if (text == "d") ShellEvent.Key("delete") else ShellEvent.Letter(text))
+        // The row under the cursor, by its key: one of Home's own actions is no place, though the
+        // app's row in hand there is one still.
+        host.send(currentRow?.let { letterEvent(KeyDevice.ORBIT_SPEAK, text, it.on ?: ActingOn.ScreenAction) } ?: ShellEvent.Letter(text))
         return true
     }
 
@@ -406,6 +408,7 @@ class Ui(
         val landedSide = sideLanded()
         landing = view.landing
         stack.batch { follow() }
+        app.putDetailsAway(formOpen = stack.screens.any { it is DetailsScreen })
         // A list behind the screen on top landing says nothing: it isn't what is shown.
         val landed = when ((stack.top as? AppScreen)?.lands) {
             Lands.MAIN -> moved
@@ -448,7 +451,7 @@ class Ui(
 
     /**
      * Where the app went: Home left for a place (Enter, a letter, What Should I Work On?) shows that
-     * place over Home, and the app moving from the place shown (a project renamed or deleted) shows
+     * place over Home, and the app moving from the place shown (a project deleted) shows
      * where it went in its stead; a day it goes to (today from anywhere, a day of Upcoming's) over it.
      * A place a command or a way in from outside went to (`ViewModel::went`: a launch, the timer's
      * notification, a reminder's block) comes out from under the pages over it, being what was asked for.
@@ -457,7 +460,7 @@ class Ui(
         val home = v.home != null
         val place = v.place
         val left = wasHome && !home
-        val moved = lastPlace != null && place != lastPlace
+        val moved = lastPlace != null && !(place isPlace lastPlace)
         wasHome = home
         lastPlace = place
         val went = v.went != lastWent || bringing
@@ -472,9 +475,9 @@ class Ui(
             showing is HomeScreen && left -> stack.insert(adopt(screenFor(place)), above = showing)
             // A day shown from a list (Upcoming's day or block) goes over the list, so Back comes
             // back to it; any other place takes the place of the one left, which may be gone.
-            showing is ShowsPlace && moved && showing.place != place && place is dev.emassey0135.lumenna.app.Place.Today ->
+            showing is ShowsPlace && moved && !(showing.place isPlace place) && place is dev.emassey0135.lumenna.app.Place.Today ->
                 stack.insert(adopt(screenFor(place)), above = showing)
-            showing is ShowsPlace && moved && showing.place != place -> stack.replace(showing, adopt(screenFor(place)))
+            showing is ShowsPlace && moved && !(showing.place isPlace place) -> stack.replace(showing, adopt(screenFor(place)))
         }
         // The lowest first, so that only the place itself comes to the top: a page closed over another would open that one again.
         if (went) stack.screens.filter { (it as? AppScreen)?.page == true }.forEach(stack::close)
@@ -482,7 +485,7 @@ class Ui(
 
     private fun screenFor(place: dev.emassey0135.lumenna.app.Place): Screen =
         if (place is dev.emassey0135.lumenna.app.Place.Today) DayScreen()
-        else PlaceScreen(place, view.sidebar.firstOrNull { (it.kind as? dev.emassey0135.lumenna.app.SidebarKind.Place)?.field0 == place }?.title.orEmpty())
+        else PlaceScreen(place, view.sidebar.firstOrNull { (it.kind as? dev.emassey0135.lumenna.app.SidebarKind.Place)?.field0 isPlace place }?.title.orEmpty())
 
     /** The screens the app has open: a question, the block form, a proposal, a reminder list. */
     private fun follow() {
@@ -495,6 +498,7 @@ class Ui(
             stack.close(screen)
         }
         followRinging(v)
+        followPairing(v)
         v.asking?.let { asking ->
             // Open already, under something it opened (its completions).
             if (stack.screens.any { (it as? AskingScreen)?.number == asking.number } && stack.top !is AskingScreen) return
@@ -538,6 +542,16 @@ class Ui(
         if (stack.screens.none { it is RingingScreen && it.id == come.id }) push(RingingScreen(come.id, come.fromBackground))
     }
 
+    /** The words of a pairing begun here, asked about once for each question: one given up is not asked again before the app has let it go. */
+    private var pairingAsked: UInt? = null
+
+    private fun followPairing(v: ViewModel) {
+        val pairing = v.devices?.pairing?.takeIf { it.matching != null } ?: return run { pairingAsked = null }
+        if (pairing.number == pairingAsked || stack.screens.none { it is PairingScreen }) return
+        pairingAsked = pairing.number
+        push(PairingQuestionScreen(pairing.number))
+    }
+
     /** Settings were left here, and the app has not yet said they are closed. */
     var settingsClosed = false
 
@@ -550,17 +564,21 @@ class Ui(
      */
     fun menuBar(screen: AppList): MenuBar {
         val row = screen.currentRow
+        // A command chosen acts on this row, and the menu names each for it: come back to from a list
+        // beside it, the app would have that list's in hand yet.
+        row?.let(screen::moved)
         val home = screen is HomeScreen
         val place = if (home) null else view.place
-        val on = row?.on
+        // A row that is none of the app's is one of Home's own actions.
+        val on = row?.let { it.on ?: ActingOn.ScreenAction }
         val offered = row?.offered.orEmpty().takeIf { on != null }.orEmpty()
         val bar = if (row != null && offered.isNotEmpty()) brailleMenuBarOnRow(place, home, true, row.title ?: row.text, offered)
         else brailleMenuBar(place, home, true)
         val hot = mutableMapOf<Char, () -> Unit>()
-        val items = menuBarItems(app.offeredNow(bar), ::withLetter, hot) { item ->
+        val items = menuBarItems(app.offeredNow(bar, on), ::withLetter, hot) { item ->
             // A row's menu holds its actions, handed back as offered; any other a command.
             val action = item.action
-            if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id)
+            if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id, on)
         }
         return MenuBar(items, hot)
     }

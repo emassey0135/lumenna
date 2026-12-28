@@ -1,8 +1,14 @@
 package dev.emassey0135.lumenna
 
 import androidx.compose.ui.test.IdlingResource
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import dev.emassey0135.lumenna.app.ActingOn
+import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.NewBlock
+import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.ReplanPins
+import dev.emassey0135.lumenna.app.ShellEvent
+import dev.emassey0135.lumenna.app.Side
 
 // What the tests seed with and wait on.
 
@@ -19,4 +25,23 @@ val noPins = ReplanPins(emptyList(), emptyList(), emptyList(), emptyList())
  */
 fun stillApp(core: Core) = object : IdlingResource {
     override val isIdleNow: Boolean get() = core.still
+}
+
+/** The answer that does what [question] asks before doing: its first choice, else Yes. */
+internal fun confirming(question: Question): Answer = when (question) {
+    is Question.Choose -> Answer.Picked(question.answers.first().id, null)
+    else -> Answer.Yes
+}
+
+/** What another app or process does to [project] in [directory]'s store: [key] on its row in the sidebar, and the [answer] to what it asks. */
+internal fun ComposeTestRule.elsewhere(directory: java.io.File, project: String, key: String, answer: (Question) -> Answer) {
+    val other = Core(directory)
+    waitUntil(5_000) { other.still && other.app.view.value?.sidebar?.isNotEmpty() == true }
+    runOnIdle {
+        val held = other.app.view.value!!.sidebar.first { it.title == project }
+        other.app.send(ShellEvent.KeyOn(ActingOn.Held(Side.SIDEBAR, held.key), key))
+    }
+    waitUntil(5_000) { other.still && other.app.view.value!!.asking != null }
+    runOnIdle { other.app.send(ShellEvent.Answer(answer(other.app.view.value!!.asking!!.question))) }
+    waitUntil(5_000) { other.still && other.app.view.value!!.sidebar.none { it.title == project } }
 }

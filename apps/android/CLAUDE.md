@@ -219,6 +219,18 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   the tabs are a rail. `LumennaTest`, `NewTaskTest` and `ReminderScreenTest` show the app at a
   phone's width (`PhoneWidth`), so they run on the desktop-sized emulator too; `SidebarTest`
   and `KeyboardTest` are the wide window's.
+- **The phone and the watch reopen on the screens the person had open**, once Android closed the
+  app or made the activity again: each screen is saved as the core's route (`Screen.route()`,
+  `route_id`), or by a name of its own where the core has none (`OWN`), and asked of the core again
+  as it opens (`Reopening.kt`, `App::reopened`), so a project renamed meanwhile is open under its new
+  name, and one deleted is not, nor what was over it. What the app no longer holds in a new process
+  (a filter, a question, quick add) is not shown as if it did. `recreate(Core(directory))` in
+  `RecreationTest` is the first case, `recreate()` the second.
+- **Places are compared by their record** (`isPlace`), never whole or by title: two can share a
+  name, and a rename changes the place's name and not the place. A list or task whose record is gone
+  (`AppModel.isGone`) closes its screen.
+- **In a task's details a command is that task's** (`KeyOn(Details, id)`), while focus is in them;
+  anywhere else it is the row in hand's.
 - **A wide window** shows a screen beside the one it was opened from (`Navigator`'s depth: a
   row chosen in the parent replaces the child rather than stacking). F6 moves between the tabs
   and panes, back onto the row a pane was left on (`Pane`): Compose's `saveFocusedChild` keeps
@@ -228,15 +240,24 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   checks them in the wide layout for real. The desktop system images end at API 34:
   `desktop_medium` on 36 is a large screen without freeform windows. A real Googlebook
   (Android 17) has those, a title bar per window, and no menu bar.
-- **A device paired closes the app's pairing**, which then takes neither a wait nor a code: a
-  screen that stays open past one (the watch's Settings, the BrailleSense's devices page) sends
-  them through shared's `pairing`, which opens another first. The phone's and the Orbit's pairing
-  screens close with it and open one each time.
-- **Pairing is tested against a `lum pair`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
-  takes its code as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
+- **A device paired closes the app's pairing**, which then neither looks, waits nor takes a
+  code: a screen that stays open past one (the watch's Settings, the BrailleSense's devices page)
+  sends them through shared's `pairing`, which opens another first. The phone's and the Orbit's
+  pairing screens close with it and open one each time.
+- **The words are asked about once for each `PairingView.number`**, in a dialog of its own over
+  wherever the person is (`PairingQuestion` on the phone and the watch, `:braille`'s
+  `pairingQuestion` on the braille devices), and answered with the number it was shown with, never
+  one read from the view as it is pressed. It closes by itself as the words go. Back on it answers
+  nothing: the phone and the watch go on asking, a braille device gives the pairing up.
+- **This device's code is read letter by letter** on a braille device as a list of its groups, each
+  letter apart (`codeGroups`): Select on its row on the Orbit, the button named for it on the
+  BrailleSense.
+- **Pairing is tested against `lum`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
+  takes the code of a `lum pair --wait` as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
   the first sync, which brings a task called "written on the mac"), and
-  `pairingOnTheLocalNetworkNeedsNoCode` runs with `PAIR_LOCAL=1` on a real phone; both skip
-  without them. The emulator pairs over the relays.
+  `pairingOnTheLocalNetworkNeedsNoCode` runs beside a `lum pair` with `PAIR_LOCAL=1` on a real phone, both looking; both skip
+  without them. **No test looks on the network unasked**: the app looks under the one service name,
+  so it would meet other tests, or a person pairing. The emulator pairs over the relays.
 - **`run-instrumented-tests.sh`** runs the instrumented tests from APKs already built, with
   `am instrument`, which exits 0 whatever happened, so its summary decides. CI builds once
   and runs it on each emulator. It never uninstalls, unlike `connectedAndroidTest`, but
@@ -471,8 +492,9 @@ phone does.
   the app on its launch: `new-task` is quick add with the system's input screen straight away.
   Each complication's pending intent has a request code of its own: an intent differing only in
   its extras is the same pending intent, and the Now complication's would open on New Task. Their
-  picker names (`complication_<id>`) are checked by a test of the core. The timer has no control on the
-  watch, but one running is an Ongoing Activity over its notification (`WearApplication.ongoing`,
+  picker names (`complication_<id>`) are checked by a test of the core. The timer has a complication
+  too, which only shows it (`TimerComplication`, the glance's timer): short text or a ranged value,
+  counting down what is left, else up, over the task, described by `glanceTimerLine`; and one running is an Ongoing Activity over its notification (`WearApplication.ongoing`,
   `androidx.wear.ongoing`), counting as the phone's notification counts, in the watch's
   elapsed-realtime clock, with its Pause and Stop.
 - The watch says it runs `wearos` (`PLATFORM`), in pairing and over the link.
@@ -587,7 +609,7 @@ on the JVM.
 - **A letter alone moves by first letter**: `ShellEvent.FindLetter` in a list the app holds as its main one (its `landing` rises, so the row is said), the core's `first_letter` in a list drawn here (a side list, a pick, a menu's own list); none found is said in the core's words.
 - **What is said comes from the core's description** (`Turn.described`, handed to `AppModel.described` on the main thread before the view moves): a question's prompt, buttons, choices and what was typed are its; a row arrived at or read again (Space-R) says its place ("3 of 12"), a person's own move does not, so moving stays quick. A refusal no sentence said is spoken from `changes`.
 - **What changes say goes on the cells as well as in speech**, for the device's Message Display Time, then the line returns (the SDK's `Messages`): someone reading braille alone hears none of it. Any key clears it.
-- **A side list shown tells the app so at once** (`Event::Hold`, in `Shell.refresh`), or a letter pressed on it would run on the row in hand in the main list, which the person cannot see.
+- **A list shown tells the app so at once** (`Event::Hold`; `Event::Focus` for the main list, only as it takes over from a side list: it counts as the person's own move, after which a change still on its way is not landed on), or a command from the menu would run on the row in hand in the list before, which the person cannot see. **A letter is sent with its row** (`letter_event`, the row's `tag` its `ActingOn`): one of Home's own actions is `ActingOn::ScreenAction`, never a place, and the menu bar over it offers nothing done to a row (`AppModel.offeredNow(bar, on)`, which the Orbit's app uses too). On a task's form a command is that task's (`KeyOn(Details, id)`). **The details are put away once no row is in hand and no form is open** (`AppModel.putDetailsAway`, on both), or a command in a list left empty would be done to the task whose form was open last. `app`'s `BrailleDeviceTest` tests both on a phone, neither device having an emulator.
 - **Tests**: `./gradlew :braillesense:testDebugUnitTest` covers the forms and completion inside a line without a device (the core's `complete` and `put_in` given as functions), `:braillesense-sdk:testDebugUnitTest` the device's parts, its lists and menus among them. On the device, `adb shell service call han_brailleinput 1 i32 <chord> i32 0 i32 0` injects a chord from the shell, and in a debug build the service's calls are logged (`LumennaOutput`).
 
 ## The Orbit SDK
@@ -661,10 +683,11 @@ holding no "inputmethod", which Orbit's routing would misread. `check-apk.sh`, r
   importing and restoring a file, saving what the app makes (`AppModel.files`), and a folder setting
   (`backup-dir`, a settings page's button, set to the folder chosen). Never Android's own picker,
   which Orbit's screen reader clicks through by itself. The File Manager grants the file it answers
-  with, so no storage permission is needed for a file; a backup folder is written by the core by
-  its path, which Android lets an app without all-files access do only in shared folders, for
-  files it made there, so the app holds `MANAGE_EXTERNAL_STORAGE` and sends the person once to
-  Android's All files access page as they first choose a folder, as the BrailleSense app does.
+  with, so a file to read needs no storage permission; a backup folder and an exported file are
+  written by the core by their path, which Android lets an app without all-files access do only in
+  shared folders, for files it made there, so the app holds `MANAGE_EXTERNAL_STORAGE` and sends the
+  person once to Android's All files access page at the first export or folder chosen, as the
+  BrailleSense app does.
 - **A reminder going off brings the app to the front**, as Orbit's own Alarm Clock rings (which posts
   no notification and opens its dialog over whatever is shown): the shared `Reminders.fire` posts
   the notification as on the phone, then hands the firing to the Application as a `Ringer`, which
@@ -720,7 +743,9 @@ holding no "inputmethod", which Orbit's routing would misread. `check-apk.sh`, r
   filter, Key Help, About, Reminders Due, the Devices and settings pages,
   quitting). A letter alone is an item's access key in the level shown; Space with a letter (Dot 8
   with one the Speak keeps) is a hot key from anywhere in the bar, as from the screen, and every
-  letter the bar shows as a hot key still runs from the screen under it. On the Player a digit
+  letter the bar shows as a hot key still runs from the screen under it. A letter is sent with the
+  row under the cursor (`letter_event`), and on one of Home's own actions the bar offers nothing done
+  to a row. On the Player a digit
   chooses that item of the level, and Back closes it. A choice closes the bar without saying the
   screen under it again; Escape, Back, the menu key or Left at the top dismiss it, and the screen
   is said again, as Orbit's do. **Every other screen's menu is the row's actions, then the

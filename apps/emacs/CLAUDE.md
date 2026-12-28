@@ -19,6 +19,10 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   showing the buffer (`lumenna--draw-listing`), and moved to the row in hand only when the
   view's `landing` or `went` went up (`lumenna--landing`, `lumenna--redraw`). What a turn says goes to
   `lumenna-announce-function`, `lumenna-changed-functions` first with the action that led to it.
+- **A project, a label or a saved filter has a buffer by its identifier**
+  (`lumenna--place-buffer-name`, `lumenna--same-place-p`), since two can share a name: the buffer
+  whose screen shows it already is shown again, renamed as the place now is, and a second of one
+  name is `*Lumenna: Work*<2>`, as Emacs tells buffers apart.
 - **A list's row is known by the app's key** (`Item::key`, the row's `:key`), never its `:id`: a
   task is on two days of Upcoming, and by its `:id` a redraw took point from the later to the
   earlier.
@@ -76,12 +80,14 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   takes them: Emacs's own (`:next_line`), a command's (`(command "undo")`), a group's, or the
   row action kinds it runs (`(kinds "rename")`); the menu reads them as it is drawn (`:label`). A row's key runs the row's action of
   that kind (`lumenna-define-action`, `lumenna-act-kind`); `.` offers them all by title, and a
-  key the row does not offer refuses with the app's sentence (`Run`, `lumenna--refuse`). A key
+  key the row does not offer is still the app's to run (`Run`, `lumenna--run-kinds`), since a
+  sitting's lacks go to its task: only what it refuses (a turn's `refused`) is an error, in its
+  sentence. A key
   of the shared table is the core's whole: `d` sends `KeyOn(row, "delete")`, naming the
   row at point, so a key never runs on the row that took the place of one gone
   (`lumenna-press`), and what it runs (`keys::what_runs`) is never listed here; so do RET on the
   day (`open`) and a task's `b`, `m`, `s` and `w` (`lumenna-define-command`). In a task's own
-  buffer the command goes to the details' task (`Details(Key)`), and a refusal there is the
+  buffer the command names the details' task (`KeyOn(Details, id)`), and a refusal there is the
   details' (`Details(Run)`). `W` stays the row's own action, one Stop Waiting per task waited
   for, so the person chooses which. Sounds key on the
   action's `subject/kind`; a key's is learnt from the question it opens (`asking.action`), so an
@@ -148,7 +154,10 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   one being typed in is gone back to, never filled again.
 - **A question that comes by itself waits for the minibuffer** (`lumenna--when-minibuffer-free`):
   whether pairing's words match, and where to save a file. C-g on the words gives the pairing up,
-  so the other device is told.
+  so the other device is told. The answer names its question's number, and a question the other
+  device takes back closes unanswered (`lumenna--close-words`).
+- **Tests never have the app look for a device**: `lum rpc` looks under the one service name, where
+  another test or a person may be looking. What it would say is given (`lumenna-test--with-pairing`).
 - **C-c C-r reads a filter on a screen of its own** (`lumenna--filter-readback`), closed again, so
   the list behind is not filtered by a line only read back.
 - **The review's screen stays the review**: the core's `open` on a project goes to it on that

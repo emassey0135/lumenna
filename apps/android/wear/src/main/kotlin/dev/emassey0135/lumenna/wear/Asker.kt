@@ -16,10 +16,13 @@ import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.DetailsEvent
+import dev.emassey0135.lumenna.app.DevicesEvent
+import dev.emassey0135.lumenna.app.PairEvent
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.Typing
 import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.option
+import dev.emassey0135.lumenna.pairing
 import kotlinx.coroutines.flow.first
 import dev.emassey0135.lumenna.appWords
 
@@ -114,9 +117,9 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
 /**
  * Gives the app what the input screen answered ([text], null when backed out of) once Wear OS has
  * closed the screen that asked: the question still open, quick add's line, a task's field, whose
- * form opens on it, or a setting. A question goes with the app itself, when that was closed too.
+ * form opens on it, a setting, or a pairing code, joined with as this device called [name]. A question goes with the app itself, when that was closed too.
  */
-suspend fun deliver(core: Core, navigator: Navigator, to: AnswerTo, text: String?) {
+suspend fun deliver(core: Core, navigator: Navigator, name: String, to: AnswerTo, text: String?) {
     val app = core.app
     if (to.what == AnswerTo.What.QUESTION) {
         if (app.view.value?.asking?.number?.toString() == to.of) app.send(text?.let { ShellEvent.Answer(Answer.Text(it)) } ?: ShellEvent.Cancel)
@@ -134,11 +137,19 @@ suspend fun deliver(core: Core, navigator: Navigator, to: AnswerTo, text: String
         AnswerTo.What.FIELD -> {
             app.send(ShellEvent.Details(DetailsEvent.Show(to.of)))
             app.send(ShellEvent.Details(DetailsEvent.Field(to.key, text)))
-            navigator.open(Screen.Task(to.of))
+            // Its form is there already, opened again with the rest of the screens.
+            if (navigator.current() != Screen.Task(to.of)) navigator.open(Screen.Task(to.of))
         }
         AnswerTo.What.SETTING -> {
             app.send(ShellEvent.Settings(SettingsEvent.Open))
             app.send(ShellEvent.Settings(SettingsEvent.Set(to.key, text.trim())))
+        }
+        AnswerTo.What.CODE -> {
+            app.send(ShellEvent.PairingAs(appWords.thisDevice, true))
+            app.send(ShellEvent.Devices(DevicesEvent.Show))
+            // Always one of its own: what was open went with the screen that asked.
+            pairing(null, name, PairEvent.Code(text), PairEvent.Join).forEach(app::send)
+            if (navigator.current() != Screen.Devices) navigator.open(Screen.Devices)
         }
         AnswerTo.What.QUESTION -> {}
     }

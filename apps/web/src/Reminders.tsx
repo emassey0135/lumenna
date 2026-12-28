@@ -25,14 +25,24 @@ const ON = "lumenna:reminders";
 /** The choice made in this page, which stands though the browser refused to keep it. */
 let chosen: boolean | undefined;
 
-/** Whether reminders are on in this browser: on unless turned off here. */
-export function remindersOn(): boolean {
-  if (chosen !== undefined) return chosen;
+/** The choice kept in this browser: on unless turned off here. */
+function kept(): boolean {
   try {
     return localStorage.getItem(ON) !== "false";
   } catch {
     return true;
   }
+}
+
+/** Whether reminders are on in this browser. */
+export function remindersOn(): boolean {
+  return chosen ?? kept();
+}
+
+/** Whether the choice made here goes with the page, since the browser refused to keep it: what it
+ * would give when next opened is the other. */
+export function remindersUnkept(): boolean {
+  return remindersOn() !== kept();
 }
 
 /** Turns reminders on or off in this browser; on asks to show notifications. */
@@ -41,7 +51,7 @@ export function setRemindersOn(on: boolean): void {
   try {
     localStorage.setItem(ON, on ? "true" : "false");
   } catch {
-    // Storage refused: the choice lasts as long as the page.
+    // Storage refused: the choice lasts as long as the page (`remindersUnkept`).
   }
   if (on) void askToNotify();
 }

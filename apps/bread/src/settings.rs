@@ -152,7 +152,7 @@ fn picker(lumenna: &Lumenna, button: &str) -> Picker<Lumenna> {
 
 /// `items`, each with every one of `letters` on its keys: a page's or a button's letter, pressed
 /// from any row, does what Enter on it does. Space with D is the readers' Delete, never a letter.
-fn with_letters(items: Vec<Item<Lumenna>>, letters: Vec<(String, Pressed)>) -> Vec<Item<Lumenna>> {
+pub fn with_letters(items: Vec<Item<Lumenna>>, letters: Vec<(String, Pressed)>) -> Vec<Item<Lumenna>> {
     let keys: Vec<_> = letters
         .into_iter()
         .filter(|(letter, _)| press_name(KeyDevice::Reader, letter).is_some())
@@ -166,7 +166,7 @@ fn with_letters(items: Vec<Item<Lumenna>>, letters: Vec<(String, Pressed)>) -> V
 }
 
 /// What a letter pressed does.
-type Pressed = Rc<dyn Fn(&mut Lumenna, &mut Ctx<Lumenna>)>;
+pub type Pressed = Rc<dyn Fn(&mut Lumenna, &mut Ctx<Lumenna>)>;
 
 /// What a settings page's button leaves to the reader: a file to read, pairing, a backup now, a
 /// folder chosen.

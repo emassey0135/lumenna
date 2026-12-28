@@ -619,9 +619,9 @@ What the web client gains from it:
   discarded: pruning history would break offline replicas.
 - **Sync status**: live reachability per device. `Device.last_seen` is written at pairing
   and never again; status comes from this device's own record, so leave the synced field.
-- **Pairing across networks by a spoken code**: the cross-network code is the pairing key,
-  fine to paste and too long to read aloud. An optional rendezvous service could hold it
-  under a short code; the words still confirm both sides, and pasting must keep working.
+- **Pairing across networks by a short spoken code**: the code is 24 letters, fine to paste and
+  slow to read aloud. An optional rendezvous service could hold it under a shorter one; the words
+  still confirm both sides, and pasting must keep working.
 - **Unattended provisioning**: a long pre-shared token in a headless device's config file in
   place of the words. Everything a person does still goes through the words.
 - **Wake-up push** (optional, can be turned off): a silent APNs push when a device changes

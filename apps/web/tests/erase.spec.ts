@@ -307,3 +307,110 @@ test("backups that go on failing by themselves are said once, not every hour", a
   }
   expect(await said()).toBe(1);
 });
+
+/** Has the browser refuse to write to the folder localStorage's `refused` names, as after a restart. */
+async function refusing(page: Page) {
+  await page.addInitScript(() => {
+    const query = (FileSystemDirectoryHandle.prototype as unknown as { queryPermission: (options: object) => Promise<string> }).queryPermission;
+    (FileSystemDirectoryHandle.prototype as unknown as { queryPermission: (options: object) => Promise<string> }).queryPermission = function (
+      this: FileSystemDirectoryHandle,
+      options: object,
+    ) {
+      return localStorage.getItem("refused") === this.name ? Promise.resolve("prompt") : query.call(this, options);
+    };
+  });
+}
+const refuse = (page: Page, folder: string) => page.evaluate((folder) => localStorage.setItem("refused", folder), folder);
+const erasedMayBeIn = (folder: string) =>
+  `The folder ${folder} may still hold backups of what was erased, which this browser could not remove. Choose that folder again, or delete them yourself.`;
+/** What the Backups page shows of the folder, apart from what is said of it. */
+const shownFor = (page: Page, folder: string) => page.getByRole("tabpanel", { name: "Backups" }).getByText(erasedMayBeIn(folder));
+
+test("an erasure that cannot reach the folder's backups says so once, and shows it until they are gone", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await refusing(page);
+  await pickFolders(page, ["picked"], OLD);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(3);
+  const before = await backupsIn(page, "picked");
+  await refuse(page, "picked");
+  await eraseEverything(page);
+  const told = shownFor(page, "picked");
+  await expect(told).toBeVisible({ timeout: 20_000 });
+  await axe(page);
+  // Each look finds the same; it is said the once, a reload included, and still shown.
+  await page.waitForTimeout(6000);
+  const times = async () => (await announced(page)).filter((said) => said === erasedMayBeIn("picked")).length;
+  expect(await times()).toBe(1);
+  expect(await backupsIn(page, "picked")).toEqual(before);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  await backups(page);
+  await expect(told).toBeVisible();
+  await page.waitForTimeout(6000);
+  expect(await times()).toBe(0);
+
+  // Allowed again, they go, and with them what was said.
+  await page.evaluate(() => localStorage.removeItem("refused"));
+  await expect(told).toBeHidden({ timeout: 20_000 });
+  await expect.poll(async () => (await backupsIn(page, "picked")).filter((name) => before.includes(name))).toEqual([]);
+});
+
+test("a folder left before an erasure could be followed there is still said to hold what was erased, until it is chosen again", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await refusing(page);
+  await pickFolders(page, ["picked", "other", "picked"], [OLD[0]]);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
+  const before = await backupsIn(page, "picked");
+  await refuse(page, "picked");
+  await eraseEverything(page);
+  await chooseFolder(page, "other", "Choose another folder");
+  await expect(shownFor(page, "picked")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(async () => (await announced(page)).filter((said) => said === erasedMayBeIn("picked")).length).toBe(1);
+  expect(await backupsIn(page, "other")).toContain(OLD[0]);
+
+  await page.evaluate(() => localStorage.removeItem("refused"));
+  await chooseFolder(page, "picked", "Choose another folder");
+  await expect(shownFor(page, "picked")).toBeHidden({ timeout: 20_000 });
+  expect((await backupsIn(page, "picked")).filter((name) => before.includes(name))).toEqual([]);
+});
+
+test("a folder left with what was erased can be forgotten, its files left alone", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await refusing(page);
+  await pickFolders(page, ["picked"], [OLD[0]]);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
+  await refuse(page, "picked");
+  await eraseEverything(page);
+  await expect(shownFor(page, "picked")).toBeVisible({ timeout: 20_000 });
+  // The folder still backed up to is stopped first.
+  const forget = page.getByRole("button", { name: "Forget the folder picked" });
+  await expect(forget).toBeHidden();
+  const before = await backupsIn(page, "picked");
+  await page.getByRole("button", { name: "Stop backing up to a folder" }).click();
+  await forget.click();
+  await expect(shownFor(page, "picked")).toBeHidden();
+  await expect.poll(() => announced(page)).toContain("Forgot the folder picked. Delete any backups left in it yourself.");
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  await backups(page);
+  await expect(page.getByRole("button", { name: "Choose a folder for backups" })).toBeVisible();
+  await page.waitForTimeout(6_000);
+  await expect(shownFor(page, "picked")).toBeHidden();
+  expect(await backupsIn(page, "picked")).toEqual(before);
+});

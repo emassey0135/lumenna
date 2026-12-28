@@ -7,12 +7,11 @@
 //! instead (the web core's runner).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use lumenna_app::{NetworkAnswer, NetworkRequest};
-use lumenna_host::{Lumenna, PairingPrompt, Reach, SyncListener, SyncService};
+use lumenna_host::{Lumenna, PairingAnswers, PairingStep, Reach, SyncListener, SyncService};
 use lumenna_records::words::spoken;
 
 use crate::Store;
@@ -42,10 +41,8 @@ struct Inner {
     wanted: AtomicBool,
     /// Whether the app is in front, or goes on syncing behind the others: syncing runs only then.
     in_front: AtomicBool,
-    /// The pairing's question about the words, while it waits for the person.
-    confirm: Mutex<Option<mpsc::Sender<bool>>>,
-    /// Whether the pairing under way has been given up.
-    cancelled: Arc<AtomicBool>,
+    /// The person's side of the last pairing asked for.
+    pairing: Mutex<Arc<PairingAnswers>>,
 }
 
 impl Network {
@@ -65,8 +62,7 @@ impl Network {
             commands: Mutex::new(None),
             wanted: AtomicBool::new(false),
             in_front: AtomicBool::new(true),
-            confirm: Mutex::new(None),
-            cancelled: Arc::new(AtomicBool::new(false)),
+            pairing: Mutex::default(),
         }))
     }
 
@@ -113,7 +109,7 @@ impl NetworkHandle {
     /// keeps the store open.
     pub fn close(&self) {
         self.0.wanted.store(false, Ordering::Relaxed);
-        self.0.give_up_pairing();
+        self.0.pairing().give_up();
         let inner = Arc::clone(&self.0);
         std::thread::spawn(move || inner.settle());
     }
@@ -136,7 +132,21 @@ impl EffectMiddleware for Network {
 
     fn try_process_effect(&self, request: NetworkRequest, resolver: EffectResolver<NetworkAnswer>) {
         let inner = Arc::clone(&self.0);
-        std::thread::spawn(move || inner.answer(request, resolver));
+        // What is said of a pairing is taken here, in the order it is said, and not on its thread:
+        // one that gives a pairing up must not come before the one that begins it.
+        match &request {
+            NetworkRequest::Pair { .. } => {
+                // One at a time: the last asked for.
+                std::mem::take(&mut *inner.pairing()).give_up();
+            }
+            NetworkRequest::Confirm { number, matched } => {
+                inner.pairing().answer(*number, *matched);
+            }
+            NetworkRequest::CancelPairing => inner.pairing().give_up(),
+            _ => {}
+        }
+        let answers = Arc::clone(&inner.pairing());
+        std::thread::spawn(move || inner.answer(request, resolver, &answers));
     }
 }
 
@@ -149,30 +159,11 @@ impl SyncListener for Arrivals {
     }
 }
 
-/// A pairing's prompt, answering the app's request as the pairing goes: its code, its words.
-struct Prompt {
-    resolver: Arc<Mutex<EffectResolver<NetworkAnswer>>>,
-    inner: Arc<Inner>,
-}
-
-impl PairingPrompt for Prompt {
-    fn show_code(&self, code: String) {
-        self.resolver.lock().unwrap_or_else(PoisonError::into_inner).resolve(NetworkAnswer::Code(code));
-    }
-
-    fn confirm(&self, words: Vec<String>) -> bool {
-        let (answer, answered) = mpsc::channel();
-        *self.inner.confirm.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
-        self.resolver.lock().unwrap_or_else(PoisonError::into_inner).resolve(NetworkAnswer::Words(words));
-        answered.recv().unwrap_or(false)
-    }
-
-    fn is_cancelled(&self) -> bool {
-        self.inner.cancelled.load(Ordering::Relaxed)
-    }
-}
-
 impl Inner {
+    fn pairing(&self) -> std::sync::MutexGuard<'_, Arc<PairingAnswers>> {
+        self.pairing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn lock_service(&self) -> std::sync::MutexGuard<'_, Option<Arc<SyncService>>> {
         self.service.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -230,15 +221,8 @@ impl Inner {
         }
     }
 
-    /// Gives up the pairing under way, one waiting on the words too.
-    fn give_up_pairing(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
-        if let Some(answer) = self.confirm.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            let _ = answer.send(false);
-        }
-    }
-
-    fn answer(self: Arc<Self>, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>) {
+    /// Answers one request, `answers` the person's side of the pairing if it asks for one.
+    fn answer(&self, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>, answers: &PairingAnswers) {
         let answer = match request {
             NetworkRequest::StartSync => {
                 self.wanted.store(true, Ordering::Relaxed);
@@ -262,29 +246,22 @@ impl Inner {
                 Ok(status) => NetworkAnswer::Said(spoken(&status.announcement, &status.notices)),
                 Err(error) => NetworkAnswer::Said(error.message().to_owned()),
             },
-            NetworkRequest::Pair { code, name } => {
+            NetworkRequest::Pair { by, name } => {
                 // A pairing answers more than once: its code, its words, how it ended.
-                self.cancelled.store(false, Ordering::Relaxed);
-                let resolver = Arc::new(Mutex::new(resolver));
-                let prompt = Arc::new(Prompt { resolver: Arc::clone(&resolver), inner: Arc::clone(&self) });
-                let paired = self.lumenna.pair(code, self.reach, name, self.platform.clone(), prompt);
-                let ended = NetworkAnswer::Paired(match paired {
+                let tell = |step| {
+                    resolver.resolve(match step {
+                        PairingStep::Code(code) => NetworkAnswer::Code(code),
+                        PairingStep::Words { number, words } => NetworkAnswer::Words { number, words },
+                        PairingStep::Note(note) => NetworkAnswer::Note(note),
+                    });
+                };
+                NetworkAnswer::Paired(match self.lumenna.pair(by, self.reach, name, self.platform.clone(), answers, tell) {
                     Ok(paired) => Ok(spoken(&paired.announcement, &paired.notices)),
                     Err(error) => Err(error.message().to_owned()),
-                });
-                resolver.lock().unwrap_or_else(PoisonError::into_inner).resolve(ended);
-                return;
+                })
             }
-            NetworkRequest::Confirm(matched) => {
-                if let Some(answer) = self.confirm.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                    let _ = answer.send(matched);
-                }
-                NetworkAnswer::Done
-            }
-            NetworkRequest::CancelPairing => {
-                self.give_up_pairing();
-                NetworkAnswer::Done
-            }
+            // Taken as they were asked.
+            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };
         resolver.resolve(answer);
     }
@@ -293,6 +270,8 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    use lumenna_app::{DevicesEvent, Event, PairEvent};
 
     use super::*;
 
@@ -325,6 +304,116 @@ mod tests {
             }
             until("its threads end", || Arc::strong_count(&inner) == 3);
             assert_eq!(running(), last, "in front: {last}");
+        }
+    }
+
+    #[test]
+    fn a_pairing_cancelled_as_soon_as_it_is_asked_for_never_waits() {
+        use crux_core::middleware::Layer;
+        let dir = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+        let (store, worker) = Store::new(Arc::clone(&lumenna));
+        std::thread::spawn(move || futures::executor::block_on(worker.run()));
+        let network = Network::new(lumenna, store.clone(), Reach::LocalOnly, "test".to_owned());
+        let stack = crate::stack(&store, network);
+        let send = |event| {
+            stack.update(event, |_| {});
+            store.busy().wait();
+        };
+        let pair = |event| stack.update(Event::Devices(DevicesEvent::Pair(event)), |_| {});
+        let pairing = || stack.view().screen(0).devices.unwrap().pairing.expect("the screen stays open");
+        send(Event::Start);
+        send(Event::Devices(DevicesEvent::Show));
+        pair(PairEvent::Open("test".to_owned()));
+        // Often enough for the thread that waits to have started after the one that cancels.
+        for _ in 0..30 {
+            pair(PairEvent::Wait);
+            pair(PairEvent::Cancel);
+            until("it was cancelled", || !pairing().running);
+        }
+    }
+
+    /// A profile with the app and the network over it, as a shell runs them.
+    struct Device {
+        stack: crate::Stack<Network>,
+        lumenna: Arc<Lumenna>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Device {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+            let (store, worker) = Store::new(Arc::clone(&lumenna));
+            std::thread::spawn(move || futures::executor::block_on(worker.run()));
+            let network = Network::new(Arc::clone(&lumenna), store.clone(), Reach::LocalOnly, "test".to_owned());
+            let device = Self { stack: crate::stack(&store, network), lumenna, _dir: dir };
+            device.send(0, Event::Start);
+            store.busy().wait();
+            device
+        }
+
+        fn send(&self, screen: u32, event: Event) {
+            use crux_core::middleware::Layer;
+            self.stack.update(Event::On(screen, Box::new(event)), |_| {});
+        }
+
+        fn pair(&self, screen: u32, event: PairEvent) {
+            self.send(screen, Event::Devices(DevicesEvent::Pair(event)));
+        }
+
+        fn shown(&self, screen: u32) -> Option<lumenna_app::network::PairingView> {
+            use crux_core::middleware::Layer;
+            self.stack.view().screen(screen).devices.and_then(|devices| devices.pairing)
+        }
+
+        /// Opens the devices on `screen` and waits with a code, which it gives.
+        fn wait_with_a_code(&self, screen: u32) -> String {
+            self.send(screen, Event::Devices(DevicesEvent::Show));
+            self.pair(screen, PairEvent::Open("mine".to_owned()));
+            self.pair(screen, PairEvent::Wait);
+            until("it shows its code", || self.shown(screen).is_some_and(|pairing| pairing.mine.is_some()));
+            self.shown(screen).unwrap().mine.unwrap()
+        }
+    }
+
+    /// Another device that goes to `code`, its person saying yes to whatever it shows.
+    fn joins(name: &'static str, code: String) -> std::thread::JoinHandle<Result<String, String>> {
+        std::thread::spawn(move || {
+            let dir = tempfile::tempdir().unwrap();
+            let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+            let answers = PairingAnswers::default();
+            let paired = lumenna.pair(lumenna_records::PairBy::Join(code), Reach::LocalOnly, name.to_owned(), "test".to_owned(), &answers, |step| {
+                if let PairingStep::Words { number, .. } = step {
+                    answers.answer(number, true);
+                }
+            });
+            paired.map(|paired| paired.announcement).map_err(|error| error.message().to_owned())
+        })
+    }
+
+    #[test]
+    fn a_yes_never_reaches_a_pairing_left_behind() {
+        // Left as its screen closed, and by a shell that says nothing and opens the devices again.
+        for (first, second) in [(1, 2), (0, 0)] {
+            let mine = Device::new();
+            let left = mine.wait_with_a_code(first);
+            if first != second {
+                mine.send(first, Event::CloseScreen(first));
+            }
+            let code = mine.wait_with_a_code(second);
+            assert_ne!(code, left);
+            let own = joins("my own", code);
+            until("the words show", || mine.shown(second).is_some_and(|pairing| pairing.words.is_some()));
+            let stranger = joins("stranger", left);
+            // Long enough for it to be met, were anything still waiting for it.
+            std::thread::sleep(Duration::from_secs(2));
+            let number = mine.shown(second).unwrap().number;
+            mine.pair(second, PairEvent::Answer { number, matched: true });
+            assert!(own.join().unwrap().unwrap().starts_with("Paired with mine."));
+            assert!(stranger.join().unwrap().is_err());
+            let names: Vec<String> = mine.lumenna.devices().unwrap().devices.into_iter().map(|device| device.name).collect();
+            assert!(!names.contains(&"stranger".to_owned()), "{names:?}");
         }
     }
 }

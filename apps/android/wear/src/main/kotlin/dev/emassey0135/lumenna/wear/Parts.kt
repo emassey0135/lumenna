@@ -73,9 +73,9 @@ fun interface TextEntry {
 data class AnswerTo(val what: What, val of: String = "", val key: String = "") {
     /**
      * The app's open question, [of] its number; quick add's line, after what it held ([of]); a field
-     * ([key]) of the task [of]; or the setting [key].
+     * ([key]) of the task [of]; the setting [key]; or the code of the device to pair with.
      */
-    enum class What { QUESTION, LINE, FIELD, SETTING }
+    enum class What { QUESTION, LINE, FIELD, SETTING, CODE }
 
     companion object {
         val Saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.MutableState<AnswerTo?>, String>(

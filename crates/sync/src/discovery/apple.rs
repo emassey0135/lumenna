@@ -5,17 +5,18 @@
 //! and the service types listed under `NSBonjourServices`. On macOS it shares the one
 //! responder every other app uses rather than opening port 5353 itself.
 //!
-//! Each `DNSServiceRef` is used by one thread only, as the API requires: the browse and its
-//! resolves on the browsing thread, the registration under a mutex.
+//! Each `DNSServiceRef` is used by one thread only, as the API requires: the browse on the
+//! browsing thread, each resolve on a thread of its own, the registration under a mutex.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::txt::{Announcement, instance};
-use super::{Heard, Hearing};
+use super::{Heard, Hearing, read_while_announced};
 
 type ServiceRef = *mut c_void;
 type Flags = u32;
@@ -25,7 +26,8 @@ type ErrorCode = i32;
 const FLAG_ADD: Flags = 0x2;
 /// `kDNSServiceErr_NoError`.
 const NO_ERROR: ErrorCode = 0;
-/// How long a resolve gets before the instance is left for the next announcement.
+/// How long a resolve gets before it is tried afresh, which asks the network at once rather than at
+/// the responder's next turn.
 const RESOLVE_WAIT: Duration = Duration::from_secs(3);
 /// How often the browsing thread looks up to see whether it should stop.
 const STOP_CHECK: Duration = Duration::from_millis(250);
@@ -278,8 +280,8 @@ impl Responder {
             let (service, browsing) = (service as ServiceRef, browsing as *mut Browsing);
             // The interfaces each instance was heard on. Bonjour reports an instance once per
             // interface — Wi-Fi, a VPN, a virtual machine's network — so it is resolved once,
-            // when first heard, and lost only when gone from every interface.
-            let mut on: HashMap<String, HashSet<u32>> = HashMap::new();
+            // when first heard, and lost only when gone from every interface: what reads it stops then.
+            let mut on: HashMap<String, (HashSet<u32>, Sender<()>)> = HashMap::new();
             while !stopping.load(Ordering::Relaxed) {
                 if readable(service, STOP_CHECK) {
                     // SAFETY: a live reference, used only by this thread.
@@ -291,20 +293,12 @@ impl Responder {
                 let replies = std::mem::take(unsafe { &mut (*browsing).replies });
                 for (added, name, regtype, domain, interface) in replies {
                     if added {
-                        let interfaces = on.entry(name.clone()).or_default();
-                        if interfaces.insert(interface) && interfaces.len() == 1 {
-                            // Resolved on a thread of its own: an announcement whose device
-                            // has gone times out there, without holding up the rest.
-                            let heard = Arc::clone(&heard);
-                            let _ = std::thread::Builder::new()
-                                .name("lumenna-dnssd-resolve".to_owned())
-                                .spawn(move || {
-                                    if let Some(announced) = resolve(&name, &regtype, &domain, 0) {
-                                        heard(Heard::Found(name, announced));
-                                    }
-                                });
-                        }
-                    } else if let Some(interfaces) = on.get_mut(&name) {
+                        let (interfaces, _) = on.entry(name.clone()).or_insert_with(|| {
+                            let read = move |name: &str| resolve(name, &regtype, &domain, 0);
+                            (HashSet::new(), read_while_announced(name, Arc::clone(&heard), read))
+                        });
+                        interfaces.insert(interface);
+                    } else if let Some((interfaces, _)) = on.get_mut(&name) {
                         interfaces.remove(&interface);
                         if interfaces.is_empty() {
                             on.remove(&name);
@@ -375,5 +369,91 @@ impl Drop for Responder {
             let _ = thread.join();
         }
         // The registration goes with the mutex, withdrawing the announcement.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type RegisterRecordReply = extern "C" fn(ServiceRef, *mut c_void, Flags, ErrorCode, *mut c_void);
+
+    unsafe extern "C" {
+        fn DNSServiceCreateConnection(service: *mut ServiceRef) -> ErrorCode;
+        fn DNSServiceRegisterRecord(
+            service: ServiceRef,
+            record: *mut *mut c_void,
+            flags: Flags,
+            interface: u32,
+            fullname: *const c_char,
+            rrtype: u16,
+            rrclass: u16,
+            len: u16,
+            data: *const c_void,
+            ttl: u32,
+            reply: RegisterRecordReply,
+            context: *mut c_void,
+        ) -> ErrorCode;
+    }
+
+    extern "C" fn registered(_: ServiceRef, _: *mut c_void, _: Flags, _: ErrorCode, _: *mut c_void) {}
+
+    /// Has the network told that `name` is one of `service_type`'s instances, and nothing of what it
+    /// announces, for as long as what this returns is held.
+    fn named_alone(name: &str, service_type: &str) -> Registration {
+        // `kDNSServiceFlagsShared`, and a PTR record of the internet class.
+        const SHARED: Flags = 0x10;
+        const PTR: (u16, u16) = (12, 1);
+        let mut to = Vec::new();
+        for label in std::iter::once(name).chain(service_type.split('.')).chain(["local"]) {
+            to.push(u8::try_from(label.len()).unwrap());
+            to.extend_from_slice(label.as_bytes());
+        }
+        to.push(0);
+        let from = CString::new(format!("{service_type}.local.")).unwrap();
+        let mut service: ServiceRef = std::ptr::null_mut();
+        let mut record = std::ptr::null_mut();
+        // SAFETY: valid strings and out-pointers, `to` its own length, and a reply that reads nothing.
+        unsafe {
+            assert_eq!(DNSServiceCreateConnection(&raw mut service), NO_ERROR);
+            let code = DNSServiceRegisterRecord(
+                service,
+                &raw mut record,
+                SHARED,
+                0,
+                from.as_ptr(),
+                PTR.0,
+                PTR.1,
+                u16::try_from(to.len()).unwrap(),
+                to.as_ptr().cast(),
+                120,
+                registered,
+                std::ptr::null_mut(),
+            );
+            assert_eq!(code, NO_ERROR);
+        }
+        Registration { service, port: 0 }
+    }
+
+    #[test]
+    fn a_session_that_takes_longer_to_answer_than_one_look_is_found_when_it_does() {
+        let service_type = format!("_lumt-r{:x}._udp", std::process::id() & 0xffff);
+        let id = iroh::SecretKey::generate().public();
+        let _named = named_alone(&instance(&id), &service_type);
+        let (tell, heard) = std::sync::mpsc::channel();
+        let tell = Mutex::new(tell);
+        let hearing: Hearing = Arc::new(move |what| {
+            let _ = tell.lock().unwrap().send(what);
+        });
+        let _looks = Responder::start(&service_type, hearing).unwrap();
+        // Named, and silent for longer than one look at it lasts.
+        assert!(heard.recv_timeout(RESOLVE_WAIT + Duration::from_secs(1)).is_err(), "there is nothing to read yet");
+
+        let answers = Responder::start(&service_type, Arc::new(|_| {})).unwrap();
+        answers.announce(&Announcement { id, addrs: vec!["127.0.0.1:4433".parse().unwrap()], pairing: None }).unwrap();
+        match heard.recv_timeout(Duration::from_secs(10)) {
+            Ok(Heard::Found(_, announced)) => assert_eq!(announced.id, id),
+            other => panic!("it was never read: {}", if other.is_ok() { "lost" } else { "nothing heard" }),
+        }
     }
 }

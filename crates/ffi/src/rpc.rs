@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
+use lumenna_app::screen::ScreenChange;
 use lumenna_app::speech::{self, Formats as _};
 use lumenna_host::Lumenna;
 use lumenna_host::rpc::{AppSession, Notify};
@@ -127,12 +128,15 @@ impl Shell for Notifying {
             .iter()
             .map(|file| json!({ "name": file.name, "kind": file.kind, "data": base64::engine::general_purpose::STANDARD.encode(&file.bytes) }))
             .collect();
+        // Told apart from what else is said, for a client that reports a refusal its own way.
+        let refused = turn.described.changes.iter().any(|change| matches!(change, ScreenChange::Refused { .. }));
         (self.0)(json!({
             "screen": turn.screen,
             "seq": turn.seq,
             "view": turn.view,
             "lines": turn.lines,
             "said": turn.said,
+            "refused": refused,
             "files": files,
             "notices": turn.notices,
             "background": turn.background,
