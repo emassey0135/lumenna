@@ -5,6 +5,7 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
+import { addBlock } from "./driving";
 
 async function open(page: Page) {
   await page.goto("/");
@@ -13,17 +14,6 @@ async function open(page: Page) {
 
 async function place(page: Page, name: RegExp) {
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name }).click();
-}
-
-async function addBlock(page: Page, title: string, at: string, day?: string) {
-  await page.getByRole("button", { name: "New block" }).click();
-  const form = page.getByRole("dialog", { name: "New Block" });
-  await form.getByRole("textbox", { name: "Name", exact: true }).fill(title);
-  if (day) await form.getByRole("textbox", { name: "Day", exact: true }).fill(day);
-  await form.getByRole("textbox", { name: "Starts at" }).fill(at);
-  await form.getByRole("textbox", { name: "Lasts, in minutes", exact: true }).fill("60");
-  await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(form).toBeHidden();
 }
 
 /**
@@ -122,7 +112,7 @@ test("a reminder due while the tab is open is said, shown as a notification, and
   await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
   await open(page);
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", "2030-01-15");
+  await addBlock(page, "Deep work", "9:00", { day: "2030-01-15" });
   await later(page, "06:00");
   const said = "Deep work starts in 5 minutes — nothing assigned yet";
   await expect.poll(() => announced(page)).toContain(said);
@@ -146,7 +136,7 @@ test("a reminder due opens the block it is about, in the day", async ({ page }) 
   await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
   await open(page);
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", "2030-01-15");
+  await addBlock(page, "Deep work", "9:00", { day: "2030-01-15" });
   await place(page, /^Tasks/);
   await later(page, "06:00");
   const due = page.getByRole("region", { name: "Reminders due" });
@@ -182,12 +172,38 @@ test("a reminder due opens the task it is about, with its details", async ({ pag
   await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Title" })).toHaveValue("Call the bank");
 });
 
+test("reminders turned off stay off where the browser refuses to keep the choice", async ({ page }) => {
+  await record(page);
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("refused", "QuotaExceededError");
+    };
+  });
+  await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
+  await open(page);
+  await place(page, /^Today/);
+  await addBlock(page, "Deep work", "9:00", { day: "2030-01-15" });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Reminders" }).click();
+  await settings.getByRole("checkbox", { name: "Reminders on this device" }).focus();
+  await page.keyboard.press("Space");
+  await settings.getByRole("button", { name: "Close" }).click();
+  await later(page, "06:00");
+  await page.waitForTimeout(300);
+  expect((await announced(page)).filter((text) => text.startsWith("Deep work starts"))).toEqual([]);
+  // Opened again, Settings says what is so.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settings.getByRole("tab", { name: "Reminders" }).click();
+  await expect(settings.getByRole("checkbox", { name: "Reminders on this device" })).not.toBeChecked();
+});
+
 test("with reminders off in this browser nothing is said, and a default the core refuses stays at its field", async ({ page }) => {
   await record(page);
   await page.clock.install({ time: new Date(2030, 0, 15, 8, 50) });
   await open(page);
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", "2030-01-15");
+  await addBlock(page, "Deep work", "9:00", { day: "2030-01-15" });
   await page.getByRole("button", { name: "Settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("tab", { name: "Reminders" }).click();

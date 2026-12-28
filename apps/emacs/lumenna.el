@@ -455,13 +455,40 @@ EVENT is the app's in its JSON shape: \"Undo\", (:Focus ID),
   (jsonrpc-notify (lumenna--connection) 'app.send
                   (list :screen (or screen lumenna--screen 0) :event event)))
 
+(defvar lumenna--patience 30
+  "How many seconds a command waits for the app before it says it is still at work.")
+
+(defvar-local lumenna--awaited nil
+  "The timer that follows this buffer's screen once a slow app is still.")
+
 (defun lumenna--settle ()
-  "Wait until the app is still: everything sent done, every turn drawn."
+  "Wait until the app is still: everything sent done, every turn drawn.
+Still at work after `lumenna--patience', it says so as a `user-error', for
+the screen is as it was and nothing may be made of it.  What was sent stays
+sent, never again; what it opens is followed when the app is still."
   (let ((connection (lumenna--connection))
-        (deadline (+ (float-time) 30)))
-    (while (and (not (lumenna--true (jsonrpc-request connection 'app.still nil :timeout 30)))
-                (< (float-time) deadline))
+        (deadline (+ (float-time) lumenna--patience)))
+    (while (not (lumenna--true (jsonrpc-request connection 'app.still nil :timeout 30)))
+      (when (>= (float-time) deadline)
+        (when lumenna--screen (lumenna--await connection))
+        (user-error "%s" (lumenna-word :still_working)))
       (accept-process-output nil 0.01))))
+
+(defun lumenna--await (connection)
+  "Follow this buffer's screen once the app over CONNECTION is still.
+A question it asks by then is asked, though its command has long returned."
+  (unless (and lumenna--awaited (memq lumenna--awaited timer-list))
+    (let ((buffer (current-buffer)))
+      (setq lumenna--awaited
+            (run-at-time 0.25 nil
+                         (lambda ()
+                           (when (and (buffer-live-p buffer) (eq connection lumenna--connection)
+                                      (jsonrpc-running-p connection))
+                             (with-current-buffer buffer
+                               (if (lumenna--true (jsonrpc-request connection 'app.still nil :timeout 30))
+                                   (lumenna--when-minibuffer-free
+                                    (lambda () (when (buffer-live-p buffer) (with-current-buffer buffer (lumenna--follow t)))))
+                                 (lumenna--await connection))))))))))
 
 (defvar lumenna--acting nil
   "The action whose sentence is still to come, as `SUBJECT/KIND'.")
@@ -687,30 +714,72 @@ place or a day (`went'), the one shown already among them."
     (and (numberp landing)
          (if lumenna--held landing (+ landing (or (plist-get lumenna--view :went) 0))))))
 
+(defun lumenna--place-of (position)
+  "Where POSITION is, for `lumenna--find-place' in the list drawn again.
+Its row's key (none on the heading, whose words are no row), how many lines
+into the row it is, how many characters into the line, and the line's number."
+  (save-excursion
+    (goto-char position)
+    (let ((line (line-number-at-pos)) (across (- position (line-beginning-position))) (down 0) row)
+      (beginning-of-line)
+      (setq row (lumenna--row-here))
+      ;; A row of several lines, a task's notes, carries itself between them.
+      (while (and row (not (bobp)) (eq row (get-text-property (1- (point)) 'lumenna-row)))
+        (forward-line -1)
+        (cl-incf down))
+      (list (lumenna--row-key row) down across line))))
+
+(defun lumenna--find-place (place)
+  "The position now of PLACE, from `lumenna--place-of'.
+On the same row, as far into it as there still is; its row gone, the start of
+the line that took its place."
+  (pcase-let ((`(,key ,down ,across ,line) place))
+    (save-excursion
+      (let ((found (lumenna--find key)))
+        (goto-char (or found (point-min)))
+        (if found
+            (let ((row (lumenna--row-here)))
+              (dotimes (_ down)
+                (when (eq row (get-text-property (line-end-position) 'lumenna-row)) (forward-line 1))))
+          (forward-line (1- (min line (count-lines (point-min) (point-max))))))
+        (if (or found (null key))
+            (min (+ (point) across) (line-end-position))
+          (point))))))
+
+(defun lumenna--draw-listing (listing &optional focus)
+  "Draw LISTING in place of what this buffer shows, moving nobody.
+Point in the buffer and in each window showing it stays where it was in its
+row, or on the heading.  FOCUS is the row the app moved to, for the window the
+person is in, or the one showing the buffer; the first time, with no FOCUS
+there, the first row is."
+  (let* ((inhibit-read-only t)
+         (first (= (buffer-size) 0))
+         (acting (get-buffer-window (current-buffer) t))
+         (places (mapcar (lambda (window) (cons window (lumenna--place-of (window-point window))))
+                         (get-buffer-window-list (current-buffer) nil t)))
+         (here (or (cdr (assq acting places)) (lumenna--place-of (point)))))
+    (erase-buffer)
+    (lumenna--insert-listing listing)
+    (let ((at (or (lumenna--find focus)
+                  (if (and first (cdr listing))
+                      (save-excursion (goto-char (point-min)) (forward-line 1) (point))
+                    (lumenna--find-place here)))))
+      (pcase-dolist (`(,window . ,place) places)
+        (set-window-point window (if (or first (eq window acting)) at (lumenna--find-place place))))
+      (goto-char at))))
+
 (defun lumenna--redraw ()
   "Draw this buffer from its view.
-Point stays on the row it was on, else on the line that took its place, and
-goes to the row in hand only when the app moved it there (its landing went
-up): never because a sync or a minute redrew the list."
+Point stays where it was, and goes to the row in hand only when the app moved
+it there (its landing went up): never because a sync or a minute redrew the
+list."
   (when (and lumenna--draw lumenna--view (not lumenna--reopening))
-    (let* ((inhibit-read-only t)
-           (window (get-buffer-window (current-buffer) t))
-           (at (if window (window-point window) (point)))
-           (key (lumenna--row-key (get-text-property (save-excursion (goto-char at) (line-beginning-position)) 'lumenna-row)))
-           (line (line-number-at-pos at))
-           (held (lumenna--held-view))
+    (let* ((held (lumenna--held-view))
            (landing (lumenna--landing))
            (land (and (numberp landing) (or (null lumenna--landed) (> landing lumenna--landed))))
            (listing (funcall lumenna--draw)))
       (setq lumenna--landed landing)
-      (erase-buffer)
-      (lumenna--insert-listing listing)
-      (goto-char (point-min))
-      (if-let* ((found (lumenna--find (if land (plist-get held :focus) key))))
-          (goto-char found)
-        (forward-line (1- (min line (count-lines (point-min) (point-max)))))
-        (when (and (bobp) (cdr listing)) (forward-line 1)))
-      (when window (set-window-point window (point))))))
+      (lumenna--draw-listing listing (and land (plist-get held :focus))))))
 
 (defun lumenna-refresh ()
   "Read this buffer's list again, keeping point on the same item."
@@ -719,18 +788,7 @@ up): never because a sync or a minute redrew the list."
          (jsonrpc-notify (lumenna--connection) 'app.tick (make-hash-table))
          (lumenna--settle)
          (lumenna--redraw))
-        (lumenna--source
-         (let* ((inhibit-read-only t)
-                (key (lumenna--row-key (lumenna--row-here)))
-                (line (line-number-at-pos))
-                (listing (funcall lumenna--source)))
-           (erase-buffer)
-           (lumenna--insert-listing listing)
-           (goto-char (point-min))
-           (if-let* ((found (lumenna--find key)))
-               (goto-char found)
-             (forward-line (1- (min line (count-lines (point-min) (point-max)))))
-             (when (and (bobp) (cdr listing)) (forward-line 1)))))))
+        (lumenna--source (lumenna--draw-listing (funcall lumenna--source)))))
 
 (defun lumenna-refresh-all ()
   "Redraw every Lumenna buffer that is not one of the app's screens."

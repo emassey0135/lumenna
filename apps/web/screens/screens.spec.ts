@@ -3,6 +3,7 @@
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { addBlock, newBlock } from "../tests/driving";
 
 const OUT = process.env.SHOTS ?? "screens/out";
 const MORNING = new Date(2030, 0, 15, 10, 40);
@@ -34,24 +35,6 @@ async function add(page: Page, line: string) {
 
 async function place(page: Page, name: RegExp) {
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name }).click();
-}
-
-async function addBlock(page: Page, title: string, start: string, minutes: number, kind?: "Break", colour?: string) {
-  await page.getByRole("button", { name: "Add block" }).click();
-  const form = page.getByRole("dialog", { name: "New Block" });
-  await form.getByRole("textbox", { name: "Name", exact: true }).fill(title);
-  await form.getByRole("textbox", { name: "Starts at" }).fill(start);
-  await form.getByRole("textbox", { name: "Lasts, in minutes", exact: true }).fill(String(minutes));
-  if (kind) {
-    await form.getByRole("button", { name: /Kind/ }).click();
-    await page.getByRole("option", { name: kind }).click();
-  }
-  if (colour) {
-    await form.getByRole("button", { name: /Colour/ }).click();
-    await page.getByRole("option", { name: colour }).click();
-  }
-  await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(form).toBeHidden();
 }
 
 async function shot(page: Page, name: string) {
@@ -93,10 +76,10 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Escape");
 
       await place(page, /^Today/);
-      await addBlock(page, "Deep work", "9:00", 120, undefined, "blue");
-      await addBlock(page, "Lunch", "10:30", 30, "Break", "orange");
-      await addBlock(page, "Review", "11:00", 60, undefined, "purple");
-      await addBlock(page, "Admin", "12:00", 60);
+      await addBlock(page, "Deep work", "9:00", { minutes: 120, colour: "blue" });
+      await addBlock(page, "Lunch", "10:30", { minutes: 30, kind: "Break", colour: "orange" });
+      await addBlock(page, "Review", "11:00", { colour: "purple" });
+      await addBlock(page, "Admin", "12:00");
       await shot(page, tag("06-day"));
 
       await page.getByRole("button", { name: "Day actions" }).click();
@@ -106,8 +89,7 @@ for (const scheme of ["light", "dark"] as const) {
       await shot(page, tag("08-replan"));
       await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "Add block" }).click();
-      await expect(page.getByRole("dialog", { name: "New Block" })).toBeVisible();
+      await newBlock(page);
       await shot(page, tag("09-block-form"));
       await page.keyboard.press("Escape");
 

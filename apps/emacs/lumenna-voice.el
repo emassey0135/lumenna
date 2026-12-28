@@ -37,24 +37,29 @@
 (with-eval-after-load 'voice-setup
   (voice-setup-add-map lumenna-voice-map))
 
-(defconst lumenna-voice-sounds
-  '(("task/mark_done" . task-done)
-    ("task/delete" . delete-object)
-    ("task/delete_for_good" . delete-object)
-    ("task/erase_permanently" . delete-object)
-    ("store/erase_everything_deleted" . delete-object)
-    ("block/delete" . delete-object)
-    ("series/delete" . delete-object)
-    ("sitting/unassign" . delete-object)
-    ("sitting/start_timer" . open-object)
-    ("sitting/resume_timer" . open-object)
-    ("sitting/stop_timer" . close-object)
-    ("reminder/due" . alarm))
-  "The sound each kind of change plays, by the action that made it: SUBJECT/KIND.")
+(defconst lumenna-voice-events
+  (mapcar
+   (pcase-lambda (`(,action ,role ,event ,cue)) (list action :role role :event event :cue cue))
+   '(("task/mark_done" lumenna-task lumenna-task-completed task-done)
+     ("task/delete" lumenna-task lumenna-deleted delete-object)
+     ("task/delete_for_good" lumenna-task lumenna-deleted delete-object)
+     ("task/erase_permanently" lumenna-task lumenna-deleted delete-object)
+     ;; What it erases is tasks: the trash and everything ever deleted.
+     ("store/erase_everything_deleted" lumenna-task lumenna-deleted delete-object)
+     ("block/delete" lumenna-block lumenna-deleted delete-object)
+     ("series/delete" lumenna-block lumenna-deleted delete-object)
+     ("sitting/unassign" lumenna-sitting lumenna-deleted delete-object)
+     ("sitting/start_timer" lumenna-sitting lumenna-timer-started open-object)
+     ("sitting/resume_timer" lumenna-sitting lumenna-timer-started open-object)
+     ("sitting/stop_timer" lumenna-sitting lumenna-timer-stopped close-object)
+     ("reminder/due" lumenna-reminder lumenna-reminder-due alarm)))
+  "Each change with a sound, by the action that made it (SUBJECT/KIND).
+Its `:cue' is the sound, which Emacspeak plays; `:role' and `:event' are what
+it was in the terms of `lumenna-emacsvox', whose rules play the same one.")
 
 (defun lumenna-voice--sound (event _result)
   "Play EVENT's sound in Emacspeak, if there is one and Emacsvox is not doing it."
-  (when-let* ((icon (cdr (assoc event lumenna-voice-sounds))))
+  (when-let* ((icon (plist-get (cdr (assoc event lumenna-voice-events)) :cue)))
     (when (and (fboundp 'emacspeak-auditory-icon) (not (featurep 'lumenna-emacsvox)))
       (funcall 'emacspeak-auditory-icon icon))))
 

@@ -26,12 +26,10 @@ import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { TaskList } from "./TaskList";
 import { useFolderBackups } from "./backups";
+import { profile } from "./profile";
 import { keyPressed } from "./actions";
 import { commandTitle, loadWords, words } from "./words";
 import type { Words } from "./words";
-
-/** The store's name in this browser: one, unless a page asks for another (`?profile=`). */
-const profile = new URLSearchParams(location.search).get("profile") ?? "default";
 
 /** A launch shortcut the page was opened with (the manifest's `/?launch=<id>`), taken from the
  * address so a reload or a bookmark does not do it again, and handed to the app, which does it. */
@@ -104,12 +102,13 @@ export function App() {
   }, []);
 
 
-  // What is due, counted on the installed app's icon, as a phone's apps show it.
+  // What is due, counted on the installed app's icon, as a phone's apps show it: by the tab that
+  // has the store, since one waiting for it knows of none.
   const dueCount = screen?.due?.length ?? 0;
   useEffect(() => {
-    if (!("setAppBadge" in navigator)) return;
+    if (!ready || !("setAppBadge" in navigator)) return;
     void (dueCount > 0 ? navigator.setAppBadge(dueCount) : navigator.clearAppBadge()).catch(() => undefined);
-  }, [dueCount]);
+  }, [ready, dueCount]);
 
   // The timer running, in the page's title: seen and asked for from any place, and from another
   // tab, as a tray or a menu bar item shows it on a desktop.
@@ -197,10 +196,7 @@ export function App() {
   }, [ready]);
 
   // Goes to `to` first, where the screen there runs command `id`.
-  const thenRun = (to: Place, id: string) => {
-    defer(id);
-    void send({ tag: "Open", value0: to });
-  };
+  const thenRun = (to: Place, id: string) => defer(id, send({ tag: "Open", value0: to }));
 
   // Asked for, quick add stays open until the screen drawn has its line, or the app's answer has
   // none: that answer can come before the turn that draws the line, and in Firefox quick add

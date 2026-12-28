@@ -15,11 +15,17 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   default profile, because the socket is found by path before there is anything to ask. A
   socket left by a dead daemon does not answer; then a `lum rpc` is spawned.
 - **A buffer draws its screen's turns** (`lumenna/turn`, `lumenna--turned`): its view and the
-  lines the app words, point kept on its row, and moved to the row in hand only when the
+  lines the app words, point kept where it was in its row or on the heading, in every window
+  showing the buffer (`lumenna--draw-listing`), and moved to the row in hand only when the
   view's `landing` or `went` went up (`lumenna--landing`, `lumenna--redraw`). What a turn says goes to
   `lumenna-announce-function`, `lumenna-changed-functions` first with the action that led to it.
+- **A list's row is known by the app's key** (`Item::key`, the row's `:key`), never its `:id`: a
+  task is on two days of Upcoming, and by its `:id` a redraw took point from the later to the
+  earlier.
 - **A command waits for the app and answers what it opens** (`lumenna--follow`): it sends its
-  events (`lumenna-send`), waits until the app is still (`app.still`), then asks each question
+  events (`lumenna-send`), waits until the app is still (`app.still`; still at work after half a
+  minute, `lumenna--settle` says so as an error, so nothing is made of the old screen, sends nothing
+  again, and follows the screen once it is still), then asks each question
   the screen has open in the minibuffer, a refusal asking again with why (the same one twice is
   told by `refusals`, its words being no change), fills in the block form (a new one asks its
   essentials, or every field with a prefix argument), and opens what the app opened as a screen of its own (a proposal, a reminder list,
@@ -96,7 +102,8 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **Three speech layers, each skipped where it would double up**: echo-area text; faces
   through `voice-setup-add-map` plus Emacspeak auditory icons; and under Emacsvox, facts on
   each line and events on the notification lane, whose rules are one per role and event (a
-  rule per method plays the sound twice). The Emacsvox layer is tested against Emacsvox
+  rule per method plays the sound twice). Which change makes which sound, and what it is to
+  Emacsvox, is one table (`lumenna-voice-events`). The Emacsvox layer is tested against Emacsvox
   itself (`test/lumenna-emacsvox-test.el`, skipped without it).
 - **The day's own actions are its heading's**: the heading is the day's summary row, so `.`
   on it offers the plan's `actions`; `P`, `r`, `w`, `E` and `C` run them from anywhere in the

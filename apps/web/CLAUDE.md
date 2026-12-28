@@ -36,7 +36,7 @@ pairing with `lum`.
 - **A React Aria tree builds its collection in a pass of its own**, so rows can lag the
   data by a render: focus after a change waits for current rows (`TaskList`).
 - **Every line in the filter or quick-add language is one combobox** (`CompletingField`,
-  `Completing.tsx`), completing mid-line, its filter off (the core decides what fits): quick
+  `Completing.tsx`), completing mid-line, an answer for a line since typed on let go, its filter off (the core decides what fits): quick
   add, the list's filter, a saved filter's query (`Asking::syntax`) and a block's Tasks from
   (`FormField::syntax`), on Down or Ctrl+Space, never by itself, asking the core at the
   keystroke (`App::complete`) for where the cursor is *now*, the list opened once its candidates
@@ -55,7 +55,9 @@ pairing with `lum`.
   `Key("delete")`), sent as `KeyOn` naming the row they were pressed on (`keyOn` in `actions.ts`),
   never as a move there and then a key, so what they run is `keys::runs`, never a list of kinds
   here. What the tasks', the day's and the blocks' trees do with their rows is one hook
-  (`useRows`, `rows.ts`). A Mac's Delete key is
+  (`useRows`, `rows.ts`). A row is known by `Item::key`, never `row.id`: a task is on two days of
+  Upcoming, and two rows of one key are an error React Aria throws, which takes the whole page
+  away, leaving it blank. A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
   `Key("mark-done")` and the rest on the row in hand, `Details(Key(id))` on the details' task, so
@@ -149,7 +151,8 @@ pairing with `lum`.
   module (`main.tsx`), whose fetch the same one beside it could fail.
   Other origins (the relays) are never touched. Notifications go
   through the service worker where there is one (an installed app on Android shows them no other
-  way), a click handed back to the page; what is due is the app icon's badge. `npm run test:pwa`
+  way), a click handed back to the tab that has the store (the worker asks each: one waiting for
+  it knows of no reminder); what is due is the app icon's badge, that tab's alone to set. `npm run test:pwa`
   builds and tests it (`playwright.pwa.config.ts`, against `vite preview`); CI runs it on its
   release build.
 - **A row's braille is `aria-braillelabel`** (`braille.ts`), which JAWS and NVDA read: the app's
@@ -160,17 +163,25 @@ pairing with `lum`.
   app opens and hourly when the core says one is due among the folder's names (`backup_due`,
   `backups_to_remove`: the core's naming and policy), written through a writable stream so an
   interrupted one never looks whole. A folder the browser asks about again after a restart is
-  written to only once allowed, a button's press. Playwright's Chromium crashes reading an OPFS
-  folder's handle back from IndexedDB, so the test's stand-in folder is the one in memory.
+  written to only once allowed, a button's press. A file is made before it is written, so an empty
+  one is one interrupted: it counts as no backup, for what is due or kept, and goes at the next.
+  A backup taken by itself that fails is said (`backupFailed`), once until one is taken. **Each
+  profile keeps its own** (`?profile=`): its folder and what is known of it are kept under its
+  name, and its backups go in a folder of its own within the one chosen (`lumenna-<profile>`; the
+  default's in the folder itself), since a backup's name does not say whose it is.
+  Playwright's Chromium crashes reading an OPFS folder's handle back from IndexedDB, so the tests'
+  stand-in (`pickFolders`) is kept there by name.
 - **The folder follows a real erasure itself**, since the host's `follow_erasure` cannot reach
   it: beside the handle it keeps which generation its backups were taken of (`backed-up-of`,
   none being the first), and when the store's (`App::generation`, looked at every five seconds
   and before every backup) is another, every backup there (`folder_backups`, the core's naming)
   is deleted and one taken afresh, one write to the folder at a time. One whose removal fails (a
   file another program holds) is kept beside the handle (`erasure-left`) and tried again at each
-  look, while backups go on. A folder newly chosen starts at the store's generation as it is: an
-  erasure from before is nothing to do with the backups already in it, which may be another
-  device's.
+  look, while backups go on. Both stay with their folder when another is chosen or backing up is
+  stopped (`folders-before`), so what is left is retried there, never in the folder chosen since,
+  and a folder gone back to is not taken for new. A folder newly chosen starts at the store's
+  generation as it is: an erasure from before is nothing to do with the backups already in it,
+  which may be another device's.
 - **What is done to the store as a whole is Settings'** (`SettingsView::offered`: Erase
   Everything Deleted), a destructive button each on the Backups page, `offered_caption` beneath
   and describing each (`aria-describedby`), handed back as `ActOn(ActingOn::Settings, …)`; its
@@ -250,7 +261,9 @@ pairing with `lum`.
   and a key pressed straight after Go to Trash must act in the trash. Keys run in the order
   pressed, each after what the one before it sent (`commands` in `App.tsx`), or a later key
   acts on the screen before the first has changed it. A deferred command keeps trying each frame
-  for a moment while its screen cannot act yet (a day still loading).
+  for a moment once it has gone to its screen, which may not have drawn or cannot act yet (a day
+  still loading), and gives way to a command run since; no component mounting runs one, since
+  Trash, History and Tasks are one component, mounted all along.
 - **Three engines**, each in CI: `npm test` is Chromium, `npm run test:webkit` Safari's engine and
   `npm run test:firefox` Firefox (whose ephemeral contexts open the store as they are;
   Playwright's Firefox may not start on a Mac, so run it on Windows or Linux). **Playwright stays

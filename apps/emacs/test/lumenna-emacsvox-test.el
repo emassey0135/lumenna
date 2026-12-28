@@ -58,9 +58,10 @@
 
 (ert-deftest lumenna-emacsvox-each-event-resolves-to-its-cue ()
   (skip-unless lumenna-emacsvox-test--lisp)
-  (dolist (event lumenna-emacsvox-events)
-    (pcase-let ((`(,_method ,role ,id ,cue) event))
-      (should (equal (lumenna-emacsvox-test--cues (list :role role :event id)) (list cue))))))
+  (dolist (event lumenna-voice-events)
+    (let ((known (cdr event)))
+      (should (equal (lumenna-emacsvox-test--cues (list :role (plist-get known :role) :event (plist-get known :event)))
+                     (list (plist-get known :cue)))))))
 
 (ert-deftest lumenna-emacsvox-a-row-carries-its-role-and-states ()
   (lumenna-emacsvox-test--with-store

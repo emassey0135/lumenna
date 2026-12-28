@@ -4,6 +4,7 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
+import { addBlock } from "./driving";
 
 async function open(page: Page) {
   await page.goto("/");
@@ -19,18 +20,6 @@ async function add(page: Page, line: string) {
 
 async function place(page: Page, name: RegExp) {
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name }).click();
-}
-
-async function addBlock(page: Page, title: string, at: string, repeat = "") {
-  await page.getByRole("button", { name: "New block" }).click();
-  const form = page.getByRole("dialog", { name: "New Block" });
-  await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
-  await form.getByRole("textbox", { name: "Name", exact: true }).fill(title);
-  await form.getByRole("textbox", { name: "Starts at" }).fill(at);
-  await form.getByRole("textbox", { name: "Lasts, in minutes", exact: true }).fill("60");
-  if (repeat) await form.getByRole("textbox", { name: "Repeats", exact: true }).fill(repeat);
-  await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(form).toBeHidden();
 }
 
 async function axe(page: Page) {
@@ -200,7 +189,7 @@ test("enter on a trashed task restores it, as it does on every platform", async 
 test("a repeating block asks which occurrences a change is for", async ({ page }) => {
   await open(page);
   await place(page, /^Today/);
-  await addBlock(page, "Standup", "11:30pm", "every day");
+  await addBlock(page, "Standup", "11:30pm", { repeat: "every day" });
   const day = page.getByRole("treegrid", { name: "The day" });
   await day.getByRole("row", { name: /Standup/ }).focus();
   await page.keyboard.press("Enter");
@@ -217,7 +206,7 @@ test("a repeating block asks which occurrences a change is for", async ({ page }
 test("the blocks list every series, and Delete asks before deleting one", async ({ page }) => {
   await open(page);
   await place(page, /^Blocks/);
-  await addBlock(page, "Gym", "7am", "every weekday");
+  await addBlock(page, "Gym", "7am", { repeat: "every weekday" });
   const blocks = page.getByRole("treegrid", { name: "Blocks" });
   const gym = blocks.getByRole("row", { name: /^Gym/ });
   await expect(gym).toBeVisible();

@@ -39,7 +39,7 @@ export function TaskList(props: { screen: Screen }) {
   const [filter, setFilter] = useState(screen.query);
   const tree = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
-  const rows = useRows(screen.focus, (id) => items.some((item) => item.row.id === id));
+  const rows = useRows(screen.focus, (id) => items.some((item) => item.key === id));
 
   // A new place starts from its own query. Compared by what the place is: every turn brings a
   // new object, and resetting on each put the field back to the app's answer for earlier typing,
@@ -47,9 +47,9 @@ export function TaskList(props: { screen: Screen }) {
   const placeIs = JSON.stringify(screen.place ?? null);
   useEffect(() => setFilter(screen.query), [placeIs]);
 
-  const nodes = useMemo(() => nest(items, (item) => item.row.id, (item) => item.row.depth), [items]);
-  const expanded = useMemo(() => new Set<Key>(items.filter((item) => item.row.expanded).map((item) => item.row.id)), [items]);
-  const inHand = items.find((item) => item.row.id === screen.focus);
+  const nodes = useMemo(() => nest(items, (item) => item.key, (item) => item.row.depth), [items]);
+  const expanded = useMemo(() => new Set<Key>(items.filter((item) => item.row.expanded).map((item) => item.key)), [items]);
+  const inHand = items.find((item) => item.key === screen.focus);
 
   /** Sends `event`; what comes back lands focus and is said as every turn is (session.ts). */
   const act = (event: ShellEvent) => void send(event);
@@ -73,9 +73,9 @@ export function TaskList(props: { screen: Screen }) {
 
   // Left and Right fold a row: the row's own Expand or Collapse, run through the app.
   const fold = (keys: Set<Key>) => {
-    const changed = items.find((item) => item.row.expanded != null && item.row.expanded !== keys.has(item.row.id));
+    const changed = items.find((item) => item.row.expanded != null && item.row.expanded !== keys.has(item.key));
     const action = changed && byKind(shortActions(list, changed), ActionKind.Expand, ActionKind.Collapse);
-    if (action) act(actOn(rowShown(changed.row.id), action));
+    if (action) act(actOn(rowShown(changed.key), action));
   };
 
   return (
@@ -85,7 +85,7 @@ export function TaskList(props: { screen: Screen }) {
         <ScreenActions actions={screen.screenActions} />
         <RowMenu
           actions={shortActions(list, inHand)}
-          onAction={(action: ShortAction) => inHand && act(actOn(rowShown(inHand.row.id), action))}
+          onAction={(action: ShortAction) => inHand && act(actOn(rowShown(inHand.key), action))}
           isOpen={rows.menu}
           onOpenChange={rows.setMenu}
         />

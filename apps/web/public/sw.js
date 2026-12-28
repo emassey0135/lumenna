@@ -36,17 +36,20 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-/** The network's answer to `request`, kept under `key` when it is a whole one; what was kept
+/** `response`, kept under `key` when it is a whole one: until it is, the worker is not stopped. */
+function keeping(event, key, response) {
+  if (response.ok) {
+    const kept = response.clone();
+    event.waitUntil(caches.open(CACHE).then((cache) => cache.put(key, kept)));
+  }
+  return response;
+}
+
+/** The network's answer to `event`'s request, kept under `key` when it is a whole one; what was kept
  * when there is no network. */
-function fresh(request, key) {
-  return fetch(request)
-    .then((response) => {
-      if (response.ok) {
-        const kept = response.clone();
-        void caches.open(CACHE).then((cache) => cache.put(key, kept));
-      }
-      return response;
-    })
+function fresh(event, key) {
+  return fetch(event.request)
+    .then((response) => keeping(event, key, response))
     .catch(() => caches.match(key).then((kept) => kept ?? Response.error()));
 }
 
@@ -56,35 +59,46 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   // The page: the network's, kept for when there is none; an error page is never kept as it.
   if (request.mode === "navigate") {
-    event.respondWith(fresh(request, "/"));
+    event.respondWith(fresh(event, "/"));
     return;
   }
   // Named without a hash, so a new one would never be fetched once kept.
   if (url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/icons/")) {
-    event.respondWith(fresh(request, request));
+    event.respondWith(fresh(event, request));
     return;
   }
   event.respondWith(
-    caches.match(request).then(
-      (kept) =>
-        kept ??
-        fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            void caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        }),
-    ),
+    caches.match(request).then((kept) => kept ?? fetch(request).then((response) => keeping(event, request, response))),
   );
 });
+
+/** Which of `windows` has the store, asked of each: the others wait for it, and know of no
+ * reminder. The first to say so, or none in half a second, a browser allowing a click only a
+ * moment to bring a window forward. */
+function holder(windows) {
+  return new Promise((found) => {
+    setTimeout(found, 500);
+    const asked = windows.map(
+      (open) =>
+        new Promise((answered) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = (answer) => {
+            if (answer.data) found(open);
+            answered();
+          };
+          open.postMessage({ holding: true }, [port2]);
+        }),
+    );
+    void Promise.all(asked).then(() => found());
+  });
+}
 
 // A reminder's notification, clicked: back to the app, which shows the reminder due.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      const open = windows[0];
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
+      const open = (await holder(windows)) ?? windows[0];
       if (open) {
         open.postMessage({ reminder: event.notification.tag });
         return open.focus();

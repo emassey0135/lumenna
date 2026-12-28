@@ -2,7 +2,7 @@
 // waiting for other tasks, settings, backups, every block setting, pausing timers, and undo
 // from the keyboard — read back through the accessibility tree, as the other tests are.
 
-import { expect, test } from "./fixtures";
+import { expect, filesIn, pickFolders, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -266,30 +266,14 @@ test("backups go into a folder chosen once, the oldest beyond those kept removed
   // which answers as a folder the person chose does. Ten old backups are there already. (Read
   // back from IndexedDB, such a folder crashes Playwright's Chromium; a chosen one does not, so
   // keeping it across a reload is not tested here.)
-  await page.addInitScript(() => {
-    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
-      const root = await navigator.storage.getDirectory();
-      const folder = await root.getDirectoryHandle("picked", { create: true });
-      for (let day = 10; day < 20; day++) {
-        await (await (await folder.getFileHandle(`lumenna-202601${day}T090000.000Z.lumbak`, { create: true })).createWritable()).close();
-      }
-      await (await (await folder.getFileHandle("notes.txt", { create: true })).createWritable()).close();
-      return folder;
-    };
-  });
+  await pickFolders(page, ["picked"], Array.from({ length: 10 }, (_, day) => `lumenna-202601${10 + day}T090000.000Z.lumbak`));
   await open(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tab", { name: "Backups" }).click();
   await expect(page.getByText("once a day into the folder you choose")).toBeVisible();
   await page.getByRole("button", { name: "Choose a folder for backups" }).click();
   await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
-  const names = () =>
-    page.evaluate(async () => {
-      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
-      const found: string[] = [];
-      for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
-      return found.sort();
-    });
+  const names = () => filesIn(page, "picked");
   // One taken at once, the oldest of the ten gone, and what else is there left alone.
   await expect.poll(names).toHaveLength(11);
   const now = await names();

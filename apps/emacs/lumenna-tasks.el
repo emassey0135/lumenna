@@ -28,7 +28,7 @@ understood, its count, what it could not find."
                                       (unless (lumenna--true (plist-get item :hidden))
                                         ;; A list's rows name their actions in short, each
                                         ;; held once in the list: put in place of the row's.
-                                        (append (list :key (plist-get (plist-get item :row) :id)
+                                        (append (list :key (plist-get item :key)
                                                       :text (plist-get line :text)
                                                       :actions (mapcar (lambda (at) (aref offered at))
                                                                        (plist-get item :actions)))

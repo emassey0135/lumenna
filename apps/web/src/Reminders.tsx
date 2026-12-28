@@ -22,9 +22,12 @@ import { ActionKind, Side } from "./core";
 import { words } from "./words";
 
 const ON = "lumenna:reminders";
+/** The choice made in this page, which stands though the browser refused to keep it. */
+let chosen: boolean | undefined;
 
 /** Whether reminders are on in this browser: on unless turned off here. */
 export function remindersOn(): boolean {
+  if (chosen !== undefined) return chosen;
   try {
     return localStorage.getItem(ON) !== "false";
   } catch {
@@ -34,6 +37,7 @@ export function remindersOn(): boolean {
 
 /** Turns reminders on or off in this browser; on asks to show notifications. */
 export function setRemindersOn(on: boolean): void {
+  chosen = on;
   try {
     localStorage.setItem(ON, on ? "true" : "false");
   } catch {

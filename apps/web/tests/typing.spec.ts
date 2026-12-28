@@ -87,3 +87,37 @@ test("the page's title says the running timer from any place", async ({ page }) 
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Tasks/ }).click();
   await expect(page).toHaveTitle(/^Write report, .* – Lumenna$/, { timeout: 15_000 });
 });
+
+test("what is typed on while a completion is asked for is kept, and nothing is offered for the line before it", async ({ page }) => {
+  await slowWorker(page, 400);
+  await open(page);
+  await add(page, "Call Sam @calls");
+  for (const field of ["filter", "quick add"]) {
+    if (field === "quick add") await page.getByRole("button", { name: "New task" }).click();
+    const line = page.getByRole("combobox", { name: field === "filter" ? "Filter" : "Task" });
+    await line.focus();
+    await line.pressSequentially("@ca");
+    await page.waitForTimeout(700);
+    await page.keyboard.press("ArrowDown");
+    await line.pressSequentially(" & milk");
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(line).toHaveValue("@ca & milk");
+  }
+});
+
+test("a key pressed on a row acts on that row, though another is moved to before the answer comes", async ({ page }) => {
+  await slowWorker(page, 300);
+  await open(page);
+  await add(page, "Buy milk");
+  await add(page, "Water the plants");
+  const row = (name: RegExp) => page.getByRole("main").getByRole("row", { name });
+  await row(/^Buy milk/).focus();
+  await page.waitForTimeout(700);
+  // At once, as fast hands do.
+  await page.keyboard.press("Space");
+  await row(/^Water the plants/).focus();
+  await expect(row(/^Buy milk/)).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await expect(row(/^Water the plants/)).toBeVisible();
+});

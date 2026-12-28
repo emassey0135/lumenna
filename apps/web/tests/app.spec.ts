@@ -261,3 +261,77 @@ test("a sidebar heading folds with Left and opens with Right, through the app", 
   await page.keyboard.press("ArrowRight");
   await expect(places.getByRole("row", { name: /^Inbox/ })).toBeVisible();
 });
+
+test("a task on two days of Upcoming is two rows, each its own to put in hand and act on", async ({ page }) => {
+  const complaints: string[] = [];
+  page.on("console", (message) => ["error", "warning"].includes(message.type()) && complaints.push(message.text()));
+  page.on("pageerror", (error) => complaints.push(error.message));
+  await open(page);
+  await add(page, "Essay in 3 days");
+  await add(page, "Email in 3 days");
+  const main = page.getByRole("main");
+  await main.getByRole("row", { name: /^Essay/ }).click();
+  const starts = page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Starts" });
+  await starts.fill("tomorrow");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Upcoming/ }).click();
+  const essays = main.getByRole("row", { name: /^Essay/ });
+  await expect(essays).toHaveCount(2);
+  const second = essays.nth(1);
+  await second.click();
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(essays.first()).toHaveAttribute("aria-selected", "false");
+  // Its own menu, and a change made from it lands on it, not on the task's earlier row.
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: /^Energy/ }).click();
+  const asked = page.getByRole("alertdialog", { name: "How much energy does Essay take?" });
+  await asked.getByRole("button", { name: "High" }).click();
+  await expect(asked).toBeHidden();
+  await expect(second).toBeFocused();
+  // Done from its later row, it leaves both days, and focus is on the row the app has in hand.
+  await page.keyboard.press("Space");
+  await expect(essays).toHaveCount(0);
+  const inHand = main.locator('[role="row"][aria-selected="true"]');
+  await expect(inHand).toHaveCount(1);
+  await expect(inHand).toBeFocused();
+  expect(complaints).toEqual([]);
+});
+
+for (const [name, key] of [["Trash", "Digit4"], ["History", "Digit5"], ["Time report", "Digit7"]] as const) {
+  test(`Filter tasks from ${name} opens Tasks with its filter in focus, once`, async ({ page }) => {
+    await open(page);
+    await add(page, "Buy milk");
+    await page.keyboard.press(`Alt+Shift+${key}`);
+    const heading = page.getByRole("main").getByRole("heading", { level: 2 });
+    await expect(heading).toHaveText(name);
+    await page.keyboard.press("Alt+Shift+KeyF");
+    await expect(heading).toHaveText("Tasks");
+    const filter = page.getByRole("combobox", { name: "Filter" });
+    await expect(filter).toBeFocused();
+    // Asked once: a visit after another place opens on its row, not in the filter.
+    await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Today/ }).click();
+    await expect(heading).not.toHaveText("Tasks");
+    await page.keyboard.press("Alt+Shift+Digit2");
+    await expect(page.getByRole("main").getByRole("row", { name: /^Buy milk/ })).toBeFocused();
+    await page.waitForTimeout(500);
+    await expect(filter).not.toBeFocused();
+  });
+}
+
+test("a tab waiting for the store leaves the icon's count to the tab that has it", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    const counted: string[] = [];
+    (window as unknown as { counted: string[] }).counted = counted;
+    Object.defineProperty(navigator, "setAppBadge", { value: async (count: number) => void counted.push(`set ${count}`) });
+    Object.defineProperty(navigator, "clearAppBadge", { value: async () => void counted.push("clear") });
+  });
+  const counted = (tab: typeof page) => tab.evaluate(() => (window as unknown as { counted: string[] }).counted);
+  await open(page);
+  await expect.poll(() => counted(page)).toContain("clear");
+  const waiting = await context.newPage();
+  await waiting.goto("/");
+  await expect(waiting.getByText(/another tab/i)).toBeVisible({ timeout: 30_000 });
+  expect(await counted(waiting)).toEqual([]);
+});

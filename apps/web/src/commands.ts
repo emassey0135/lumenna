@@ -3,9 +3,9 @@
 //
 // A screen offers a command while it is shown (`useCommand`); the highest priority answers
 // first, the newest among equals, and a handler that cannot act this time returns false, so the
-// next one is asked. A command the screen in front cannot answer — a day's command while the
-// task list is shown — goes somewhere first and is `defer`red: it runs as soon as a screen
-// offering it appears.
+// next one is asked, the page's own last (below 0). A command the screen in front cannot answer —
+// a day's command while the task list is shown — goes somewhere first and is `defer`red: it runs
+// once the screen gone to can answer it.
 
 import { useEffect, useRef } from "react";
 
@@ -18,7 +18,8 @@ interface Entry {
 }
 
 const offered = new Map<string, Entry[]>();
-const deferred = new Set<string>();
+/** Counts commands run, so one deferred gives way to a later one. */
+let commands = 0;
 
 /** Offers command `id` while the calling component is shown. */
 export function useCommand(id: string, handler: Handler, priority = 0) {
@@ -29,18 +30,6 @@ export function useCommand(id: string, handler: Handler, priority = 0) {
     const list = offered.get(id) ?? [];
     list.push(entry);
     offered.set(id, list);
-    if (deferred.has(id)) {
-      // A frame later, so the screen has drawn what the command acts on; and again each frame
-      // for a moment while it cannot act yet, as a day whose plan is still loading cannot go to
-      // the next.
-      let tries = 0;
-      const attempt = () => {
-        if (!deferred.has(id)) return;
-        if (ref.current() !== false || tries++ >= 60) deferred.delete(id);
-        else requestAnimationFrame(attempt);
-      };
-      requestAnimationFrame(attempt);
-    }
     return () => {
       const at = list.indexOf(entry);
       if (at >= 0) list.splice(at, 1);
@@ -50,7 +39,13 @@ export function useCommand(id: string, handler: Handler, priority = 0) {
 
 /** Runs command `id`; false if nothing on the page took it. */
 export function runCommand(id: string): boolean {
-  const list = [...(offered.get(id) ?? [])].reverse();
+  commands++;
+  return answered(id, -Infinity);
+}
+
+/** Whether a handler of `least` priority or more ran command `id`. */
+function answered(id: string, least: number): boolean {
+  const list = [...(offered.get(id) ?? [])].reverse().filter((entry) => entry.priority >= least);
   list.sort((a, b) => b.priority - a.priority);
   for (const entry of list) {
     if (entry.handler.current() !== false) return true;
@@ -58,11 +53,21 @@ export function runCommand(id: string): boolean {
   return false;
 }
 
-/** Runs command `id` once a screen offering it is shown. */
-export function defer(id: string) {
-  deferred.add(id);
+/**
+ * Runs command `id` once a screen can answer it, `going` being the way there. Asked each frame for
+ * a moment after, since the screen has still to draw, or a day whose plan is loading cannot act;
+ * never by a component mounting, for the list gone to may be the one already there (Trash's and
+ * Tasks'). A command run meanwhile takes its place.
+ */
+export function defer(id: string, going: Promise<unknown>) {
+  const asked = commands;
   // What the command does with focus wins over a move to a place still waiting to draw.
   moves++;
+  let tries = 0;
+  const attempt = () => {
+    if (asked === commands && !answered(id, 0) && tries++ < 60) requestAnimationFrame(attempt);
+  };
+  void going.then(() => requestAnimationFrame(attempt), () => undefined);
 }
 
 /** Counts moves of focus, so one still waiting gives way to a later one. */

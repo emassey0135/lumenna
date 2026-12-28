@@ -1772,6 +1772,21 @@ Its id."
       (should-not (buffer-live-p notes)))
     (should (equal (lumenna-test--notes) "not the cactus"))))
 
+(ert-deftest lumenna-notes-whose-task-was-deleted-for-good-meanwhile-stay-in-their-buffer ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "water plants")
+    (let ((id (lumenna-test--id)))
+      (lumenna-task-show id)
+      (lumenna-task-edit "notes")
+      (insert "not the cactus")
+      (let ((notes (current-buffer)))
+        (lumenna-test--seed "task.rm" :id id)
+        (lumenna-test--seed "task.erase" :id id :confirm t)
+        (with-current-buffer notes
+          (should-error (lumenna-notes-save) :type 'user-error)
+          (should (equal (buffer-string) "not the cactus")))
+        (should (buffer-live-p notes))))))
+
 (ert-deftest lumenna-notes-that-could-not-be-saved-are-still-there-to-save-again ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "water plants")
@@ -1996,6 +2011,112 @@ Its id."
       (should (> (length asked) (length lumenna--new-block-fields))))
     (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
       (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
+
+;;;; Rows of one record
+
+(ert-deftest lumenna-a-task-on-two-days-of-upcoming-is-two-rows-each-its-own ()
+  (lumenna-test--with-store
+    (let ((id (plist-get (plist-get (lumenna-test--seed "task.add" :text "Essay in 3 days") :task) :id)))
+      (lumenna-test--seed "task.edit" :id id :start "tomorrow")
+      (lumenna-open-place "Upcoming")
+      (goto-char (point-min))
+      (search-forward "Essay")
+      (search-forward "Essay")
+      (beginning-of-line)
+      (let ((second (line-number-at-pos)))
+        ;; Read past by a redraw nobody asked for, point stays on the later row.
+        (lumenna-test--seed "task.add" :text "buy milk")
+        (should (= (line-number-at-pos) second))
+        ;; A change made from it lands on it.
+        (lumenna-test--answering ("High") (lumenna-test--act-named "Energy"))
+        (should (string-match-p "Essay" (lumenna-test--line)))
+        (should (= (line-number-at-pos) second))
+        ;; Done from it, the task leaves both days.
+        (lumenna-press "toggle")
+        (should-not (save-excursion (goto-char (point-min)) (search-forward "Essay" nil t)))))))
+
+;;;; Point, and an app slow to answer
+
+(ert-deftest lumenna-a-redraw-leaves-point-where-it-was-in-its-line-or-on-a-heading ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Buy milk")
+    (lumenna-test--seed "task.add" :text "Essay on whales")
+    (lumenna-tasks)
+    (lumenna-test--goto "Essay")
+    (search-forward "on wh")
+    (lumenna-test--seed "task.add" :text "Aardvark p1")
+    (should (looking-at-p "ales"))
+    (lumenna-refresh)
+    (should (looking-at-p "ales"))
+    ;; On the heading, whose words change with the list, it stays on the heading.
+    (goto-char (point-min))
+    (forward-char 2)
+    (lumenna-test--seed "task.add" :text "Zebra")
+    (should (= (line-number-at-pos) 1))
+    (lumenna-refresh)
+    (should (= (line-number-at-pos) 1))))
+
+(ert-deftest lumenna-a-redraw-leaves-point-on-its-own-line-of-the-notes ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Essay")
+    (let ((id (plist-get (car (append (plist-get (lumenna-call "task.list") :rows) nil)) :id)))
+      (lumenna-test--seed "task.edit" :id id :notes "One\nTwo and more\nThree")
+      (lumenna-task-show id)
+      (goto-char (point-min))
+      (search-forward "Two and")
+      (lumenna-test--seed "task.add" :text "Another")
+      (lumenna-refresh)
+      (should (looking-at-p " more")))))
+
+(ert-deftest lumenna-a-redraw-leaves-point-where-it-is-in-each-window ()
+  (lumenna-test--with-store
+    (dolist (title '("Buy milk" "Essay" "Water the plants")) (lumenna-test--seed "task.add" :text title))
+    (save-window-excursion
+      (delete-other-windows)
+      (lumenna-tasks)
+      (let ((other (split-window)) (buffer (current-buffer)))
+        (lumenna-test--goto "Buy milk")
+        (set-window-point other (save-excursion (lumenna-test--goto "Water") (point)))
+        (lumenna-test--seed "task.add" :text "Aardvark p1")
+        (should (string-match-p "Buy milk" (lumenna-test--line)))
+        (with-selected-window other
+          (should (eq (current-buffer) buffer))
+          (should (string-match-p "Water" (lumenna-test--line))))))))
+
+(ert-deftest lumenna-an-app-slow-to-answer-is-said-and-its-question-asked-when-it-comes ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "task.add" :text "Essay")
+    (lumenna-tasks)
+    (lumenna-test--goto "Essay")
+    (let ((slow t) (lumenna--patience 0.1) (asked 0) (request (symbol-function 'jsonrpc-request)))
+      (cl-letf (((symbol-function 'jsonrpc-request)
+                 (lambda (connection method &rest more)
+                   (if (and slow (eq method 'app.still)) :json-false (apply request connection method more))))
+                ((symbol-function 'completing-read) (lambda (&rest _) (cl-incf asked) "High")))
+        (should (string-match-p "still working"
+                                (cadr (should-error (lumenna-test--act-named "Energy") :type 'user-error))))
+        ;; What it asked is not lost, nor asked while it is still at work.
+        (sleep-for 0.5)
+        (should (= asked 0))
+        (setq slow nil lumenna--patience 30)
+        (with-timeout (10) (while (= asked 0) (accept-process-output nil 0.05)))
+        (lumenna--settle)
+        (should (= asked 1))
+        (should-not (plist-get lumenna--view :asking))
+        ;; Answered, it is the task's.
+        (lumenna-task-show (plist-get (lumenna-row) :id))
+        (should (string-match-p "Energy: High" (buffer-string)))))))
+
+(ert-deftest lumenna-each-sound-is-played-once-by-the-one-table-both-speech-systems-read ()
+  (require 'lumenna-voice)
+  (let (played)
+    (cl-letf (((symbol-function 'emacspeak-auditory-icon) (lambda (icon) (push icon played))))
+      (dolist (event lumenna-voice-events)
+        (setq played nil)
+        (lumenna-voice--sound (car event) nil)
+        (should (equal played (list (plist-get (cdr event) :cue))))
+        ;; What Emacsvox says it is, beside the same cue.
+        (should (and (plist-get (cdr event) :role) (plist-get (cdr event) :event)))))))
 
 (provide 'lumenna-test)
 

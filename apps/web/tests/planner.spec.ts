@@ -8,6 +8,7 @@
 import { announced, expect, record, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
+import { addBlock } from "./driving";
 
 /** Runs the worker's clock (and, with `page`, the page's) from `time`. */
 async function at(page: Page, time: Date, pageToo = false) {
@@ -41,21 +42,6 @@ async function place(page: Page, name: RegExp) {
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name }).click();
 }
 
-async function addBlock(page: Page, title: string, start: string, minutes: number, kind?: "Break") {
-  await page.getByRole("button", { name: "New block" }).click();
-  const form = page.getByRole("dialog", { name: "New Block" });
-  await form.getByRole("textbox", { name: "Name", exact: true }).fill(title);
-  await form.getByRole("textbox", { name: "Starts at" }).fill(start);
-  await form.getByRole("textbox", { name: "Lasts, in minutes", exact: true }).fill(String(minutes));
-  if (kind) {
-    await form.getByRole("button", { name: /Kind/ }).click();
-    await page.getByRole("option", { name: kind }).click();
-  }
-  await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(form).toBeHidden();
-  await expect(page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: new RegExp(title) })).toBeVisible();
-}
-
 async function axe(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
@@ -64,20 +50,20 @@ async function axe(page: Page) {
 /** Deep work under way, Lunch overlapping it, then Review and Admin. */
 async function crowdedDay(page: Page) {
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", 120);
-  await addBlock(page, "Lunch", "10:30", 30, "Break");
-  await addBlock(page, "Review", "11:00", 60);
-  await addBlock(page, "Admin", "12:00", 60);
+  await addBlock(page, "Deep work", "9:00", { minutes: 120 });
+  await addBlock(page, "Lunch", "10:30", { minutes: 30, kind: "Break" });
+  await addBlock(page, "Review", "11:00");
+  await addBlock(page, "Admin", "12:00");
 }
 
 test("a block added over one already in the day takes focus itself", async ({ page }) => {
   await at(page, MORNING);
   await open(page);
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", 120);
+  await addBlock(page, "Deep work", "9:00", { minutes: 120 });
   const day = page.getByRole("treegrid", { name: "The day" });
   await expect(day.getByRole("row", { name: /Deep work/ })).toBeFocused();
-  await addBlock(page, "Lunch", "10:30", 30, "Break");
+  await addBlock(page, "Lunch", "10:30", { minutes: 30, kind: "Break" });
   await expect(day.getByRole("row", { name: /Lunch/ })).toBeFocused();
 });
 
@@ -231,8 +217,8 @@ test("a block's end with work left short offers Carry Forward, which carries it 
   await open(page);
   await add(page, "Write report");
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", 60);
-  await addBlock(page, "Afternoon", "14:00", 60);
+  await addBlock(page, "Deep work", "9:00");
+  await addBlock(page, "Afternoon", "14:00");
   const day = page.getByRole("treegrid", { name: "The day" });
   await day.getByRole("row", { name: /Deep work/ }).click();
   await expect(day.getByRole("row", { name: /Deep work/ })).toBeFocused();
@@ -265,9 +251,9 @@ test("a block's work outrunning its time is said with Replan, which opens Replan
   await open(page);
   await add(page, "Write report");
   await place(page, /^Today/);
-  await addBlock(page, "Deep work", "9:00", 60);
+  await addBlock(page, "Deep work", "9:00");
   // Straight after it, so the overrun has no free time to spill into.
-  await addBlock(page, "Admin", "10:00", 60);
+  await addBlock(page, "Admin", "10:00");
   const day = page.getByRole("treegrid", { name: "The day" });
   await day.getByRole("row", { name: /Deep work/ }).click();
   await page.keyboard.press("Shift+F10");

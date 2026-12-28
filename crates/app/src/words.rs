@@ -633,6 +633,9 @@ pub struct EmacsWords {
     pub nothing_to_do: String,
     /// A question let go.
     pub nothing_done: String,
+    /// A command waited on for a long while, which goes on: "Lumenna is still working on that.
+    /// What comes of it is shown when it is done".
+    pub still_working: String,
     /// A line read back with nothing in it.
     pub nothing_typed: String,
     /// Quick add's prompt: "Add a task".
@@ -833,6 +836,7 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         no_item: "No item on this line".to_owned(),
         nothing_to_do: "Nothing to do here".to_owned(),
         nothing_done: "Nothing done".to_owned(),
+        still_working: format!("{name} is still working on that. What comes of it is shown when it is done"),
         nothing_typed: "Nothing typed yet".to_owned(),
         add_a_task: "Add a task".to_owned(),
         nothing_to_add: "Nothing to add".to_owned(),

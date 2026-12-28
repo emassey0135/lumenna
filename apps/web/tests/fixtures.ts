@@ -76,6 +76,69 @@ export function announced(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { announced: string[] }).announced);
 }
 
+/**
+ * Has the folder picker give folders of this origin's private storage, each made with the backups
+ * `holding` names and a file of the person's own: the first of `folders`, then the next each time.
+ * Kept across a reload, as a folder a person chose is: Playwright's Chromium crashes reading such
+ * a handle back from IndexedDB, so it is kept there by its name.
+ */
+export async function pickFolders(page: Page, folders: string[], holding: string[] = []): Promise<void> {
+  await page.addInitScript(
+    ([folders, holding]) => {
+      const made = new Map<string, FileSystemDirectoryHandle>();
+      const making = navigator.storage.getDirectory().then(async (root) => {
+        for (const name of folders) {
+          const there = await root.getDirectoryHandle(name).catch(() => undefined);
+          const folder = there ?? (await root.getDirectoryHandle(name, { create: true }));
+          made.set(name, folder);
+          for (const file of there ? [] : [...holding, "notes.txt"]) {
+            const writing = await (await folder.getFileHandle(file, { create: true })).createWritable();
+            await writing.write("something");
+            await writing.close();
+          }
+        }
+      });
+      let next = 0;
+      (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
+        await making;
+        return made.get(folders[Math.min(next++, folders.length - 1)])!;
+      };
+      const each = (value: unknown, change: (value: unknown) => unknown): unknown => {
+        const changed = change(value);
+        if (changed !== value) return changed;
+        if (Array.isArray(value)) return value.map((one) => each(one, change));
+        if (value && Object.getPrototypeOf(value) === Object.prototype) {
+          return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, each(one, change)]));
+        }
+        return value;
+      };
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+        return put.call(this, each(value, (one) => (one instanceof FileSystemDirectoryHandle ? `folder:${one.name}` : one)), key);
+      };
+      const result = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "result")!.get!;
+      Object.defineProperty(IDBRequest.prototype, "result", {
+        get(this: IDBRequest) {
+          return each(result.call(this), (one) => (typeof one === "string" && one.startsWith("folder:") ? made.get(one.slice(7)) : one));
+        },
+      });
+    },
+    [folders, holding] as const,
+  );
+}
+
+/** The files in the folder `path` of this origin's private storage, in order; a folder within it
+ * by its name. */
+export function filesIn(page: Page, ...path: string[]): Promise<string[]> {
+  return page.evaluate(async (path) => {
+    let folder = await navigator.storage.getDirectory();
+    for (const name of path) folder = await folder.getDirectoryHandle(name);
+    const found: string[] = [];
+    for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
+    return found.sort();
+  }, path);
+}
+
 export const test = base.extend<Fixtures>({
   context: async ({ browserName, context, playwright, baseURL, viewport }, use) => {
     if (browserName !== "webkit") return use(context);

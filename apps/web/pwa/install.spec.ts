@@ -139,6 +139,36 @@ test("a page of the build runs no script but its own, and breaks its own policy 
   expect(refused).toHaveLength(1);
 });
 
+test("a reminder's notification goes to the tab that has the store, not one waiting for it", async ({ page, context }) => {
+  await page.goto("/");
+  await opened(page);
+  await kept(page);
+  const waiting = await context.newPage();
+  await waiting.goto("/");
+  await expect(waiting.getByText(/another tab/i)).toBeVisible({ timeout: 30_000 });
+  await waiting.bringToFront();
+  const told = (tab: Page) =>
+    tab.evaluate(() => {
+      const heard: string[] = [];
+      (window as unknown as { heard: string[] }).heard = heard;
+      navigator.serviceWorker.addEventListener("message", (event) => event.data?.reminder && heard.push(event.data.reminder));
+    });
+  await told(page);
+  await told(waiting);
+  // No browser gives a test a click on the system's notification: the event it sends the worker.
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  await worker.evaluate(() => {
+    const click = Object.assign(new Event("notificationclick"), {
+      notification: { tag: "reminder-1", close() {} },
+      waitUntil: (done: Promise<unknown>) => void done.catch(() => undefined),
+    });
+    self.dispatchEvent(click);
+  });
+  const heard = (tab: Page) => tab.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  await expect.poll(() => heard(page)).toEqual(["reminder-1"]);
+  expect(await heard(waiting)).toEqual([]);
+});
+
 test("the app says what it is to be installed", async ({ page }) => {
   await page.goto("/");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");
