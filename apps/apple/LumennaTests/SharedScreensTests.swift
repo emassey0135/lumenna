@@ -175,7 +175,7 @@ final class SharedScreensTests: XCTestCase {
         settle { core.app.view.devices != nil }
         for turn in ["first", "second"] {
             let pairing = PairingModel(core: core, thisDevice: "this iPhone", name: "Test iPhone")
-            pairing.open()
+            pairing.begin()
             settle { core.app.view.devices?.pairing != nil }
             XCTAssertNotNil(core.app.view.devices?.pairing, "nothing to wait or join with on the \(turn) screen")
             pairing.cancel()

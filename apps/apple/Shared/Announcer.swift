@@ -9,11 +9,28 @@ import LumennaApp
 /// Saying what happened: every change of state is announced, not left to be noticed. One for
 /// every Apple app, so none says an empty part or recases what the core worded.
 enum Announcer {
+    /// What waits to be said while a question closes by itself, in order; nil while none does.
+    private static var held: [String]?
+
+    /// Keeps what is said until `release`: a question taken down moves VoiceOver as it goes, which
+    /// cuts off what was said with it, and that is why it went.
+    static func hold() {
+        if held == nil { held = [] }
+    }
+
+    /// Says what was kept, now that nothing is moving.
+    static func release() {
+        let waiting = held ?? []
+        held = nil
+        for text in waiting { say(text) }
+    }
+
     /// Speaks a sentence after whatever VoiceOver is saying now, rather than cutting it off —
     /// so it follows the element focus has just moved to, instead of being lost under it — and
     /// shows it (`Said`) for whoever reads rather than listens.
     static func say(_ text: String) {
         guard !text.isEmpty else { return }
+        guard held == nil else { held?.append(text); return }
         Said.post(text)
         #if os(macOS)
         let element = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp as Any

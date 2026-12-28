@@ -268,8 +268,14 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   (`RemindersViewController`), whose Add Reminder in the bar asks the app's Text question,
   again with the reason when refused, and whose own reminders swipe Change Time and Remove Reminder.
 - **Pairing follows the app's pairing once for every Apple app** (`Shared/Screens/PairingModel`):
-  the status, this device's code, and the three words, asked in the platform's own alert,
-  whose safe answer, No, is the one a stray Return gives. One SwiftUI screen draws it for all
+  the status, Find a Device on This Network then Wait with a Code (open only while the app may
+  go over to them), this device's code, and the three words, asked in the platform's own alert,
+  whose safe answer, No, is the one a stray Return gives. The model puts each question up once by
+  its number and answers with that; one the app takes back is closed answering nothing, the next
+  put up only once it has gone (UIKit drops an alert put up over another, or while one moves), and
+  what the app says meanwhile waits for that (`Announcer.hold`), since the closing cuts it off.
+  The screen is left by any way, another tab too, as `PairingModel.cancel`. No test finds a device
+  without a code: nothing here looks apart from the real network's. One SwiftUI screen draws it for all
   three (`PairingScreen`), the iPhone's with SwiftUI's `PasteButton` beside the code field
   (UIKit's `UIPasteControl` hosted in SwiftUI gets the tap and never pastes). Its frame is
   drawn 34 points tall at every control size, but Apple's hit-region audit, which knows the

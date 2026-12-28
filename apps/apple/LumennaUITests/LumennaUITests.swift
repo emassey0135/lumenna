@@ -841,7 +841,8 @@ final class LumennaUITests: XCTestCase {
         try audit(.all, "devices")
 
         app.buttons["Pair a Device"].tap()
-        XCTAssertTrue(app.buttons["Wait for the Other Device"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Find a Device on This Network"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Wait with a Code"].exists)
         try audit(.all, "pairing")
     }
 
@@ -999,8 +1000,9 @@ final class LumennaUITests: XCTestCase {
         try audit(.all, "pairing, with a code pasted")
     }
 
-    /// Pairs with a device waiting in `lum pair`, whose code arrives as `PAIR_CODE`
-    /// (`TEST_RUNNER_PAIR_CODE` to xcodebuild). Skipped without one.
+    /// Pairs with a device waiting in `lum pair --wait`, whose code arrives as `PAIR_CODE`
+    /// (`TEST_RUNNER_PAIR_CODE` to xcodebuild). Skipped without one. Finding a device with no code
+    /// is not tested: nothing here can look apart from whatever else looks on this network.
     func testPairingByCodeBringsTheOtherDevicesTasks() throws {
         guard let code = ProcessInfo.processInfo.environment["PAIR_CODE"], !code.isEmpty else {
             throw XCTSkip("no device is waiting to pair")
@@ -1029,27 +1031,6 @@ final class LumennaUITests: XCTestCase {
 
         tab("Tasks")
         XCTAssertTrue(row("written on the mac").waitForExistence(timeout: 30), "the first sync brought nothing")
-    }
-
-    /// Pairs with a `lum pair` waiting on this network, with no code: Bonjour finds it.
-    /// Skipped unless `PAIR_LOCAL` is set (`TEST_RUNNER_PAIR_LOCAL` to xcodebuild).
-    func testPairingOnTheLocalNetworkNeedsNoCode() throws {
-        guard ProcessInfo.processInfo.environment["PAIR_LOCAL"] != nil else {
-            throw XCTSkip("no device is waiting on this network")
-        }
-        tab("Settings")
-        cell(containing: "Devices and Sync").tap()
-        app.buttons["Pair a Device"].tap()
-        app.buttons["Wait for the Other Device"].tap()
-
-        let yes = app.alerts.buttons["Yes, They Match"]
-        XCTAssertTrue(yes.waitForExistence(timeout: 60), "the two never found each other")
-        yes.tap()
-
-        let other = app.cells.containing(NSPredicate(format: "value CONTAINS 'not synced yet' OR value CONTAINS 'last synced'"))
-        XCTAssertTrue(other.firstMatch.waitForExistence(timeout: 60), "pairing never finished")
-        tab("Tasks")
-        XCTAssertTrue(row("written on the mac").waitForExistence(timeout: 30))
     }
 
     // MARK: - Repetition, days and blocks
