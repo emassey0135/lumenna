@@ -133,8 +133,12 @@ impl Flow {
     /// The option starting `starting` chosen from the choice in front.
     fn choose(&mut self, starting: &str) {
         assert_eq!(self.top().kind, Kind::Choice);
-        let (index, id) = self.row(starting);
-        let screen = self.top().id;
+        self.answer(self.row(starting).0);
+    }
+
+    /// The option at `index` chosen from the choice in front.
+    fn answer(&mut self, index: usize) {
+        let (screen, id) = (self.top().id, self.top().rows[index].0);
         self.reader.stack.pop();
         self.event(Event::Answered { screen, id, value: i32::try_from(index).unwrap_or(0) });
         self.settle();
@@ -831,4 +835,24 @@ fn projects_on_the_menu_opens_home_on_them_unfolded() {
     let held = flow.lumenna.view.sidebar_held.focus.clone().expect("a row in hand");
     let entry = flow.lumenna.view.sidebar.iter().find(|entry| entry.key == held).expect("the row");
     assert_eq!((entry.title.as_str(), entry.expanded), ("Projects", Some(true)));
+}
+
+#[test]
+fn a_menu_command_chosen_for_a_row_gone_since_leaves_the_next_alone() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.menu();
+    // Not Tasks, the screen's own.
+    let task = flow.rows().iter().position(|menu| menu == "Task").expect("the Task menu");
+    flow.answer(task);
+    let gone = flow.lumenna.view.list.as_ref().and_then(|l| l.items.iter().find(|i| i.row.title == "Buy milk")).map(|i| i.row.id.clone()).expect("the task");
+    flow.lumenna.device.trash_task(gone).expect("trashed");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.choose("Mark done");
+    assert!(flow.lumenna.view.list.as_ref().is_some_and(|list| list.items.iter().any(|item| item.row.title == "Call the bank" && item.row.checked == Some(false))), "{:?}", flow.rows());
+    assert!(flow.reader.said.iter().any(|said| said.contains("no longer here")), "{:?}", flow.reader.said);
 }

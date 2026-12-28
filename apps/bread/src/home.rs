@@ -92,7 +92,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
 /// One of Home's own actions: what is the shell's run here, every other as `Key(id)`.
 fn run_action(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
     let shell = lumenna.view.home.as_ref().and_then(|home| home.actions.iter().find(|a| a.id == id)).is_some_and(|a| a.shell);
-    if shell || id == "settings" { menus::run_command(lumenna, ui, id) } else { lumenna.send(ShellEvent::Key(id.to_owned())) }
+    if shell || id == "settings" { menus::run_command(lumenna, ui, id, None) } else { lumenna.send(ShellEvent::Key(id.to_owned())) }
 }
 
 /// Back to Home from anywhere: every screen over it closed, and Home asked for again as it shows.
