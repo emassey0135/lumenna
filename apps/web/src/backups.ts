@@ -43,14 +43,18 @@ const LEFT = "erasure-left";
 /** The folder this page last kept or read, so an hourly look reads nothing. */
 let held: Folder | undefined;
 
-async function kept(): Promise<Folder | undefined> {
-  if (held) return held;
+/** What is kept under `key`, or nothing. */
+async function get(key: string): Promise<unknown> {
   const db = await database();
   return new Promise((done) => {
-    const read = db.transaction("handles").objectStore("handles").get(KEY);
-    read.onsuccess = () => done((held = read.result as Folder | undefined));
+    const read = db.transaction("handles").objectStore("handles").get(key);
+    read.onsuccess = () => done(read.result);
     read.onerror = () => done(undefined);
   });
+}
+
+async function kept(): Promise<Folder | undefined> {
+  return (held ??= (await get(KEY)) as Folder | undefined);
 }
 
 async function put(key: string, value: unknown): Promise<void> {
@@ -72,27 +76,15 @@ async function keep(folder: Folder | undefined): Promise<void> {
 let backedUpOf: string | undefined;
 
 async function generationBackedUp(): Promise<string> {
-  if (backedUpOf !== undefined) return backedUpOf;
-  const db = await database();
-  return new Promise((done) => {
-    const read = db.transaction("handles").objectStore("handles").get(OF);
-    // Backups taken before generations were kept are of the first, as the store's history was.
-    read.onsuccess = () => done((backedUpOf = typeof read.result === "string" ? read.result : ""));
-    read.onerror = () => done("");
-  });
+  // Backups taken before generations were kept are of the first, as the store's history was.
+  return (backedUpOf ??= ((await get(OF)) as string | undefined) ?? "");
 }
 
 /** What an erasure left to remove, as this page last kept or read it. */
 let erasureLeft: string[] | undefined;
 
 async function leftByErasure(): Promise<string[]> {
-  if (erasureLeft !== undefined) return erasureLeft;
-  const db = await database();
-  return new Promise((done) => {
-    const read = db.transaction("handles").objectStore("handles").get(LEFT);
-    read.onsuccess = () => done((erasureLeft = Array.isArray(read.result) ? (read.result as string[]) : []));
-    read.onerror = () => done([]);
-  });
+  return (erasureLeft ??= ((await get(LEFT)) as string[] | undefined) ?? []);
 }
 
 /** The folder backups go to, and whether this browser lets them be written there now. */
@@ -108,6 +100,13 @@ export async function choose(): Promise<string | undefined> {
   const picker = window as unknown as { showDirectoryPicker: Picker };
   const handle = await picker.showDirectoryPicker({ id: "lumenna-backups", mode: "readwrite" }).catch(() => undefined);
   if (!handle) return undefined;
+  const before = await kept();
+  if (!before || !(await before.isSameEntry(handle))) {
+    // Another folder's backups are of the history as it is now: what it already holds may be
+    // another device's, and no erasure from before it was chosen is about them.
+    await put(OF, (backedUpOf = await core.generation()));
+    await put(LEFT, (erasureLeft = []));
+  }
   await keep(handle);
   await backUp(true);
   return handle.name;
