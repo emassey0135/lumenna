@@ -876,10 +876,18 @@ pub fn trash_project(
     let mut builder = Builder::new(format!("Deleted project {}", project.name));
 
     let mut affected = BTreeSet::from([id]);
+    // The Inbox goes with nothing: an older build could put it under a project, and a store
+    // without it can take nothing in. What is under it stays with it.
+    let kept = snapshot.projects.values().filter(|p| p.is_inbox && p.id != id && snapshot.is_within(p.id, id));
+    let kept: Vec<&Project> = kept.collect();
     for candidate in snapshot.projects.values() {
-        if snapshot.is_within(candidate.id, id) {
+        if snapshot.is_within(candidate.id, id) && !kept.iter().any(|inbox| snapshot.is_within(candidate.id, inbox.id)) {
             affected.insert(candidate.id);
         }
+    }
+    for inbox in kept {
+        let freed = Project { parent_id: None, ..inbox.clone() };
+        builder.changes.push(Change::Project(Box::new(Transition::updated(inbox.clone(), freed))));
     }
 
     let inbox = match tasks {

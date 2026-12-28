@@ -624,3 +624,24 @@ fn the_inbox_keeps_its_name_and_place_whichever_way_it_is_asked() {
     assert_eq!(refused(lumenna.archive_project("Inbox")), "the Inbox cannot be archived");
     assert_eq!(refused(lumenna.move_project("Inbox", Some("Work".to_owned()))), "the Inbox cannot be moved");
 }
+
+#[test]
+fn deleting_the_project_an_older_build_put_the_inbox_under_leaves_the_inbox_and_its_tasks() {
+    let (_directory, lumenna) = open();
+    lumenna.add_project("Work", None).unwrap();
+    lumenna.add_task("Buy milk").unwrap();
+    lumenna.add_task("Essay #Work").unwrap();
+    lumenna
+        .store()
+        .write(|docs| {
+            let snapshot = docs.snapshot().0;
+            let inbox = snapshot.inbox().unwrap().clone();
+            let work = snapshot.projects.values().find(|p| p.name == "Work").unwrap().id;
+            docs.put_project(&lumenna_core::model::Project { parent_id: Some(work), ..inbox.clone() }, Some(&inbox))
+        })
+        .unwrap();
+    lumenna.delete_project("Work", false).unwrap();
+    let left: Vec<_> = lumenna.list_tasks("").unwrap().rows.into_iter().map(|r| r.title).collect();
+    assert_eq!(left, ["Buy milk"]);
+    lumenna.add_task("Call Sam").unwrap();
+}
