@@ -113,6 +113,11 @@ crosses the FFI.
   gone (`no_longer_here`). A `Form` one is opened by the shell for the row's own record. A shell
   cannot send `Perform` (`ShellEvent` leaves it out): a whole action is the app's own, so
   nothing a shell holds can run against a record as it was.
+- **Two projects or labels of one name are told apart, and merged only when asked**: a project
+  offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
+  others, each with what tells it apart; a label always does, one of its own name first
+  (`merge_projects`, `merge_labels`). It is a row's action, not a line of the Review: two projects
+  under different parents may share a name and mean it, and a line would ask again for good.
 - **What every client's forms share is the core's**, as free functions in `form.rs`:
   `task_fields`/`task_edit`, `block_fields`/`block_edit`/`new_block`, `parse_weight`, the
   `#"Home Office"` references. `task_edit` and `block_edit` hold only what changed: sending an
@@ -441,7 +446,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   kept with the notification), for every button but Replan. A list of reminders due opening looks back over the last day by
   the app's own clock (`DueEvent::LookBack`), never by the shell's arithmetic.
 - **A braille device's letters are the core's** (`lumenna_app::braille`): a letter per kind of
-  action (`action_letter`), per settings page and button (`page_letter`, `button_letter`), per
+  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`, `button_letter`), per
   reminder's button (`due_letter`), per screen's own action and Home's place (`ScreenAction::letter`,
   `HomePlace::letter`, `command_letter`), each asked for over the FFI by what a shell already
   holds: a shell shows it beside the thing, and presses it with `Event::Letter`, which runs the

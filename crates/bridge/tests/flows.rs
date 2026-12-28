@@ -4485,6 +4485,102 @@ fn a_new_section_goes_to_the_one_shown_of_two_projects_of_one_name_and_heads_onl
 }
 
 #[test]
+fn two_projects_of_one_name_offer_to_be_merged_and_one_alone_does_not() {
+    let mut app = App::new();
+    let [projects, ..] = twins(&app);
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Garden", None).unwrap();
+    app.session.tick();
+    let [first, second] = twin_places(&app, "Work");
+    for place in [&first, &second] {
+        app.send(Event::Open(place.clone()));
+        let start = app.view().quick_add;
+        app.send(Event::QuickAdd(format!("{start}From {}", place.id())));
+    }
+    let offers = |app: &App| app.view().sidebar.iter().filter(|e| e.offered.iter().any(|o| o.kind == ActionKind::MergeInto && o.subject == lumenna_records::Subject::Project)).count();
+    assert_eq!(offers(&app), 2, "Garden and the Inbox share their names with none");
+    // Its letter is Move Under's too: pressed, it asks which.
+    let keys: Vec<String> = called(&app, "Work").into_iter().map(|e| e.key).collect();
+    app.send(letter_on(ActingOn::Held(lumenna_app::Side::Sidebar, keys[0].clone()), "m"));
+    let Some(Question::Choose { answers, .. }) = app.view().asking.map(|asking| asking.question) else { panic!("which") };
+    assert_eq!(answers.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["Move Under", "Merge Into"]);
+    app.send(Event::Answer(Answer::Picked { id: answers[1].id.clone(), length: None }));
+    let choices = app.view().asking.expect("the pick").choices.expect("what it offers").choices;
+    assert_eq!(choices.iter().map(|c| (c.id.as_str(), c.title.as_str(), c.detail.as_deref())).collect::<Vec<_>>(), [(projects[1].as_str(), "Work", Some("1 open task"))]);
+    app.send(Event::Open(first.clone()));
+    app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, keys[0].clone()), app.view().sidebar.iter().find(|e| e.key == keys[0]).unwrap().offered.iter().find(|o| o.kind == ActionKind::MergeInto).unwrap().clone()));
+    let shell = app.send(Event::Answer(Answer::Picked { id: projects[1].clone(), length: None }));
+    assert_eq!(said(&shell), ["Merged project Work into the other Work"]);
+    assert_eq!(app.view().place, Some(second), "it goes on to the one kept");
+    assert_eq!(app.titles().len(), 2, "with all that was in both");
+    assert_eq!((called(&app, "Work").len(), offers(&app)), (1, 0));
+    app.send(Event::Undo);
+    assert_eq!((called(&app, "Work").len(), offers(&app)), (2, 2));
+}
+
+#[test]
+fn a_label_offers_the_other_of_its_name_first_to_be_merged_into() {
+    let mut app = App::new();
+    let [_, labels, _] = twins(&app);
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_label("alone").unwrap();
+    store.reorder_label("alone", lumenna_host::Direction::Up).unwrap();
+    store.reorder_label("alone", lumenna_host::Direction::Up).unwrap();
+    app.session.tick();
+    app.send(letter_on(ActingOn::Held(lumenna_app::Side::Sidebar, called(&app, "calls")[0].key.clone()), "m"));
+    let choices = app.view().asking.expect("the pick").choices.expect("what it offers").choices;
+    assert_eq!(
+        choices.iter().map(|c| (c.id.as_str(), c.title.as_str(), c.detail.as_deref())).collect::<Vec<_>>()[0],
+        (labels[1].as_str(), "calls", Some("no open tasks"))
+    );
+    assert_eq!((choices[1].title.as_str(), choices[1].detail.as_deref()), ("alone", None));
+}
+
+#[test]
+fn no_row_but_a_project_to_merge_offers_two_kinds_of_one_letter() {
+    use lumenna_app::braille::action_letter;
+    use lumenna_records::Subject;
+    let mut app = App::new();
+    twins(&app);
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Garden", None).unwrap();
+    store.add_project("Beds", Some("Garden".to_owned())).unwrap();
+    store.add_section("Garden", "Spring").unwrap();
+    app.session.tick();
+    for line in ["Essay p1 tomorrow at 9am #Garden /Spring", "Water every day #Garden", "Call Sam @calls", "Old"] {
+        app.add(line);
+    }
+    block(&mut app, "Deep work", "09:00", "tomorrow", None);
+    block(&mut app, "Standup", "08:00", "today", Some("every day"));
+    let (essay, old) = (app.id_of("Essay"), app.id_of("Old"));
+    store.trash_task(&old).unwrap();
+    app.session.tick();
+    app.send(Event::Launch(format!("task:{essay}")));
+    let mut rows: Vec<(String, Vec<lumenna_records::Offered>)> = Vec::new();
+    for place in [Place::Tasks, Place::Upcoming, Place::Blocks, Place::Trash, Place::History, Place::Review, app.place("Garden"), Place::Today] {
+        app.send(Event::Open(place));
+        let view = app.view();
+        if let Some(list) = &view.list {
+            rows.extend(list.items.iter().map(|item| (item.row.title.clone(), item.actions.iter().map(|at| list.offered[*at as usize].clone()).collect())));
+        }
+        if let Some(day) = &view.day {
+            rows.extend(day.items.iter().map(|item| (item.key.clone(), item.offered.clone())));
+        }
+    }
+    rows.extend(app.view().sidebar.into_iter().map(|entry| (entry.title, entry.offered)));
+    assert!(rows.len() > 30, "{}", rows.len());
+    for (title, offered) in rows {
+        let mut seen: std::collections::BTreeMap<&str, ActionKind> = std::collections::BTreeMap::new();
+        for action in &offered {
+            let Some(letter) = action_letter(action.kind) else { continue };
+            if let Some(other) = seen.insert(letter, action.kind) {
+                let merging = action.subject == Subject::Project && action.kind == ActionKind::MergeInto && other == ActionKind::MoveUnder;
+                assert!(merging || other == action.kind, "{title}: {other:?} and {:?} are both {letter}", action.kind);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_task_in_the_second_of_two_projects_of_one_name_is_shown_in_it_and_moves_between_them_by_its_form() {
     let mut app = App::new();
     let [projects, ..] = twins(&app);

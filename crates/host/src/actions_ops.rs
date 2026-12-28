@@ -193,6 +193,7 @@ impl Lumenna {
                 }
             }
             (S::Project, K::Delete) => self.delete_project(target, answer_pick(&answer)?.0 == "keep"),
+            (S::Project, K::MergeInto) => self.merge_projects(target, &answer_pick(&answer)?.0),
             (S::Project, K::MarkReviewed) => self.mark_reviewed(target),
             (S::Project, K::ReviewEvery) => {
                 // A pick of the intervals, by days; a line saying one, from a client that asks so.

@@ -524,6 +524,19 @@ impl Snapshot {
             .find(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
     }
 
+    /// The other live projects called what `project` is, the Inbox never among them: two devices
+    /// each made one, or two parents each have one. Whether they are one is the person's to say.
+    #[must_use]
+    pub fn namesakes_of(&self, project: &crate::model::Project) -> Vec<&crate::model::Project> {
+        if project.is_inbox {
+            return Vec::new();
+        }
+        self.projects
+            .values()
+            .filter(|p| p.id != project.id && !p.is_inbox && p.deleted_at.is_none() && crate::suggest::same_name(&p.name, &project.name))
+            .collect()
+    }
+
     /// Whether `project` is `ancestor` or sits anywhere beneath it.
     ///
     /// Walks with a visited set. Cycle repair should have run first, but a closure walk

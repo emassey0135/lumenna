@@ -10,6 +10,7 @@ The project tree, with each project's open tasks, its weight and whether it is a
 - Rename, r. New project inside. Move under, m. Move to top level, for one inside another.
 - Move up, comma, and Move down, period, where there is somewhere to go.
 - Weight: how much the whole project matters now, roughly 0.5 to 2, or "inherit".
+- Merge into, while another project has the same name, as when two devices each made one: m asks whether to move it under another or merge it. Its tasks, sections and projects inside go to the other.
 - Archive or Unarchive. Delete, which asks whether its tasks go to the Trash or to the Inbox.
 
 On Home, n is Sync now and w is What should I work on?, so New project inside and Weight are reached from the context menu. Inside a project's tasks, its menu, M-Chord, has New project inside, p.

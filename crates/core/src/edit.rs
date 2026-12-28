@@ -1110,8 +1110,7 @@ pub fn merge_labels(snapshot: &Snapshot, from: LabelId, into: LabelId) -> Result
         return Ok(Edit::nothing());
     }
 
-    let mut builder =
-        Builder::new(format!("Merged label {} into {}", loser.name, winner.name));
+    let mut builder = Builder::new(merged("label", &loser.name, &winner.name));
     for task in snapshot.tasks.values() {
         if !task.labels.contains(&from) {
             continue;
@@ -1127,6 +1126,68 @@ pub fn merge_labels(snapshot: &Snapshot, from: LabelId, into: LabelId) -> Result
     builder
         .changes
         .push(Change::Label(Box::new(Transition::updated(loser.clone(), trashed))));
+    Ok(builder.finish())
+}
+
+/// What a merge is said as: of two of one name, which is kept is the other.
+fn merged(kind: &str, loser: &str, winner: &str) -> String {
+    let other = if loser == winner { "the other " } else { "" };
+    format!("Merged {kind} {loser} into {other}{winner}")
+}
+
+/// Folds one project into another, for two devices that each made one of the same name: its
+/// tasks, its sections and the projects inside it move to `into`, which keeps its own name, place,
+/// colour and weight, and the one left empty goes to the trash. A section whose name `into` has
+/// already is folded into that one. Never done by itself: two projects under different parents can
+/// share a name and mean it.
+///
+/// One the other is inside takes its place first, so neither ends up inside itself.
+///
+/// # Errors
+///
+/// If either project is not loaded, or is the Inbox.
+pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> Result<Edit, EditError> {
+    let project = |id| snapshot.projects.get(&id).filter(|p| !p.is_inbox).ok_or(EditError::NotFound { kind: "project" });
+    let (loser, winner) = (project(from)?, project(into)?);
+    if from == into {
+        return Ok(Edit::nothing());
+    }
+    let mut builder = Builder::new(merged("project", &loser.name, &winner.name));
+
+    let mut folded: BTreeMap<SectionId, SectionId> = BTreeMap::new();
+    let kept = snapshot.sections_of(into);
+    for section in snapshot.sections.values().filter(|s| s.project_id == from) {
+        let mut moved = section.clone();
+        let same = kept.iter().find(|other| crate::suggest::same_name(&other.name, &section.name));
+        if let Some(same) = same.filter(|_| section.deleted_at.is_none()) {
+            folded.insert(section.id, same.id);
+            moved.deleted_at = Some(time::now());
+        } else {
+            moved.project_id = into;
+        }
+        builder.changes.push(Change::Section(Box::new(Transition::updated(section.clone(), moved))));
+    }
+    // Those in the trash too: restored, a task is where the rest went.
+    for task in snapshot.tasks.values().filter(|t| t.project_id == from) {
+        let mut moved = task.clone();
+        moved.project_id = into;
+        moved.section_id = task.section_id.map(|section| folded.get(&section).copied().unwrap_or(section));
+        builder.task(Transition::updated(task.clone(), moved));
+    }
+    let nested = snapshot.is_within(into, from);
+    for project in snapshot.projects.values() {
+        let mut moved = project.clone();
+        if project.id == from {
+            moved.deleted_at = Some(time::now());
+        } else if project.id == into && nested {
+            moved.parent_id = loser.parent_id;
+        } else if project.parent_id == Some(from) {
+            moved.parent_id = Some(into);
+        }
+        if moved != *project {
+            builder.changes.push(Change::Project(Box::new(Transition::updated(project.clone(), moved))));
+        }
+    }
     Ok(builder.finish())
 }
 

@@ -172,7 +172,7 @@ fn the_history_stays_on_the_device() {
 #[test]
 fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went() {
     use lumenna_core::edit::{
-        MoveTo, ProjectDeletion, assign_task, merge_labels, move_task, trash_project,
+        MoveTo, ProjectDeletion, assign_task, merge_labels, merge_projects, move_task, trash_project,
         update_settings,
     };
     use lumenna_core::model::{
@@ -184,6 +184,8 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
 
     let mut store = Store::open_in_memory().unwrap();
     let work = Project::new("Work", OrderKey::middle());
+    let other = Project::new("Work", OrderKey::middle());
+    let admin = lumenna_core::model::Section::new(work.id, "Admin", OrderKey::middle());
     let laptop = Label::new("laptop", OrderKey::middle());
     let lapto = Label::new("lapto", OrderKey::after(&laptop.order));
     let mut parent = Task::new(work.id, "Weekly review", OrderKey::middle());
@@ -202,6 +204,8 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
     store
         .write(|docs| {
             docs.put_project(&work, None)?;
+            docs.put_project(&other, None)?;
+            docs.put_section(&admin, None)?;
             docs.put_label(&laptop, None)?;
             docs.put_label(&lapto, None)?;
             docs.put_task(&parent, None)?;
@@ -211,12 +215,14 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
         .unwrap();
 
     let (p, c, w, f) = (parent.id, child.id, work.id, focus.id);
-    let (from, into) = (lapto.id, laptop.id);
+    let (from, into, o) = (lapto.id, laptop.id, other.id);
     let operations: Vec<Operation> = vec![
         Box::new(move |s| complete_task(s, p, &now()).unwrap()),
         Box::new(move |s| move_task(s, c, MoveTo::Project(ProjectId::INBOX)).unwrap()),
         Box::new(move |s| merge_labels(s, from, into).unwrap()),
-        Box::new(move |s| trash_project(s, w, ProjectDeletion::TrashTasks).unwrap()),
+        // Before the project goes to the trash, which then leaves nothing in it to move.
+        Box::new(move |s| merge_projects(s, w, o).unwrap()),
+        Box::new(move |s| trash_project(s, o, ProjectDeletion::TrashTasks).unwrap()),
         Box::new(move |s| {
             assign_task(s, c, BlockRef::Occurrence(f, date(2026, 5, 6)), 2026).unwrap()
         }),

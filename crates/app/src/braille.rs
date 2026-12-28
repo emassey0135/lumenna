@@ -27,9 +27,9 @@ use crate::{DueEvent, Effect, Event, Lumenna, Side, refused, say};
 
 use ActionKind as K;
 
-/// The letter of each kind of action: the same letter for the same thing on every row. Two
-/// kinds share a letter only where no row offers both, so the first a row offers is what its
-/// letter runs. Erase Permanently has none: it is a menu's alone.
+/// The letter of each kind of action: the same letter for the same thing on every row. A row
+/// offering two of one letter asks which (a project's Move Under and Merge Into, which it offers
+/// only while another has its name). Erase Permanently has none: it is a menu's alone.
 const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::MarkDone, "c"),
     (K::MarkNotDone, "c"),
@@ -556,8 +556,8 @@ pub(crate) enum RowPressed {
 }
 
 impl Lumenna {
-    /// What `letter` runs on the row in hand: the row's first action of that letter (the shared
-    /// table's command where it names one; a row with several of the kind asks which); else what
+    /// What `letter` runs on the row in hand: the row's action of that letter (the shared
+    /// table's command where it names one; a row with several of the letter asks which); else what
     /// the reminder list, the day or the place shown offers; else why it runs nothing here. `pressed`
     /// on no row in hand, no row's: only what the screen offers of its own runs.
     pub(crate) fn letter(&self, letter: &str, pressed: RowPressed, model: &mut Screen) -> Command<Effect, Event> {
@@ -575,9 +575,8 @@ impl Lumenna {
         let row = if pressed == RowPressed::InHand { model.acted_on() } else { None }.unwrap_or_default();
         let matching: Vec<Action> = row.iter().filter(|action| action_letter(action.kind) == Some(letter.as_str())).cloned().collect();
         if let Some(first) = matching.first() {
-            let several: Vec<Action> = matching.iter().filter(|action| action.kind == first.kind).cloned().collect();
-            if several.len() > 1 {
-                model.open = Some(Open::new(Purpose::Which(several)));
+            if matching.len() > 1 {
+                model.open = Some(Open::new(Purpose::Which(matching)));
                 return crux_core::render::render();
             }
             let first = first.clone();

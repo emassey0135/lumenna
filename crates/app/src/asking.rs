@@ -122,6 +122,7 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
             (Subject::Filter, ActionKind::Rename | ActionKind::ChangeQuery) => named(filter, &action.target),
             // The one it was merged into, as the pick answered.
             (Subject::Label, ActionKind::MergeInto) => named(label, open.answered.as_deref()?),
+            (Subject::Project, ActionKind::MergeInto) => named(project, open.answered.as_deref()?),
             _ => None,
         },
         _ => None,
