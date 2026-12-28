@@ -121,10 +121,10 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   `ActOn(ActingOn::Settings, …)`, `offered_caption` under them and as each one's description;
   their questions open over the sheet. Pairing (`pairing.rs`) is a dialog over `view.devices.pairing`, on the app's network:
   Find a Device and Wait with a Code are on while the view's `waiting` allows. The words are asked
-  about once for each `number`, the answer naming it (`PairEvent::Answer`); when they go by
-  themselves the question is closed (`prompts::choose_while`, `close`) and answers nothing, focus
-  going back where it was, so what is under it is left as it is meanwhile. Its tests pair with
-  `lum pair` by code and never press Find, which would look on the network. The
+  about once for each `number`, the answer naming it (`PairEvent::Answer`), opening on the no, which
+  Enter gives; when they go by themselves the question is closed (`prompts::yes_or_no`, `close`)
+  and answers nothing, focus going back where it was, so what is under it is left as it is
+  meanwhile. Its tests pair with `lum pair` by code and never press Find, which would look on the network. The
   shortcuts from anywhere, this PC's alone, stay the window's.
 - **Opening at sign-in is the app's background setting** (`background`, `WindowsSignIn`): the
   General page's box and the hint under it are the row's words, its toggle `SettingsEvent::Set`;

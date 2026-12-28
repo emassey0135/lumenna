@@ -200,12 +200,13 @@ class SettingsTest(unittest.TestCase):
         self.session.wait_for_window("Settings", seconds=30)
         self.assertEqual(second.wait(timeout=30), 0)
 
-    def test_no_to_the_words_goes_on_waiting_with_the_same_code(self):
+    def test_the_words_are_asked_about_on_the_no_which_enter_gives_and_goes_on_waiting_with_the_same_code(self):
         code = self.wait_with_a_code()
         other = self.another_device(code)
         self.session.wait_for_window("Do These Words Match?", seconds=30)
         self.session.said()
-        self.session.press("Escape")
+        self.assertEqual(self.session.focus(), "[button] 'No, They Differ'", "never on the yes")
+        self.session.press("Return")
         self.session.wait_for_window("Pair a Device")
         self.assertNotEqual(other.wait(timeout=30), 0)
         self.assertEqual(self.session.focus(), "[text] 'Code from the other device'")

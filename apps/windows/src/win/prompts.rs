@@ -257,11 +257,20 @@ pub fn pick(owner: HWND, title: &str, label: &str, items: &[String], reasons: &[
 /// A task dialog's buttons say what each does — "Delete and Keep Its Tasks" — so the choice
 /// is read as a sentence rather than as Yes or No to a question.
 pub fn choose(owner: HWND, title: &str, message: &str, actions: &[&str], warning: bool) -> Option<usize> {
-    choose_while(owner, title, message, actions, warning, &Cell::new(HWND::default()))
+    choose_from(owner, title, message, actions, warning, IDCANCEL.0, &Cell::new(HWND::default()))
 }
 
-/// [`choose`], its dialog kept in `open` while it is, for [`close`] to close if it is asked no more.
-pub fn choose_while(owner: HWND, title: &str, message: &str, actions: &[&str], warning: bool, open: &Cell<HWND>) -> Option<usize> {
+/// Asks a question answered yes or no, opening on `no`, which Enter gives: a yes is never by habit.
+/// Its dialog is kept in `open` while it is, for [`close`] to close if it is asked no more.
+pub fn yes_or_no(owner: HWND, title: &str, message: &str, yes: &str, no: &str, open: &Cell<HWND>) -> bool {
+    choose_from(owner, title, message, &[yes, no], false, FIRST + 1, open) == Some(0)
+}
+
+/// The first action's button, the rest numbered after it.
+const FIRST: i32 = 1000;
+
+/// Opens on the button `default`.
+fn choose_from(owner: HWND, title: &str, message: &str, actions: &[&str], warning: bool, default: i32, open: &Cell<HWND>) -> Option<usize> {
     // The question is the main instruction; the title bar names the app, as Windows' own
     // task dialogs do, so a screen reader does not read the question twice.
     let caption = HSTRING::from(&super::words().metadata.name);
@@ -271,7 +280,7 @@ pub fn choose_while(owner: HWND, title: &str, message: &str, actions: &[&str], w
     let buttons: Vec<TASKDIALOG_BUTTON> = texts
         .iter()
         .enumerate()
-        .map(|(index, text)| TASKDIALOG_BUTTON { nButtonID: 1000 + index as i32, pszButtonText: PCWSTR(text.as_ptr()) })
+        .map(|(index, text)| TASKDIALOG_BUTTON { nButtonID: FIRST + index as i32, pszButtonText: PCWSTR(text.as_ptr()) })
         .collect();
     let mut config = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
@@ -283,7 +292,7 @@ pub fn choose_while(owner: HWND, title: &str, message: &str, actions: &[&str], w
         pszContent: PCWSTR(message.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),
-        nDefaultButton: IDCANCEL.0,
+        nDefaultButton: default,
         // Called only while `TaskDialogIndirect` runs, and `open` outlives that.
         pfCallback: Some(opened),
         lpCallbackData: ptr::from_ref(open) as isize,
@@ -294,10 +303,10 @@ pub fn choose_while(owner: HWND, title: &str, message: &str, actions: &[&str], w
     }
     let mut pressed = 0;
     unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, None).ok()? };
-    usize::try_from(pressed - 1000).ok().filter(|index| *index < actions.len())
+    usize::try_from(pressed - FIRST).ok().filter(|index| *index < actions.len())
 }
 
-/// Keeps a task dialog's window where `choose_while` was told to, for as long as there is one.
+/// Keeps a task dialog's window where `choose_from` was told to, for as long as there is one.
 unsafe extern "system" fn opened(hwnd: HWND, message: u32, _: WPARAM, _: LPARAM, open: isize) -> HRESULT {
     let open = unsafe { &*(open as *const Cell<HWND>) };
     match TASKDIALOG_NOTIFICATIONS(message as i32) {
@@ -308,7 +317,7 @@ unsafe extern "system" fn opened(hwnd: HWND, message: u32, _: WPARAM, _: LPARAM,
     S_OK
 }
 
-/// Closes the dialog `choose_while` has open there, if it has one, as its Cancel does. Its caller
+/// Closes the dialog `yes_or_no` has open there, if it has one, as its Cancel does. Its caller
 /// knows it asks no more, so what it returns is no answer.
 pub fn close(open: &Cell<HWND>) {
     let hwnd = open.get();

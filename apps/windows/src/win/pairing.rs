@@ -126,9 +126,9 @@ impl Pairing {
         while !self.closed.get() {
             let Some((number, message)) = self.asked.borrow().clone().filter(|(number, _)| last != Some(*number)) else { break };
             last = Some(number);
-            let answers = [self.words.match_yes.as_str(), self.words.match_no.as_str()];
+            let said = &self.words;
             let hwnd = self.hwnd.get();
-            let matched = prompts::choose_while(hwnd, &self.words.match_title, &message, &answers, false, &self.question) == Some(0);
+            let matched = prompts::yes_or_no(hwnd, &said.match_title, &message, &said.match_yes, &said.match_no, &self.question);
             // Focus is back where it was, which may have gone meanwhile: this device's code goes with
             // the pairing.
             let focus = controls::focused();

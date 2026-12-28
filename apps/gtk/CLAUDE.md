@@ -122,9 +122,9 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   Devices page sends `Devices(Show)` as it is shown, its rows held there
   (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: Find a
   Device and Wait with a Code are on while the view's `waiting` allows. The words are asked about
-  once for each `number`, the answer naming it (`PairEvent::Answer`); when they go by themselves
-  the question is closed and answers nothing, focus going back where it was, so what is under it
-  is left as it is meanwhile. Cancel while a pairing runs gives it up and then closes.
+  once for each `number`, the answer naming it (`PairEvent::Answer`), opening on the no, which
+  Enter gives; when they go by themselves the question is closed and answers nothing, focus going
+  back where it was, so what is under it is left as it is meanwhile. Cancel while a pairing runs gives it up and then closes.
   Its tests pair with `lum pair` by code and never press Find, which would look on the network.
   An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
   (`lumenna_ffi::save_file`), Settings closed since or not, each format to its own; Back Up Now is

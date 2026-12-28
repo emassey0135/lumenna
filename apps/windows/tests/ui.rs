@@ -1198,12 +1198,14 @@ fn words_the_other_device_takes_back_close_their_question_and_answer_nothing() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
-fn no_to_the_words_goes_on_waiting_with_the_same_code() {
+fn the_words_are_asked_about_on_the_no_which_enter_gives_and_goes_on_waiting_with_the_same_code() {
     let app = App::launch(|_| {});
     let code = wait_with_a_code(&app);
     let mut other = AnotherDevice::pairing(&code);
     assert!(front_comes(&app, QUESTION), "{:#?}", app.front());
-    app.post(&["esc"]);
+    assert!(app.lands(|focus| focus.contains("'No, They Differ'")), "never on the yes: {}", app.focus());
+    app.post(&["enter"]);
+    assert!(front_comes(&app, "The words differ, so the devices are not paired."), "{:#?}", app.front());
     assert!(!other.paired());
     assert!(front_comes(&app, "Window 'Pair a Device'"), "{:#?}", app.front());
     app.post(&["focus:This device's code:"]);
