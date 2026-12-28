@@ -544,7 +544,7 @@ fn every_firing(
         for (key, trigger, is_own) in triggers {
             let (anchor_at, set) = match trigger.anchor {
                 ReminderAnchor::BlockStart => (start, occurrence.starts()),
-                ReminderAnchor::BlockEnd => (end, occurrence.ends()),
+                ReminderAnchor::BlockEnd => (end, occurrence.set_to_end()),
                 _ => continue,
             };
             let at = anchor_at.saturating_add(offset(&trigger)).unwrap_or(anchor_at);
@@ -579,7 +579,7 @@ fn every_firing(
                 carry: true,
                 ..Firing::new(carry_key(occurrence.series_id), target, occurrence.date, Trigger::at(ReminderAnchor::BlockEnd), end)
             };
-            consider(firing.set_for(occurrence.ends(), series.timezone.as_ref()));
+            consider(firing.set_for(occurrence.set_to_end(), series.timezone.as_ref()));
         }
     }
 

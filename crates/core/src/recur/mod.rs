@@ -348,6 +348,13 @@ impl Occurrence {
     pub const fn starts(&self) -> civil::DateTime {
         self.date.to_datetime(self.start_time)
     }
+
+    /// When it ends on its own clock, as the person set it: what a reminder at its end is set for.
+    /// The moment it really ends, across a change of the clocks, is [`Snapshot::span`](crate::snapshot::Snapshot::span)'s.
+    #[must_use]
+    pub fn set_to_end(&self) -> civil::DateTime {
+        self.starts().saturating_add(jiff::SignedDuration::from_mins(i64::from(self.duration_mins)))
+    }
 }
 
 /// Expands a block series across a date range, applying its exceptions.
