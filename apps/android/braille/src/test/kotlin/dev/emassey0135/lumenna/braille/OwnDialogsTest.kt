@@ -2,12 +2,9 @@ package dev.emassey0135.lumenna.braille
 
 import dev.emassey0135.lumenna.ReminderAccess
 import dev.emassey0135.lumenna.Ringing
-import dev.emassey0135.lumenna.app.CommandState
 import dev.emassey0135.lumenna.app.Due
 import dev.emassey0135.lumenna.app.DueButton
 import dev.emassey0135.lumenna.app.DueReminder
-import dev.emassey0135.lumenna.app.LetteredItem
-import dev.emassey0135.lumenna.app.LetteredMenu
 import dev.emassey0135.lumenna.app.NotificationWords
 import dev.emassey0135.lumenna.app.ShellEvent
 import org.junit.Assert.assertEquals
@@ -66,13 +63,5 @@ class OwnDialogsTest {
         ring.ring(Ringing("a", "2026-11-27", "since", "now"), fromBackground = false, sent::add)
         now = 20_000
         assertNull("dealt with elsewhere meanwhile", ring.come(listOf(due("2", "a"))))
-    }
-
-    @Test fun theMenuBarLeavesOutWhatDoesNotApplyAndAMenuLeftEmpty() {
-        fun item(id: String) = LetteredItem(id, id, id.take(1), false, false, null)
-        val bar = listOf(LetteredMenu("edit", "Edit", "e", listOf(item("undo"), item("redo"))), LetteredMenu("task", "Task", "t", listOf(item("mark-done"))))
-        val now = menuBarNow(bar, listOf(CommandState("undo", "Undo add", true), CommandState("redo", "", false), CommandState("mark-done", "", false)), emptyList())
-        assertEquals(listOf("Edit"), now.map { it.title })
-        assertEquals(listOf("Undo add"), now.single().items.map { it.title })
     }
 }

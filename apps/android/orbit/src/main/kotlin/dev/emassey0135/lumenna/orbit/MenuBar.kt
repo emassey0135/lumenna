@@ -1,30 +1,30 @@
 package dev.emassey0135.lumenna.orbit
 
-import dev.emassey0135.lumenna.braille.BarItem
-import dev.emassey0135.lumenna.braille.BarMenu
+import dev.emassey0135.lumenna.app.LetteredItem
+import dev.emassey0135.lumenna.app.LetteredMenu
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.settingsPageOf
 import dev.emassey0135.lumenna.SettingsPages
 import dev.emassey0135.orbit.ui.MenuItem
 
 /**
- * The core's menu bar as it stands ([menuBarNow], over `braille_menu_bar_on_row`) as Orbit's own
+ * The core's menu bar as it stands (`braille_menu_bar_on_row`, by `offered_now`) as Orbit's own
  * menus are, for the SDK's stack to open on the menu key ([dev.emassey0135.orbit.ui.MenuBar]): its
  * menus a list of submenus, the row in hand's actions first, then the screen's own, then File, Edit,
  * View, Task, Day and Help. An item's name is the core's, and a hot key's press is said after it on
  * the Speak. [hot] is what each hot key runs, from the whole bar; [run] runs an item.
  */
 fun menuBarItems(
-    bar: List<BarMenu>,
+    bar: List<LetteredMenu>,
     withPress: (String, String?) -> String,
     hot: MutableMap<Char, () -> Unit>,
-    run: (BarItem) -> Unit,
+    run: (LetteredItem) -> Unit,
 ): List<MenuItem<() -> Unit>> = bar.map { menu ->
-    MenuItem(menu.title, menu.letter, menu.items.map { item ->
-        val letter = item.letter?.takeIf { item.hotKey }
+    MenuItem(menu.title, menu.letter.singleOrNull(), menu.items.map { item ->
+        val letter = item.letter.singleOrNull()?.takeIf { item.hotKey }
         val running: () -> Unit = { run(item) }
         letter?.let { hot.putIfAbsent(it, running) }
-        MenuItem(withPress(item.title, letter?.toString()), item.letter, value = running)
+        MenuItem(withPress(item.title, letter?.toString()), item.letter.singleOrNull(), value = running)
     })
 }
 

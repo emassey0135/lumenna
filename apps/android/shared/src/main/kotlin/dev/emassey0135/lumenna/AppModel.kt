@@ -105,6 +105,9 @@ class AppModel(
     /** [device]'s key help over what is shown (`App::key_help_on`), in sentence case where [sentence]. */
     fun keyHelp(device: dev.emassey0135.lumenna.app.KeyDevice, sentence: Boolean): dev.emassey0135.lumenna.app.KeyHelp = app.keyHelpOn(0u, device, sentence)
 
+    /** A braille menu bar holding only what applies now, by the names it has now (`braille::offered_now`). */
+    fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>): List<dev.emassey0135.lumenna.app.LetteredMenu> = app.brailleOfferedNow(0u, bar)
+
     private val quiet = MutableStateFlow(0u)
     private val opening = Opening()
 

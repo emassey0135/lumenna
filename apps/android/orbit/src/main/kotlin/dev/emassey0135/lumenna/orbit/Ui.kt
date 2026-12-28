@@ -1,7 +1,6 @@
 package dev.emassey0135.lumenna.orbit
 
 import dev.emassey0135.lumenna.braille.ComingRing
-import dev.emassey0135.lumenna.braille.menuBarNow
 import dev.emassey0135.lumenna.deviceName
 import dev.emassey0135.lumenna.event
 import dev.emassey0135.lumenna.name
@@ -558,7 +557,7 @@ class Ui(
         val bar = if (row != null && offered.isNotEmpty()) brailleMenuBarOnRow(place, home, true, row.title ?: row.text, offered)
         else brailleMenuBar(place, home, true)
         val hot = mutableMapOf<Char, () -> Unit>()
-        val items = menuBarItems(menuBarNow(bar, view.commands, view.screenActions), ::withLetter, hot) { item ->
+        val items = menuBarItems(app.offeredNow(bar), ::withLetter, hot) { item ->
             // A row's menu holds its actions, handed back as offered; any other a command.
             val action = item.action
             if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id)

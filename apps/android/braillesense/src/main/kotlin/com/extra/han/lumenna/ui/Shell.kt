@@ -29,12 +29,10 @@ import dev.emassey0135.lumenna.name
 import dev.emassey0135.lumenna.offeredOf
 import dev.emassey0135.lumenna.on
 import dev.emassey0135.lumenna.shownRows
-import dev.emassey0135.lumenna.text
 import dev.emassey0135.lumenna.braille.ComingRing
 import dev.emassey0135.lumenna.braille.HeldBack
 import dev.emassey0135.lumenna.braille.OwnButtons
 import dev.emassey0135.lumenna.braille.heldBackDialog
-import dev.emassey0135.lumenna.braille.menuBarNow
 import dev.emassey0135.lumenna.braille.ownControl
 import dev.emassey0135.lumenna.braille.ownText
 import dev.emassey0135.lumenna.braille.reminderControls
@@ -592,19 +590,19 @@ class Shell(
 
     /**
      * Space-M or F2: the shared menu bar, as every other platform's, holding every one of the
-     * screen's own actions (Home's on Home) with its letter as a real hot key; each command's name
-     * and whether it applies now being `ViewModel::commands` and `screen_actions`, and its letter
-     * the core's. What does not apply is left out, as the device's own menus hide theirs. A row's
+     * screen's own actions (Home's on Home) with its letter as a real hot key. What does not apply
+     * now is left out by the core (`offered_now`), as the device's own menus hide theirs. A row's
      * own actions are Enter-I.
      */
     private fun menuBar(): List<MenuItem<() -> Unit>> {
         val model = view ?: return emptyList()
         val page = topPage?.page
         val place = model.place.takeIf { page == Page.Listing }
-        return menuBarNow(brailleMenuBar(place, page == Page.Home, true), model.commands, model.screenActions).map { menu ->
-            MenuItem(menu.title, letter = menu.letter, children = menu.items.map { item ->
-                MenuItem(item.title, letter = item.letter, value = { runMenuCommand(item.id) },
-                    hotKey = item.letter?.takeIf { item.hotKey }?.let(BrailleLetters::press), asks = item.asks)
+        return app.offeredNow(brailleMenuBar(place, page == Page.Home, true)).map { menu ->
+            MenuItem(menu.title, letter = menu.letter.singleOrNull(), children = menu.items.map { item ->
+                val letter = item.letter.singleOrNull()
+                MenuItem(item.title, letter = letter, value = { runMenuCommand(item.id) },
+                    hotKey = letter?.takeIf { item.hotKey }?.let(BrailleLetters::press), asks = item.asks)
             })
         }
     }
