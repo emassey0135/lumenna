@@ -1564,8 +1564,12 @@ unsafe extern "system" fn main_procedure(hwnd: HWND, message: u32, wparam: WPARA
     unsafe {
         if message == WM_GETMINMAXINFO {
             let info = &mut *(lparam.0 as *mut MINMAXINFO);
-            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
-            info.ptMinTrackSize = POINT { x: (860.0 * scale) as i32, y: (560.0 * scale) as i32 };
+            // Never more than the screen has: at 200% on a screen 1200 pixels high, 560 put the
+            // status line behind the taskbar.
+            let (dpi, work) = font::screen(Some(hwnd));
+            let scaled = |size: i32| size * dpi as i32 / 96;
+            info.ptMinTrackSize =
+                POINT { x: scaled(860).min(work.right - work.left), y: scaled(560).min(work.bottom - work.top) };
             return LRESULT(0);
         }
         let Some(app) = app() else {
