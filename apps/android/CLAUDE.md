@@ -505,6 +505,10 @@ its T9 and its cell buffer over its own service, and its menus are described to 
 - **`menuBarNow`** is the core's braille menu bar less what does not apply now, each item named as
   the view names it; each device draws it as its own menus are.
 
+**Neither has the system's search, a widget, a Quick Settings tile, a launcher shortcut or an
+assistant's functions**: these devices' own launchers and screen readers show the person none of
+them. What each opens is on Home and in the menus there.
+
 Both SDKs' `ServiceLink`, `Claim` and `KeyDelivery` are the same:
 
 - **`ServiceLink`** is one bound vendor service, each call on one ordered worker, bound anew when
