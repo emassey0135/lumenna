@@ -196,7 +196,7 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                     .ok_or_else(|| LumennaError::new("that block is not here"))?;
                 let day: jiff::civil::Date =
                     date.parse().map_err(|_| LumennaError::new(format!("'{date}' is not a day")))?;
-                let (occurrence, _) = series.reference(day);
+                let occurrence = series.reference(day);
                 let filter = series.task_filter.clone().unwrap_or_default();
                 let none = if filter.trim().is_empty() {
                     "There is no open task to assign.".to_owned()
@@ -295,7 +295,7 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
             let reason = task.as_ref().and_then(|task| {
                 let (series, date) = b.id.split_once('@')?;
                 let series = snapshot.series.get(&series.parse().ok()?)?;
-                let (block, _) = series.reference(date.parse().ok()?);
+                let block = series.reference(date.parse().ok()?);
                 let said: Vec<String> = crate::waits::said(snapshot, task, block, now.date())
                     .into_iter()
                     .filter(|sentence| sentence.ends_with("after this block."))

@@ -82,7 +82,7 @@ impl Lumenna {
                 let block = snapshot.series.get(&series_id).ok_or_else(|| stale("a block is gone"))?;
                 let day: jiff::civil::Date =
                     day.parse().map_err(|_| LumennaError::new(format!("'{day}' is not a day")))?;
-                let (target, year) = block.reference(day);
+                let (target, year) = block.place(day);
                 // A sitting already worked there is no obstacle: a task takes as many as it needs.
                 if snapshot
                     .assignments

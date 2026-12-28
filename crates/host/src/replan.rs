@@ -127,7 +127,7 @@ impl Lumenna {
             let put = |task: TaskId, to: &str, minutes: Option<u32>| -> Result<Edit> {
                 let (series, date) = to.split_once('@').ok_or_else(stale)?;
                 let block = snapshot.series.get(&resolve::series_id(&snapshot, series)?).ok_or_else(stale)?;
-                let (target, year) = block.reference(date.parse().map_err(|_| stale())?);
+                let (target, year) = block.place(date.parse().map_err(|_| stale())?);
                 Ok(edit::assign_task_with(&snapshot, task, target, year, |new| new.planned_mins = minutes)?)
             };
             let mut edits: Vec<Edit> = Vec::new();

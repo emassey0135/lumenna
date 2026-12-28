@@ -142,7 +142,7 @@ impl Lumenna {
             let (block, year, block_title) = match where_now(&snapshot, now)? {
                 Now::Block(occurrence, _) => {
                     let series = snapshot.series.get(&occurrence.series_id).ok_or_else(|| LumennaError::new("that block is not here"))?;
-                    let (block, year) = series.reference(occurrence.date);
+                    let (block, year) = series.place(occurrence.date);
                     (block, year, series.title.clone())
                 }
                 Now::Free(left, _) => {
