@@ -414,7 +414,7 @@ impl Lumenna {
             // Someday lasts until it is given a date, however the edit reaches the store.
             let mut after = lumenna_core::when::given_a_date(&before, after);
             if let Some(notes) = edit.notes {
-                after.notes = notes;
+                after.notes = notes_over(edit.notes_from.as_deref(), notes, &before.notes);
             }
             // Names that are not labels yet become labels, as in quick add, and are
             // created in the same edit so one undo takes both back.
@@ -674,6 +674,15 @@ impl Lumenna {
             let change = edit::remove_dependency(&snapshot, id, dependency)?;
             record_or(store, &change, "nothing changed")
         })
+    }
+}
+
+/// The notes `typed`, over those there `now`: in their place, or, edited `from` what they were as
+/// the typing began, with whatever another device has done to them since kept beside.
+pub(crate) fn notes_over(from: Option<&str>, typed: String, now: &str) -> String {
+    match from {
+        Some(from) => lumenna_store::edited_over(from, typed, now),
+        None => typed,
     }
 }
 

@@ -22,6 +22,7 @@ mod generation;
 mod postponed;
 mod records;
 pub mod store;
+mod texts;
 pub mod undo;
 mod value;
 
@@ -30,4 +31,5 @@ pub use automerge::sync::State as SyncState;
 pub use db::{Db, History, PeerStatus};
 pub use doc::{Doc, DocId, Documents, HydrationReport, Skipped, SyncName, heads_from_text, heads_to_text};
 pub use store::{Adopted, Adoption, Erasure, Imports, Restored, Store};
+pub use texts::edited_over;
 pub use error::{Result, StoreError};

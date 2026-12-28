@@ -1437,6 +1437,10 @@ pub struct TaskEdit {
     /// Replacement notes.
     #[serde(default)]
     pub notes: Option<String>,
+    /// The notes `notes` was typed over, where they were edited rather than replaced: whatever
+    /// another device has done to them since is then kept beside it.
+    #[serde(default)]
+    pub notes_from: Option<String>,
     /// A project to move it to, by name. Subtasks follow.
     #[serde(default)]
     pub project: Option<String>,
@@ -1521,6 +1525,9 @@ pub struct BlockEdit {
     /// New notes; empty clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// The notes `notes` was typed over, as in [`TaskEdit::notes_from`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_from: Option<String>,
     /// Whether tasks can be put in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepts_tasks: Option<bool>,

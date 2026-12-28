@@ -113,6 +113,7 @@ impl Lumenna {
                 &mut series,
                 &Extras {
                     notes: block.notes.as_deref(),
+                    notes_from: None,
                     accepts_tasks: block.accepts_tasks,
                     counts_capacity: block.counts_capacity,
                     anchored: block.anchored,
@@ -214,6 +215,7 @@ impl Lumenna {
                         &mut after,
                         &Extras {
                             notes: edit.notes.as_deref(),
+                            notes_from: edit.notes_from.as_deref(),
                             accepts_tasks: edit.accepts_tasks,
                             counts_capacity: edit.counts_capacity,
                             anchored: edit.anchored,
@@ -685,6 +687,7 @@ impl Lumenna {
 /// What a block can be given beyond its time, length, kind and repetition.
 struct Extras<'a> {
     notes: Option<&'a str>,
+    notes_from: Option<&'a str>,
     accepts_tasks: Option<bool>,
     counts_capacity: Option<bool>,
     anchored: Option<bool>,
@@ -700,7 +703,7 @@ struct Extras<'a> {
 /// kind's default rather than being reset by it.
 fn apply_extras(snapshot: &Snapshot, series: &mut BlockSeries, extras: &Extras<'_>, now: &ZonedDateTime) -> Result<()> {
     if let Some(notes) = extras.notes {
-        notes.clone_into(&mut series.notes);
+        series.notes = crate::tasks::notes_over(extras.notes_from, notes.to_owned(), &series.notes);
     }
     if let Some(value) = extras.accepts_tasks {
         series.flags.accepts_tasks = value;

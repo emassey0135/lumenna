@@ -99,6 +99,7 @@ pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
         energy: (energy_of(&fields.energy) != energy_of(&before.energy)).then(|| or_none(energy_of(&fields.energy))),
         emoji: changed(&fields.emoji, &before.emoji).then(|| or_none(&fields.emoji)),
         notes: (fields.notes != before.notes).then(|| fields.notes.clone()),
+        notes_from: (fields.notes != before.notes).then_some(before.notes),
         project: (changed(&fields.project, &before.project) && !fields.project.trim().is_empty())
             .then(|| fields.project.trim().to_owned()),
         section: changed(&fields.section, &before.section).then(|| or_none(&fields.section)),
@@ -279,6 +280,7 @@ pub fn block_edit(before: BlockFields, after: BlockFields) -> Result<Option<Bloc
         kind,
         repeat: or_none(&after.repeat, &before.repeat),
         notes: (after.notes != before.notes).then(|| after.notes.clone()),
+        notes_from: (after.notes != before.notes).then(|| before.notes.clone()),
         accepts_tasks: flag(after.accepts_tasks, base.0),
         counts_capacity: flag(after.counts_capacity, base.1),
         anchored: flag(after.anchored, base.2),

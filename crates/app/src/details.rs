@@ -177,7 +177,7 @@ impl Screen {
         if &draft.fields == sent {
             return;
         }
-        let original = self
+        let mut original = self
             .store
             .as_ref()
             .and_then(|store| lumenna_records::plan::task_shown(&store.snapshot, task, &store.now).ok())
@@ -189,6 +189,10 @@ impl Screen {
             if typed == get(sent, &field.key) { fields } else { set(fields, &field.key, typed) }
         });
         if fields != saved {
+            // Notes typed on over what was sent, which another device's may have joined since.
+            if fields.notes != saved.notes {
+                original.notes.clone_from(&sent.notes);
+            }
             self.details.drafts.insert(task.to_owned(), Draft { task: draft.task, original, fields });
         }
     }

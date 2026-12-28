@@ -1438,6 +1438,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     kind: kind.clone(),
                     repeat: repeat.clone(),
                     notes: extras.notes.clone(),
+                    notes_from: None,
                     accepts_tasks: extras.takes_tasks,
                     counts_capacity: extras.counts_capacity,
                     anchored: extras.anchored,
@@ -1685,6 +1686,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
                 priority: *priority,
                 estimate: estimate.clone(),
                 notes: notes.clone(),
+                notes_from: None,
                 project: project.clone(),
                 section: section.clone(),
                 labels: labels.as_ref().map(|l| {

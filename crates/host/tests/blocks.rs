@@ -346,3 +346,16 @@ fn one_minute_logged_is_said_as_one_minute() {
     lumenna.start_timer(&sitting).unwrap();
     assert_eq!(lumenna.stop_timer(&sitting, None).unwrap().announcement, "Logged 1 minute");
 }
+
+#[test]
+fn a_blocks_notes_edited_in_its_form_keep_what_another_device_added_meanwhile() {
+    let (_dir, lumenna) = open();
+    lumenna.add_block(NewBlock { notes: Some("The hill.".to_owned()), ..block("Run", "break") }).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let before = lumenna_host::block_fields(lumenna.show_block(&id).unwrap());
+    let after = lumenna_host::BlockFields { notes: "The hill. Twice.".to_owned(), ..before.clone() };
+    lumenna.edit_block(&id, BlockEdit { notes: Some("Warm up. The hill.".to_owned()), ..BlockEdit::default() }, BlockScope::Series).unwrap();
+    let edit = lumenna_host::block_edit(before, after).unwrap().unwrap();
+    lumenna.edit_block(&id, edit, BlockScope::Series).unwrap();
+    assert_eq!(lumenna.show_block(&id).unwrap().notes, "Warm up. The hill. Twice.");
+}

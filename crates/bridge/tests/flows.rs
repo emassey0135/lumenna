@@ -627,6 +627,29 @@ fn the_details_follow_the_task_in_hand_and_keep_typing_through_a_change_elsewher
 }
 
 #[test]
+fn notes_typed_while_another_device_adds_to_them_are_saved_beside_what_it_added() {
+    let mut app = App::new();
+    app.add("Write report");
+    let id = app.id_of("Write report");
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let notes = |text: &str| lumenna_records::types::TaskEdit { notes: Some(text.to_owned()), ..Default::default() };
+    elsewhere.edit_task(&id, notes("Read the sources.")).unwrap();
+    app.session.tick();
+
+    let typed = "Read the sources. Ask Sam for figures.";
+    app.send(Event::Details(DetailsEvent::Field { key: "notes".to_owned(), value: typed.to_owned() }));
+    elsewhere.edit_task(&id, notes("First, an outline.\nRead the sources.")).unwrap();
+    app.session.tick();
+    app.send(Event::Details(DetailsEvent::Save));
+    assert_eq!(app.view().details.unwrap().task.notes, format!("First, an outline.\n{typed}"));
+
+    // Given whole, with nothing to say what they were typed over, they are put in its place.
+    elsewhere.edit_task(&id, notes("Done.")).unwrap();
+    app.session.tick();
+    assert_eq!(app.view().details.unwrap().task.notes, "Done.");
+}
+
+#[test]
 fn saving_details_with_nothing_changed_says_so() {
     let mut app = App::new();
     app.add("Write report");
@@ -3677,6 +3700,25 @@ fn an_add_answered_after_quick_add_reopens_or_is_typed_in_keeps_the_new_line() {
     assert_eq!(app.view().line, None);
     let titles: Vec<String> = app.view().list.unwrap().items.into_iter().map(|item| item.row.title).collect();
     assert_eq!(titles, ["Buy milk", "Call Sam", "Write to Ann"], "Add pressed twice added one");
+}
+
+#[test]
+fn notes_typed_on_after_a_save_keep_what_the_save_was_joined_with() {
+    let mut app = ByHand::new(|store| {
+        store.add_task("Write report").unwrap();
+    });
+    let id = app.id_of("Write report");
+    app.send(Event::Focus(id.clone()));
+    app.detail("notes", "Ask Sam.");
+    app.send(Event::Details(DetailsEvent::Save));
+    app.detail("notes", "Ask Sam. Ask Ann.");
+    let elsewhere = lumenna_records::types::TaskEdit { notes: Some("An outline. ".to_owned()), ..Default::default() };
+    app.lumenna.edit_task(&id, elsewhere).unwrap();
+    app.answer_all();
+    app.send(Event::Details(DetailsEvent::Save));
+    app.answer_all();
+    let notes = app.lumenna.show_task(&id).unwrap().task.notes;
+    assert!(notes.contains("An outline.") && notes.contains("Ask Sam. Ask Ann."), "{notes}");
 }
 
 #[test]

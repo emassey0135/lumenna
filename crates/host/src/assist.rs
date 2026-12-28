@@ -130,6 +130,7 @@ impl Lumenna {
                     priority,
                     estimate: given.text("estimate")?,
                     notes: given.text("notes")?,
+                    notes_from: None,
                     project: given.text("project")?,
                     // An assistant puts a task under a section with move_task.
                     section: None,

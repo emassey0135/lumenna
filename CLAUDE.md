@@ -115,7 +115,9 @@ crosses the FFI.
 - **What every client's forms share is the core's**, as free functions in `form.rs`:
   `task_fields`/`task_edit`, `block_fields`/`block_edit`/`new_block`, `parse_weight`, the
   `#"Home Office"` references. `task_edit` and `block_edit` hold only what changed: sending an
-  unchanged field reverts a concurrent edit elsewhere. A client never keeps its own copy.
+  unchanged field reverts a concurrent edit elsewhere. Notes changed go with what they were typed
+  over (`notes_from`), so what another device did to them meanwhile is kept beside the typing. A
+  client never keeps its own copy.
 - **The forms' and screens' words are the core's** (`fields.rs`): `task_form()` and
   `block_form()` give each field's label, hint, example, control and options;
   `pairing_words(this_device, local)` every sentence and button of pairing; `proposal_words(kind)`
