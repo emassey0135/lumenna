@@ -22,6 +22,13 @@
     },
     {
       "type": "TextBlock",
+      "$when": "${timer.shown}",
+      "text": "${timer.text}",
+      "spacing": "Small",
+      "wrap": true
+    },
+    {
+      "type": "TextBlock",
       "$when": "${next.shown}",
       "text": "${next.text}",
       "spacing": "Small",
@@ -90,9 +97,21 @@
       ]
     },
     {
-      "type": "ActionSet",
+      "type": "TextBlock",
+      "text": "${energy}",
       "spacing": "Medium",
+      "wrap": true
+    },
+    {
+      "type": "ActionSet",
+      "spacing": "Small",
       "actions": [
+        {
+          "type": "Action.Execute",
+          "title": "${check_in}",
+          "verb": "launch",
+          "data": { "id": "energy-today" }
+        },
         {
           "type": "Action.Execute",
           "title": "${new_task}",
