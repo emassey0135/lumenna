@@ -657,4 +657,33 @@ mod tests {
             "fixed forever: a dismissal synced from an older build must still match"
         );
     }
+
+    #[test]
+    fn every_key_a_reminder_is_dismissed_by_is_fixed_to_the_bit() {
+        let id = Uuid::from_u128(7);
+        let series = crate::id::SeriesId::from_uuid(id);
+        let task = ReminderTarget::Task(crate::id::TaskId::from_uuid(id));
+        let absolute = "2026-05-06T09:00:00[UTC]".parse::<jiff::ZonedDateTime>().unwrap();
+        let keys = [
+            default_key(&task, &Trigger::before(ReminderAnchor::Due, 10)),
+            default_key(&ReminderTarget::Block(series), &Trigger::at(ReminderAnchor::BlockEnd)),
+            default_key(&ReminderTarget::Day, &Trigger::at(ReminderAnchor::Absolute(absolute))),
+            carry_key(series),
+            overrun_key(series),
+            time_up_key(crate::id::AssignmentId::from_uuid(id)),
+            check_in_key(),
+        ];
+        assert_eq!(
+            keys.map(|key| key.to_string()),
+            [
+                "74bedb56-c54c-2c00-45a2-9e6141235c4c",
+                "4ac1b9a9-97ac-e54b-ba94-cf739f324ee8",
+                "16494f93-3a42-8acd-e1e5-669f15ce93f4",
+                "4ac1b9aa-17ac-e54b-ba94-cf739f32ec68",
+                "4ac92d5f-23ac-e54b-ba94-cf75ea0addd9",
+                "77d6fadb-7015-1508-2ef6-1a7af6f0c1af",
+                "917e14fa-c76f-d1af-cca8-eb9b98dc889c",
+            ]
+        );
+    }
 }
