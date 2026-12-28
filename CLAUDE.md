@@ -267,7 +267,10 @@ crosses the FFI.
   `redraw_at`, `logged`; `glance_current`, `glance_redraw_at` over the FFI).
   The widgets themselves are the core's too (`glance::widgets`, `glance_widgets()`): Now and
   Today, their names and descriptions in the picker and the parts each shows; a platform's
-  files written ahead (Android's strings, Windows' manifest) are checked against them.
+  files written ahead (Android's strings, Windows' manifest) are checked against them. A watch's
+  complications of the glance are `watch_complications()`: Now, and Timer, whose line is
+  `glance::timer_line` (`glance_timer_line`): the task and what is left or how long so far, or that
+  no timer runs, over the glance's own moments and `redraw_at`.
 - **A control outside the app is the core's** (`records::controls`, `controls()`): Control
   Center's, a Quick Settings tile, a watch's button or complication. The timer's shows
   `Device::timer_control` (running, what runs or would start, else why nothing would) and a press

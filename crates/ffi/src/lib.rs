@@ -47,7 +47,7 @@ use lumenna_app::speech::{self, Clock, Spoken};
 use lumenna_records::assistant::{AssistantEntity, AssistantOperation};
 use lumenna_records::automation::{AutomationField, AutomationGiven, AutomationOutput, AutomationWords};
 use lumenna_records::controls::{Control, TimerControl};
-use lumenna_records::glance::GlanceWidget;
+use lumenna_records::glance::{GlanceWidget, WatchComplication};
 use lumenna_records::launch::LaunchShortcut;
 use lumenna_records::{Completions, LumennaError, Syntax};
 
@@ -414,6 +414,13 @@ pub fn launch_shortcuts() -> Vec<LaunchShortcut> {
 #[export]
 pub fn glance_widgets() -> Vec<GlanceWidget> {
     lumenna_records::glance::widgets()
+}
+
+/// The complications a watch offers of the glance (`lumenna_records::glance::watch_complications`):
+/// Now, whose line is `GlanceEntry::headline`, and Timer, whose line is `glance_timer_line`.
+#[export]
+pub fn watch_complications() -> Vec<WatchComplication> {
+    lumenna_records::glance::watch_complications()
 }
 
 /// The controls every platform that has them offers (`lumenna_records::controls`): Control

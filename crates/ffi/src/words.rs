@@ -193,6 +193,16 @@ pub fn glance_countdown(timer: GlanceTimer, now: String) -> Option<String> {
     lumenna_app::glance::countdown(&timer, now)
 }
 
+/// What the Timer complication shows of `entry` at `now` (RFC 3339): the task, then what is left or
+/// how long so far ("Essay, 12 minutes left"), or that no timer runs. Drawn again at
+/// `glance_redraw_at`; a platform that counts by itself shows `title` and counts from
+/// `entry.moment.timer`.
+#[export]
+pub fn glance_timer_line(entry: GlanceEntry, now: String) -> Line {
+    let now = now.parse().unwrap_or_else(|_| jiff::Timestamp::now());
+    lumenna_app::glance::timer_line(&entry, now)
+}
+
 /// The timer's control as a tray's or menu bar's item reads it at `now` (RFC 3339): "Stop Timer,
 /// Essay, 12 minutes left", in sentence case where `sentence`.
 #[export]

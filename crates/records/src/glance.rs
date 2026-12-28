@@ -185,7 +185,7 @@ pub fn widgets() -> Vec<GlanceWidget> {
 }
 
 /// The watch's tile, as Wear OS's tile picker lists it: what is happening now and what is next,
-/// with no room for the tasks due. Its complication is the [`widgets`]' Now. Wear OS's manifest
+/// with no room for the tasks due. Its complications are [`watch_complications`]. Wear OS's manifest
 /// names both ahead, which a test of the core checks.
 #[must_use]
 pub fn watch_tile() -> GlanceWidget {
@@ -195,6 +195,35 @@ pub fn watch_tile() -> GlanceWidget {
         description: "What is happening now, what is next, and the timer running".to_owned(),
         parts: vec![GlancePart::Headline, GlancePart::Next],
     }
+}
+
+/// A complication a watch offers of the glance, as its face's picker lists it.
+#[boltffi::data]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchComplication {
+    /// What the platform knows it by, and what it shows: "now", the glance's headline
+    /// (`GlanceEntry::headline`); "timer", the timer alone (`lumenna_app::glance::timer_line`).
+    pub id: String,
+    /// Its name in the picker, the same in either capitals: "Timer".
+    pub name: String,
+    /// What it shows, for the picker's second line.
+    pub description: String,
+}
+
+/// The complications a watch offers of the glance: the [`widgets`]' Now, and Timer, for a face
+/// that keeps the timer in one place where Now shows the block or the free time while none runs.
+/// Beside those that only open the app (`controls`). Each draws the glance's own timeline, and
+/// opens the app on today, where the sitting is.
+#[must_use]
+pub fn watch_complications() -> Vec<WatchComplication> {
+    let now = widgets().into_iter().filter(|widget| widget.id == "now");
+    now.map(|widget| WatchComplication { id: widget.id, name: widget.name, description: widget.description })
+        .chain([WatchComplication {
+            id: "timer".to_owned(),
+            name: "Timer".to_owned(),
+            description: "The task the timer runs on, and how long is left".to_owned(),
+        }])
+        .collect()
 }
 
 /// What a glance shows from `now` until `until`: the moment now, then one wherever that
@@ -514,6 +543,14 @@ mod tests {
     }
 
     #[test]
+    fn a_watch_offers_the_timer_named_as_its_control_is_beside_now() {
+        let offered = watch_complications();
+        assert_eq!(offered.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["now", "timer"]);
+        let control = crate::controls::controls().into_iter().find(|c| c.id == "timer").unwrap();
+        assert_eq!(offered[1].name, control.name);
+    }
+
+    #[test]
     fn every_widget_shows_what_is_happening_now_first() {
         for widget in widgets() {
             assert_eq!(widget.parts.first(), Some(&GlancePart::Headline), "{}", widget.id);
@@ -534,7 +571,7 @@ mod tests {
         let tile = watch_tile();
         assert_eq!(wear(&format!("tile_{}", tile.id)), tile.name);
         assert_eq!(wear(&format!("tile_{}_description", tile.id)), tile.description);
-        let now = widgets().into_iter().find(|w| w.id == "now").unwrap();
+        let now = watch_complications().into_iter().find(|c| c.id == "now").unwrap();
         assert_eq!(wear("complication_now"), now.name);
     }
 
