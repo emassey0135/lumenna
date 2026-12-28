@@ -78,6 +78,7 @@ import dev.emassey0135.lumenna.app.keyRunsOn
 import dev.emassey0135.lumenna.app.Line
 import dev.emassey0135.lumenna.app.placeTitle
 import dev.emassey0135.lumenna.app.Place
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.RowView
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.ActionKind
@@ -98,9 +99,13 @@ import dev.emassey0135.lumenna.app.Syntax
 fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
     val app = core.app
     val view by app.view.collectAsState()
-    // This screen's place is the app's while it is in front; back on it, the place again.
-    LaunchedEffect(screen.place) { app.open(screen.place) }
-    val here = view?.takeIf { it.place == screen.place }
+    // This screen's place is the app's while it is in front; back on it, the place again, unless
+    // it went meanwhile: the app says so, and the screen closes.
+    LaunchedEffect(screen.place) {
+        app.open(screen.place)
+        if (app.isGone(Route.Place(screen.place))) navigator.back()
+    }
+    val here = view?.takeIf { it.place isPlace screen.place }
     val list = here?.list
     val worded by app.lines.collectAsState()
     val lines = worded?.takeIf { here != null }
@@ -110,9 +115,12 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
     var filter by rememberSaveable(screen, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     // The app's filter, once nothing typed is on its way: coming back to a place, the app puts
     // back the filter it was left with, and the field shows it. While typing, the field's own.
+    // One kept while Android had the app closed went with the app, so it is not shown as applied.
     val query = here?.query
     LaunchedEffect(query) {
-        if (query != null && query != filter.text && app.still) filter = TextFieldValue(query, TextRange(query.length))
+        if (query == null || query == filter.text) return@LaunchedEffect
+        app.settle()
+        if (app.still && query != filter.text) filter = TextFieldValue(query, TextRange(query.length))
     }
 
     val field = remember { FocusRequester() }

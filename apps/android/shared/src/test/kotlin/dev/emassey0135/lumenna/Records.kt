@@ -20,7 +20,7 @@ fun group(group: SidebarGroup, folded: Boolean = false) = SidebarEntry(
 
 /** A project at [depth]; with something under it, [folded] or open. */
 fun project(name: String, depth: UInt, folded: Boolean? = null) = SidebarEntry(
-    SidebarKind.Place(dev.emassey0135.lumenna.app.Place.Project(name)), "project/$name", name, name, "", depth, false, null, null, emptyList(),
+    SidebarKind.Place(dev.emassey0135.lumenna.app.Place.Project(name, name)), "project/$name", name, name, "", depth, false, null, null, emptyList(),
     when (folded) {
         null -> emptyList()
         true -> listOf(offered(ActionKind.EXPAND))

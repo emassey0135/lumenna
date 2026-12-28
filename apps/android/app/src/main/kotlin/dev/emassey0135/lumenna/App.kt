@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import dev.emassey0135.lumenna.app.Place
+import dev.emassey0135.lumenna.app.Route
+import dev.emassey0135.lumenna.app.routeId
 import dev.emassey0135.lumenna.app.SidebarGroup
 import dev.emassey0135.lumenna.app.TabKind
 import androidx.compose.material3.NavigationRail
@@ -57,9 +59,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -163,7 +167,59 @@ private fun Screen.destination(): Destination? = when (this) {
 }
 
 /** Whether this screen draws the app's [place]. */
-private fun Screen.shows(place: Place): Boolean = destination() == Destination.At(place)
+private fun Screen.shows(place: Place): Boolean = (destination() as? Destination.At)?.place isPlace place
+
+/** The screens that are this app's own, by the text each is kept as while Android has the app closed. */
+private val OWN = mapOf(
+    "browse" to Screen.Browse,
+    "devices" to Screen.Devices,
+    "backups" to Screen.Backups,
+    "export" to Screen.Export,
+    "reminder-settings" to Screen.ReminderSettings,
+)
+
+/**
+ * What this screen is kept as while Android has the app closed, or null for one that is there only
+ * while the app has something open (quick add, a form, a proposal, a reminder list, pairing), which
+ * goes with the app. A day is kept as today.
+ */
+private fun Screen.route(): Route? = when (this) {
+    is Screen.Task -> Route.Task(id)
+    is Screen.Group -> Route.Group(group)
+    is Screen.SettingsPage -> Route.SettingsPage(id)
+    Screen.Settings -> Route.Settings
+    is Screen.Day, is Screen.Tasks, Screen.Blocks -> Route.Place((destination() as Destination.At).place)
+    else -> OWN.entries.firstOrNull { it.value == this }?.let { Route.Shell(it.key) }
+}
+
+/** The screen [route] is, if it is still one of this app's. */
+private fun screenOf(route: Route): Screen? = when (route) {
+    is Route.Place -> Destination.At(route.field0).screen()
+    is Route.Group -> Screen.Group(route.field0)
+    is Route.Task -> Screen.Task(route.field0)
+    Route.Settings -> Screen.Settings
+    is Route.SettingsPage -> Screen.SettingsPage(route.field0)
+    is Route.Shell -> OWN[route.field0]
+}
+
+/** What each tab, and a wide window's sidebar, has open: the screens over each other, the first beneath. */
+private typealias Stacks = MutableMap<String, SnapshotStateList<Screen>>
+
+/**
+ * [Stacks] as Android keeps them while it has the app closed: each screen's route as text, up to the
+ * first that is not kept, and opened again as the core says each is now (`App::reopened`): one
+ * renamed by its new name, and what was deleted closed with whatever was opened from it.
+ */
+private fun stacksSaver(app: AppModel) = Saver<Stacks, HashMap<String, ArrayList<String>>>(
+    save = { stacks -> stacks.mapValuesTo(HashMap()) { (_, stack) -> stack.map { it.route() }.takeWhile { it != null }.mapTo(ArrayList()) { routeId(it!!) } } },
+    restore = { kept ->
+        kept.mapValues { (_, routes) -> app.reopened(routes).map(::screenOf).takeWhile { it != null }.map { it!! } }
+            .filterValues { it.isNotEmpty() }.mapValuesTo(mutableMapOf()) { (_, stack) -> stack.toMutableStateList() }
+    },
+)
+
+/** The key of a wide window's own stack among [Stacks]. */
+private const val WIDE = "wide"
 
 /** What names a tab across a recreation: its place's key, else what it is. */
 private fun TabKind.key(): String = when (this) {
@@ -220,11 +276,11 @@ fun LumennaApp(
     val sidebar = shownView?.sidebar.orEmpty()
     val tabs = remember(sidebar) { arrangement(sidebar).tabs }
     var tabKey by rememberSaveable { mutableStateOf(TODAY.key()) }
-    val stacks = remember { mutableMapOf<String, SnapshotStateList<Screen>>() }
+    val stacks = rememberSaveable(saver = remember(core) { stacksSaver(core.app) }) { mutableMapOf() }
     fun stackOf(kind: TabKind) = stacks.getOrPut(kind.key()) { mutableStateListOf(kind.root()) }
     // A wide window's: the place the sidebar chose, and what was opened from it.
-    var destination by remember { mutableStateOf<Destination>(Destination.At(Place.Today)) }
-    val placeStack = remember { mutableStateListOf<Screen>(Screen.Day()) }
+    val placeStack = remember(stacks) { stacks.getOrPut(WIDE) { mutableStateListOf(Screen.Day()) } }
+    val destination = placeStack.first().destination() ?: Destination.At(Place.Today)
     val snackbar = remember { SnackbarHostState() }
     // Each screen keeps what it holds — its scroll, a half-typed filter — while another is
     // over it, or as it moves between panes.
@@ -255,7 +311,7 @@ fun LumennaApp(
             val rail = !wide && maxWidth >= RailWidth
             // Turned, unfolded or resized across the two, what is shown is shown the other way,
             // with whatever is half typed in it.
-            val layout = remember { arrayOf(wide) }
+            val layout = rememberSaveable { booleanArrayOf(wide) }
             val moving = remember { arrayOf(false) }
             if (layout[0] != wide) {
                 layout[0] = wide
@@ -264,9 +320,9 @@ fun LumennaApp(
                     val from = stackOf(tabs.firstOrNull { it.kind.key() == tabKey }?.kind ?: TODAY)
                     val at = from.indexOfFirst { it.destination() != null }
                     if (at >= 0) {
-                        destination = from[at].destination()!!
+                        val shown = from.drop(at)
                         placeStack.clear()
-                        placeStack.addAll(from.drop(at))
+                        placeStack.addAll(shown)
                     }
                 } else {
                     val own = when (val from = destination) {
@@ -291,13 +347,12 @@ fun LumennaApp(
 
             /** The sidebar's [place], with [screens] opened from it. */
             fun show(place: Destination, vararg screens: Screen) {
-                destination = place
                 placeStack.clear()
                 placeStack.add(place.screen())
                 placeStack.addAll(screens)
             }
 
-            // Where a place's action leads is the app's (renamed, made, merged, deleted): when the
+            // Where a place's action leads is the app's (made, merged, deleted): when the
             // app moves on from the place shown, the screen goes with it. A move made here shows
             // its place first, so it is not the app's to follow. A day shown from a list (Upcoming's
             // day or block) goes over the list rather than in its place, so Back comes back to it.
@@ -314,19 +369,18 @@ fun LumennaApp(
                 lastPlace = appPlace
                 lastWent = went
                 if (gone) return@LaunchedEffect
-                if (appPlace == null || was == null || was == appPlace) return@LaunchedEffect
+                if (appPlace == null || was == null || was isPlace appPlace) return@LaunchedEffect
                 val to = Destination.At(appPlace)
                 val day = appPlace == Place.Today
                 val shown = if (day) Screen.Day(followed = true) else to.screen()
                 if (wide) {
-                    if ((destination as? Destination.At)?.place == was) {
-                        destination = to
+                    if (placeStack.first().shows(was)) {
                         placeStack.clear()
                         placeStack.add(shown)
                     }
                 } else {
                     val top = stack.lastOrNull()
-                    if (top is Screen.Tasks && top.place == was) {
+                    if (top is Screen.Tasks && top.place isPlace was) {
                         if (day) stack.add(shown) else stack[stack.lastIndex] = shown
                     }
                 }
@@ -356,7 +410,6 @@ fun LumennaApp(
             fun follow(place: Place, vararg screens: Screen) {
                 val screen = if (place == Place.Today) Screen.Day(followed = true) else Destination.At(place).screen()
                 if (wide) {
-                    destination = Destination.At(place)
                     placeStack.clear()
                     placeStack.add(screen)
                     placeStack.addAll(screens)
@@ -466,6 +519,9 @@ fun LumennaApp(
             }
             Offer(Command.NEXT_PANE) { moveTo((inRegion + 1).mod(shownRegions)) }
             Offer(Command.PREVIOUS_PANE) { moveTo((inRegion - 1).mod(shownRegions)) }
+            // Whether a command is for the details shown, by where focus was last: alone on screen,
+            // they are what is in front whatever has it.
+            val inDetails = remember(split) { { !split || inRegion == 2 } }
             fun Modifier.region(index: Int) = onFocusChanged { if (it.hasFocus) inRegion = index }
                 .focusRequester(regions[index])
                 .focusGroup()
@@ -513,8 +569,10 @@ fun LumennaApp(
                     fun Pane(depth: Int, modifier: Modifier, region: Int) {
                         val screen = stack[depth]
                         Box(modifier.fillMaxHeight().region(region)) {
-                            CompositionLocalProvider(LocalPane provides panes[region], LocalMoving provides { moving[0] }) {
-                                saved.SaveableStateProvider("$depth $screen") {
+                            CompositionLocalProvider(LocalPane provides panes[region], LocalInDetails provides inDetails, LocalMoving provides { moving[0] }) {
+                                // By its route, which a rename leaves as it was.
+                                val key = screen.route()?.let(::routeId) ?: screen.toString()
+                                saved.SaveableStateProvider("$depth $key") {
                                     Screens(core, Navigator(stack, depth), screen, changes)
                                 }
                             }
@@ -544,6 +602,12 @@ fun LumennaApp(
 class Pane {
     var row: FocusRequester? = null
 }
+
+/**
+ * Whether focus is in the task's details, so that a row's command pressed is theirs: beside a list,
+ * only while it is in their pane.
+ */
+val LocalInDetails = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /** The pane a screen is shown in. */
 val LocalPane = staticCompositionLocalOf<Pane?> { null }

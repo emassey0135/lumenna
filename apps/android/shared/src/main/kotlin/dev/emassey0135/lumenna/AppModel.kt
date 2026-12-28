@@ -5,11 +5,13 @@ import android.os.Looper
 import dev.emassey0135.lumenna.app.App
 import dev.emassey0135.lumenna.app.Capitals
 import dev.emassey0135.lumenna.app.Lines
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.Shell
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Turn
 import dev.emassey0135.lumenna.app.ViewModel
 import dev.emassey0135.lumenna.app.SaveFile
+import dev.emassey0135.lumenna.app.routeId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -132,8 +134,14 @@ class AppModel(
      */
     fun open(place: dev.emassey0135.lumenna.app.Place) {
         val now = shown.value
-        if (now?.asking == null || now.place != place) send(ShellEvent.Open(place))
+        if (now?.asking == null || !(now.place isPlace place)) send(ShellEvent.Open(place))
     }
+
+    /** What the screens open when Android closed the app are now (`App::reopened`), from what [routeId] made of each. */
+    fun reopened(routes: List<String>): List<Route> = app.reopened(routes)
+
+    /** Whether what [route] shows is gone for good, so that a screen of it has nothing to show and closes. */
+    fun isGone(route: Route): Boolean = shown.value?.sidebar?.isNotEmpty() == true && reopened(listOf(routeId(route))).isEmpty()
 
     /** The last [ViewModel.went] a list has answered. */
     private var arrived = shown.value?.went ?: 0u
@@ -239,13 +247,13 @@ class Opening {
 
     /** A screen opens [place]. */
     fun of(place: dev.emassey0135.lumenna.app.Place) {
-        if (this.place != null || place != last) this.place = place
+        if (this.place != null || !(place isPlace last)) this.place = place
     }
 
     /** A turn showing [shown], null while the store is unread: whether it is the one the place opened came with. */
     fun turned(shown: dev.emassey0135.lumenna.app.Place?): Boolean {
         if (shown != null) last = shown
-        val opened = place != null && place == shown
+        val opened = place != null && place isPlace shown
         if (opened) place = null
         return opened
     }

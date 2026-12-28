@@ -122,6 +122,17 @@ fun spoken(item: Item, line: Line?): String = spoken(line, item.row.expanded, it
 /** What identifies a place's row across a reload, as the app names its row in hand. */
 fun placeKey(place: Place): String = sidebarKey(SidebarKind.Place(place))
 
+/**
+ * Whether this and [other] are one place: by the record they are of, whatever name each was read
+ * with, so one renamed is the same place and two that share a name are not.
+ */
+infix fun Place?.isPlace(other: Place?): Boolean = when (this) {
+    is Place.Project -> other is Place.Project && id == other.id
+    is Place.Label -> other is Place.Label && id == other.id
+    is Place.Filter -> other is Place.Filter && id == other.id
+    else -> this == other
+}
+
 /** One of the app's places as a row: its name, what is in it, and whether it is folded away. */
 data class PlaceRow(
     val key: String,
