@@ -18,9 +18,11 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   Blocks list (`tasks.rs`, one list for every listing), the sidebar (`sidebar.rs`), the day
   (`day.rs`), the details (`detail.rs`), the block form (`block_form.rs`), the proposals
   (`proposal.rs`), Settings with the Devices page and pairing (`settings.rs`, `pairing.rs`), a
-  reminder list (`reminders.rs`) and quick add (`quick_add.rs`). In a list a move sends
-  `Focus`; Space, Delete and Enter send `KeyOn` with the row's key; its menu and Left and Right (the
-  row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
+  reminder list (`reminders.rs`) and quick add (`quick_add.rs`). In a list and
+  the day alike (`actions::connect`) a move sends `Focus`, every one, since the last turn drawn may
+  be from before the move ahead of it; Space, Delete and Enter send `KeyOn` with the row's key
+  (`Item::key`, never the task's `row.id`: Upcoming can hold a task twice); its menu and Left and
+  Right (the row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
   app's "Expanded" or "Collapsed" after a fold the tree asked for is not said (`QUIET_FOLD`):
   the tree item reports its state. The one form the app hands back is a task's details.
 - **The sidebar is the app's places** (`view.sidebar`, `sidebar_held`): a move holds the row

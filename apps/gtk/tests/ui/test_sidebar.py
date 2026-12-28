@@ -1,8 +1,10 @@
 """The places: projects, labels and saved filters, and what can be done to them."""
 
+import os
+import signal
 import unittest
 
-from harness import Session
+from harness import Session, pump
 
 SEED = [
     ("project", "add", "Work"),
@@ -28,6 +30,18 @@ class SidebarTest(unittest.TestCase):
                 return
             self.session.press("Down", wait=0.2)
         self.fail(f"no place {text!r}")
+
+    def test_going_back_to_a_place_at_once_shows_it_again(self):
+        self.go_to("Tasks")
+        pump(1)
+        self.assertEqual(self.session.active_window(), "Tasks – Lumenna")
+        # Both keys wait for the app together, so the second is taken before the first is drawn.
+        os.kill(self.session.process.pid, signal.SIGSTOP)
+        self.session.press("Up", "Down", wait=0)
+        os.kill(self.session.process.pid, signal.SIGCONT)
+        pump(1)
+        self.assertIn("'Tasks", self.session.focus())
+        self.assertEqual(self.session.active_window(), "Tasks – Lumenna")
 
     def test_a_new_project_from_the_projects_heading_is_gone_to(self):
         self.go_to("Projects")
