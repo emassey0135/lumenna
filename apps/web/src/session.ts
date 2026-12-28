@@ -153,6 +153,9 @@ function noteOpeners() {
   }).observe(document.body, { childList: true, subtree: true });
 }
 
+/** How many moves to a row the person has made (`Focus`). */
+let moves = 0;
+
 const mainTree = () => document.querySelector<HTMLElement>(".app > main [role='treegrid']");
 
 /**
@@ -161,13 +164,16 @@ const mainTree = () => document.querySelector<HTMLElement>(".app > main [role='t
  * under it), or given back by a dialog the turn closed, to where that dialog was opened from; or
  * from `anywhere`, for a command that went to the place or the day.
  * Focus the person has taken anywhere else since — another row, the details, the sidebar, a
- * dialog of the page's own — stays, whenever they took it.
+ * dialog of the page's own — stays, whenever they took it, and so does a row chosen since, though
+ * focus was on it already (a dialog closing gave it back there).
  */
 async function land(key: string | undefined, anywhere: boolean, before: Element | null) {
   const inDialog = Boolean(before?.closest('[role="dialog"], [role="alertdialog"]'));
   const beforeRow = mainTree()?.contains(before) ? rowOf(before) ?? "" : undefined;
   const back = opener;
+  const moved = moves;
   const free = () => {
+    if (moves !== moved) return false;
     if (anywhere) return true;
     const now = document.activeElement;
     if (!now || now === document.body) return true;
@@ -346,6 +352,7 @@ async function tracked(sending: Promise<Said>): Promise<Said> {
 /** Sends what the person did. Its turns are applied as every turn is; the screen once the app is
  * still is handed back too, for a form that keeps its own value while typing is on its way. */
 export function send(event: ShellEvent): Promise<Said> {
+  if (event.tag === "Focus") moves++;
   return tracked(core.send(event));
 }
 

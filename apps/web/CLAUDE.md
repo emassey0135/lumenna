@@ -219,7 +219,8 @@ pairing with `lum`.
   (`opener`, noted as each dialog takes focus); or from anywhere, after a command that went to a
   place or a day (`ViewModel::went`), once any question it asked is closed, but never from one of
   the screen's own buttons (`data-screen-actions`), which keeps focus to be pressed again. Each frame it waits asks again, so a move to another row, the
-  details or the sidebar meanwhile stays where the person took it. It lands on the row in hand
+  details or the sidebar meanwhile stays where the person took it, a row clicked that focus was on
+  already among them (`moves`, counted as each `Focus` is sent). It lands on the row in hand
   in the latest screen, which a move reported since may have changed.
 - **Focus lost as a dialog closes is given back by the page** (`session.ts`, once it has stayed
   lost): React Aria does not always (WebKit).
