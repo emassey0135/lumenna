@@ -166,6 +166,17 @@ final class AssistantEntityTests: XCTestCase {
         }
     }
 
+    func testFindTasksFindsThoseInASectionAndRefusesNoneInTheCoresWords() throws {
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        _ = try store.assist("add_section", ["project": .text("Garden"), "name": .text("Raised beds")])
+        _ = try core.app.device.addTask(text: "weed #Garden /\"Raised beds\"")
+        _ = try core.app.device.addTask(text: "mow #Garden")
+        let found = { (query: String) in try self.store.tasks(self.store.assist("list_tasks", ["query": .text(query)])).map(\.title) }
+        XCTAssertEqual(try found("(\(TaskQuery.inSection("Raised beds")))"), ["weed"])
+        XCTAssertEqual(try found("(!\(TaskQuery.inSection("Raised beds")))"), ["mow"])
+        XCTAssertThrowsError(try found("(\(TaskQuery.inSection(nil)))"))
+    }
+
     func testEveryEntityTheStoreHandsBackTitlesItsPropertiesAsTheTableDoes() throws {
         _ = try core.app.device.addProject(name: "Work", parent: nil)
         _ = try core.app.device.addLabel(name: "calls")

@@ -134,8 +134,9 @@ struct TaskEntity: AppEntity {
 /// Shortcuts' Find Tasks: each comparison it offers is a query in the filter language, so what
 /// matches is the core's (`list_tasks`). A comparison the filter language has no form for is
 /// not offered: a title alone (`search:` reads notes too), a priority above or below another,
-/// a due date between two, an estimate, the states besides done. A due date or project left
-/// empty is the filter language's `no date` or `no project`.
+/// a due date between two, an estimate, its energy, the states besides done. A due date or project
+/// left empty is the filter language's `no date` or `no project`; it has none for a section left
+/// empty, which it refuses, saying why.
 /// Names are quoted as the filter language reads a quoted name; a name holding a quotation mark
 /// cannot be.
 extension TaskQuery: EntityPropertyQuery {
@@ -153,12 +154,21 @@ extension TaskQuery: EntityPropertyQuery {
             EqualToComparator { $0.map { "#\"\($0)\"" } ?? "no project" }
             NotEqualToComparator { $0.map { "!#\"\($0)\"" } ?? "!no project" }
         }
+        Property(\TaskEntity.$section) {
+            EqualToComparator { inSection($0) }
+            NotEqualToComparator { "!" + inSection($0) }
+        }
         Property(\TaskEntity.$labels) {
             ContainsComparator { "@\"\($0)\"" }
         }
         Property(\TaskEntity.$done) {
             EqualToComparator { $0 ? "completed" : "!completed" }
         }
+    }
+
+    /// Under a section of this name, in whichever project.
+    static func inSection(_ name: String?) -> String {
+        "/\"\(name ?? "")\""
     }
 
     static let sortingOptions = SortingOptions {
