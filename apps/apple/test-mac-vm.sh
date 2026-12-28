@@ -41,12 +41,13 @@ print admin | sudo -S mkdir -p "$debug" 2> /dev/null
 print admin | sudo -S cp lum "$debug/lum" 2> /dev/null
 "$debug/lum" --version
 # The other device of the pairing test. The runner is sandboxed and so is all it starts, which then
-# cannot listen, so `lum` waits from here once the test names a store, taking its answers from a file.
+# cannot listen, so `lum` waits from here once the test names a store, taking its answers from a file. It
+# holds none of this shell's output, which the VM would stay up for.
 pairing=$HOME/Library/Containers/dev.emassey0135.lumenna.mac.uitests.xctrunner/Data/tmp/pairing
 (
   until [ -s "$pairing/store" ]; do sleep 1; done
   tail -n +1 -f "$pairing/answers" | "$debug/lum" --profile "$(cat "$pairing/store")" pair --wait --local-only 2> "$pairing/said"
-) &
+) < /dev/null > /dev/null 2>&1 &
 export TEST_RUNNER_PAIRS=1
 xcodebuild test-without-building -xctestrun Products/*.xctestrun -destination 'platform=macOS' \
   -collect-test-diagnostics never -resultBundlePath "$TART_ARTIFACTS/Result.xcresult" \
