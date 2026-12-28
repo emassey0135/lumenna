@@ -79,6 +79,7 @@ impl Questions {
         let still_open = Arc::clone(&open);
         std::thread::spawn(move || {
             for (number, question) in asked {
+                forget_typed();
                 eprint!("{question} Type yes or no: ");
                 let mut answer = String::new();
                 let read = std::io::stdin().read_line(&mut answer).is_ok();
@@ -98,6 +99,24 @@ impl Questions {
             eprintln!("Press Enter to see the words of the next device.");
         }
         let _ = self.next.send((number, question));
+    }
+}
+
+/// Throws away what was typed at the terminal before a question was asked, which answers another or
+/// none: a yes typed twice would say yes to the next device's words unseen. What comes from a pipe is
+/// left, written there by whoever knows what will be asked.
+fn forget_typed() {
+    #[cfg(unix)]
+    {
+        // Refused by anything that is not a terminal.
+        let _ = rustix::termios::tcflush(std::io::stdin(), rustix::termios::QueueSelector::IFlush);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{FlushConsoleInputBuffer, GetStdHandle, STD_INPUT_HANDLE};
+        // SAFETY: the handle is this process's own standard input; it fails, harmlessly, on one that is
+        // not a console.
+        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
     }
 }
 

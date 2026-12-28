@@ -41,8 +41,12 @@ http-body-util = "0.1"
 bytes = "1"
 getrandom = "0.4"
 
+[target.'cfg(unix)'.dependencies]
+# Throwing away what was typed before pairing asks about its words.
+rustix = { version = "1.1", features = ["termios"] }
+
 [target.'cfg(windows)'.dependencies]
-# Leaving the logon task's console (`sync-daemon --detach`).
+# Leaving the logon task's console (`sync-daemon --detach`), and the same for what was typed.
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [dev-dependencies]
@@ -52,6 +56,10 @@ rmcp = { version = "3.6", features = ["client", "transport-streamable-http-clien
 reqwest = { version = "0.13", default-features = false }
 # reqwest is built with rustls and no provider of its own elsewhere in the tree; ring is iroh's.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# A terminal for `lum pair` to ask at.
+rustix = { version = "1.1", features = ["pty"] }
 
 [lints]
 workspace = true
