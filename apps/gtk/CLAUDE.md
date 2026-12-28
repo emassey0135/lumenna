@@ -254,7 +254,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   does not move focus into a list from outside it, so `land` grabs it too; and a rebuild
   takes focus out of the list for a moment, so a tree that had focus before one still
   counts as having it. `App::say` waits behind it (`tree::when_settled`): Orca reads an
-  announcement as a message, and a later focus change cuts it off.
+  announcement as a message, and a later focus change cuts it off. A list destroyed before it
+  landed lets go of the wait (`tree::Moving`), or nothing would be said again.
 - **Announcements are `gtk_accessible_announce` from the window**, not from a label: one
   from a label in Settings never arrives.
 - **GTK's accessible names need help**: a mnemonic check box keeps the underscore in its
