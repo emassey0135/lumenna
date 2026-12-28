@@ -1126,7 +1126,7 @@ impl Documents {
         self.devices.put(device, before)
     }
 
-    /// Creates or updates a block series, in the year it starts.
+    /// Creates or updates a block series, in the year it starts, a one-off's sittings with it.
     ///
     /// # Errors
     ///
@@ -1147,12 +1147,30 @@ impl Documents {
                 let raw = self.blocks(from).raw::<BlockSeries>(&was.id);
                 self.blocks(from).purge::<BlockSeries>(&was.id)?;
                 match raw {
-                    Some(raw) => self.blocks(year).put_moved(&raw, s, was),
-                    None => self.blocks(year).put(s, None),
+                    Some(raw) => self.blocks(year).put_moved(&raw, s, was)?,
+                    None => self.blocks(year).put(s, None)?,
                 }
+                self.move_sittings(was.id, from, year)
             }
             _ => self.blocks(year).put(s, before),
         }
+    }
+
+    /// Takes a one-off block's sittings from one year's document to another's with it: they name
+    /// no day, so a sitting is looked for and written in the year its block starts
+    /// ([`assignment_year`]). One naming a day stays in that day's year.
+    fn move_sittings(&mut self, series: lumenna_core::SeriesId, from: i16, to: i16) -> Result<()> {
+        let one_off = lumenna_core::model::BlockRef::OneOff(series);
+        let held = self.blocks(from).hydrate::<BlockAssignment>(&mut Vec::new());
+        for sitting in held.values().filter(|a| a.block_ref == one_off) {
+            let raw = self.blocks(from).raw::<BlockAssignment>(&sitting.id);
+            self.blocks(from).purge::<BlockAssignment>(&sitting.id)?;
+            match raw {
+                Some(raw) => self.blocks(to).put_moved(&raw, sitting, sitting)?,
+                None => self.blocks(to).put(sitting, None)?,
+            }
+        }
+        Ok(())
     }
 
     /// Ensures `core` is at its current schema. See [`Doc::ensure_schema`].

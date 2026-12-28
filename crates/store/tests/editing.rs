@@ -230,3 +230,29 @@ fn uncompleting_a_recurring_task_restores_the_date_through_the_store() {
     assert_eq!(after.tasks[&id].due.as_ref().unwrap().date, date(2026, 5, 6));
     assert_eq!(after.completion_count(id), 0);
 }
+
+#[test]
+fn a_one_off_block_moved_to_another_year_takes_its_sittings_there_and_an_undo_brings_them_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let task = Task::new(lumenna_core::ProjectId::INBOX, "Essay", OrderKey::middle());
+    let block = BlockSeries::one_off("Deep work", BlockKind::Work, date(2026, 12, 30), jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+    store.write(|docs| { docs.put_task(&task, None)?; docs.put_series(&block, None) }).unwrap();
+    let edit = assign_task(&store.snapshot().0, task.id, BlockRef::OneOff(block.id), 2026).unwrap();
+    store.apply_recorded(&edit).unwrap();
+    let mut moved = block.clone();
+    moved.start_date = date(2027, 1, 2);
+    moved.end_date = Some(moved.start_date);
+    store.apply_recorded(&lumenna_core::edit::update_series(block.clone(), moved)).unwrap();
+
+    // Opened again and only the one year loaded, as a day shown loads it.
+    let in_year = |year: i16| {
+        let mut store = Store::open(&path).unwrap();
+        store.load_year(year).unwrap();
+        store.snapshot().0.assignments.len()
+    };
+    assert_eq!((in_year(2026), in_year(2027)), (0, 1));
+    store.undo().unwrap();
+    assert_eq!((in_year(2026), in_year(2027)), (1, 0));
+}

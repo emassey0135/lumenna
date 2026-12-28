@@ -237,3 +237,61 @@ fn a_repeating_block_starting_on_a_day_it_never_falls_on_starts_on_its_first_and
         .unwrap();
     assert!(plain.notices.is_empty(), "{:?}", plain.notices);
 }
+
+#[test]
+fn a_block_made_to_repeat_or_to_happen_once_keeps_its_sittings_on_its_first_day() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(NewBlock { date: Some("2026-05-06".to_owned()), ..block("Deep work", "work") }).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let essay = lumenna.add_task("Essay").unwrap().task.unwrap().id;
+    lumenna.assign(&essay, &id, None, None).unwrap();
+    let held = |day: &str| -> Vec<(String, u32)> {
+        let plan = lumenna.plan(Some(day.to_owned())).unwrap();
+        plan.blocks.iter().flat_map(|b| b.assignments.iter().map(|a| (a.id.clone(), a.minutes))).collect()
+    };
+    let sitting = held("2026-05-06")[0].0.clone();
+    lumenna.stop_timer(&sitting, Some(20)).unwrap();
+    let was = vec![(sitting.clone(), 20)];
+    let repeat = |phrase: &str| {
+        lumenna.edit_block(&id, BlockEdit { repeat: Some(phrase.to_owned()), ..BlockEdit::default() }, BlockScope::Series).unwrap()
+    };
+
+    repeat("every day");
+    assert_eq!(held("2026-05-06"), was);
+    assert!(held("2026-05-07").is_empty());
+    lumenna.undo().unwrap();
+    assert_eq!(held("2026-05-06"), was);
+    lumenna.redo().unwrap();
+    repeat("none");
+    assert_eq!(held("2026-05-06"), was);
+    // The first day a repetition falls on, where the block's own is not one.
+    repeat("every friday");
+    assert_eq!(held("2026-05-08"), was);
+    lumenna.stop_timer(&sitting, Some(30)).unwrap();
+    assert_eq!(held("2026-05-08"), [(sitting, 30)]);
+}
+
+#[test]
+fn a_block_made_to_repeat_from_a_day_in_the_next_year_takes_its_sittings_there_and_they_can_still_be_changed() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(NewBlock { date: Some("2026-12-30".to_owned()), ..block("Deep work", "work") }).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let essay = lumenna.add_task("Essay").unwrap().task.unwrap().id;
+    lumenna.assign(&essay, &id, None, None).unwrap();
+    let held = |day: &str| -> Vec<(String, u32)> {
+        let plan = lumenna.plan(Some(day.to_owned())).unwrap();
+        plan.blocks.iter().flat_map(|b| b.assignments.iter().map(|a| (a.id.clone(), a.minutes))).collect()
+    };
+    let sitting = held("2026-12-30")[0].0.clone();
+    let friday = BlockEdit { repeat: Some("every friday".to_owned()), ..BlockEdit::default() };
+    lumenna.edit_block(&id, friday, BlockScope::Series).unwrap();
+    assert_eq!(held("2027-01-01"), [(sitting.clone(), 0)]);
+    lumenna.stop_timer(&sitting, Some(20)).unwrap();
+    assert_eq!(held("2027-01-01"), [(sitting.clone(), 20)]);
+
+    lumenna.undo().unwrap();
+    lumenna.undo().unwrap();
+    assert_eq!(held("2026-12-30"), [(sitting.clone(), 0)]);
+    lumenna.stop_timer(&sitting, Some(10)).unwrap();
+    assert_eq!(held("2026-12-30"), [(sitting, 10)], "back in its own year");
+}

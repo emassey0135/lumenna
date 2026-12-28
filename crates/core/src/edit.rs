@@ -1226,7 +1226,8 @@ pub fn trash_series(snapshot: &Snapshot, id: crate::id::SeriesId) -> Result<Edit
 /// changed. A one-off block has only the one occurrence, so this is how it changes at all.
 ///
 /// Exceptions already written for single occurrences keep their overrides; only the fields
-/// they leave alone follow the series.
+/// they leave alone follow the series. A change that may turn a one-off into a repeating block,
+/// or the reverse, is [`change_series`]'s.
 #[must_use]
 pub fn update_series(before: BlockSeries, after: BlockSeries) -> Edit {
     if before == after {
@@ -1238,6 +1239,30 @@ pub fn update_series(before: BlockSeries, after: BlockSeries) -> Edit {
         description: emoji.unwrap_or_else(|| format!("Changed block {}", after.title)),
         changes: vec![Change::Series(Box::new(Transition::updated(before, after)))],
     }
+}
+
+/// [`update_series`], for a change that may make a block repeat or happen once: what was put in
+/// it on its first day stays in it. A sitting names a repeating block's day and not a one-off's
+/// ([`BlockRef`]), so without this the block would lose what was planned in it. Sittings on a
+/// repeating block's other days keep the days they name.
+#[must_use]
+pub fn change_series(snapshot: &Snapshot, before: BlockSeries, after: BlockSeries) -> Edit {
+    let (was, is) = (before.reference(before.start_date), after.reference(after.start_date));
+    let repeats = after.is_recurring();
+    let turned = before.is_recurring() != repeats;
+    // The store takes a one-off's sittings along as it moves to another year, so a sitting names
+    // no day while the block moves.
+    let year = if repeats { after.start_date.year() } else { before.start_date.year() };
+    let mut edit = update_series(before, after);
+    if turned {
+        let sittings = snapshot.assignments.values().filter(|a| a.block_ref == was).map(|a| Change::Assignment {
+            year,
+            transition: Box::new(Transition::updated(a.clone(), BlockAssignment { block_ref: is, ..a.clone() })),
+        });
+        let at = if repeats { edit.changes.len() } else { 0 };
+        edit.changes.splice(at..at, sittings);
+    }
+    edit
 }
 
 /// Changes one occurrence of a repeating block — the "this one only" answer — by writing

@@ -134,6 +134,16 @@ impl BlockSeries {
     pub const fn is_recurring(&self) -> bool {
         self.rrule.is_some()
     }
+
+    /// How a sitting refers to this block on `date`.
+    ///
+    /// A one-off block's sittings name the series alone, so that moving the block carries them
+    /// with it. A recurring block's occurrence has no identifier of its own until it is
+    /// excepted, so it is named by series and date.
+    #[must_use]
+    pub const fn reference(&self, date: civil::Date) -> BlockRef {
+        if self.is_recurring() { BlockRef::Occurrence(self.id, date) } else { BlockRef::OneOff(self.id) }
+    }
 }
 
 /// A preset that seeds [`BlockFlags`].

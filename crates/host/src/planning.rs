@@ -221,7 +221,7 @@ impl Lumenna {
                         },
                         &now,
                     )?;
-                    edit::update_series(before, after)
+                    edit::change_series(&snapshot, before, after)
                 }
                 BlockScope::Occurrence { date } => {
                     if edit.repeat.is_some() {
