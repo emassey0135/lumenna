@@ -38,6 +38,10 @@ pub enum ActingOn {
     Reminders,
     /// Settings open, the store's own actions: Erase Everything Deleted.
     Settings,
+    /// One of the screen's own actions listed among its rows, as Home lists New Task: no row of
+    /// the app's, so a letter pressed there runs what the screen gives it, and a command done to a
+    /// row is refused, never done to the row last in hand.
+    ScreenAction,
 }
 
 /// The place of a row in hand, kept for when it goes: the rows above it, nearest last. Its place

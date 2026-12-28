@@ -330,6 +330,14 @@ fn the_row_s_menu_offers_every_action_it_has_delete_among_them() {
 }
 
 #[test]
+fn space_with_d_on_one_of_homes_own_actions_says_it_does_not_apply() {
+    let mut flow = Flow::start();
+    flow.focus("New task");
+    flow.key(Key::space('d'));
+    assert_eq!(flow.reader.said.last().map(String::as_str), Some("That does not apply here."), "{:?}", flow.reader.said);
+}
+
+#[test]
 fn space_with_d_moves_the_task_in_hand_to_the_trash() {
     let mut flow = Flow::start();
     flow.seed("Buy milk");

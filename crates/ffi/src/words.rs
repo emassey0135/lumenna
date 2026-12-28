@@ -7,7 +7,7 @@ use lumenna_app::glance::GlanceEntry;
 use lumenna_records::glance::GlanceTimer;
 use lumenna_records::controls::TimerControl;
 use lumenna_app::Capitals;
-use lumenna_app::ShellEvent;
+use lumenna_app::{ActingOn, ShellEvent};
 use lumenna_app::arrangement::{Arrangement, WatchKind};
 use lumenna_app::speech::Line;
 use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, DialogShown};
@@ -465,6 +465,14 @@ pub fn braille_letter(dots: u8) -> Option<String> {
 #[export]
 pub fn letter_press(device: KeyDevice, letter: String) -> LetterPress {
     lumenna_app::key_help::letter_press(device, &letter)
+}
+
+/// What pressing `letter` on `device` sends with `on` under the cursor: the letter there, or the
+/// key that deletes where the device's press of that letter does (Space with D on a reader and the
+/// Speak). One of the screen's own actions, as Home lists them, is `ActingOn::ScreenAction`.
+#[export]
+pub fn letter_event(device: KeyDevice, letter: String, on: ActingOn) -> ShellEvent {
+    lumenna_app::key_help::letter_event(device, &letter, on)
 }
 
 /// The keys that press `letter`'s command on `device`, as the device names keys ("Space+U" on a

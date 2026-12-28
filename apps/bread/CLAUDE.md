@@ -32,8 +32,9 @@ is the SDK's to reach.
   change.
 - **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first, holding what
   applies now (`braille::offered_now`). Letters are pressed as
-  `key_help::letter_press(KeyDevice::Reader, …)` says and run on the row they were pressed on
-  (`ShellEvent::LetterOn`, `KeyOn` for Enter and Space with D), on every list: a row gone since it was
+  `key_help::letter_press(KeyDevice::Reader, …)` says, send what `key_help::letter_event` says and run
+  on the row they were pressed on (`ActingOn::ScreenAction` for one of Home's own actions, where
+  Space with D is refused), as Enter does (`KeyOn`), on every list: a row gone since it was
   drawn says so, never acting on the next. Settings' pages and buttons have theirs too. Key help is
   the core's (`key_help`), worded for a reader.
 - **The reader's cursor follows the app's row in hand in every list** (`Lumenna::land`, `List`): the

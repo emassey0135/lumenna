@@ -544,15 +544,26 @@ pub fn first_letter(lines: &[String], hidden: &[bool], from: usize, letter: &str
 }
 
 
+/// What a letter was pressed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowPressed {
+    /// The row in hand.
+    InHand,
+    /// A row gone since it was drawn.
+    Gone,
+    /// No row: one of the screen's own actions.
+    None,
+}
+
 impl Lumenna {
     /// What `letter` runs on the row in hand: the row's first action of that letter (the shared
     /// table's command where it names one; a row with several of the kind asks which); else what
-    /// the reminder list, the day or the place shown offers; else why it runs nothing here. With the
-    /// row it was pressed on `gone`, no row's: only what the screen offers of its own runs.
-    pub(crate) fn letter(&self, letter: &str, gone: bool, model: &mut Screen) -> Command<Effect, Event> {
+    /// the reminder list, the day or the place shown offers; else why it runs nothing here. `pressed`
+    /// on no row in hand, no row's: only what the screen offers of its own runs.
+    pub(crate) fn letter(&self, letter: &str, pressed: RowPressed, model: &mut Screen) -> Command<Effect, Event> {
         let letter = letter.trim().to_lowercase();
         if model.acting == Some(Side::Due) {
-            return self.due_letter(&letter, gone, model);
+            return self.due_letter(&letter, pressed, model);
         }
         // On Home a letter is its places' and its own actions' first, as in a device's menu.
         if model.home
@@ -561,7 +572,7 @@ impl Lumenna {
         {
             return ran;
         }
-        let row = if gone { None } else { model.acted_on() }.unwrap_or_default();
+        let row = if pressed == RowPressed::InHand { model.acted_on() } else { None }.unwrap_or_default();
         let matching: Vec<Action> = row.iter().filter(|action| action_letter(action.kind) == Some(letter.as_str())).cloned().collect();
         if let Some(first) = matching.first() {
             let several: Vec<Action> = matching.iter().filter(|action| action.kind == first.kind).cloned().collect();
@@ -601,10 +612,11 @@ impl Lumenna {
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter.as_str())) {
             return self.command(id, model);
         }
-        if gone {
-            return refused(lumenna_records::no_longer_here());
+        match pressed {
+            RowPressed::InHand => self.refuse_letter(&letter, &row, model),
+            RowPressed::Gone => refused(lumenna_records::no_longer_here()),
+            RowPressed::None => refused(lumenna_records::words::nothing_on_letter(&letter)),
         }
-        self.refuse_letter(&letter, &row, model)
     }
 
     /// What `letter` runs on Home: what Enter does on the place of that letter (a place opened, a
@@ -653,8 +665,8 @@ impl Lumenna {
 
     /// A reminder's letter: its button by that letter, sent as the button pressed, which refuses
     /// one it lacks in the core's words; else undo and redo.
-    fn due_letter(&self, letter: &str, gone: bool, model: &mut Screen) -> Command<Effect, Event> {
-        if let Some(id) = model.due_held.key.clone().filter(|_| !gone) {
+    fn due_letter(&self, letter: &str, pressed: RowPressed, model: &mut Screen) -> Command<Effect, Event> {
+        if let Some(id) = model.due_held.key.clone().filter(|_| pressed == RowPressed::InHand) {
             let which = DUE_LETTERS.iter().find(|(_, lettered)| *lettered == letter).map(|(which, _)| *which);
             if let Some(event) = which.and_then(|button| DueEvent::pressed(&id, button)) {
                 return self.due(event, model);
@@ -663,7 +675,7 @@ impl Lumenna {
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter)) {
             return self.command(id, model);
         }
-        refused(if gone { lumenna_records::no_longer_here() } else { lumenna_records::words::nothing_on_letter(letter) })
+        refused(if pressed == RowPressed::Gone { lumenna_records::no_longer_here() } else { lumenna_records::words::nothing_on_letter(letter) })
     }
 
     /// Moves the main list's row in hand to the next row, in the order shown and wrapping round,

@@ -80,12 +80,12 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
                 rows::open(lumenna, &folding);
             });
         }
-        items.push(menus::with_letters(item, Some(&on), &entry.offered));
+        items.push(menus::with_letters(item, &on, &entry.offered));
     }
     for action in home.actions.iter().filter(|action| action.enabled) {
         let id = action.id.clone();
         let item = Item::new(format!("action:{id}"), action.title.clone()).open(move |lumenna: &mut Lumenna, ui| run_action(lumenna, ui, &id));
-        items.push(menus::with_letters(item, None, &[]));
+        items.push(menus::with_letters(item, &ActingOn::ScreenAction, &[]));
     }
     items
 }

@@ -101,7 +101,7 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let item = Item::new(row_key(&device.node_id), said).open(move |lumenna: &mut Lumenna, _| {
             rows::open(lumenna, &opening);
         });
-        items.push(menus::with_letters(rows::with_actions(item, &on, &device.offered), Some(&on), &device.offered));
+        items.push(menus::with_letters(rows::with_actions(item, &on, &device.offered), &on, &device.offered));
     }
     let shown = devices.pairing.as_ref();
     items.push(Item::new("pairing", words.title.clone()));

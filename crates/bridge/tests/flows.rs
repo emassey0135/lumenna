@@ -2658,6 +2658,31 @@ fn a_letter_on_home_opens_its_place_or_runs_homes_own_action() {
 }
 
 #[test]
+fn a_key_on_one_of_homes_own_actions_never_acts_on_the_place_last_in_hand() {
+    use lumenna_app::Side;
+    use lumenna_app::key_help::{KeyDevice, letter_event};
+    let mut app = App::new();
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Garden", None).unwrap();
+    app.session.tick();
+    app.send(Event::Home);
+    let garden = sidebar_key(&app, "Garden");
+    app.send(Event::Hold(Side::Sidebar, garden.clone()));
+    // Space with D there deletes a row on a reader and the Speak: refused, no Time Left and no
+    // question about the project.
+    for device in [KeyDevice::Reader, KeyDevice::OrbitSpeak] {
+        let shell = app.send(letter_event(device, "d", ActingOn::ScreenAction).into());
+        assert_eq!(said(&shell), ["That does not apply here."], "{device:?}");
+        assert_eq!(app.view().asking, None, "{device:?}");
+    }
+    // Nor does the project's own letter, Rename; one of Home's runs all the same.
+    let shell = app.send(letter_on(ActingOn::ScreenAction, "r"));
+    assert_eq!((said(&shell), app.view().asking), (vec!["Nothing here runs on r."], None));
+    assert_eq!(app.view().sidebar_held.focus, Some(garden), "the place stays in hand");
+    app.send(letter_on(ActingOn::ScreenAction, "k"));
+    assert_eq!(app.view().place, Some(Place::Tasks));
+}
+
+#[test]
 fn enter_on_a_heading_on_home_folds_it() {
     use lumenna_app::Side;
     let mut app = App::new();

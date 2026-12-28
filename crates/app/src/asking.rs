@@ -6,6 +6,7 @@ use crux_core::render::render;
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered};
 
+use crate::braille::RowPressed;
 use crate::host::{Arrival, For, HostRequest};
 use crate::model::Screen;
 use crate::network::NetworkRequest;
@@ -553,7 +554,8 @@ impl Lumenna {
     /// runs of the screen's own runs all the same with the row gone.
     pub(crate) fn letter_on(&self, on: &crate::ActingOn, letter: &str, model: &mut Screen) -> Command<Effect, Event> {
         match (here(on, model), subject_of(on)) {
-            (here, None) => self.letter(letter, !here, model),
+            _ if *on == crate::ActingOn::ScreenAction => self.letter(letter, RowPressed::None, model),
+            (here, None) => self.letter(letter, if here { RowPressed::InHand } else { RowPressed::Gone }, model),
             (false, Some(_)) => refused(lumenna_records::no_longer_here()),
             (true, Some(_)) => {
                 let actions = actions_on(on, model).unwrap_or_default();
@@ -634,7 +636,7 @@ fn subject_of(on: &crate::ActingOn) -> Option<Subject> {
         ActingOn::Day => Some(Subject::Day),
         ActingOn::Details => Some(Subject::Task),
         ActingOn::Reminders => Some(Subject::Reminder),
-        ActingOn::Settings => Some(Subject::Store),
+        ActingOn::Settings | ActingOn::ScreenAction => Some(Subject::Store),
     }
 }
 
@@ -653,6 +655,7 @@ fn actions_on(on: &crate::ActingOn, model: &Screen) -> Option<Vec<Action>> {
             lumenna_records::reminders::reminders_of(&store.snapshot, target).ok().map(|list| list.actions)
         }
         ActingOn::Settings => model.settings.as_ref().map(|_| lumenna_records::actions::store_actions()),
+        ActingOn::ScreenAction => Some(Vec::new()),
     }
 }
 

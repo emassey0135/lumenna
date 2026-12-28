@@ -734,7 +734,7 @@ impl Lumenna {
         // action, the question it asks, its answer — and anything else they do hands landing
         // back to the main list.
         match &event {
-            _ if matches!(on, Some(ActingOn::Row(_))) => {}
+            _ if matches!(on, Some(ActingOn::Row(_) | ActingOn::ScreenAction)) => {}
             _ if matches!(on, Some(ActingOn::Reminders)) => model.acting = Some(Side::Reminders),
             _ if let Some(ActingOn::Held(side, _)) = &on => model.acting = Some(*side),
             Event::Hold(side, _) => model.acting = Some(*side),
@@ -814,7 +814,7 @@ impl Lumenna {
             Event::Perform(action) => self.perform(action, model),
             Event::Run(kinds) => self.run(kinds, model),
             Event::Key(id) => self.command(&id, model),
-            Event::Letter(letter) => self.letter(&letter, false, model),
+            Event::Letter(letter) => self.letter(&letter, braille::RowPressed::InHand, model),
             Event::FindLetter(letter) => self.find_letter(&letter, model),
             Event::ActOn(on, offered) => self.act_on(&on, &offered, model),
             Event::KeyOn(on, id) => self.key_on(&on, &id, model),

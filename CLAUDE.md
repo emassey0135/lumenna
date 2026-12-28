@@ -107,7 +107,8 @@ crosses the FFI.
   `Item::actions`); every other row in a view carries its own `offered`. Host records keep
   `actions` whole, for `lum --json` and RPC. A shell hands one back with
   `Event::ActOn(ActingOn, Offered)`, naming its row: `Row(key)` of the place shown, `Held(side,
-  key)` in a side list, `Day`, `Details`, or `Reminders`. The app puts that row in hand, then
+  key)` in a side list, `Day`, `Details`, `Reminders`, `Settings`, or `ScreenAction` (one of the
+  screen's own actions listed among rows, as on Home, which no row's command acts on). The app puts that row in hand, then
   runs its action as it has it now, or refuses one it no longer offers (`not_offered`) or a row
   gone (`no_longer_here`). A `Form` one is opened by the shell for the row's own record. A shell
   cannot send `Perform` (`ShellEvent` leaves it out): a whole action is the app's own, so
@@ -462,7 +463,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
   opens, goes back, deletes and types, and how a row is found by letter, alone or as a capital),
   Home's places, the screen's own commands and the actions the rows shown offer, each by the
   keys that press its letter there; one whose letter has no press there, or whose press deletes
-  the row there (Space with D on a reader and the Speak), is a menu away and left out. No shell writes a key help.
+  the row there (Space with D on a reader and the Speak), is a menu away and left out: there Time Left is
+  the menu's alone. What a letter's press sends is `letter_event(device, letter, on)`, that deleting
+  among it, refused on one of Home's own actions. No shell writes a key help.
   A device reporting dots turns them into a letter by `braille_letter`, the core's own a to z and
   never the person's table: dot 7 or 8 in a chord is no letter. Erase Permanently has no letter. How the BrailleSense reads a line (its role in
   speech and on the cells, where its settings put it, a shortcut letter, a sign for a dialog or a
