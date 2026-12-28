@@ -2,11 +2,14 @@ package dev.emassey0135.lumenna
 
 import android.os.Handler
 import android.os.Looper
+import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.App
 import dev.emassey0135.lumenna.app.Capitals
+import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.Lines
 import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.Shell
+import dev.emassey0135.lumenna.app.brailleMenuBarOffRows
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Turn
 import dev.emassey0135.lumenna.app.ViewModel
@@ -110,8 +113,27 @@ class AppModel(
     /** [device]'s key help over what is shown (`App::key_help_on`), in sentence case where [sentence]. */
     fun keyHelp(device: dev.emassey0135.lumenna.app.KeyDevice, sentence: Boolean): dev.emassey0135.lumenna.app.KeyHelp = app.keyHelpOn(0u, device, sentence)
 
-    /** A braille menu bar holding only what applies now, by the names it has now (`braille::offered_now`). */
-    fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>): List<dev.emassey0135.lumenna.app.LetteredMenu> = app.brailleOfferedNow(0u, bar)
+    /**
+     * A braille menu bar holding only what applies now to what the cursor is [on], by the names it
+     * has now (`braille::offered_now`): to the task the details show where they are in front, and
+     * nothing done to a row over one of the screen's own actions, listed among its rows (Home's, a
+     * reminder list's).
+     */
+    fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>, on: ActingOn?): List<dev.emassey0135.lumenna.app.LetteredMenu> = when (on) {
+        ActingOn.Details -> app.brailleOfferedInDetails(0u, bar)
+        ActingOn.ScreenAction, ActingOn.Reminders -> brailleMenuBarOffRows(app.brailleOfferedNow(0u, bar))
+        else -> app.brailleOfferedNow(0u, bar)
+    }
+
+    /**
+     * For a device that shows a task's details only while their form is open ([formOpen], or the
+     * question that asks for it): put away once no row is in hand, or a command in a list left empty
+     * would be done to the task shown last (`DetailsEvent::Close`).
+     */
+    fun putDetailsAway(formOpen: Boolean) {
+        val now = shown.value ?: return
+        if (!formOpen && now.asking == null && now.focus == null && now.details != null) send(ShellEvent.Details(DetailsEvent.Close))
+    }
 
     private val quiet = MutableStateFlow(0u)
     private val opening = Opening()
