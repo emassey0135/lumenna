@@ -102,12 +102,13 @@ export function App() {
   }, []);
 
 
-  // What is due, counted on the installed app's icon, as a phone's apps show it.
+  // What is due, counted on the installed app's icon, as a phone's apps show it: by the tab that
+  // has the store, since one waiting for it knows of none.
   const dueCount = screen?.due?.length ?? 0;
   useEffect(() => {
-    if (!("setAppBadge" in navigator)) return;
+    if (!ready || !("setAppBadge" in navigator)) return;
     void (dueCount > 0 ? navigator.setAppBadge(dueCount) : navigator.clearAppBadge()).catch(() => undefined);
-  }, [dueCount]);
+  }, [ready, dueCount]);
 
   // The timer running, in the page's title: seen and asked for from any place, and from another
   // tab, as a tray or a menu bar item shows it on a desktop.

@@ -151,7 +151,8 @@ pairing with `lum`.
   module (`main.tsx`), whose fetch the same one beside it could fail.
   Other origins (the relays) are never touched. Notifications go
   through the service worker where there is one (an installed app on Android shows them no other
-  way), a click handed back to the page; what is due is the app icon's badge. `npm run test:pwa`
+  way), a click handed back to the tab that has the store (the worker asks each: one waiting for
+  it knows of no reminder); what is due is the app icon's badge, that tab's alone to set. `npm run test:pwa`
   builds and tests it (`playwright.pwa.config.ts`, against `vite preview`); CI runs it on its
   release build.
 - **A row's braille is `aria-braillelabel`** (`braille.ts`), which JAWS and NVDA read: the app's

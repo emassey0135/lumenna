@@ -73,7 +73,9 @@ function showReminder(id: string) {
 }
 
 // A click on a notification the service worker showed comes back here (public/sw.js).
-navigator.serviceWorker?.addEventListener("message", (event: MessageEvent<{ reminder?: string }>) => {
+// It asks first which tab has the store, and so the reminders: one waiting for it has neither.
+navigator.serviceWorker?.addEventListener("message", (event: MessageEvent<{ reminder?: string; holding?: true }>) => {
+  if (event.data?.holding) event.ports[0]?.postMessage(screen !== undefined);
   if (event.data?.reminder) showReminder(event.data.reminder);
 });
 
