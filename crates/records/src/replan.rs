@@ -55,7 +55,15 @@ fn destination_for(snapshot: &Snapshot, task: &str, leaving: SeriesId, day: jiff
     Ok(offered.into_iter().find(|c| !c.id.starts_with(&leaving.to_string())))
 }
 
-/// The proposal for `pins`, with other options worked out when `alternatives`.
+/// A block a sitting goes to, with its day and its time in `style`'s clock: "Study tomorrow at
+/// 2:00 PM". The one place every change that names a destination says it.
+fn at_destination(to: &Choice, today: jiff::civil::Date, style: TimeStyle) -> String {
+    let day = to.date.as_deref().and_then(|d| d.parse().ok()).map(|d| crate::words::on_day(d, today)).unwrap_or_default();
+    let at = to.start.as_deref().and_then(|t| t.parse::<jiff::civil::Time>().ok()).map(minutes_of);
+    let at = at.map_or_else(String::new, |at| format!(" at {}", clock(at, style)));
+    format!("{} {day}{at}", to.title)
+}
+
 /// What replanning the rest of today proposes, said in `style`'s clock, keeping to `pins`;
 /// with its other options when `alternatives`.
 ///
@@ -91,6 +99,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
             day.iter().map(|o| (o.series_id, minutes_of(o.start_time))).collect();
         Ok((proposal, window_end, starts))
     })()?;
+    let place = |to: &Choice| at_destination(to, now.date(), style);
     let mut changes = Vec::new();
     for change in &proposal.changes {
         match change {
@@ -135,15 +144,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
                 let destination = destination_for(snapshot, &task.to_string(), *from, now.date(), &now)?;
                 let sentence = match &destination {
                     Some(to) => {
-                        let day = to
-                            .date
-                            .as_deref()
-                            .and_then(|d| d.parse().ok())
-                            .map(|d| crate::words::on_day(d, now.date()))
-                            .unwrap_or_default();
-                        let at = to.start.as_deref().and_then(|t| t.parse::<jiff::civil::Time>().ok()).map(minutes_of);
-                        let at = at.map_or_else(String::new, |at| format!(" at {}", clock(at, style)));
-                        format!("{name} does not fit in {} and moves to {} {day}{at}", title(snapshot, *from), to.title)
+                        format!("{name} does not fit in {} and moves to {}", title(snapshot, *from), place(to))
                     }
                     None => format!(
                         "{name} does not fit in {} and goes back to the list, since no block this week takes it",
@@ -172,15 +173,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
                 };
                 let rest = match &destination {
                     Some(to) => {
-                        let day = to
-                            .date
-                            .as_deref()
-                            .and_then(|d| d.parse().ok())
-                            .map(|d| crate::words::on_day(d, now.date()))
-                            .unwrap_or_default();
-                        let at = to.start.as_deref().and_then(|t| t.parse::<jiff::civil::Time>().ok()).map(minutes_of);
-                        let at = at.map_or_else(String::new, |at| format!(" at {}", clock(at, style)));
-                        format!("the other {} move to {} {day}{at}", duration(*moved), to.title)
+                        format!("the other {} move to {}", duration(*moved), place(to))
                     }
                     None => format!("the other {} go back to the list", duration(*moved)),
                 };
@@ -219,10 +212,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         };
         let sentence = match &destination {
             Some(to) => {
-                let day = to.date.as_deref().and_then(|d| d.parse().ok()).map(|d| crate::words::on_day(d, now.date())).unwrap_or_default();
-                let at = to.start.as_deref().and_then(|t| t.parse::<jiff::civil::Time>().ok()).map(minutes_of);
-                let at = at.map_or_else(String::new, |at| format!(" at {}", clock(at, style)));
-                format!("{name} leaves {} to lighten today, since {why}, and moves to {} {day}{at}", title(snapshot, *from), to.title)
+                format!("{name} leaves {} to lighten today, since {why}, and moves to {}", title(snapshot, *from), place(to))
             }
             None => format!("{name} leaves {} to lighten today, since {why}, and goes back to the list", title(snapshot, *from)),
         };
