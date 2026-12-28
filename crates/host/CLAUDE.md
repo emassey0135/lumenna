@@ -39,8 +39,9 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
 - **`task.erase`, `task.erase_permanently` and `erase_everything_deleted` require
   `"confirm": true`**: nothing here can prompt.
 - **A method refuses a parameter it does not take** (`TAKES`, checked before it runs), as
-  `assist` does: a typo must not pass for a parameter left out. `METHODS` and `TAKES` list
-  every method `answer` has an arm for, which a test reads from the source to hold them equal.
+  `assist` does: a typo must not pass for a parameter left out. `TAKES` is the
+  list of methods too, every one `answer` has an arm for, which a test reads from the source to
+  hold them equal.
 - **A path is refused unless whole** (`backup.to`, `restore.file`, `export.output`,
   `import.file`, `config.set backup-dir`): a relative one would be the server's working
   directory's, not the client's.

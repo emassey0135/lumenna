@@ -638,13 +638,13 @@ pub(crate) enum TaskCommand {
         /// A row number from the last listing, or an identifier.
         id: String,
         /// Put it under this task.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["project", "top", "section"])]
         parent: Option<String>,
         /// Put it in this project, by name.
-        #[arg(long, add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        #[arg(long, conflicts_with = "top", add = clap_complete::ArgValueCompleter::new(complete::projects))]
         project: Option<String>,
         /// Take it out from under its parent.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "section")]
         top: bool,
         /// Put it under this section of its project, by name or identifier, or Project/Section
         /// for another project's; `none` for no section.

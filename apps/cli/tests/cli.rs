@@ -1703,3 +1703,16 @@ fn upcoming_lists_the_week_and_a_task_put_off_waits_for_its_start() {
     let shown = lum.ok(&["task", "show", "1"]);
     assert!(shown.contains("2027-01-15") && !shown.contains("someday"), "{shown}");
 }
+
+#[test]
+fn a_task_is_moved_to_one_place_never_one_of_two_named() {
+    let lum = Lum::new();
+    lum.ok(&["project", "add", "Work"]);
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "add", "Outline"]);
+    lum.ok(&["task", "list"]);
+    for other in [&["--project", "Work"][..], &["--top"], &["--section", "Drafts"]] {
+        let refused = lum.fails(&[&["task", "move", "2", "--parent", "1"], other].concat());
+        assert!(refused.contains("cannot be used with"), "{refused}");
+    }
+}

@@ -34,10 +34,14 @@ const PAIRING: &str = "lumenna/pairing";
 /// How long a pairing waits for the person to say whether the words match.
 const CONFIRM_WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// Every method this server answers.
-pub const METHODS: &[&str] = &[
-    "initialize",
-    // The app's, where whoever serves gives one (`Apps`).
+/// Every method this server answers: the app's, then every one in [`TAKES`].
+fn methods() -> impl Iterator<Item = &'static str> {
+    APP_METHODS.iter().copied().chain(TAKES.iter().map(|(name, _)| *name))
+}
+
+/// The app's methods, where whoever serves gives one ([`Apps`]): what each takes is the app's to
+/// read.
+const APP_METHODS: &[&str] = &[
     "app.send",
     "app.view",
     "app.close",
@@ -47,128 +51,13 @@ pub const METHODS: &[&str] = &[
     "app.in_front",
     "app.clock",
     "app.complete",
-    "shutdown",
-    "task.add",
-    "task.list",
-    "task.show",
-    "task.history",
-    "task.reconsider",
-    "task.edit",
-    "task.done",
-    "task.undone",
-    "task.rm",
-    "task.restore",
-    "task.zone",
-    "task.erase",
-    "task.erase_permanently",
-    "erase_everything_deleted",
-    "task.move",
-    "task.search",
-    "task.depend.add",
-    "task.depend.rm",
-    "project.add",
-    "project.list",
-    "project.rename",
-    "project.archive",
-    "project.rm",
-    "project.move",
-    "project.order",
-    "project.weight",
-    "project.reviewed",
-    "project.review_every",
-    "project.colour",
-    "project.emoji",
-    "section.add",
-    "section.list",
-    "section.rename",
-    "section.order",
-    "section.rm",
-    "section.add_task",
-    "label.add",
-    "label.list",
-    "label.rename",
-    "label.merge",
-    "label.rm",
-    "label.order",
-    "label.colour",
-    "filter.add",
-    "filter.list",
-    "filter.edit",
-    "filter.order",
-    "filter.colour",
-    "filter.rm",
-    "plan",
-    "block.add",
-    "block.list",
-    "block.show",
-    "block.edit",
-    "block.cancel",
-    "block.restore",
-    "block.rm",
-    "block.zone",
-    "end",
-    "extend",
-    "end_day",
-    "clear_day",
-    "assign",
-    "unassign",
-    "skip",
-    "reorder",
-    "carry",
-    "carry_rest",
-    "length",
-    "start",
-    "pause",
-    "stop",
-    "what_now",
-    "start_on",
-    "replan",
-    "replan.apply",
-    "day_plan",
-    "day_plan.apply",
-    "history",
-    "upcoming",
-    "review",
-    "report",
-    "energy",
-    "config.get",
-    "config.set",
-    "undo",
-    "redo",
-    "pair",
-    "pair.confirm",
-    "pair.cancel",
-    "sync",
-    "sync.status",
-    "device.list",
-    "device.rename",
-    "device.unpair",
-    "backup",
-    "restore",
-    "export",
-    "import",
-    "reminder.give",
-    "reminder.deliver",
-    "reminder.due",
-    "reminder.upcoming",
-    "reminder.list",
-    "reminder.add",
-    "reminder.rm",
-    "reminder.dismiss",
-    "reminder.snooze",
-    // The assistant table's operations, as `lum assist` runs them: for a client that offers
-    // every one, such as the PowerShell module.
-    "assist",
-    "assist.list",
-    "complete",
 ];
 
 /// What a block's add and edit take beyond their own.
 const EXTRAS: [&str; 9] =
     ["notes", "accepts_tasks", "counts_capacity", "anchored", "min_minutes", "task_filter", "until", "colour", "emoji"];
 
-/// The parameters each method takes, every one of [`METHODS`] but the app's (whose are the
-/// app's to read). A name a method does not take is refused, as `assist` refuses one: a
+/// The parameters each method takes, every method but the app's. A name a method does not take is refused, as `assist` refuses one: a
 /// client's typo should not pass for a parameter left out.
 const TAKES: &[(&str, &[&str])] = &[
     ("initialize", &[]),
@@ -695,7 +584,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             version: env!("CARGO_PKG_VERSION"),
             process: server.host.process.clone(),
             contract: api::VERSION,
-            methods: METHODS.to_vec(),
+            methods: methods().collect(),
         }),
         "shutdown" => {
             server.running.store(false, Ordering::Relaxed);
@@ -1061,7 +950,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         )?),
 
         other => {
-            let hint = lumenna_core::suggest::nearest(other, METHODS.iter().copied())
+            let hint = lumenna_core::suggest::nearest(other, methods())
                 .map_or_else(String::new, |near| format!(" — did you mean '{near}'?"));
             return Err(RpcError { code: METHOD_NOT_FOUND, message: format!("no method called '{other}'{hint}") });
         }
@@ -1332,19 +1221,9 @@ mod tests {
 
     #[test]
     fn every_method_answered_is_listed_and_every_one_listed_is_answered() {
-        let mut listed: Vec<String> =
-            METHODS.iter().filter(|m| !m.starts_with("app.")).map(|m| (*m).to_owned()).collect();
+        let mut listed: Vec<String> = TAKES.iter().map(|(name, _)| (*name).to_owned()).collect();
         listed.sort();
         assert_eq!(listed, answered());
-    }
-
-    #[test]
-    fn every_method_listed_says_what_it_takes() {
-        let mut listed: Vec<&str> = METHODS.iter().copied().filter(|m| !m.starts_with("app.")).collect();
-        let mut taken: Vec<&str> = TAKES.iter().map(|(name, _)| *name).collect();
-        listed.sort_unstable();
-        taken.sort_unstable();
-        assert_eq!(listed, taken);
     }
 
     #[test]
