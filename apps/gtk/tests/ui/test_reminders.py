@@ -50,6 +50,17 @@ class DeliveryTest(unittest.TestCase):
         self.assertIn(number, self.notifications.closed)
         self.assertNotIn("Reminders:", open(f"{self.session.directory}/app.log").read())
 
+    def test_a_reminder_dealt_with_elsewhere_takes_its_notification_away(self):
+        self.start(due_minutes_ago=2, delivered_minutes_ago=4)
+        number, _ = self.notifications.wait_for("Call the bank")
+        task = json.loads(self.session.lum("task", "list", "--json"))["rows"][0]["id"]
+        self.session.lum("task", "done", task)
+        for _ in range(60):
+            if number in self.notifications.closed:
+                return
+            pump(0.5)
+        self.fail("still shown")
+
     def test_what_came_while_nothing_ran_is_one_notification(self):
         self.start(due_minutes_ago=60, delivered_minutes_ago=120)
         _, shown = self.notifications.wait_for("Lumenna")
