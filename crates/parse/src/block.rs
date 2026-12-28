@@ -7,7 +7,7 @@
 
 use jiff::civil;
 
-use crate::date::{clock, parse_date, parse_recurrence, parse_time};
+use crate::date::{clock, counted_elsewhere, parse_date, parse_recurrence, parse_time};
 use crate::words::{Word, minutes_of, words};
 
 /// A block line, as understood. The day and the repetition are kept as typed, for whatever
@@ -114,6 +114,8 @@ fn starts_a_part(tokens: &[Word], at: usize) -> bool {
         || tokens[at].any_of(&["weekdays", "weekends"])
         || parse_recurrence(tokens, at).is_some()
         || parse_date(tokens, at).is_some()
+        // One that cannot be read, to be refused rather than taken into the name.
+        || counted_elsewhere(tokens, at).is_some()
 }
 
 /// When a block runs, starting at `at`: `9-11am`, `9:30-10:15`, `9am to 11am`, `9 to 11am`,
