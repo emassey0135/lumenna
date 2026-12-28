@@ -24,7 +24,7 @@ pub mod words;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use boltffi::{data, export};
 // Imported, not named by its path: BoltFFI finds another crate's type only so.
@@ -149,7 +149,7 @@ impl App {
         let handle = network.handle();
         let stack = Arc::new(stack(&store, network));
         let (outbox, delivering) = mpsc::channel();
-        let drawing = Arc::clone(&stack);
+        let drawing = Arc::downgrade(&stack);
         let unsent = Arc::new(AtomicUsize::new(0));
         let handed = Arc::clone(&unsent);
         let clock = Arc::new(Spoken(Formatted(locale)));
@@ -233,6 +233,13 @@ impl App {
     /// If the store cannot be read.
     pub fn glance(&self, hours: u32) -> Result<Vec<GlanceEntry>, LumennaError> {
         Ok(self.lumenna.glance(hours)?.into_iter().map(|moment| lumenna_app::glance::worded(moment, &*self.clock)).collect())
+    }
+}
+
+impl Drop for App {
+    /// What keeps the store open is the network's here; the rest ends as the app does.
+    fn drop(&mut self) {
+        self.network.close();
     }
 }
 
@@ -467,7 +474,10 @@ type Left = (Vec<(bool, String)>, Vec<SaveFile>, Vec<Notice>, Option<bool>, Vec<
 /// Hands the shell a turn for whatever the app has left, until the app is gone: one per screen
 /// that has something new, a view it has not drawn or something to say or save. What arrived
 /// together goes as one turn, so a burst of answers draws each screen once.
-fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Stack<Network>, shell: &dyn Shell, unsent: &AtomicUsize, clock: &dyn Clock) {
+///
+/// It holds the app only while it draws: an app the shell has let go of ends with its store's
+/// thread and this one, and nothing more is drawn.
+fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, shell: &dyn Shell, unsent: &AtomicUsize, clock: &dyn Clock) {
     let mut seq = 0;
     // What each screen was last handed, so one a batch left as it was is not drawn again.
     let mut drawn: BTreeMap<u32, ViewModel> = BTreeMap::new();
@@ -478,7 +488,9 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Stack<Network>, shell: 
             effects.extend(more);
             batches += 1;
         }
-        let mut views = stack.view().0;
+        let Some(app) = stack.upgrade() else { return };
+        let mut views = app.view().0;
+        drop(app);
         drawn.retain(|screen, _| views.contains_key(screen));
         let mut left: BTreeMap<u32, Left> = BTreeMap::new();
         let mut draw = false;
@@ -548,6 +560,47 @@ mod tests {
         fn day(&self, iso: &str) -> String {
             iso.to_owned()
         }
+    }
+
+    struct Plain;
+
+    impl Locale for Plain {
+        fn time(&self, hour: i8, minute: i8) -> String {
+            format!("{hour:02}:{minute:02}")
+        }
+
+        fn date(&self, year: i16, month: i8, day: i8, _with_year: bool) -> String {
+            format!("{year}-{month:02}-{day:02}")
+        }
+    }
+
+    struct Quiet;
+
+    impl Shell for Quiet {
+        fn turn(&self, _turn: Turn) {}
+    }
+
+    #[test]
+    fn dropping_an_app_releases_its_shell_its_locale_and_its_store() {
+        let directory = std::env::temp_dir().join(format!("lumenna-ffi-drop-{}", std::process::id()));
+        let device = Device::new(directory.to_str().unwrap().to_owned()).unwrap();
+        let (locale, shell) = (Arc::new(Plain), Arc::new(Quiet));
+        let (locale_held, shell_held, store_held) = (Arc::downgrade(&locale), Arc::downgrade(&shell), Arc::downgrade(&device.lumenna));
+        let app = App::new(&device, "test".to_owned(), locale, shell).unwrap();
+        app.send(ShellEvent::QuickAdd("Buy milk".to_owned()));
+        drop(app);
+        drop(device);
+        let started = std::time::Instant::now();
+        let held = || (shell_held.strong_count(), locale_held.strong_count(), store_held.strong_count());
+        while held() != (0, 0, 0) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "still held: {:?}", held());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // What was sent before it went is in the store.
+        let device = Device::new(directory.to_str().unwrap().to_owned()).unwrap();
+        assert_eq!(device.lumenna.list_tasks("").unwrap().rows.len(), 1);
+        drop(device);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
