@@ -30,7 +30,16 @@ import dev.emassey0135.lumenna.offeredOf
 import dev.emassey0135.lumenna.on
 import dev.emassey0135.lumenna.shownRows
 import dev.emassey0135.lumenna.text
-import dev.emassey0135.lumenna.TextOffsets
+import dev.emassey0135.lumenna.braille.ComingRing
+import dev.emassey0135.lumenna.braille.HeldBack
+import dev.emassey0135.lumenna.braille.OwnButtons
+import dev.emassey0135.lumenna.braille.heldBackDialog
+import dev.emassey0135.lumenna.braille.menuBarNow
+import dev.emassey0135.lumenna.braille.ownControl
+import dev.emassey0135.lumenna.braille.ownText
+import dev.emassey0135.lumenna.braille.reminderControls
+import dev.emassey0135.lumenna.braille.ringingDialog
+import dev.emassey0135.lumenna.rowKeys
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.ControlSends
 import dev.emassey0135.lumenna.app.ControlShown
@@ -38,7 +47,6 @@ import dev.emassey0135.lumenna.app.ControlType
 import dev.emassey0135.lumenna.app.DialogShown
 import dev.emassey0135.lumenna.braille.DialogController
 import dev.emassey0135.lumenna.app.ActionKind
-import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.Asks
 import dev.emassey0135.lumenna.app.BlockEvent
 import dev.emassey0135.lumenna.app.DayKind
@@ -52,19 +60,14 @@ import dev.emassey0135.lumenna.app.ProposalEvent
 import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.ScreenChange
 import dev.emassey0135.lumenna.app.ScreenView
-import dev.emassey0135.lumenna.app.SidebarGroup
 import dev.emassey0135.lumenna.app.actionLetter
 import dev.emassey0135.lumenna.app.brailleMenuBar
-import dev.emassey0135.lumenna.app.sidebarKey
-import dev.emassey0135.lumenna.app.commandLetter
-import dev.emassey0135.lumenna.app.dueLetter
 import dev.emassey0135.lumenna.app.nothingOnLetter
 import dev.emassey0135.lumenna.app.noRowStartsWith
 import dev.emassey0135.lumenna.app.pageLetter
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Side
-import dev.emassey0135.lumenna.app.SidebarKind
 import dev.emassey0135.lumenna.app.Typing
 import dev.emassey0135.lumenna.app.ViewModel
 import dev.emassey0135.lumenna.app.KeyDevice
@@ -79,12 +82,16 @@ import dev.emassey0135.lumenna.app.settingsPageOf
 interface Host {
     fun exit()
 
-    fun importFile()
+    /** A file to import or restore, of one of [extensions], chosen in the device's File Manager. */
+    fun importFile(extensions: List<String>)
 
     /** The folder setting [key], now [current], chosen in the device's File Manager and set to the folder chosen. */
     fun chooseFolder(key: String, current: String)
     fun requestNotifications()
-    fun openNotificationSettings()
+
+    /** Android's page where alarms at an exact time are allowed. */
+    fun allowExact()
+
     fun deviceName(): String
 
     /** Whether the app may come to the front as a reminder goes off (the SDK's `Foreground.allowed`). */
@@ -116,8 +123,8 @@ private sealed interface Page {
     /** A reminder that has just gone off and brought the app to the front, by its `Due::id`. */
     data class Ringing(val id: String, val fromBackground: Boolean = false) : Page
 
-    /** Asked once as the app opens: what holds its reminders back, [background] use restricted, not allowed to come to the [front]. */
-    data class HeldBack(val background: Boolean, val front: Boolean) : Page
+    /** Asked once as the app opens: what holds its reminders back. */
+    data class Held(val by: HeldBack) : Page
 }
 
 /**
@@ -172,10 +179,10 @@ class Shell(
     /** The row in hand in each list, by the frame it is in. */
     private val selected = HashMap<String, String>()
 
-    /** Text being typed, kept across redraws, by what it is for. */
-    private val editors = HashMap<String, TextBox>()
-
     private var lastLanding = 0u
+
+    /** The last count of the app going to a place or a day (`ViewModel::went`) followed. */
+    private var lastWent = 0u
     private var landedNow = false
 
     /** Every page is being closed at once (Home from the menu, a place gone to): none of them asks for Home again. */
@@ -186,26 +193,29 @@ class Shell(
     /** What is on the display, for the LCD and an HDMI screen: what a sighted helper reads. */
     var drawn: (String) -> Unit = {}
 
-    /** The dialog shown and its control in hand, kept across turns while it stays open (the braille apps' shared controller). */
-    private var dialogController: DialogController? = null
-
-    /** Each line's value as the core last described it, to tell when the core changed it underneath. */
-    private val coreValues = HashMap<String, String>()
-
     /** Whether the reminders due page has shown any, so that the last dealt with leaves it. */
     private var dueShown = false
+
+    /** What the app tells of each turn, while this shell is the one shown. */
+    private val listening: (ScreenView) -> Unit = { described(it) }
 
     init {
         ui.onEmpty = { host.exit() }
         ui.onExit = { host.exit() }
         ui.onUnhandled = ::unhandled
         ui.drawn = { drawn(it) }
-        app.described = ::described
+        lastWent = view?.went ?: 0u
+        app.described = listening
         ui.push(PageScreen(Page.Home))
         send(ShellEvent.Home)
     }
 
     private fun send(event: ShellEvent) = app.send(event)
+
+    /** The activity is gone: the app tells this shell nothing more, unless another has taken its place already. */
+    fun gone() {
+        if (app.described === listening) app.described = null
+    }
 
     /** A turn's description, before its view: what the core refused that no sentence said. */
     private fun described(described: ScreenView) {
@@ -221,15 +231,15 @@ class Shell(
     private val view: ViewModel? get() = app.view.value
     private val lines: Lines? get() = app.lines.value
 
-    private fun editor(key: String, initial: String, multiLine: Boolean = false): TextBox =
-        editors.getOrPut(key) { TextBox(initial, translator, multiLine) }
+    /** Every box holding what the person types, in the screens open. */
+    private val boxes: List<TextBox> get() = ui.screens.filterIsInstance<LumennaScreen>().flatMap { it.boxes() }
 
     /** Before the person's settings are read again: every box's text, read in the table in force. */
-    fun settle() = editors.values.forEach { it.settle() }
+    fun settle() = boxes.forEach { it.settle() }
 
     /** The braille table changed: every box is written again in the new one, its text kept, as the device's own are. */
     fun retable() {
-        editors.values.forEach { it.recell() }
+        boxes.forEach { it.recell() }
         ui.redraw()
     }
 
@@ -241,6 +251,13 @@ class Shell(
 
     /** A reminder's notification opened on a task. */
     fun openTask(id: String) = openDetails(id)
+
+    /** Opened from outside on the day, by [event] (a block's reminder, a replan): the day comes to the front, over whatever page was. */
+    fun openDay(event: ShellEvent) {
+        goingTo = Place.Today
+        send(event)
+        showPlace()
+    }
 
     /** Comes to the front: says where the person is. */
     fun front() = ui.front()
@@ -271,16 +288,18 @@ class Shell(
             if (opens(model) && ui.screens.none { it is OpenedScreen }) ui.push(OpenedScreen())
         }
         if (landed) ui.land() else ui.refresh()
-        // A dialog's controller and the text of its lines go with the dialog.
-        val owner = ui.screens.lastOrNull { it is LumennaScreen } as LumennaScreen?
-        if (owner !is FilterScreen && owner?.built !is FormFrame) closeDialog()
     }
 
     /**
      * The app's own moves between Home and a place: a place Home opened (Enter, a letter, a
-     * command that goes to one) is shown, as a shell follows the app.
+     * command that goes to one) is shown, as a shell follows the app. One a command or a way in from
+     * outside went to (`ViewModel::went`: a launch, the timer's notification) comes to the front from
+     * under any other page, since that is what the person asked to see.
      */
     private fun follow(model: ViewModel) {
+        val went = model.went != lastWent
+        lastWent = model.went
+        if (went && model.home == null && topPage?.page != Page.Listing) return showPlace()
         if (model.home != null) awaitingHome = false
         if (topPage?.page == Page.Home && model.home == null && !awaitingHome && model.place != null) pushPage(Page.Listing)
     }
@@ -297,19 +316,28 @@ class Shell(
     }
 
     /** What the app has open, as a frame: the core's dialog first, then a form asked for, a proposal, a reminder list. */
-    private fun opened(model: ViewModel): Frame? {
-        screen.dialog?.let { return appDialog(it) }
+    private fun opened(on: LumennaScreen, model: ViewModel): Frame? {
+        screen.dialog?.let { return dialog(on, it) }
         model.asking?.let { asked -> formAsked(asked)?.let { return it } }
         if (model.proposal != null) return proposal(model)
         if (model.reminders != null) return reminders(model)
         return null
     }
 
-    /** Back to Home, which the app shows again. */
-    private fun goHome() {
+    /** Back to Home, which the app shows again, by [event]. */
+    private fun goHome(event: ShellEvent = ShellEvent.Home) {
         closeAllPages()
         awaitingHome = true
-        send(ShellEvent.Home)
+        send(event)
+    }
+
+    /** The place the app shows, over Home alone. What holds reminders back is still asked over it, being asked only once. */
+    private fun showPlace() = ui.batch {
+        val asked = ui.screens.mapNotNull { (it as? PageScreen)?.page as? Page.Held }
+        closeAllPages()
+        awaitingHome = false
+        pushPage(Page.Listing)
+        asked.forEach(::pushPage)
     }
 
     /** Everything over Home closed, none of it asking for Home again. */
@@ -348,11 +376,7 @@ class Shell(
                 if (page.fromBackground && ringButton != "replan" && !leavingAll) host.returnToPrevious()
                 ringButton = null
             }
-            is Page.SettingsPage -> forget("setting:", "settings:${page.id}")
-            Page.Devices -> {
-                send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel)))
-                forget("pairing-code", "devices")
-            }
+            Page.Devices -> send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel)))
             else -> {}
         }
         val now = topPage?.page
@@ -363,18 +387,6 @@ class Shell(
             awaitingHome = true
             send(ShellEvent.Home)
         }
-    }
-
-    /** No dialog shown: its controller and the text of its lines go with it. */
-    private fun closeDialog() {
-        dialogController = null
-        editors.keys.removeAll { it.startsWith("dialog:") }
-        coreValues.clear()
-    }
-
-    private fun forget(editorPrefix: String, frameId: String) {
-        editors.keys.removeAll { it.startsWith(editorPrefix) }
-        selected.remove(frameId)
     }
 
     private object Blank : Frame("blank") {
@@ -390,6 +402,23 @@ class Shell(
 
         /** The frame last laid out. */
         var built: Frame? = null
+
+        /** The dialog it shows and its control in hand, kept while it is open, under a question too (the braille apps' shared controller). */
+        var controller: DialogController? = null
+
+        /** The dialog's lines' boxes, by their controls' keys. */
+        val editors = HashMap<String, TextBox>()
+
+        /** Each line's value as the core last described it, to tell when the core changed it underneath. */
+        val coreValues = HashMap<String, String>()
+
+        /** Every box it holds. */
+        open fun boxes(): Collection<TextBox> = editors.values
+
+        // Opened again, a list opens as the app has it: a proposal on its first change, never on its Apply.
+        override fun closed() {
+            (built as? ListFrame)?.let { selected.remove(it.id) }
+        }
 
         abstract fun layout(): Frame
 
@@ -428,21 +457,23 @@ class Shell(
             return when (page) {
                 Page.Home -> home(model)
                 Page.Listing -> listing(model)
-                is Page.Task -> task(model, page.id)
+                is Page.Task -> task(this, model, page.id)
                 Page.Settings -> settings(model)
-                is Page.SettingsPage -> settingsPage(model, page.id)
-                Page.Devices -> devices(model)
+                is Page.SettingsPage -> settingsPage(this, page.id)
+                Page.Devices -> devices(this, model)
                 Page.Due -> due(model)
                 Page.Help -> help()
                 Page.About -> about()
-                is Page.Ringing -> ringing(model, page.id)
-                is Page.HeldBack -> heldBack(page)
+                is Page.Ringing -> ringing(this, model, page.id)
+                is Page.Held -> heldBack(this, page.by)
             }
         }
 
-        // A form closes as its Cancel does (the task form's throws away what was not saved), and the page with it.
+        // A form closes as its Cancel does (the task form's throws away what was not saved), and the
+        // page with it. A settings page has no Cancel: the line left is taken, as Tab takes it.
         override fun back(): Boolean {
-            cancelled = (built as? FormFrame)?.controller?.cancel() == true
+            val form = built as? FormFrame
+            if (page is Page.SettingsPage) form?.leave() else cancelled = form?.controller?.cancel() == true
             return false
         }
 
@@ -454,14 +485,17 @@ class Shell(
             else -> true
         }
 
-        override fun closed() = leaving(page, cancelled)
+        override fun closed() {
+            super.closed()
+            leaving(page, cancelled)
+        }
     }
 
     /** What the app has open of its own, over the pages, until the app closes it. */
     private inner class OpenedScreen : LumennaScreen() {
         override fun layout(): Frame {
             val model = view ?: return Blank
-            return opened(model) ?: Rendering("")
+            return opened(this, model) ?: Rendering("")
         }
 
         override fun stands(): Boolean = view?.let(::opens) == true
@@ -488,11 +522,8 @@ class Shell(
      */
     private inner class FilterScreen : LumennaScreen() {
         private val line = LineFrame(
-            FILTER, appWords.quickAdd.filter, editor(FILTER, view?.query.orEmpty()), appWords.quickAdd.filterHint, readings,
-            done = {
-                editors.remove(FILTER)
-                ui.close(this)
-            },
+            FILTER, appWords.quickAdd.filter, TextBox(view?.query.orEmpty(), translator, false), appWords.quickAdd.filterHint, readings,
+            done = { ui.close(this) },
             changed = { send(ShellEvent.Filter(it)) },
         )
 
@@ -515,8 +546,9 @@ class Shell(
 
         override fun layout(): Frame = completes
 
+        override fun boxes(): Collection<TextBox> = listOf(line.box)
+
         override fun back(): Boolean {
-            editors.remove(FILTER)
             send(ShellEvent.Filter(""))
             return false
         }
@@ -555,8 +587,7 @@ class Shell(
     private fun goTo(id: String, place: Place) {
         goingTo = place
         send(ShellEvent.Key(id))
-        closeAllPages()
-        pushPage(Page.Listing)
+        showPlace()
     }
 
     /**
@@ -568,22 +599,13 @@ class Shell(
      */
     private fun menuBar(): List<MenuItem<() -> Unit>> {
         val model = view ?: return emptyList()
-        val states = model.commands.associateBy { it.id }
-        val actions = model.screenActions.associateBy { it.id }
         val page = topPage?.page
         val place = model.place.takeIf { page == Page.Listing }
-        return brailleMenuBar(place, page == Page.Home, true).mapNotNull { group ->
-            val children = group.items.filter { states[it.id]?.enabled != false && actions[it.id]?.enabled != false }.map { item ->
-                val letter = item.letter.singleOrNull()
-                MenuItem<() -> Unit>(
-                    states[item.id]?.title?.ifEmpty { null } ?: actions[item.id]?.title ?: item.title,
-                    letter = letter,
-                    value = { runMenuCommand(item.id) },
-                    hotKey = letter?.takeIf { item.hotKey }?.let(BrailleLetters::press),
-                    asks = item.asks,
-                )
-            }
-            if (children.isEmpty()) null else MenuItem(group.title, letter = group.letter.singleOrNull(), children = children)
+        return menuBarNow(brailleMenuBar(place, page == Page.Home, true), model.commands, model.screenActions).map { menu ->
+            MenuItem(menu.title, letter = menu.letter, children = menu.items.map { item ->
+                MenuItem(item.title, letter = item.letter, value = { runMenuCommand(item.id) },
+                    hotKey = item.letter?.takeIf { item.hotKey }?.let(BrailleLetters::press), asks = item.asks)
+            })
         }
     }
 
@@ -595,9 +617,8 @@ class Shell(
         // A command that opens a settings page (Devices, Export and Import, Restore from a Backup) opens the core's page for it.
         settingsPageOf(id)?.let { page -> return openSettingsPage(page) }
         when (id) {
-            "projects" -> openGroupFromAnywhere(SidebarGroup.PROJECTS)
-            "labels" -> openGroupFromAnywhere(SidebarGroup.LABELS)
-            "filters" -> openGroupFromAnywhere(SidebarGroup.FILTERS)
+            // A heading's places: Home, on the heading, unfolded, which the app shows.
+            "projects", "labels", "filters" -> goHome(ShellEvent.Key(id))
             "reminders-due" -> openDue()
             "filter" -> startFiltering()
             "keyboard-help" -> pushPage(Page.Help)
@@ -626,15 +647,6 @@ class Shell(
     private fun runScreenAction(action: dev.emassey0135.lumenna.app.ScreenAction) {
         if (!action.enabled) return announce(nothingOnLetter(action.letter))
         if (action.shell || action.id == "settings") runMenuCommand(action.id) else send(ShellEvent.Key(action.id))
-    }
-
-    /** A heading's places, from anywhere: Home, on the heading, unfolded. */
-    private fun openGroupFromAnywhere(group: SidebarGroup) {
-        goHome()
-        val key = sidebarKey(SidebarKind.Group(group))
-        held(key, Side.SIDEBAR)
-        val heading = view?.sidebar?.firstOrNull { it.key == key }
-        heading?.offered?.firstOrNull { it.kind == ActionKind.EXPAND }?.let { send(ShellEvent.ActOn(ActingOn.Held(Side.SIDEBAR, key), it)) }
     }
 
     private fun entries(on: ActingOn, offered: List<Offered>): List<MenuEntry> =
@@ -710,7 +722,7 @@ class Shell(
                 // What follows the name, its folding and its level after it, as the core joins them.
                 detail = detailWithState(Line(entry.title, entry.detail, entry.text, entry.text, entry.level), entry.expanded),
                 letter = place.letter.singleOrNull(),
-                open = { held(entry.key, Side.SIDEBAR); send(ShellEvent.Key("open")) },
+                open = { app.rowKeys(entry.key, Side.SIDEBAR).key("open") },
                 actions = entries(on, entry.offered),
                 // The row's own letter runs first, through the app; else Home's.
                 command = { pressed -> entry.offered.none { actionLetter(it.kind)?.singleOrNull() == pressed } && homeLetter(home, pressed) },
@@ -737,10 +749,7 @@ class Shell(
             return true
         }
         when {
-            place != null -> {
-                held(place.entry.key, Side.SIDEBAR)
-                send(ShellEvent.Key("open"))
-            }
+            place != null -> app.rowKeys(place.entry.key, Side.SIDEBAR).key("open")
             action != null -> runScreenAction(action)
         }
         return true
@@ -756,24 +765,29 @@ class Shell(
             val task = item.row
             val offered = list.offeredOf(item)
             val on = ActingOn.Row(task.id)
+            val keys = app.rowKeys(task.id)
             Row(
                 task.id,
                 line?.let { lineWithState(it, item.row.expanded) } ?: task.title,
-                braille = line?.braille?.ifEmpty { null } ?: line?.text ?: task.title,
+                braille = line?.let { cells(it, item.row.expanded) } ?: task.title,
                 finding = task.title,
-                open = { held(task.id, null); send(ShellEvent.Key("open")) },
+                open = { keys.key("open") },
                 space = offered.firstOrNull { it.kind == ActionKind.MARK_DONE || it.kind == ActionKind.MARK_NOT_DONE }?.let { action ->
                     { send(ShellEvent.ActOn(on, action)) }
                 },
                 actions = entries(on, offered),
-                delete = { held(task.id, null); send(ShellEvent.Key("delete")) },
-                collapse = { held(task.id, null); send(ShellEvent.Key("collapse")) },
-                expand = { held(task.id, null); send(ShellEvent.Key("expand")) },
+                delete = { keys.key("delete") },
+                collapse = { keys.key("collapse") },
+                expand = { keys.key("expand") },
             )
         }
         val empty = (list.refusal ?: list.empty)
         return list("list:${model.title}", model.title, rows, model.focus, empty, mainList = true)
     }
+
+    /** What the cells show of a line: as a display shows it, its folding and its level after it as in speech. */
+    private fun cells(line: Line, expanded: Boolean?): String =
+        lineWithState(line.copy(text = line.braille.ifEmpty { line.text }), expanded)
 
     private fun Rendering(text: String): Frame = object : Frame(if (text.isEmpty()) "going" else "rendering:$text") {
         override fun key(key: Key) = false
@@ -794,17 +808,17 @@ class Shell(
             val heading = item.kind == DayKind.SUMMARY
             val on = if (heading) ActingOn.Day else ActingOn.Row(item.key)
             val offered = if (heading) day.offered else item.offered
-            val actions = entries(on, offered)
+            val keys = app.rowKeys(item.key)
             Row(
                 item.key,
                 line?.let { lineWithState(it, item.expanded) }.orEmpty(),
-                braille = line?.braille?.ifEmpty { null } ?: line?.text.orEmpty(),
+                braille = line?.let { cells(it, item.expanded) }.orEmpty(),
                 finding = line?.title.orEmpty(),
-                open = { held(item.key, null); send(ShellEvent.Key("open")) },
-                actions = actions,
-                delete = { held(item.key, null); send(ShellEvent.Key("delete")) },
-                collapse = { held(item.key, null); send(ShellEvent.Key("collapse")) },
-                expand = { held(item.key, null); send(ShellEvent.Key("expand")) },
+                open = { keys.key("open") },
+                actions = entries(on, offered),
+                delete = { keys.key("delete") },
+                collapse = { keys.key("collapse") },
+                expand = { keys.key("expand") },
             )
         }
         return list("day:${day.date}", lines?.dayTitle.orEmpty(), rows, model.focus, "", mainList = true)
@@ -814,32 +828,31 @@ class Shell(
     // ── Details ────────────────────────────────────────────────────────────────────────────
 
     /** A task's form, opened here (a reminder's notification): the core's, as its controls. */
-    private fun task(model: ViewModel, id: String): Frame {
+    private fun task(on: LumennaScreen, model: ViewModel, id: String): Frame {
         val shown = app.taskForm()?.takeIf { model.details?.task?.id == id } ?: return Rendering(appWords.details.gone)
-        return dialog(shown)
+        return dialog(on, shown)
     }
 
     // ── Dialogs ────────────────────────────────────────────────────────────────────────────
 
-    /** A dialog the app has open. */
-    private fun appDialog(shown: DialogShown): Frame = dialog(shown)
-
     /**
      * A dialog the core describes (`DialogShown`) as a `FormFrame` over the braille apps' shared
-     * `DialogController`, kept while the dialog stays open, which works its tab order, what is
+     * `DialogController`, kept by the screen [on] it is on while it stays open, so that a question
+     * over it leaves it as it was; which works its tab order, what is
      * typed or chosen until the core has it, and presses, through the core's `control_event`.
      * Each control is read in the device's role; a line or several is the SDK's edit box, its text
      * kept by the dialog. A button has the core's letter, else the first free one of its name
      * (`menu_shortcuts`). [shell] does what a button leaves to this device: a file or a folder to
      * choose in the File Manager, a backup, pairing.
      */
-    private fun dialog(shown: DialogShown, shell: (String) -> Unit = {}): Frame {
+    private fun dialog(on: LumennaScreen, shown: DialogShown, shell: (String) -> Unit = {}): Frame {
         // The same dialog goes on where it was; one that held only lines to read (its controls still
         // arriving) starts again on the core's focus once it has more.
-        val controller = dialogController?.takeIf { it.dialog.id == shown.id && it.controls.any { c -> c.kind != ControlType.TEXT } }?.also { it.update(shown) }
+        val controller = on.controller?.takeIf { it.dialog.id == shown.id && it.controls.any { c -> c.kind != ControlType.TEXT } }?.also { it.update(shown) }
             ?: DialogController(shown, ::send, shell = { button -> (button.sends as? ControlSends.Shell)?.let { shell(it.field0) } }).also {
-                closeDialog()
-                dialogController = it
+                on.controller = it
+                on.editors.clear()
+                on.coreValues.clear()
             }
         val taking = shown.controls.filter { it.kind != ControlType.TEXT }
         // A question of buttons alone is the device's prompt: its answers are stepped with Space.
@@ -847,15 +860,15 @@ class Shell(
         val buttons = shown.controls.filter { it.kind == ControlType.BUTTON }
         val lettered = buttons.map { it.key }.zip(letters.shortcuts(buttons.map { it.label to it.letter.singleOrNull() })).toMap()
         val boxOf = { control: ControlShown ->
-            val key = "dialog:${shown.id}:${control.key}"
+            val key = control.key
             // The core changed a line underneath (a completion chosen, a refused setting put back) and
             // nothing typed here is held: its box starts again from the core's.
-            val seen = coreValues.put(key, control.value)
-            val box = editors[key]
+            val seen = on.coreValues.put(key, control.value)
+            val box = on.editors[key]
             if (box != null && seen != null && seen != control.value && box.text != control.value && controller.text(control) == control.value) {
-                editors.remove(key)
+                on.editors.remove(key)
             }
-            editor(key, controller.text(control), multiLine = control.kind == ControlType.LINES)
+            on.editors.getOrPut(key) { TextBox(controller.text(control), translator, control.kind == ControlType.LINES) }
         }
         return FormFrame(controller, letters, readings, boxOf, letterOf = { lettered[it.key] }, prompt = prompt, completing = completing)
     }
@@ -880,14 +893,7 @@ class Shell(
         )
     }
 
-    /** A control of this shell's own, for a page the core does not describe as a dialog. */
-    private fun control(key: String, kind: ControlType, label: String = "", value: String = "", sends: ControlSends = ControlSends.Nothing, default: Boolean = false) =
-        // Read here in the device's roles, label and value apart: its line as a row is never asked for.
-        ControlShown(key, kind, label, value, "", "", emptyList(), null, false, null, null, "", false, default, false, sends, "", emptyList())
-
-    private fun text(key: String, value: String) = control(key, ControlType.TEXT, value = value)
-
-    private fun pressing(key: String, label: String, vararg events: ShellEvent) = control(key, ControlType.BUTTON, label, sends = ControlSends.Press(events.toList()))
+    private fun pressing(key: String, label: String, vararg events: ShellEvent) = ownControl(key, ControlType.BUTTON, label, sends = ControlSends.Press(events.toList()))
 
     /**
      * A question whose dialog has not come yet: nothing to show until it does. A task's form asked
@@ -905,9 +911,11 @@ class Shell(
     private fun proposal(model: ViewModel): Frame {
         val proposal = model.proposal!!
         val words = proposal.words
+        // Until the changes have come there is only its Cancel, which must not be what is in hand once they do.
+        if (!proposal.ready) return Rendering(words.title)
         val rows = mutableListOf<Row>()
         proposal.refusal?.let { rows += Row("refusal", it) }
-        if (proposal.ready && proposal.changes.isEmpty()) rows += Row("nothing", words.nothing)
+        if (proposal.changes.isEmpty()) rows += Row("nothing", words.nothing)
         proposal.changes.forEachIndexed { index, change ->
             rows += Row("change$index", change.read, finding = change.sentence, open = { send(ShellEvent.Proposal(ProposalEvent.Check(index.toUInt(), !change.checked))) },
                 space = { send(ShellEvent.Proposal(ProposalEvent.Check(index.toUInt(), !change.checked))) })
@@ -931,7 +939,7 @@ class Shell(
             val words = line?.text ?: reminder.words
             val on = ActingOn.Held(Side.REMINDERS, reminder.id)
             val actions = if (reminder.own) entries(on, reminder.offered) else emptyList()
-            Row(reminder.id, words, open = { held(reminder.id, Side.REMINDERS); send(ShellEvent.Key("open")) }, actions = actions)
+            Row(reminder.id, words, open = { app.rowKeys(reminder.id, Side.REMINDERS).key("open") }, actions = actions)
         } + list.offered.map { action -> Row("add:${action.kind}", action.name, open = { send(ShellEvent.ActOn(ActingOn.Reminders, action)) }) }
         val title = list.announcement.replaceFirstChar { it.uppercase() }
         return list("reminders", title, rows, model.remindersHeld.focus, "", side = Side.REMINDERS)
@@ -944,63 +952,34 @@ class Shell(
      * allowed to come to the front, so one that goes off only sounds and vibrates. Reminders are
      * often added by themselves, so the Reminders page alone is not enough; after this only it says so.
      */
-    fun askHeldBack(background: Boolean, front: Boolean) {
-        if (background || front) pushPage(Page.HeldBack(background, front))
+    fun askHeldBack(held: HeldBack) {
+        if (held.any) pushPage(Page.Held(held))
     }
 
-    /** What holds reminders back, in the core's words, each with its button to where it is allowed, then Not Now. */
-    private fun heldBack(page: Page.HeldBack): Frame {
-        val words = appWords.notifications
-        val controls = mutableListOf<ControlShown>()
-        if (page.background) {
-            controls += text("held-back", words.heldBack)
-            controls += control("allow-background", ControlType.BUTTON, words.allowBackground, sends = ControlSends.Shell("allow-background"), default = true)
+    /** What holds reminders back, each with its button to where it is allowed, then Not Now. */
+    private fun heldBack(on: LumennaScreen, held: HeldBack): Frame = dialog(on, heldBackDialog(held, focus = 1)) { what ->
+        // One allowed, the other is still asked, waiting for the person back from Android's page.
+        val rest = when (what) {
+            OwnButtons.ALLOW_BACKGROUND -> held.copy(background = false).also { host.allowBackground() }
+            OwnButtons.ALLOW_FRONT -> held.copy(front = false).also { host.allowFront() }
+            else -> null
         }
-        if (page.front) {
-            controls += text("not-in-front", words.notInFront)
-            controls += control("allow-front", ControlType.BUTTON, words.allowFront, sends = ControlSends.Shell("allow-front"), default = !page.background)
-        }
-        controls += control("not-now", ControlType.BUTTON, words.notNow, sends = ControlSends.Shell("not-now"))
-        val shown = DialogShown(id = "held-back", title = words.channel, prompt = words.channel, controls = controls, focus = 1u, cancel = emptyList())
-        return dialog(shown) { what ->
-            // One allowed, the other is still asked, waiting for the person back from Android's page.
-            val rest = when (what) {
-                "allow-background" -> page.copy(background = false).also { host.allowBackground() }
-                "allow-front" -> page.copy(front = false).also { host.allowFront() }
-                else -> null
-            }?.takeIf { it.background || it.front }
-            ui.screens.lastOrNull { it is PageScreen && it.page == page }?.let(ui::close)
-            rest?.let(::pushPage)
-        }
+        ui.close(on)
+        rest?.let(::askHeldBack)
     }
 
-    /** A reminder that went off and brought the app to the front, until the app holds it, and when it came. */
-    private var ringing: Triple<dev.emassey0135.lumenna.Ringing, Long, Boolean>? = null
+    /** A reminder that went off and brought the app to the front, until the app holds it. */
+    private val coming = ComingRing()
 
     /** The button last pressed on a ringing reminder's dialog. */
     private var ringButton: String? = null
 
-    /**
-     * A reminder went off and brought the app to the front, as the Schedule Manager rings: the app
-     * looks over the moments the alarm found it between, not by its own clock, which does not tick
-     * in the background; once the app's reminders due hold it, it is said as its dialog. One not
-     * found within a while (dealt with on another device meanwhile) is let go, the while counted on
-     * a clock that runs on as the device sleeps.
-     */
-    fun ring(firing: dev.emassey0135.lumenna.Ringing, fromBackground: Boolean = false) {
-        ringing = Triple(firing, android.os.SystemClock.elapsedRealtime(), fromBackground)
-        send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Look(firing.since, firing.now)))
-    }
+    /** A reminder went off and brought the app to the front, as the Schedule Manager rings: said as its dialog once the app holds it. */
+    fun ring(firing: dev.emassey0135.lumenna.Ringing, fromBackground: Boolean = false) = coming.ring(firing, fromBackground, ::send)
 
     private fun followRinging(model: ViewModel) {
-        val (firing, came, fromBackground) = ringing ?: return
-        if (android.os.SystemClock.elapsedRealtime() - came > RINGING_MS) {
-            ringing = null
-            return
-        }
-        val due = model.due.firstOrNull { due -> due.firings.any { it.key == firing.key && it.occurrence == firing.occurrence } } ?: return
-        ringing = null
-        if (ui.screens.none { it is PageScreen && (it.page as? Page.Ringing)?.id == due.id }) pushPage(Page.Ringing(due.id, fromBackground))
+        val come = coming.come(model.due) ?: return
+        if (ui.screens.none { it is PageScreen && (it.page as? Page.Ringing)?.id == come.id }) pushPage(Page.Ringing(come.id, come.fromBackground))
     }
 
     /**
@@ -1008,20 +987,10 @@ class Shell(
      * message read ahead of its buttons, which are in the core's order and words with their letters,
      * each handed back by its id. It rings no more than its notification did; Escape leaves it due.
      */
-    private fun ringing(model: ViewModel, id: String): Frame {
+    private fun ringing(on: LumennaScreen, model: ViewModel, id: String): Frame {
         val due = model.due.firstOrNull { it.id == id } ?: return Rendering("")
-        val buttons = due.buttons.map { button ->
-            control(button.id, ControlType.BUTTON, button.title, sends = ControlSends.Shell(button.id))
-                .copy(letter = dueLetter(button.id).orEmpty())
-        }
-        // Its message first, as a line to read, then its buttons, the first in hand.
-        val shown = DialogShown(
-            id = "ringing:$id", title = due.title, prompt = due.title,
-            controls = listOf(text("message", due.text)) + buttons,
-            focus = if (buttons.isEmpty()) 0u else 1u, cancel = emptyList(),
-        )
         // Each button handed back by its id, and kept: Replan carries on in the app, so the person stays.
-        return dialog(shown) { button ->
+        return dialog(on, ringingDialog(due, focus = 1)) { button ->
             ringButton = button
             send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Press(due.id, button)))
         }
@@ -1039,7 +1008,7 @@ class Shell(
         if (model.due.isNotEmpty()) dueShown = true
         val rows = model.due.map { due ->
             val buttons = due.buttons.map { button ->
-                val letter = dueLetter(button.id)?.singleOrNull()
+                val letter = button.letter.singleOrNull()
                 MenuEntry(button.title, hotkey = letter?.let(BrailleLetters::press), letter = letter) {
                     send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Press(due.id, button.id)))
                 }
@@ -1069,42 +1038,23 @@ class Shell(
     }
 
     /** A settings page, the core's, with what Android allows reminders after the Reminders page's own. */
-    private fun settingsPage(model: ViewModel, id: String): Frame {
+    private fun settingsPage(on: LumennaScreen, id: String): Frame {
         val core = app.settingsPage(id) ?: return Rendering(SettingsPages.of(id)?.title.orEmpty())
-        val shown = if (id == "reminders") core.copy(controls = core.controls + reminderControls()) else core
-        return dialog(shown) { what ->
+        val shown = if (id == "reminders") core.copy(controls = core.controls + reminderControls(reminderAccess(), host.comesToFront())) else core
+        return dialog(on, shown) { what ->
             when (what) {
-                "back-up" -> send(ShellEvent.Key("back-up"))
+                // Into the folder of backups, as its schedule backs up; the File menu's saves one where the person says.
+                "back-up" -> this.core.backUpNow()
                 "pair" -> pushPage(Page.Devices)
-                "allow-notifications" -> host.requestNotifications()
-                "allow-background" -> host.allowBackground()
-                "allow-front" -> host.allowFront()
-                "import", "restore-backup" -> host.importFile()
+                OwnButtons.ALLOW_NOTIFICATIONS -> host.requestNotifications()
+                OwnButtons.ALLOW_EXACT -> host.allowExact()
+                OwnButtons.ALLOW_BACKGROUND -> host.allowBackground()
+                OwnButtons.ALLOW_FRONT -> host.allowFront()
+                "import", "restore-backup" -> host.importFile(if (what == "import") appWords.importableExtensions else appWords.backupExtensions)
                 // A folder setting (`backup-dir`): chosen in the File Manager, starting where it is.
                 else -> core.controls.firstOrNull { it.key == "setting:$what" }?.let { host.chooseFolder(what, it.value) }
             }
         }
-    }
-
-    /** What Android allows reminders, after the Reminders page's own: Android's, so this shell's to add. */
-    private fun reminderControls(): List<ControlShown> {
-        val words = appWords.notifications
-        val access = reminderAccess()
-        val controls = mutableListOf<ControlShown>()
-        if (!access.notifications) {
-            controls += text("notifications-off", words.off)
-            controls += control("allow-notifications", ControlType.BUTTON, words.allow, sends = ControlSends.Shell("allow-notifications"))
-        }
-        if (!access.exact) controls += text("exact-late", words.late)
-        if (!access.background) {
-            controls += text("held-back", words.heldBack)
-            controls += control("allow-background", ControlType.BUTTON, words.allowBackground, sends = ControlSends.Shell("allow-background"))
-        }
-        if (!host.comesToFront()) {
-            controls += text("not-in-front", words.notInFront)
-            controls += control("allow-front", ControlType.BUTTON, words.allowFront, sends = ControlSends.Shell("allow-front"))
-        }
-        return controls
     }
 
     /** What Android allows reminders, asked of the system each time it is shown. */
@@ -1116,34 +1066,34 @@ class Shell(
      * The devices and pairing, which the core does not describe as a dialog: built here as one, of
      * the core's records and words, so that it is worked as every other dialog is.
      */
-    private fun devices(model: ViewModel): Frame {
+    private fun devices(on: LumennaScreen, model: ViewModel): Frame {
         val page = SettingsPages.all.firstOrNull { it.devices }
         val devices = model.devices ?: return Rendering(page?.title.orEmpty())
         val worded = lines?.devices.orEmpty()
         val controls = mutableListOf<ControlShown>()
-        devices.status.takeIf { it.isNotEmpty() }?.let { controls += text("status", it) }
+        devices.status.takeIf { it.isNotEmpty() }?.let { controls += ownText("status", it) }
         val syncing = page?.buttons?.firstOrNull { it.id == "sync-now" }?.title ?: commandTitle("sync-now")
         controls += pressing("sync", syncing, ShellEvent.Key("sync-now"))
         // Each device as the core words it, then its actions as buttons by their own names.
         devices.list?.devices.orEmpty().forEachIndexed { index, device ->
-            val on = ActingOn.Held(Side.DEVICES, device.nodeId)
-            controls += text(device.nodeId, worded.getOrNull(index)?.text ?: device.name)
-            device.offered.forEach { action -> controls += pressing("${device.nodeId}:${action.kind}", action.name, ShellEvent.ActOn(on, action)) }
+            val held = ActingOn.Held(Side.DEVICES, device.nodeId)
+            controls += ownText(device.nodeId, worded.getOrNull(index)?.text ?: device.name)
+            device.offered.forEach { action -> controls += pressing("${device.nodeId}:${action.kind}", action.name, ShellEvent.ActOn(held, action)) }
         }
         val words = devices.words
         val pairing = devices.pairing
         val pair = { event: PairEvent -> ShellEvent.Devices(DevicesEvent.Pair(event)) }
-        controls += text("pairing", words.title)
+        controls += ownText("pairing", words.title)
         // Where pairing stands is the core's, what it says before one starts included.
-        controls += text("pairing-status", devices.pairingStatus)
-        pairing?.mineLine?.let { controls += text("mine", it) }
+        controls += ownText("pairing-status", devices.pairingStatus)
+        pairing?.mineLine?.let { controls += ownText("mine", it) }
         if (pairing?.running != true) controls += pressing("wait", words.wait, pair(PairEvent.Wait))
         if (pairing?.running != true || pairing.waiting) {
-            controls += control("code", ControlType.LINE, words.theirCode, pairing?.theirs.orEmpty(), sends = ControlSends.Shell("code"))
-            controls += control("join", ControlType.BUTTON, words.join, sends = ControlSends.Shell("join"), default = true)
+            controls += ownControl("code", ControlType.LINE, words.theirCode, pairing?.theirs.orEmpty())
+            controls += ownControl("join", ControlType.BUTTON, words.join, default = true)
         }
         pairing?.question?.let { question ->
-            controls += text("match", question)
+            controls += ownText("match", question)
             controls += pressing("match-yes", words.matchYes, pair(PairEvent.Confirm(true)))
             controls += pressing("match-no", words.matchNo, pair(PairEvent.Confirm(false)))
         }
@@ -1152,10 +1102,10 @@ class Shell(
         // Its prompt as the core makes one: the title, then the lines before the first control that takes anything.
         val prompt = promptOf(listOf(title) + controls.takeWhile { it.kind == ControlType.TEXT }.map { it.value })
         val shown = DialogShown(id = "devices", title = title, prompt = prompt, controls = controls, focus = focus.toUInt(), cancel = emptyList())
-        return dialog(shown) { what ->
+        return dialog(on, shown) { what ->
             // The code typed is joined with as it stands: the core takes it as typed (`PairEvent::Code`).
             if (what == "join") {
-                val code = dialogController?.controls?.firstOrNull { it.key == "code" }?.let { dialogController?.text(it) }.orEmpty()
+                val code = on.controller?.run { controls.firstOrNull { it.key == "code" }?.let(::text) }.orEmpty()
                 send(pair(PairEvent.Code(code)))
                 send(pair(PairEvent.Join))
             }
@@ -1193,10 +1143,7 @@ class Shell(
         /** A row's tag for one of the shell's own, which the app does not hold: Home's actions beside its places. */
         private val OWN_ROW = Any()
 
-        /** The filter's line, and its text kept as it is typed. */
+        /** The filter's line. */
         private const val FILTER = "filter"
-
-        /** How long a reminder that brought the app to the front is waited for among the reminders due. */
-        private const val RINGING_MS = 15_000L
     }
 }

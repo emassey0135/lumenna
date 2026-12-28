@@ -813,6 +813,7 @@ class ReminderRearmReceiver : BroadcastReceiver() {
  * own list never held, since Android's alarms gave it, so that once something is replanned the
  * warning is dismissed on every device.
  */
-fun AppModel.replan(warning: Reminded.Replan) {
-    send(ShellEvent.Due(DueEvent.ReplanFiring(warning.key, warning.occurrence)))
-}
+fun AppModel.replan(warning: Reminded.Replan) = send(warning.event)
+
+/** What a notification's Replan sends the app. */
+val Reminded.Replan.event: ShellEvent get() = ShellEvent.Due(DueEvent.ReplanFiring(key, occurrence))

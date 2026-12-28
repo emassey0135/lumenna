@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.TextView
@@ -31,16 +30,16 @@ import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Front
 import dev.emassey0135.lumenna.Launching
 import dev.emassey0135.lumenna.Reminders
-import dev.emassey0135.lumenna.ReminderOpened
 import dev.emassey0135.lumenna.SyncWorker
 import dev.emassey0135.lumenna.app.SaveFile
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.storeUnopened
 import dev.emassey0135.lumenna.Reminded
-import dev.emassey0135.lumenna.replan
+import dev.emassey0135.lumenna.Files
+import dev.emassey0135.lumenna.braille.HeldBack
+import dev.emassey0135.lumenna.event
 import dev.emassey0135.lumenna.deviceName
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -79,22 +78,18 @@ class MainActivity : ComponentActivity(), Host {
         val file = saving ?: return@registerForActivityResult
         saving = null
         if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch(Dispatchers.IO) { runCatching { contentResolver.openOutputStream(uri)?.use { it.write(file.bytes) } } }
+        core.getOrNull()?.let { Files.save(this, it, file, uri) }
     }
 
     private val open = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch(Dispatchers.IO) {
-            val name = runCatching {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull() ?: "import"
-            val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@launch
-            core.getOrNull()?.app?.send(ShellEvent.Settings(SettingsEvent.Import(name, bytes)))
-        }
+        if (uri != null) core.getOrNull()?.let { Files.import(this, it, uri) }
     }
 
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // Refused twice, Android asks no more, and it never asks about a channel turned off: its own page is then the place left.
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val asksAgain = !allowed && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        if (!asksAgain && !Reminders.notificationsAllowed(this)) openNotificationSettings()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,12 +131,12 @@ class MainActivity : ComponentActivity(), Host {
         val front = !Foreground.allowed(this) && Reminders.shouldAskHeldBack(this, HELD_FRONT)
         if (background) Reminders.askedHeldBack(this, HELD_BACKGROUND)
         if (front) Reminders.askedHeldBack(this, HELD_FRONT)
-        shown.askHeldBack(background, front)
+        shown.askHeldBack(HeldBack(background, front))
         syncing?.created()
         shown.drawn = { screen.text = it }
         lifecycleScope.launch { opened.announcements.collect { shown.announce(it) } }
         lifecycleScope.launch { opened.app.files.collect(::saveFile) }
-        handle(intent)
+        handle(Launching.unanswered(intent, savedInstanceState))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,9 +148,9 @@ class MainActivity : ComponentActivity(), Host {
         val app = core.getOrNull()?.app ?: return
         when (val reminded = Reminders.opened(this, intent)?.reminded) {
             is Reminded.Task -> shell?.openTask(reminded.id)
-            is Reminded.Block -> reminded.on?.let { app.send(ShellEvent.ShowBlock(it.series, it.date)) }
-            is Reminded.Replan -> app.replan(reminded)
-            // The day's energy check-in: the app's launch, which the shell follows off Home.
+            is Reminded.Block -> reminded.on?.let { shell?.openDay(ShellEvent.ShowBlock(it.series, it.date)) }
+            is Reminded.Replan -> shell?.openDay(reminded.event)
+            // The day's energy check-in: the app's launch, which the shell follows from any page.
             is Reminded.Launch -> app.send(ShellEvent.Launch(reminded.id))
             null -> {}
         }
@@ -198,6 +193,7 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun onDestroy() {
+        shell?.gone()
         device.destroyed()
         super.onDestroy()
     }
@@ -261,16 +257,14 @@ class MainActivity : ComponentActivity(), Host {
             save.launch(file.name)
         }
         pick(FileRequest(PickKind.SAVE_FILE, suggestedName = file.name, startIn = folder), elsewhere) { to ->
-            lifecycleScope.launch(Dispatchers.IO) { runCatching { to.openOutput().use { it.write(file.bytes) } } }
+            // The File Manager answers with a path, which the core writes whole or not at all.
+            core.getOrNull()?.let { core -> Files.save(core, file.name) { dev.emassey0135.lumenna.app.saveFile(to.path, file.bytes) } }
         }
     }
 
-    override fun importFile() {
-        pick(FileRequest(PickKind.OPEN_FILE, startIn = folder), { open.launch(arrayOf("*/*")) }) { file ->
-            lifecycleScope.launch(Dispatchers.IO) {
-                val bytes = runCatching { file.openInput().use { it.readBytes() } }.getOrNull() ?: return@launch
-                core.getOrNull()?.app?.send(ShellEvent.Settings(SettingsEvent.Import(file.name, bytes)))
-            }
+    override fun importFile(extensions: List<String>) {
+        pick(FileRequest(PickKind.OPEN_FILE, extensions = extensions, startIn = folder), { open.launch(arrayOf("*/*")) }) { file ->
+            core.getOrNull()?.let { core -> Files.import(core, file.name) { file.openInput().use { it.readBytes() } } }
         }
     }
 
@@ -283,10 +277,16 @@ class MainActivity : ComponentActivity(), Host {
     override fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            openNotificationSettings()
         }
     }
 
-    override fun openNotificationSettings() {
+    override fun allowExact() {
+        Reminders.access(this).grantExact?.let(::startActivity)
+    }
+
+    private fun openNotificationSettings() {
         startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
