@@ -249,20 +249,8 @@ pub fn review(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         .iter()
         .enumerate()
         .map(|(index, project)| Row {
-            id: RowId::Project(project.id),
-            role: Role::Project,
-            depth: 0,
-            index: to_u32(index) + 1,
-            count: total,
-            expanded: None,
-            checked: None,
-            title: project.name.clone(),
-            state: Vec::new(),
-            due: None,
-            due_time: None,
             value: Some(project_review_words(project, now)),
-            hint: None,
-            priority: None,
+            ..Row::new(RowId::Project(project.id), Role::Project, index, total, project.name.clone())
         })
         .collect();
     // Every open task's row, as any list has it, read only when a task is asked about.

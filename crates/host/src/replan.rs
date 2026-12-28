@@ -10,12 +10,14 @@
 
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
-use lumenna_core::model::ExceptionAction;
+use lumenna_core::id::TaskId;
+use lumenna_core::model::{AssignmentStatus, BlockAssignment, ExceptionAction, ReminderAck, ReminderAction};
 
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
 use crate::{Lumenna, repaired, resolve};
 pub(crate) use lumenna_records::plan::minutes_of;
+use lumenna_records::reminders::ReminderFiring;
 pub use lumenna_records::proposals::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, Replanned, TimeStyle};
 
 
@@ -24,6 +26,15 @@ pub use lumenna_records::proposals::{Replan, ReplanAlternative, ReplanChange, Re
 
 
 
+
+/// What was accepted of a proposal, each once however often it was named: one accepted twice is
+/// made once. One that was never proposed is refused.
+pub(crate) fn among<T: Clone + PartialEq>(accepted: Vec<T>, proposed: &[T]) -> Result<Vec<T>> {
+    if accepted.iter().any(|one| !proposed.contains(one)) {
+        return Err(LumennaError::new("that was not proposed"));
+    }
+    Ok(proposed.iter().filter(|one| accepted.contains(one)).cloned().collect())
+}
 
 /// Now, or for tests the local time given (`2026-05-06T10:40`).
 pub(crate) fn now_or(given: Option<&str>) -> Result<ZonedDateTime> {
@@ -75,6 +86,25 @@ impl Lumenna {
     ///
     /// If the day changed since the proposal was made.
     pub fn apply_replan(&self, proposal: Replan, accepted: Vec<ReplanChange>, now: Option<String>) -> Result<Replanned> {
+        self.apply_replan_answering(proposal, accepted, now, &[])
+    }
+
+    /// [`apply_replan`](Self::apply_replan) for a reminder's Replan: once anything is replanned,
+    /// the overrun warnings `firings` are dismissed on every device, in the same change.
+    ///
+    /// # Errors
+    ///
+    /// As [`apply_replan`](Self::apply_replan), and if a firing's `key` or `occurrence` cannot be
+    /// read.
+    pub fn apply_replan_answering(
+        &self,
+        proposal: Replan,
+        accepted: Vec<ReplanChange>,
+        now: Option<String>,
+        firings: &[ReminderFiring],
+    ) -> Result<Replanned> {
+        let acks = self.acknowledgements(firings, &ReminderAction::Dismissed)?;
+        let accepted = among(accepted, &proposal.changes)?;
         let mut pins = proposal.pins.clone();
         for declined in proposal.changes.iter().filter(|c| !accepted.contains(c)) {
             match declined.kind.as_str() {
@@ -84,7 +114,7 @@ impl Lumenna {
                 _ => {}
             }
         }
-        let change = self.apply_changes(&accepted, &now_or(now.as_deref())?)?;
+        let change = self.apply_changes(&accepted, &now_or(now.as_deref())?, &acks)?;
         let next = self.replan(proposal.style, pins, now)?;
         let announcement = if change.changed {
             format!("{}. {}", change.announcement.trim_end_matches('.'), next.announcement)
@@ -96,13 +126,22 @@ impl Lumenna {
 }
 
 impl Lumenna {
-    fn apply_changes(&self, changes: &[ReplanChange], now: &ZonedDateTime) -> Result<Change> {
+    fn apply_changes(&self, changes: &[ReplanChange], now: &ZonedDateTime, acks: &[ReminderAck]) -> Result<Change> {
         let day = now.date();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let occurrences = snapshot.day(day)?;
             let stale = || LumennaError::new("the day has changed since this was proposed");
+            // Only one not begun is ever moved: work logged or a timer started since would go with it.
+            let unworked = |a: &BlockAssignment| a.status == AssignmentStatus::Planned && a.accumulated_mins == 0;
+            // A sitting of `task`, `minutes` planned, in the block and day `to` names.
+            let put = |task: TaskId, to: &str, minutes: Option<u32>| -> Result<Edit> {
+                let (series, date) = to.split_once('@').ok_or_else(stale)?;
+                let block = snapshot.series.get(&resolve::series_id(&snapshot, series)?).ok_or_else(stale)?;
+                let (target, year) = block.place(date.parse().map_err(|_| stale())?);
+                Ok(edit::assign_task_with(&snapshot, task, target, year, |new| new.planned_mins = minutes)?)
+            };
             let mut edits: Vec<Edit> = Vec::new();
             for change in changes {
                 match change.kind.as_str() {
@@ -153,28 +192,17 @@ impl Lumenna {
                     }
                     "sitting" => {
                         let id = resolve::assignment_id(&snapshot, &change.target)?;
-                        let sitting = snapshot.assignments.get(&id).ok_or_else(stale)?.clone();
+                        let sitting = snapshot.assignments.get(&id).filter(|a| unworked(a)).ok_or_else(stale)?.clone();
                         let year = lumenna_store::doc::assignment_year(&sitting, snapshot.series.get(&sitting.block_ref.series_id()))
                             .ok_or_else(stale)?;
                         edits.push(edit::unassign(&snapshot, id, year)?);
                         if !change.destination.is_empty() {
-                            let (series, date) = change.destination.split_once('@').ok_or_else(stale)?;
-                            let series_id = resolve::series_id(&snapshot, series)?;
-                            let block = snapshot.series.get(&series_id).ok_or_else(stale)?;
-                            let date: jiff::civil::Date = date.parse().map_err(|_| stale())?;
-                            let (target, target_year) = block.place(date);
-                            let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
-                            if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                                && let Some(new) = transition.after.as_mut()
-                            {
-                                new.planned_mins = sitting.planned_mins;
-                            }
-                            edits.push(assign);
+                            edits.push(put(sitting.task_id, &change.destination, sitting.planned_mins)?);
                         }
                     }
                     "split" => {
                         let id = resolve::assignment_id(&snapshot, &change.target)?;
-                        let sitting = snapshot.assignments.get(&id).ok_or_else(stale)?.clone();
+                        let sitting = snapshot.assignments.get(&id).filter(|a| unworked(a)).ok_or_else(stale)?.clone();
                         let length = sitting
                             .planned_mins
                             .or_else(|| snapshot.tasks.get(&sitting.task_id).and_then(|t| t.estimate_mins))
@@ -186,18 +214,7 @@ impl Lumenna {
                             .ok_or_else(stale)?;
                         edits.push(edit::plan_minutes(&snapshot, id, year, Some(change.to_mins))?);
                         if !change.destination.is_empty() {
-                            let (series, date) = change.destination.split_once('@').ok_or_else(stale)?;
-                            let series_id = resolve::series_id(&snapshot, series)?;
-                            let block = snapshot.series.get(&series_id).ok_or_else(stale)?;
-                            let date: jiff::civil::Date = date.parse().map_err(|_| stale())?;
-                            let (target, target_year) = block.place(date);
-                            let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
-                            if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                                && let Some(new) = transition.after.as_mut()
-                            {
-                                new.planned_mins = Some(change.from_mins - change.to_mins);
-                            }
-                            edits.push(assign);
+                            edits.push(put(sitting.task_id, &change.destination, Some(change.from_mins - change.to_mins))?);
                         }
                     }
                     other => return Err(LumennaError::new(format!("'{other}' is not a change a replan makes"))),
@@ -211,6 +228,7 @@ impl Lumenna {
                 n => format!("Replanned the rest of the day: {}", crate::words::count_line(n, "change")),
             };
             let change = Edit { description, changes: edits.into_iter().flat_map(|e| e.changes).collect() };
+            let change = crate::reminders::answering(&snapshot, change, acks);
             store.apply_recorded(&change)?;
             Ok(Change::of(&change))
         })

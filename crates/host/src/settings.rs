@@ -222,9 +222,19 @@ impl Lumenna {
             .map(|(_, v)| v.to_owned())
     }
 
-    /// Writes a device setting; `None` puts it back to its default.
+    /// Writes a device setting; `None` puts it back to its default. One writer at a time among
+    /// this device's processes, the file replaced whole: read, changed and written back with
+    /// another between, it would lose the other's setting.
     pub(crate) fn write_device_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
-        let text = std::fs::read_to_string(self.device_settings_path()).unwrap_or_default();
+        // Let go of as it is dropped. Where a file cannot be locked, written all the same.
+        let lock = std::fs::File::create(self.directory.join("device-settings.lock"));
+        let _held = lock.ok().filter(|file| file.lock().is_ok());
+        let text = match std::fs::read_to_string(self.device_settings_path()) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Taken for empty, every other setting in it would go.
+            Err(error) => return Err(LumennaError::new(format!("this device's settings could not be read: {error}"))),
+        };
         let mut lines: Vec<String> = text
             .lines()
             .filter(|line| line.split_once('\t').is_some_and(|(k, _)| k != key))
@@ -237,7 +247,7 @@ impl Lumenna {
         if !body.is_empty() {
             body.push('\n');
         }
-        std::fs::write(self.device_settings_path(), body)?;
+        crate::durability::write_whole(&self.device_settings_path(), body.as_bytes())?;
         Ok(())
     }
 
@@ -253,6 +263,11 @@ impl Lumenna {
         if let Some(explicit) = std::env::var_os("LUMENNA_BACKUP_DIR") {
             return PathBuf::from(explicit);
         }
+        self.own_backup_directory()
+    }
+
+    /// The folder beside the profile, named for it, which no other profile's backups go to.
+    pub(crate) fn own_backup_directory(&self) -> PathBuf {
         let name = self
             .directory
             .file_name()
@@ -280,7 +295,8 @@ impl Lumenna {
             Some(text) => parse_every(&text)?,
             None => Some(Policy::DEFAULT_EVERY),
         };
-        Ok(Policy { directory, keep, every })
+        let shared = directory != self.own_backup_directory();
+        Ok(Policy { directory, shared, keep, every })
     }
 
     /// The device settings' current values.

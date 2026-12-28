@@ -1703,3 +1703,76 @@ fn upcoming_lists_the_week_and_a_task_put_off_waits_for_its_start() {
     let shown = lum.ok(&["task", "show", "1"]);
     assert!(shown.contains("2027-01-15") && !shown.contains("someday"), "{shown}");
 }
+
+#[test]
+fn a_task_is_moved_to_one_place_never_one_of_two_named() {
+    let lum = Lum::new();
+    lum.ok(&["project", "add", "Work"]);
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "add", "Outline"]);
+    lum.ok(&["task", "list"]);
+    for other in [&["--project", "Work"][..], &["--top"], &["--section", "Drafts"]] {
+        let refused = lum.fails(&[&["task", "move", "2", "--parent", "1"], other].concat());
+        assert!(refused.contains("cannot be used with"), "{refused}");
+    }
+}
+
+#[test]
+fn a_task_is_deleted_from_the_trash_only_once_it_is_there() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "list"]);
+    for flags in [&["--yes"][..], &[]] {
+        let refused = lum.fails(&[&["task", "erase", "1"], flags].concat());
+        assert!(refused.contains("Essay is not in the trash"), "{refused}");
+    }
+    assert!(lum.ok(&["task", "list"]).contains("Essay"));
+}
+
+#[test]
+fn a_reminders_number_is_the_row_listed_last_whichever_kind_it_is() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["block", "add", "Deep work", "--at", "09:00", "--minutes", "60", "--date", "tomorrow"]);
+    lum.ok(&["task", "list"]);
+    lum.ok(&["block", "list"]);
+    let added = lum.ok(&["reminder", "add", "1", "--at", "tomorrow 8am"]);
+    assert!(added.contains("Deep work"), "{added}");
+    lum.ok(&["task", "list"]);
+    let added = lum.ok(&["reminder", "add", "1", "--at", "tomorrow 8am"]);
+    assert!(added.contains("Essay"), "{added}");
+}
+
+#[test]
+fn a_listing_whose_rows_cannot_be_kept_leaves_no_older_rows_numbers_in_their_place() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "add", "Groceries p1"]);
+    lum.ok(&["task", "list", "!p1"]);
+    // A folder in its place can be neither written nor read.
+    let listing = lum.path().join("last-listing");
+    std::fs::remove_file(&listing).unwrap();
+    std::fs::create_dir(&listing).unwrap();
+    let ran = lum.run(&["task", "list"]);
+    assert!(ran.ok && ran.stdout.contains("Groceries"), "the listing is still the answer");
+    assert!(format!("{}{}", ran.stdout, ran.stderr).contains("row numbers"), "{} {}", ran.stdout, ran.stderr);
+}
+
+#[test]
+fn reminders_past_due_are_listed_on_demand_with_what_dismissing_one_takes() {
+    let lum = Lum::new();
+    let an_hour_ago = jiff::ZonedDateTime::now().checked_sub(jiff::SignedDuration::from_hours(1)).unwrap();
+    lum.ok(&["task", "add", "Call Sam"]);
+    lum.ok(&["task", "list"]);
+    let due = format!("{} {:02}:{:02}", an_hour_ago.date(), an_hour_ago.hour(), an_hour_ago.minute());
+    lum.ok(&["task", "edit", "1", "--due", &due]);
+    lum.ok(&["reminder", "add", "1", "--at", "due"]);
+    let listed = lum.ok(&["reminder", "due"]);
+    assert!(listed.contains("Call Sam was due"), "{listed}");
+    let due: serde_json::Value = serde_json::from_str(&lum.ok(&["--json", "reminder", "due"])).unwrap();
+    let one = &due["missed"][0];
+    let (key, day) = (one["key"].as_str().unwrap(), one["occurrence"].as_str().unwrap());
+    assert!(listed.contains(&format!("{key} {day}")), "{listed}");
+    lum.ok(&["reminder", "dismiss", key, day]);
+    assert!(!lum.ok(&["reminder", "due"]).contains("Call Sam"));
+}

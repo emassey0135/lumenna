@@ -189,3 +189,24 @@ fn a_split_taken_alone_is_made_and_the_sitting_turned_down_stays() {
     // The day-long sitting kept still fills the rest of the day, so the next proposal moves Essay.
     assert_eq!(done.next.changes.len(), 1, "{}", done.next.announcement);
 }
+
+#[test]
+fn a_replan_never_moves_a_sitting_worked_on_since_it_was_proposed_nor_takes_a_change_twice() {
+    let (_directory, lumenna) = open();
+    block(&lumenna, "Deep work", "work", "09:00", 60);
+    let deep = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    for (title, minutes) in [("Essay", 40), ("Email", 30)] {
+        let task = lumenna.add_task(title).unwrap().task.unwrap().id;
+        lumenna.assign(&task, &deep, Some("2026-05-06".to_owned()), Some(minutes)).unwrap();
+    }
+    let at = || Some("2026-05-06T09:20".to_owned());
+    let proposal = lumenna.replan(TimeStyle::TwentyFourHour, ReplanPins::default(), at()).unwrap();
+    let email = proposal.changes[0].clone();
+    lumenna.stop_timer(&email.target, Some(10)).unwrap();
+    let refused = lumenna.apply_replan(proposal.clone(), proposal.changes.clone(), at()).unwrap_err();
+    assert_eq!(refused.message(), "the day has changed since this was proposed");
+    assert_eq!(lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks[0].assignments.len(), 2, "the work logged is there yet");
+    lumenna.undo().unwrap();
+    let done = lumenna.apply_replan(proposal, vec![email.clone(), email.clone()], at()).unwrap();
+    assert_eq!(done.change.announcement, format!("Replanned: {}", email.sentence));
+}

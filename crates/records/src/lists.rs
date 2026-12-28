@@ -138,20 +138,9 @@ pub fn projects(snapshot: &Snapshot) -> Result<Rows> {
                 value.push_str(&format!(", {colour}"));
             }
             Row {
-                id: RowId::Project(project.id),
-                role: Role::Project,
                 depth: *depth,
-                index: to_u32(index) + 1,
-                count,
-                expanded: None,
-                checked: None,
-                title: project.name.clone(),
-                state: Vec::new(),
-                due: None,
-                due_time: None,
                 value: Some(value),
-                hint: None,
-                priority: None,
+                ..Row::new(RowId::Project(project.id), Role::Project, index, count, project.name.clone())
             }
         })
         .collect();
@@ -194,20 +183,8 @@ pub fn labels(snapshot: &Snapshot) -> Result<Rows> {
                 value.push_str(&format!(", {colour}"));
             }
             Row {
-                id: RowId::Label(label.id),
-                role: Role::Label,
-                depth: 0,
-                index: to_u32(index) + 1,
-                count,
-                expanded: None,
-                checked: None,
-                title: label.name.clone(),
-                state: Vec::new(),
-                due: None,
-                due_time: None,
                 value: Some(value),
-                hint: None,
-                priority: None,
+                ..Row::new(RowId::Label(label.id), Role::Label, index, count, label.name.clone())
             }
         })
         .collect();
@@ -305,21 +282,12 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
                 (false, None, _) => None,
             };
             Row {
-                id: RowId::Task(task.id),
-                role: Role::Task,
-                depth: 0,
-                index: to_u32(index) + 1,
-                count,
-                expanded: None,
                 checked: Some(facts.is_completed(task)),
-                title: task.title.clone(),
-                state: Vec::new(),
                 // "completed yesterday" or "worked today", said with its time as a due date is.
                 due: Some(format!("{} {}", if *completed { "completed" } else { "worked" }, lumenna_core::time::day_words(at.date(), today))),
                 due_time: Some(at.time()),
                 value,
-                hint: None,
-                priority: None,
+                ..Row::new(RowId::Task(task.id), Role::Task, index, count, task.title.clone())
             }
         })
         .collect();
@@ -374,40 +342,25 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
             .map(|(n, noun)| count_line(n, noun))
             .collect();
         rows.push(Row {
-            id: RowId::Day(day),
-            role: Role::Group,
-            depth: 0,
-            index: u32::try_from(offset).unwrap_or(0) + 1,
-            count: u32::try_from(UPCOMING_DAYS).unwrap_or(0),
             expanded: (under > 0).then_some(true),
-            checked: None,
-            title: crate::words::capitalised(&lumenna_core::time::day_words(day, today)),
-            state: Vec::new(),
-            due: None,
-            due_time: None,
             value: Some(if said.is_empty() { "nothing planned".to_owned() } else { lumenna_core::words::listed(&said) }),
-            hint: None,
-            priority: None,
+            ..Row::new(
+                RowId::Day(day),
+                Role::Group,
+                usize::try_from(offset).unwrap_or(0),
+                u32::try_from(UPCOMING_DAYS).unwrap_or(0),
+                crate::words::capitalised(&lumenna_core::time::day_words(day, today)),
+            )
         });
         let count = to_u32(under);
         for (index, block) in plan.blocks.iter().enumerate() {
             let Ok(series) = block.series.parse() else { continue };
             ends.push((rows.len(), block.end.clone()));
             rows.push(Row {
-                id: RowId::Occurrence(series, day),
-                role: Role::Block,
                 depth: 1,
-                index: to_u32(index) + 1,
-                count,
-                expanded: None,
-                checked: None,
-                title: block.title.clone(),
-                state: Vec::new(),
-                due: None,
                 due_time: block.start.parse().ok(),
                 value: (!block.details.is_empty()).then(|| block.details.join(", ")),
-                hint: None,
-                priority: None,
+                ..Row::new(RowId::Occurrence(series, day), Role::Block, index, count, block.title.clone())
             });
         }
         for (index, task) in tasks.iter().enumerate() {

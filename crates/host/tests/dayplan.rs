@@ -108,3 +108,17 @@ fn a_task_worked_and_still_open_is_planned_again_for_the_rest_of_its_estimate_an
     // The block it was worked in takes it again: a worked sitting is no obstacle.
     lumenna.apply_day_plan(proposal.clone(), proposal.sittings, Some(NOW.to_owned())).unwrap();
 }
+
+#[test]
+fn a_sitting_accepted_twice_is_put_in_once_and_one_never_proposed_is_refused() {
+    let (_directory, lumenna) = open();
+    block(&lumenna, "Morning", "work", "09:00", 60, None);
+    lumenna.add_task("Report p1").unwrap();
+    let proposal = plan(&lumenna, TimeStyle::TwentyFourHour);
+    let sitting = proposal.sittings[0].clone();
+    let other = lumenna_host::ProposedSitting { minutes: 5, ..sitting.clone() };
+    assert!(lumenna.apply_day_plan(proposal.clone(), vec![other], Some(NOW.to_owned())).is_err());
+    let done = lumenna.apply_day_plan(proposal, vec![sitting.clone(), sitting], Some(NOW.to_owned())).unwrap();
+    assert_eq!(done.announcement, "Planned 1 task.");
+    assert_eq!(lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks[0].assignments.len(), 1);
+}

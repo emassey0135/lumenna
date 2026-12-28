@@ -959,10 +959,18 @@ pub fn trash_project(
     let mut builder = Builder::new(format!("Deleted project {}", project.name));
 
     let mut affected = BTreeSet::from([id]);
+    // The Inbox goes with nothing: an older build could put it under a project, and a store
+    // without it can take nothing in. What is under it stays with it.
+    let kept = snapshot.projects.values().filter(|p| p.is_inbox && p.id != id && snapshot.is_within(p.id, id));
+    let kept: Vec<&Project> = kept.collect();
     for candidate in snapshot.projects.values() {
-        if snapshot.is_within(candidate.id, id) {
+        if snapshot.is_within(candidate.id, id) && !kept.iter().any(|inbox| snapshot.is_within(candidate.id, inbox.id)) {
             affected.insert(candidate.id);
         }
+    }
+    for inbox in kept {
+        let freed = Project { parent_id: None, ..inbox.clone() };
+        builder.changes.push(Change::Project(Box::new(Transition::updated(inbox.clone(), freed))));
     }
 
     let inbox = match tasks {
@@ -1366,6 +1374,22 @@ pub fn assign_task(
     block: BlockRef,
     year: i16,
 ) -> Result<Edit, EditError> {
+    assign_task_with(snapshot, task_id, block, year, |_| {})
+}
+
+/// [`assign_task`], the new sitting finished by `with`: how long it is planned for, its timer
+/// running.
+///
+/// # Errors
+///
+/// As [`assign_task`].
+pub fn assign_task_with(
+    snapshot: &Snapshot,
+    task_id: TaskId,
+    block: BlockRef,
+    year: i16,
+    with: impl FnOnce(&mut BlockAssignment),
+) -> Result<Edit, EditError> {
     let task = snapshot.tasks.get(&task_id).ok_or(EditError::NotFound { kind: "task" })?;
     if task.is_deleted() {
         return Err(EditError::Trashed);
@@ -1382,15 +1406,12 @@ pub fn assign_task(
         .map(|a| a.order.clone())
         .max();
     let order = last.map_or_else(OrderKey::middle, |last| OrderKey::after(&last));
+    let mut sitting = BlockAssignment::new(block, task_id, order);
+    with(&mut sitting);
 
     Ok(Edit {
         description: format!("Scheduled {}", task.title),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::created(BlockAssignment::new(
-                block, task_id, order,
-            ))),
-        }],
+        changes: vec![Change::Assignment { year, transition: Box::new(Transition::created(sitting)) }],
     })
 }
 

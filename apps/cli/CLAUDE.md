@@ -18,10 +18,15 @@ real profile.
   (`Profile::remember`), so `lum task list`, then `lum block list`, then `lum assign 2 --block
   1` resolves each half against the right thing. A kind listed with nothing keeps an empty
   line, so its numbers are refused as that listing's. `lum plan` records blocks *and*
-  assignments, so `lum start 1` works after it.
+  assignments, so `lum start 1` works after it. A command that takes more than one kind
+  (`lum reminder add 1`) means the one listed last (`Profile::row_of_any`).
 - **The last listing is recorded from the response**, in `run` (`listing_of`), and only `Rows`
   and `Plan` write it: a mutation must not renumber what the user is working against, or
-  `lum task done 1` twice would mean two different tasks.
+  `lum task done 1` twice would mean two different tasks. A listing that cannot be kept says so
+  and removes the older one, whose numbers would otherwise be taken for its own.
+- **What is done after a question is done to what was asked about** (`asked_about`, the asked
+  action's own identifier), never to the name typed, which a sync may have given to another
+  record while the question was open.
 - **`load_all_years` is deliberate** (in the host's operations a row number resolves to). Lazy
   year loading keeps a watch viable, but anything looking a block or assignment up *by
   identifier* cannot know which year to open.

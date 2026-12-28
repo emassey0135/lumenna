@@ -176,15 +176,22 @@ fn text(response: &Response, clock: Clock) {
             if !found.missed_summary.is_empty() {
                 println!("{}", found.missed_summary);
             }
-            for notification in &found.due {
-                let at = notification.at.parse::<jiff::Timestamp>().map_or_else(
+            for (notification, text) in found.missed.iter().map(|n| (n, &n.missed)).chain(found.due.iter().map(|n| (n, &n.text))) {
+                let at = notification.at.parse::<jiff::Timestamp>();
+                // What one that has come due is dismissed or snoozed by.
+                let named = if at.as_ref().is_ok_and(|at| *at <= jiff::Timestamp::now()) {
+                    format!("  ({} {})", notification.key, notification.occurrence)
+                } else {
+                    String::new()
+                };
+                let at = at.map_or_else(
                     |_| notification.at.clone(),
                     |at| {
                         let local = at.to_zoned_datetime(jiff::tz::TimeZone::system());
                         format!("{} {}", local.date(), clock.time(&format!("{:02}:{:02}", local.hour(), local.minute())))
                     },
                 );
-                println!("  {at}  {}", notification.text);
+                println!("  {at}  {text}{named}");
             }
         }
         Outcome::Synced(report) => {

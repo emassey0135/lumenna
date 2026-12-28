@@ -26,7 +26,7 @@ mod server;
 pub use endpoint::{Endpoint, relay, write_private};
 #[cfg(windows)]
 pub use endpoint::pipe_user;
-pub use server::{AppSession, Apps, Host, METHODS, Notify, SyncHook, TURN, serve_streams};
+pub use server::{AppSession, Apps, Host, Notify, SyncHook, TURN, serve_streams};
 
 use std::sync::{Arc, Mutex};
 

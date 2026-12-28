@@ -114,3 +114,28 @@ fn putting_the_rest_of_a_running_sitting_elsewhere_keeps_the_time_it_ran() {
     assert_eq!(carried.announcement, "Carried the remaining 30 minutes of Essay to Admin");
     assert_eq!(lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks[0].assignments[0].minutes, 60);
 }
+
+#[test]
+fn work_a_daily_block_left_short_is_offered_the_same_blocks_next_day() {
+    let (_directory, lumenna) = open();
+    lumenna.set_setting("default-block-reminders", "").unwrap();
+    lumenna
+        .add_block(NewBlock {
+            title: "Deep work".to_owned(),
+            at: "09:00".to_owned(),
+            minutes: 60,
+            date: Some("2026-05-06".to_owned()),
+            kind: "work".to_owned(),
+            repeat: Some("every day".to_owned()),
+            ..NewBlock::default()
+        })
+        .unwrap();
+    let deep = lumenna.list_blocks().unwrap().rows.remove(0).id;
+    let essay = lumenna.add_task("Essay").unwrap().task.unwrap().id;
+    lumenna.assign(&essay, &deep, Some("2026-05-06".to_owned()), Some(60)).unwrap();
+    let due = lumenna.reminders_due(at("2026-05-06T09:59"), Some(at("2026-05-06T10:01"))).unwrap();
+    assert_eq!(
+        due.due[0].text,
+        "Deep work is ending. Essay: none of 1 hour. Carry the remaining 1 hour to Deep work tomorrow?"
+    );
+}

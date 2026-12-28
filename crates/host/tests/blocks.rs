@@ -295,3 +295,54 @@ fn a_block_made_to_repeat_from_a_day_in_the_next_year_takes_its_sittings_there_a
     lumenna.stop_timer(&sitting, Some(10)).unwrap();
     assert_eq!(held("2026-12-30"), [(sitting, 10)], "back in its own year");
 }
+
+#[test]
+fn a_block_that_repeats_differently_keeps_its_last_day_unless_it_happened_once() {
+    let (_directory, lumenna) = open();
+    let ending = NewBlock { until: Some("2099-01-31".to_owned()), repeat: Some("every weekday".to_owned()), ..block("Course", "work") };
+    lumenna.add_block(ending).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let repeating = |repeat: &str| BlockEdit { repeat: Some(repeat.to_owned()), ..BlockEdit::default() };
+    lumenna.edit_block(&id, repeating("every monday"), BlockScope::Series).unwrap();
+    assert_eq!(lumenna.show_block(&id).unwrap().until.as_deref(), Some("2099-01-31"));
+    // Once, whose last day is its own, then repeating again: for good.
+    lumenna.edit_block(&id, repeating("none"), BlockScope::Series).unwrap();
+    lumenna.edit_block(&id, repeating("every day"), BlockScope::Series).unwrap();
+    assert_eq!(lumenna.show_block(&id).unwrap().until, None);
+}
+
+#[test]
+fn a_block_ends_only_while_under_way_and_a_day_named_is_the_day_made_longer() {
+    let (_directory, lumenna) = open();
+    let daily = NewBlock { at: "00:00".to_owned(), minutes: 60, repeat: Some("every day".to_owned()), ..block("Run", "break") };
+    lumenna.add_block(daily).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string();
+    let id = id.split('@').next().unwrap().to_owned();
+    let named = format!("{id}@{tomorrow}");
+    assert_eq!(lumenna.end_block_now(&named).unwrap_err().to_string(), "that block is not under way");
+    lumenna.extend_block(&named, 15).unwrap();
+    let length = |day: Option<String>| lumenna.plan(day).unwrap().blocks[0].duration_mins;
+    assert_eq!((length(None), length(Some(tomorrow))), (60, 75), "the day named, not today");
+
+    // Not begun yet, but in the last minute of a day, when it has.
+    if jiff::ZonedDateTime::now().time() < jiff::civil::time(23, 58, 0, 0) {
+        lumenna.add_block(NewBlock { at: "23:59".to_owned(), minutes: 1, ..block("Late", "event") }).unwrap();
+        let late = lumenna.list_blocks().unwrap().rows.into_iter().find(|r| r.title == "Late").unwrap().id;
+        assert_eq!(lumenna.end_block_now(&late).unwrap_err().to_string(), "that block is not under way");
+    }
+}
+
+#[test]
+fn one_minute_logged_is_said_as_one_minute() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(block("Deep work", "work")).unwrap();
+    let id = lumenna.list_blocks().unwrap().rows[0].id.clone();
+    let task = lumenna.add_task("Essay").unwrap().affected.tasks[0].clone();
+    lumenna.assign(&task, &id, None, None).unwrap();
+    let sitting = lumenna.plan(None).unwrap().blocks[0].assignments[0].id.clone();
+    assert_eq!(lumenna.stop_timer(&sitting, Some(1)).unwrap().announcement, "Logged 1 minute");
+    assert_eq!(lumenna.stop_timer(&sitting, Some(1)).unwrap().announcement, "1 minute was already logged");
+    lumenna.start_timer(&sitting).unwrap();
+    assert_eq!(lumenna.stop_timer(&sitting, None).unwrap().announcement, "Logged 1 minute");
+}

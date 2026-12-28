@@ -141,12 +141,9 @@ impl Lumenna {
             let mut world = snapshot.clone();
             let (block, year, block_title) = match where_now(&snapshot, now)? {
                 Now::Block(occurrence, _) => {
-                    let title = snapshot.series.get(&occurrence.series_id).map(|s| s.title.clone()).unwrap_or_default();
-                    let year = match lumenna_records::plan::block_ref(&snapshot, &occurrence) {
-                        BlockRef::Occurrence(_, date) => date.year(),
-                        BlockRef::OneOff(series) => snapshot.series.get(&series).map_or(now.date().year(), |s| s.start_date.year()),
-                    };
-                    (lumenna_records::plan::block_ref(&snapshot, &occurrence), year, title)
+                    let series = snapshot.series.get(&occurrence.series_id).ok_or_else(|| LumennaError::new("that block is not here"))?;
+                    let (block, year) = series.place(occurrence.date);
+                    (block, year, series.title.clone())
                 }
                 Now::Free(left, _) => {
                     // A block of its own for the free time: as long as the task is meant to take,
@@ -162,13 +159,7 @@ impl Lumenna {
                     (BlockRef::OneOff(id), now.date().year(), task.title.clone())
                 }
             };
-            let mut assign = edit::assign_task(&world, task_id, block, year)?;
-            if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                && let Some(new) = transition.after.as_mut()
-            {
-                new.start(started);
-            }
-            edits.push(assign);
+            edits.push(edit::assign_task_with(&world, task_id, block, year, |new| new.start(started))?);
             let description = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("Started on {}", task.title)
             } else if block_title == task.title {

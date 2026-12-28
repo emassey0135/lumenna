@@ -34,10 +34,14 @@ const PAIRING: &str = "lumenna/pairing";
 /// How long a pairing waits for the person to say whether the words match.
 const CONFIRM_WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// Every method this server answers.
-pub const METHODS: &[&str] = &[
-    "initialize",
-    // The app's, where whoever serves gives one (`Apps`).
+/// Every method this server answers: the app's, then every one in [`TAKES`].
+fn methods() -> impl Iterator<Item = &'static str> {
+    APP_METHODS.iter().copied().chain(TAKES.iter().map(|(name, _)| *name))
+}
+
+/// The app's methods, where whoever serves gives one ([`Apps`]): what each takes is the app's to
+/// read.
+const APP_METHODS: &[&str] = &[
     "app.send",
     "app.view",
     "app.close",
@@ -47,128 +51,13 @@ pub const METHODS: &[&str] = &[
     "app.in_front",
     "app.clock",
     "app.complete",
-    "shutdown",
-    "task.add",
-    "task.list",
-    "task.show",
-    "task.history",
-    "task.reconsider",
-    "task.edit",
-    "task.done",
-    "task.undone",
-    "task.rm",
-    "task.restore",
-    "task.zone",
-    "task.erase",
-    "task.erase_permanently",
-    "erase_everything_deleted",
-    "task.move",
-    "task.search",
-    "task.depend.add",
-    "task.depend.rm",
-    "project.add",
-    "project.list",
-    "project.rename",
-    "project.archive",
-    "project.rm",
-    "project.move",
-    "project.order",
-    "project.weight",
-    "project.reviewed",
-    "project.review_every",
-    "project.colour",
-    "project.emoji",
-    "section.add",
-    "section.list",
-    "section.rename",
-    "section.order",
-    "section.rm",
-    "section.add_task",
-    "label.add",
-    "label.list",
-    "label.rename",
-    "label.merge",
-    "label.rm",
-    "label.order",
-    "label.colour",
-    "filter.add",
-    "filter.list",
-    "filter.edit",
-    "filter.order",
-    "filter.colour",
-    "filter.rm",
-    "plan",
-    "block.add",
-    "block.list",
-    "block.show",
-    "block.edit",
-    "block.cancel",
-    "block.restore",
-    "block.rm",
-    "block.zone",
-    "end",
-    "extend",
-    "end_day",
-    "clear_day",
-    "assign",
-    "unassign",
-    "skip",
-    "reorder",
-    "carry",
-    "carry_rest",
-    "length",
-    "start",
-    "pause",
-    "stop",
-    "what_now",
-    "start_on",
-    "replan",
-    "replan.apply",
-    "day_plan",
-    "day_plan.apply",
-    "history",
-    "upcoming",
-    "review",
-    "report",
-    "energy",
-    "config.get",
-    "config.set",
-    "undo",
-    "redo",
-    "pair",
-    "pair.confirm",
-    "pair.cancel",
-    "sync",
-    "sync.status",
-    "device.list",
-    "device.rename",
-    "device.unpair",
-    "backup",
-    "restore",
-    "export",
-    "import",
-    "reminder.give",
-    "reminder.deliver",
-    "reminder.due",
-    "reminder.upcoming",
-    "reminder.list",
-    "reminder.add",
-    "reminder.rm",
-    "reminder.dismiss",
-    "reminder.snooze",
-    // The assistant table's operations, as `lum assist` runs them: for a client that offers
-    // every one, such as the PowerShell module.
-    "assist",
-    "assist.list",
-    "complete",
 ];
 
 /// What a block's add and edit take beyond their own.
 const EXTRAS: [&str; 9] =
     ["notes", "accepts_tasks", "counts_capacity", "anchored", "min_minutes", "task_filter", "until", "colour", "emoji"];
 
-/// The parameters each method takes, every one of [`METHODS`] but the app's (whose are the
-/// app's to read). A name a method does not take is refused, as `assist` refuses one: a
+/// The parameters each method takes, every method but the app's. A name a method does not take is refused, as `assist` refuses one: a
 /// client's typo should not pass for a parameter left out.
 const TAKES: &[(&str, &[&str])] = &[
     ("initialize", &[]),
@@ -695,7 +584,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             version: env!("CARGO_PKG_VERSION"),
             process: server.host.process.clone(),
             contract: api::VERSION,
-            methods: METHODS.to_vec(),
+            methods: methods().collect(),
         }),
         "shutdown" => {
             server.running.store(false, Ordering::Relaxed);
@@ -703,24 +592,24 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         }
 
         "task.add" => Response::new(l.add_task(&text_of(params, "text")?)?),
-        "task.list" => Response::new(l.list_tasks(&maybe_text(params, "query").unwrap_or_default())?),
+        "task.list" => Response::new(l.list_tasks(&maybe_text(params, "query")?.unwrap_or_default())?),
         "task.show" => Response::new(l.show_task(&id()?)?),
         "task.history" => Response::new(l.task_history(&id()?)?),
         "task.reconsider" => Response::new(l.reconsider(&id()?, &text_of(params, "answer")?)?),
         "task.edit" => Response::new(l.edit_task(&id()?, TaskEdit {
-            title: maybe_text(params, "title"),
-            due: maybe_text(params, "due"),
-            repeat: maybe_text(params, "repeat"),
+            title: maybe_text(params, "title")?,
+            due: maybe_text(params, "due")?,
+            repeat: maybe_text(params, "repeat")?,
             // Anything else is the surface's to refuse, in the words every way in uses.
             priority: maybe_number(params, "priority")?
                 .map(|value| {
                     u8::try_from(value).map_err(|_| failed(format!("Priority takes 1 to 4, where 1 is highest, not {value}.")))
                 })
                 .transpose()?,
-            estimate: maybe_text(params, "estimate"),
-            notes: maybe_text(params, "notes"),
-            project: maybe_text(params, "project"),
-            section: maybe_text(params, "section"),
+            estimate: maybe_text(params, "estimate")?,
+            notes: maybe_text(params, "notes")?,
+            project: maybe_text(params, "project")?,
+            section: maybe_text(params, "section")?,
             labels: match params.get("labels") {
                 None | Some(Value::Null) => None,
                 Some(Value::Array(names)) => Some(
@@ -735,44 +624,44 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 ),
                 Some(_) => return Err(invalid("'labels' has to be an array of names")),
             },
-            sittings: maybe_text(params, "sittings"),
-            start: maybe_text(params, "start"),
-            deadline: maybe_text(params, "deadline"),
-            energy: maybe_text(params, "energy"),
-            emoji: maybe_text(params, "emoji"),
+            sittings: maybe_text(params, "sittings")?,
+            start: maybe_text(params, "start")?,
+            deadline: maybe_text(params, "deadline")?,
+            energy: maybe_text(params, "energy")?,
+            emoji: maybe_text(params, "emoji")?,
         })?),
         "task.done" => Response::new(l.complete_task(&id()?)?),
         "task.undone" => Response::new(l.uncomplete_task(&id()?)?),
         "task.rm" => Response::new(l.trash_task(&id()?)?),
         "task.restore" => Response::new(l.restore_task(&id()?)?),
         // A place's zone, or null to let it float with the device's.
-        "task.zone" => Response::new(l.set_task_zone(&id()?, maybe_text(params, "zone"))?),
+        "task.zone" => Response::new(l.set_task_zone(&id()?, maybe_text(params, "zone")?)?),
         "task.erase" => {
             // Nothing here can prompt, so the caller confirms instead.
-            if !flag(params, "confirm") {
+            if !flag(params, "confirm")? {
                 return Err(invalid("deleting from the trash asks first; pass \"confirm\": true"));
             }
             Response::new(l.erase_task(&id()?)?)
         }
         "task.erase_permanently" => {
-            if !flag(params, "confirm") {
+            if !flag(params, "confirm")? {
                 return Err(invalid("erasing permanently asks first; pass \"confirm\": true"));
             }
             Response::new(l.erase_task_permanently(&id()?)?)
         }
         "erase_everything_deleted" => {
-            if !flag(params, "confirm") {
+            if !flag(params, "confirm")? {
                 return Err(invalid("erasing permanently asks first; pass \"confirm\": true"));
             }
             Response::new(l.erase_everything_deleted()?)
         }
         "task.move" => {
             // `section`: a section's name or identifier, or `none` for none.
-            if let Some(section) = maybe_text(params, "section") {
+            if let Some(section) = maybe_text(params, "section")? {
                 let section = Some(section.as_str()).filter(|s| !s.eq_ignore_ascii_case("none"));
-                return Ok(Response::new(l.move_task_to_section(&id()?, section)?));
+                return Ok(Response::new(l.move_task_into(&id()?, maybe_text(params, "project")?.as_deref(), section)?));
             }
-            let to = match (maybe_text(params, "parent"), maybe_text(params, "project"), flag(params, "top")) {
+            let to = match (maybe_text(params, "parent")?, maybe_text(params, "project")?, flag(params, "top")?) {
                 (Some(parent), _, _) => MoveTarget::Parent { id: parent },
                 (_, Some(project), _) => MoveTarget::Project { name: project },
                 (_, _, true) => MoveTarget::Top,
@@ -784,15 +673,15 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "task.depend.add" => Response::new(l.add_dependency(&id()?, &text_of(params, "on")?)?),
         "task.depend.rm" => Response::new(l.remove_dependency(&id()?, &text_of(params, "on")?)?),
 
-        "project.add" => Response::new(l.add_project(&name()?, maybe_text(params, "parent"))?),
+        "project.add" => Response::new(l.add_project(&name()?, maybe_text(params, "parent")?)?),
         "project.list" => Response::new(l.list_projects()?),
         "project.rename" => Response::new(l.rename_project(&name()?, &text_of(params, "to")?)?),
         "project.archive" => Response::new(l.archive_project(&name()?)?),
-        "project.rm" => Response::new(l.delete_project(&name()?, flag(params, "keep_tasks"))?),
-        "project.move" => Response::new(l.move_project(&name()?, maybe_text(params, "parent"))?),
+        "project.rm" => Response::new(l.delete_project(&name()?, flag(params, "keep_tasks")?)?),
+        "project.move" => Response::new(l.move_project(&name()?, maybe_text(params, "parent")?)?),
         "project.order" => Response::new(l.reorder_project(&name()?, way(params)?)?),
-        "project.colour" => Response::new(l.recolour_project(&name()?, colour(params))?),
-        "project.emoji" => Response::new(l.set_project_emoji(&name()?, &maybe_text(params, "emoji").unwrap_or_default())?),
+        "project.colour" => Response::new(l.recolour_project(&name()?, colour(params)?)?),
+        "project.emoji" => Response::new(l.set_project_emoji(&name()?, &maybe_text(params, "emoji")?.unwrap_or_default())?),
         "project.reviewed" => Response::new(l.mark_reviewed(&name()?)?),
         "project.review_every" => Response::new(l.review_every(&name()?, &text_of(params, "every")?)?),
         "project.weight" => {
@@ -809,7 +698,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "section.list" => Response::new(l.list_sections(&text_of(params, "project")?)?),
         "section.rename" => Response::new(l.rename_section(&text_of(params, "section")?, &text_of(params, "to")?)?),
         "section.order" => Response::new(l.reorder_section(&text_of(params, "section")?, way(params)?)?),
-        "section.rm" => Response::new(l.delete_section(&text_of(params, "section")?, flag(params, "keep_tasks"))?),
+        "section.rm" => Response::new(l.delete_section(&text_of(params, "section")?, flag(params, "keep_tasks")?)?),
         "section.add_task" => Response::new(l.add_task_in_section(&text_of(params, "section")?, &text_of(params, "text")?)?),
         "label.add" => Response::new(l.add_label(&name()?)?),
         "label.list" => Response::new(l.list_labels()?),
@@ -817,27 +706,27 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "label.merge" => Response::new(l.merge_labels(&text_of(params, "from")?, &text_of(params, "into")?)?),
         "label.rm" => Response::new(l.delete_label(&name()?)?),
         "label.order" => Response::new(l.reorder_label(&name()?, way(params)?)?),
-        "label.colour" => Response::new(l.recolour_label(&name()?, colour(params))?),
+        "label.colour" => Response::new(l.recolour_label(&name()?, colour(params)?)?),
 
         "filter.add" => Response::new(l.add_filter(&name()?, &text_of(params, "query")?)?),
         "filter.list" => Response::new(l.list_filters()?),
         "filter.edit" => {
-            Response::new(l.edit_filter(&name()?, maybe_text(params, "rename"), maybe_text(params, "query"))?)
+            Response::new(l.edit_filter(&name()?, maybe_text(params, "rename")?, maybe_text(params, "query")?)?)
         }
         "filter.order" => Response::new(l.reorder_filter(&name()?, way(params)?)?),
-        "filter.colour" => Response::new(l.recolour_filter(&name()?, colour(params))?),
+        "filter.colour" => Response::new(l.recolour_filter(&name()?, colour(params)?)?),
         "filter.rm" => Response::new(l.delete_filter(&name()?)?),
 
-        "plan" => Response::new(l.plan(maybe_text(params, "date").filter(|d| !d.trim().is_empty()))?),
+        "plan" => Response::new(l.plan(maybe_text(params, "date")?.filter(|d| !d.trim().is_empty()))?),
         "block.add" => {
             let extras = extras(params)?;
             Response::new(l.add_block(NewBlock {
                 title: text_of(params, "title")?,
                 at: text_of(params, "at")?,
                 minutes: maybe_number(params, "minutes")?.ok_or_else(|| invalid("'minutes' is required"))?,
-                date: maybe_text(params, "date"),
-                kind: maybe_text(params, "kind").unwrap_or_else(|| "work".to_owned()),
-                repeat: maybe_text(params, "repeat"),
+                date: maybe_text(params, "date")?,
+                kind: maybe_text(params, "kind")?.unwrap_or_else(|| "work".to_owned()),
+                repeat: maybe_text(params, "repeat")?,
                 notes: extras.notes,
                 accepts_tasks: extras.accepts_tasks,
                 counts_capacity: extras.counts_capacity,
@@ -846,7 +735,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 task_filter: extras.task_filter,
                 until: extras.until,
                 colour: extras.colour,
-                hours: maybe_text(params, "hours"),
+                hours: maybe_text(params, "hours")?,
                 emoji: extras.emoji,
             })?)
         }
@@ -855,14 +744,14 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "block.edit" => {
             let block = id()?;
             // Asked of a repeating block every time, never guessed.
-            let scope = l.block_scope(&block, maybe_text(params, "date"), flag(params, "all"), "'date', or 'all': true")?;
+            let scope = l.block_scope(&block, maybe_text(params, "date")?, flag(params, "all")?, "'date', or 'all': true")?;
             let extras = extras(params)?;
             Response::new(l.edit_block(&block, BlockEdit {
-                title: maybe_text(params, "title"),
-                at: maybe_text(params, "at"),
+                title: maybe_text(params, "title")?,
+                at: maybe_text(params, "at")?,
                 minutes: maybe_number(params, "minutes")?,
-                kind: maybe_text(params, "kind"),
-                repeat: maybe_text(params, "repeat"),
+                kind: maybe_text(params, "kind")?,
+                repeat: maybe_text(params, "repeat")?,
                 notes: extras.notes,
                 accepts_tasks: extras.accepts_tasks,
                 counts_capacity: extras.counts_capacity,
@@ -871,14 +760,14 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 task_filter: extras.task_filter,
                 until: extras.until,
                 colour: extras.colour,
-                hours: maybe_text(params, "hours"),
+                hours: maybe_text(params, "hours")?,
                 emoji: extras.emoji,
             }, scope)?)
         }
         "block.cancel" => Response::new(l.cancel_occurrence(&id()?, &text_of(params, "date")?)?),
         "block.restore" => Response::new(l.restore_occurrence(&id()?, &text_of(params, "date")?)?),
         "block.rm" => Response::new(l.delete_block(&id()?)?),
-        "block.zone" => Response::new(l.set_block_zone(&id()?, maybe_text(params, "zone"))?),
+        "block.zone" => Response::new(l.set_block_zone(&id()?, maybe_text(params, "zone")?)?),
         // The day's own: the block under way ended now or given longer, the rest of today
         // cleared, with or without the block under way.
         "end" => Response::new(l.end_block_now(&text_of(params, "block")?)?),
@@ -892,12 +781,12 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "assign" => Response::new(l.assign(
             &text_of(params, "task")?,
             &text_of(params, "block")?,
-            maybe_text(params, "date"),
+            maybe_text(params, "date")?,
             maybe_number(params, "minutes")?,
         )?),
         "unassign" => Response::new(l.unassign(&text_of(params, "assignment")?)?),
         // Skipped, it stays on the record; `again` plans a skipped one again.
-        "skip" => Response::new(l.skip_sitting(&text_of(params, "assignment")?, !flag(params, "again"))?),
+        "skip" => Response::new(l.skip_sitting(&text_of(params, "assignment")?, !flag(params, "again")?)?),
         "reorder" => Response::new(l.reorder_sitting(&text_of(params, "assignment")?, way(params)?)?),
         "carry" => Response::new(l.carry_forward(&text_of(params, "assignment")?, &text_of(params, "to")?)?),
         // A number, or null to clear it.
@@ -905,9 +794,9 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "start" => Response::new(l.start_timer(&text_of(params, "assignment")?)?),
         // Without an assignment, the timer running; the timer as it is, and its control pressed,
         // are the assistant table's (`assist` with `timer` and `toggle_timer`).
-        "pause" => Response::new(l.pause_timer(&l.sitting_or_running(maybe_text(params, "assignment"))?)?),
+        "pause" => Response::new(l.pause_timer(&l.sitting_or_running(maybe_text(params, "assignment")?)?)?),
         "stop" => Response::new(l.stop_timer(
-            &l.sitting_or_running(maybe_text(params, "assignment"))?,
+            &l.sitting_or_running(maybe_text(params, "assignment")?)?,
             maybe_number(params, "minutes")?,
         )?),
         "history" => Response::new(l.history()?),
@@ -915,12 +804,12 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "review" => Response::new(l.review()?),
         "report" => Response::new(l.report()?),
         // Today's check-in: with a level, says it; without, says what was said.
-        "energy" => match maybe_text(params, "level") {
-            Some(level) => Response::new(l.check_in_energy(&level, maybe_text(params, "now"))?),
+        "energy" => match maybe_text(params, "level")? {
+            Some(level) => Response::new(l.check_in_energy(&level, maybe_text(params, "now")?)?),
             None => Response::unchanged(l.energy_today()?.announcement),
         },
 
-        "config.get" => Response::new(l.settings(maybe_text(params, "key"))?),
+        "config.get" => Response::new(l.settings(maybe_text(params, "key")?)?),
         "config.set" => {
             let (key, value) = (text_of(params, "key")?, text_of(params, "value")?);
             if key == "backup-dir" && !value.trim().is_empty() {
@@ -941,7 +830,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "complete" => {
             let kind = serde_json::from_value(params.get("kind").cloned().unwrap_or(Value::Null))
                 .map_err(|_| invalid("'kind' is required: line, filter, project, label or saved_filter"))?;
-            Response::new(l.complete_typed(kind, &maybe_text(params, "text").unwrap_or_default())?)
+            Response::new(l.complete_typed(kind, &maybe_text(params, "text")?.unwrap_or_default())?)
         }
         "undo" => Response::new(l.undo()?),
         "redo" => Response::new(l.redo()?),
@@ -960,7 +849,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "sync" => Response::new(match &server.host.sync {
             // Inside the process holding the endpoint, a sync is a request to it.
             Some(hook) => hook()?,
-            None => l.sync_now(reach(params))?,
+            None => l.sync_now(reach(params)?)?,
         }),
         "sync.status" => Response::new(l.sync_status()?),
         "device.list" => Response::new(l.devices()?),
@@ -971,12 +860,12 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "restore" => Response::new(l.restore(&path(params, "file")?)?),
         // Without `output` the export comes back in the reply, as `content`.
         "export" => {
-            let format = match maybe_text(params, "format") {
+            let format = match maybe_text(params, "format")? {
                 None => crate::ExportFormat::Json,
                 Some(word) => crate::ExportFormat::from_word(&word)
                     .ok_or_else(|| invalid(format!("'{word}' is not a format; use json, markdown, org or ics")))?,
             };
-            match l.export(format, maybe_path(params, "output")?, flag(params, "force")) {
+            match l.export(format, maybe_path(params, "output")?, flag(params, "force")?) {
                 Ok(exported) => Response::new(exported),
                 Err(refused) if refused.message().ends_with(crate::NOT_ASKED_TO_REPLACE) => {
                     return Err(failed(format!("{}; pass \"force\": true to replace it", refused.message())));
@@ -989,30 +878,30 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         // What a block's end offers: its short work carried to the next blocks that take it.
         "carry_rest" => Response::new(l.carry_rest_forward(&text_of(params, "block")?)?),
         // What to work on now, and starting on it.
-        "what_now" => Response::new(l.what_should_i_work_on(maybe_text(params, "now"))?),
-        "start_on" => Response::new(l.start_on(&text_of(params, "choice")?, maybe_text(params, "now"))?),
+        "what_now" => Response::new(l.what_should_i_work_on(maybe_text(params, "now")?)?),
+        "start_on" => Response::new(l.start_on(&text_of(params, "choice")?, maybe_text(params, "now")?)?),
         // Replanning the rest of today: a proposal, then the changes the person accepted.
         "replan" => Response::new(l.replan(
             time_style(params)?,
             maybe_record(params, "pins")?.unwrap_or_default(),
-            maybe_text(params, "now"),
+            maybe_text(params, "now")?,
         )?),
         "replan.apply" => Response::new(l.apply_replan(
             record(params, "proposal")?,
             record(params, "accepted")?,
-            maybe_text(params, "now"),
+            maybe_text(params, "now")?,
         )?),
         // Planning a whole day: a proposal, then the sittings the person accepted.
         "day_plan" => Response::new(l.propose_day_plan(
-            maybe_text(params, "date"),
+            maybe_text(params, "date")?,
             time_style(params)?,
             maybe_record(params, "pins")?.unwrap_or_default(),
-            maybe_text(params, "now"),
+            maybe_text(params, "now")?,
         )?),
         "day_plan.apply" => Response::new(l.apply_day_plan(
             record(params, "plan")?,
             record(params, "accepted")?,
-            maybe_text(params, "now"),
+            maybe_text(params, "now")?,
         )?),
 
         // Reminders: what to give, a target's own, and dealing with one firing.
@@ -1030,11 +919,11 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 *held = l.take_reminders()?;
             }
             match held.clone() {
-                Some(lock) => Response::new(l.deliver_reminders(lock, maybe_text(params, "now"))?),
+                Some(lock) => Response::new(l.deliver_reminders(lock, maybe_text(params, "now")?)?),
                 None => Response::new(crate::DueReminders::elsewhere()),
             }
         }
-        "reminder.due" => Response::new(l.reminders_due(text_of(params, "since")?, maybe_text(params, "now"))?),
+        "reminder.due" => Response::new(l.reminders_due(text_of(params, "since")?, maybe_text(params, "now")?)?),
         "reminder.upcoming" => Response::new(l.upcoming_reminders(text_of(params, "until")?)?),
         "reminder.list" => Response::new(l.reminders_of(text_of(params, "target")?)?),
         // A phrase of the person's own, as the apps take one ("tomorrow at 9am", "5m before
@@ -1061,7 +950,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         )?),
 
         other => {
-            let hint = lumenna_core::suggest::nearest(other, METHODS.iter().copied())
+            let hint = lumenna_core::suggest::nearest(other, methods())
                 .map_or_else(String::new, |near| format!(" — did you mean '{near}'?"));
             return Err(RpcError { code: METHOD_NOT_FOUND, message: format!("no method called '{other}'{hint}") });
         }
@@ -1105,7 +994,7 @@ fn maybe_bool(params: &Value, key: &str) -> std::result::Result<Option<bool>, Rp
 
 /// The clock a proposal's sentences use: `clock`, the device setting's own words.
 fn time_style(params: &Value) -> std::result::Result<crate::TimeStyle, RpcError> {
-    match maybe_text(params, "clock").as_deref() {
+    match maybe_text(params, "clock")?.as_deref() {
         None | Some("24-hour") => Ok(crate::TimeStyle::TwentyFourHour),
         Some("12-hour") => Ok(crate::TimeStyle::TwelveHour),
         Some(other) => Err(invalid(format!("'{other}' is not a clock; use 12-hour or 24-hour"))),
@@ -1113,8 +1002,8 @@ fn time_style(params: &Value) -> std::result::Result<crate::TimeStyle, RpcError>
 }
 
 /// A colour by name, or none for `none` or nothing.
-fn colour(params: &Value) -> Option<String> {
-    maybe_text(params, "colour").filter(|c| !c.eq_ignore_ascii_case("none"))
+fn colour(params: &Value) -> std::result::Result<Option<String>, RpcError> {
+    Ok(maybe_text(params, "colour")?.filter(|c| !c.eq_ignore_ascii_case("none")))
 }
 
 /// A file or directory, refused unless whole: a relative one would be taken against this
@@ -1126,7 +1015,7 @@ fn path(params: &Value, key: &str) -> std::result::Result<String, RpcError> {
 }
 
 fn maybe_path(params: &Value, key: &str) -> std::result::Result<Option<String>, RpcError> {
-    match maybe_text(params, key) {
+    match maybe_text(params, key)? {
         Some(path) => whole_path(key, &path).map(|()| Some(path)),
         None => Ok(None),
     }
@@ -1141,21 +1030,28 @@ fn whole_path(key: &str, path: &str) -> std::result::Result<(), RpcError> {
     )))
 }
 
-fn maybe_text(params: &Value, key: &str) -> Option<String> {
-    params.get(key).and_then(Value::as_str).map(ToOwned::to_owned)
+/// Text, or nothing where it is left out: anything else is refused, as a wrong type passing for
+/// a parameter left out would do another thing than was asked.
+fn maybe_text(params: &Value, key: &str) -> std::result::Result<Option<String>, RpcError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(invalid(format!("'{key}' has to be a string"))),
+    }
 }
 
-fn flag(params: &Value, key: &str) -> bool {
-    params.get(key).and_then(Value::as_bool).unwrap_or(false)
+/// A yes-or-no parameter that is no where it is left out.
+fn flag(params: &Value, key: &str) -> std::result::Result<bool, RpcError> {
+    Ok(maybe_bool(params, key)?.unwrap_or(false))
 }
 
-fn reach(params: &Value) -> Reach {
-    if flag(params, "local_only") { Reach::LocalOnly } else { Reach::Internet }
+fn reach(params: &Value) -> std::result::Result<Reach, RpcError> {
+    Ok(if flag(params, "local_only")? { Reach::LocalOnly } else { Reach::Internet })
 }
 
 /// `"up"` or `"down"`.
 fn way(params: &Value) -> std::result::Result<crate::Direction, RpcError> {
-    match maybe_text(params, "direction").as_deref() {
+    match maybe_text(params, "direction")?.as_deref() {
         Some("up") => Ok(crate::Direction::Up),
         Some("down") => Ok(crate::Direction::Down),
         _ => Err(invalid("'direction' is required: \"up\" or \"down\"")),
@@ -1188,15 +1084,15 @@ struct Extras {
 
 fn extras(params: &Value) -> std::result::Result<Extras, RpcError> {
     Ok(Extras {
-        notes: maybe_text(params, "notes"),
+        notes: maybe_text(params, "notes")?,
         accepts_tasks: maybe_bool(params, "accepts_tasks")?,
         counts_capacity: maybe_bool(params, "counts_capacity")?,
         anchored: maybe_bool(params, "anchored")?,
         min_minutes: maybe_number(params, "min_minutes")?,
-        task_filter: maybe_text(params, "task_filter"),
-        until: maybe_text(params, "until"),
-        colour: maybe_text(params, "colour"),
-        emoji: maybe_text(params, "emoji"),
+        task_filter: maybe_text(params, "task_filter")?,
+        until: maybe_text(params, "until")?,
+        colour: maybe_text(params, "colour")?,
+        emoji: maybe_text(params, "emoji")?,
     })
 }
 
@@ -1277,9 +1173,9 @@ fn start_pairing(server: &Arc<Server>, id: Value, params: &Value) -> std::result
         *current = Some(Arc::clone(&pairing));
     }
     let lumenna = Arc::clone(&server.lumenna);
-    let code = maybe_text(params, "code");
-    let reach = reach(params);
-    let name = maybe_text(params, "name").unwrap_or_else(|| server.host.device_name.clone());
+    let code = maybe_text(params, "code")?;
+    let reach = reach(params)?;
+    let name = maybe_text(params, "name")?.unwrap_or_else(|| server.host.device_name.clone());
     let platform = server.host.platform.clone();
     let server = Arc::clone(server);
     std::thread::spawn(move || {
@@ -1325,19 +1221,9 @@ mod tests {
 
     #[test]
     fn every_method_answered_is_listed_and_every_one_listed_is_answered() {
-        let mut listed: Vec<String> =
-            METHODS.iter().filter(|m| !m.starts_with("app.")).map(|m| (*m).to_owned()).collect();
+        let mut listed: Vec<String> = TAKES.iter().map(|(name, _)| (*name).to_owned()).collect();
         listed.sort();
         assert_eq!(listed, answered());
-    }
-
-    #[test]
-    fn every_method_listed_says_what_it_takes() {
-        let mut listed: Vec<&str> = METHODS.iter().copied().filter(|m| !m.starts_with("app.")).collect();
-        let mut taken: Vec<&str> = TAKES.iter().map(|(name, _)| *name).collect();
-        listed.sort_unstable();
-        taken.sort_unstable();
-        assert_eq!(listed, taken);
     }
 
     #[test]

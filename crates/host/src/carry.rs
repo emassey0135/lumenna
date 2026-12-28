@@ -8,7 +8,7 @@ use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::filter::Context;
 use lumenna_core::id::{AssignmentId, SeriesId};
-use lumenna_core::model::{AssignmentStatus, BlockRef};
+use lumenna_core::model::{AssignmentStatus, BlockRef, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
@@ -52,7 +52,7 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
         .occurrences(&(date..=last))
         .unwrap_or_default()
         .into_iter()
-        .filter(|o| o.flags.accepts_tasks && (o.date, o.start_time) >= ends && o.series_id != series)
+        .filter(|o| o.flags.accepts_tasks && (o.date, o.start_time) >= ends)
         .filter(|o| snapshot.series.get(&o.series_id).is_some_and(|s| s.deleted_at.is_none()))
         .collect();
     later.sort_by_key(|o| (o.date, o.start_time, o.series_id));
@@ -155,6 +155,12 @@ impl Lumenna {
     ///
     /// If the block is gone, or nothing in it can go anywhere.
     pub fn carry_rest_forward(&self, block: &str) -> Result<Change> {
+        self.carry_rest_answering(block, &[])
+    }
+
+    /// [`carry_rest_forward`](Self::carry_rest_forward), answering the reminders `acks`
+    /// acknowledges in the same change.
+    pub(crate) fn carry_rest_answering(&self, block: &str, acks: &[ReminderAck]) -> Result<Change> {
         let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
@@ -167,13 +173,8 @@ impl Lumenna {
             let mut capped = Vec::new();
             for offer in offers(&snapshot, series, date, &now) {
                 let Some((target, year, _, title, _)) = offer.to else { continue };
-                let mut assign = edit::assign_task(&snapshot, offer.task, target, year)?;
-                if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                    && let Some(new) = transition.after.as_mut()
-                {
-                    new.planned_mins = Some(offer.planned - offer.worked);
-                }
-                edits.push(assign);
+                let rest = Some(offer.planned - offer.worked);
+                edits.push(edit::assign_task_with(&snapshot, offer.task, target, year, |new| new.planned_mins = rest)?);
                 edits.push(edit::defer_sitting(&snapshot, offer.assignment, offer.year, &now)?);
                 if offer.capped {
                     capped.push(crate::planning::capped_words(offer.worked));
@@ -187,6 +188,7 @@ impl Lumenna {
                 description: format!("Carried forward {}", listed(&moved)),
                 changes: edits.into_iter().flat_map(|e| e.changes).collect(),
             };
+            let change = crate::reminders::answering(&snapshot, change, acks);
             store.apply_recorded(&change)?;
             Ok(capped.into_iter().fold(Change::of(&change), Change::note))
         })

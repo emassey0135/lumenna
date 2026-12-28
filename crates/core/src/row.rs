@@ -147,6 +147,30 @@ pub struct Row {
     pub priority: Option<u8>,
 }
 
+impl Row {
+    /// A row of what is no task: its place among its siblings, `index` counting from zero, and its
+    /// title. The rest is empty, for the listing that makes it to fill in.
+    #[must_use]
+    pub fn new(id: RowId, role: Role, index: usize, count: u32, title: String) -> Self {
+        Self {
+            id,
+            role,
+            depth: 0,
+            index: u32::try_from(index).unwrap_or(u32::MAX).saturating_add(1),
+            count,
+            expanded: None,
+            checked: None,
+            title,
+            state: Vec::new(),
+            due: None,
+            due_time: None,
+            value: None,
+            hint: None,
+            priority: None,
+        }
+    }
+}
+
 impl Snapshot {
     /// Projects the tasks a filter selects into rows, as a flattened tree.
     ///

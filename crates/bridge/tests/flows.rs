@@ -3428,3 +3428,73 @@ fn a_section_heading_is_a_heading_and_its_tasks_are_not() {
         [("Drafts".to_owned(), true), ("Write report".to_owned(), false), ("Final".to_owned(), true)],
     );
 }
+
+/// A profile where Deep work, on 6 May 2026, leaves an hour of Essay to do at its end, which a
+/// reminder of its own says, with Admin the next day to take it.
+fn left_short(app: &mut App) {
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let add = |title: &str, date: &str, at: &str| {
+        host.add_block(lumenna_host::NewBlock {
+            title: title.to_owned(),
+            at: at.to_owned(),
+            minutes: 60,
+            date: Some(date.to_owned()),
+            kind: "work".to_owned(),
+            ..lumenna_host::NewBlock::default()
+        })
+        .unwrap()
+        .affected
+        .blocks[0]
+            .clone()
+    };
+    let deep = add("Deep work", "2026-05-06", "09:00");
+    add("Admin", "2026-05-07", "09:00");
+    host.add_reminder(deep.clone(), "end".to_owned(), 0).unwrap();
+    let essay = host.add_task("Essay").unwrap().affected.tasks[0].clone();
+    host.assign(&essay, &deep, Some("2026-05-06".to_owned()), Some(60)).unwrap();
+    app.session.tick();
+}
+
+fn on_the_sixth(civil: &str) -> String {
+    let civil: jiff::civil::DateTime = format!("2026-05-06T{civil}").parse().unwrap();
+    civil.to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp().to_string()
+}
+
+#[test]
+fn one_undo_after_a_reminders_carry_forward_takes_back_the_carrying_and_the_dismissal() {
+    let mut app = App::new();
+    left_short(&mut app);
+    let look = lumenna_app::DueEvent::Look { since: on_the_sixth("09:59"), now: Some(on_the_sixth("10:01")) };
+    app.send(Event::Due(look.clone()));
+    let due = app.view().due;
+    let carry = lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "carry".to_owned() };
+    let shell = app.send(Event::Due(carry));
+    assert!(said(&shell).contains(&"Carried forward Essay to Admin"), "{shell:?}");
+    assert!(app.view().due.is_empty());
+    let shell = app.send(Event::Undo);
+    assert!(said(&shell).contains(&"Undid: Carried forward Essay to Admin"), "{shell:?}");
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    assert!(host.plan(Some("2026-05-07".to_owned())).unwrap().blocks[0].assignments.is_empty(), "back where it was");
+    app.send(Event::Due(look));
+    assert_eq!(app.view().due.len(), 1, "and due again");
+}
+
+#[test]
+fn one_undo_after_an_overruns_replan_takes_back_the_replanning_and_the_dismissal() {
+    let mut app = App::new();
+    left_short(&mut app);
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    // At 9:30 half of Essay's hour no longer fits.
+    app.send(Event::PlanFrom(Some("2026-05-06T09:30".to_owned())));
+    app.send(Event::Due(lumenna_app::DueEvent::Look { since: on_the_sixth("09:00"), now: Some(on_the_sixth("10:01")) }));
+    let deep = app.view().due[0].firings[0].clone();
+    app.send(Event::Due(lumenna_app::DueEvent::ReplanFiring { key: deep.key.clone(), occurrence: deep.occurrence.clone() }));
+    assert!(!app.view().proposal.unwrap().changes.is_empty(), "something to replan");
+    app.send(Event::Proposal(ProposalEvent::Apply));
+    app.send(Event::Proposal(ProposalEvent::Close));
+    assert!(app.view().due.iter().all(|d| d.firings[0].key != deep.key), "dealt with once replanned");
+    let shell = app.send(Event::Undo);
+    assert!(said(&shell).iter().any(|s| s.starts_with("Undid: Replanned")), "{shell:?}");
+    let due = host.reminders_due(on_the_sixth("09:00"), Some(on_the_sixth("10:01"))).unwrap();
+    assert!(due.due.iter().chain(&due.missed).any(|d| d.key == deep.key), "due again");
+}

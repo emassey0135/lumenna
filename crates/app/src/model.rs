@@ -141,9 +141,9 @@ pub struct Screen {
     pub looking: bool,
     /// The looks asked for meanwhile, as one: the earliest `since`, and the latest moment.
     pub look_next: Option<(String, Option<String>)>,
-    /// An overrun warning whose Replan from Now is open, by its id, and the firing it is when the
-    /// platform gave it itself: dismissed once something is replanned.
-    pub replanning: Option<(String, Option<(String, String)>)>,
+    /// The overrun warning whose Replan from Now is open: dismissed by the change that replans
+    /// something, so that one undo takes both back.
+    pub replanning: Vec<lumenna_records::reminders::ReminderFiring>,
     /// Counted: each time the app moves focus itself, which is when a shell moves it.
     pub landing: u32,
     /// How many times the person has moved the row in hand themselves (`Event::Focus`).

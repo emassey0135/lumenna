@@ -265,6 +265,7 @@ impl Lumenna {
     pub(crate) fn propose(&self, kind: Kind, model: &mut Screen) -> Command<Effect, Event> {
         model.proposal = Some(Sheet::new(kind));
         model.proposal_made = false;
+        model.replanning.clear();
         self.repropose(None, model)
     }
 
@@ -324,7 +325,7 @@ impl Lumenna {
                 }
                 screen.busy = true;
                 let accepted = screen.checked.iter().enumerate().filter(|(_, on)| **on).map(|(at, _)| at).collect();
-                render().and(host(HostRequest::Apply { proposal, accepted, now: model.plan_from.clone() }))
+                render().and(host(HostRequest::Apply { proposal, accepted, now: model.plan_from.clone(), firings: model.replanning.clone() }))
             }
             ProposalEvent::Take(index) => {
                 let Some(Proposal::Replan(replan)) = &screen.proposal else { return Command::done() };
@@ -336,7 +337,8 @@ impl Lumenna {
             ProposalEvent::Close => {
                 model.proposal_made = screen.made;
                 model.proposal = None;
-                render().and(self.replanned(model))
+                model.replanning.clear();
+                render()
             }
             ProposalEvent::Replan => Command::done(),
         }
@@ -345,19 +347,21 @@ impl Lumenna {
     pub(crate) fn applied(&self, result: Result<Applied, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
             model.store = Some(store);
+            model.drop_acknowledged();
             model.settle();
         }
         let Some(screen) = &mut model.proposal else { return render() };
         match result {
             Ok(applied) => {
                 screen.made = true;
+                model.replanning.clear();
                 screen.refusal = None;
                 let said = lumenna_records::words::spoken(&applied.announcement, &applied.notices);
                 // Nothing left to propose: the screen closes, saying what was made.
                 if applied.next.is_empty() {
                     model.proposal_made = true;
                     model.proposal = None;
-                    return render().and(say(said)).and(self.replanned(model));
+                    return render().and(say(said));
                 }
                 screen.show(applied.next);
                 render().and(say(said))

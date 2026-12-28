@@ -181,6 +181,7 @@ fn an_erasure_whose_backups_cannot_be_cleared_is_done_and_said_and_tried_again_b
     let opened = open();
     let id = add(&opened.lumenna, "the secret");
     opened.lumenna.trash_task(&id).unwrap();
+    let held = opened.lumenna.backup_file().unwrap().bytes;
     // The backup folder is a file now, so nothing there can be listed or removed.
     let backups = opened.directory.path().join("backups");
     let _ = std::fs::remove_dir_all(&backups);
@@ -197,8 +198,48 @@ fn an_erasure_whose_backups_cannot_be_cleared_is_done_and_said_and_tried_again_b
     std::fs::remove_file(&backups).unwrap();
     std::fs::create_dir(&backups).unwrap();
     let stale = backups.join("lumenna-20260101T000000.000Z.lumbak");
-    std::fs::write(&stale, "what was erased").unwrap();
+    std::fs::write(&stale, held).unwrap();
     let next = Lumenna::open(opened.lumenna.path().to_str().unwrap()).unwrap();
     next.list_tasks("").unwrap();
     assert!(!stale.exists(), "the backup from before the erasure is gone");
+}
+
+#[test]
+fn erasing_in_one_profile_leaves_another_profiles_backups_in_the_same_folder() {
+    let here = open();
+    let there = Lumenna::open(here.directory.path().join("other").to_str().unwrap()).unwrap();
+    there.set_setting("backup-dir", here.directory.path().join("backups").to_str().unwrap()).unwrap();
+    add(&there, "the other person's work");
+    let id = add(&here.lumenna, "the secret");
+    let mine = here.lumenna.backup(None).unwrap().path;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let theirs = there.backup(None).unwrap().path;
+    // Neither ours nor readable, so no one's to delete, and said to be there still.
+    let unread = here.directory.path().join("backups/lumenna-20200101T000000.000Z.lumbak");
+    std::fs::write(&unread, "from a version yet to come").unwrap();
+
+    here.lumenna.trash_task(&id).unwrap();
+    let done = here.lumenna.erase_task_permanently(&id).unwrap();
+    assert!(!std::path::Path::new(&mine).exists(), "it held what was erased");
+    assert!(std::path::Path::new(&theirs).exists(), "another profile's is not this one's to delete");
+    assert!(unread.exists());
+    assert!(done.notices.iter().any(|n| n.starts_with("1 backup in ")), "{:?}", done.notices);
+}
+
+#[test]
+fn profiles_sharing_a_folder_each_back_up_when_due_and_keep_their_own() {
+    let here = open();
+    let there = Lumenna::open(here.directory.path().join("other").to_str().unwrap()).unwrap();
+    there.set_setting("backup-dir", here.directory.path().join("backups").to_str().unwrap()).unwrap();
+    there.set_setting("backup-keep", "1").unwrap();
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(5));
+    let mine = here.lumenna.backup(None).unwrap();
+    assert_eq!(mine.kept, 1);
+    pause();
+    assert!(there.back_up_if_due().unwrap().is_some(), "the one there is another profile's");
+    pause();
+    assert_eq!(there.backup(None).unwrap().kept, 1);
+    assert_eq!(here.backups().len(), 2, "one each");
+    assert!(std::path::Path::new(&mine.path).exists(), "never pruned for another profile's");
+    assert!(here.lumenna.back_up_if_due().unwrap().is_none(), "its own is fresh, whatever is newer");
 }

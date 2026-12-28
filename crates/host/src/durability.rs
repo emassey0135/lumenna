@@ -64,7 +64,15 @@ impl Lumenna {
             #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
             {
                 let policy = self.backup_policy()?;
-                backup::remove_all(&policy.directory)?;
+                let unread = store.remove_backups(&policy)?;
+                if unread > 0 {
+                    self.unsaid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                        "{} in {} could not be read, so nothing says it is this store's, and it was left there: \
+                         one of this store's may hold what was erased, and is yours to delete",
+                        count_line(unread, "backup"),
+                        policy.directory.display()
+                    ));
+                }
                 if policy.every.is_some() {
                     store.back_up_to(&policy, Timestamp::now())?;
                 }
@@ -96,11 +104,14 @@ impl Lumenna {
         let mut policy = self.backup_policy()?;
         if let Some(to) = to {
             policy.directory = absolute(Path::new(&to));
+            policy.shared = policy.directory != self.own_backup_directory();
             refuse_inside(&self.directory, &policy.directory)?;
         }
-        let written = self.store().back_up_to(&policy, Timestamp::now())?;
+        let mut store = self.store();
+        let written = store.back_up_to(&policy, Timestamp::now())?;
+        let kept = store.backups(&policy)?.len();
+        drop(store);
         let path = written.path;
-        let kept = backup::list(&policy.directory)?.len();
         let mut done = BackupDone {
             announcement: format!("Backed up to {}", path.display()),
             notices: Vec::new(),
@@ -218,7 +229,7 @@ impl Lumenna {
         if file.exists() && !replace {
             return Err(LumennaError::new(format!("{} already exists, and {NOT_ASKED_TO_REPLACE}", file.display())));
         }
-        std::fs::write(file, &content)?;
+        write_whole(file, content.as_bytes())?;
         Ok(Exported {
             announcement: format!("Exported as {word} to {}", file.display()),
             notices: Vec::new(),
@@ -346,6 +357,39 @@ fn fold_inbox(store: &mut Store) -> Result<()> {
         store.apply(&edit)?;
     }
     Ok(())
+}
+
+/// Writes `contents` to `path` whole or not at all: beside it first, then moved into its place,
+/// so a full disk or a process stopped midway leaves the file that was there as it was. A link
+/// is followed, and the file replaced keeps its permissions. Where nothing may be made beside it
+/// (a system that lets an app at one file alone), it is written in place.
+///
+/// # Errors
+///
+/// If the file cannot be written.
+pub fn write_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    // Each write's own, among this process's threads and every other process.
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let part = target.with_file_name(format!(".lumenna-{}-{}.part", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+    let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&part) else {
+        return std::fs::write(&target, contents);
+    };
+    let written = (|| {
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        if let Ok(replaced) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&part, replaced.permissions())?;
+        }
+        std::fs::rename(&part, &target)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
 }
 
 fn read(file: &Path) -> Result<Vec<u8>> {
@@ -502,6 +546,38 @@ mod tests {
                 .map(str::to_owned)
                 .into();
         assert_eq!(folder_backups(&names), ["lumenna-20260110T090000.000Z.lumbak", "lumenna-20261024T120000.123Z.lumbak"]);
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole_or_left_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("Tasks.json");
+        write_whole(&file, b"first").unwrap();
+        write_whole(&file, b"second").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"second");
+        // What cannot be put in its place, a folder being there, changes nothing.
+        let taken = folder.path().join("taken");
+        std::fs::create_dir(&taken).unwrap();
+        assert!(write_whole(&taken, b"third").is_err());
+        assert!(write_whole(&folder.path().join("nowhere").join("Tasks.json"), b"fourth").is_err());
+        let mut left: Vec<_> = std::fs::read_dir(folder.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["Tasks.json", "taken"], "nothing half written is left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_replaced_keeps_its_permissions_and_a_link_to_it_stays_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let (file, link) = (folder.path().join("Tasks.json"), folder.path().join("link.json"));
+        std::fs::write(&file, b"first").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        write_whole(&link, b"second").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"second");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     }
 
     #[test]

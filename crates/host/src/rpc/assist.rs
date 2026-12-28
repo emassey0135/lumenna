@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use crate::{Lumenna, LumennaError, Result};
 
 /// What an operation was given, by name, as its arguments, each read as its parameter's kind.
-/// A name it does not take is left out: `lum mcp` ignores what a model adds, and [`assist`]
-/// refuses it before this.
+/// A name it does not take is left out: `lum mcp` passes over what a model adds to a read, and
+/// refuses it of a write, as [`assist`] does of either, before this.
 ///
 /// # Errors
 ///

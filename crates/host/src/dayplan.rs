@@ -47,6 +47,7 @@ impl Lumenna {
     ///
     /// If a sitting no longer applies.
     pub fn apply_day_plan(&self, plan: DayPlan, accepted: Vec<ProposedSitting>, now: Option<String>) -> Result<DayPlanned> {
+        let accepted = crate::replan::among(accepted, &plan.sittings)?;
         let mut pins = plan.pins.clone();
         for declined in plan.sittings.iter().filter(|s| !accepted.contains(s)) {
             let series = declined.block.split('@').next().unwrap_or_default();
@@ -91,13 +92,7 @@ impl Lumenna {
                 {
                     return Err(stale(&format!("{} was put in {}", task.title, block.title)));
                 }
-                let mut assign = edit::assign_task(&snapshot, task_id, target, year)?;
-                if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                    && let Some(new) = transition.after.as_mut()
-                {
-                    new.planned_mins = Some(sitting.minutes);
-                }
-                edits.push(assign);
+                edits.push(edit::assign_task_with(&snapshot, task_id, target, year, |new| new.planned_mins = Some(sitting.minutes))?);
             }
             if edits.is_empty() {
                 return Ok(Change::unchanged("nothing was planned"));

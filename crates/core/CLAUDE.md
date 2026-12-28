@@ -158,9 +158,10 @@ move made by the change that completed a repeating task is not counted).
   earliest reminder at or after the end says it, whatever order they were made in, or, with
   none, a firing of its own under `carry_key`, which scheduling devices re-arm as the sittings
   change. Its button runs
-  `carry_rest_forward(<series>@<date>)`: every short sitting to its next block in one change.
-  A sitting whose timer still runs is carried less what it ran (`edit::time_had`), its timer
-  stopped in the same change.
+  `carry_rest_forward(<series>@<date>)`: every short sitting to its next block in one change,
+  which dismisses the reminder too (`Lumenna::answer_reminder`), or its own at the end, still
+  true of the day, would come again. A sitting whose timer still runs is carried less what it
+  ran (`edit::time_had`), its timer stopped in the same change.
 - **What Should I Work On?** (`whatnow.rs`, `lum next`) is a Pick whose answer starts at once,
   timer running, in the block under way or a block of its own in free time: one change.
 - **Re-flow moves the work first** (`core::reflow`, `records::replan`, the surface's

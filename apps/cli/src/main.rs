@@ -638,13 +638,13 @@ pub(crate) enum TaskCommand {
         /// A row number from the last listing, or an identifier.
         id: String,
         /// Put it under this task.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["project", "top", "section"])]
         parent: Option<String>,
         /// Put it in this project, by name.
-        #[arg(long, add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        #[arg(long, conflicts_with = "top", add = clap_complete::ArgValueCompleter::new(complete::projects))]
         project: Option<String>,
         /// Take it out from under its parent.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "section")]
         top: bool,
         /// Put it under this section of its project, by name or identifier, or Project/Section
         /// for another project's; `none` for no section.
@@ -827,16 +827,18 @@ pub(crate) enum ReminderCommand {
         #[arg(long, default_value_t = 24)]
         hours: u32,
     },
+    /// What came due over the last day and has not been dealt with.
+    Due,
     /// Dismiss one firing, on every device.
     Dismiss {
-        /// The key a notification gives.
+        /// Its key, from `lum reminder due`.
         key: String,
         /// The occurrence it names, as an ISO date.
         occurrence: String,
     },
     /// Snooze one firing, on every device.
     Snooze {
-        /// The key a notification gives.
+        /// Its key, from `lum reminder due`.
         key: String,
         /// The occurrence it names, as an ISO date.
         occurrence: String,
@@ -1294,12 +1296,14 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
         durability::back_up_if_due(&profile);
     }
 
-    let response = dispatch(&profile, &cli.command)?;
+    let mut response = dispatch(&profile, &cli.command)?;
     // Row numbers count against whatever was listed last, so the listing is recorded from
     // the response rather than by each command that produces one — one place that can be
     // wrong instead of six.
-    if let Some((kinds, listing)) = listing_of(&response.outcome) {
-        profile.remember(&kinds, &listing);
+    if let Some((kinds, listing)) = listing_of(&response.outcome)
+        && let Err(error) = profile.remember(&kinds, &listing)
+    {
+        response = response.note(format!("the row numbers of this listing could not be kept ({error}), so name what is in it by identifier"));
     }
     let clock = if format == Format::Text { clock(&profile) } else { render::Clock::default() };
     render::emit(&response, format, clock);
@@ -1372,7 +1376,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 if !confirmed(&asked, ActionKind::Delete, *yes, false)? {
                     return Ok(Response::unchanged("nothing was deleted"));
                 }
-                profile.delete_label(name)?
+                profile.delete_label(asked_about(&asked, ActionKind::Delete, name))?
             }
         }),
         Command::Filter(command) => match command {
@@ -1392,7 +1396,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 if !confirmed(&asked, ActionKind::Delete, *yes, false)? {
                     return Ok(Response::unchanged("nothing was deleted"));
                 }
-                Response::new(profile.delete_filter(name)?)
+                Response::new(profile.delete_filter(asked_about(&asked, ActionKind::Delete, name))?)
             }
         },
         Command::Plan { date } => {
@@ -1557,7 +1561,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Stop { assignment, minutes } => {
             let sitting = assignment.as_deref().map(|a| profile.row(a, "assignment")).transpose()?;
             let timer = profile.stop_timer(&profile.sitting_or_running(sitting)?, *minutes)?;
-            let capped = timer.changed && timer.capped && profile.at_terminal();
+            let capped = timer.changed && timer.capped;
             let id = timer.assignment.clone();
             let response = Response::new(timer);
             if capped {
@@ -1594,14 +1598,14 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             return network::unpair_device(profile, device);
         }
         Command::Reminder(command) => match command {
-            ReminderCommand::List { target } => Response::new(profile.reminders_of(reminder_target(profile, target)?)?),
+            ReminderCommand::List { target } => Response::new(profile.reminders_of(profile.row_of_any(target, &["task", "block"])?)?),
             ReminderCommand::Add { target, at, before, after } => {
                 let offset = match (before, after) {
                     (Some(span), _) => -i32::try_from(lumenna_host::parse_minutes(span.clone())?).unwrap_or(i32::MAX),
                     (_, Some(span)) => i32::try_from(lumenna_host::parse_minutes(span.clone())?).unwrap_or(i32::MAX),
                     (None, None) => 0,
                 };
-                let target = reminder_target(profile, target)?;
+                let target = profile.row_of_any(target, &["task", "block"])?;
                 // Not what it counts from: a moment of its own, read as the apps read it.
                 if !matches!(at.trim(), "due" | "start" | "end") && offset == 0 {
                     Response::new(profile.add_reminder_saying(target, at.clone())?)
@@ -1616,6 +1620,12 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     .checked_add(jiff::SignedDuration::from_hours(i64::from(*hours)))
                     .unwrap_or_else(|_| jiff::Timestamp::now());
                 Response::new(profile.upcoming_reminders(until.to_string())?)
+            }
+            ReminderCommand::Due => {
+                let since = jiff::Timestamp::now()
+                    .checked_sub(jiff::SignedDuration::from_hours(lumenna_app::due::LOOK_BACK_HOURS))
+                    .unwrap_or_else(|_| jiff::Timestamp::now());
+                Response::new(profile.reminders_due(since.to_string(), None)?)
             }
             ReminderCommand::Dismiss { key, occurrence } => Response::new(profile.dismiss_reminder(key.clone(), occurrence.clone())?),
             ReminderCommand::Snooze { key, occurrence, r#for } => {
@@ -1689,9 +1699,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         TaskCommand::Undone { id: input } => Response::new(profile.uncomplete_task(&id(input)?)?),
         TaskCommand::Rm { id: input } => {
             let mut change = profile.trash_task(&id(input)?)?;
-            if profile.at_terminal() {
-                change.announcement.push_str(" (recover it with `lum task restore`)");
-            }
+            change.announcement.push_str(" (recover it with `lum task restore`)");
             Response::new(change)
         }
         TaskCommand::History { id: input } => Response::new(profile.task_history(&id(input)?)?),
@@ -1717,7 +1725,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         TaskCommand::Move { id: input, parent, project, top, section } => {
             if let Some(section) = section {
                 let section = Some(section.as_str()).filter(|s| !s.eq_ignore_ascii_case("none"));
-                return Ok(Response::new(profile.move_task_to_section(&id(input)?, section)?));
+                return Ok(Response::new(profile.move_task_into(&id(input)?, project.as_deref(), section)?));
             }
             let to = match (parent, project, top) {
                 (Some(parent), _, _) => MoveTarget::Parent { id: id(parent)? },
@@ -1758,12 +1766,12 @@ fn project(profile: &Profile, command: &ProjectCommand) -> Result<Response> {
         }
         ProjectCommand::Rm { name, keep_tasks, yes } => {
             // The core's own question, whose answers are what becomes of the tasks.
+            let asked = profile.actions_of(Subject::Project, name)?;
             let keep = if *keep_tasks {
                 true
             } else if *yes {
                 false
             } else {
-                let asked = profile.actions_of(Subject::Project, name)?;
                 match chosen(&asked, ActionKind::Delete)? {
                     Choice::Answer(answer) => answer == "keep",
                     Choice::Cancelled => return Ok(Response::unchanged("nothing was deleted")),
@@ -1772,7 +1780,7 @@ fn project(profile: &Profile, command: &ProjectCommand) -> Result<Response> {
                     Choice::NotAsked => false,
                 }
             };
-            profile.delete_project(name, keep)?
+            profile.delete_project(asked_about(&asked, ActionKind::Delete, name), keep)?
         }
         ProjectCommand::Reviewed { name } => profile.mark_reviewed(name)?,
         ProjectCommand::ReviewEvery { name, every } => profile.review_every(name, every)?,
@@ -1870,6 +1878,13 @@ fn confirmed(actions: &[lumenna_host::Action], kind: ActionKind, yes: bool, stri
     Ok(answer.trim() == "yes")
 }
 
+/// What the action of `kind` among `actions` acts on, for doing what was just agreed to: the
+/// record asked about, by its identifier, whatever has been given its name while the question was
+/// open. `named` where no such action was found, for the operation to refuse.
+fn asked_about<'a>(actions: &'a [lumenna_host::Action], kind: ActionKind, named: &'a str) -> &'a str {
+    actions.iter().find(|a| a.kind == kind).map_or(named, |a| a.target.as_str())
+}
+
 /// What a choice of answers came to.
 enum Choice {
     /// The answer's identifier, as the core gave it.
@@ -1927,15 +1942,6 @@ fn numbered<T: Clone>(numbers: &str, items: Vec<T>) -> Result<Vec<T>> {
         .collect()
 }
 
-/// A reminder's target from a row of the last listing, a task's or a block's.
-fn reminder_target(profile: &Profile, input: &str) -> Result<String> {
-    let task = profile.row(input, "task");
-    match task {
-        Ok(id) if id != input || input.parse::<usize>().is_err() => Ok(id),
-        _ => profile.row(input, "block"),
-    }
-}
-
 /// `lum notify`: says each reminder as it comes due, until stopped. Only one process on a
 /// device gives them; while another does (a desktop app), this waits its turn.
 fn notify(profile: &Profile, speak: bool) -> Result<Response> {
@@ -1972,5 +1978,24 @@ fn notify(profile: &Profile, speak: bool) -> Result<Response> {
             say(&notification.text);
         }
         std::thread::sleep(std::time::Duration::from_secs(20));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_asked_about_is_deleted_though_another_has_taken_its_name_since() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = lumenna_host::Lumenna::open_at(directory.path()).unwrap();
+        lumenna.add_label("errands").unwrap();
+        let asked = lumenna.actions_of(Subject::Label, "errands").unwrap();
+        // What another device's sync may do while the question is open.
+        lumenna.rename_label("errands", "shopping").unwrap();
+        lumenna.add_label("errands").unwrap();
+        lumenna.delete_label(asked_about(&asked, ActionKind::Delete, "errands")).unwrap();
+        let left: Vec<_> = lumenna.list_labels().unwrap().rows.into_iter().map(|r| r.title).collect();
+        assert_eq!(left, ["errands"]);
     }
 }
