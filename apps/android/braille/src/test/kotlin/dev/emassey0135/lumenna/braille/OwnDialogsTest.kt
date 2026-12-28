@@ -2,12 +2,18 @@ package dev.emassey0135.lumenna.braille
 
 import dev.emassey0135.lumenna.ReminderAccess
 import dev.emassey0135.lumenna.Ringing
+import dev.emassey0135.lumenna.app.ControlSends
+import dev.emassey0135.lumenna.app.DevicesEvent
 import dev.emassey0135.lumenna.app.Due
 import dev.emassey0135.lumenna.app.DueButton
 import dev.emassey0135.lumenna.app.DueReminder
 import dev.emassey0135.lumenna.app.NotificationWords
+import dev.emassey0135.lumenna.app.PairEvent
+import dev.emassey0135.lumenna.app.PairingView
+import dev.emassey0135.lumenna.app.PairingWords
 import dev.emassey0135.lumenna.app.ShellEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -48,6 +54,43 @@ class OwnDialogsTest {
         assertEquals(listOf("message", "dismiss", "carry"), dialog.controls.map { it.key })
         assertEquals(listOf("", "", "c"), dialog.controls.map { it.letter })
         assertEquals(1u, dialog.focus)
+    }
+
+    private fun asking(number: UInt, matching: String? = "They show red, tin, owl") = PairingView(
+        name = "", theirs = "", mine = null, running = true, waiting = false, finding = true, words = matching?.let { listOf("red", "tin", "owl") }, number = number,
+        problem = null, goingOn = null, mineLine = null, matching = matching, status = "", question = matching?.let { "Do they match? $it" },
+    )
+
+    private val pairingWords = PairingWords(
+        title = "", intro = "", find = "Find", wait = "Wait", join = "", myCode = "", theirCode = "", looking = "", opening = "", connecting = "",
+        switching = "", waiting = "", copied = "", needCode = "", matchTitle = "Do they match?", matchMessage = "", matchMessageFound = "",
+        matchYes = "They match", matchNo = "They do not", finishing = "", refusing = "", stillLooking = "", stillWaiting = "", several = "",
+        older = "", copyCode = "", heading = "", introSentence = "",
+    )
+
+    @Test fun theAnswerAboutTheWordsIsToTheQuestionItWasPressedOnAndANewNumberIsANewDialog() {
+        val sent = mutableListOf<ShellEvent>()
+        fun answer(number: UInt, matched: Boolean) = ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Answer(number, matched)))
+        val first = pairingQuestion(asking(3u), pairingWords, focus = 1)!!
+        val dialog = DialogController(first, sent::add, events = { sends, _, _ -> (sends as ControlSends.Press).field0 })
+        dialog.press()
+        // The same words again are another question: opened afresh, and answered as itself.
+        val again = pairingQuestion(asking(4u), pairingWords, focus = 1)!!
+        dialog.press(first.controls.last())
+        assertFalse(dialog.update(again))
+        dialog.press()
+        assertEquals(listOf(answer(3u, true), answer(3u, false), answer(4u, true)), sent)
+        assertFalse("closing it says neither yes nor no", dialog.cancel())
+        assertNull("nothing asked", pairingQuestion(asking(4u, matching = null), pairingWords, focus = 1))
+    }
+
+    @Test fun theQuestionAboutTheWordsSaysThemOnceWhicheverItOpensOn() {
+        assertEquals("Do they match? They show red, tin, owl", pairingQuestion(asking(1u), pairingWords, focus = 1)!!.prompt)
+        assertEquals("Do they match?", pairingQuestion(asking(1u), pairingWords, focus = 0)!!.prompt)
+    }
+
+    @Test fun aPairingCodeIsReadAGroupAtATimeItsLettersApart() {
+        assertEquals(listOf("b c d f", "g j k m"), codeGroups("bcdf-gjkm"))
     }
 
     @Test fun aRingComesOnceTheAppHoldsItAndIsLetGoAfterAWhile() {

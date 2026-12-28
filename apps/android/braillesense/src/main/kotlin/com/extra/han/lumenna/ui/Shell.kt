@@ -34,8 +34,11 @@ import dev.emassey0135.lumenna.braille.HeldBack
 import dev.emassey0135.lumenna.braille.OwnButtons
 import dev.emassey0135.lumenna.braille.heldBackDialog
 import dev.emassey0135.lumenna.pairing
+import dev.emassey0135.lumenna.takesCode
 import dev.emassey0135.lumenna.braille.ownControl
+import dev.emassey0135.lumenna.braille.codeGroups
 import dev.emassey0135.lumenna.braille.ownText
+import dev.emassey0135.lumenna.braille.pairingQuestion
 import dev.emassey0135.lumenna.braille.reminderControls
 import dev.emassey0135.lumenna.braille.ringingDialog
 import dev.emassey0135.lumenna.rowKeys
@@ -63,6 +66,7 @@ import dev.emassey0135.lumenna.app.actionLetter
 import dev.emassey0135.lumenna.app.brailleMenuBar
 import dev.emassey0135.lumenna.app.nothingOnLetter
 import dev.emassey0135.lumenna.app.noRowStartsWith
+import dev.emassey0135.lumenna.app.buttonLetter
 import dev.emassey0135.lumenna.app.pageLetter
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
@@ -312,7 +316,14 @@ class Shell(
 
     /** Whether the app has something open of its own: a question, a form, quick add, a proposal, a reminder list. */
     private fun opens(model: ViewModel): Boolean =
-        screen.dialog != null || model.asking?.let(::asksSomething) == true || model.proposal != null || model.reminders != null
+        screen.dialog != null || model.asking?.let(::asksSomething) == true || model.proposal != null || model.reminders != null ||
+            pairingAsked(model) != null
+
+    /** The words of a pairing begun on the devices' page, while the app asks about them: the device's prompt. */
+    private fun pairingAsked(model: ViewModel): DialogShown? {
+        if (ui.screens.none { (it as? PageScreen)?.page == Page.Devices }) return null
+        return model.devices?.let { pairingQuestion(it.pairing, it.words, focus = 1) }
+    }
 
     /** A question that shows something: not one that asks nothing, nor a form with nothing to edit. */
     private fun asksSomething(asked: dev.emassey0135.lumenna.app.Asking): Boolean = when (asked.question) {
@@ -327,7 +338,7 @@ class Shell(
         model.asking?.let { asked -> formAsked(asked)?.let { return it } }
         if (model.proposal != null) return proposal(model)
         if (model.reminders != null) return reminders(model)
-        return null
+        return pairingAsked(model)?.let { dialog(on, it) }
     }
 
     /** Back to Home, which the app shows again, by [event]. */
@@ -525,6 +536,8 @@ class Shell(
                 model?.blockForm != null -> send(ShellEvent.Block(BlockEvent.Cancel))
                 model?.proposal != null -> send(ShellEvent.Proposal(ProposalEvent.Close))
                 model?.reminders != null -> send(ShellEvent.CloseReminders)
+                // The pairing given up, which answers nothing.
+                model?.let(::pairingAsked) != null -> send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Cancel)))
                 else -> return false
             }
             return true
@@ -918,7 +931,9 @@ class Shell(
         )
     }
 
-    private fun pressing(key: String, label: String, vararg events: ShellEvent) = ownControl(key, ControlType.BUTTON, label, sends = ControlSends.Press(events.toList()))
+    /** A button sending [events], with the core's letter for the button [id] where it has one. */
+    private fun pressing(key: String, label: String, vararg events: ShellEvent, id: String = key) =
+        ownControl(key, ControlType.BUTTON, label, letter = buttonLetter(id).orEmpty(), sends = ControlSends.Press(events.toList()))
 
     /**
      * A question whose dialog has not come yet: nothing to show until it does. A task's form asked
@@ -1098,7 +1113,7 @@ class Shell(
         val controls = mutableListOf<ControlShown>()
         devices.status.takeIf { it.isNotEmpty() }?.let { controls += ownText("status", it) }
         val syncing = page?.buttons?.firstOrNull { it.id == "sync-now" }?.title ?: commandTitle("sync-now")
-        controls += pressing("sync", syncing, ShellEvent.Key("sync-now"))
+        controls += pressing("sync", syncing, ShellEvent.Key("sync-now"), id = "sync-now")
         // Each device as the core words it, then its actions as buttons by their own names.
         devices.list?.devices.orEmpty().forEachIndexed { index, device ->
             val held = ActingOn.Held(Side.DEVICES, device.nodeId)
@@ -1107,20 +1122,20 @@ class Shell(
         }
         val words = devices.words
         val pairing = devices.pairing
-        val pair = { event: PairEvent -> ShellEvent.Devices(DevicesEvent.Pair(event)) }
         controls += ownText("pairing", words.title)
         // Where pairing stands is the core's, what it says before one starts included.
         controls += ownText("pairing-status", devices.pairingStatus)
-        pairing?.mineLine?.let { controls += ownText("mine", it) }
-        if (pairing?.running != true) controls += pressing("wait", words.wait, *pairing(pairing, host.deviceName(), PairEvent.Wait))
-        if (pairing?.running != true || pairing.waiting) {
+        pairing?.mineLine?.let {
+            controls += ownText("mine", it)
+            // Read a group at a time, its letters apart: a line to read has no cursor to go by letter with.
+            controls += ownControl("mine-letters", ControlType.BUTTON, words.myCode)
+        }
+        // The way under way stays a button and does nothing, so that Enter pressed twice on one does not go over to the other in its place.
+        if (pairing.takesCode) {
+            words.find?.let { find -> controls += pressing("find", find, *pairing(pairing, host.deviceName(), PairEvent.Find)) }
+            controls += pressing("wait", words.wait, *pairing(pairing, host.deviceName(), PairEvent.Wait))
             controls += ownControl("code", ControlType.LINE, words.theirCode, pairing?.theirs.orEmpty())
             controls += ownControl("join", ControlType.BUTTON, words.join, default = true)
-        }
-        pairing?.question?.let { question ->
-            controls += ownText("match", question)
-            controls += pressing("match-yes", words.matchYes, pair(PairEvent.Confirm(true)))
-            controls += pressing("match-no", words.matchNo, pair(PairEvent.Confirm(false)))
         }
         val focus = controls.indexOfFirst { it.kind != ControlType.TEXT }.coerceAtLeast(0)
         val title = page?.title.orEmpty()
@@ -1129,6 +1144,7 @@ class Shell(
         val shown = DialogShown(id = "devices", title = title, prompt = prompt, controls = controls, focus = focus.toUInt(), cancel = emptyList())
         return dialog(on, shown) { what ->
             // The code typed is joined with as it stands: the core takes it as typed (`PairEvent::Code`).
+            if (what == "mine-letters") view?.devices?.pairing?.mine?.let { ui.choose(words.myCode, codeGroups(it)) {} }
             if (what == "join") {
                 val code = on.controller?.run { controls.firstOrNull { it.key == "code" }?.let(::text) }.orEmpty()
                 pairing(view?.devices?.pairing, host.deviceName(), PairEvent.Code(code), PairEvent.Join).forEach(::send)
