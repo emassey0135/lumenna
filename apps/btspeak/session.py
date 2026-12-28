@@ -227,10 +227,14 @@ class Session:
         changed = self.core.arrived.is_set()
         self.core.arrived.clear()
         self._take()
+        self.say_unsaid()
+        return changed
+
+    def say_unsaid(self) -> None:
+        """Says now what the app has said that nothing has."""
         for text in self._unsaid:
             announce(text)
         self._unsaid.clear()
-        return changed
 
 
 def announce(text: str) -> None:

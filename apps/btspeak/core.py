@@ -14,6 +14,7 @@ them in when they wake (`Session`).
 
 from __future__ import annotations
 
+import atexit
 import functools
 import locale
 import os
@@ -22,6 +23,7 @@ import socket
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 NATIVE = Path(__file__).resolve().parent / "native"
@@ -95,10 +97,28 @@ def native():
     return core
 
 
+#: The apps open, and what they still hold of Python's: a thread of the app's own lets go of the
+#: shell once the app is released.
+_OPEN: weakref.WeakSet = weakref.WeakSet()
+_HELD: weakref.WeakSet = weakref.WeakSet()
+
+
+@atexit.register
+def _let_go() -> None:
+    """Releases every app still open as Python ends, and waits for its thread to let go of the
+    shell: one that did so once Python was gone brought the process down as it exited."""
+    for core in list(_OPEN):
+        core.close()
+    deadline = time.monotonic() + 5
+    while len(_HELD) and time.monotonic() < deadline:
+        time.sleep(0.002)
+
+
 class _Shell:
     """Where the app's turns arrive, on its own thread: queued for the menus."""
 
     def __init__(self, turns: queue.Queue, arrived: threading.Event) -> None:
+        _HELD.add(self)
         self._turns = turns
         self._arrived = arrived
 
@@ -167,6 +187,13 @@ class Core:
         self._locale = _Locale()
         self._shell = _Shell(self.turns, self.arrived)
         self.app = module.App(self.device, self.PLATFORM, self._locale, self._shell)
+        _OPEN.add(self)
+
+    def close(self) -> None:
+        """Releases the app, whoever still holds it: nothing can be asked of it after."""
+        # BoltFFI's objects are released as Python collects them, or here, whichever is first.
+        self.app.__del__()
+        self._shell = None
 
     #: How often an automatic backup is looked for, in seconds: whether one is due is the
     #: core's, by the device's `backup-every`.

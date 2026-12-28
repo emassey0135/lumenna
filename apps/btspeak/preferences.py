@@ -23,7 +23,7 @@ import core
 from core import device_name, refused
 import options
 from rows import Row, items
-from session import REFRESH, Command, Session, choose, command_title, confirm, live_menu, screen
+from session import REFRESH, Command, Session, announce, choose, command_title, confirm, live_menu, screen
 from tasks import undo_commands
 
 
@@ -33,6 +33,9 @@ SYNC_FOR = 180
 
 #: How long the Devices page waits for the network to say how syncing is going, in seconds.
 STATUS_FOR = 5
+
+#: How long a pairing that has ended may take to say so, in seconds.
+PAIRED_FOR = 5
 
 
 def read_back_title() -> str:
@@ -433,22 +436,25 @@ def pairing_screen(session: Session) -> str:
         left["now"] = True
         menu.close()
 
-    said = ""
     while True:
+        # Cleared before the view is taken, so what arrives after it draws this again.
+        session.core.arrived.clear()
         pairing = pairing_view(session)
         if pairing is None:
-            # Paired: what the app said of it is what is said after the screen.
-            return said or session.wait_said(0)
+            # Paired: the app says with which device, which is what is said after the screen. Waited
+            # for, since a turn may show the pairing gone and the next one say so.
+            return session.wait_said(PAIRED_FOR)
         if pairing.words:
             # The question about the words, the core's one line: its title, then the words.
             matched = dialogs.request_confirmation(pairing.question or "", default=False)
-            said = actions.joined(said, send(L.PairEventConfirm(bool(matched))))
+            # Said now, as it finishes: how it ended is said once it has.
+            announce(send(L.PairEventConfirm(bool(matched))))
             continue
         if not pairing.running and not pairing.problem:
             # Nothing under way and nothing went wrong: the screen was let go of.
             send(L.PairEventCancel())
             return ""
-        session.settle()
+        session.say_unsaid()
         menu = [
             dialogs.DynamicMenuItem(title=lambda *_: status(), action=read_code),
             # Enter on the code shows it alone, to read a character at a time.
@@ -463,10 +469,13 @@ def pairing_screen(session: Session) -> str:
         if left["now"] or choice is None:
             # Given up: the pairing under way first, then, once it has stopped, the screen.
             if pairing_view(session) is not None and pairing_view(session).running:
-                send(L.PairEventCancel())
+                ended = send(L.PairEventCancel())
                 deadline = time.monotonic() + 60
                 while pairing_view(session) is not None and pairing_view(session).running and time.monotonic() < deadline:
-                    session.wait_said(1)
+                    ended = session.wait_said(1) or ended
+                if pairing_view(session) is None:
+                    # It had paired before it could be given up, which is said.
+                    return ended or session.wait_said(PAIRED_FOR)
             if pairing_view(session) is not None:
                 send(L.PairEventCancel())
             session.settle()

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import datetime
 
+import errno
 import locale
 import os
 import shutil
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1283,12 +1285,9 @@ class Menus(unittest.TestCase):
 
     def test_a_preference_that_cannot_be_kept_says_so_and_loses_nothing(self):
         options.put("something-else", 1)
-        folder = options.path().parent
-        folder.chmod(0o500)
-        try:
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch("os.replace", side_effect=full):
             said = preferences.toggle_read_back()
-        finally:
-            folder.chmod(0o700)
         self.assertEqual(options.load(), {"something-else": 1})
         self.assertIn("btspeak.json", said)
         self.assertNotEqual(preferences.toggle_read_back(), "")
@@ -1403,6 +1402,19 @@ class Menus(unittest.TestCase):
     def pairing(self):
         return preferences.pairing_view(self.session)
 
+    def test_a_pairing_whose_end_is_said_a_turn_after_it_closes_still_says_with_which_device(self):
+        # A turn draws the app as it is when it is handed on, which may be ahead of what it says.
+        self.session.send(L.ShellEventDevices(L.DevicesEventShow()))
+        self.assertIsNone(self.pairing())
+        later = types.SimpleNamespace(
+            view=self.session.view(), lines=self.session.lines(), described=self.session.described(),
+            files=[], said=["Paired with laptop"], background=None,
+        )
+        timer = threading.Timer(0.3, lambda: self.store.core.turns.put(later))
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertEqual(preferences.pairing_screen(self.session), "Paired with laptop")
+
     # The two find each other by DNS-SD. On a Mac that needs the Local Network permission for the
     # Python running it: without it the system answers nothing, and they never meet.
     def test_pairing_by_a_typed_code_compares_the_words_and_syncs(self):
@@ -1431,6 +1443,8 @@ class Menus(unittest.TestCase):
             said = preferences.pair(self.session)
             self.assertTrue(script.finished(), script.steps)
             self.assertIn("Paired with laptop", said)
+            # That it is finishing is said as it is, not with how it ended.
+            self.assertIn(("say", "The words match. Finishing pairing."), btspeak_stub.given)
             self.assertTrue(any(asked.startswith("Pair a device.") for asked in script.prompts), script.prompts)
             self.assertEqual(script.offered[0], ["Wait for the other device", "Pair using this code"])
             self.assertEqual(waiting.result(timeout=60)["result"], "paired")

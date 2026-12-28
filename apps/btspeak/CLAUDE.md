@@ -171,6 +171,11 @@ test with a newer one (`PYTHON=…`).
   logs `pi` in at every start, so it starts with the device; a user unit cannot be ordered after
   `btspeak-ready.service`, so the unit waits for it in `ExecStartPre`. The tests link into a
   temporary `XDG_CONFIG_HOME` and record the `systemctl` commands rather than run them.
+- **What the app says can come a turn after what it shows**: a turn draws the app as it is when it
+  is handed on, which may be ahead of its own batch. So a screen that closes because the app did
+  (`preferences.pairing_screen`) waits for the sentence, and never takes one said earlier for it.
+- **The app is released before Python ends** (`core._let_go`, at exit): its thread frees the shell's
+  Python objects, and one that did so while Python was finishing aborted the process.
 - **What this device has no way to**: it has no search across apps to index (`records::search`), no
   controls outside an app and no widgets (`records::controls`, `glance`), no assistant, and an app
   is one line of the user menu, with nowhere under it for launch shortcuts (`records::launch`).
