@@ -296,7 +296,7 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
                 let (series, date) = b.id.split_once('@')?;
                 let series = snapshot.series.get(&series.parse().ok()?)?;
                 let block = series.reference(date.parse().ok()?);
-                let said: Vec<String> = crate::waits::said(snapshot, task, block, now.date())
+                let said: Vec<String> = crate::waits::said(snapshot, task, block, now)
                     .into_iter()
                     .filter(|sentence| sentence.ends_with("after this block."))
                     .collect();

@@ -156,23 +156,18 @@ impl Snapshot {
     /// series record and a handful of edits, not a row per day forever.
     ///
     /// A block whose days cannot be worked out is left out, never an error: one bad rule would
-    /// take every other block's day with it. What shows a day names it ([`unreadable`](Self::unreadable)).
+    /// take every other block's day with it. What shows a day names it
+    /// ([`Spans::unreadable`](crate::lived::Spans)).
     #[must_use]
     pub fn occurrences(&self, range: &std::ops::RangeInclusive<civil::Date>) -> Vec<crate::recur::Occurrence> {
         crate::recur::expand_readable(&self.series, &self.exceptions, range).0
     }
 
-    /// Every block occurrence on one day. See [`occurrences`](Self::occurrences).
+    /// Every block occurrence dated `date` by its own series. See [`occurrences`](Self::occurrences).
+    /// What a day holds as it is lived, on this device's clock, is [`lived`](Self::lived).
     #[must_use]
     pub fn day(&self, date: civil::Date) -> Vec<crate::recur::Occurrence> {
         self.occurrences(&(date..=date))
-    }
-
-    /// The blocks whose days in `range` cannot be worked out: a rule from outside this app that
-    /// does not read, or one begun too long ago to follow.
-    #[must_use]
-    pub fn unreadable(&self, range: &std::ops::RangeInclusive<civil::Date>) -> Vec<crate::id::SeriesId> {
-        crate::recur::expand_readable(&self.series, &self.exceptions, range).1.into_iter().map(|(id, _)| id).collect()
     }
 
     /// How many times a task has been completed.

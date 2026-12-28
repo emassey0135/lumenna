@@ -38,7 +38,7 @@ writes nothing, so every rule is testable against plain structs.
 **A length, an offset or a day can be anything its field holds**: nothing validates what merge or
 another build brings, and every device works from it at every start, so a panic there locks the
 person out of the app that could delete it. A sum of lengths is `time::total_mins` (or
-`saturating_*`), a block's ends `Occurrence::starts`/`ends` and `Snapshot::span`, a civil time an
+`saturating_*`), when a block starts and ends `Snapshot::span`, a civil time an
 instant only by `remind::instant`: each stops at the last moment there is. Never `+` on a civil
 date, a moment or stored minutes. `crates/bridge/tests/extremes.rs` asks everything a device works
 out by itself of stores holding the worst: a new one joins its `reads`.
@@ -61,7 +61,7 @@ nothing else.
   Monday, starting Tuesday" never occurs on its start date.
 - **A block whose days cannot be worked out is left out, never an error** (a rule from outside
   that does not read, or one begun centuries ago, past `MAX_SEARCH`): `Snapshot::occurrences`
-  returns the rest, `Snapshot::unreadable` the ones left out, and a day's `Plan::notices` names
+  returns the rest, `Spans::unreadable` the ones left out, and a day's `Plan::notices` names
   each, said with the day's summary, so it can be found in Blocks and corrected.
 - **`advance` re-anchors the rule** on each completion, because the model keeps only the
   current due date. Exact for `UNTIL` and every `BY*` part, *not* for `COUNT`, which is why
@@ -78,7 +78,19 @@ surface's `reminders.rs` words them and answers the apps.
 
 - **A due time or a block can be held to one place's time zone** (`set_task_zone`,
   `set_block_zone`): normally absent, so times float with the device; set, stored as the tzdb
-  spells it, its times shown and its reminders fired at that zone's moment.
+  spells it, its reminders fired at that zone's moment. A task's time is shown as that zone's,
+  which the row names; a block's, in a day, as this device's (below).
+- **Which blocks are in a day, and when, is one answer** (`core::lived`: `Snapshot::spans`,
+  `lived`, `block_span`, `block_day`), for Today, Upcoming, the glance, Now, free time, Plan the
+  Day, Replan, carrying forward and the overrun's free time. A block is in the day its start falls
+  on by this device's clock, at this device's times, whatever zone it is held to; today holds
+  besides one begun earlier and still under way, first in the list, until it ends; the hours of a
+  day any block takes are never free (`Spans::taken`), though its block is in the day before.
+  Never `Snapshot::day` for that: it is by the date a block's own series gives it, which is what
+  names it (`<series>@<date>`, `BlockRef`), and what an exception is keyed by. So a day's block is
+  not always named by the day it is in, and a form for that day starts from `PlanBlock::own_start`,
+  the block's own time where the two differ. Re-flow never moves one held to a place whose clock
+  differs, nor one begun yesterday.
 - **A civil time becomes an instant only in `remind::instant`**, by RFC 5545's rule: a time a
   daylight-saving change skips moves forward by the gap (2:30 becomes 3:30 on the spring
   day), a time that happens twice is the first. A block keeps its real length across a

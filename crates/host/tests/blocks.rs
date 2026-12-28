@@ -450,3 +450,72 @@ fn a_block_whose_days_cannot_be_worked_out_is_named_on_the_day_and_the_rest_is_s
     lumenna.delete_block(&old).unwrap();
     assert!(lumenna.plan(None).unwrap().notices.is_empty());
 }
+
+/// A block that began late yesterday and runs through today: under way whenever the test runs.
+fn since_yesterday(repeat: Option<&str>) -> NewBlock {
+    NewBlock {
+        at: "23:59".to_owned(),
+        minutes: 1430,
+        date: Some("yesterday".to_owned()),
+        repeat: repeat.map(str::to_owned),
+        ..block("Late shift", "work")
+    }
+}
+
+#[test]
+fn a_block_begun_yesterday_is_ended_and_lengthened_from_today() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(since_yesterday(Some("every day"))).unwrap();
+    let yesterday = jiff::ZonedDateTime::now().date().yesterday().unwrap();
+    let under_way = lumenna.plan(None).unwrap().blocks.remove(0);
+    assert_eq!((under_way.when.as_str(), under_way.id.ends_with(&format!("@{yesterday}"))), ("now", true));
+    lumenna.extend_block(&under_way.id, 5).unwrap();
+    let day = lumenna.plan(None).unwrap();
+    assert_eq!(day.blocks.iter().map(|b| b.duration_mins).collect::<Vec<_>>(), [1435, 1430], "tonight's keeps its length");
+
+    assert_eq!(lumenna.end_block_now(&under_way.id).unwrap().announcement, "Ended Late shift");
+    let today = lumenna.plan(None).unwrap();
+    assert_eq!(today.blocks.iter().map(|b| b.when.as_str()).collect::<Vec<_>>(), ["upcoming"]);
+    // Gone from today, it is yesterday's, and a day further back was never under way.
+    let before = format!("{}@{}", under_way.series, yesterday.yesterday().unwrap());
+    lumenna.end_block_now(&before).unwrap_err();
+}
+
+#[test]
+fn ending_the_day_ends_the_block_begun_yesterday_and_clears_tonights() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(since_yesterday(Some("every day"))).unwrap();
+    assert_eq!(lumenna.end_day(true).unwrap().announcement, "Ended Late shift and cleared 1 block");
+    let today = lumenna.plan(None).unwrap();
+    assert!(today.blocks.is_empty(), "{today:?}");
+    assert_eq!(today.cancelled.len(), 1);
+}
+
+#[test]
+fn a_block_held_elsewhere_skipped_by_replanning_is_cancelled_on_its_own_day() {
+    let (_directory, lumenna) = open();
+    // Half past midnight tomorrow on Christmas Island is today nearly everywhere else.
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
+    lumenna
+        .add_block(NewBlock {
+            at: "00:30".to_owned(),
+            minutes: 30,
+            date: Some("today".to_owned()),
+            repeat: Some("every day".to_owned()),
+            ..block("Call", "work")
+        })
+        .unwrap();
+    let series = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    lumenna.set_block_zone(&series, Some("Pacific/Kiritimati".to_owned())).unwrap();
+    let now = format!("{}T00:00", jiff::ZonedDateTime::now().date());
+    let id = lumenna.plan(None).unwrap().blocks.into_iter().map(|b| b.id).next().unwrap();
+    assert_eq!(id, format!("{series}@{tomorrow}"));
+    let pins = lumenna_host::ReplanPins { skip: vec![series.clone()], ..Default::default() };
+    let proposal = lumenna.replan(lumenna_host::TimeStyle::TwelveHour, pins, Some(now.clone())).unwrap();
+    let skip = proposal.changes.clone();
+    assert_eq!(skip.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(), ["skip"], "{proposal:?}");
+    lumenna.apply_replan(proposal, skip, Some(now)).unwrap();
+    let today = lumenna.plan(None).unwrap();
+    assert!(today.blocks.is_empty(), "{today:?}");
+    assert_eq!(today.cancelled[0].date, tomorrow.to_string());
+}

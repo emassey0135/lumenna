@@ -4652,3 +4652,41 @@ fn a_block_begun_centuries_ago_is_named_on_today_and_deleted_from_blocks() {
     app.send(Event::Open(Place::Today));
     assert_eq!(app.view().day.unwrap().summary, "No blocks");
 }
+
+#[test]
+fn a_block_held_to_another_place_is_opened_changed_cancelled_and_restored_on_the_day_it_starts_here() {
+    let mut app = App::new();
+    let today = jiff::ZonedDateTime::now().date();
+    let date = today.checked_add(jiff::Span::new().days(3)).unwrap();
+    block(&mut app, "Standup", "00:30", "today", Some("every day"));
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let series = elsewhere.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    // Half past midnight on Christmas Island is the day before nearly everywhere else.
+    elsewhere.set_block_zone(&series, Some("Pacific/Kiritimati".to_owned())).unwrap();
+    app.session.tick();
+    app.send(Event::ShowBlock { series: series.clone(), date: date.to_string() });
+    let key = format!("block:{series}@{date}");
+    let day = app.view().day.unwrap();
+    assert_eq!(day.date, date.yesterday().unwrap().to_string());
+    assert_eq!(app.view().focus, Some(key.clone()));
+    let shown = |app: &App| app.view().day.unwrap().items.into_iter().find(|i| i.key == key).and_then(|i| i.block);
+    let start = shown(&app).unwrap().start;
+
+    // One day of it is changed by its own clock, and stays where it was.
+    app.send(Event::Run(vec![ActionKind::Edit]));
+    let lumenna_records::Question::Choose { answers, .. } = app.view().asking.unwrap().question else { panic!() };
+    assert!(!answers[0].title.contains(&date.day().to_string()), "the day it is here: {}", answers[0].title);
+    app.send(Event::Answer(Answer::Picked { id: "day".to_owned(), length: None }));
+    assert_eq!(app.view().block_form.unwrap().values.start, "00:30");
+    field(&mut app, "minutes", "15");
+    app.send(Event::Block(BlockEvent::Save));
+    let block = shown(&app).unwrap();
+    assert_eq!((block.start, block.duration_mins), (start, 15));
+
+    elsewhere.cancel_occurrence(&series, &date.to_string()).unwrap();
+    app.session.tick();
+    assert!(shown(&app).is_none());
+    app.send(Event::Focus(format!("cancelled:{series}")));
+    app.send(Event::Run(vec![ActionKind::RestoreDay]));
+    assert!(shown(&app).is_some());
+}

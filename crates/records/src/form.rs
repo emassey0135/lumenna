@@ -236,7 +236,8 @@ pub fn block_fields(block: BlockShown) -> BlockFields {
 pub fn day_block_fields(block: PlanBlock) -> BlockFields {
     BlockFields {
         title: block.title,
-        start: block.start,
+        // Its own, by the clock it is held to: what the form sends is written as that.
+        start: block.own_start.unwrap_or(block.start),
         minutes: block.duration_mins.to_string(),
         kind: block.kind,
         accepts_tasks: block.accepts_tasks,
@@ -658,6 +659,7 @@ mod tests {
             swatch: None,
             emoji: Some("🎯".to_owned()),
             timezone: None,
+            own_start: None,
             hours: None,
             notes: "Phone off.".to_owned(),
             details: Vec::new(),

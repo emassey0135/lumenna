@@ -16,6 +16,7 @@ pub mod emoji;
 pub mod filter;
 pub mod history;
 pub mod id;
+pub mod lived;
 pub mod model;
 pub mod order;
 pub mod recur;

@@ -65,3 +65,19 @@ fn logged_time_counts_against_the_work_left() {
     let (at, _) = when(&snapshot, block).unwrap();
     assert_eq!(at, "2026-05-06T09:25:00Z".parse::<Timestamp>().unwrap() + SignedDuration::ZERO);
 }
+
+#[test]
+fn the_free_time_after_a_block_ends_where_one_held_to_another_place_starts_here() {
+    let (mut snapshot, _, _) = world(&[80]);
+    let warned = |snapshot: &Snapshot| {
+        let (from, until) = ("2026-05-06T08:00:00Z".parse().unwrap(), "2026-05-06T12:00:00Z".parse().unwrap());
+        let found = lumenna_core::remind::firings(snapshot, from, until, &jiff::tz::TimeZone::UTC, None);
+        found.firings.iter().any(|firing| firing.overrun.is_some())
+    };
+    assert!(!warned(&snapshot), "the twenty minutes over fit after it");
+    // A quarter past ten here is a quarter past seven in the evening in Tokyo.
+    let mut call = BlockSeries::one_off("Call", BlockKind::Event, date(2026, 5, 6), time(19, 15, 0, 0), 30).unwrap();
+    call.timezone = Some(lumenna_core::model::TzName::new("Asia/Tokyo"));
+    snapshot.series.insert(call.id, call);
+    assert!(warned(&snapshot));
+}

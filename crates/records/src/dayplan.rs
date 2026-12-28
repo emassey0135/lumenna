@@ -61,12 +61,15 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
         }
     }
     let proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined);
-    let occurrences = snapshot.day(day);
     let mut sittings = Vec::new();
     for planned in &proposal.sittings {
         let series = planned.block.series_id();
         let block = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
-        let start = occurrences.iter().find(|o| o.series_id == series).map(|o| minutes_of(o.start_time));
+        // On this device's clock, as the day has it, and the day its series has it on, which names it.
+        let start = snapshot
+            .block_span(planned.block, now.time_zone())
+            .map(|(starts, _)| minutes_of(starts.to_zoned_datetime(now.time_zone().clone()).time()));
+        let dated = snapshot.block_date(planned.block).unwrap_or(day);
         let found = snapshot.tasks.get(&planned.task);
         let estimated = found.is_some_and(|t| t.estimate_mins.is_some());
         let in_sittings = found.and_then(|t| t.sitting_mins).filter(|s| *s > 0);
@@ -99,7 +102,7 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
             sentence: format!("{task} goes in {block}{at}, {length}"),
             reason: suggested_because(&planned.reasons, snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse),
             task: planned.task.to_string(),
-            block: format!("{series}@{day}"),
+            block: format!("{series}@{dated}"),
             minutes: planned.minutes,
         });
     }

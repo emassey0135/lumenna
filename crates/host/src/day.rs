@@ -3,9 +3,10 @@
 //! person's own decision, so none is a proposal; each is one change, which one undo takes back.
 
 
-use jiff::{SignedDuration, Timestamp, ZonedDateTime};
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::SeriesId;
+use lumenna_core::lived::Span;
 use lumenna_core::model::ExceptionAction;
 use lumenna_core::snapshot::Snapshot;
 
@@ -43,25 +44,29 @@ fn length_edit(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date, mi
     Ok(edit::except_occurrence(snapshot, series, day, action)?)
 }
 
-/// When a day's occurrence of `series` started, and how long it lasts.
-fn occurrence_on(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date) -> Result<(Timestamp, u32)> {
-    let occurrence = snapshot
-        .day(day)
-        .into_iter()
-        .find(|o| o.series_id == series)
-        .ok_or_else(|| LumennaError::new("that block does not happen that day"))?;
-    let zone = snapshot
-        .series
-        .get(&series)
-        .and_then(|s| s.timezone.as_ref())
-        .and_then(|z| z.get().ok())
-        .unwrap_or_else(jiff::tz::TimeZone::system);
-    Ok((lumenna_core::remind::instant(occurrence.date, occurrence.start_time, &zone), occurrence.duration_mins))
+/// The occurrence a block's identifier names: that day's of it, or, naming no day, today's, the
+/// one under way before one still to come.
+fn occurrence_named(snapshot: &Snapshot, series: SeriesId, id: &str, now: &ZonedDateTime) -> Result<Span> {
+    let not_there = || LumennaError::new("that block does not happen that day");
+    let Some(date) = day_named(id)? else {
+        let mut today = snapshot.lived(now.date(), now);
+        today.retain(|span| span.occurrence.series_id == series);
+        let at = today.iter().position(|span| span.holds(now.timestamp())).unwrap_or(0);
+        return if today.is_empty() { Err(not_there()) } else { Ok(today.swap_remove(at)) };
+    };
+    let occurrence = snapshot.day(date).into_iter().find(|o| o.series_id == series).ok_or_else(not_there)?;
+    let (starts, ends) = snapshot.span(&occurrence, now.time_zone());
+    Ok(Span { block: snapshot.occurrence_ref(&occurrence), occurrence, starts, ends })
 }
 
 /// The day a block's identifier names, `<series>@<date>`: none for a series alone.
 fn day_named(id: &str) -> Result<Option<jiff::civil::Date>> {
     id.split_once('@').map(|(_, day)| day.trim().parse().map_err(|_| LumennaError::new(format!("'{day}' is not a day")))).transpose()
+}
+
+/// How long a block under way has run, a minute at least.
+fn ran(span: &Span, now: &ZonedDateTime) -> u32 {
+    u32::try_from(now.timestamp().duration_since(span.starts).as_mins().max(1)).unwrap_or(1)
 }
 
 fn merged(description: String, edits: Vec<Edit>) -> Edit {
@@ -74,27 +79,24 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If the block is not under way: not begun, or on another day than today.
+    /// If the block is not under way: not begun, or on a day gone.
     pub fn end_block_now(&self, id: &str) -> Result<Change> {
-        let now = Timestamp::now();
+        let now = ZonedDateTime::now();
         let not_under_way = || LumennaError::new("that block is not under way");
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
-            let day = ZonedDateTime::now().date();
-            if day_named(id)?.is_some_and(|named| named != day) {
+            let span = occurrence_named(&snapshot, series, id, &now)?;
+            let ended = span.ends <= now.timestamp();
+            if span.starts > now.timestamp() || (ended && span.day(now.time_zone()) != now.date()) {
                 return Err(not_under_way());
             }
-            let (start, length) = occurrence_on(&snapshot, series, day)?;
-            if start > now {
-                return Err(not_under_way());
-            }
-            let ran = u32::try_from(now.duration_since(start).as_mins().max(1)).unwrap_or(1);
-            if ran >= length {
+            let ran = ran(&span, &now);
+            if ended || ran >= span.occurrence.duration_mins {
                 return Ok(Change::unchanged("it has already ended"));
             }
-            let change = length_edit(&snapshot, series, day, ran)?;
+            let change = length_edit(&snapshot, series, span.occurrence.date, ran)?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
             let change = Edit { description: format!("Ended {title}"), ..change };
             store.apply_recorded(&change)?;
@@ -113,9 +115,9 @@ impl Lumenna {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
-            let day = day_named(id)?.unwrap_or_else(|| ZonedDateTime::now().date());
-            let (_, length) = occurrence_on(&snapshot, series, day)?;
-            let change = length_edit(&snapshot, series, day, crate::planning::set_length(length.saturating_add(minutes))?)?;
+            let occurrence = occurrence_named(&snapshot, series, id, &ZonedDateTime::now())?.occurrence;
+            let length = crate::planning::set_length(occurrence.duration_mins.saturating_add(minutes))?;
+            let change = length_edit(&snapshot, series, occurrence.date, length)?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();
             let change = Edit { description: format!("Gave {title} {} more", crate::words::duration(minutes)), ..change };
             store.apply_recorded(&change)?;
@@ -135,24 +137,21 @@ impl Lumenna {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
-            let day = now.date();
             let mut edits = Vec::new();
             let mut ended = None;
             let mut cleared = 0;
-            for occurrence in snapshot.day(day) {
-                let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
-                let (start, length) = occurrence_on(&snapshot, series.id, day)?;
-                let end = start.saturating_add(SignedDuration::from_mins(i64::from(length))).unwrap_or(start);
-                if start > now.timestamp() {
+            for span in snapshot.lived(now.date(), &now) {
+                let Some(series) = snapshot.series.get(&span.occurrence.series_id) else { continue };
+                let day = span.occurrence.date;
+                if span.starts > now.timestamp() {
                     edits.push(if series.is_recurring() {
                         edit::except_occurrence(&snapshot, series.id, day, ExceptionAction::Cancelled)?
                     } else {
                         edit::trash_series(&snapshot, series.id)?
                     });
                     cleared += 1;
-                } else if end > now.timestamp() && end_current {
-                    let ran = u32::try_from(now.timestamp().duration_since(start).as_mins().max(1)).unwrap_or(1);
-                    edits.push(length_edit(&snapshot, series.id, day, ran)?);
+                } else if span.holds(now.timestamp()) && end_current {
+                    edits.push(length_edit(&snapshot, series.id, day, ran(&span, &now))?);
                     ended = Some(series.title.clone());
                 }
             }

@@ -733,9 +733,12 @@ pub struct WorkBlock {
 pub struct CancelledBlock {
     /// The series' identifier, for `Lumenna::restore_occurrence`.
     pub series: String,
+    /// The day of it that was cancelled, as an ISO date, by the clock it is held to.
+    #[serde(default)]
+    pub date: String,
     /// Its name.
     pub title: String,
-    /// When the series has it start, `HH:MM`.
+    /// When the series has it start, `HH:MM`, by this device's clock.
     pub start: String,
     /// What its line says after its start and title: "cancelled for this day".
     #[serde(default)]
@@ -836,9 +839,14 @@ pub struct PlanBlock {
     /// Its emoji, to draw beside its title and never to say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
-    /// The time zone it is held to, when it is one place's: its times are that zone's.
+    /// The time zone it is held to, when it is one place's. Its times here are this device's all
+    /// the same, as every time of a day is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timezone: Option<String>,
+    /// When it starts by the clock it is held to, `HH:MM`, where that is not this day's `start`:
+    /// what a form that changes it starts from ([`crate::form::day_block_fields`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_start: Option<String>,
     /// Whether it is the person's best or worst hours for energy, `best` or `worst`: its own
     /// mark, else the settings' time of day.
     #[serde(default, skip_serializing_if = "Option::is_none")]

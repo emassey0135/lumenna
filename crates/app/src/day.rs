@@ -250,6 +250,10 @@ impl Lumenna {
     pub(crate) fn show_block(&self, series: &str, date: &str, model: &mut Screen) -> Command<Effect, Event> {
         let (Some(store), Ok(day)) = (&model.store, date.parse::<Date>()) else { return Command::done() };
         let today = store.now.date();
+        // The day it is in on this device's clock, today for one of last night's still under way:
+        // the date it is named by is its series' own.
+        let named = lumenna_records::plan::block_named(&store.snapshot, &format!("{series}@{date}"));
+        let day = named.and_then(|block| store.snapshot.block_day(block, &store.now)).unwrap_or(day);
         model.went += 1;
         let shown = model.show_day((day != today).then_some(day));
         model.hold(&format!("block:{series}@{date}"));

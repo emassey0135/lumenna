@@ -479,13 +479,6 @@ fn occurrences_know_how_an_assignment_should_name_them() {
 }
 
 #[test]
-fn an_occurrence_knows_when_it_ends() {
-    let series = work_block(date(2026, 5, 4), None);
-    let found = expand(&series, no_exceptions, &(date(2026, 5, 4)..=date(2026, 5, 4))).unwrap();
-    assert_eq!(found[0].end_time(), time(10, 30, 0, 0));
-}
-
-#[test]
 fn a_day_comes_out_in_the_order_it_is_lived() {
     let mut series = BTreeMap::new();
     let lunch = BlockSeries {
@@ -563,11 +556,13 @@ fn one_bad_rule_hides_no_other_block_and_is_named() {
     };
     let sound = BlockSeries::one_off("Sound", BlockKind::Work, date(2026, 5, 4), time(9, 0, 0, 0), 60).unwrap();
     let (broken_id, sound_id) = (broken.id, sound.id);
-    let mut snapshot = lumenna_core::snapshot::Snapshot::default();
-    snapshot.series = [(broken_id, broken), (sound_id, sound)].into_iter().collect();
+    let snapshot = lumenna_core::snapshot::Snapshot {
+        series: [(broken_id, broken), (sound_id, sound)].into_iter().collect(),
+        ..Default::default()
+    };
     let day = date(2026, 5, 4);
     assert_eq!(snapshot.day(day).iter().map(|o| o.series_id).collect::<Vec<_>>(), [sound_id]);
-    assert_eq!(snapshot.unreadable(&(day..=day)), [broken_id]);
+    assert_eq!(snapshot.spans(&(day..=day), &jiff::tz::TimeZone::UTC).unreadable, [broken_id]);
 }
 
 // ---------------------------------------------------------------------------------------

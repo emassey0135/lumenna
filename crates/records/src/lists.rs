@@ -397,13 +397,14 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         });
         let count = to_u32(under);
         for (index, block) in plan.blocks.iter().enumerate() {
-            let Ok(series) = block.series.parse() else { continue };
+            // Named by the day its series has it on, which another zone's clock can put beside this one.
+            let Some((Ok(series), Ok(date))) = block.id.split_once('@').map(|(series, date)| (series.parse(), date.parse())) else { continue };
             ends.push((rows.len(), block.end.clone()));
             rows.push(Row {
                 depth: 1,
                 due_time: block.start.parse().ok(),
                 value: (!block.details.is_empty()).then(|| block.details.join(", ")),
-                ..Row::new(RowId::Occurrence(series, day), Role::Block, index, count, block.title.clone())
+                ..Row::new(RowId::Occurrence(series, date), Role::Block, index, count, block.title.clone())
             });
         }
         for (index, task) in tasks.iter().enumerate() {

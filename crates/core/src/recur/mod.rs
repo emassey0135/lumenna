@@ -348,28 +348,6 @@ impl Occurrence {
     pub const fn starts(&self) -> civil::DateTime {
         self.date.to_datetime(self.start_time)
     }
-
-    /// When it ends, on the same clock: its start plus its minutes, on a later day where it runs
-    /// past midnight, and the last moment there is where it runs past that.
-    #[must_use]
-    pub fn ends(&self) -> civil::DateTime {
-        self.starts().saturating_add(jiff::SignedDuration::from_mins(i64::from(self.duration_mins)))
-    }
-
-    /// When it ends, as a civil time. Wraps past midnight for a block that runs over.
-    #[must_use]
-    pub fn end_time(&self) -> civil::Time {
-        self.start_time + jiff::SignedDuration::from_mins(i64::from(self.duration_mins))
-    }
-
-    /// Whether it has ended by `time` on its own day. Compared in minutes since midnight,
-    /// because [`end_time`](Self::end_time) wraps: a block ending at midnight ends at 00:00,
-    /// and would otherwise read as over all day.
-    #[must_use]
-    pub fn is_over_at(&self, time: civil::Time) -> bool {
-        let minutes = crate::time::minutes_of_day;
-        minutes(self.start_time) + i64::from(self.duration_mins) <= minutes(time)
-    }
 }
 
 /// Expands a block series across a date range, applying its exceptions.

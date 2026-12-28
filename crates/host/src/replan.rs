@@ -131,7 +131,9 @@ impl Lumenna {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
-            let occurrences = snapshot.day(day);
+            // Today's own as the proposal had them: the starts it gives are this device's clock's.
+            let mut spans = snapshot.lived(day, now);
+            spans.retain(|span| span.day(now.time_zone()) == day);
             let stale = || LumennaError::new("the day has changed since this was proposed");
             // Only one not begun is ever moved: work logged or a timer started since would go with it.
             let unworked = |a: &BlockAssignment| a.status == AssignmentStatus::Planned && a.accumulated_mins == 0;
@@ -147,7 +149,11 @@ impl Lumenna {
                 match change.kind.as_str() {
                     "block" => {
                         let series_id = resolve::series_id(&snapshot, &change.target)?;
-                        let occurrence = occurrences.iter().find(|o| o.series_id == series_id).ok_or_else(stale)?;
+                        let span = spans.iter().find(|span| span.occurrence.series_id == series_id).ok_or_else(stale)?;
+                        let occurrence = &span.occurrence;
+                        if !lumenna_core::reflow::may_move(span, now.time_zone()) {
+                            return Err(stale());
+                        }
                         if minutes_of(occurrence.start_time) != change.from_start || occurrence.duration_mins != change.from_mins {
                             return Err(stale());
                         }
@@ -157,7 +163,7 @@ impl Lumenna {
                             .ok_or_else(|| LumennaError::new("a block has to start within its day"))?;
                         let series = snapshot.series.get(&series_id).ok_or_else(stale)?;
                         edits.push(if series.is_recurring() {
-                            let earlier = snapshot.exceptions.get(&(series_id, day)).map(|e| e.action.clone());
+                            let earlier = snapshot.exceptions.get(&(series_id, occurrence.date)).map(|e| e.action.clone());
                             let (title, kind, flags) = match earlier {
                                 Some(ExceptionAction::Modified { title, kind, flags, .. }) => (title, kind, flags),
                                 _ => (None, None, None),
@@ -165,7 +171,7 @@ impl Lumenna {
                             edit::except_occurrence(
                                 &snapshot,
                                 series_id,
-                                day,
+                                occurrence.date,
                                 ExceptionAction::Modified {
                                     start_time: Some(start),
                                     duration_mins: Some(change.to_mins),
@@ -184,8 +190,9 @@ impl Lumenna {
                     "skip" => {
                         let series_id = resolve::series_id(&snapshot, &change.target)?;
                         let series = snapshot.series.get(&series_id).ok_or_else(stale)?;
+                        let dated = spans.iter().find(|span| span.occurrence.series_id == series_id).map(|span| span.occurrence.date);
                         edits.push(if series.is_recurring() {
-                            edit::except_occurrence(&snapshot, series_id, day, ExceptionAction::Cancelled)?
+                            edit::except_occurrence(&snapshot, series_id, dated.ok_or_else(stale)?, ExceptionAction::Cancelled)?
                         } else {
                             edit::trash_series(&snapshot, series_id)?
                         });
