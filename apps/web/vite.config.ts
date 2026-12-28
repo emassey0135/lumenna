@@ -60,10 +60,33 @@ function files(): Plugin {
   };
 }
 
+/**
+ * What a build's page may load and run: this origin's own files alone, so nothing that reached the
+ * page could bring in a script or send anything away. The page fetches nothing itself; the core's
+ * worker, which syncs through the relays, is a script of its own with a policy of its own, which
+ * only its response's headers can give, as only they can say who may frame the page: the host's.
+ * Not in development, whose modules Vite puts in the page inline.
+ */
+function policy(): Plugin {
+  const content = [
+    "default-src 'self'",
+    // React Aria places its popovers, and a colour's mark is drawn, by style attributes.
+    "style-src 'self' 'unsafe-inline'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  return {
+    name: "lumenna-policy",
+    apply: "build",
+    transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content }, injectTo: "head-prepend" }],
+  };
+}
+
 // The core runs in a module worker, which loads its WebAssembly through
 // `new URL(…, import.meta.url)`, which Vite resolves itself.
 export default defineConfig({
-  plugins: [react(), manifest(), files()],
+  plugins: [react(), manifest(), files(), policy()],
   // What tells this build from every other, for its service worker's cache (public/sw.js).
   define: { __BUILD__: JSON.stringify(Date.now().toString(36)) },
   worker: { format: "es" },

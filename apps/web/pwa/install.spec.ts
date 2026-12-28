@@ -115,6 +115,30 @@ test("the app opens with no network after a new build was opened once", async ({
   }
 });
 
+test("a page of the build runs no script but its own, and breaks its own policy nowhere", async ({ page }) => {
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) refused.push(message.text());
+  });
+  await page.goto("/");
+  await opened(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Backups" }).click();
+  // A backup is a file the page makes and saves itself.
+  const saving = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^Back up/ }).first().click();
+  expect((await saving).suggestedFilename()).toMatch(/\.lumbak$/);
+  expect(refused).toEqual([]);
+  // Another script, put in the page, does not run.
+  await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.ran = true";
+    document.head.append(script);
+  });
+  expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
+  expect(refused).toHaveLength(1);
+});
+
 test("the app says what it is to be installed", async ({ page }) => {
   await page.goto("/");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");
