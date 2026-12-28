@@ -16,18 +16,13 @@ final class QuickAddViewController: UIViewController {
     private lazy var completions = CompletionBar(core: core, syntax: .quickAdd, field: field)
     private var addButton: UIBarButtonItem!
 
-    private var observer: NSObjectProtocol?
-    /// Whether the line was added, so closing does not also put it away.
-    private var addedLine = false
+    private let model: QuickAddModel
 
     init(core: Core) {
         self.core = core
+        model = QuickAddModel(app: core.app)
         super.init(nibName: nil, bundle: nil)
         title = QuickAddText.title
-    }
-
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
     @available(*, unavailable)
@@ -41,7 +36,7 @@ final class QuickAddViewController: UIViewController {
     // `presentationControllerDidDismiss`.
     override func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         let closed = self.closed
-        closeLine()
+        model.close()
         super.dismiss(animated: animated) {
             completion?()
             closed()
@@ -58,11 +53,7 @@ final class QuickAddViewController: UIViewController {
         completions.offerList(on: field)
         field.changed = { [weak self] in self?.textChanged() }
         field.selectionChanged = { [weak self] in self?.completions.update() }
-        field.submitted = { [weak self] in
-            if self?.addButton.isEnabled == true {
-                self?.add()
-            }
-        }
+        field.submitted = { [weak self] in self?.model.add() }
 
         readback.font = .preferredFont(forTextStyle: .subheadline)
         readback.adjustsFontForContentSizeCategory = true
@@ -84,20 +75,21 @@ final class QuickAddViewController: UIViewController {
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
         )
         addButton = UIBarButtonItem(
-            title: QuickAddText.add, primaryAction: UIAction { [weak self] _ in self?.add() }
+            title: QuickAddText.add, primaryAction: UIAction { [weak self] _ in self?.model.add() }
         )
         addButton.style = .done
-        addButton.isEnabled = false
         navigationItem.rightBarButtonItem = addButton
-        observer = NotificationCenter.default.addObserver(forName: AppModel.shown, object: core.app, queue: .main) { [weak self] _ in
-            self?.drawReadback()
-        }
+        // The app adds the line, says what it added and puts it in hand in the list; one it
+        // refuses stays here with why.
+        model.changed = { [weak self] in self?.draw() }
+        model.finished = { [weak self] in self?.dismiss(animated: true) }
         // The line opens with what the place adds.
-        core.app.send(.typing(.open))
-        if let line = core.app.current.view.line, !line.text.isEmpty {
-            field.text = line.text
-            textChanged()
+        let start = model.open()
+        if !start.isEmpty {
+            field.text = start
+            completions.update()
         }
+        draw()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -107,33 +99,17 @@ final class QuickAddViewController: UIViewController {
     }
 
     private func textChanged() {
-        let text = field.text ?? ""
         completions.update()
-        addButton.isEnabled = !text.trimmingCharacters(in: .whitespaces).isEmpty
-        let cursor = field.selectedRange.location == NSNotFound ? text.utf16.count : field.selectedRange.location
-        let bytes = String(text.utf16.prefix(cursor)).map { $0.utf8.count } ?? text.utf8.count
-        core.app.send(.typing(.text(text: text, cursor: UInt32(bytes))))
+        let cursor = field.selectedRange.location
+        model.type(field.text ?? "", cursor: cursor == NSNotFound ? nil : cursor)
     }
 
-    /// What the line will add, the app's: everything worth saying before confirming, errors
-    /// included, since there is no squiggle under the text, so this is the only channel.
-    private func drawReadback() {
-        let line = core.app.view.line
-        readback.text = addButton.isEnabled ? line?.readback : nil
-    }
-
-    private func add() {
-        addedLine = true
-        // The app adds it, says what it added and puts it in hand in the list.
-        core.app.send(.quickAdd(field.text ?? ""))
-        dismiss(animated: true)
-    }
-
-    /// Puts the line away in the app, unless it was added.
-    private func closeLine() {
-        guard !addedLine else { return }
-        addedLine = true
-        core.app.send(.typing(.close))
+    /// What the line will add, or why it was refused, the app's: there is no squiggle under the
+    /// text, so this is the only channel.
+    private func draw() {
+        addButton.isEnabled = model.canAdd
+        readback.text = model.refused ?? model.readback
+        readback.textColor = model.refused == nil ? .quietLabel : .warningLabel
     }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -154,7 +130,7 @@ final class QuickAddViewController: UIViewController {
 
 extension QuickAddViewController: UIAdaptivePresentationControllerDelegate {
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        closeLine()
+        model.close()
         closed()
     }
 }

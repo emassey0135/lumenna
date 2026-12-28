@@ -136,7 +136,7 @@ struct RootView: View {
                 }
             }
             .sheet(isPresented: $adding) {
-                QuickAddView(fresh: true).showsWhatIsSaid()
+                QuickAddView(app: core.app, fresh: true).showsWhatIsSaid()
             }
             .sheet(item: $asker.asked, onDismiss: { asker.dismissed() }) { asked in
                 NavigationStack { asked.view }

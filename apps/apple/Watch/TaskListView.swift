@@ -63,7 +63,7 @@ struct TaskListView: View {
                 PlaceView(core: core, place: place)
             }
             .sheet(isPresented: $adding) {
-                QuickAddView().showsWhatIsSaid()
+                QuickAddView(app: core.app).showsWhatIsSaid()
             }
             // Coming back from a task's details keeps the place, its filter and the row in hand;
             // from anywhere else it opens again with them.
