@@ -328,3 +328,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   accessibility socket, leaving every app started afterwards without a screen reader.
   `ORCA=1` runs Orca too. A new window takes well over half a second to show in the
   headless compositor: wait with `Session.wait_for_window`.
+- **`apps/gtk/test-container.sh`, on a Mac, runs the UI tests in a throwaway Linux container** of
+  OrbStack's: this checkout, uncommitted changes too, each test file in a session of its own, all
+  at once: some two minutes, and twenty seconds for one test (`test-container.sh
+  test_tasks.TaskListTest.test_…`). `ORCA=1` as above. Ubuntu 26.04's GTK 4.22, where CI has Arch's.
