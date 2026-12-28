@@ -276,4 +276,21 @@ final class TaskListTests: XCTestCase {
         settle { !garden.shown.contains { $0.row.title == "weed" } }
         XCTAssertEqual(try hint("Beds"), "Expand")
     }
+
+    func testAProjectInReviewAndATrashedTaskHintAtWhatActivatingThemDoes() throws {
+        _ = try core.app.device.addTask(text: "the secret")
+        opened(.tasks).moveToTrash()
+        settle { (try? core.app.device.listTasks(query: "").rows.isEmpty) == true }
+        let trash = shownTasks(.trash)
+        settle { !trash.shown.isEmpty }
+        let secret = try XCTUnwrap(trash.shown.first)
+        XCTAssertEqual(TaskListScreen.hint(of: secret, in: .trash), "Restore")
+        // A project's review comes due a week after it is made, so its row is made here.
+        var item = secret.item
+        item.row.role = "project"
+        let open = LumennaApp.Offered(
+            kind: .openProject, subject: .project, title: "Open Project", sentence: "Open project", destructive: false, primary: true, other: nil, asks: .nothing
+        )
+        XCTAssertEqual(TaskListScreen.hint(of: TaskListModel.Row(item: item, line: nil, actions: [open]), in: .review), "Open Project")
+    }
 }

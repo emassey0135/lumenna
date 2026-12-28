@@ -168,17 +168,17 @@ struct TaskListScreen: View {
         }
     }
 
-    /// What activating a row does, for VoiceOver's hint: a task shows its details, Upcoming's days
-    /// are shown and its blocks shown on their day, and a project's section is folded, or renamed
-    /// with nothing under it, which the core's Enter names (`keyRunsOn`).
+    /// What activating a row does, for VoiceOver's hint: a task shows its details, a block of
+    /// Blocks its every occurrence's form, and Upcoming's days and blocks are shown on their day;
+    /// any other says what the core's Enter does to it (`keyRunsOn`): a project in Review opened,
+    /// a trashed task restored, a section folded.
     static func hint(of row: TaskListModel.Row, in place: LumennaApp.Place) -> String {
         switch (place, row.row.role) {
-        case (.trash, _), (.report, _): ""
         case (.blocks, _): Wording.editsEveryOccurrence
-        case (_, "section"): LumennaApp.keyRunsOn(id: "open", offered: row.actions)?.title ?? ""
-        case (_, "group"): Wording.showsTheDay
-        case (_, "block"): Wording.showsItOnItsDay
-        default: Wording.showsDetails
+        case (.upcoming, "group"): Wording.showsTheDay
+        case (.upcoming, "block"): Wording.showsItOnItsDay
+        case (_, "task") where place != .trash: Wording.showsDetails
+        default: LumennaApp.keyRunsOn(id: "open", offered: row.actions)?.title ?? ""
         }
     }
 
