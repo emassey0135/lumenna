@@ -185,10 +185,16 @@ fn day_block(lumenna: &Lumenna, title: &str, repeat: Option<&str>) {
         .unwrap();
 }
 
+/// The half of today now is in, under way whenever the test runs and short enough to run longer.
+fn half_day_block(lumenna: &Lumenna, title: &str, repeat: Option<&str>) {
+    let at = if jiff::ZonedDateTime::now().hour() < 12 { "00:00" } else { "12:00" };
+    block_at(lumenna, title, at, 720, "today", repeat);
+}
+
 #[test]
 fn a_repeating_block_skips_a_day_and_the_skipped_day_comes_back() {
     let (_directory, lumenna) = open();
-    day_block(&lumenna, "Deep work", Some("every day"));
+    half_day_block(&lumenna, "Deep work", Some("every day"));
     let plan = lumenna.plan(None).unwrap();
     let actions = &plan.blocks[0].actions;
     assert_eq!(titles(actions), ["Assign a Task", "Edit Block", "End Now", "Add 15 Minutes", "Cancel This Day", "Reminders", "Time Zone", "Delete Block"]);
@@ -490,17 +496,17 @@ fn block_at(lumenna: &Lumenna, title: &str, at: &str, minutes: u32, date: &str, 
 #[test]
 fn the_block_under_way_ends_now_or_runs_longer_on_this_day_alone() {
     let (_directory, lumenna) = open();
-    day_block(&lumenna, "All day", Some("every day"));
+    half_day_block(&lumenna, "Half the day", Some("every day"));
     let block = lumenna.plan(None).unwrap().blocks.remove(0);
     let longer = find(&block.actions, "Add 15 Minutes");
     lumenna.act(longer, Answer::Yes).unwrap();
-    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 1440 + 15);
+    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 720 + 15);
     let block = lumenna.plan(None).unwrap().blocks.remove(0);
     lumenna.act(find(&block.actions, "End Now"), Answer::Yes).unwrap();
     let ended = lumenna.plan(None).unwrap().blocks.remove(0);
-    assert!(ended.duration_mins < 1440, "as long as it has run");
+    assert!(ended.duration_mins <= 720, "as long as it has run");
     assert!(ended.changed_for_this_day);
-    assert_eq!(lumenna.plan(Some("tomorrow".to_owned())).unwrap().blocks[0].duration_mins, 1440, "other days untouched");
+    assert_eq!(lumenna.plan(Some("tomorrow".to_owned())).unwrap().blocks[0].duration_mins, 720, "other days untouched");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use jiff::ZonedDateTime;
 use crate::filter::{Context, Expr};
 use crate::id::{SeriesId, TaskId};
 use crate::model::{AssignmentStatus, BlockRef};
-use crate::recur::{Occurrence, RecurError};
+use crate::lived::Span;
 use crate::snapshot::Snapshot;
 use crate::suggestions::{Reason, remaining, suggest_in};
 
@@ -74,10 +74,7 @@ pub struct DayProposal {
 /// hours are filled first, so demanding work goes there, and their worst last; and the plan
 /// stops before the day's capacity is spent, a sitting of a demanding task counting double and
 /// of a light one half. Rating nothing changes nothing.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
+#[must_use]
 pub fn propose_day(
     snapshot: &Snapshot,
     day: jiff::civil::Date,
@@ -85,29 +82,26 @@ pub fn propose_day(
     filters: &BTreeMap<SeriesId, Expr>,
     excluded: &BTreeSet<TaskId>,
     declined: &BTreeSet<(TaskId, SeriesId)>,
-) -> Result<DayProposal, RecurError> {
-    let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
-    occurrences.sort_by_key(|o| (o.start_time, o.series_id));
+) -> DayProposal {
+    let spans = snapshot.lived(day, now);
     let today = now.date();
     let cx = Context::new(snapshot, now);
     // How long each block still has: all of one to come, none of a day gone, what is left of
     // the one under way, by the clock its reminders go by.
-    let usable = |occurrence: &Occurrence| {
+    let usable = |span: &Span| {
         if day < today {
             return 0;
         }
-        let (start, end) = snapshot.span(occurrence, now.time_zone());
-        u32::try_from(end.duration_since(start.max(now.timestamp())).as_mins().max(0)).unwrap_or(0)
+        u32::try_from(span.ends.duration_since(span.starts.max(now.timestamp())).as_mins().max(0)).unwrap_or(0)
     };
-    let to_come: BTreeSet<BlockRef> =
-        occurrences.iter().filter(|o| usable(o) > 0).map(|o| snapshot.occurrence_ref(o)).collect();
+    let to_come: BTreeSet<BlockRef> = spans.iter().filter(|span| usable(span) > 0).map(|span| span.block).collect();
     let mut taken: BTreeSet<TaskId> = excluded.clone();
     // A task with a sitting still to come that day is planned already. One worked earlier and
     // still open is not, nor one whose sitting's block went by, was cancelled or was deleted: a
     // task takes as many sittings as it needs. A block not loaded here may still be to come.
     for assignment in snapshot.assignments.values() {
         if matches!(assignment.status, AssignmentStatus::Planned | AssignmentStatus::InProgress)
-            && snapshot.assignment_date(assignment) == Some(day)
+            && snapshot.block_day(assignment.block_ref, now) == Some(day)
             && (assignment.is_running()
                 || to_come.contains(&assignment.block_ref)
                 || !snapshot.series.contains_key(&assignment.block_ref.series_id()))
@@ -116,28 +110,27 @@ pub fn propose_day(
         }
     }
     let facts = snapshot.facts();
-    let work = crate::energy::work_mins(snapshot, day)?;
+    let work = crate::energy::work_mins(&spans);
     let capacity = crate::energy::capacity(&snapshot.settings, day, work);
-    let spent = crate::energy::spent(snapshot, day);
+    let spent = crate::energy::spent(snapshot, day, now);
     let mut energy_left = capacity.map(|c| c.minutes.saturating_sub(spent));
     // Each block that takes tasks, with the time it has free: the time still to come, less the
     // work already in it.
-    let mut rooms: Vec<(&Occurrence, BlockRef, u32)> = Vec::new();
-    for occurrence in &occurrences {
-        if !occurrence.flags.accepts_tasks {
+    let mut rooms: Vec<(&Span, BlockRef, u32)> = Vec::new();
+    for span in &spans {
+        if !span.occurrence.flags.accepts_tasks {
             continue;
         }
-        let block = snapshot.occurrence_ref(occurrence);
-        let left = remaining(snapshot, block, usable(occurrence), now.timestamp());
+        let left = remaining(snapshot, span.block, usable(span), now.timestamp());
         if left >= SHORTEST_SITTING {
-            rooms.push((occurrence, block, left));
+            rooms.push((span, span.block, left));
         }
     }
     // The best hours are filled first, so demanding work goes there before an ordinary block
     // takes it, and the worst last; the plan is said in the order of the day all the same.
     let place: BTreeMap<BlockRef, usize> = rooms.iter().enumerate().map(|(i, (_, block, _))| (*block, i)).collect();
-    rooms.sort_by_key(|(occurrence, _, _)| {
-        match crate::energy::hours_at(&snapshot.settings, snapshot.series.get(&occurrence.series_id), occurrence.start_time) {
+    rooms.sort_by_key(|(_, block, _)| {
+        match crate::energy::hours_of(snapshot, *block, now.time_zone()) {
             Some(crate::energy::Hours::Best) => 0,
             None => 1,
             Some(crate::energy::Hours::Worst) => 2,
@@ -148,8 +141,8 @@ pub fn propose_day(
     let room_for = |task: &crate::model::Task, from: usize| {
         rooms[from..]
             .iter()
-            .filter(|(o, _, _)| !declined.contains(&(task.id, o.series_id)))
-            .filter(|(o, _, _)| filters.get(&o.series_id).is_none_or(|filter| filter.matches(task, &cx)))
+            .filter(|(_, block, _)| !declined.contains(&(task.id, block.series_id())))
+            .filter(|(_, block, _)| filters.get(&block.series_id()).is_none_or(|filter| filter.matches(task, &cx)))
             .map(|(_, _, left)| *left)
             .max()
             .unwrap_or(0)
@@ -157,13 +150,13 @@ pub fn propose_day(
     // What each task has been given so far: its sittings and their minutes.
     let mut given: BTreeMap<TaskId, (u32, u32)> = BTreeMap::new();
     let mut proposal = DayProposal::default();
-    for (index, &(occurrence, block, mut left)) in rooms.iter().enumerate() {
-        let filter = filters.get(&occurrence.series_id);
+    for (index, &(span, block, mut left)) in rooms.iter().enumerate() {
+        let filter = filters.get(&span.occurrence.series_id);
         for suggestion in suggest_in(snapshot, filter, block, left, now, usize::MAX) {
             if left < SHORTEST_SITTING {
                 break;
             }
-            if taken.contains(&suggestion.task) || declined.contains(&(suggestion.task, occurrence.series_id)) {
+            if taken.contains(&suggestion.task) || declined.contains(&(suggestion.task, span.occurrence.series_id)) {
                 continue;
             }
             // What cannot be finished yet is not planned; it is still offered by hand.
@@ -253,7 +246,7 @@ pub fn propose_day(
             Some(_) => {}
         }
     }
-    Ok(proposal)
+    proposal
 }
 
 /// What `task` still needs, having had `spent` minutes: what is left of its estimate, or

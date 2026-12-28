@@ -28,20 +28,25 @@ pub(crate) fn task_title(snapshot: &Snapshot, sitting: &BlockAssignment) -> Stri
 }
 
 /// A day's blocks and what is assigned to them, as it stands at `now`: what a day's screen
-/// shows and `lum plan` says.
+/// shows and `lum plan` says. Which blocks are in it, and when each starts and ends, is
+/// `lumenna_core::lived`'s, on this device's clock. A block whose days cannot be worked out is not among them, and a
+/// notice names it.
 ///
 /// # Errors
 ///
-/// If a block's rule cannot be expanded.
+/// Never; a `Result` as every listing is.
 pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) -> Result<Plan> {
-    let occurrences = snapshot.day(day)?;
+    let zone = now.time_zone();
+    let held = snapshot.spans(&(day..=day), zone);
+    let spans = held.on(day, now);
 
     let mut assignment_row = 0;
     let mut blocks = Vec::new();
-    for (index, occurrence) in occurrences.iter().enumerate() {
+    for (index, span) in spans.iter().enumerate() {
+        let occurrence = &span.occurrence;
         let series = snapshot.series.get(&occurrence.series_id);
-        let block_ref = series.map(|s| occurrence.block_ref(s));
-        let assigned = block_ref.map(|block| assigned_to(snapshot, block)).unwrap_or_default();
+        let (starts, ends) = span.local(zone);
+        let assigned = assigned_to(snapshot, span.block);
 
         let assignments = assigned
             .iter()
@@ -79,9 +84,9 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
 
         let when = if day != now.date() {
             ""
-        } else if occurrence.is_over_at(now.time()) {
+        } else if span.ends <= now.timestamp() {
             "past"
-        } else if occurrence.start_time <= now.time() {
+        } else if span.starts <= now.timestamp() {
             "now"
         } else {
             "upcoming"
@@ -90,9 +95,11 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             row: to_u32(index + 1),
             id: format!("{}@{}", occurrence.series_id, occurrence.date),
             series: occurrence.series_id.to_string(),
+            date: starts.date().to_string(),
             title: occurrence.title.clone(),
-            start: time_text(occurrence.start_time),
-            end: time_text(occurrence.end_time()),
+            start: time_text(starts.time()),
+            end: time_text(ends.time()),
+            own_start: (!span.is_at_its_own_time(zone)).then(|| time_text(occurrence.start_time)),
             duration_mins: occurrence.duration_mins,
             kind: kind_word(occurrence.kind).to_owned(),
             when: when.to_owned(),
@@ -106,7 +113,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             swatch: crate::types::Swatch::of(series.and_then(|s| s.color.as_deref())),
             emoji: lumenna_core::emoji::shown(series.and_then(|s| s.emoji.as_deref())),
             timezone: series.and_then(|s| s.timezone.as_ref()).map(ToString::to_string),
-            hours: lumenna_core::energy::hours_at(&snapshot.settings, series, occurrence.start_time).map(|h| h.as_str().to_owned()),
+            hours: lumenna_core::energy::hours_at(&snapshot.settings, series, starts.time()).map(|h| h.as_str().to_owned()),
             notes: series.map(|s| s.notes.clone()).unwrap_or_default(),
             details: Vec::new(),
             actions: Vec::new(),
@@ -125,22 +132,28 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             .count()
     });
     let timeline = timeline(
-        &occurrences,
+        &spans.iter().map(|span| span.minutes(day, zone).0).collect::<Vec<_>>(),
+        &held.taken(day),
         snapshot.settings.day_window,
-        (day == now.date()).then(|| now.time()),
+        // Inside a block, that block is where now is, and says so in its `when`.
+        (day == now.date() && !spans.iter().any(|span| span.holds(now.timestamp()))).then(|| now.time()),
     );
     let mut cancelled: Vec<CancelledBlock> = snapshot
         .exceptions
         .values()
-        .filter(|e| e.original_date == day && e.action == ExceptionAction::Cancelled)
-        .filter_map(|e| snapshot.series.get(&e.series_id))
-        .filter(|series| series.deleted_at.is_none())
-        .map(|series| CancelledBlock {
-            series: series.id.to_string(),
-            title: series.title.clone(),
-            start: time_text(series.start_time),
-            details: vec!["cancelled for this day".to_owned()],
-            actions: Vec::new(),
+        .filter(|e| e.action == ExceptionAction::Cancelled)
+        .filter_map(|e| snapshot.series.get(&e.series_id).map(|series| (series, e.original_date)))
+        .filter(|(series, _)| series.deleted_at.is_none())
+        .filter_map(|(series, date)| {
+            let starts = snapshot.block_starts(series.reference(date), zone)?;
+            (starts.date() == day).then(|| CancelledBlock {
+                series: series.id.to_string(),
+                date: date.to_string(),
+                title: series.title.clone(),
+                start: time_text(starts.time()),
+                details: vec!["cancelled for this day".to_owned()],
+                actions: Vec::new(),
+            })
         })
         .collect();
     cancelled.sort_by(|a, b| (&a.start, &a.title).cmp(&(&b.start, &b.title)));
@@ -152,7 +165,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             crate::words::capitalised(&lumenna_core::time::day_words(day, now.date())),
             count_line(blocks.len(), "block")
         ),
-        notices: Vec::new(),
+        notices: held.unreadable.iter().map(|series| left_out_words(snapshot, *series)).collect(),
         date: day.to_string(),
         count: to_u32(blocks.len()),
         summary: summary(&blocks, overdue, energy),
@@ -167,6 +180,15 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
     let what_now = what_now_offered(snapshot, now);
     crate::actions::fill_plan(&mut plan, &carries, what_now);
     Ok(plan)
+}
+
+/// What a day says of a block left out of it, since no device can work out which days it repeats
+/// on: a rule that does not read, or one begun centuries ago.
+fn left_out_words(snapshot: &Snapshot, series: lumenna_core::id::SeriesId) -> String {
+    format!(
+        "{} is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.",
+        crate::reminders::target_name(snapshot, lumenna_core::model::ReminderTarget::Block(series))
+    )
 }
 
 /// One block series: what an editor starts from.
@@ -255,54 +277,42 @@ pub fn blocks(snapshot: &Snapshot, today: jiff::civil::Date) -> Result<Rows> {
 /// row for every one would be noise.
 const FREE_THRESHOLD_MINS: i64 = 15;
 
-/// The day as it is lived: blocks, the free time around them within the day's window, and
-/// where now falls.
+/// The day as it is lived: the blocks starting at `starts` (in minutes from its midnight), the time
+/// within its window none of `taken` has, and where now falls, given outside every block.
 fn timeline(
-    occurrences: &[lumenna_core::recur::Occurrence],
+    starts: &[i64],
+    taken: &[(i64, i64)],
     window: (jiff::civil::Time, jiff::civil::Time),
     now: Option<jiff::civil::Time>,
 ) -> Vec<PlanItem> {
-    let mut items: Vec<(i64, PlanItem)> = Vec::new();
-    let (day_start, day_end) = (minutes_of(window.0), minutes_of(window.1));
-    let mut free_from = day_start;
-    let free = |from: i64, to: i64, items: &mut Vec<(i64, PlanItem)>| {
-        if to - from >= FREE_THRESHOLD_MINS {
+    let mut items: Vec<(i64, PlanItem)> =
+        starts.iter().enumerate().map(|(index, start)| (*start, PlanItem::Block { row: to_u32(index + 1) })).collect();
+    let (mut free_from, day_end) = (minutes_of(window.0), minutes_of(window.1));
+    // Overlapping blocks leave no gap between them; only time after the latest end so far is free.
+    for (from, to) in taken.iter().copied().chain([(day_end, day_end)]) {
+        let until = from.min(day_end);
+        if until - free_from >= FREE_THRESHOLD_MINS {
+            let minutes = u32::try_from(until - free_from).unwrap_or(u32::MAX);
             items.push((
-                from,
+                free_from,
                 PlanItem::Free {
-                    start: clock(from),
-                    end: clock(to),
-                    minutes: u32::try_from(to - from).unwrap_or(u32::MAX),
+                    start: clock(free_from),
+                    end: clock(until),
+                    minutes,
                     title: "Free".to_owned(),
-                    details: vec![crate::words::duration(u32::try_from(to - from).unwrap_or(u32::MAX))],
+                    details: vec![crate::words::duration(minutes)],
                     actions: Vec::new(),
                 },
             ));
         }
-    };
-    for (index, occurrence) in occurrences.iter().enumerate() {
-        let start = minutes_of(occurrence.start_time);
-        // Overlapping blocks leave no gap between them; only time after the latest end so
-        // far is free.
-        free(free_from, start.min(day_end), &mut items);
-        items.push((start, PlanItem::Block { row: to_u32(index + 1) }));
-        let end = start + i64::from(occurrence.duration_mins);
-        free_from = free_from.max(end);
+        free_from = free_from.max(to);
     }
-    free(free_from, day_end, &mut items);
-
     if let Some(now) = now {
-        let at = minutes_of(now);
-        // Inside a block, that block is where now is, and says so in its `when`.
-        let inside = occurrences.iter().any(|o| {
-            let start = minutes_of(o.start_time);
-            start <= at && at < start + i64::from(o.duration_mins)
-        });
-        if !inside {
-            let position = items.iter().position(|(start, _)| *start > at).unwrap_or(items.len());
-            items.insert(position, (at, PlanItem::Now { time: clock(at), title: "Now".to_owned() }));
-        }
+        // After whatever starts at this very minute.
+        items.push((minutes_of(now), PlanItem::Now { time: clock(minutes_of(now)), title: "Now".to_owned() }));
     }
+    // Stable, so what starts together keeps the order it was put in.
+    items.sort_by_key(|(at, _)| *at);
     items.into_iter().map(|(_, item)| item).collect()
 }
 
@@ -385,30 +395,27 @@ pub enum Now {
 }
 
 /// Where `now` falls in its day.
-pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Now> {
-    let at = minutes_of(now.time());
-    let mut day = snapshot.day(now.date())?;
-    day.sort_by_key(|o| o.start_time);
-    if let Some(current) = day.iter().find(|o| {
-        let start = minutes_of(o.start_time);
-        start <= at && at < start + i64::from(o.duration_mins)
-    }) {
-        let left = minutes_of(current.start_time) + i64::from(current.duration_mins) - at;
-        return Ok(Now::Block(current.clone(), u32::try_from(left).unwrap_or(0)));
+#[must_use]
+pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Now {
+    let day = snapshot.lived(now.date(), now);
+    if let Some(current) = day.iter().find(|span| span.holds(now.timestamp())) {
+        // A minute begun is still left.
+        let left = u64::try_from(current.ends.duration_since(now.timestamp()).as_secs()).unwrap_or(0).div_ceil(60);
+        return Now::Block(current.occurrence.clone(), u32::try_from(left).unwrap_or(u32::MAX));
     }
-    let next = day.iter().map(|o| minutes_of(o.start_time)).filter(|start| *start > at).min();
+    let at = minutes_of(now.time());
+    let next = day.iter().filter(|span| span.starts > now.timestamp()).map(|span| span.minutes(now.date(), now.time_zone()).0).min();
     // With nothing after, free time runs to the day's end, or past it to midnight.
     let window = minutes_of(snapshot.settings.day_window.1);
     let end = next.unwrap_or(if at < window { window } else { 24 * 60 });
-    Ok(Now::Free(u32::try_from(end - at).unwrap_or(0), next.is_some()))
+    Now::Free(u32::try_from(end - at).unwrap_or(0), next.is_some())
 }
 
 /// Whether today offers the question now: not inside a block that takes no tasks.
 pub fn what_now_offered(snapshot: &Snapshot, now: &ZonedDateTime) -> bool {
     match where_now(snapshot, now) {
-        Ok(Now::Block(occurrence, _)) => occurrence.flags.accepts_tasks,
-        Ok(Now::Free(minutes, _)) => minutes >= SHORTEST_SITTING,
-        Err(_) => false,
+        Now::Block(occurrence, _) => occurrence.flags.accepts_tasks,
+        Now::Free(minutes, _) => minutes >= SHORTEST_SITTING,
     }
 }
 
@@ -433,7 +440,7 @@ pub const WORK_BLOCK_DAYS: u32 = 7;
 ///
 /// # Errors
 ///
-/// If a block's rule cannot be expanded.
+/// Never; a `Result` as every listing is.
 pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now: &ZonedDateTime) -> Result<WorkBlocks> {
     let days = days.clamp(1, 31);
     let mut blocks = Vec::new();
@@ -442,8 +449,9 @@ pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now
         let plan = plan(snapshot, day, now)?;
         blocks.extend(plan.blocks.into_iter().filter(|block| block.accepts_tasks).map(|block| WorkBlock {
             assigned: to_u32(block.assignments.len()),
+            // For one under way since last night, not the day asked of.
+            date: block.date,
             id: block.id,
-            date: plan.date.clone(),
             title: block.title,
             start: block.start,
             end: block.end,
@@ -458,6 +466,19 @@ pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now
         days,
         blocks,
     })
+}
+
+/// How sittings name the block `id`, `<series>@<date>`, names; none for one not here.
+#[must_use]
+pub fn block_named(snapshot: &Snapshot, id: &str) -> Option<BlockRef> {
+    let (series, date) = id.split_once('@')?;
+    Some(snapshot.series.get(&series.parse().ok()?)?.reference(date.parse().ok()?))
+}
+
+/// The day the block `id` (`<series>@<date>`) names starts on, by `now`'s clock.
+#[must_use]
+pub fn starts_on(snapshot: &Snapshot, id: &str, now: &ZonedDateTime) -> Option<jiff::civil::Date> {
+    Some(snapshot.block_starts(block_named(snapshot, id)?, now.time_zone())?.date())
 }
 
 /// How sittings name an occurrence: a day of a repeating block, or a one-off block itself.

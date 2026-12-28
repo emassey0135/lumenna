@@ -78,6 +78,9 @@ pub enum ModelError {
     /// A block was given a zero duration.
     #[error("a block must last at least one minute")]
     ZeroDuration,
+    /// A block was given a length past [`BlockSeries::LONGEST_MINS`].
+    #[error("a block can last at most {} hours", BlockSeries::LONGEST_MINS / 60)]
+    TooLong,
 }
 
 /// An IANA time zone identifier, as stored.

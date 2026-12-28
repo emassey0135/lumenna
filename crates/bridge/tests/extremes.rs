@@ -94,6 +94,8 @@ fn block() -> impl Strategy<Value = BlockSeries> {
     let kinds = vec![BlockKind::Work, BlockKind::Break, BlockKind::Event];
     ((day(), proptest::option::of(day())), clock(), minutes(), proptest::option::of(minutes()), rule(), zone(), select(kinds)).prop_map(
         |((start, end), at, length, least, rrule, timezone, kind)| BlockSeries {
+            // Longer than one may be made: an older build could make it, and it is kept.
+            duration_mins: length,
             min_duration_mins: least,
             // A rule is walked from its first day, and refused after enough steps: a repeating
             // block of the year one is slow, never a crash, and would hide what the rest do.
@@ -101,7 +103,7 @@ fn block() -> impl Strategy<Value = BlockSeries> {
             end_date: if rrule.is_some() { end } else { Some(start) },
             rrule,
             timezone,
-            ..BlockSeries::one_off("Deep work", kind, start, at, length).unwrap()
+            ..BlockSeries::one_off("Deep work", kind, start, at, 60).unwrap()
         },
     )
 }
@@ -359,7 +361,8 @@ fn a_block_of_several_days_is_said_to_end_when_it_does() {
     let mut snapshot = Snapshot::default();
     let now = now();
     let four_days_ago = now.date().checked_sub(jiff::Span::new().days(4)).unwrap();
-    let camp = BlockSeries::one_off("Camp", BlockKind::Event, four_days_ago, time(11, 0, 0, 0), 4 * 24 * 60).unwrap();
+    let day = BlockSeries::one_off("Camp", BlockKind::Event, four_days_ago, time(11, 0, 0, 0), 24 * 60).unwrap();
+    let camp = BlockSeries { duration_mins: 4 * 24 * 60, ..day };
     snapshot.settings.default_block_reminders = vec![Trigger::at(ReminderAnchor::BlockEnd)];
     snapshot.series.insert(camp.id, camp);
     let later = now.checked_add(jiff::SignedDuration::from_hours(2)).unwrap();

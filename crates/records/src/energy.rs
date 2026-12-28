@@ -138,7 +138,9 @@ pub fn lightens(snapshot: &lumenna_core::snapshot::Snapshot, now: &jiff::ZonedDa
     let window = lumenna_core::time::minutes_of_day(snapshot.settings.day_window.1).max(24 * 60);
     lumenna_core::energy::checked_in(&snapshot.settings, now.date()) == Some(Energy::Low)
         && lumenna_core::reflow::propose_reflow(snapshot, now, window, &[])
-            .is_ok_and(|p| p.changes.iter().any(|c| matches!(c, lumenna_core::reflow::Proposed::Lighten { .. })))
+            .changes
+            .iter()
+            .any(|c| matches!(c, lumenna_core::reflow::Proposed::Lighten { .. }))
 }
 
 /// How the day's energy stands, for a glance, the details of a day and an assistant: "Low

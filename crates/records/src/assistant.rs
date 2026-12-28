@@ -289,7 +289,7 @@ const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only onc
 
 const OPERATIONS: &[Op] = &[
     read("list_tasks", "List Tasks", C::Tasks, &["tasks", "to do", "overdue", "due"], &[
-        Param("query", "Filter", K::Query, true, "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, or `search: words`; empty for every open task."),
+        Param("query", "Filter", K::Query, true, "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task."),
     ], "Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits."),
     read("search_tasks", "Search Tasks", C::Tasks, &["find", "search"], &[
         Param("text", "Words", K::Text, false, "Words to search titles and notes for."),

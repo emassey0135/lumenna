@@ -79,9 +79,63 @@ fn iso_moment(word: &Word) -> Option<(civil::Date, civil::Time)> {
     Some((date.parse().ok()?, civil::time(time.hour(), time.minute(), 0, 0)))
 }
 
-/// Matches a day phrase starting at `at`.
+/// Matches a day phrase starting at `at`; none for a day counted in something this grammar has no
+/// days of ([`counted_elsewhere`]).
 #[must_use]
 pub fn parse_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
+    read_date(words, at).filter(|(_, used)| !date_is_counted(words, at, *used))
+}
+
+/// How many words from `at` count a day in something this grammar has no days of: "every last day
+/// of the quarter", "every 1st of january", "last friday of the month", "friday of next week".
+/// Read without what it is counted in, each would be another day than the one meant (every
+/// month's last, yesterday), so it is no date, for whoever reads the line to say whole.
+pub(crate) fn counted_elsewhere(words: &[Word], at: usize) -> Option<usize> {
+    let used = match read_recurrence(words, at) {
+        Some((spec, _, used)) => repetition_is_counted(words, at, &spec, used).then_some(used),
+        None => read_date(words, at).and_then(|(_, used)| date_is_counted(words, at, used).then_some(used)),
+    }?;
+    Some(used + counted_in(words, at + used).unwrap_or(0))
+}
+
+/// Whether the day read from the `used` words at `at` is one of something after it.
+fn date_is_counted(words: &[Word], at: usize, used: usize) -> bool {
+    let word = &words[at];
+    let last = word.is("last");
+    if last && at > 1 && words[at - 1].is("the") && words[at - 2].is("on") {
+        // "on the last day", after a repetition that was not read.
+        return true;
+    }
+    (last || word.any_of(&["this", "next"]) || (weekday_of(&word.lower).is_some() && !is_ambiguous_weekday(&word.lower)))
+        && counted_in(words, at + used).is_some()
+}
+
+/// Whether the repetition read from the `used` words at `at` counts days, and counts them in
+/// something after it that is not the month: "every last day", "every 15th", "every 1st day".
+fn repetition_is_counted(words: &[Word], at: usize, spec: &RecurrenceSpec, used: usize) -> bool {
+    let nth_unit = || used > 2 && ordinal(&words[at + used - 2].lower).is_some() && words[at + used - 2].lower.parse::<i64>().is_err();
+    (matches!(spec, RecurrenceSpec::Monthly { day: Some(_), .. }) || nth_unit()) && counted_in(words, at + used).is_some()
+}
+
+/// How many words at `at` say what the day before them is counted in: "of" with whatever it is of
+/// ("of the quarter", "of next week"), or "in" with a period ("in december"), since "in the office"
+/// is where.
+fn counted_in(words: &[Word], at: usize) -> Option<usize> {
+    const PERIODS: &[&str] = &["week", "month", "quarter", "term", "semester", "season", "half", "year", "decade"];
+    let of = words.get(at)?.is("of");
+    if !of && !words[at].is("in") {
+        return None;
+    }
+    let mut index = at + 1;
+    while words.get(index).is_some_and(|w| w.any_of(&["the", "this", "next", "last", "each", "every", "other"])) {
+        index += 1;
+    }
+    let period = words.get(index)?;
+    (of || period.any_of(PERIODS) || month_of(&period.lower).is_some()).then_some(index + 1 - at)
+}
+
+/// [`parse_date`], whatever follows it.
+fn read_date(words: &[Word], at: usize) -> Option<(DateSpec, usize)> {
     let word = words.get(at)?;
 
     if word.any_of(&["today", "tonight"]) {
@@ -278,8 +332,15 @@ pub(crate) fn clock(text: &str) -> Option<civil::Time> {
 /// The trailing `!` is Todoist's, and the distinction is kept: `every day` advances from
 /// the scheduled date and can fall behind, `every! day` advances from when you actually
 /// finished.
+///
+/// None for days counted in anything but a month ([`counted_elsewhere`]).
 #[must_use]
 pub fn parse_recurrence(words: &[Word], at: usize) -> Option<(RecurrenceSpec, bool, usize)> {
+    read_recurrence(words, at).filter(|(spec, _, used)| !repetition_is_counted(words, at, spec, *used))
+}
+
+/// [`parse_recurrence`], whatever follows it.
+fn read_recurrence(words: &[Word], at: usize) -> Option<(RecurrenceSpec, bool, usize)> {
     let word = words.get(at)?;
     if !word.any_of(&["every", "each"]) {
         // "daily", "weekly" and friends stand alone.

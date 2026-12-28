@@ -232,6 +232,13 @@ pub fn parse_quick_add(input: &str, known: &Known) -> QuickAdd {
             index += 3;
             continue;
         }
+        // A day counted in something there are no days of here, "every last day of the quarter":
+        // the title's, and said whole, never read as the nearest thing to it.
+        if let Some(used) = crate::date::counted_elsewhere(&tokens, index) {
+            out.unparsed.push(spanned_text(input, word.start, tokens[index + used - 1].end));
+            index += used;
+            continue;
+        }
         // `from monday` and `by friday`: a start and a deadline, each a day alone, before the
         // due date can take the day for itself. Either word before anything else is the title's,
         // as is "from sun": it says a day in "by sun", and what to keep out of after "from".

@@ -40,7 +40,7 @@ abstract class LumennaFunctions : AppFunctionService() {
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits.")
     suspend fun listTasks(
-        @AppFunctionInstruction("A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, or `search: words`; empty for every open task.")
+        @AppFunctionInstruction("A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.")
         query: String? = null,
     ): Listing =
         Assistant.listing(assist("list_tasks", Assistant.text("query", query)))

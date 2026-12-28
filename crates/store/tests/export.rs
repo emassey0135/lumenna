@@ -301,7 +301,7 @@ fn a_restored_routine_still_shows_in_later_years() {
     }
     let mut reopened = Store::open(&path).unwrap();
     reopened.load_year(2027).unwrap();
-    let day = reopened.snapshot().0.day(date(2027, 1, 5)).unwrap();
+    let day = reopened.snapshot().0.day(date(2027, 1, 5));
     assert!(day.iter().any(|o| o.title == "Deep work"), "{day:?}");
 }
 

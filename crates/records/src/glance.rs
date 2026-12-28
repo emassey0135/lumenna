@@ -10,10 +10,8 @@
 
 use std::collections::BTreeSet;
 
-use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime};
-use lumenna_core::model::{BlockRef, BlockSeries};
-use lumenna_core::recur::Occurrence;
+use lumenna_core::lived::{Span, Spans};
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +28,7 @@ pub struct GlanceBlock {
     pub id: String,
     /// Its name.
     pub title: String,
-    /// When it starts, `HH:MM`, for the platform's clock.
+    /// When it starts, `HH:MM`, on this device's clock, for the platform's way of saying it.
     pub start: String,
     /// When it ends, `HH:MM`.
     pub end: String,
@@ -205,8 +203,9 @@ pub fn watch_tile() -> GlanceWidget {
 /// If a day's blocks cannot be worked out.
 pub fn timeline(snapshot: &Snapshot, now: &ZonedDateTime, until: Timestamp) -> Result<Vec<GlanceMoment>> {
     let last = until.to_zoned_datetime(now.time_zone().clone()).date();
-    let spans = spans(snapshot, now, last)?;
-    let mut changes: BTreeSet<Timestamp> = spans.iter().flat_map(|span| [span.starts, span.ends]).collect();
+    // From two days before, for a timer left running in a block that is over.
+    let spans = snapshot.spans(&(now.date().saturating_sub(jiff::Span::new().days(2))..=last), now.time_zone());
+    let mut changes: BTreeSet<Timestamp> = spans.all.iter().flat_map(|span| [span.starts, span.ends]).collect();
     let mut day = now.date();
     while let Ok(next) = day.tomorrow() {
         let Ok(midnight) = next.to_zoned_datetime(now.time_zone().clone()) else { break };
@@ -249,20 +248,17 @@ pub fn empty(now: &ZonedDateTime) -> GlanceMoment {
     }
 }
 
-/// The glance at `now`, its blocks among `spans`.
-fn moment(snapshot: &Snapshot, spans: &[Span<'_>], now: &ZonedDateTime) -> Result<GlanceMoment> {
+/// The glance at `now`, its blocks among `spans`: the day's as Today has them.
+fn moment(snapshot: &Snapshot, spans: &Spans, now: &ZonedDateTime) -> Result<GlanceMoment> {
     let today = now.date();
     let at = now.timestamp();
-    let current = spans.iter().find(|span| span.starts <= at && at < span.ends);
-    // What is still to start today, by this device's day, whatever zone a block is held to.
-    let upcoming: Vec<&Span<'_>> = spans
-        .iter()
-        .filter(|span| span.starts > at && span.starts.to_zoned_datetime(now.time_zone().clone()).date() == today)
-        .collect();
+    let day = spans.on(today, now);
+    let current = day.iter().find(|span| span.holds(at));
+    let upcoming: Vec<&Span> = day.iter().filter(|span| span.starts > at).collect();
     let timer = snapshot.assignments.values().find_map(|a| {
         let since = a.running_since?;
         let counting_from = since.saturating_sub(jiff::SignedDuration::from_mins(i64::from(a.accumulated_mins))).ok()?;
-        let in_block = spans.iter().find(|span| span.block == a.block_ref);
+        let in_block = spans.all.iter().find(|span| span.block == a.block_ref);
         Some(GlanceTimer {
             sitting: a.id.to_string(),
             task: snapshot.tasks.get(&a.task_id).map(|t| t.title.clone()).unwrap_or_default(),
@@ -300,8 +296,8 @@ fn moment(snapshot: &Snapshot, spans: &[Span<'_>], now: &ZonedDateTime) -> Resul
     Ok(GlanceMoment {
         at: now.timestamp().to_string(),
         date: today.to_string(),
-        current: current.map(|span| span.shown(snapshot)),
-        next: upcoming.first().map(|span| span.shown(snapshot)),
+        current: current.map(|span| shown(snapshot, span, now.time_zone())),
+        next: upcoming.first().map(|span| shown(snapshot, span, now.time_zone())),
         timer,
         due: count(tasks.len()),
         overdue: count(tasks.iter().filter(|t| t.overdue).count()),
@@ -311,54 +307,21 @@ fn moment(snapshot: &Snapshot, spans: &[Span<'_>], now: &ZonedDateTime) -> Resul
     })
 }
 
-/// A block's occurrence with when it starts and ends, as instants, made as its reminders are: its
-/// start in the zone it is held to, else `now`'s, through `remind::instant`, and its end its
-/// start plus its minutes. So one that runs past midnight ends the next day, and one across a
-/// change of the clocks keeps its real length; read from its `HH:MM` end, either ended before it
-/// began. What a glance changes at and what it says is under way are both read from this.
-struct Span<'a> {
-    series: &'a BlockSeries,
-    occurrence: Occurrence,
-    block: BlockRef,
-    starts: Timestamp,
-    ends: Timestamp,
-}
-
-/// Every block that can be under way or start from `now` to the end of `last`, as it is lived:
-/// from two days before, for one that runs past midnight in a zone behind this one, to the day
-/// after, for one held to a zone ahead.
-fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Result<Vec<Span<'a>>> {
-    let first = now.date().saturating_sub(jiff::Span::new().days(2));
-    let last = last.saturating_add(jiff::Span::new().days(1));
-    let mut spans: Vec<Span<'a>> = snapshot
-        .occurrences(&(first..=last))?
-        .into_iter()
-        .filter_map(|occurrence| {
-            let series = snapshot.series.get(&occurrence.series_id)?;
-            let (starts, ends) = snapshot.span(&occurrence, now.time_zone());
-            Some(Span { series, block: occurrence.block_ref(series), occurrence, starts, ends })
-        })
-        .collect();
-    // Stable, so blocks starting together keep the day's order.
-    spans.sort_by_key(|span| span.starts);
-    Ok(spans)
-}
-
-impl Span<'_> {
-    /// The block as a glance shows it.
-    fn shown(&self, snapshot: &Snapshot) -> GlanceBlock {
-        GlanceBlock {
-            id: format!("{}@{}", self.occurrence.series_id, self.occurrence.date),
-            title: self.occurrence.title.clone(),
-            start: crate::words::time_text(self.occurrence.start_time),
-            end: crate::words::time_text(self.occurrence.end_time()),
-            starts_at: self.starts.to_string(),
-            ends_at: self.ends.to_string(),
-            kind: crate::plan::kind_word(self.occurrence.kind).to_owned(),
-            colour: self.series.color.clone(),
-            emoji: lumenna_core::emoji::shown(self.series.emoji.as_deref()),
-            tasks: crate::plan::assigned_to(snapshot, self.block).into_iter().map(|a| crate::plan::task_title(snapshot, a)).collect(),
-        }
+/// A block as a glance shows it, its times by `zone`'s clock.
+fn shown(snapshot: &Snapshot, span: &Span, zone: &jiff::tz::TimeZone) -> GlanceBlock {
+    let series = snapshot.series.get(&span.occurrence.series_id);
+    let (starts, ends) = span.local(zone);
+    GlanceBlock {
+        id: format!("{}@{}", span.occurrence.series_id, span.occurrence.date),
+        title: span.occurrence.title.clone(),
+        start: crate::words::time_text(starts.time()),
+        end: crate::words::time_text(ends.time()),
+        starts_at: span.starts.to_string(),
+        ends_at: span.ends.to_string(),
+        kind: crate::plan::kind_word(span.occurrence.kind).to_owned(),
+        colour: series.and_then(|s| s.color.clone()),
+        emoji: lumenna_core::emoji::shown(series.and_then(|s| s.emoji.as_deref())),
+        tasks: crate::plan::assigned_to(snapshot, span.block).into_iter().map(|a| crate::plan::task_title(snapshot, a)).collect(),
     }
 }
 

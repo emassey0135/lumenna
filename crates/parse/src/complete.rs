@@ -16,6 +16,7 @@
 //! screen reader you cannot tell two kinds of candidate apart by styling — only by what is
 //! said — so [`Candidate::label`] carries the noun and every affordance announces it.
 
+use lumenna_core::energy::Energy;
 use lumenna_core::model::Priority;
 use lumenna_core::state::State;
 
@@ -204,13 +205,18 @@ fn bare(
                         state.keyword(),
                     ));
                 }
-                for word in ["today", "due before:", "due after:", "starts:", "starts before:", "deadline:", "deadline before:", "assigned:", "search:"] {
+                for word in ["today", "due before:", "due after:", "starts:", "starts before:", "deadline:", "deadline before:", "assigned:", "energy: low", "energy: medium", "energy: high", "no energy", "search:"] {
                     out.push(Candidate::new(CandidateKind::Keyword, word, word));
                 }
             }
             Expected::Date => {
                 for word in DATE_WORDS {
                     out.push(Candidate::new(CandidateKind::Date, *word, word));
+                }
+            }
+            Expected::Energy => {
+                for energy in Energy::ALL {
+                    out.push(Candidate::new(CandidateKind::Keyword, energy.as_str(), energy.as_str()));
                 }
             }
             Expected::Operator => {

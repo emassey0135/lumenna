@@ -39,20 +39,13 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
     let Some((block, year)) = snapshot.series.get(&series).map(|s| s.place(date)) else { return Vec::new() };
     let facts = snapshot.facts();
     let cx = Context::new(snapshot, now);
-    let ends = snapshot
-        .day(date)
-        .ok()
-        .and_then(|day| day.into_iter().find(|o| o.series_id == series))
-        .map_or(date.at(23, 59, 0, 0), |o| o.ends());
-    let last = date.checked_add(jiff::Span::new().days(DAYS_AHEAD)).unwrap_or(date);
-    let mut later: Vec<_> = snapshot
-        .occurrences(&(date..=last))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|o| o.flags.accepts_tasks && o.starts() >= ends)
-        .filter(|o| snapshot.series.get(&o.series_id).is_some_and(|s| s.deleted_at.is_none()))
-        .collect();
-    later.sort_by_key(|o| (o.date, o.start_time, o.series_id));
+    let zone = now.time_zone();
+    let Some((starts, ends)) = snapshot.block_span(block, zone) else { return Vec::new() };
+    // By the days and hours they are lived in, on this device's clock.
+    let day = starts.to_zoned_datetime(zone.clone()).date();
+    let last = day.saturating_add(jiff::Span::new().days(DAYS_AHEAD));
+    let mut later = snapshot.spans(&(day..=last), zone).all;
+    later.retain(|span| span.occurrence.flags.accepts_tasks && span.starts >= ends);
     let mut sittings: Vec<_> = snapshot
         .assignments
         .values()
@@ -74,17 +67,18 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
         let left = planned - had.mins;
         let to = later
             .iter()
-            .find(|o| {
-                snapshot.series.get(&o.series_id).is_some_and(|s| match s.task_filter.as_deref().map(str::trim) {
+            .find(|span| {
+                snapshot.series.get(&span.occurrence.series_id).is_some_and(|s| match s.task_filter.as_deref().map(str::trim) {
                     None | Some("") => true,
                     Some(text) => resolve::query(snapshot, text).is_ok_and(|expr| expr.matches(task, &cx)),
                 })
             })
-            .and_then(|o| {
+            .and_then(|span| {
+                let o = &span.occurrence;
                 let (target, year) = snapshot.series.get(&o.series_id)?.place(o.date);
                 let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins, now.timestamp());
                 let title = snapshot.series.get(&o.series_id).map(|s| s.title.clone()).unwrap_or_default();
-                Some((target, year, o.date, title, left.saturating_sub(room)))
+                Some((target, year, span.day(zone), title, left.saturating_sub(room)))
             });
         offered.push(Offer {
             assignment: sitting.id,

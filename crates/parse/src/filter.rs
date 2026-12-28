@@ -20,6 +20,7 @@
 //! token kinds that would have been valid, [`crate::complete`] is built on it, and it is
 //! produced deliberately rather than inferred from a combinator's internals.
 
+use lumenna_core::energy::Energy;
 use lumenna_core::filter::{DueFilter, Expr, Predicate, Sort};
 use lumenna_core::state::State;
 use lumenna_core::suggest;
@@ -47,6 +48,8 @@ pub enum Expected {
     Keyword,
     /// A date phrase.
     Date,
+    /// A level of energy: `low`, `medium` or `high`.
+    Energy,
     /// Free text to search for.
     Text,
     /// `&`, `|`, or their word forms.
@@ -66,6 +69,7 @@ impl Expected {
             Self::Priority => "a priority, p1 to p4",
             Self::Keyword => "a keyword, like overdue or blocked",
             Self::Date => "a date, like next friday",
+            Self::Energy => "an energy: low, medium or high",
             Self::Text => "some text to search for",
             Self::Operator => "an operator: & or |",
             Self::CloseParen => "a closing parenthesis",
@@ -332,6 +336,17 @@ impl<'a> Cursor<'a> {
             return Ok(Expr::Predicate(Predicate::Search(self.text_argument(rest)?)));
         }
 
+        // `energy: high`, and `no energy` for a task not rated.
+        if let Some(glued) = keyed(&word.lower, "energy") {
+            let glued = glued.to_owned();
+            self.at += 1;
+            return Ok(Expr::Predicate(Predicate::Energy(self.energy_argument(&glued)?)));
+        }
+        if word.is("no") && self.tokens.get(self.at + 1).is_some_and(|w| w.is("energy")) {
+            self.at += 2;
+            return Ok(Expr::Predicate(Predicate::Energy(None)));
+        }
+
         // Two-word states: `no date`, `no label`, `no project`, `no estimate`.
         if word.is("no")
             && let Some(next) = self.tokens.get(self.at + 1)
@@ -363,8 +378,7 @@ impl<'a> Cursor<'a> {
             return Ok(Expr::Predicate(Predicate::Due(DueFilter::On(spec))));
         }
 
-        let keywords: Vec<&str> = State::ALL.iter().map(|s| s.keyword()).collect();
-        let hint = suggest::nearest(&word.lower, keywords)
+        let hint = suggest::nearest(&word.lower, State::ALL.iter().map(|s| s.keyword()).chain(["energy:"]))
             .map_or_else(String::new, |near| format!(" — did you mean '{near}'?"));
         Err(self.error(
             &word,
@@ -463,6 +477,28 @@ impl<'a> Cursor<'a> {
             }
             None => self.at_end(vec![Expected::Date]),
         })
+    }
+
+    /// Reads a level of energy, glued onto `energy:` or the word after it; `none` is a task not
+    /// rated, as it is where a level is given.
+    fn energy_argument(&mut self, glued: &str) -> Result<Option<Energy>, ParseError> {
+        let word = if glued.is_empty() { self.peek() } else { self.tokens.get(self.at - 1) };
+        let Some(word) = word.cloned() else { return Err(self.at_end(vec![Expected::Energy])) };
+        let text = if glued.is_empty() { word.lower.as_str() } else { glued };
+        let energy = match text {
+            "none" => None,
+            text => Some(text.parse().map_err(|()| {
+                let message = format!(
+                    "expected an energy (low, medium or high) after 'energy' at position {}, found '{text}'",
+                    position(self.input, word.start)
+                );
+                self.error(&word, message, vec![Expected::Energy])
+            })?),
+        };
+        if glued.is_empty() {
+            self.at += 1;
+        }
+        Ok(energy)
     }
 
     /// Reads the text after `search`, glued on (`search:milk`) or the next word, and a

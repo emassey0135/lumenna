@@ -666,7 +666,9 @@ pub fn block(block: &PlanBlock) -> Vec<Action> {
     // The block under way can end now or run longer: a modified day, the person's own call.
     if block.when == "now" {
         actions.push(a(K::EndNow, "End Now"));
-        actions.push(a(K::Extend, &format!("Add {} Minutes", crate::day::EXTEND_MINS)));
+        if block.duration_mins.saturating_add(crate::day::EXTEND_MINS) <= lumenna_core::model::BlockSeries::LONGEST_MINS {
+            actions.push(a(K::Extend, &format!("Add {} Minutes", crate::day::EXTEND_MINS)));
+        }
     }
     if block.repeats {
         actions.push(a(K::CancelDay, "Cancel This Day"));
@@ -743,8 +745,8 @@ pub fn free_time(date: &str, start: &str) -> Vec<Action> {
 
 /// A day cancelled from a repeating block's.
 #[must_use]
-pub fn cancelled(block: &CancelledBlock, date: &str) -> Vec<Action> {
-    vec![action(ActionKind::RestoreDay, Subject::Block, "Restore This Day", format!("{}@{date}", block.series))]
+pub fn cancelled(block: &CancelledBlock) -> Vec<Action> {
+    vec![action(ActionKind::RestoreDay, Subject::Block, "Restore This Day", format!("{}@{}", block.series, block.date))]
 }
 
 /// A block series' own, as the Blocks list has it.
@@ -1199,7 +1201,7 @@ pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what
         }
     }
     for day in &mut plan.cancelled {
-        day.actions = cancelled(day, &plan.date);
+        day.actions = cancelled(day);
     }
 }
 

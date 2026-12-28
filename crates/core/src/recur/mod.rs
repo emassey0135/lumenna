@@ -348,28 +348,6 @@ impl Occurrence {
     pub const fn starts(&self) -> civil::DateTime {
         self.date.to_datetime(self.start_time)
     }
-
-    /// When it ends, on the same clock: its start plus its minutes, on a later day where it runs
-    /// past midnight, and the last moment there is where it runs past that.
-    #[must_use]
-    pub fn ends(&self) -> civil::DateTime {
-        self.starts().saturating_add(jiff::SignedDuration::from_mins(i64::from(self.duration_mins)))
-    }
-
-    /// When it ends, as a civil time. Wraps past midnight for a block that runs over.
-    #[must_use]
-    pub fn end_time(&self) -> civil::Time {
-        self.start_time + jiff::SignedDuration::from_mins(i64::from(self.duration_mins))
-    }
-
-    /// Whether it has ended by `time` on its own day. Compared in minutes since midnight,
-    /// because [`end_time`](Self::end_time) wraps: a block ending at midnight ends at 00:00,
-    /// and would otherwise read as over all day.
-    #[must_use]
-    pub fn is_over_at(&self, time: civil::Time) -> bool {
-        let minutes = crate::time::minutes_of_day;
-        minutes(self.start_time) + i64::from(self.duration_mins) <= minutes(time)
-    }
 }
 
 /// Expands a block series across a date range, applying its exceptions.
@@ -456,26 +434,8 @@ fn floor_for(series: &BlockSeries, kind: BlockKind, duration_mins: u32) -> u32 {
 /// identifier — the last two only so that two blocks starting at the same minute have a
 /// stable order rather than one that changes between devices.
 ///
-/// # Errors
-///
-/// If any series' rule cannot be expanded. One bad rule fails the range rather than
-/// silently omitting a block, because a day view missing a meeting is worse than one that
-/// says it could not be built.
-pub fn expand_all(
-    series: &BTreeMap<SeriesId, BlockSeries>,
-    exceptions: &BTreeMap<(SeriesId, civil::Date), crate::model::BlockException>,
-    range: &RangeInclusive<civil::Date>,
-) -> Result<Vec<Occurrence>, RecurError> {
-    let (out, unreadable) = expand_readable(series, exceptions, range);
-    match unreadable.into_iter().next() {
-        Some((_, error)) => Err(error),
-        None => Ok(out),
-    }
-}
-
-/// As [`expand_all`], every series that can be expanded, and apart, each that cannot with
-/// why: for what must go on without one bad rule, such as reminders, where a series no
-/// device can read would otherwise silence every other block's.
+/// Beside them, each series that cannot be expanded and why: one bad rule takes no other block's
+/// days with it, and whoever shows a day says what was left out of it.
 #[must_use]
 pub fn expand_readable(
     series: &BTreeMap<SeriesId, BlockSeries>,

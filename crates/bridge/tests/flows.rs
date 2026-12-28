@@ -4536,13 +4536,16 @@ fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand(
 
 /// Two blocks of today as long as a length can be, one of them every day, a task as big worked
 /// in each, and reminders as far off as one can be: as another device could have made them, past
-/// everything this one's forms would say.
+/// everything this one's forms would say, and the length past what this one would make.
 fn the_longest_blocks_there_can_be(app: &App) {
     use lumenna_core::model::{BlockAssignment, BlockKind, BlockRef, BlockSeries, ReminderAnchor, Task, Trigger};
     use lumenna_core::order::OrderKey;
     let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let today = jiff::ZonedDateTime::now().date();
-    let block = |title: &str| BlockSeries::one_off(title, BlockKind::Work, today, jiff::civil::Time::midnight(), u32::MAX).unwrap();
+    let block = |title: &str| BlockSeries {
+        duration_mins: u32::MAX,
+        ..BlockSeries::one_off(title, BlockKind::Work, today, jiff::civil::Time::midnight(), 60).unwrap()
+    };
     let once = block("Once");
     let daily = BlockSeries { rrule: Some("FREQ=DAILY".to_owned()), end_date: None, ..block("Daily") };
     let task = |title: &str| Task {
@@ -4616,16 +4619,80 @@ fn a_block_as_long_as_a_length_can_be_keeps_no_device_from_starting_and_is_delet
 }
 
 #[test]
-fn the_days_own_commands_work_on_a_block_as_long_as_a_length_can_be() {
+fn a_block_as_long_as_a_length_can_be_is_made_no_longer_and_ends_with_the_day() {
     let app = App::new();
     the_longest_blocks_there_can_be(&app);
     let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let blocks = lumenna.plan(None).unwrap().blocks;
     for block in &blocks {
-        lumenna.extend_block(&block.id, 15).unwrap();
+        assert_eq!(lumenna.extend_block(&block.id, 15).unwrap_err().message(), "a block can last at most 24 hours");
         lumenna.carry_rest_forward(&block.id).expect_err("no block comes after it, and it says so");
     }
     lumenna.end_day(true).unwrap();
     let left = lumenna.plan(None).unwrap().blocks;
     assert!(left.iter().all(|block| block.duration_mins <= 24 * 60), "each under way ends now: {left:?}");
+}
+
+#[test]
+fn a_block_begun_centuries_ago_is_named_on_today_and_deleted_from_blocks() {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let mut app = App::new();
+    let start = jiff::civil::date(202, 6, 1);
+    let old = BlockSeries {
+        rrule: Some("FREQ=DAILY".to_owned()),
+        end_date: None,
+        ..BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap()
+    };
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    elsewhere.store().write(|docs| docs.put_series(&old, None)).unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Today));
+    let day = app.view().day.unwrap();
+    assert_eq!(day.summary, "No blocks. Morning is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.");
+    assert!(day.items.iter().any(|item| item.kind == lumenna_app::day::DayKind::Free || item.kind == lumenna_app::day::DayKind::Now), "the day is shown");
+    app.send(Event::Open(Place::Blocks));
+    assert_eq!(app.titles(), ["Morning"]);
+    app.send(Event::Focus(app.id_of("Morning")));
+    app.send(Event::Key("delete".to_owned()));
+    app.send(Event::Answer(Answer::Yes));
+    app.send(Event::Open(Place::Today));
+    assert_eq!(app.view().day.unwrap().summary, "No blocks");
+}
+
+#[test]
+fn a_block_held_to_another_place_is_opened_changed_cancelled_and_restored_on_the_day_it_starts_here() {
+    let mut app = App::new();
+    let today = jiff::ZonedDateTime::now().date();
+    let date = today.checked_add(jiff::Span::new().days(3)).unwrap();
+    block(&mut app, "Standup", "00:30", "today", Some("every day"));
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let series = elsewhere.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    // Half past midnight on Christmas Island is the day before nearly everywhere else.
+    elsewhere.set_block_zone(&series, Some("Pacific/Kiritimati".to_owned())).unwrap();
+    app.session.tick();
+    app.send(Event::ShowBlock { series: series.clone(), date: date.to_string() });
+    let key = format!("block:{series}@{date}");
+    let day = app.view().day.unwrap();
+    assert_eq!(day.date, date.yesterday().unwrap().to_string());
+    assert_eq!(app.view().focus, Some(key.clone()));
+    let shown = |app: &App| app.view().day.unwrap().items.into_iter().find(|i| i.key == key).and_then(|i| i.block);
+    let start = shown(&app).unwrap().start;
+
+    // One day of it is changed by its own clock, and stays where it was.
+    app.send(Event::Run(vec![ActionKind::Edit]));
+    let lumenna_records::Question::Choose { answers, .. } = app.view().asking.unwrap().question else { panic!() };
+    assert!(!answers[0].title.contains(&date.day().to_string()), "the day it is here: {}", answers[0].title);
+    app.send(Event::Answer(Answer::Picked { id: "day".to_owned(), length: None }));
+    assert_eq!(app.view().block_form.unwrap().values.start, "00:30");
+    field(&mut app, "minutes", "15");
+    app.send(Event::Block(BlockEvent::Save));
+    let block = shown(&app).unwrap();
+    assert_eq!((block.start, block.duration_mins), (start, 15));
+
+    elsewhere.cancel_occurrence(&series, &date.to_string()).unwrap();
+    app.session.tick();
+    assert!(shown(&app).is_none());
+    app.send(Event::Focus(format!("cancelled:{series}")));
+    app.send(Event::Run(vec![ActionKind::RestoreDay]));
+    assert!(shown(&app).is_some());
 }

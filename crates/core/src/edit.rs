@@ -1294,7 +1294,7 @@ pub fn except_occurrence(
     // An occurrence already changed or cancelled is still one the rule placed there; a date
     // the rule never reaches is not an occurrence at all.
     let placed =
-        before.is_some() || snapshot.day(date)?.iter().any(|o| o.series_id == series_id);
+        before.is_some() || !recur::expand(series, |_| None, &(date..=date))?.is_empty();
     if !placed {
         return Err(EditError::NoOccurrence { date });
     }

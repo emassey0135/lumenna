@@ -80,7 +80,7 @@ function Get-LumennaTask {
     Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits.
 
     .PARAMETER Filter
-    A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, or `search: words`; empty for every open task.
+    A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.

@@ -9,7 +9,6 @@
 
 use crux_core::Command;
 use crux_core::render::render;
-use jiff::civil::Date;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
 use lumenna_records::places::Place;
@@ -336,7 +335,8 @@ impl Lumenna {
         match block {
             Some(block) if block.repeats => {
                 let today = model.store.as_ref().map(|s| s.now.date());
-                let date = block.id.split('@').nth(1).and_then(|d| d.parse::<Date>().ok());
+                // The day it starts here, not the one it is named by, which is its series' own.
+                let date = model.store.as_ref().and_then(|s| lumenna_records::plan::starts_on(&s.snapshot, &block.id, &s.now));
                 let day = match (date, today) {
                     (Some(date), Some(today)) => lumenna_records::words::capitalised(&lumenna_core::time::day_words(date, today)),
                     _ => String::new(),

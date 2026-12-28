@@ -709,9 +709,48 @@ fn a_short_weekday_after_by_or_from_is_a_day() {
 }
 
 #[test]
-fn every_last_day_of_something_else_loses_none_of_the_title() {
-    assert_eq!(preview("Review every last day of the quarter").title, "Review of the quarter");
+fn a_day_counted_in_anything_but_a_month_is_no_date_and_is_said_whole() {
+    for phrase in [
+        "every last day of the quarter",
+        "every last friday of the year",
+        "every 15th of january",
+        "every first monday of term",
+        "every 1st day of the quarter",
+        "every last friday in december",
+        "every month on the last day of the quarter",
+        "monthly on the 15th of each quarter",
+        "last day of the quarter",
+        "last friday of the month",
+        "friday of next week",
+        "last week of june",
+        "next monday in the term",
+    ] {
+        let p = preview(&format!("Review {phrase} #Work"));
+        assert_eq!(p.title, format!("Review {phrase}"));
+        assert_eq!((p.due.as_ref(), p.repetition.as_ref()), (None, None), "{phrase}");
+        let said: Vec<&str> = p.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(said, [format!("could not read a date from '{phrase}' at position 8; it stayed in the title")]);
+    }
+    // Nor is "on the last day" of a repetition not understood yesterday.
+    let p = preview("Review every quarter on the last day");
+    assert_eq!((p.title.as_str(), p.due), ("Review every quarter on the last day", None));
+}
+
+#[test]
+fn a_day_counted_in_the_month_or_in_nothing_is_read_as_before() {
     assert_eq!(preview("Pay rent every last day of each month").title, "Pay rent");
+    for (line, title) in [
+        ("Practice every day of the week", "Practice of the week"),
+        ("Call mum every last friday in the office", "Call mum in the office"),
+        ("Call mum friday in the garden", "Call mum in the garden"),
+        ("Run every monday of the month", "Run of the month"),
+        ("Send photos last week", "Send photos"),
+        ("The cat sat of the mat", "The cat sat of the mat"),
+    ] {
+        let p = preview(line);
+        assert_eq!(p.title, title);
+        assert_eq!(p.diagnostics, [], "{line}");
+    }
 }
 
 #[test]

@@ -74,6 +74,15 @@ fn a_last_day_is_still_the_last_day_and_not_a_weekday() {
 }
 
 #[test]
+fn a_block_line_and_a_filter_refuse_a_day_counted_in_anything_but_a_month() {
+    let refused = |line: &str| lumenna_parse::block::parse_block_line(line).unwrap().unwrap_err();
+    assert_eq!(refused("block Review every last day of the quarter 9-10am"), "could not read 'every last day of the quarter 9-10am' in a block line");
+    assert_eq!(refused("block Review 9-10am friday of next week"), "could not read 'friday of next week' in a block line");
+    let error = lumenna_parse::parse_filter("due before: last friday of the month", &Default::default()).unwrap_err();
+    assert_eq!(error.message, "expected a date after 'due' at position 13, found 'last'");
+}
+
+#[test]
 fn every_rule_the_grammar_writes_reads_back_from_its_rrule() {
     for spec in every_spec_the_grammar_writes() {
         assert_eq!(RecurrenceSpec::from_rrule(&spec.to_rrule()), Some(spec.clone()), "{spec:?}");

@@ -118,9 +118,9 @@ pub fn suggest_in(
         snapshot.assignments.values().filter(|a| a.block_ref == block && a.status != AssignmentStatus::Worked).map(|a| a.task_id).collect();
     let coefficients = snapshot.settings.urgency;
     // Nothing is offered before its start, nor while it is Someday: on the block's own day.
-    let day = snapshot.block_date(block).unwrap_or_else(|| now.date());
+    let day = snapshot.block_day(block, now).unwrap_or_else(|| now.date());
     // When energy is good, and how the person said it is that day: weighed only for a task rated.
-    let hours = crate::energy::hours_of(snapshot, block);
+    let hours = crate::energy::hours_of(snapshot, block, now.time_zone());
     let level = crate::energy::checked_in(&snapshot.settings, day);
     let mut found: Vec<Suggestion> = snapshot
         .tasks

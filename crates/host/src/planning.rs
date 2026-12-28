@@ -168,9 +168,8 @@ impl Lumenna {
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?.clone();
             let start = edit.at.as_deref().map(resolve::time).transpose()?;
             let kind = edit.kind.as_deref().map(block_kind).transpose()?;
-            if edit.minutes == Some(0) {
-                return Err(LumennaError::new("a block has to last at least a minute"));
-            }
+            // The length it has, sent back, sets none: a longer block than may be made keeps its own.
+            let length = |minutes: u32, had: u32| if minutes == had { Ok(minutes) } else { set_length(minutes) };
 
             let change = match scope {
                 BlockScope::Series => {
@@ -182,7 +181,7 @@ impl Lumenna {
                         after.start_time = start;
                     }
                     if let Some(minutes) = edit.minutes {
-                        after.duration_mins = minutes;
+                        after.duration_mins = length(minutes, before.duration_mins)?;
                     }
                     if let Some(kind) = kind {
                         after.kind = kind;
@@ -281,7 +280,10 @@ impl Lumenna {
                     };
                     let action = ExceptionAction::Modified {
                         start_time: start.or(earlier.0),
-                        duration_mins: edit.minutes.or(earlier.1),
+                        duration_mins: match edit.minutes {
+                            Some(minutes) => Some(length(minutes, earlier.1.unwrap_or(before.duration_mins))?),
+                            None => earlier.1,
+                        },
                         title: edit.title.or(earlier.2),
                         kind: kind.or(earlier.3),
                         flags,
@@ -445,7 +447,8 @@ impl Lumenna {
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?;
 
             let (block_ref, year) = series.place(day);
-            let day = block_ref.date().unwrap_or(series.start_date);
+            // The day it starts here, as the day it is on is shown.
+            let day = snapshot.block_starts(block_ref, now.time_zone()).map_or(day, |starts| starts.date());
             let change = edit::assign_task_with(&snapshot, task_id, block_ref, year, |sitting| sitting.planned_mins = minutes)?;
             let announcement = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("{} into {}", change.description, series.title)
@@ -453,7 +456,7 @@ impl Lumenna {
                 format!("{} into {} on {day}", change.description, series.title)
             };
             // Before what it waits for: allowed, and said.
-            let waits = snapshot.tasks.get(&task_id).map(|task| lumenna_records::waits::said(&snapshot, task, block_ref, now.date())).unwrap_or_default();
+            let waits = snapshot.tasks.get(&task_id).map(|task| lumenna_records::waits::said(&snapshot, task, block_ref, &now)).unwrap_or_default();
             store.apply_recorded(&change)?;
             let mut said = Change::announced(announcement, &change);
             said.notices.extend(waits);
@@ -682,6 +685,11 @@ impl Lumenna {
             })
         })
     }
+}
+
+/// `minutes` as the length a person gives a block, or why it cannot be one ([`BlockSeries::length`]).
+pub(crate) fn set_length(minutes: u32) -> Result<u32> {
+    BlockSeries::length(minutes).map_err(|e| LumennaError::new(e.to_string()))
 }
 
 /// What a block can be given beyond its time, length, kind and repetition.

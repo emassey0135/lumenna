@@ -12,6 +12,10 @@ so evaluation, the readback and the accessibility layer never depend on the pars
   multi-word (`next friday`, `every mon, wed and fri`), so a character-level combinator
   grammar would need two tokenisations bridged at every `due before:`.
   `ParseError::expected` carries the valid token kinds, and completion is built on it.
+- **A day counted in anything but a month is no date** ("every last day of the quarter", "friday
+  of next week"; `date::counted_elsewhere`): read without what it is counted in, it would be some
+  other day. `parse_date` and `parse_recurrence` give nothing for it, and quick add leaves the
+  whole phrase in the title and says so.
 - **Quick add cuts the title out of the original input**, so punctuation and spacing
   survive.
 - **A week is the person's** (`week-start`): "next week" is the first day of next week, "this

@@ -2,25 +2,24 @@
 //! or is planned to be. Allowed, since a plan is only a plan; said, since a list does not show
 //! the order the way a timeline does.
 
-use jiff::civil::{Date, DateTime};
+use jiff::ZonedDateTime;
+use jiff::civil::DateTime;
 use lumenna_core::model::{AssignmentStatus, BlockRef, Task};
 use lumenna_core::snapshot::Snapshot;
 
-/// When a block's day starts it: the occurrence's own start on its day.
-fn starts(snapshot: &Snapshot, block: BlockRef) -> Option<DateTime> {
-    let series = snapshot.series.get(&block.series_id())?;
-    let date = snapshot.block_date(block)?;
-    let occurrence = snapshot.day(date).ok()?.into_iter().find(|o| o.series_id == series.id)?;
-    Some(date.to_datetime(occurrence.start_time))
+/// When a block starts, by this device's clock; none for one cancelled, deleted or not here.
+fn starts(snapshot: &Snapshot, block: BlockRef, now: &ZonedDateTime) -> Option<DateTime> {
+    snapshot.block_starts(block, now.time_zone()).filter(|_| snapshot.stands(block))
 }
 
 /// What to say of putting `task` in `block`: for each task it waits for that is not done and
 /// not in a block before this one, which block holds it, or that none does. Nothing when the
 /// order is sound.
 #[must_use]
-pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, today: Date) -> Vec<String> {
+pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTime) -> Vec<String> {
+    let today = now.date();
     let facts = snapshot.facts();
-    let Some(here) = starts(snapshot, block) else { return Vec::new() };
+    let Some(here) = starts(snapshot, block, now) else { return Vec::new() };
     task.depends
         .iter()
         .filter_map(|id| snapshot.tasks.get(id))
@@ -32,7 +31,7 @@ pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, today: Date) -> V
                 .assignments_of(before.id)
                 .iter()
                 .filter(|a| matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
-                .filter_map(|a| Some((starts(snapshot, a.block_ref)?, a.block_ref)))
+                .filter_map(|a| Some((starts(snapshot, a.block_ref, now)?, a.block_ref)))
                 .filter(|(at, _)| at.date() >= today)
                 .collect();
             sittings.sort_by_key(|(at, _)| *at);
@@ -79,6 +78,6 @@ mod tests {
         }
         snapshot.tasks.insert(first.id, first);
         snapshot.projects.insert(inbox.id, inbox);
-        assert_eq!(said(&snapshot, &then, block, today), ["Send waits for Draft, which is not done and in no block yet."]);
+        assert_eq!(said(&snapshot, &then, block, &today.at(8, 0, 0, 0).in_tz("UTC").unwrap()), ["Send waits for Draft, which is not done and in no block yet."]);
     }
 }

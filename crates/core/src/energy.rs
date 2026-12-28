@@ -248,13 +248,14 @@ pub fn capacity(settings: &Settings, day: civil::Date, work_mins: u32) -> Option
 
 /// What `day` has spent of its capacity: every sitting on it, worked or still to come, at what
 /// it took or is planned to take, weighed by its task's energy. A sitting skipped or moved on
-/// spent nothing.
+/// spent nothing. Which day a sitting is on is its block's as it is lived at `now`
+/// ([`Snapshot::block_day`]).
 #[must_use]
-pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
+pub fn spent(snapshot: &Snapshot, day: civil::Date, now: &jiff::ZonedDateTime) -> u32 {
     let costs = snapshot
         .assignments
         .values()
-        .filter(|a| snapshot.assignment_date(a) == Some(day))
+        .filter(|a| snapshot.block_day(a.block_ref, now) == Some(day))
         .filter_map(|a| {
             let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted())?;
             let minutes = match a.status {
@@ -273,13 +274,11 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
     crate::time::total_mins(costs)
 }
 
-/// The length of `day`'s blocks that take tasks, for a low day with no usual amount.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
-pub fn work_mins(snapshot: &Snapshot, day: civil::Date) -> Result<u32, crate::recur::RecurError> {
-    Ok(crate::time::total_mins(snapshot.day(day)?.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins)))
+/// The length of a day's blocks that take tasks ([`Snapshot::lived`]), for a low day with no
+/// usual amount.
+#[must_use]
+pub fn work_mins(day: &[crate::lived::Span]) -> u32 {
+    crate::time::total_mins(day.iter().map(|span| &span.occurrence).filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins))
 }
 
 /// Whether a block starting at `start` is in the person's best or worst hours: its own mark,
@@ -295,19 +294,10 @@ pub fn hours_at(settings: &Settings, series: Option<&BlockSeries>, start: civil:
     settings.worst_hours.is_some_and(|r| r.holds(start)).then_some(Hours::Worst)
 }
 
-/// Whether `block` is in the person's best or worst hours, on the day it falls.
+/// Whether `block` is in the person's best or worst hours, by when it starts on `zone`'s clock.
 #[must_use]
-pub fn hours_of(snapshot: &Snapshot, block: BlockRef) -> Option<Hours> {
-    let series = snapshot.series.get(&block.series_id());
-    let date = snapshot.block_date(block)?;
-    let start = snapshot
-        .day(date)
-        .ok()?
-        .into_iter()
-        .find(|o| o.series_id == block.series_id())
-        .map(|o| o.start_time)
-        .or_else(|| series.map(|s| s.start_time))?;
-    hours_at(&snapshot.settings, series, start)
+pub fn hours_of(snapshot: &Snapshot, block: BlockRef, zone: &jiff::tz::TimeZone) -> Option<Hours> {
+    hours_at(&snapshot.settings, snapshot.series.get(&block.series_id()), snapshot.block_starts(block, zone)?.time())
 }
 
 /// How a task's energy meets a block's hours and the day's check-in: what the planner weighs.

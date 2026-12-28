@@ -505,7 +505,7 @@ pub(crate) enum TaskCommand {
     /// List tasks, optionally filtered.
     #[command(visible_alias = "ls")]
     List {
-        /// A filter query, such as `#work & (p1 | overdue)`.
+        /// A filter query, such as `#work & (p1 | overdue)` or `today & energy: low`.
         query: Vec<String>,
     },
 
@@ -1024,7 +1024,8 @@ pub(crate) struct BlockExtras {
     /// How short re-flow may make it, in minutes; 0 returns it to the kind's default.
     #[arg(long)]
     min_minutes: Option<u32>,
-    /// A filter scoping which tasks are offered for it, such as `#Work`; empty clears it.
+    /// A filter scoping which tasks are offered for it, such as `#Work` or `energy: high`; empty
+    /// clears it.
     #[arg(long)]
     task_filter: Option<String>,
     /// The last day a repeating block happens, or `none` to repeat for good.

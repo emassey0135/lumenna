@@ -37,6 +37,7 @@ use std::collections::BTreeSet;
 
 use jiff::ZonedDateTime;
 
+use crate::energy::Energy;
 use crate::model::{Priority, Task};
 use crate::snapshot::Snapshot;
 use crate::state::{Facts, State};
@@ -88,6 +89,10 @@ pub enum Predicate {
     Deadline(DueFilter),
     /// `assigned: today` — placed into a block on that day.
     Assigned(DateSpec),
+    /// `energy: high`, what the person rated the task to take, or `no energy` for one they rated
+    /// nothing: an unrated task counts as medium to the planner, and `energy: medium` is only
+    /// what was rated so.
+    Energy(Option<Energy>),
     /// `search: invoice` — free text over titles and notes.
     Search(String),
 }
@@ -391,6 +396,7 @@ impl Predicate {
             Self::Assigned(spec) => spec
                 .resolve_in(cx.now, snapshot.settings.week_start)
                 .is_some_and(|date| cx.facts.is_assigned_on(task.id, date)),
+            Self::Energy(energy) => task.energy == *energy,
             Self::Search(needle) => {
                 let needle = needle.to_lowercase();
                 task.title.to_lowercase().contains(&needle)
@@ -415,6 +421,8 @@ impl Predicate {
             Self::Starts(filter) => filter.describe("starting"),
             Self::Deadline(filter) => filter.describe("with a deadline"),
             Self::Assigned(spec) => format!("assigned {spec}"),
+            Self::Energy(Some(energy)) => format!("taking {energy} energy"),
+            Self::Energy(None) => "with no energy rated".to_owned(),
             Self::Search(text) => format!("matching {text:?}"),
         }
     }

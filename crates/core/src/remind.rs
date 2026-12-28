@@ -524,12 +524,13 @@ fn every_firing(
             None => unread,
         });
     }
-    for occurrence in &occurrences {
+    let spans: Vec<(Timestamp, Timestamp)> = occurrences.iter().map(|o| snapshot.span(o, local)).collect();
+    let on = |at: Timestamp| at.to_zoned_datetime(local.clone()).date();
+    for (occurrence, &(start, end)) in occurrences.iter().zip(&spans) {
         let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
         if series.deleted_at.is_some() {
             continue;
         }
-        let (start, end) = snapshot.span(occurrence, local);
         let target = ReminderTarget::Block(occurrence.series_id);
         // Work left short is offered on at the end: with the first reminder at or after the
         // end, or, without one, by a firing of its own then. A scheduling device arms it from
@@ -560,15 +561,11 @@ fn every_firing(
         // Planned work outrunning its time is said before the clock says it, unless the
         // overrun fits in the free time after the block, or is only a few minutes.
         if series.flags.accepts_tasks {
-            let ends = occurrence.ends();
-            let next = occurrences
-                .iter()
-                .filter(|o| o.date == occurrence.date)
-                .map(crate::recur::Occurrence::starts)
-                .filter(|start| *start >= ends)
-                .min();
-            let day_end = occurrence.date.to_datetime(snapshot.settings.day_window.1);
-            let gap = next.unwrap_or(day_end).duration_since(ends).as_mins().max(0);
+            // The free time after it, in the day it starts on by this device's clock, as Today has it.
+            let day = on(start);
+            let next = spans.iter().map(|(start, _)| *start).filter(|start| *start >= end && on(*start) == day).min();
+            let day_end = instant(day, snapshot.settings.day_window.1, local);
+            let gap = next.unwrap_or(day_end).duration_since(end).as_mins().max(0);
             if let Some((at, overrun)) = overrun_at(snapshot, &facts, reference, start, end, gap.max(FEW_MINS)) {
                 consider(Firing {
                     anchor_at: end,

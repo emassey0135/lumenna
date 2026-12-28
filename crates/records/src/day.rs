@@ -17,10 +17,15 @@ pub const EXTEND_MINS: u32 = 15;
 /// planned time, their task still open, not already moved on.
 pub fn carries(snapshot: &Snapshot, plan: &Plan, now: &ZonedDateTime) -> BTreeSet<String> {
     let facts = snapshot.facts();
-    let past_day = plan.date.parse::<jiff::civil::Date>().is_ok_and(|d| d < now.date());
+    // By when each ends, not the day shown: last night's may be under way yet.
+    let over = |id: &str| {
+        crate::plan::block_named(snapshot, id)
+            .and_then(|block| snapshot.block_span(block, now.time_zone()))
+            .is_some_and(|(_, ends)| ends <= now.timestamp())
+    };
     plan.blocks
         .iter()
-        .filter(|block| past_day || block.when == "past")
+        .filter(|block| over(&block.id))
         .flat_map(|block| &block.assignments)
         .filter(|sitting| sitting.planned_mins.is_some_and(|p| sitting.minutes < p))
         .filter(|sitting| {

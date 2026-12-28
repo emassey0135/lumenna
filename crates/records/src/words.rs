@@ -81,7 +81,7 @@ fn block_parts(block: &crate::types::PlanBlock, length: String, kind: String, as
         parts.push("changed for this day".to_owned());
     }
     if let Some(zone) = &block.timezone {
-        parts.push(format!("{zone} time"));
+        parts.push(format!("held to {zone} time"));
     }
     if let Some(hours) = block.hours.as_deref().and_then(|h| h.parse().ok()) {
         parts.push(crate::energy::hours_phrase(hours).to_owned());

@@ -14,14 +14,16 @@
 //! demanding first and then the latest, for the caller to find another day for. Only then is the
 //! work moved and the walk made.
 //!
-//! Times here are minutes from midnight on the day, civil: the day as the person reads it.
+//! Times here are minutes from midnight on the day, civil: the day as the person reads it
+//! ([`crate::lived`]). A block held to a place whose clock differs stays where it is, since its
+//! time is not this day's to choose, and one begun the day before is only ever the block under way.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dayplan::SHORTEST_SITTING;
 use crate::id::{AssignmentId, SeriesId, TaskId};
 use crate::model::{AssignmentStatus, BlockRef};
-use crate::recur::Occurrence;
+use crate::lived::Span;
 use crate::snapshot::Snapshot;
 
 /// What the person decided about one block, which the next proposal keeps to.
@@ -105,8 +107,32 @@ pub struct Proposal {
     pub capacity: Option<crate::energy::Capacity>,
 }
 
-fn minutes(time: jiff::civil::Time) -> i64 {
-    crate::time::minutes_of_day(time)
+/// Whether re-flow may move `span` at all, its flags aside: not one held to a place whose clock
+/// differs, whose time is that place's to keep.
+#[must_use]
+pub fn may_move(span: &Span, zone: &jiff::tz::TimeZone) -> bool {
+    span.is_at_its_own_time(zone)
+}
+
+/// A block of the day as the re-flow reads it: when it starts and ends there, in minutes from the
+/// day's midnight ([`Span::minutes`]).
+struct Block<'a> {
+    span: &'a Span,
+    start: i64,
+    finish: i64,
+}
+
+impl Block<'_> {
+    /// Which series it is of.
+    const fn series(&self) -> SeriesId {
+        self.span.occurrence.series_id
+    }
+
+    /// Whether it is the day's own. One begun the day before is under way and nothing more: the
+    /// pins name the day's, so none skips or moves it.
+    const fn is_the_days(&self) -> bool {
+        self.start >= 0
+    }
 }
 
 /// A block as the walk sees it.
@@ -121,17 +147,15 @@ struct Slot {
 
 /// A re-flow of the day it is, from `moment` to `end` (the day window's end, in minutes from
 /// midnight), keeping to `pins`.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
+#[must_use]
 pub fn propose_reflow(
     snapshot: &Snapshot,
     moment: &jiff::ZonedDateTime,
     end: i64,
     pins: &[Pin],
-) -> Result<Proposal, crate::recur::RecurError> {
-    let (day, now) = (moment.date(), minutes(moment.time()));
+) -> Proposal {
+    let (day, now) = (moment.date(), crate::time::minutes_of_day(moment.time()));
+    let zone = moment.time_zone();
     let open = |a: &crate::model::BlockAssignment| {
         snapshot.tasks.get(&a.task_id).is_some_and(|t| !t.is_deleted() && !snapshot.is_completed(t))
     };
@@ -141,27 +165,32 @@ pub fn propose_reflow(
         pins.iter().filter_map(|p| if let Pin::Floor(s, m) = p { Some((*s, *m)) } else { None }).collect();
     let staying: BTreeSet<AssignmentId> =
         pins.iter().filter_map(|p| if let Pin::KeepSitting(a) = p { Some(*a) } else { None }).collect();
-    let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
-    occurrences.sort_by_key(|o| (o.start_time, o.series_id));
+    let spans = snapshot.lived(day, moment);
+    let blocks: Vec<Block<'_>> = spans
+        .iter()
+        .map(|span| {
+            let (start, finish) = span.minutes(day, zone);
+            Block { span, start, finish }
+        })
+        .collect();
+    let leaves = |block: &Block<'_>| block.is_the_days() && skipped.contains(&block.series());
 
     // The block under way, if any: started, not yet over.
-    let current = occurrences
-        .iter()
-        .find(|o| minutes(o.start_time) <= now && now < minutes(o.start_time) + i64::from(o.duration_mins));
+    let current = blocks.iter().find(|b| b.span.holds(moment.timestamp()));
     let mut proposal = Proposal::default();
 
     // A low day is lightened first: what leaves it frees its block's time too.
     let mut lightened: BTreeSet<AssignmentId> = BTreeSet::new();
-    let work = crate::energy::work_mins(snapshot, day)?;
+    let work = crate::energy::work_mins(&spans);
     if let Some(capacity) = crate::energy::capacity(&snapshot.settings, day, work)
         .filter(|c| c.level == Some(crate::energy::Energy::Low))
     {
         proposal.capacity = Some(capacity);
-        let mut spent = crate::energy::spent(snapshot, day);
-        let to_come: BTreeMap<BlockRef, (i64, SeriesId)> = occurrences
+        let mut spent = crate::energy::spent(snapshot, day, moment);
+        let to_come: BTreeMap<BlockRef, (i64, SeriesId)> = blocks
             .iter()
-            .filter(|o| minutes(o.start_time) + i64::from(o.duration_mins) > now)
-            .map(|o| (snapshot.occurrence_ref(o), (minutes(o.start_time), o.series_id)))
+            .filter(|b| b.span.ends > moment.timestamp() && !leaves(b))
+            .map(|b| (b.span.block, (b.start, b.series())))
             .collect();
         // Sittings not begun, in blocks not over: the most demanding first, then the latest.
         let mut candidates: Vec<(&crate::model::BlockAssignment, &crate::model::Task, i64, SeriesId)> = snapshot
@@ -170,9 +199,6 @@ pub fn propose_reflow(
             .filter(|a| a.status == AssignmentStatus::Planned && a.accumulated_mins == 0 && !staying.contains(&a.id))
             .filter_map(|a| {
                 let (start, series) = *to_come.get(&a.block_ref)?;
-                if skipped.contains(&series) {
-                    return None;
-                }
                 let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted() && !snapshot.is_completed(t))?;
                 Some((a, task, start, series))
             })
@@ -195,14 +221,12 @@ pub fn propose_reflow(
     }
 
     // Move the work first: a block whose planned sittings outrun its time gives up the last.
-    for occurrence in &occurrences {
-        let start = minutes(occurrence.start_time);
-        let finish = start + i64::from(occurrence.duration_mins);
-        if finish <= now || skipped.contains(&occurrence.series_id) {
+    for of_day in &blocks {
+        if of_day.finish <= now || leaves(of_day) {
             continue;
         }
-        let available = finish - start.max(now);
-        let block = snapshot.occurrence_ref(occurrence);
+        let available = of_day.finish - of_day.start.max(now);
+        let block = of_day.span.block;
         let mut sittings: Vec<_> = snapshot
             .assignments
             .values()
@@ -237,30 +261,33 @@ pub fn propose_reflow(
                 proposal.changes.push(Proposed::SplitSitting {
                     assignment: last.id,
                     task: last.task_id,
-                    from: occurrence.series_id,
+                    from: of_day.series(),
                     keep,
                     moved,
                 });
                 break;
             }
             planned -= whole;
-            proposal.changes.push(Proposed::MoveSitting { assignment: last.id, task: last.task_id, from: occurrence.series_id });
+            proposal.changes.push(Proposed::MoveSitting { assignment: last.id, task: last.task_id, from: of_day.series() });
         }
     }
 
     // Then the walk, from the end of the block under way, or now.
-    let mut cursor = current.map_or(now, |o| (minutes(o.start_time) + i64::from(o.duration_mins)).max(now));
-    let mut queue: Vec<Slot> = occurrences
+    let mut cursor = current.map_or(now, |b| b.finish.max(now));
+    let mut queue: Vec<Slot> = blocks
         .iter()
-        .filter(|o| Some(o.series_id) != current.map(|c| c.series_id))
+        .filter(|b| b.is_the_days() && Some(b.span.block) != current.map(|c| c.span.block))
         // Still to come, or due to have started during the block under way, which it ran over.
-        .filter(|o| minutes(o.start_time) >= now || current.is_some_and(|c| o.start_time >= c.start_time))
-        .map(|o| Slot {
-            series: o.series_id,
-            start: minutes(o.start_time),
-            length: o.duration_mins,
-            floor: floors.get(&o.series_id).copied().unwrap_or(o.min_duration_mins).min(o.duration_mins).max(1),
-            fixed: o.flags.anchored || kept.contains(&o.series_id),
+        .filter(|b| b.start >= now || current.is_some_and(|c| b.start >= c.start))
+        .map(|b| {
+            let o = &b.span.occurrence;
+            Slot {
+                series: o.series_id,
+                start: b.start,
+                length: o.duration_mins,
+                floor: floors.get(&o.series_id).copied().unwrap_or(o.min_duration_mins).min(o.duration_mins).max(1),
+                fixed: o.flags.anchored || kept.contains(&o.series_id) || !may_move(b.span, zone),
+            }
         })
         .collect();
     for slot in queue.iter().filter(|s| skipped.contains(&s.series)) {
@@ -337,5 +364,5 @@ pub fn propose_reflow(
         .collect();
     moved.sort_by_key(|(start, _)| *start);
     proposal.changes.extend(moved.into_iter().map(|(_, change)| change));
-    Ok(proposal)
+    proposal
 }

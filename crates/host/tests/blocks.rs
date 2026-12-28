@@ -359,3 +359,163 @@ fn a_blocks_notes_edited_in_its_form_keep_what_another_device_added_meanwhile() 
     lumenna.edit_block(&id, edit, BlockScope::Series).unwrap();
     assert_eq!(lumenna.show_block(&id).unwrap().notes, "Warm up. The hill. Twice.");
 }
+
+/// What every way of setting a block's length says of one longer than a day.
+const TOO_LONG: &str = "a block can last at most 24 hours";
+
+#[test]
+fn no_way_of_setting_a_blocks_length_makes_one_longer_than_a_day() {
+    let (_directory, lumenna) = open();
+    let of = |minutes: u32| NewBlock { minutes, ..block("Rest", "event") };
+    let refused = |result: Result<lumenna_host::types::Change, lumenna_host::LumennaError>| assert_eq!(result.unwrap_err().message(), TOO_LONG);
+    refused(lumenna.add_block(of(1441)));
+    assert_eq!(lumenna.add_task("block Rest 9am for 25h").unwrap_err().message(), TOO_LONG);
+    lumenna.add_block(NewBlock { repeat: Some("every day".to_owned()), ..of(1440) }).unwrap();
+    let today = lumenna.plan(None).unwrap().blocks[0].clone();
+    let edit = |minutes: u32| BlockEdit { minutes: Some(minutes), ..BlockEdit::default() };
+    refused(lumenna.edit_block(&today.series, edit(1441), BlockScope::Series));
+    refused(lumenna.edit_block(&today.series, edit(1441), BlockScope::Occurrence { date: "today".to_owned() }));
+    refused(lumenna.extend_block(&today.id, 1));
+    assert!(!today.actions.iter().any(|a| a.kind == lumenna_host::ActionKind::Extend), "nothing is offered that is only refused");
+    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 1440);
+    assert_eq!(lumenna.edit_block(&today.series, edit(0), BlockScope::Series).unwrap_err().message(), "a block must last at least one minute");
+}
+
+#[test]
+fn a_longer_block_already_stored_shows_and_everything_but_its_length_can_be_changed() {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let (_directory, lumenna) = open();
+    let today = jiff::ZonedDateTime::now().date();
+    let mut week = BlockSeries::one_off("Conference", BlockKind::Event, today, jiff::civil::Time::midnight(), 60).unwrap();
+    week.duration_mins = 7 * 24 * 60;
+    let id = week.id.to_string();
+    lumenna.store().write(|docs| docs.put_series(&week, None)).unwrap();
+    assert_eq!(lumenna.plan(None).unwrap().blocks[0].duration_mins, 7 * 24 * 60);
+    // The length it has, sent back with what did change, is no length set.
+    let edit = BlockEdit { title: Some("Meeting".to_owned()), at: Some("08:00".to_owned()), minutes: Some(7 * 24 * 60), ..BlockEdit::default() };
+    lumenna.edit_block(&id, edit, BlockScope::Series).unwrap();
+    let shown = lumenna.show_block(&id).unwrap();
+    assert_eq!((shown.title.as_str(), shown.minutes), ("Meeting", 7 * 24 * 60));
+    let shorter = BlockEdit { minutes: Some(48 * 60), ..BlockEdit::default() };
+    assert_eq!(lumenna.edit_block(&id, shorter, BlockScope::Series).unwrap_err().message(), TOO_LONG);
+
+    // An export of it comes back whole.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lumenna.json").to_str().unwrap().to_owned();
+    lumenna.export(lumenna_host::ExportFormat::Json, Some(path.clone()), true).unwrap();
+    let (_other, elsewhere) = open();
+    elsewhere.import(&path).unwrap();
+    assert_eq!(elsewhere.show_block(&id).unwrap().minutes, 7 * 24 * 60);
+}
+
+/// A daily block begun centuries ago, as a year mistyped makes it: further back than a rule is
+/// followed, so none of its days can be worked out.
+fn from_centuries_ago(lumenna: &Lumenna) -> String {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let start = jiff::civil::date(202, 6, 1);
+    let mut old = BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+    old.rrule = Some("FREQ=DAILY".to_owned());
+    old.end_date = None;
+    lumenna.store().write(|docs| docs.put_series(&old, None)).unwrap();
+    old.id.to_string()
+}
+
+#[test]
+fn a_block_whose_days_cannot_be_worked_out_is_named_on_the_day_and_the_rest_is_shown() {
+    let (_directory, lumenna) = open();
+    let old = from_centuries_ago(&lumenna);
+    lumenna.add_block(NewBlock { repeat: Some("every day".to_owned()), minutes: 1440, ..block("Deep work", "work") }).unwrap();
+    let left_out = "Morning is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.";
+
+    for day in ["today", "tomorrow", "yesterday"] {
+        assert_eq!(lumenna.plan(Some(day.to_owned())).unwrap().notices, [left_out], "{day}");
+    }
+    let plan = lumenna.plan(None).unwrap();
+    assert_eq!(plan.blocks.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["Deep work"]);
+
+    // Every other reader of the day goes on without it.
+    lumenna.add_task("Report").unwrap();
+    let upcoming = lumenna.upcoming().unwrap();
+    assert_eq!(upcoming.rows.iter().filter(|r| r.title == "Deep work").count(), 7);
+    assert_eq!(upcoming.notices, [left_out], "once, not once a day");
+    let proposal = lumenna.propose_day_plan(None, lumenna_host::TimeStyle::TwelveHour, lumenna_host::DayPins::default(), None).unwrap();
+    assert!(proposal.sittings.iter().all(|s| s.sentence.contains("Deep work")), "{proposal:?}");
+    lumenna.replan(lumenna_host::TimeStyle::TwelveHour, lumenna_host::ReplanPins::default(), None).unwrap();
+    assert_eq!(lumenna.work_blocks(None, None).unwrap().blocks.len(), 7);
+    assert_eq!(lumenna.glance(1).unwrap()[0].current.as_ref().unwrap().title, "Deep work");
+    assert_eq!(lumenna.search_documents().unwrap().iter().filter(|d| d.title == "Morning").count(), 1, "still found");
+
+    // It is there to delete, and the days are whole again.
+    assert!(lumenna.list_blocks().unwrap().rows.iter().any(|r| r.id.starts_with(&old)));
+    lumenna.delete_block(&old).unwrap();
+    assert!(lumenna.plan(None).unwrap().notices.is_empty());
+}
+
+/// A block that began late yesterday and runs through today: under way whenever the test runs.
+fn since_yesterday(repeat: Option<&str>) -> NewBlock {
+    NewBlock {
+        at: "23:59".to_owned(),
+        minutes: 1430,
+        date: Some("yesterday".to_owned()),
+        repeat: repeat.map(str::to_owned),
+        ..block("Late shift", "work")
+    }
+}
+
+#[test]
+fn a_block_begun_yesterday_is_ended_and_lengthened_from_today() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(since_yesterday(Some("every day"))).unwrap();
+    let yesterday = jiff::ZonedDateTime::now().date().yesterday().unwrap();
+    let under_way = lumenna.plan(None).unwrap().blocks.remove(0);
+    assert_eq!((under_way.when.as_str(), under_way.id.ends_with(&format!("@{yesterday}"))), ("now", true));
+    lumenna.extend_block(&under_way.id, 5).unwrap();
+    let day = lumenna.plan(None).unwrap();
+    assert_eq!(day.blocks.iter().map(|b| b.duration_mins).collect::<Vec<_>>(), [1435, 1430], "tonight's keeps its length");
+
+    assert_eq!(lumenna.end_block_now(&under_way.id).unwrap().announcement, "Ended Late shift");
+    let today = lumenna.plan(None).unwrap();
+    assert_eq!(today.blocks.iter().map(|b| b.when.as_str()).collect::<Vec<_>>(), ["upcoming"]);
+    // Gone from today, it is yesterday's, and a day further back was never under way.
+    let before = format!("{}@{}", under_way.series, yesterday.yesterday().unwrap());
+    lumenna.end_block_now(&before).unwrap_err();
+}
+
+#[test]
+fn ending_the_day_ends_the_block_begun_yesterday_and_clears_tonights() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(since_yesterday(Some("every day"))).unwrap();
+    assert_eq!(lumenna.end_day(true).unwrap().announcement, "Ended Late shift and cleared 1 block");
+    let today = lumenna.plan(None).unwrap();
+    assert!(today.blocks.is_empty(), "{today:?}");
+    assert_eq!(today.cancelled.len(), 1);
+}
+
+#[test]
+fn a_block_held_elsewhere_skipped_by_replanning_is_cancelled_on_its_own_day() {
+    let (_directory, lumenna) = open();
+    // Half past midnight tomorrow on Christmas Island is today nearly everywhere else.
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
+    lumenna
+        .add_block(NewBlock {
+            at: "00:30".to_owned(),
+            minutes: 30,
+            date: Some("today".to_owned()),
+            repeat: Some("every day".to_owned()),
+            ..block("Call", "work")
+        })
+        .unwrap();
+    let series = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    lumenna.set_block_zone(&series, Some("Pacific/Kiritimati".to_owned())).unwrap();
+    let now = format!("{}T00:00", jiff::ZonedDateTime::now().date());
+    let id = lumenna.plan(None).unwrap().blocks.into_iter().map(|b| b.id).next().unwrap();
+    assert_eq!(id, format!("{series}@{tomorrow}"));
+    let pins = lumenna_host::ReplanPins { skip: vec![series.clone()], ..Default::default() };
+    let proposal = lumenna.replan(lumenna_host::TimeStyle::TwelveHour, pins, Some(now.clone())).unwrap();
+    let skip = proposal.changes.clone();
+    assert_eq!(skip.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(), ["skip"], "{proposal:?}");
+    lumenna.apply_replan(proposal, skip, Some(now)).unwrap();
+    let today = lumenna.plan(None).unwrap();
+    assert!(today.blocks.is_empty(), "{today:?}");
+    assert_eq!(today.cancelled[0].date, tomorrow.to_string());
+}

@@ -3,11 +3,12 @@
 
 use jiff::ZonedDateTime;
 use lumenna_core::id::SeriesId;
-use lumenna_core::reflow::{Pin, Proposed, propose_reflow};
+use lumenna_core::lived::Span;
+use lumenna_core::reflow::{Pin, Proposed, may_move, propose_reflow};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::actions::Choice;
-use crate::error::{LumennaError, Result};
+use crate::error::Result;
 use crate::proposals::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, TimeStyle};
 use crate::resolve;
 use crate::plan::minutes_of;
@@ -87,16 +88,20 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         for floor in &floors {
             pins.push(Pin::Floor(resolve::series_id(snapshot, &floor.block)?, floor.minutes));
         }
-        let day = snapshot.day(now.date())?;
+        let day = snapshot.lived(now.date(), &now);
+        let minutes = |span: &Span| span.minutes(now.date(), now.time_zone());
         // The day ends at the window's end; once the person has planned past it, at midnight,
         // or later still if a block already runs past that.
         let window = minutes_of(snapshot.settings.day_window.1);
-        let last = day.iter().map(|o| minutes_of(o.start_time) + i64::from(o.duration_mins)).max().unwrap_or(0);
+        let last = day.iter().map(|span| minutes(span).1).max().unwrap_or(0);
         let window_end = if last > window { last.max(24 * 60) } else { window };
-        let proposal = propose_reflow(snapshot, &now, window_end, &pins)
-            .map_err(|e| LumennaError::new(e.to_string()))?;
-        let starts: std::collections::BTreeMap<SeriesId, i64> =
-            day.iter().map(|o| (o.series_id, minutes_of(o.start_time))).collect();
+        let proposal = propose_reflow(snapshot, &now, window_end, &pins);
+        // When each of today's own starts, and whether replanning may move it at all.
+        let starts: std::collections::BTreeMap<SeriesId, (i64, bool)> = day
+            .iter()
+            .filter(|span| minutes(span).0 >= 0)
+            .map(|span| (span.occurrence.series_id, (minutes(span).0, may_move(span, now.time_zone()))))
+            .collect();
         Ok((proposal, window_end, starts))
     })()?;
     let place = |to: &Choice| at_destination(to, now.date(), style);
@@ -233,11 +238,11 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         .iter()
         .map(|series| {
             let name = title(snapshot, *series);
-            // An anchored or kept block cannot move, so only what is under way is in its way.
+            // An anchored or kept block cannot move, nor one held to another place's clock, so only what is under way is in its way.
             let fixed = snapshot.series.get(series).is_some_and(|b| b.flags.anchored)
                 || keep.iter().any(|k| series.to_string().starts_with(k.as_str()));
             match starts.get(series) {
-                Some(start) if fixed => format!(
+                Some((start, movable)) if fixed || !movable => format!(
                     "what is under way runs into {name} at {}: stop now to make it, or miss it",
                     clock(*start, style)
                 ),
@@ -272,16 +277,17 @@ fn other_options(
     now: &ZonedDateTime,
     score: (usize, i64),
 ) -> Result<Vec<ReplanAlternative>> {
-    let at = minutes_of(now.time());
-    let mut day = snapshot.day(now.date())?;
-    day.sort_by_key(|o| (o.start_time, o.series_id));
+    let day = snapshot.lived(now.date(), now);
     // Every block not over yet but the one under way, which re-flow keeps as it is: one due
     // to start during it, and run over, is a choice as much as one still to come.
-    let ends = |o: &lumenna_core::recur::Occurrence| minutes_of(o.start_time) + i64::from(o.duration_mins);
-    let current = day.iter().find(|o| minutes_of(o.start_time) <= at && at < ends(o)).map(|o| o.series_id);
+    // One begun yesterday is no choice of today's.
+    let current = day.iter().find(|span| span.holds(now.timestamp())).map(|span| span.block);
+    let movable: std::collections::BTreeSet<SeriesId> =
+        day.iter().filter(|span| may_move(span, now.time_zone())).map(|span| span.occurrence.series_id).collect();
     let later: Vec<_> = day
         .into_iter()
-        .filter(|o| ends(o) > at && Some(o.series_id) != current)
+        .filter(|span| span.ends > now.timestamp() && Some(span.block) != current && span.day(now.time_zone()) == now.date())
+        .map(|span| span.occurrence)
         .filter(|o| !pins.skip.iter().any(|s| o.series_id.to_string().starts_with(s.as_str())))
         .collect();
     let facts = snapshot.facts();
@@ -320,7 +326,7 @@ fn other_options(
     }
     // Shortening below a block's minimum: the minimum binds the main proposal, never an
     // option, which says the price instead. Costs less than skipping, so it comes first.
-    for occurrence in later.iter().filter(|o| !o.flags.anchored && o.kind != lumenna_core::model::BlockKind::Event) {
+    for occurrence in later.iter().filter(|o| movable.contains(&o.series_id) && !o.flags.anchored && o.kind != lumenna_core::model::BlockKind::Event) {
         let least = if occurrence.kind == lumenna_core::model::BlockKind::Break {
             (occurrence.duration_mins / 2).max(BREAK_FLOOR)
         } else {
