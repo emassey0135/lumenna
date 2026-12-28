@@ -191,12 +191,7 @@ final class SidebarViewController: NSViewController {
     }
 
     /// The list's own outline, AppKit's under SwiftUI's `List`: where F6 goes.
-    var outline: NSView? {
-        func find(_ view: NSView) -> NSOutlineView? {
-            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(find).first
-        }
-        return isViewLoaded ? find(view) : nil
-    }
+    var outline: NSView? { isViewLoaded ? view.firstOutline : nil }
 
     override var preferredFirstResponder: NSView? { outline ?? view }
 

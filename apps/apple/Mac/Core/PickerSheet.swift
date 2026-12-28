@@ -7,7 +7,8 @@ struct PickerItem {
     var key: String
     var title: String
     var detail: String?
-    /// How deep it sits in a tree, shown as indentation, as the Mac's outlines show it.
+    /// How deep it sits in a tree: shown as indentation, as the Mac's outlines show it, and said
+    /// where it changes, which a table does not say of itself.
     var depth = 0
     /// Why it is offered, the core's ("Suggested because …"): a line beneath, and its
     /// description for VoiceOver, never its name.
@@ -25,6 +26,9 @@ final class PickerSheet: NSViewController, NSTableViewDataSource, NSTableViewDel
     private let titleText: String
     private let items: [PickerItem]
     private var shown: [PickerItem]
+    /// The core's words for the level of each item shown, empty where it is the one before's:
+    /// counted again as the list narrows.
+    private var levels: [String] = []
     private let chosen: (PickerItem) -> Void
     private let cancelled: () -> Void
     /// The default button, named for what it does: the core's ("Move", "Assign").
@@ -121,6 +125,7 @@ final class PickerSheet: NSViewController, NSTableViewDataSource, NSTableViewDel
         shown = text.isEmpty ? items : items.filter {
             $0.title.lowercased().contains(text) || ($0.detail?.lowercased().contains(text) ?? false)
         }
+        levels = LumennaApp.levels(depths: shown.map { UInt32($0.depth) })
         count.stringValue = LumennaApp.choiceCount(count: UInt32(shown.count))
         table.reloadData()
         if !shown.isEmpty {
@@ -156,7 +161,13 @@ final class PickerSheet: NSViewController, NSTableViewDataSource, NSTableViewDel
         table.scrollRowToVisible(row)
         // The field keeps focus, so say what is now chosen.
         let item = shown[row]
-        Announcer.say([item.title, item.detail, item.reason].compactMap { $0 }.joined(separator: ", "))
+        Announcer.say([line(row), item.reason ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    /// The item at `row` as it is said: its name, its detail, and its level where it changes.
+    private func line(_ row: Int) -> String {
+        let more = AppModel.spoken(detail: shown[row].detail, expanded: nil, level: levels[row].isEmpty ? nil : levels[row])
+        return [shown[row].title, more].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
@@ -168,11 +179,9 @@ final class PickerSheet: NSViewController, NSTableViewDataSource, NSTableViewDel
         cell.show(title: item.title, detail: lines.isEmpty ? nil : lines.joined(separator: "\n"))
         cell.indent = CGFloat(item.depth) * 16
         cell.swatch.swatch = item.swatch
-        if let reason = item.reason {
-            cell.setAccessibilityLabel(item.title)
-            cell.setAccessibilityValueDescription(item.detail ?? "")
-            cell.setAccessibilityHelp(reason)
-        }
+        // All of it as its label: AppKit's table hands on no value of a cell's.
+        cell.setAccessibilityLabel(line(row))
+        cell.setAccessibilityHelp(item.reason)
         return cell
     }
 

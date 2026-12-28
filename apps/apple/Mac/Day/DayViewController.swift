@@ -175,14 +175,7 @@ final class DayViewController: NSViewController {
 
     /// The list's own outline, AppKit's under SwiftUI's `List`: where focus goes as the pane
     /// appears and when F6 reaches it.
-    override var preferredFirstResponder: NSView? { outline ?? view }
-
-    private var outline: NSOutlineView? {
-        func find(_ view: NSView) -> NSOutlineView? {
-            (view as? NSOutlineView) ?? view.subviews.lazy.compactMap(find).first
-        }
-        return find(view)
-    }
+    override var preferredFirstResponder: NSView? { view.firstOutline ?? view }
 
     /// Focus for the list at any click on it, and its keys.
     private var clicks: FocusOnClick?

@@ -11,13 +11,7 @@ extension XCUIApplication {
     }
 }
 
-
 extension XCUIAccessibilityAuditIssue {
-    /// A contrast finding the audit makes of a SwiftUI text on the iPad by its whole row: the
-    /// element it reports starts at the column's edge and is the row's width, where the text is
-    /// a short line inside it. The task list's count failed so in the full text colour, pure
-    /// black on white, which cannot fail, with nothing over it; the same text passes on the
-    /// iPhone.
     /// A navigation bar's own title, found clipped: cut short where a record's name makes it
     /// long ("Reminders for Deep work"), or where the bar's buttons leave it little room, as
     /// the iPad's narrow column does once a list's bar holds Undo, Redo, New and Place Actions.
@@ -29,6 +23,23 @@ extension XCUIAccessibilityAuditIssue {
         return bar.exists && bar.frame.contains(element.frame)
     }
 
+    /// A finding about what the iPad's sidebar, open over the content as it is in portrait on the
+    /// smaller iPads, covers in part: the element lies across the sidebar's edge, so what the audit
+    /// looks at is the sidebar drawn over it, and the rest dimmed. Beside the content, or closed,
+    /// the sidebar has nothing across its edge.
+    func liesAcrossTheOpenSidebarsEdge(in app: XCUIApplication) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .pad, let element else { return false }
+        let sidebar = app.collectionViews.containing(NSPredicate(format: "label == 'Saved Filters'")).firstMatch
+        guard sidebar.exists else { return false }
+        let (covered, over) = (element.frame, sidebar.frame)
+        return covered.intersects(over) && covered.minX < over.maxX && over.maxX < covered.maxX
+    }
+
+    /// A contrast finding the audit makes of a SwiftUI text on the iPad by its whole row: the
+    /// element it reports starts at the column's edge and is the row's width, where the text is
+    /// a short line inside it. The task list's count failed so in the full text colour, pure
+    /// black on white, which cannot fail, with nothing over it; the same text passes on the
+    /// iPhone.
     ///
     /// A form's choice row is judged the same way, reported as the row's button: the task
     /// form's Energy "Low", black on white beneath the choice ticked, failed on the iPad on every

@@ -188,6 +188,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **`TZ` is set from `TimeZone.current`** at launch and on returning to the foreground: jiff
   finds the zone through `TZ` or `/etc/localtime`, and the sandbox is no place to rely on
   the second.
+- **The core's dates are the Gregorian calendar's**: a year, month and day become a `Date` through
+  `Clock.moment` alone, never `Calendar.current`, which may be the Buddhist or the Japanese one;
+  how a date is written is the person's.
 - **`Core.changed` is what follows a change outside the screens** (reminders re-armed, the
   watch told): `Core` looks at the store's heads once a second (`Device.heads`, which move
   for the app's own writes too) and posts it, marked `arrived` unless the person did
@@ -509,7 +512,8 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   is done there, the day's go to Today first, and every other is `Event::Key`. None is dimmed for
   what the row in hand lacks: chosen, the core says why. The day's own actions are also a Day
   Actions menu beside the day's buttons. The proposal screen is a `HostedForm` sheet with its own Cancel and default
-  button. A picker sheet's reason is its row's second line and VoiceOver help.
+  button. A picker sheet's reason is its row's second line and VoiceOver help, and an item's level is said
+  where it changes among those shown (`levels`), in its row's label: the table hands on no value.
 - **The app's questions are asked where the person is** (`FrontAsker`): over Settings while it
   is in front, else over the main window, so what Settings offers (Erase Everything Deleted,
   a device's Unpair) asks there. Asked over the main window, they opened behind Settings. The
