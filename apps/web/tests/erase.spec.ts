@@ -99,6 +99,36 @@ test("Settings offers Erase everything deleted beside the backups, described by 
   await expect(page.getByRole("main").getByRole("row", { name: /^Old receipt/ })).toHaveCount(0);
 });
 
+test("a folder chosen after an erasure keeps the backups already in it", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium can be given a folder");
+  await page.addInitScript(() => {
+    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () => {
+      const root = await navigator.storage.getDirectory();
+      const folder = await root.getDirectoryHandle("picked", { create: true });
+      await (await (await folder.getFileHandle("lumenna-20260110T090000.000Z.lumbak", { create: true })).createWritable()).close();
+      return folder;
+    };
+  });
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await eraseEverything(page);
+  // Another device's, or this one's from before: not what this browser's erasure is about.
+  await page.getByRole("button", { name: "Choose a folder for backups" }).click();
+  await expect(page.getByText("Backing up to the folder picked.")).toBeVisible();
+  const names = () =>
+    page.evaluate(async () => {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
+      const found: string[] = [];
+      for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
+      return found.sort();
+    });
+  await expect.poll(names).toHaveLength(2);
+  // Nor at the look that follows an erasure, every five seconds.
+  await page.waitForTimeout(6000);
+  expect(await names()).toContain("lumenna-20260110T090000.000Z.lumbak");
+});
+
 test("after an erasure every backup in the chosen folder is replaced by one of the history begun again", async ({ page, browserName }) => {
   // The File System Access API's folder is Chromium's; elsewhere the page offers only downloads.
   test.skip(browserName !== "chromium", "only Chromium can be given a folder");

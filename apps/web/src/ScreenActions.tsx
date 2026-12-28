@@ -21,7 +21,7 @@ export function runScreenAction(action: ScreenAction): void {
     runCommand(action.id);
     return;
   }
-  // Focus stays on the button: the app lands it only where it already was on the row in hand.
+  // Focus stays on the button (`data-screen-actions`, session.ts), to be pressed again.
   void send(keyPressed(action.id));
 }
 
@@ -36,6 +36,7 @@ export function ScreenActions(props: { actions: ScreenAction[] | null | undefine
           // One that asks something first says so the web's way: a screen reader hears that it
           // opens a dialog, and a sighted reader sees the ellipsis, which is left out of its name.
           aria-haspopup={action.asks ? "dialog" : undefined}
+          data-screen-actions
           onPress={() => runScreenAction(action)}
         >
           {action.title}

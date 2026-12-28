@@ -245,6 +245,7 @@ impl Lumenna {
     pub(crate) fn show_block(&self, series: &str, date: &str, model: &mut Screen) -> Command<Effect, Event> {
         let (Some(store), Ok(day)) = (&model.store, date.parse::<Date>()) else { return Command::done() };
         let today = store.now.date();
+        model.went += 1;
         let shown = model.show_day((day != today).then_some(day));
         model.hold(&format!("block:{series}@{date}"));
         shown

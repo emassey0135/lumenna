@@ -3,9 +3,8 @@
 // text field when it is left), and says so.
 //
 // Each setting describes itself (`Setting`): its name, its control, what it can be and what
-// it does. Which pages there are is the core's (only those with something on them here); a page
-// lists the settings that sync, and reminders on this device: a device's own backup folder and
-// schedule a browser does not have, since it backs up by download or to a folder of its own.
+// it does. Which pages there are and which settings are on them is the core's, told as it starts
+// what a browser can do (`Abilities`, worker.ts): nothing is left out here.
 //
 // A browser has no folder to back up into and nothing running to do it on a schedule, so a
 // backup here is a download, asked for; restoring and importing read a file the person chooses.
@@ -38,13 +37,14 @@ import {
 } from "react-aria-components";
 import { actOn } from "./actions";
 import { DevicesPage } from "./Devices";
-import type { Screen, Setting, SettingView, SettingsPage, SettingsView } from "./core";
+import type { Said, Screen, Setting, SettingView, SettingsPage, SettingsView } from "./core";
 import { core, SettingKind } from "./core";
 import * as folders from "./backups";
 import { TimePicker } from "./Pickers";
 import { send } from "./session";
 import { remindersOn, setRemindersOn } from "./Reminders";
 import { say } from "./say";
+import { useTyped } from "./typed";
 import { commandTitle, words } from "./words";
 
 export function Settings(props: {
@@ -84,12 +84,9 @@ export function Settings(props: {
   );
 }
 
-/** The settings of `page` a browser has, in the page's order: those that sync, and reminders on
- * this device, which it keeps itself. A device's own others (where backups go, how often) are a
- * device's with a file system. */
+/** The settings of `page`, in its order. */
 function present(settings: SettingsView | null, page: SettingsPage): SettingView[] {
-  const all = (settings?.settings ?? []).filter((row) => row.setting.syncs || row.setting.key === "reminders");
-  return page.keys.flatMap((key) => all.filter((row) => row.setting.key === key));
+  return page.keys.flatMap((key) => (settings?.settings ?? []).filter((row) => row.setting.key === key));
 }
 
 /** A page's own button, by its id: its name is the core's. */
@@ -102,7 +99,7 @@ function Page(props: { page: SettingsPage; settings: SettingsView | null; device
   const rows = present(props.settings, page);
   return (
     <>
-      {page.id === "devices" && <DevicesPage devices={props.devices} held={props.held} />}
+      {page.devices && <DevicesPage devices={props.devices} held={props.held} />}
       {page.id === "backups" && <Backups page={page} settings={props.settings} />}
       {page.id === "export" && <Exports page={page} settings={props.settings} />}
       {rows.length > 0 && <SettingRows rows={rows} settings={props.settings} />}
@@ -138,9 +135,7 @@ function Linked(props: { line: string }) {
 function SettingRows(props: { rows: SettingView[]; settings: SettingsView | null }) {
   const [on, setOn] = useState(remindersOn());
 
-  const set = async (key: string, value: string) => {
-    await send({ tag: "Settings", value0: { tag: "Set", key, value } });
-  };
+  const set = (key: string, value: string) => send({ tag: "Settings", value0: { tag: "Set", key, value } });
 
   const control = ({ setting, typed, problem }: SettingView) => {
     const { key, title, value, hint } = setting;
@@ -206,11 +201,10 @@ function SettingRows(props: { rows: SettingView[]; settings: SettingsView | null
 }
 
 /** A setting that is a line: applied when it is left, as the desktop apps' are. */
-function Line(props: { setting: Setting; typed: string; problem?: string | null; description: string; apply: (key: string, value: string) => Promise<void> }) {
+function Line(props: { setting: Setting; typed: string; problem?: string | null; description: string; apply: (key: string, value: string) => Promise<Said> }) {
   const { setting } = props;
-  // What the field shows, set at once as typed; the app keeps it too, and a refused line stays.
-  const [text, setText] = useState(props.typed);
-  useEffect(() => setText(props.typed), [props.typed]);
+  // The app keeps what is typed too, and a refused line stays.
+  const [text, type] = useTyped(props.typed, (screen) => screen.settings?.settings.find((row) => row.setting.key === setting.key)?.typed);
   const changed = () => text !== setting.value;
   const line = (
     <TextField
@@ -218,10 +212,7 @@ function Line(props: { setting: Setting; typed: string; problem?: string | null;
       value={text}
       isInvalid={props.problem !== undefined && props.problem !== null}
       validationBehavior="aria"
-      onChange={(value) => {
-        setText(value);
-        void send({ tag: "Settings", value0: { tag: "Type", key: setting.key, value } });
-      }}
+      onChange={(value) => void type(value, send({ tag: "Settings", value0: { tag: "Type", key: setting.key, value } }))}
       onBlur={() => {
         if (changed()) void props.apply(setting.key, text);
       }}
@@ -247,17 +238,14 @@ function Line(props: { setting: Setting; typed: string; problem?: string | null;
       {line}
       <TimePicker
         line={text}
-        onPick={(time) => {
-          setText(time);
-          void props.apply(setting.key, time);
-        }}
+        onPick={(time) => void type(time, props.apply(setting.key, time))}
       />
     </div>
   );
 }
 
 /** A button that reads a file the person chooses, and says what reading it did. */
-function ReadFile(props: { label: string; accept: string }) {
+function ReadFile(props: { label: string; extensions: string[] }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -265,7 +253,7 @@ function ReadFile(props: { label: string; accept: string }) {
       <input
         ref={input}
         type="file"
-        accept={props.accept}
+        accept={props.extensions.map((extension) => `.${extension}`).join(",")}
         hidden
         aria-hidden="true"
         tabIndex={-1}
@@ -291,7 +279,7 @@ function Backups(props: { page: SettingsPage; settings: SettingsView | null }) {
       <div className="buttons">
         {/* Backing up now is a download here: a browser has no folder of its own. */}
         <Button onPress={() => void send({ tag: "Settings", value0: { tag: "Backup" } })}>{button(props.page, "back-up")}</Button>
-        <ReadFile label={button(props.page, "restore-backup")} accept=".lumbak" />
+        <ReadFile label={button(props.page, "restore-backup")} extensions={words().backupExtensions} />
       </div>
       <p className="quiet">{folder.restoring}</p>
       <div className="buttons">
@@ -393,7 +381,7 @@ function Exports(props: { page: SettingsPage; settings: SettingsView | null }) {
             {choice.label}
           </Button>
         ))}
-        <ReadFile label={button(props.page, "import")} accept=".json,.lumbak" />
+        <ReadFile label={button(props.page, "import")} extensions={words().importableExtensions} />
       </div>
       {props.page.caption && <p className="quiet">{props.page.caption}</p>}
     </>

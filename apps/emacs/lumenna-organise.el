@@ -58,7 +58,11 @@ line here shows it.")
 
 (defun lumenna--show-group (group name mode)
   "Show GROUP of the places in a buffer named after NAME, a word, in MODE."
-  (lumenna--home-buffer)
+  (with-current-buffer (lumenna--home-buffer)
+    ;; Folded at Home, the heading would hide all that is asked for: its key unfolds it.
+    (when (eq :json-false (plist-get (lumenna--group-entry group) :expanded))
+      (lumenna-send (list :Key (downcase group)))
+      (lumenna--settle)))
   (let ((buffer (get-buffer-create (lumenna--buffer-name (lumenna-word name)))))
     (with-current-buffer buffer
       (unless (derived-mode-p mode)

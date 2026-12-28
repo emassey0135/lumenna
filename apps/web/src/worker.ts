@@ -11,7 +11,6 @@
 import * as Comlink from "comlink";
 import init, {
   open,
-  sentenceCase,
   folderBackupWords,
   backedUpTo,
   backupFailed,
@@ -23,6 +22,7 @@ import init, {
   backingUpTo,
   remindersOnHere,
   deviceNameLabel,
+  lineWithLevel,
   shellWords,
 } from "./core/lumenna_web.js";
 import type {
@@ -49,6 +49,15 @@ import type {
   ShellWords,
 } from "./core/lumenna_web.js";
 import { Capitals, TimeStyle } from "./core/lumenna_web.js";
+import { STOPPED } from "./stopped";
+
+// A panic in the core is a trap: the module is poisoned, and the call it happened in may never
+// answer. In a task of the core's own it is no call's error at all, so the page is told here.
+const trapped = (error: unknown) => {
+  if (error instanceof WebAssembly.RuntimeError) self.postMessage(STOPPED);
+};
+self.addEventListener("error", (event) => trapped(event.error));
+self.addEventListener("unhandledrejection", (event) => trapped(event.reason));
 
 let app: App | undefined;
 
@@ -151,11 +160,11 @@ export interface ShownDay extends Omit<DayView, "items"> {
   items: ShownDayItem[];
 }
 
-/** The details as the page draws them: the task's state as a line, and each project offered
- * with its level where that changes ("level 2"), since an option says none of its own. */
+/** The details as the page draws them: the task's state as a line, and each project offered as an
+ * option is said, its level after it where that changes, since an option says none of its own. */
 export interface ShownDetails extends DetailsView {
   state: string;
-  projectLevels: (string | null)[];
+  projectLines: string[];
 }
 
 /** The quick-add line as the page draws it: offsets in UTF-16 units, as an input counts. */
@@ -179,9 +188,9 @@ export interface ShownChoice {
   reason?: string;
   /** A colour's, drawn beside its name. */
   swatch?: Swatch;
-  /** "level 2", where it sits deeper or shallower than the choice before it: a list box says no
+  /** The line as an option is said, its level after it where that changes: a list box says no
    * level of its own. */
-  level?: string;
+  said: string;
 }
 
 /** What a field written in the filter or quick-add language offers at its cursor. */
@@ -243,18 +252,21 @@ function screen(view: ViewModel, lines: Lines): Screen {
   const details = view.details && {
     ...view.details,
     state: lines.taskState,
-    projectLevels: view.details.projects.map((_, index) => lines.projects[index]?.level ?? null),
+    projectLines: view.details.projects.map((project, index) => lineWithLevel(project.title, lines.projects[index]?.level ?? "")),
   };
   const asking = view.asking && {
     ...view.asking,
-    lines: view.asking.choices && view.asking.choices.choices.map((choice, index) => ({
-      id: choice.id,
-      text: lines.choices[index]?.text ?? choice.title,
-      depth: choice.depth,
-      reason: choice.reason ?? undefined,
-      swatch: choice.swatch ?? undefined,
-      level: lines.choices[index]?.level ?? undefined,
-    })),
+    lines: view.asking.choices && view.asking.choices.choices.map((choice, index) => {
+      const text = lines.choices[index]?.text ?? choice.title;
+      return {
+        id: choice.id,
+        text,
+        depth: choice.depth,
+        reason: choice.reason ?? undefined,
+        swatch: choice.swatch ?? undefined,
+        said: lineWithLevel(text, lines.choices[index]?.level ?? ""),
+      };
+    }),
     count: view.asking.choices ? choiceCount(view.asking.choices.choices.length) : "",
   };
   const devices = view.devices && {
@@ -333,13 +345,11 @@ const api = {
     await session().tick();
   },
 
-  /** What to draw now. */
   /** The screen as it is now, numbered as the turns are, so none drawn before is drawn over it. */
   now: (): Said => turned(session().now()),
 
-
-  /** A number that moves when another tab or process has written. */
-  outsideVersion: (): number => session().outsideVersion(),
+  /** The timer running, its task and what is left of its time in a line, for the page's title. */
+  timerLine: (): string | null => session().timerLine(),
 
   /** What could go at `cursor` (UTF-16 units, as an input counts) in `text`, written in
    * `syntax`: its span in UTF-16 too, and each candidate's line. */
@@ -352,9 +362,6 @@ const api = {
       candidates: found.candidates.map((candidate, index) => ({ id: String(index), text: candidate.text, label: candidate.label })),
     };
   },
-
-  /** Fixed text — a button, a question with no one's name in it — in sentence case. */
-  sentence: (text: string): string => sentenceCase(text),
 
   /** A backup taken now, for the folder the person chose: its name there and its bytes. */
   backupFile: (): { name: string; bytes: Uint8Array } => {
@@ -387,9 +394,6 @@ const api = {
 
   /** What this browser calls itself when it pairs, from its user agent's names. */
   browserDeviceName: (browser: string, system: string): string => browserDeviceName(browser, system),
-
-  /** How many a pick offers, in words. */
-  choiceCount: (count: number): string => choiceCount(count),
 
   /** Every fixed word the page draws, in sentence case, as a browser calls itself, with the
    * few that have a part given here; ready before the store is, so even a waiting tab's words

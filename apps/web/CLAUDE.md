@@ -52,14 +52,19 @@ pairing with `lum`.
   from the screen (`Questions.tsx`: a confirmation or a choice of answers as an `alertdialog`, a
   line of text with the app's refusal at the field, a pick from the lines the worker words), and
   answering it is another event. Space and Delete are the core's shared keys (`Key("toggle")`,
-  `Key("delete")`, `keyPressed` in `actions.ts`), sent with the row in hand (a side list's held
-  first), so what they run is `keys::runs`, never a list of kinds here. A Mac's Delete key is
+  `Key("delete")`), sent as `KeyOn` naming the row they were pressed on (`keyOn` in `actions.ts`),
+  never as a move there and then a key, so what they run is `keys::runs`, never a list of kinds
+  here. What the tasks', the day's and the blocks' trees do with their rows is one hook
+  (`useRows`, `rows.ts`). A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
   `Key("mark-done")` and the rest on the row in hand, `Details(Key(id))` on the details' task, so
   what each runs, or why it runs nothing, is the core's (`keys::what_runs`); only with no task in
   hand does the page say so, in the details' own words. A reminder due's button is handed back
-  by the reminder's id and the button's (`DueEvent::Press`), never mapped to an event here.
+  by the reminder's id and the button's (`DueEvent::Press`), never mapped to an event here. Its
+  text is a button before them that opens what it is about (its task, its block's day, the energy
+  check-in), as the other platforms' notifications do; focus still lands on the first of the
+  reminder's own (`data-button`). A summary of what was missed is about no one thing, and is text.
 - **Every fixed word is the core's, read once as the app starts** (`words.ts`, `loadWords`):
   its record of what a shell draws (`shell_words`, `ShellWords`, in sentence case as a browser
   calls itself), the shared keys and their groups among it (`keyGroups`, which name the
@@ -73,10 +78,9 @@ pairing with `lum`.
 - **Settings' tabs are the core's pages** (`SettingsView::pages`), in its order and never
   filtered here (the core lists only the pages with something on them for this device), a page's
   settings by its keys, its caption and its buttons by id (`back-up` a download here,
-  `restore-backup`, `import`); a device's own settings but Reminders on this device are left out
-  of a page, since a browser backs up by download or to a folder of its own. The worker says
-  what a browser can do as the app starts (`Abilities`: files yes, the core's backup folder no,
-  no About of its own), so About is the last page: its `lines` each a paragraph to read, an
+  `restore-backup`, `import`), all of them drawn: the worker says what a browser can do as the
+  app starts (`Abilities`: files yes, the core's backup folder no, no About of its own), and the
+  core leaves out what that rules out. So About is the last page: its `lines` each a paragraph to read, an
   address in one a link (`Linked`).
   The forms are drawn from the app's: the details, the block form, quick add, Settings, a
   proposal, pairing's words.
@@ -132,12 +136,17 @@ pairing with `lum`.
   `[workspace.metadata.lumenna]`, which `vite.config.ts` reads and writes in, as it serves it in
   development; `package.json` has no version, so a bump is one edit; `public/sw.js`, registered only in a
   production build): the page is fetched afresh while online and kept for when there is none, and
-  every other file of the origin kept as first fetched, its name carrying its hash, so the app
+  every other file of the origin taken from what was kept, its name carrying its hash, so the app
   opens offline with its store; the manifest and the icons, named without a hash, are fetched
   afresh too, and a page that is not a whole answer is never kept as the page. Each build
   registers the worker as `/sw.js?build=<__BUILD__>` (`vite.config.ts`), so a new build installs
   it afresh, its cache named by the build, and the caches before it are deleted as it activates:
-  they share the quota with the store, which a browser short of space may evict with them.
+  they share the quota with the store, which a browser short of space may evict with them. The
+  new worker keeps **every file of its build as it installs**, from the list the build writes
+  (`/files.json`, `files()` in `vite.config.ts`): kept only as the page fetched them, a first
+  visit's files were kept nowhere, and a new build's went into the cache deleted next, so the app
+  opened blank offline until loaded once more. It is registered once the page has the core's
+  module (`main.tsx`), whose fetch the same one beside it could fail.
   Other origins (the relays) are never touched. Notifications go
   through the service worker where there is one (an installed app on Android shows them no other
   way), a click handed back to the page; what is due is the app icon's badge. `npm run test:pwa`
@@ -159,7 +168,9 @@ pairing with `lum`.
   and before every backup) is another, every backup there (`folder_backups`, the core's naming)
   is deleted and one taken afresh, one write to the folder at a time. One whose removal fails (a
   file another program holds) is kept beside the handle (`erasure-left`) and tried again at each
-  look, while backups go on.
+  look, while backups go on. A folder newly chosen starts at the store's generation as it is: an
+  erasure from before is nothing to do with the backups already in it, which may be another
+  device's.
 - **What is done to the store as a whole is Settings'** (`SettingsView::offered`: Erase
   Everything Deleted), a destructive button each on the Backups page, `offered_caption` beneath
   and describing each (`aria-describedby`), handed back as `ActOn(ActingOn::Settings, …)`; its
@@ -205,15 +216,33 @@ pairing with `lum`.
   arrive while the person has already moved on. It lands on the main list's row in hand while
   focus is still on the same row of that list, or lost, or wherever React Aria put it when that
   row went; or, for a turn that closed a dialog, given back to where the dialog was opened from
-  (`opener`, noted as each dialog takes focus); or after a command that goes somewhere
-  (`send(event, { land: true })`). Each frame it waits asks again, so a move to another row, the
-  details or the sidebar meanwhile stays where the person took it. It lands on the row in hand
+  (`opener`, noted as each dialog takes focus); or from anywhere, after a command that went to a
+  place or a day (`ViewModel::went`), once any question it asked is closed, but never from one of
+  the screen's own buttons (`data-screen-actions`), which keeps focus to be pressed again. Each frame it waits asks again, so a move to another row, the
+  details or the sidebar meanwhile stays where the person took it, a row clicked that focus was on
+  already among them (`moves`, counted as each `Focus` is sent). It lands on the row in hand
   in the latest screen, which a move reported since may have changed.
 - **Focus lost as a dialog closes is given back by the page** (`session.ts`, once it has stayed
   lost): React Aria does not always (WebKit).
 - **A form keeps its own value while its typing is on its way**, and takes the last answer's
   values once none is: an answer for earlier typing would otherwise undo later typing, and a
-  kind's flags would never arrive.
+  kind's flags would never arrive. One hook does it for every form and field (`useTyped`,
+  `typed.ts`). `tests/typing.spec.ts` serves the worker with its answers late (`slowWorker`).
+- **Turns are said in the order they came** (`speaking`, `session.ts`): each one's words wait for
+  the landing and the words of the one before, while it is drawn at once.
+- **A refusal is said each time** (`ViewModel::refusals`, a count): the same answer refused again
+  leaves the same words at the field, which a screen reader is told nothing of. A question's is
+  said, the block form's is a new alert.
+- **A core that traps is said, not waited for** (`onStopped`): its module is poisoned and the call
+  may never answer, so the worker, which alone hears of it, posts `STOPPED` (`stopped.ts`), and
+  the page shows the core's Lumenna Stopped Responding with a Start Again button, a reload, and
+  nothing left to type in. An event sent that fails is the same.
+- **The page's title says the running timer** (`App::timer_line`, the menu bar item's own words),
+  from any place and in another tab's strip, and is the app's name with none running.
+- **A build's page has a policy** (`policy()` in `vite.config.ts`, a meta tag: this origin's own
+  files alone, no script inline), tested by `npm run test:pwa`. The worker's own, and who may
+  frame the page (`frame-ancestors`), can only be response headers, so they are the host's to
+  send; the worker's must allow WASM (`wasm-unsafe-eval`) and the relays (`connect-src`).
 - **A tree's `selectedKeys` is memoized by the key it holds**: React Aria says "… selected"
   whenever it is handed a new selection while the tree has focus, so a fresh array each draw
   says it again and again.

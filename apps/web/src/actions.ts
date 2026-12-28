@@ -46,6 +46,10 @@ export function byKind<A extends { kind: ActionKind }>(actions: readonly A[] | u
  *  platform, and so is why it runs nothing. */
 export const keyPressed = (id: string): ShellEvent => ({ tag: "Key", value0: id });
 
+/** The same pressed on the row it names (`Event::KeyOn`), which the app puts in hand first: a row
+ *  gone since it was drawn is refused, never the key run on the one that took its place. */
+export const keyOn = (on: ActingOn, id: string): ShellEvent => ({ tag: "KeyOn", value0: on, value1: id });
+
 /** What a key press on a row needs to say which key it is. */
 interface Pressed {
   key: string;

@@ -120,6 +120,7 @@ A buffer that shows it already is shown again."
   (interactive (list (lumenna-read-line (lumenna--filter-prompt) "filter"
                                         (let ((typed (plist-get lumenna--view :query))) (and typed (not (string-empty-p typed)) typed))
                                         'lumenna-filter-history)))
+  (setq lumenna--filtered t)
   (lumenna-send (list :Filter query))
   (lumenna--follow))
 
@@ -234,11 +235,34 @@ it waits for), its notes, and its history last."
 
 ;;;; Changing one field
 
+;; What a field holds as its prompt opens is what the person changes.  Another
+;; device's edit can come in while the prompt waits, so an answer left as it was
+;; sends no value: sent, it would write the old one over that edit.
+
 (defun lumenna--save-field (key value)
-  "Set the field KEY, a string, to VALUE, and save what changed: the app's way."
-  (lumenna-send (list :Details (list :Field (list :key key :value value))))
+  "Set the field KEY, a string, to VALUE, and save what changed: the app's way.
+Return nil once saved; refused, why, in the core's words, the task left as it
+was."
+  (let ((heard (list 'heard)))
+    (let ((lumenna--heard heard))
+      (lumenna-send (list :Details (list :Field (list :key key :value value))))
+      (lumenna-send (list :Details "Save"))
+      (lumenna--settle)
+      (unless (lumenna--details-task) (lumenna--refusal '(word :details :gone)))
+      (when (lumenna--true (plist-get (lumenna--details) :dirty))
+        ;; Left typed in the app, it would be saved, and refused, with the next field.
+        (lumenna-send (list :Details "Discard"))
+        (lumenna--settle)
+        (setq heard (string-join (cdr heard) " "))))
+    (if (stringp heard)
+        heard
+      (when (cdr heard) (funcall lumenna-announce-function (cadr heard) (cddr heard)))
+      nil)))
+
+(defun lumenna--say-unchanged ()
+  "Save with nothing typed: the app says that nothing changed."
   (lumenna-send (list :Details "Save"))
-  (lumenna--follow))
+  (lumenna--settle))
 
 (defun lumenna-task-edit (&optional key)
   "Change the field KEY of this task, a string, asked for if not given."
@@ -253,15 +277,21 @@ it waits for), its notes, and its history last."
          (fields (plist-get (lumenna--details) :fields))
          (now (plist-get fields (intern (concat ":" key)))))
     (if (equal key "notes")
-        (lumenna--edit-notes (lumenna--details-task) now)
-      (lumenna--save-field key (lumenna--read-task-field field now)))))
+        (lumenna--edit-notes (lumenna--details-task))
+      ;; Refused, asked again with why and the line as it was typed, as a setting is.
+      (let ((typed now) (wrong t))
+        (while wrong
+          (setq typed (lumenna--read-task-field field typed (and (stringp wrong) wrong)))
+          (setq wrong (if (equal (format "%s" (or typed "")) (format "%s" (or now "")))
+                          (lumenna--say-unchanged)
+                        (lumenna--save-field key typed))))))))
 
-(defun lumenna--read-task-field (field now)
+(defun lumenna--read-task-field (field now &optional wrong)
   "Read a new value for FIELD of the task form, which is NOW.
 Dates and repetitions are phrases read by the core, as quick add reads them;
 empty clears a field.  Each is asked in the form's words: its hint, then its
-name."
-  (let ((prompt (lumenna--prompt (plist-get field :hint) (plist-get field :label)))
+name; after WRONG, why the last answer was refused, if it was."
+  (let ((prompt (lumenna--prompt wrong (plist-get field :hint) (plist-get field :label)))
         (example (plist-get field :example)))
     (pcase (plist-get field :key)
       ("project" (lumenna--read-project prompt now))
@@ -311,7 +341,7 @@ app's words where it changes, as an outline says it, never indentation alone."
         (plist-get option :id)
       now)))
 
-(defvar-local lumenna--notes-buffer nil "The task buffer whose notes this edits.")
+(defvar-local lumenna--notes-was nil "The notes as this buffer opened on them.")
 
 (defvar-keymap lumenna-notes-mode-map
   :doc "Keys while editing a task's notes.
@@ -325,30 +355,56 @@ a major mode of its own, as `log-edit-mode' is for a commit message."
 \\<lumenna-notes-mode-map>\\[lumenna-notes-save] saves them; \\[lumenna-notes-cancel] leaves them as they were."
   (lumenna--mode-name :notes))
 
-(defun lumenna--edit-notes (task notes)
-  "Edit TASK's NOTES in a buffer of their own, as a commit message is edited."
-  (let ((origin (current-buffer))
-        (buffer (get-buffer-create (lumenna--buffer-name (lumenna-word :notes) (plist-get task :title)))))
+(defun lumenna--edit-notes (task)
+  "Edit TASK's notes in a buffer of their own, as a commit message is edited.
+The buffer is a screen of its own on the task, so it saves with the task's
+buffer gone and over a connection made again.  Notes being typed already are
+gone back to as they are."
+  (let* ((id (plist-get task :id))
+         (typing (seq-find (lambda (buffer)
+                             (with-current-buffer buffer
+                               (and (derived-mode-p 'lumenna-notes-mode) (equal lumenna--task id) (buffer-modified-p))))
+                           (buffer-list)))
+         (buffer (or typing
+                     (generate-new-buffer (lumenna--buffer-name (lumenna-word :notes) (plist-get task :title))))))
+    (unless typing
+      (with-current-buffer buffer
+        (lumenna-notes-mode)
+        (setq lumenna--task id
+              lumenna--opened-with (list (list :Details (list :Show id))))
+        (lumenna--attach (prog1 lumenna--next-screen (cl-incf lumenna--next-screen)))
+        (mapc #'lumenna-send lumenna--opened-with)
+        (lumenna--settle)
+        (setq lumenna--notes-was (or (plist-get (plist-get (lumenna--details) :fields) :notes) ""))
+        (insert lumenna--notes-was)
+        (goto-char (point-min))
+        (set-buffer-modified-p nil)))
     (pop-to-buffer buffer)
-    (erase-buffer)
-    (insert (or notes ""))
-    (goto-char (point-min))
-    (lumenna-notes-mode)
-    (setq lumenna--notes-buffer origin)
     (message "%s" (format (lumenna-word :notes_for) (plist-get task :title) "C-c C-c" "C-c C-k"))))
 
 (defun lumenna-notes-save ()
-  "Save these notes to their task."
+  "Save these notes to their task, and close them once they are saved.
+Refused, or with no way to reach Lumenna, they stay to be saved again."
   (interactive)
-  (let ((origin lumenna--notes-buffer)
-        (notes (buffer-substring-no-properties (point-min) (point-max))))
+  (let ((notes (buffer-substring-no-properties (point-min) (point-max))))
+    (if (equal notes lumenna--notes-was)
+        (lumenna-notes-cancel)
+      (when-let* ((wrong (lumenna--save-field "notes" notes)))
+        (user-error "%s" wrong))
+      (lumenna--close-notes))))
+
+(defun lumenna--close-notes ()
+  "Close this notes buffer, which holds nothing unsaved that is wanted."
+  (set-buffer-modified-p nil)
+  (let ((buffer (current-buffer)))
     (quit-window t)
-    (with-current-buffer origin (lumenna--save-field "notes" notes))))
+    ;; Shown in no window, `quit-window' closes some other one's.
+    (when (buffer-live-p buffer) (kill-buffer buffer))))
 
 (defun lumenna-notes-cancel ()
   "Leave the notes as they were."
   (interactive)
-  (quit-window t)
+  (lumenna--close-notes)
   (message "%s" (lumenna-word :notes_unchanged)))
 
 (defun lumenna-task-delete ()
@@ -419,8 +475,7 @@ what was done here, the app showing the day there with the block in hand."
       (let ((lumenna--heard (list 'heard)))
         (with-current-buffer (lumenna-today)
           (lumenna-send (list :Open "Upcoming"))
-          (lumenna-send (list :Focus key))
-          (lumenna-send (list :Key "open"))
+          (lumenna-send (list :KeyOn (vector (list :Row key) "open")))
           (lumenna--settle))))))
 
 ;;;###autoload
@@ -503,8 +558,21 @@ q answers a task's question.
 \\{lumenna-review-mode-map}"
   (lumenna--mode-name '(command "go-review"))
   (setq-local lumenna--draw #'lumenna--list-rows)
-  ;; The core's Enter (`open'): a project opened, a task's details.
-  (setq-local lumenna--activate (lambda (_row) (lumenna-press "open"))))
+  (setq-local lumenna--activate #'lumenna--review-activate))
+
+(defun lumenna--review-activate (_row)
+  "RET on a row, the core's Enter (`open'): a task's details, or a project opened.
+The app opens the project on this screen; here every place is a buffer of its
+own, so this screen is put back on the review, saying nothing."
+  (lumenna-press "open")
+  ;; A task's details are current now, their buffer's own.
+  (when-let* (((derived-mode-p 'lumenna-review-mode))
+              (place (plist-get lumenna--view :place))
+              ((not (equal place "Review"))))
+    (let ((lumenna--heard (list 'heard)))
+      (lumenna-send (list :Open "Review"))
+      (lumenna--settle))
+    (lumenna-open-place place)))
 
 (lumenna-define-command lumenna-act-reconsider "reconsider"
   "Answer the planner's question about the task at point.

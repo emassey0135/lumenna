@@ -49,7 +49,7 @@ SPC or RET turns one off or on;
     (setq-local lumenna--empty nil)
     (if (null proposal)
         (list (lumenna-words :nothing_here))
-      (cons (lumenna--heading (plist-get words :title) (plist-get proposal :announcement))
+      (cons (plist-get proposal :heading)
             (append
              (when-let* ((refused (plist-get proposal :refusal)))
                (list (list :key "refused" :role "error" :text refused :face 'lumenna-overdue)))
@@ -57,12 +57,8 @@ SPC or RET turns one off or on;
                  (seq-map-indexed
                   (lambda (change index)
                     (let ((checked (lumenna--true (plist-get change :checked))))
-                      ;; The reason is the change's description, so it follows its name and state.
                       (list :key (format "item %d" index) :role "change" :index index :on checked
-                            :text (string-join (delq nil (list (plist-get change :sentence)
-                                                               (plist-get change :state)
-                                                               (plist-get change :reason)))
-                                               ", ")
+                            :text (plist-get change :read)
                             :face (unless checked 'lumenna-quiet))))
                   changes)
                (list (list :key "nothing" :role "nothing" :text (plist-get words :nothing) :face 'lumenna-quiet)))
@@ -73,7 +69,7 @@ SPC or RET turns one off or on;
              ;; What becomes of a change left unchecked, beside the button that makes the rest.
              (when changes
                (list (list :key "apply" :role "button" :button 'apply
-                           :text (format "%s. %s" (plist-get words :apply) (plist-get words :hint)))))
+                           :text (plist-get proposal :apply_line))))
              ;; Other options, each proposing again in place; none, no heading.
              (when others
                (cons (list :key "others" :role "heading" :text (plist-get words :others) :face 'lumenna-heading)
@@ -177,11 +173,8 @@ Each work block is given its most urgent tasks."
     (let ((on (not (plist-get row :on))))
       (lumenna-proposal--send (list :Check (list :index (plist-get row :index) :on (if on t :json-false))))
       ;; Its state as the app now has it, in the app's words.
-      (when-let* ((proposal (lumenna-proposal--view))
-                  (change (nth (plist-get row :index) (append (plist-get proposal :changes) nil))))
-        (funcall lumenna-announce-function
-                 (format "%s, %s" (plist-get (plist-get proposal :words) :item) (plist-get change :state))
-                 nil)))))
+      (when-let* ((change (nth (plist-get row :index) (append (plist-get (lumenna-proposal--view) :changes) nil))))
+        (funcall lumenna-announce-function (plist-get change :toggled) nil)))))
 
 (defun lumenna-proposal-apply ()
   "Make the changes checked.

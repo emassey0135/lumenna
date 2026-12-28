@@ -208,24 +208,49 @@ connection runs, so closing tells no app."
               (kill-buffer buffer))))))
     (nreverse kept)))
 
+(defvar lumenna--reopening nil
+  "Whether screens are being opened again: drawn once they are as they were.")
+
 (defun lumenna--reopen-screens (buffers)
-  "Draw BUFFERS' screens again over the new connection, as each was opened."
-  (dolist (buffer buffers)
-    (when (buffer-live-p buffer)
-      (with-current-buffer buffer
-        (setq lumenna--view nil lumenna--landed nil)
-        (lumenna--attach lumenna--screen)
-        (dolist (event lumenna--opened-with) (lumenna-send event)))))
+  "Draw BUFFERS' screens again over the new connection, as each was.
+Each is opened as it was, then filtered and moved to the day it showed, and
+drawn once with point left on its row: a connection made again, which a timer
+does by itself, moves nothing the person was reading, and says nothing."
   (when buffers
-    (lumenna--settle)
+    (let ((lumenna--reopening t) (lumenna--heard (list 'heard)) moved)
+      (dolist (buffer buffers)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (push (cons buffer (lumenna--moved-with)) moved)
+            (setq lumenna--view nil)
+            (lumenna--attach lumenna--screen)
+            (dolist (event lumenna--opened-with) (lumenna-send event)))))
+      ;; Still first: a day is gone to only once the new app has the store.
+      (lumenna--settle)
+      (pcase-dolist (`(,buffer . ,events) moved)
+        (with-current-buffer buffer
+          (dolist (event events) (lumenna-send event))))
+      (lumenna--settle))
     (dolist (buffer buffers)
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
           (unless lumenna--view
             ;; Nothing sent there, or drawn as it was: no turn came for it.
             (let ((shown (jsonrpc-request lumenna--connection 'app.view (list :screen lumenna--screen))))
-              (setq lumenna--view (plist-get shown :view) lumenna--lines (plist-get shown :lines))
-              (lumenna--redraw))))))))
+              (setq lumenna--view (plist-get shown :view) lumenna--lines (plist-get shown :lines))))
+          ;; Landed already, so point is left where it is.
+          (setq lumenna--landed (lumenna--landing))
+          (lumenna--redraw))))))
+
+(defun lumenna--moved-with ()
+  "The events that bring this buffer's screen from how it opened to what it shows.
+The filter typed over its list, and the day its days were moved to."
+  (let ((day (plist-get lumenna--view :day))
+        (query (plist-get lumenna--view :query)))
+    (append
+     (and lumenna--filtered query (list (list :Filter query)))
+     (and day (not (lumenna--true (plist-get day :today)))
+          (list (list :Day "Ask") (list :Answer (list :answer "text" :text (plist-get day :date))))))))
 
 (defvar lumenna--clock nil
   "The clock the app was last told: `24' or `12'.
@@ -376,6 +401,9 @@ A mode turned on before any connection keeps its own name."
   "The events that opened this buffer's screen.
 Sent again over a new connection.")
 
+(defvar-local lumenna--filtered nil
+  "Whether a filter was typed over this buffer's list since it opened.")
+
 (defvar-local lumenna--view nil
   "What the app last showed on this buffer's screen.")
 
@@ -451,7 +479,7 @@ EVENT is the app's in its JSON shape: \"Undo\", (:Focus ID),
         (lumenna--redraw)))
     (dolist (file (append (plist-get turn :files) nil))
       ;; Where to keep it is asked after the process filter has returned.
-      (run-at-time 0 nil #'lumenna--save-file file))
+      (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--save-file file))
     (let ((said (append (plist-get turn :said) nil)))
       (when (and said lumenna--heard)
         (setcdr (last lumenna--heard) said)
@@ -467,15 +495,28 @@ EVENT is the app's in its JSON shape: \"Undo\", (:Focus ID),
         (funcall lumenna-announce-function (car said) (cdr said))))
     (run-hook-with-args 'lumenna-turned-functions turn)))
 
+(defun lumenna--when-minibuffer-free (ask &rest args)
+  "Call ASK, which asks in the minibuffer, with ARGS, once no other prompt is open.
+What the app asks by itself comes while the person may be answering something
+else, where a second prompt is an error and the question would be lost."
+  (if (zerop (minibuffer-depth))
+      (apply ask args)
+    (letrec ((again (lambda ()
+                      (remove-hook 'minibuffer-exit-hook again)
+                      (apply #'run-at-time 0 nil #'lumenna--when-minibuffer-free ask args))))
+      (add-hook 'minibuffer-exit-hook again))))
+
 (defun lumenna--save-file (file)
   "Save FILE, a backup or an export the app made, where the person says."
-  (let ((name (expand-file-name (read-file-name (lumenna--prompt (lumenna-word :save_as)) nil nil nil (plist-get file :name)))))
-    (if (and (file-exists-p name)
-             (not (yes-or-no-p (lumenna--prompt (format (lumenna-word :already_there) (abbreviate-file-name name))))))
-        (message "%s" (lumenna-word :not_saved))
-      (let ((coding-system-for-write 'binary))
-        (write-region (base64-decode-string (plist-get file :data)) nil name))
-      (message "%s" (format (lumenna-word :saved) (abbreviate-file-name name))))))
+  (condition-case nil
+      (let ((name (expand-file-name (read-file-name (lumenna--prompt (lumenna-word :save_as)) nil nil nil (plist-get file :name)))))
+        (if (and (file-exists-p name)
+                 (not (yes-or-no-p (lumenna--prompt (format (lumenna-word :already_there) (abbreviate-file-name name))))))
+            (message "%s" (lumenna-word :not_saved))
+          (let ((coding-system-for-write 'binary))
+            (write-region (base64-decode-string (plist-get file :data)) nil name))
+          (message "%s" (format (lumenna-word :saved) (abbreviate-file-name name)))))
+    (quit (message "%s" (lumenna-word :not_saved)))))
 
 (defvar lumenna--ticking nil
   "The timer that takes in another process's writes and the minute.")
@@ -638,19 +679,27 @@ day's actions."
   "This buffer's list's row in hand and landing count, as the view has them."
   (if lumenna--held (plist-get lumenna--view lumenna--held) lumenna--view))
 
+(defun lumenna--landing ()
+  "How many times the app has moved point here: a count to compare.
+Its landings, and for the screen's own list each time a command went to a
+place or a day (`went'), the one shown already among them."
+  (let ((landing (plist-get (lumenna--held-view) :landing)))
+    (and (numberp landing)
+         (if lumenna--held landing (+ landing (or (plist-get lumenna--view :went) 0))))))
+
 (defun lumenna--redraw ()
   "Draw this buffer from its view.
 Point stays on the row it was on, else on the line that took its place, and
 goes to the row in hand only when the app moved it there (its landing went
 up): never because a sync or a minute redrew the list."
-  (when (and lumenna--draw lumenna--view)
+  (when (and lumenna--draw lumenna--view (not lumenna--reopening))
     (let* ((inhibit-read-only t)
            (window (get-buffer-window (current-buffer) t))
            (at (if window (window-point window) (point)))
            (key (lumenna--row-key (get-text-property (save-excursion (goto-char at) (line-beginning-position)) 'lumenna-row)))
            (line (line-number-at-pos at))
            (held (lumenna--held-view))
-           (landing (plist-get held :landing))
+           (landing (lumenna--landing))
            (land (and (numberp landing) (or (null lumenna--landed) (> landing lumenna--landed))))
            (listing (funcall lumenna--draw)))
       (setq lumenna--landed landing)
@@ -848,9 +897,13 @@ action's sentence unsaid when nothing came of it."
                                     (setq lumenna--acting nil)
                                     (signal 'quit nil)))))
                 (cond ((eq answer :again) (lumenna--settle))
-                      (answer (lumenna-send (list :Answer answer)) (lumenna--settle)
-                              ;; Answered and nothing moved: asking again would loop.
-                              (when (equal asking (plist-get lumenna--view :asking)) (throw 'done nil)))
+                      (answer (let ((refusals (plist-get lumenna--view :refusals)))
+                                (lumenna-send (list :Answer answer)) (lumenna--settle)
+                                ;; Answered and nothing moved, not even a refusal, the same one
+                                ;; again counted: asking again would loop.
+                                (when (and (equal asking (plist-get lumenna--view :asking))
+                                           (equal refusals (plist-get lumenna--view :refusals)))
+                                  (throw 'done nil))))
                       (t (lumenna-send "Cancel") (lumenna--settle)
                          (setq lumenna--acting nil)
                          (unless quietly (message "%s" (lumenna-word :nothing_done)))
@@ -975,8 +1028,8 @@ details' task, which no row holds."
     (setq lumenna--acted-on row lumenna--acting nil)
     (if lumenna--actions-function
         (lumenna-send (list :Details (list :Key key)))
-      (lumenna--hold row)
-      (lumenna-send (list :Key key)))
+      ;; Named with its row, a key never runs on the row that took the place of one gone.
+      (lumenna-send (list :KeyOn (vector (lumenna--acting-on row) key))))
     (lumenna--follow)))
 
 (defmacro lumenna-define-command (name id doc)
@@ -1090,10 +1143,7 @@ them for the screen shown; with ID, that one."
          (action (if id
                      (seq-find (lambda (a) (equal (plist-get a :id) id)) actions)
                    (and actions
-                        ;; TODO: the core has no word for a screen's own actions as a whole
-                        ;; (EmacsWords `screen_actions', "This Screen's Own Actions, by
-                        ;; Name"); the details' Actions meanwhile.
-                        (lumenna--choose-action (lumenna--prompt (lumenna-words :details :actions)) actions)))))
+                        (lumenna--choose-action (lumenna--prompt (lumenna-words :screen_actions)) actions)))))
     (unless action (lumenna--refusal :nothing_to_do))
     (lumenna-run-screen-action action)))
 
@@ -1107,14 +1157,12 @@ One that asks something first ends \"...\", as Emacs's menus mark one."
           (lumenna--screen-actions)))
 
 (defun lumenna-about ()
-  "Say what Lumenna is: its name and version, what it does, where it lives."
+  "Say what Lumenna is: its name and version, what it does, where it lives.
+Every line the core gives an About screen, its website and where to report a
+problem among them."
   (interactive)
-  (let ((about (lumenna-words :metadata)))
-    ;; TODO: the core has no About sentence for a shell without an About box; its metadata's
-    ;; parts meanwhile, as an About box lays them out.
-    (funcall lumenna-announce-function
-             (format "%s %s" (plist-get about :name) (plist-get about :version))
-             (list (plist-get about :description) (plist-get about :homepage) (plist-get about :licence)))))
+  (let ((lines (append (lumenna-words :about_lines) nil)))
+    (funcall lumenna-announce-function (car lines) (cdr lines))))
 
 ;;;; Keys, menus and the list mode
 
@@ -1200,8 +1248,7 @@ app lists them while the menu is drawn."
                                          (cdr group))))))
            (lumenna--key-groups owner))
           (when (boundp (derived-mode-map-name owner))
-            ;; TODO: the details' Actions until the core has a word for a screen's own.
-            (list (list "screen" :label '(lumenna--label '(word :details :actions) "screen")
+            (list (list "screen" :label '(lumenna--label '(word :screen_actions) "screen")
                         :filter #'lumenna--screen-action-menu)))))
 
 (defun lumenna--define-menu (owner)
@@ -1234,9 +1281,7 @@ Subtasks sit under their task, a level deeper; TAB folds them, as the app does.
    ("p" :previous_line previous-line)
    ("RET" :main_thing lumenna-activate)
    ("." :line_actions lumenna-act-at-point)
-   ;; TODO: EmacsWords `screen_actions' ("This Screen's Own Actions, by Name") once the
-   ;; core has it; the details' Actions meanwhile.
-   ("," (word :details :actions) lumenna-screen-action)
+   ("," (word :screen_actions) lumenna-screen-action)
    ("TAB" (kinds "collapse" "expand") lumenna-toggle)
    ("g" :read_again lumenna-refresh)
    ("u" (command "undo") lumenna-undo)
@@ -1335,15 +1380,26 @@ priority and labels, or a filter's meaning and how many tasks it matches."
     (funcall lumenna-announce-function
              (if (string-blank-p text)
                  (lumenna-word :nothing_typed)
-               (with-current-buffer (or lumenna--reading-for (lumenna--home-buffer))
-                 (if (equal syntax "quick-add")
-                     (progn (lumenna-send (list :Typing (list :Text (list :text text :cursor (lumenna--byte-offset text cursor)))))
-                            (lumenna--settle)
-                            (plist-get (plist-get lumenna--view :line) :readback))
-                   (lumenna-send (list :Filter text))
-                   (lumenna--settle)
-                   (plist-get lumenna--lines :readback))))
+               (if (equal syntax "quick-add")
+                   (with-current-buffer (or lumenna--reading-for (lumenna--home-buffer))
+                     (lumenna-send (list :Typing (list :Text (list :text text :cursor (lumenna--byte-offset text cursor)))))
+                     (lumenna--settle)
+                     (plist-get (plist-get lumenna--view :line) :readback))
+                 (lumenna--filter-readback text)))
              nil)))
+
+(defun lumenna--filter-readback (text)
+  "How the filter TEXT reads back, and how many tasks it matches.
+Asked on a screen of its own, closed again: a line only read back filters no
+list a person is reading."
+  (let ((screen (prog1 lumenna--next-screen (cl-incf lumenna--next-screen)))
+        (connection (lumenna--connection)))
+    (lumenna-send (list :Open "Tasks") screen)
+    (lumenna-send (list :Filter text) screen)
+    (lumenna--settle)
+    (unwind-protect
+        (plist-get (plist-get (jsonrpc-request connection 'app.view (list :screen screen)) :lines) :readback)
+      (jsonrpc-notify connection 'app.close (list :screen screen)))))
 
 (defvar lumenna-add-history nil "Quick-add lines typed before.")
 (defvar lumenna-filter-history nil "Filters typed before.")
@@ -1461,8 +1517,7 @@ The place the app went to on screen 0 opens in its own buffer, as every
 place does here, and Home comes back on screen 0."
   (unless (plist-get lumenna--view :home) (lumenna--home-again))
   (setq lumenna--acted-on row lumenna--acting nil)
-  (lumenna--hold row)
-  (lumenna-send (list :Key "open"))
+  (lumenna-send (list :KeyOn (vector (lumenna--acting-on row) "open")))
   (lumenna--settle)
   (unless (plist-get lumenna--view :home)
     (let ((place (plist-get lumenna--view :place)))
@@ -1486,10 +1541,13 @@ whose Home is its only list; here that place is a buffer of its own."
 (defun lumenna-heading-action (group)
   "The action the places' GROUP heading offers: \"Projects\", \"Labels\", \"Filters\"."
   (with-current-buffer (lumenna--home-buffer)
-    (let ((entry (seq-find (lambda (e) (equal (plist-get (plist-get e :kind) :Group) group))
-                           (append (plist-get lumenna--view :sidebar) nil))))
-      (or (car (append (plist-get entry :offered) nil))
-          (lumenna--refusal :nothing_to_do)))))
+    (or (car (append (plist-get (lumenna--group-entry group) :offered) nil))
+        (lumenna--refusal :nothing_to_do))))
+
+(defun lumenna--group-entry (group)
+  "The heading GROUP among the app's places on this screen."
+  (seq-find (lambda (e) (equal (plist-get (plist-get e :kind) :Group) group))
+            (append (plist-get lumenna--view :sidebar) nil)))
 
 ;;;###autoload
 (defun lumenna ()
