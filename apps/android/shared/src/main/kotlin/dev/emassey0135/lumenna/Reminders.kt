@@ -56,6 +56,9 @@ interface Alarms {
     /** The alarms set last time, so what is no longer listed is cancelled. */
     var armed: Set<String>
 
+    /** When more were due than are set at once, the moment from which an alarm going off sets more; else null. */
+    var refillFrom: Instant?
+
     fun set(alarm: ReminderAlarm, exact: Boolean)
 
     fun cancel(id: String)
@@ -68,29 +71,64 @@ interface Alarms {
  * Which alarms a store asks for, set through [alarms]: the seam the tests check, given a store.
  * Each firing of the next [WINDOW] is set — exactly where Android allows it — and whatever was
  * set before and is no longer listed (dismissed, done, deleted, reminders turned off) is
- * cancelled.
+ * cancelled. Where more are due than are set at once ([MOST]), the rest are set as those go off
+ * ([refill]): nothing else need happen, the app closed and the device offline, before one is due.
  */
 class ReminderSchedule(private val lumenna: Device, private val alarms: Alarms) {
     fun arm(now: Instant = Instant.now()): List<ReminderAlarm> {
-        val upcoming = lumenna.upcomingReminders(now.plus(WINDOW).toString()).due
-        val wanted = upcoming.take(MOST).mapNotNull { due ->
-            runCatching { ReminderAlarm(due.key, due.occurrence, Instant.parse(due.at)) }.getOrNull()
-        }
+        val (wanted, refillFrom) = atOnce(upcoming(now))
         val ids = wanted.map { it.id }.toSet()
         (alarms.armed - ids).forEach(alarms::cancel)
         val exact = alarms.exact
         wanted.forEach { alarms.set(it, exact) }
         alarms.armed = ids
+        alarms.refillFrom = refillFrom
         alarms.rearmAt(now.plus(REARM))
         return wanted
+    }
+
+    /**
+     * The alarm of [gone] went off: once half of those set have, sets more after it, cancelling
+     * nothing, since one set for the same moment may be on its way yet. The first of several going
+     * off together moves [Alarms.refillFrom] past them all, so the store is read once.
+     */
+    fun refill(gone: Instant, now: Instant = Instant.now()) {
+        val from = alarms.refillFrom ?: return
+        if (gone < from) return
+        val (wanted, refillFrom) = atOnce(upcoming(now).filter { it.at > gone })
+        val armed = alarms.armed
+        val more = wanted.filter { it.id !in armed }
+        val exact = alarms.exact
+        more.forEach { alarms.set(it, exact) }
+        alarms.armed = armed + more.map { it.id }
+        alarms.refillFrom = refillFrom
+    }
+
+    private fun upcoming(now: Instant): List<ReminderAlarm> =
+        lumenna.upcomingReminders(now.plus(WINDOW).toString()).due.mapNotNull { due ->
+            runCatching { ReminderAlarm(due.key, due.occurrence, Instant.parse(due.at)) }.getOrNull()
+        }.sortedBy { it.at }
+
+    /**
+     * Those of [upcoming] to set at once, [MOST] and any due with the last of them, and the moment
+     * from which one going off sets more, null when that is all of them. Never past what Android
+     * takes, though that many share a moment.
+     */
+    private fun atOnce(upcoming: List<ReminderAlarm>): Pair<List<ReminderAlarm>, Instant?> {
+        val last = upcoming.getOrNull(MOST - 1)?.at ?: return upcoming to null
+        val wanted = upcoming.takeWhile { it.at <= last }.take(ANDROID_MOST)
+        return wanted to if (wanted.size < upcoming.size) wanted[wanted.size / 2].at else null
     }
 
     companion object {
         /** How far ahead alarms are set; every arming moves it on. */
         val WINDOW: Duration = Duration.ofHours(48)
 
-        /** Android keeps at most 500 alarms an app; a day's reminders are far fewer. */
+        /** How many are set at once; a day's reminders are far fewer. */
         const val MOST = 100
+
+        /** Android keeps at most 500 alarms an app, the one that arms them again among them. */
+        private const val ANDROID_MOST = 450
 
         /** When to arm again if nothing else has: before the window runs out. */
         val REARM: Duration = Duration.ofHours(24)
@@ -145,6 +183,10 @@ class SystemAlarms(private val context: Context) : Alarms {
     override var armed: Set<String>
         get() = preferences.getStringSet("armed", emptySet()).orEmpty()
         set(value) = preferences.edit().putStringSet("armed", value).apply()
+
+    override var refillFrom: Instant?
+        get() = preferences.getString("refill-from", null)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        set(value) = preferences.edit().putString("refill-from", value?.toString()).apply()
 
     override fun set(alarm: ReminderAlarm, exact: Boolean) {
         val pending = Reminders.firing(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
@@ -343,6 +385,17 @@ object Reminders {
             clearDealtWith(context, core)
         } catch (_: LumennaError) {
             // The store could not say; the next change or start tries again.
+        }
+    }
+
+    /** Sets more alarms once enough have gone off, [at] being the moment of the one that just did. */
+    @Synchronized
+    private fun refill(context: Context, core: Core, at: String) {
+        val gone = runCatching { Instant.parse(at) }.getOrNull() ?: return
+        try {
+            ReminderSchedule(core.device, SystemAlarms(context)).refill(gone)
+        } catch (_: LumennaError) {
+            // The store could not say; the next to go off tries again.
         }
     }
 
@@ -629,7 +682,11 @@ object Reminders {
         val key = intent.getStringExtra(KEY)
         val occurrence = intent.getStringExtra(OCCURRENCE)
         when (intent.action) {
-            FIRE -> if (key != null && occurrence != null) fire(context, core, key, occurrence, intent.getStringExtra(AT).orEmpty())
+            FIRE -> if (key != null && occurrence != null) {
+                val at = intent.getStringExtra(AT).orEmpty()
+                fire(context, core, key, occurrence, at)
+                refill(context, core, at)
+            }
             in answers -> if (key != null && occurrence != null) {
                 val firing = ReminderFiring(key, occurrence, intent.getStringExtra(TARGET).orEmpty(), intent.getStringExtra(SITTING).orEmpty())
                 answer(context, core, answers.getValue(intent.action!!), firing)
