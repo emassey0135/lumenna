@@ -378,7 +378,7 @@ const OPERATIONS: &[Op] = &[
         REMINDER,
         Param("when", "When", K::Text, true, "When it goes off instead, as `add_reminder` takes it: \"1h before\", \"at end\", \"tomorrow at 9am\"."),
         Param("devices", "Devices", K::Text, true, "`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other."),
-    ], "Changes when one of a task's or a block's own reminders goes off, or which of the person's devices it goes off on: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place."),
+    ], "Changes when one of a task's or a block's own reminders goes off, which of the person's devices it goes off on, or both: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place."),
     write("remove_reminder", "Remove a Reminder", C::Tasks, &["reminder", "stop reminding", "delete"], &[REMINDER],
         "Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.").destructive(),
     write("edit_block", "Edit a Block", C::Day, &["rename", "time", "length", "longer", "shorter", "colour", "color", "emoji", "block"], &[
