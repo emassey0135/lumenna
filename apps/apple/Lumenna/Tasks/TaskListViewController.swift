@@ -311,16 +311,17 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     /// just chosen is waited for, `coming` saying a list is still on its way to the screen: a key
     /// pressed while a project slides in, or before the app's list for it is drawn, is meant for
     /// the project. `front` is asked again at each look, so whatever has come to the front
-    /// meanwhile is what answers.
+    /// meanwhile is what answers. One that has not come by `until` is not waited for longer: the
+    /// command then does what it does with none in front, rather than nothing.
     static func inFront(
-        offering id: String, app: AppModel, front: @escaping () -> UIViewController?,
+        offering id: String, app: AppModel, until: Date = Date(timeIntervalSinceNow: 10), front: @escaping () -> UIViewController?,
         coming: @escaping (TaskListViewController) -> Bool, then: @escaping (TaskListViewController?) -> Void
     ) {
         guard let list = front() as? TaskListViewController else { return then(nil) }
         if list.offers(id) { return then(list) }
-        guard coming(list) || (!list.drawn && !app.isStill) else { return then(nil) }
+        guard Date() < until, coming(list) || (!list.drawn && !app.isStill) else { return then(nil) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            inFront(offering: id, app: app, front: front, coming: coming, then: then)
+            inFront(offering: id, app: app, until: until, front: front, coming: coming, then: then)
         }
     }
 

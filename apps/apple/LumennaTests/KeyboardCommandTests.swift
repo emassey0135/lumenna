@@ -133,6 +133,21 @@ final class KeyboardCommandTests: XCTestCase {
         XCTAssertEqual(front(root)?.place, .project("Garden"))
     }
 
+    /// A place that never comes to the screen: the command is still done, as with none in front.
+    func testAPlaceThatNeverComesIsNotWaitedForForGood() throws {
+        let list = TaskListViewController(core: core, place: .tasks)
+        var answered = false
+        TaskListViewController.inFront(
+            offering: "new-task", app: core.app, until: Date(timeIntervalSinceNow: 0.3), front: { list }, coming: { _ in true },
+            then: { shown in
+                XCTAssertNil(shown)
+                answered = true
+            }
+        )
+        XCTAssertFalse(answered, "waited for at first")
+        wait { answered }
+    }
+
     /// The iPad's columns, whose place is set at once and drawn a moment later.
     func testNewTaskPressedAsTheIPadsPlaceChangesAddsToIt() throws {
         _ = try core.app.device.addProject(name: "Garden", parent: nil)
