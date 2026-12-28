@@ -1411,6 +1411,30 @@ fn assist_erases_permanently_only_with_confirm_and_otherwise_says_the_question()
 }
 
 #[test]
+fn assist_sets_reminders_and_moves_and_cancels_one_day_of_a_block() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "block Deep work 9-11am every day"]);
+    let block = json(&lum.ok(&["--json", "assist", "list_blocks"]))["rows"][0]["id"].as_str().unwrap().to_owned();
+    let block = format!("block={block}");
+    lum.ok(&["assist", "add_reminder", &block, "when=5m before start"]);
+    let set = json(&lum.ok(&["--json", "assist", "list_reminders", &block]));
+    assert_eq!((set["result"].as_str(), set["reminders"][0]["about"].as_str()), (Some("reminders"), Some("Deep work")), "{set}");
+    assert!(lum.ok(&["assist", "list_reminders"]).contains("5 minutes before it starts"));
+    let reminder = format!("reminder={}", set["reminders"][0]["id"].as_str().unwrap());
+    assert!(lum.fails(&["assist", "edit_reminder", &reminder, "devices=only Fridge"]).contains("no device here is called Fridge"));
+    lum.ok(&["assist", "remove_reminder", &reminder]);
+
+    assert!(lum.fails(&["assist", "edit_block", &block, "at=2pm", "every_day=no"]).contains("say which day to change"));
+    lum.ok(&["assist", "edit_block", &block, "at=2pm", "minutes=30", "date=tomorrow"]);
+    let start = |day: &str| json(&lum.ok(&["--json", "assist", "day", &format!("date={day}")]))["blocks"][0]["start"].clone();
+    assert_eq!((start("tomorrow"), start("in 2 days")), ("14:00".into(), "09:00".into()));
+    lum.ok(&["assist", "cancel_block_day", &block, "date=in 2 days"]);
+    assert!(start("in 2 days").is_null());
+    lum.ok(&["assist", "restore_block_day", &block, "date=in 2 days"]);
+    assert_eq!(start("in 2 days"), "09:00");
+}
+
+#[test]
 fn complete_offers_what_the_quick_add_field_and_the_store_offer() {
     let lum = Lum::new();
     lum.ok(&["project", "add", "Home Office"]);

@@ -35,6 +35,19 @@ impl Given {
         })
     }
 
+    /// Words given, nothing where they are blank.
+    fn said(&mut self, name: &str) -> Result<Option<String>> {
+        Ok(self.text(name)?.filter(|t| !t.trim().is_empty()))
+    }
+
+    /// The task or the block whose reminders are meant, if either is given.
+    fn reminded(&mut self) -> Result<Option<String>> {
+        match (self.said("task")?, self.said("block")?) {
+            (Some(_), Some(_)) => Err(LumennaError::new("say a task or a block, not both")),
+            (task, block) => Ok(task.or(block)),
+        }
+    }
+
     fn number(&mut self, name: &str) -> Result<Option<i64>> {
         match self.take(name) {
             None => Ok(None),
@@ -109,6 +122,10 @@ impl Lumenna {
             "list_sections" => Assisted::Rows(self.list_sections(&given.required("project")?)?),
             "list_labels" => Assisted::Rows(self.list_labels()?),
             "list_filters" => Assisted::Filters(self.list_filters()?),
+            "list_reminders" => Assisted::Reminders(match given.reminded()? {
+                Some(target) => self.reminders_of(target)?,
+                None => self.reminders_set()?,
+            }),
             "what_should_i_work_on" => Assisted::Choices(self.what_should_i_work_on(None)?),
             "propose_replan" => {
                 Assisted::Replan(self.replan(lumenna_records::proposals::TimeStyle::TwentyFourHour, Default::default(), None)?)
@@ -183,10 +200,42 @@ impl Lumenna {
             }
             "edit_block" => {
                 let block = given.required("block")?;
-                let edit = BlockEdit { title: given.text("title")?, colour: given.text("colour")?, emoji: given.text("emoji")?, ..BlockEdit::default() };
-                // What it takes is the series' alone, so a repeating block changes every day.
-                Assisted::Change(self.edit_block(&block, edit, BlockScope::Series)?)
+                let edit = BlockEdit {
+                    title: given.text("title")?,
+                    at: given.said("at")?,
+                    minutes: given.minutes("minutes")?,
+                    colour: given.text("colour")?,
+                    emoji: given.text("emoji")?,
+                    ..BlockEdit::default()
+                };
+                let (date, every_day) = (given.said("date")?, given.flag("every_day")?);
+                if date.is_some() && every_day {
+                    return Err(LumennaError::new("say one day or every day, not both"));
+                }
+                // Which days a repeating block's change is for is asked, never guessed; a colour
+                // or an emoji can only be every day's.
+                let asks = date.is_some() || edit.title.is_some() || edit.at.is_some() || edit.minutes.is_some();
+                let scope = if asks { self.block_scope(&block, date, every_day, "date, or every_day")? } else { BlockScope::Series };
+                Assisted::Change(self.edit_block(&block, edit, scope)?)
             }
+            "cancel_block_day" => {
+                let block = given.required("block")?;
+                Assisted::Change(self.cancel_occurrence(&block, &given.required("date")?)?)
+            }
+            "restore_block_day" => {
+                let block = given.required("block")?;
+                Assisted::Change(self.restore_occurrence(&block, &given.required("date")?)?)
+            }
+            "add_reminder" => {
+                let when = given.required("when")?;
+                let target = given.reminded()?.ok_or_else(|| LumennaError::new("say which task or block to remind of"))?;
+                Assisted::Change(self.add_reminder_saying(target, when)?)
+            }
+            "edit_reminder" => {
+                let reminder = given.required("reminder")?;
+                Assisted::Change(self.deliver_reminder_saying(reminder, &given.required("devices")?)?)
+            }
+            "remove_reminder" => Assisted::Change(self.remove_reminder(given.required("reminder")?)?),
             "assign" => {
                 let (task, block) = (given.required("task")?, given.required("block")?);
                 let (date, minutes) = (given.text("date")?, given.minutes("minutes")?);
@@ -257,7 +306,7 @@ impl Lumenna {
 
     /// What the parameter `name` of the operation `id` can be given, as the button beside its
     /// line offers it: the open tasks, the projects, the labels, the priorities, today's blocks
-    /// and sittings, what to work on now. Empty for a parameter that offers nothing.
+    /// and sittings, every block and every reminder set, what to work on now. Empty for a parameter that offers nothing.
     ///
     /// # Errors
     ///
@@ -279,6 +328,8 @@ impl Lumenna {
             ParameterKind::Priority => automation::priority_choices(),
             ParameterKind::Flag => automation::flag_choices(),
             ParameterKind::Block => self.plan(None)?.blocks.iter().map(|b| choice(&b.id, &b.title, Some(b.when.clone()))).collect(),
+            ParameterKind::Series => self.list_blocks()?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
+            ParameterKind::Reminder => self.reminders_set()?.reminders.iter().map(|r| choice(&r.id, &r.about, Some(r.when()))).collect(),
             ParameterKind::Sitting => self
                 .plan(None)?
                 .blocks
@@ -351,6 +402,187 @@ mod tests {
         assert_eq!(refused.message(), lumenna_core::emoji::REFUSED);
     }
 
+    fn yes(name: &str) -> Argument {
+        Argument { name: name.to_owned(), value: ArgumentValue::Flag(true) }
+    }
+
+    fn number(name: &str, n: i64) -> Argument {
+        Argument { name: name.to_owned(), value: ArgumentValue::Number(n) }
+    }
+
+    /// A block's title, start and length on `date`; none on a day it does not happen.
+    fn shown(lumenna: &Lumenna, date: &str) -> Option<(String, String, u32)> {
+        let day = lumenna.plan(Some(date.to_owned())).unwrap();
+        day.blocks.into_iter().next().map(|b| (b.title, b.start, b.duration_mins))
+    }
+
+    #[test]
+    fn a_repeating_blocks_time_changes_on_one_day_or_every_day_as_it_is_told_and_never_as_a_guess() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_task("block Deep work 9-11am every day").unwrap();
+        // Named as a day lists it, which is still no answer to which days are meant.
+        let block = lumenna.plan(Some("tomorrow".to_owned())).unwrap().blocks[0].id.clone();
+        let was = |date| shown(&lumenna, date).unwrap();
+
+        for change in [text("at", "2pm"), number("minutes", 30), text("title", "Focus")] {
+            let refused = lumenna.assist("edit_block", vec![text("block", &block), change.clone()]).unwrap_err();
+            assert!(refused.message().contains("say which day to change") && refused.message().contains("every_day"), "{}", refused.message());
+            let both = vec![text("block", &block), change, text("date", "tomorrow"), yes("every_day")];
+            assert_eq!(lumenna.assist("edit_block", both).unwrap_err().message(), "say one day or every day, not both");
+        }
+        assert_eq!(was("tomorrow"), ("Deep work".to_owned(), "09:00".to_owned(), 120));
+
+        lumenna
+            .assist("edit_block", vec![text("block", &block), text("at", "2pm"), number("minutes", 30), text("date", "tomorrow")])
+            .unwrap();
+        assert_eq!(was("tomorrow"), ("Deep work".to_owned(), "14:00".to_owned(), 30));
+        assert_eq!(was("in 2 days"), ("Deep work".to_owned(), "09:00".to_owned(), 120));
+
+        lumenna.assist("edit_block", vec![text("block", &block), text("at", "10:15"), yes("every_day")]).unwrap();
+        assert_eq!(was("in 2 days").1, "10:15");
+        assert_eq!(was("tomorrow").1, "14:00", "a day changed alone keeps its own time");
+        assert!(lumenna.assist("edit_block", vec![text("block", &block), number("minutes", 0), yes("every_day")]).is_err());
+        let colour = vec![text("block", &block), text("colour", "teal"), text("date", "tomorrow")];
+        assert!(lumenna.assist("edit_block", colour).unwrap_err().message().contains("belong to every occurrence"));
+    }
+
+    #[test]
+    fn a_block_that_happens_once_changes_with_nothing_asked() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_task("block Dentist tomorrow 9-10am").unwrap();
+        let block = lumenna.list_blocks().unwrap().rows[0].id.clone();
+        lumenna.assist("edit_block", vec![text("block", &block), text("at", "11am"), number("minutes", 45)]).unwrap();
+        assert_eq!(shown(&lumenna, "tomorrow").unwrap(), ("Dentist".to_owned(), "11:00".to_owned(), 45));
+        lumenna.undo().unwrap();
+        assert_eq!(shown(&lumenna, "tomorrow").unwrap(), ("Dentist".to_owned(), "09:00".to_owned(), 60));
+    }
+
+    #[test]
+    fn one_day_of_a_block_is_cancelled_and_brought_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_task("block Deep work 9-11am every day").unwrap();
+        let block = lumenna.list_blocks().unwrap().rows[0].id.clone();
+        for operation in ["cancel_block_day", "restore_block_day"] {
+            let undated = lumenna.assist(operation, vec![text("block", &block)]).unwrap_err();
+            assert_eq!(undated.message(), format!("{operation} needs date"));
+        }
+        let cancelled = lumenna.assist("cancel_block_day", vec![text("block", &block), text("date", "tomorrow")]).unwrap();
+        assert!(cancelled.announcement().starts_with("Cancelled Deep work on "), "{}", cancelled.announcement());
+        assert_eq!(shown(&lumenna, "tomorrow"), None);
+        assert!(shown(&lumenna, "in 2 days").is_some());
+
+        // As the day lists the one cancelled.
+        let series = lumenna.plan(Some("tomorrow".to_owned())).unwrap().cancelled[0].series.clone();
+        lumenna.assist("restore_block_day", vec![text("block", &series), text("date", "tomorrow")]).unwrap();
+        assert_eq!(shown(&lumenna, "tomorrow").unwrap().1, "09:00");
+    }
+
+    fn reminders(lumenna: &Lumenna, of: Vec<Argument>) -> lumenna_records::reminders::ReminderList {
+        let Assisted::Reminders(list) = lumenna.assist("list_reminders", of).unwrap() else { panic!("not reminders") };
+        list
+    }
+
+    #[test]
+    fn a_tasks_and_a_blocks_reminders_are_added_listed_and_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        let task = lumenna.add_task("Call the bank tomorrow at 3pm").unwrap().task.unwrap().id;
+        lumenna.add_task("block Deep work 9-11am every day").unwrap();
+        // As a day lists it: a block's reminders are every day's.
+        let block = lumenna.plan(Some("tomorrow".to_owned())).unwrap().blocks[0].id.clone();
+        assert!(reminders(&lumenna, vec![text("task", &task)]).reminders.iter().all(|r| !r.own));
+        assert_eq!(reminders(&lumenna, Vec::new()).announcement, "No task or block has a reminder of its own");
+
+        let added = lumenna.assist("add_reminder", vec![text("task", &task), text("when", "30m before")]).unwrap();
+        assert_eq!(added.announcement(), "Reminding of Call the bank 30 minutes before it is due");
+        lumenna.assist("add_reminder", vec![text("block", &block), text("when", "at end")]).unwrap();
+        lumenna.assist("add_reminder", vec![text("block", &block), text("when", "tomorrow at 8am")]).unwrap();
+
+        let of_block = reminders(&lumenna, vec![text("block", &block)]);
+        assert_eq!(of_block.reminders.iter().map(|r| r.words.as_str()).next(), Some("when it ends"));
+        assert!(of_block.reminders[1].when().ends_with(" at 08:00"), "{}", of_block.reminders[1].when());
+        let all = reminders(&lumenna, Vec::new());
+        assert_eq!(all.announcement, "3 reminders set on tasks and blocks");
+        assert_eq!(all.reminders.iter().map(|r| r.about.as_str()).collect::<Vec<_>>(), ["Call the bank", "Deep work", "Deep work"]);
+        assert_eq!(all.reminders[0].target, task);
+
+        lumenna.assist("remove_reminder", vec![text("reminder", &all.reminders[0].id)]).unwrap();
+        assert_eq!(reminders(&lumenna, Vec::new()).reminders.len(), 2);
+        lumenna.undo().unwrap();
+        assert_eq!(reminders(&lumenna, Vec::new()).reminders.len(), 3);
+        // One in the trash reminds of nothing.
+        lumenna.trash_task(&task).unwrap();
+        assert_eq!(reminders(&lumenna, Vec::new()).reminders.len(), 2);
+    }
+
+    #[test]
+    fn a_reminder_for_neither_or_both_a_task_and_a_block_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        let task = lumenna.add_task("Call the bank tomorrow at 3pm").unwrap().task.unwrap().id;
+        let neither = lumenna.assist("add_reminder", vec![text("when", "30m before")]).unwrap_err();
+        assert_eq!(neither.message(), "say which task or block to remind of");
+        for operation in ["list_reminders", "add_reminder"] {
+            let both = vec![text("when", "at due"), text("task", &task), text("block", &task)];
+            assert_eq!(lumenna.assist(operation, both).unwrap_err().message(), "say a task or a block, not both");
+        }
+    }
+
+    #[test]
+    fn a_reminder_goes_off_on_the_devices_named_and_a_name_no_device_has_is_refused_with_those_there_are() {
+        use lumenna_core::snapshot::Snapshot;
+        let device = |byte: u8, name: &str| lumenna_core::model::Device {
+            node_id: lumenna_core::id::NodeId::from_bytes([byte; 32]),
+            name: name.to_owned(),
+            platform: "test".to_owned(),
+            paired_at: jiff::Timestamp::UNIX_EPOCH,
+            last_seen: jiff::Timestamp::UNIX_EPOCH,
+            schema: 0,
+        };
+        let mut snapshot = Snapshot::default();
+        for device in [device(1, "Kitchen iPad"), device(2, "Phone")] {
+            snapshot.devices.insert(device.node_id, device);
+        }
+        let read = |phrase: &str| crate::reminders::delivery_choice(&snapshot, phrase).map_err(|e| e.message().to_owned());
+        let (ipad, phone) = (device(1, "").node_id, device(2, "").node_id);
+        for all in ["all", "Every device", " ALL "] {
+            assert_eq!(read(all).unwrap(), "all");
+        }
+        for (phrase, choice) in [
+            ("only kitchen ipad", format!("only:{ipad}")),
+            ("only on Kitchen iPad", format!("only:{ipad}")),
+            ("except Phone", format!("except:{phone}")),
+            ("on every device but Phone", format!("except:{phone}")),
+        ] {
+            assert_eq!(read(phrase).unwrap(), choice, "{phrase}");
+        }
+        assert_eq!(read(&format!("only {phone}")).unwrap(), format!("only:{phone}"));
+        assert_eq!(read("only Fridge").unwrap_err(), "no device here is called Fridge; there is Kitchen iPad and Phone");
+        for unread in ["Phone", "only", "", "onlyPhone"] {
+            assert!(read(unread).unwrap_err().contains("is not all, or only or except"), "{unread}");
+        }
+    }
+
+    #[test]
+    fn an_action_set_up_picks_from_every_block_and_every_reminder_set() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_task("block Dentist tomorrow 9-10am").unwrap();
+        let block = lumenna.automation_choices("edit_block", "block").unwrap();
+        assert_eq!(block.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Dentist"]);
+        lumenna.automate("add_reminder", vec![given("block", &block[0].value), given("when", "at end")]).unwrap();
+        let reminder = lumenna.automation_choices("remove_reminder", "reminder").unwrap();
+        assert_eq!((reminder[0].title.as_str(), reminder[0].detail.as_deref()), ("Dentist", Some("when it ends")));
+        let listed = lumenna.automate("list_reminders", Vec::new()).unwrap();
+        let times = listed.values.iter().find(|v| v.name == "times").unwrap();
+        assert_eq!(times.values, ["when it ends"]);
+        lumenna.automate("remove_reminder", vec![given("reminder", &reminder[0].value)]).unwrap();
+        assert!(lumenna.automation_choices("remove_reminder", "reminder").unwrap().is_empty());
+    }
+
     #[test]
     fn a_repeating_blocks_title_colour_and_emoji_change_every_day_it_happens() {
         let directory = tempfile::tempdir().unwrap();
@@ -362,7 +594,7 @@ mod tests {
         let given = lumenna.assist("edit_block", vec![text("block", &block), text("emoji", "🧠")]).unwrap();
         assert!(!given.announcement().contains('🧠'), "{}", given.announcement());
         lumenna
-            .assist("edit_block", vec![text("block", &block), text("title", "Focus"), text("colour", "blue")])
+            .assist("edit_block", vec![text("block", &block), text("title", "Focus"), text("colour", "blue"), yes("every_day")])
             .unwrap();
         for date in [None, Some("tomorrow".to_owned())] {
             let day = lumenna.plan(date).unwrap();

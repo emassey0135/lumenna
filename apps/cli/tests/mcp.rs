@@ -216,6 +216,29 @@ fn erasing_is_offered_only_with_writes() {
 }
 
 #[test]
+fn a_blocks_reminders_and_one_day_of_it_are_changed_through_the_tools() {
+    let mut mcp = Mcp::start(true);
+    mcp.tool("add_task", json!({ "text": "block Deep work 9-11am every day" }));
+    let block = mcp.tool("list_blocks", json!({})).0["rows"][0]["id"].clone();
+    let (added, error) = mcp.tool("add_reminder", json!({ "block": &block, "when": "at end" }));
+    assert!(!error, "{added}");
+    let (set, _) = mcp.tool("list_reminders", json!({}));
+    assert_eq!((&set["reminders"][0]["about"], &set["reminders"][0]["words"]), (&json!("Deep work"), &json!("when it ends")), "{set}");
+    let (removed, error) = mcp.tool("remove_reminder", json!({ "reminder": &set["reminders"][0]["id"] }));
+    assert!(!error, "{removed}");
+
+    let (refused, error) = mcp.tool("edit_block", json!({ "block": &block, "minutes": 30 }));
+    assert!(error && refused.as_str().unwrap().contains("say which day to change"), "{refused}");
+    let (changed, error) = mcp.tool("edit_block", json!({ "block": &block, "minutes": 30, "date": "tomorrow" }));
+    assert!(!error, "{changed}");
+    let (cancelled, error) = mcp.tool("cancel_block_day", json!({ "block": &block, "date": "in 2 days" }));
+    assert!(!error, "{cancelled}");
+    let minutes = |mcp: &mut Mcp, day: &str| mcp.tool("day", json!({ "date": day })).0["blocks"][0]["duration_mins"].clone();
+    assert_eq!(minutes(&mut mcp, "tomorrow"), 30);
+    assert!(minutes(&mut mcp, "in 2 days").is_null());
+}
+
+#[test]
 fn erasing_a_task_permanently_without_confirm_answers_with_the_cores_question_and_erases_nothing() {
     let mut mcp = Mcp::start(true);
     let id = trashed(&mut mcp, "the secret");
