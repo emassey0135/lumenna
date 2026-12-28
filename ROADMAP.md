@@ -18,6 +18,7 @@ The order, and why:
 7. **Before others use it**: packaging, the manual, a relay of our own, installing the web client.
 8. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
 9. **Only when needed**: performance and network extras.
+10. **After the first public release**: a trial of the shells as a library for other apps.
 
 ## 1. Safeguards
 
@@ -637,6 +638,28 @@ What the web client gains from it:
 - **An Outlook add-in** for turning an email into a task, only if email import is wanted.
   Office add-ins are web pages Office loads from a URL and cannot reach the local socket, so
   it would need a localhost endpoint in the desktop apps.
+
+## 10. After the first public release
+
+- **A trial of the shells as a library for other apps** (decided 2026-12-28). Many blind
+  developers use wxWidgets, from Rust or Python, which reaches Windows, macOS and Linux; phones
+  are left out or written separately, and the web, Emacs and the braille devices are left out
+  altogether. A library would let someone write an app once in Rust, as screens, rows, forms and
+  actions, perhaps through a simpler layer over Crux, and have Lumenna's native shells draw it,
+  accessible from the start. It is for apps made of lists and forms, not ones with a layout of
+  their own.
+  - **The trial** is a small notes app on three unlike shells: Windows, iPhone and BTSpeak. It
+    succeeds if a new screen can be added in Rust with no shell touched. If so, the other
+    platforms follow one at a time; if not, it shows what is missing before anything is promised.
+  - **It waits for the release** because people using Lumenna will show which parts of the shells
+    are solid enough to share, and because a library is a promise to others: every change then
+    needs care on every platform.
+  - **What is there already**: `ScreenView` and `DialogShown` describe lists, questions and
+    dialogs in general terms, but what a control sends (`ControlSends`) names Lumenna's own
+    fields, and the desktop and phone shells draw many screens written for Lumenna alone.
+  - **What is harder than the UI**: one command that sets up building, signing and packaging for
+    every platform; services such as audio, downloads, files and notifications on each; and a way
+    to write one screen natively where the library cannot describe it.
 
 ## Open questions
 
