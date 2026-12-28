@@ -304,3 +304,17 @@ fn a_task_held_to_a_time_zone_says_so_and_its_reminder_fires_at_that_zones_time(
     let here = tomorrow.at(15, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
     assert_eq!(floating, here, "a floating time is this device's");
 }
+
+#[test]
+fn a_task_held_to_a_time_zone_stays_held_to_it_when_its_due_date_moves() {
+    let (_directory, lumenna) = open();
+    let task = lumenna.add_task("call London tomorrow at 3pm").unwrap().affected.tasks[0].clone();
+    lumenna.set_task_zone(&task, Some("Europe/London".to_owned())).unwrap();
+    let edit = |due: &str| lumenna_host::TaskEdit { due: Some(due.to_owned()), ..Default::default() };
+    lumenna.edit_task(&task, edit("in 2 days at 4pm")).unwrap();
+    let value = |lumenna: &Lumenna| lumenna.list_tasks("").unwrap().rows.remove(0).value.unwrap_or_default();
+    assert!(value(&lumenna).contains("Europe/London time"), "{}", value(&lumenna));
+    // A day alone has no time to hold to a zone.
+    lumenna.edit_task(&task, edit("tomorrow")).unwrap();
+    assert!(!value(&lumenna).contains("Europe/London"), "{}", value(&lumenna));
+}

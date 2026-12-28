@@ -326,7 +326,7 @@ impl Lumenna {
                 after.title = title;
             }
             if let Some(due) = &edit.due {
-                let kept = after.due.as_ref().and_then(|d| d.recurrence.clone());
+                let (kept, zone) = after.due.take().map(|d| (d.recurrence, d.timezone)).unwrap_or_default();
                 after.due = resolve::due(due, &now, snapshot.settings.week_start)?;
                 // A new date that names no repetition moves the task; it does not stop it
                 // repeating. `none`, or `repeat: none`, is how that is said.
@@ -334,6 +334,11 @@ impl Lumenna {
                     && due.recurrence.is_none()
                 {
                     due.recurrence = kept;
+                }
+                // Nor does it let go of the time zone it is held to, which only a time has:
+                // Time Zone is how that is said.
+                if let Some(due) = after.due.as_mut().filter(|due| due.time.is_some()) {
+                    due.timezone = zone;
                 }
             }
             if let Some(repeat) = &edit.repeat {
