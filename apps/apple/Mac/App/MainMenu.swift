@@ -3,17 +3,18 @@ import LumennaApp
 
 /// The menu bar. Everything the app does is here, with its shortcut: the menu bar is
 /// how a Mac user — and a VoiceOver user especially, with VO-M — finds what an app can do.
-/// Each command is named as the core's menus name it (`Commands`); what is the Mac's alone
-/// (Hide, Services, the Window menu) takes the core's words for it too (`Wording`).
+/// The menus are the core's (`Commands`), in its order and words, so a command it adds is here
+/// too; what is the Mac's alone (Hide, Services, the Window menu) is added beside, in the core's
+/// words for it (`Wording`).
 enum MainMenu {
     static func build() -> NSMenu {
         let bar = NSMenu()
         bar.addItem(submenu(app()))
-        bar.addItem(submenu(file()))
+        bar.addItem(submenu(menu("file")))
         bar.addItem(submenu(edit()))
         bar.addItem(submenu(view()))
-        bar.addItem(submenu(task()))
-        bar.addItem(submenu(day()))
+        bar.addItem(submenu(menu("task")))
+        bar.addItem(submenu(menu("day")))
         let window = window()
         bar.addItem(submenu(window))
         NSApp.windowsMenu = window
@@ -35,11 +36,49 @@ enum MainMenu {
         return item
     }
 
+    /// The core's commands that are not in the menu it lists them in: the app menu has Settings,
+    /// About and Quit, the Window menu the panes, Edit Details in the Task menu is Properties, New
+    /// Block is the File menu's though the Day menu lists it too, and the menu bar is the Mac's
+    /// keyboard help.
+    static let elsewhere: [String: Set<String>] = [
+        "file": ["properties", "settings", "quit"],
+        "view": ["next-pane", "previous-pane"],
+        "day": ["new-block"],
+        "help": ["keyboard-help", "about"],
+    ]
+
+    /// The command `id`, with its key where it has one: the app delegate runs it by its id, but
+    /// for what the window or the details beside the list answer themselves.
+    static func command(_ id: String) -> NSMenuItem {
+        let action = switch id {
+        case "save-task": #selector(TaskDetailViewController.saveTask(_:))
+        case "close-window": #selector(NSWindow.performClose(_:))
+        default: #selector(AppDelegate.runCommand(_:))
+        }
+        let key = CommandKey.all[id]
+        var modifiers: NSEvent.ModifierFlags = .command
+        if key?.shift == true { modifiers.insert(.shift) }
+        if key?.option == true { modifiers.insert(.option) }
+        let item = item(Commands.asking(id), action, key?.key ?? "", modifiers)
+        item.representedObject = id
+        return item
+    }
+
+    /// The core's menu `id`, a separator between its groups.
+    private static func menu(_ id: String) -> NSMenu {
+        let menu = NSMenu(title: Commands.menu(id))
+        for (index, group) in Commands.groups(id, elsewhere: elsewhere[id] ?? []).enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            for command in group { menu.addItem(Self.command(command)) }
+        }
+        return menu
+    }
+
     private static func app() -> NSMenu {
         let menu = NSMenu(title: Wording.metadata.name)
-        menu.addItem(item(Commands.asking("about"), #selector(AppDelegate.showAbout(_:))))
+        menu.addItem(command("about"))
         menu.addItem(.separator())
-        menu.addItem(item(Commands.asking("settings"), #selector(AppDelegate.showSettings(_:)), ","))
+        menu.addItem(command("settings"))
         menu.addItem(.separator())
         let services = NSMenu(title: Wording.services)
         let servicesItem = NSMenuItem(title: Wording.services, action: nil, keyEquivalent: "")
@@ -55,143 +94,27 @@ enum MainMenu {
         return menu
     }
 
-    private static func file() -> NSMenu {
-        let menu = NSMenu(title: Commands.menu("file"))
-        menu.addItem(item(Commands.asking("new-task"), #selector(AppDelegate.newTask(_:)), "n"))
-        menu.addItem(item(Commands.asking("new-block"), #selector(AppDelegate.newBlock(_:)), "n", [.command, .shift]))
-        menu.addItem(item(Commands.asking("new-project"), #selector(AppDelegate.newProject(_:))))
-        menu.addItem(item(Commands.asking("new-label"), #selector(AppDelegate.newLabel(_:))))
-        menu.addItem(item(Commands.asking("new-filter"), #selector(AppDelegate.newFilter(_:))))
-        menu.addItem(.separator())
-        menu.addItem(item(Commands.asking("sync-now"), #selector(AppDelegate.syncNowFromMenu(_:)), "r", [.command, .shift]))
-        menu.addItem(item(Commands.asking("back-up"), #selector(AppDelegate.backUpNow(_:))))
-        menu.addItem(item(Commands.asking("export-import"), #selector(AppDelegate.exportOrImport(_:))))
-        menu.addItem(.separator())
-        menu.addItem(item(Commands.asking("close-window"), #selector(NSWindow.performClose(_:)), "w"))
-        return menu
-    }
-
+    /// The core's, with the Mac's own editing between Undo and the filter, and Complete after it.
     private static func edit() -> NSMenu {
-        let menu = NSMenu(title: Commands.menu("edit"))
-        menu.addItem(item(Commands.asking("undo"), #selector(AppDelegate.undoChange(_:)), "z"))
-        menu.addItem(item(Commands.asking("redo"), #selector(AppDelegate.redoChange(_:)), "z", [.command, .shift]))
-        menu.addItem(.separator())
-        menu.addItem(item(Wording.cut, #selector(NSText.cut(_:)), "x"))
-        menu.addItem(item(Wording.copy, #selector(NSText.copy(_:)), "c"))
-        menu.addItem(item(Wording.paste, #selector(NSText.paste(_:)), "v"))
-        menu.addItem(item(Wording.selectAll, #selector(NSText.selectAll(_:)), "a"))
-        menu.addItem(.separator())
-        menu.addItem(item(Commands.asking("filter"), #selector(AppDelegate.focusFilter(_:)), "f"))
+        let menu = menu("edit")
+        let editing = [
+            item(Wording.cut, #selector(NSText.cut(_:)), "x"),
+            item(Wording.copy, #selector(NSText.copy(_:)), "c"),
+            item(Wording.paste, #selector(NSText.paste(_:)), "v"),
+            item(Wording.selectAll, #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+        ]
+        let filter = (menu.items.firstIndex { $0.isSeparatorItem } ?? menu.items.count - 1) + 1
+        for (offset, item) in editing.enumerated() { menu.insertItem(item, at: filter + offset) }
         menu.addItem(item(Wording.complete, #selector(NSTextView.complete(_:)), "\u{1b}", .option))
         return menu
     }
 
     private static func view() -> NSMenu {
-        let menu = NSMenu(title: Commands.menu("view"))
-        menu.addItem(item(Commands.asking("go-today"), #selector(AppDelegate.goToToday(_:)), "1"))
-        menu.addItem(item(Commands.asking("go-upcoming"), #selector(AppDelegate.goToUpcoming(_:)), "8"))
-        menu.addItem(item(Commands.asking("go-tasks"), #selector(AppDelegate.goToTasks(_:)), "2"))
-        menu.addItem(item(Commands.asking("go-blocks"), #selector(AppDelegate.goToBlocks(_:)), "3"))
-        menu.addItem(item(Commands.asking("go-trash"), #selector(AppDelegate.goToTrash(_:)), "4"))
-        menu.addItem(item(Commands.asking("go-history"), #selector(AppDelegate.goToHistory(_:)), "5"))
-        menu.addItem(item(Commands.asking("go-review"), #selector(AppDelegate.goToReview(_:)), "6"))
-        menu.addItem(item(Commands.asking("go-report"), #selector(AppDelegate.goToReport(_:)), "7"))
+        let menu = menu("view")
         menu.addItem(.separator())
         menu.addItem(item(Wording.toggleSidebar, #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
         return menu
-    }
-
-    private static func task() -> NSMenu {
-        let menu = NSMenu(title: Commands.menu("task"))
-        menu.addItem(item(Commands.asking("mark-done"), #selector(AppDelegate.toggleDone(_:)), "k"))
-        menu.addItem(item(Commands.asking("put-in-block"), #selector(AppDelegate.putInBlock(_:)), "b"))
-        menu.addItem(item(Commands.asking("move-to-project"), #selector(AppDelegate.moveToProject(_:)), "m", [.command, .shift]))
-        // The core's table gives it no key.
-        menu.addItem(item(Commands.asking("move-to-section"), #selector(AppDelegate.moveToSection(_:))))
-        menu.addItem(item(Commands.asking("make-subtask"), #selector(AppDelegate.makeSubtask(_:))))
-        menu.addItem(item(Commands.asking("wait-for"), #selector(AppDelegate.waitFor(_:))))
-        menu.addItem(item(Commands.asking("reconsider"), #selector(AppDelegate.reconsider(_:))))
-        menu.addItem(item(Commands.asking("mark-reviewed"), #selector(AppDelegate.markReviewed(_:))))
-        menu.addItem(item(Commands.asking("save-task"), #selector(TaskDetailViewController.saveTask(_:)), "s"))
-        menu.addItem(.separator())
-        menu.addItem(item(Commands.asking("trash-task"), #selector(AppDelegate.moveToTrash(_:)), "\u{8}"))
-        return menu
-    }
-
-    private static func day() -> NSMenu {
-        let menu = NSMenu(title: Commands.menu("day"))
-        menu.addItem(item(Commands.asking("previous-day"), #selector(AppDelegate.previousDay(_:)), "["))
-        menu.addItem(item(Commands.asking("next-day"), #selector(AppDelegate.nextDay(_:)), "]"))
-        menu.addItem(item(Commands.asking("go-to-now"), #selector(AppDelegate.goToNow(_:)), "t"))
-        menu.addItem(item(Commands.asking("go-to-day"), #selector(AppDelegate.goToDay(_:)), "j"))
-        // The timer as it is, said, from anywhere: the shared table's Ctrl+Shift+T.
-        menu.addItem(item(Commands.asking("time-left"), #selector(AppDelegate.timeLeft(_:)), "t", [.command, .shift]))
-        // The day's check-in, asked on today, from anywhere: the shared table's Ctrl+Shift+E.
-        menu.addItem(item(Commands.asking("energy-today"), #selector(AppDelegate.energyToday(_:)), "e", [.command, .shift]))
-        // Then the day's own actions, the core's, as the menu opens.
-        menu.delegate = DayMenu.shared
-        return menu
-    }
-
-    /// The Day menu's own part: the day's actions (`DayView.actions`), the app's, in its order,
-    /// after what moves through days. Rebuilt each time the menu opens, since they change with
-    /// the day and the time.
-    final class DayMenu: NSObject, NSMenuDelegate {
-        static let shared = DayMenu()
-        /// What marks the items it added, to take them away again.
-        static let tag = 7400
-
-        func menuNeedsUpdate(_ menu: NSMenu) {
-            for item in menu.items where item.tag == Self.tag { menu.removeItem(item) }
-            guard let app = AppDelegate.shared else { return }
-            let actions = app.dayActions
-            guard !actions.isEmpty else { return }
-            let separator = NSMenuItem.separator()
-            separator.tag = Self.tag
-            menu.addItem(separator)
-            for action in actions {
-                let item = ClosureMenuItem(title: action.asksFirst ? action.title + "…" : action.title) { app.performDay(action) }
-                item.tag = Self.tag
-                if let key = DayKeys.key(for: action.kind) {
-                    item.keyEquivalent = key
-                    item.keyEquivalentModifierMask = [.command, .option]
-                }
-                menu.addItem(item)
-            }
-        }
-
-        /// The keys work with the menu closed, whatever the day offers: the day's action of
-        /// that kind, or why it has none (`notOffered`), rather than a key that does nothing.
-        func menuHasKeyEquivalent(
-            _ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
-            action: UnsafeMutablePointer<Selector?>
-        ) -> Bool {
-            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
-            let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            // Implementing this means AppKit no longer looks through the menu's own items, so
-            // the fixed ones (Previous Day, Go to Day) are matched here.
-            if let item = menu.items.first(where: {
-                $0.tag != Self.tag && !$0.keyEquivalent.isEmpty && $0.keyEquivalent == typed
-                    && $0.keyEquivalentModifierMask.intersection([.command, .option, .shift, .control]) == modifiers
-            }) {
-                target.pointee = item.target
-                action.pointee = item.action
-                return true
-            }
-            guard modifiers == [.command, .option], let command = DayKeys.command(for: typed) else { return false }
-            pending = command
-            target.pointee = self
-            action.pointee = #selector(runPending(_:))
-            return true
-        }
-
-        private var pending: String?
-
-        @objc private func runPending(_ sender: Any?) {
-            guard let command = pending, let app = AppDelegate.shared else { return }
-            pending = nil
-            app.runDay(command)
-        }
     }
 
     private static let f6 = String(Character(UnicodeScalar(UInt16(NSF6FunctionKey))!))
@@ -201,10 +124,12 @@ enum MainMenu {
         menu.addItem(item(Wording.minimize, #selector(NSWindow.performMiniaturize(_:)), "m"))
         menu.addItem(item(Wording.zoom, #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
-        let next = item(Commands.asking("next-pane"), #selector(AppDelegate.nextPane(_:)), f6, [])
-        menu.addItem(next)
-        let previous = item(Commands.asking("previous-pane"), #selector(AppDelegate.previousPane(_:)), f6, .shift)
-        menu.addItem(previous)
+        for (id, modifiers) in [("next-pane", NSEvent.ModifierFlags()), ("previous-pane", .shift)] {
+            let pane = command(id)
+            pane.keyEquivalent = f6
+            pane.keyEquivalentModifierMask = modifiers
+            menu.addItem(pane)
+        }
         menu.addItem(.separator())
         menu.addItem(item(Wording.metadata.name, #selector(AppDelegate.showMainWindow(_:)), "0"))
         return menu

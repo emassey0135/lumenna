@@ -41,10 +41,14 @@ final class SettingsViewController: AppListViewController {
     }
 
     override func open(_ item: AppItem) {
-        let next: UIViewController = item.key == "devices"
+        show(page: item.key)
+    }
+
+    /// Opens the page `page` (the core's id), as choosing its row does.
+    func show(page: String) {
+        showBeside(page == "devices"
             ? DevicesViewController(core: core)
-            : SettingsPageViewController(core: core, page: item.key, title: item.title)
-        showBeside(next)
+            : SettingsPageViewController(core: core, page: page, title: Pages.title(page)))
     }
 }
 
@@ -95,8 +99,17 @@ extension SettingsModel: UIDocumentPickerDelegate {
         host?.present(picker, animated: true)
     }
 
+    /// Picks a folder of Files' for the backups, one in iCloud Drive or of another app's among them.
+    func chooseBackupFolder() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        picker.delegate = self
+        host?.present(picker, animated: true)
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
-        importFile(at: url)
+        guard url.hasDirectoryPath else { return importFile(at: url) }
+        BackupFolder.chosen(url)
+        set("backup-dir", url.path)
     }
 }

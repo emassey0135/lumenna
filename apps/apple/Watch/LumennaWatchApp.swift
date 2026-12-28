@@ -67,8 +67,6 @@ extension LumennaWatchApp {
 /// it. Shared, since a refresh in the background starts the app without a scene.
 final class Opened: ObservableObject {
     static let shared = Opened()
-    /// Posted with a `RemindedOf` when a reminder's notification is chosen.
-    static let reminded = Notification.Name("LumennaReminded")
 
     let core: Core?
     let reason: String
@@ -82,12 +80,12 @@ final class Opened: ObservableObject {
             let core = try Core()
             self.core = core
             reason = ""
-            let responder = ReminderResponder(device: core.app.device) { reminded in
-                NotificationCenter.default.post(name: Opened.reminded, object: reminded)
+            let reminders = ReminderSchedule(device: core.app.device)
+            let responder = ReminderResponder(device: core.app.device, schedule: reminders) { launch in
+                Task { @MainActor in Launches.shared.ask(launch) }
             }
             UNUserNotificationCenter.current().delegate = responder
             self.responder = responder
-            let reminders = ReminderSchedule(device: core.app.device)
             reminders.follow()
             reminders.rearm(catchingUp: true)
             self.reminders = reminders

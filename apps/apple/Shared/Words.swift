@@ -27,6 +27,11 @@ enum Commands {
         return (item?.title ?? id) + (item?.asks == true ? "…" : "")
     }
 
+    /// A menu's commands by id, in the core's order, "" for a separator between them.
+    static func ids(_ menu: String) -> [String] {
+        menus.first { $0.id == menu }?.items.map(\.id) ?? []
+    }
+
     /// A menu's name: "File".
     static func menu(_ id: String) -> String {
         menus.first { $0.id == id }?.title ?? id

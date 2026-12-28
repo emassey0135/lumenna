@@ -135,8 +135,9 @@ extension SettingsModel {
             guard response == .OK, let url = panel.url else { return }
             self.exporting(format) { made in
                 do {
-                    // The panel already asked about replacing an existing file.
-                    try Data(made.bytes).write(to: url)
+                    // The panel already asked about replacing an existing file. Whole or not at all,
+                    // the way the sandbox allows: the core's `saveFile` writes beside it first.
+                    try Data(made.bytes).write(to: url, options: .atomic)
                 } catch {
                     self.failure = error.localizedDescription
                 }
@@ -147,7 +148,7 @@ extension SettingsModel {
     /// Reads a JSON export or a backup in; the core tells them apart.
     func importFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json, UTType(filenameExtension: "lumbak") ?? .data]
+        panel.allowedContentTypes = Wording.importableExtensions.map { UTType(filenameExtension: $0) ?? .data }
         panel.prompt = Wording.`import`
         panel.message = Wording.files.`import`
         guard let window else { return }

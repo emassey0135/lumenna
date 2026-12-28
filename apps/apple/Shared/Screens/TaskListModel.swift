@@ -38,8 +38,6 @@ final class TaskListModel: ObservableObject {
     /// A row's action took the app to another place (Upcoming's Show the Day, to the day): a
     /// shell whose screens do not follow the app's place by themselves shows that place.
     var left: ((LumennaApp.Place) -> Void)?
-    /// What a row here is, for saying why it has no action of a kind.
-    var subject: LumennaApp.Subject { blocks ? .block : .task }
     /// Every row, those folded away included (`hidden`): a tree draws them inside their
     /// collapsed parents, a flat list leaves them out.
     @Published private(set) var rows: [Row] = []

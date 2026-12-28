@@ -29,7 +29,9 @@ final class AppBlockFormModel: ObservableObject {
     @Published var day: Date {
         didSet { if !following { send("date", Clock.isoDay(day)) } }
     }
+    /// Why the app refused the form, for an alert each time it does.
     @Published var failure: String?
+    private var refusals: UInt32
 
     /// Whether the fields are being set from the app's, not typed.
     private var following = false
@@ -39,6 +41,7 @@ final class AppBlockFormModel: ObservableObject {
 
     init(core: Core) {
         self.core = core
+        refusals = core.app.view.refusals
         let form = core.app.view.blockForm
         let values = form?.values ?? LumennaApp.BlockFields(
             title: "", start: "09:00", minutes: "60", kind: "work", acceptsTasks: true, countsCapacity: true,
@@ -81,7 +84,10 @@ final class AppBlockFormModel: ObservableObject {
         shown = form.fields
         heading = form.heading
         yes = form.yes
-        failure = form.refusal
+        // The form keeps its reason until it is saved again: only a new refusal is said.
+        let refusals = core.app.view.refusals
+        if refusals != self.refusals, let refusal = form.refusal { failure = refusal }
+        self.refusals = refusals
         guard !filling else { return }
         filling = true
         core.app.whenStill { [weak self] in
@@ -105,24 +111,9 @@ final class AppBlockFormModel: ObservableObject {
     /// What changed in `fields`, each to the app by its key in the core's block form.
     private func typed(from old: LumennaApp.BlockFields) {
         guard !following else { return }
-        let new = fields
-        let changes: [(String, String, String)] = [
-            ("title", old.title, new.title),
-            ("kind", old.kind, new.kind),
-            ("accepts_tasks", String(old.acceptsTasks), String(new.acceptsTasks)),
-            ("counts_capacity", String(old.countsCapacity), String(new.countsCapacity)),
-            ("anchored", String(old.anchored), String(new.anchored)),
-            ("repeat", old.repeat, new.repeat),
-            ("until", old.until, new.until),
-            ("min_minutes", old.minMinutes, new.minMinutes),
-            ("task_filter", old.taskFilter, new.taskFilter),
-            ("colour", old.colour, new.colour),
-            ("hours", old.hours, new.hours),
-            ("emoji", old.emoji, new.emoji),
-            ("notes", old.notes, new.notes),
-        ]
-        for (key, before, after) in changes where before != after {
-            send(key, after)
+        let value = { (values: LumennaApp.BlockFields, key: String) in LumennaApp.blockFieldValue(fields: values, date: "", key: key) }
+        for key in shown.map(\.key) where value(old, key) != value(fields, key) {
+            send(key, value(fields, key))
         }
     }
 
@@ -209,6 +200,9 @@ struct AppBlockForm: View {
                     text("min_minutes", $model.fields.minMinutes)
                     #if os(watchOS)
                     text("task_filter", $model.fields.taskFilter)
+                    if let field = model.field("task_filter") {
+                        CompletionOffer(text: $model.fields.taskFilter, syntax: field.syntax ?? .filter, inSection: true)
+                    }
                     #else
                     // Tasks from is the filter language, which completes.
                     if let field = model.field("task_filter") {
@@ -280,6 +274,7 @@ struct AppBlockForm: View {
                 .pickerStyle(.menu)
                 #endif
             }
+            .modifier(FieldHint(field.hint))
         }
     }
 
@@ -296,7 +291,7 @@ struct AppBlockForm: View {
                 .pickerStyle(.menu)
                 #endif
             }
-            .accessibilityHint(field.hint)
+            .modifier(FieldHint(field.hint))
         }
     }
 

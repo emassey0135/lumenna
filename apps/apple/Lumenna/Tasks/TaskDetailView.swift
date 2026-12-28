@@ -59,18 +59,14 @@ final class TaskDetailViewController: UIHostingController<TaskDetailView>, TaskF
         model.save()
     }
 
-    @objc func toggleDone() {
-        model.toggleDone()
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        // Edit Details opens the form this is.
+        if action == #selector(runOnTask(_:)), (sender as? UICommand)?.id == "open-task" { return false }
+        return super.canPerformAction(action, withSender: sender)
     }
 
-    @objc func putInBlock() { model.key("put-in-block") }
-    @objc func moveToProject() { model.key("move-to-project") }
-    @objc func moveToSection() { model.key("move-to-section") }
-    @objc func makeSubtask() { model.key("make-subtask") }
-    @objc func waitFor() { model.key("wait-for") }
-    @objc func reconsider() { model.key("reconsider") }
-
-    @objc func moveToTrash() {
-        model.trash()
+    @objc func runOnTask(_ command: UICommand) {
+        // Move to Trash closes the form once the task has gone.
+        command.id == "trash-task" ? model.trash() : model.key(command.id)
     }
 }

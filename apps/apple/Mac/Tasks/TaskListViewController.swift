@@ -62,7 +62,7 @@ struct MacTaskListScreen: View {
                 .contextMenu(forSelectionType: String.self) { ids in
                     if let id = ids.first, let shown = model.rows.first(where: { $0.id == id }) {
                         ForEach(shown.actions, id: \.self) { action in
-                            Button(action.asksFirst ? action.title + "…" : action.title) { model.run(action, on: shown.row) }
+                            Button(action.named) { model.run(action, on: shown.row) }
                         }
                     }
                 } primaryAction: { _ in
@@ -278,7 +278,4 @@ final class TaskListViewController: NSViewController {
         guard model.filters else { return }
         model.filterWanted = true
     }
-
-    /// The in-hand task's id, for the Task menu.
-    var selectedID: String? { model.focus }
 }

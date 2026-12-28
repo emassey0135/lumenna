@@ -154,6 +154,46 @@ final class LumennaUITests: XCTestCase {
 
     private func row(_ title: String) -> XCUIElement { app.row(title) }
 
+    func testALineQuickAddRefusesStaysToBePutRightAndAddsOnceItIs() {
+        app.buttons["New Task"].tap()
+        let field = app.textViews["Task"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("call the bank #Wrok")
+        app.buttons["Add"].tap()
+        // The app's reason, in place of what would have been added.
+        let why = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Wrok'")).firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5))
+        XCTAssertFalse(field.waitForNonExistence(timeout: 2), "the sheet stays")
+        XCTAssertEqual(field.value as? String, "call the bank #Wrok", "with what was typed")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        app.buttons["Add"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "added, it closes")
+        XCTAssertTrue(row("call the bank").waitForExistence(timeout: 5))
+        // And the next is a line of its own.
+        app.buttons["New Task"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(field.value as? String, "call the bank")
+    }
+
+    /// A widget, a control or the Home Screen's quick action while an alert is up: the app goes to
+    /// what was asked for, and its questions still come up after.
+    func testALaunchWhileAQuestionIsOpenAsksItsOwnAndTheNextStillComesUp() throws {
+        tab("Today")
+        app.buttons["Go to Day"].tap()
+        let day = app.textFields["Day"]
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        app.open(try XCTUnwrap(URL(string: "lumenna://launch/energy-today")))
+        let low = app.buttons["Low"].firstMatch
+        XCTAssertTrue(low.waitForExistence(timeout: 10), "the launch's own question:\n\(app.debugDescription)")
+        XCTAssertFalse(day.exists, "the one it replaced is gone")
+        // Still there once everything has settled, not taken down with what it replaced.
+        XCTAssertFalse(low.waitForNonExistence(timeout: 2))
+        app.buttons["High"].firstMatch.tap()
+        XCTAssertTrue(low.waitForNonExistence(timeout: 5))
+        app.buttons["Go to Day"].tap()
+        XCTAssertTrue(day.waitForExistence(timeout: 5), "and the next question comes up")
+    }
+
     /// The filter field, SwiftUI's.
     private var filterField: XCUIElement { app.textFields["Filter"] }
 
@@ -740,6 +780,10 @@ final class LumennaUITests: XCTestCase {
             reveal(page).tap()
             XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 5))
             settle()
+            if page == "Backups" {
+                XCTAssertTrue(app.buttons["Choose a Folder for Backups…"].exists, "where they go is chosen here")
+                XCTAssertTrue(app.buttons["Use the Default Folder"].exists)
+            }
             // Planning's times are `NamedDatePicker`s, whose visible names are hidden as a
             // `NamedRow`'s are: the picker carries the name.
             try audit(.all, page, namedRows: ["Planning", "Reminders"].contains(page))
@@ -1168,6 +1212,39 @@ final class LumennaUITests: XCTestCase {
         goBack()
         tab("Today")
         XCTAssertTrue(app.row("draft").waitForExistence(timeout: 5))
+    }
+
+    func testATaskIsPutInABlockOnAnotherDayByTypingTheDay() {
+        add("draft")
+        addBlock("Focus", repeating: "every day", start: (hour: "11", minute: "00", period: "PM"))
+        tab("Tasks")
+        row("draft").tap()
+        let put = app.buttons["Put in a Block"]
+        for _ in 0..<6 {
+            guard !put.exists else { break }
+            app.swipeUp()
+        }
+        put.tap()
+        let another = app.cells.containing(NSPredicate(format: "label CONTAINS 'Another Day'")).firstMatch
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<6 {
+            guard !(another.exists && another.isHittable) else { break }
+            app.swipeUp()
+        }
+        another.tap()
+        let day = app.textFields["Day"]
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        day.tap()
+        day.typeText("in 20 days\n")
+        // That day's blocks, asked once the day's sheet has gone, and staying.
+        XCTAssertTrue(day.waitForNonExistence(timeout: 5))
+        let block = app.cells.containing(NSPredicate(format: "label CONTAINS 'Focus'")).firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5), "that day's blocks, offered:\n\(app.debugDescription)")
+        XCTAssertFalse(block.waitForNonExistence(timeout: 2))
+        block.tap()
+        XCTAssertTrue(app.alerts["Planned Length"].waitForExistence(timeout: 5))
+        press(alertButton: "Save")
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
     }
 
     // MARK: - The planner

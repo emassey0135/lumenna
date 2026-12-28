@@ -4,23 +4,33 @@ import SwiftUI
 /// What could go at the end of a line the app reads — a project, a label, a date word —
 /// offered once the line is entered, as the BTSpeak app offers it: on a watch the line is
 /// typed or dictated on the system's own input screen, which takes no suggestions. Choosing
-/// one puts it in place of what it completes.
+/// one puts it in place of what it completes. A section of its own, headed by what it offers, or
+/// `inSection`, rows after a field of a form's section.
 struct CompletionOffer: View {
     @EnvironmentObject private var core: Core
     @Binding var text: String
     let syntax: LumennaApp.Syntax
+    var inSection = false
 
     var body: some View {
         if let offered, !offered.candidates.isEmpty {
-            Section {
-                ForEach(offered.candidates, id: \.text) { candidate in
-                    // "project Work", not "#Work": the sigil is punctuation VoiceOver may skip.
-                    Button(candidate.text) { text = Self.insert(candidate, into: text, at: offered) }
-                        .accessibilityLabel(candidate.label)
+            if inSection {
+                rows(offered)
+            } else {
+                Section {
+                    rows(offered)
+                } header: {
+                    FormParts.heading(offered.announcement.prefix(1).uppercased() + offered.announcement.dropFirst())
                 }
-            } header: {
-                FormParts.heading(offered.announcement.prefix(1).uppercased() + offered.announcement.dropFirst())
             }
+        }
+    }
+
+    private func rows(_ offered: LumennaApp.Completions) -> some View {
+        ForEach(offered.candidates, id: \.text) { candidate in
+            // "project Work", not "#Work": the sigil is punctuation VoiceOver may skip.
+            Button(candidate.text) { text = Self.insert(candidate, into: text, at: offered) }
+                .accessibilityLabel(candidate.label)
         }
     }
 

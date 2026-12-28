@@ -38,12 +38,21 @@ protocol QuestionAsking: AnyObject {
     func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void)
     /// Says something the person should hear and see before going on: why a pick offers nothing.
     func tell(title: String, _ sentence: String)
+    /// Takes down what it last asked with, if that is still up: the app has no such question any
+    /// more. Whatever answer its going gives is no answer (`AppQuestions` drops it).
+    func withdraw()
 }
 
 /// The question the app has open (`ViewModel.asking`), asked through the platform's
 /// `QuestionAsking` and answered back to the app: which question is open, its words, what a pick
-/// offers and why an answer was refused are all the app's. A refused answer is asked again with
-/// the app's reason and what was typed. One per window, at its root.
+/// offers, what was typed and why an answer was refused are all the app's. One per window, at its
+/// root.
+///
+/// Each question has a number (`Asking.number`), and its prompt is up for that one alone: a
+/// question the app has closed or replaced — a widget, a control or a reminder opened while an
+/// alert was up — is taken down, and an answer to it goes nowhere. A question answered is asked
+/// again, with why and with what was typed, only once the app has refused the answer
+/// (`ViewModel.refusals`), never by a turn drawn while the answer is still under way.
 final class AppQuestions {
     private let app: AppModel
     private weak var asker: QuestionAsking?
@@ -53,10 +62,10 @@ final class AppQuestions {
     /// The questions a screen answers itself, which this leaves alone: the reminder list's Add
     /// Reminder on the Mac and the watch, whose field is the list's own.
     var answeredElsewhere: (LumennaApp.Asking) -> Bool = { _ in false }
-    /// Whether a question is being asked and not yet answered.
-    private var asking = false
-    /// What was typed into the last line asked, for asking it again when refused.
-    private var typed: (question: String, text: String)?
+    /// The question being asked and not yet answered.
+    private var asking: UInt32?
+    /// The question last answered, and how many refusals the app had made when it was.
+    private var answered: (number: UInt32, refusals: UInt32)?
     private var observer: NSObjectProtocol?
 
     init(app: AppModel, asker: QuestionAsking, form: @escaping (LumennaApp.Action) -> Void) {
@@ -73,46 +82,77 @@ final class AppQuestions {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    /// Asks what the app has open, unless something is being asked already. As the app holds it
-    /// now: a turn from before the last answer, still on its way, shows the question answered.
+    /// Leaves the question being asked, as its Cancel does: the person has gone on to something
+    /// else by a command.
+    func leave() {
+        guard let asking else { return }
+        give(.cancel, to: asking)
+        asker?.withdraw()
+    }
+
+    /// The window took down everything over it, a question among it: what the app has open is
+    /// asked again.
+    func askAgain() {
+        asking = nil
+        update()
+    }
+
+    /// `event`, which answers the question `number` or cancels it, unless that is no longer the one
+    /// being asked.
+    private func give(_ event: LumennaApp.ShellEvent, to number: UInt32) {
+        guard asking == number else { return }
+        asking = nil
+        let view = app.current.view
+        guard view.asking?.number == number else { return }
+        answered = (number, view.refusals)
+        app.send(event)
+    }
+
+    /// Asks what the app has open, unless it is being asked already, and takes down what it no
+    /// longer has. As the app holds it now: a turn from before the last answer, still on its way,
+    /// shows the question answered.
     func update() {
-        guard !asking, let asker, app.view.asking != nil else { return }
+        guard let asker, asking != nil || answered != nil || app.view.asking != nil else { return }
         let (view, lines) = app.current
-        guard let open = view.asking, !answeredElsewhere(open) else { return }
+        guard let open = view.asking, !answeredElsewhere(open) else {
+            (asking, answered) = (nil, nil)
+            asker.withdraw()
+            return
+        }
+        if asking == open.number { return }
+        if asking != nil { asker.withdraw() }
+        asking = nil
+        // Answered, and what the answer does still under way.
+        if let answered, answered.number == open.number, answered.refusals == view.refusals { return }
+        let number = open.number
         let action = open.action
-        let cancel = { [app] in app.send(.cancel) }
-        let answer = { [app] (given: LumennaApp.Answer) in app.send(.answer(given)) }
-        let done = { [weak self] in self?.asking = false }
+        let cancel = { [weak self] () -> Void in self?.give(.cancel, to: number) }
+        let answer = { [weak self] (given: LumennaApp.Answer) -> Void in self?.give(.answer(given), to: number) }
+        asking = number
         switch open.question {
         case .immediate:
-            return
+            asking = nil
         case .form:
             if let action { form(action) }
             cancel()
         case let .confirm(title, message, yes):
-            asking = true
             asker.confirm(title: title, message: message, yes: yes, destructive: action?.destructive == true) { yes in
-                done()
                 yes ? answer(.yes) : cancel()
             }
         case let .text(title, label, initial, hint, _, yes, _):
-            asking = true
-            let question = "\(action?.kind.rawValue ?? -1) \(action?.target ?? "") \(title)"
             // Asked again after a refusal: with what was typed, and why it was refused.
-            let start = open.refusal != nil && typed?.question == question ? typed?.text ?? initial : initial
-            asker.text(title: title, label: label, initial: start, hint: hint, problem: open.refusal, yes: yes, syntax: open.syntax, day: open.day) { [weak self] text in
-                done()
-                guard let text else {
-                    self?.typed = nil
-                    cancel()
-                    return
-                }
-                self?.typed = (question, text)
-                answer(.text(text: text))
+            asker.text(
+                title: title, label: label, initial: open.typed ?? initial, hint: hint, problem: open.refusal, yes: yes,
+                syntax: open.syntax, day: open.day
+            ) { text in
+                if let text { answer(.text(text: text)) } else { cancel() }
             }
         case let .pick(title, _, yes):
             // What a pick offers comes with the question once the app has worked it out.
-            guard let offered = open.choices else { return }
+            guard let offered = open.choices else {
+                asking = nil
+                return
+            }
             guard !offered.choices.isEmpty else {
                 asker.tell(title: title, offered.announcement)
                 cancel()
@@ -120,7 +160,6 @@ final class AppQuestions {
             }
             // An answer the app refused, said before the pick again.
             if let refusal = open.refusal { asker.tell(title: title, refusal) }
-            asking = true
             let worded = lines.choices
             let rows = offered.choices.enumerated().map { index, choice in
                 let line = index < worded.count ? worded[index] : nil
@@ -130,16 +169,13 @@ final class AppQuestions {
                 )
             }
             asker.pick(title: title, offered: rows, yes: yes) { picked in
-                done()
                 switch picked {
                 case let .chose(id): answer(.picked(id: id, length: nil))
                 case .cancelled: cancel()
                 }
             }
         case let .choose(title, message, answers):
-            asking = true
             asker.choose(title: title, message: message, answers: answers.map { ($0.id, $0.title) }, destructive: action?.destructive == true) { id in
-                done()
                 guard let id else { return cancel() }
                 answer(.picked(id: id, length: nil))
             }

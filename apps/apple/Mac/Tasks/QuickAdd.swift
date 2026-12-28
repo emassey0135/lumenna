@@ -12,37 +12,29 @@ final class QuickAddViewController: NSViewController {
     private let core: Core
     /// Whether the line starts empty, whatever the place shown adds: from anywhere.
     private let fresh: Bool
-    private let finished: () -> Void
+    private let model: QuickAddModel
     private lazy var field = CompletingField(core: core, syntax: .quickAdd, name: QuickAddText.label)
     private let readback = NSTextField(wrappingLabelWithString: "")
     private let add = NSButton(title: QuickAddText.add, target: nil, action: nil)
-    private var observer: NSObjectProtocol?
-    /// Whether the line has been added or put away, so it is put away once.
-    private var closed = false
 
     init(core: Core, fresh: Bool = false, finished: @escaping () -> Void) {
         self.core = core
         self.fresh = fresh
-        self.finished = finished
+        model = QuickAddModel(app: core.app)
         super.init(nibName: nil, bundle: nil)
         title = QuickAddText.title
+        model.finished = finished
+        model.changed = { [weak self] in self?.draw() }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-    }
-
     override func loadView() {
         field.placeholderString = QuickAddText.example
         field.changed = { [weak self] in self?.textChanged() }
         field.submitted = { [weak self] in self?.save() }
-        readback.textColor = .quietLabel
         readback.font = .preferredFont(forTextStyle: .subheadline)
-        // Read when VoiceOver reaches it, and changes without interrupting.
-        readback.setAccessibilityLabel(QuickAddText.willAdd)
 
         add.target = self
         add.action = #selector(save)
@@ -63,13 +55,9 @@ final class QuickAddViewController: NSViewController {
         }
         stack.widthAnchor.constraint(equalToConstant: 480).isActive = true
         view = stack
-        observer = NotificationCenter.default.addObserver(forName: AppModel.shown, object: core.app, queue: .main) { [weak self] _ in
-            self?.drawReadback()
-        }
         // The line opens with what the place adds, unless it is from anywhere.
-        core.app.send(.typing(.open))
-        field.stringValue = fresh ? "" : core.app.current.view.line?.text ?? ""
-        textChanged()
+        field.stringValue = model.open(fresh: fresh)
+        draw()
     }
 
     override func viewDidAppear() {
@@ -82,42 +70,34 @@ final class QuickAddViewController: NSViewController {
     }
 
     private func textChanged() {
-        let text = field.stringValue
-        add.isEnabled = !text.trimmingCharacters(in: .whitespaces).isEmpty
-        let cursor = field.currentEditor()?.selectedRange.location ?? (text as NSString).length
-        core.app.send(.typing(.text(text: text, cursor: TextOffsets.bytes(cursor, in: text))))
-        drawReadback()
+        model.type(field.stringValue, cursor: field.currentEditor()?.selectedRange.location)
     }
 
-    /// What the line will add, the app's: everything worth saying before confirming, errors
-    /// included, since there is no squiggle under the text, so this is the only channel.
-    private func drawReadback() {
-        readback.stringValue = add.isEnabled ? core.app.view.line?.readback ?? "" : ""
+    /// What the line will add, or why it was refused, the app's: there is no squiggle under the
+    /// text, so this is the only channel. Read when VoiceOver reaches it, and changes without
+    /// interrupting.
+    private func draw() {
+        add.isEnabled = model.canAdd
+        readback.stringValue = model.refused ?? model.readback ?? ""
+        readback.textColor = model.refused == nil ? .quietLabel : .warningLabel
+        // A refusal is no part of what will be added.
+        readback.setAccessibilityLabel(model.refused == nil ? QuickAddText.willAdd : nil)
     }
 
+    /// The app adds it, says what it added and puts it in hand in the list; a line it refuses
+    /// stays here with why.
     @objc private func save() {
-        guard add.isEnabled else { return }
-        // The app adds it, says what it added and puts it in hand in the list; a line it
-        // refuses stays here with why.
-        core.app.send(.quickAdd(field.stringValue))
-        if let refused = core.app.current.view.addRefused {
-            view.window?.showFailure(refused)
-            return
-        }
-        closed = true
-        finished()
+        model.add()
     }
 
     @objc private func cancel() {
-        close()
-        finished()
+        model.close()
+        model.finished()
     }
 
     /// Puts the line away in the app, unless it was added.
     func close() {
-        guard !closed else { return }
-        closed = true
-        core.app.send(.typing(.close))
+        model.close()
     }
 }
 

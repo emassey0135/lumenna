@@ -58,14 +58,19 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     private(set) var hasOpen = false
 
     /// The app's place, where a launch from outside left it.
-    func showAppPlace() {
-        if let place = core.app.view.place { show(.place(place)) }
+    func showAppPlace(opening task: String?) {
+        guard let place = core.app.view.place else { return }
+        show(.place(place), following: true) { [weak self] _ in
+            guard let self, let task else { return }
+            open(TaskDetailViewController(core: core, id: task))
+        }
     }
 
     /// Shows `destination`, then `then` on its screen once it is in the window: a screen not
-    /// yet shown can neither present nor take focus.
-    func show(_ destination: Destination, then: ((UIViewController) -> Void)? = nil) {
-        if let presented = presentedViewController { presented.dismiss(animated: false) }
+    /// yet shown can neither present nor take focus. `following` the app, which has gone there
+    /// itself, a question of the app's own stays up.
+    func show(_ destination: Destination, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        if following { questions?.clear(self, keepingWhat: asker, sheets) } else { questions?.clear(self) }
         let screen = screen(for: destination)
         empty = destination == .settings ? Wording.noSettingsPage : Wording.details.none
         list.setViewControllers([screen], animated: false)
@@ -118,22 +123,29 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
 
     override var canBecomeFirstResponder: Bool { true }
 
-    /// The Home Screen's New Task, and ⌘N.
-    @objc func newTask() { show(.place(.tasks)) { ($0 as? TaskListViewController)?.addTask() } }
+    /// The Home Screen's New Task, and ⌘N: on the place shown where it takes tasks (a project, a
+    /// label), whatever is open beside it, else on Tasks.
+    @objc func newTask() {
+        if let shown = list.topViewController as? TaskListViewController, shown.addsInPlace {
+            shown.addTask()
+        } else {
+            show(.place(.tasks)) { ($0 as? TaskListViewController)?.addTask() }
+        }
+    }
     @objc func newBlock() { show(.place(.today)) { ($0 as? DayViewController)?.newBlock() } }
     @objc func newProject() { sidebar.newProject() }
     @objc func newLabel() { sidebar.newLabel() }
     @objc func newFilter() { sidebar.newFilter() }
     @objc func filterTasks() { show(.place(.tasks)) { ($0 as? TaskListViewController)?.focusFilter() } }
-    @objc func goToToday() { show(.place(.today)) }
-    @objc func goToUpcoming() { show(.place(.upcoming)) }
-    @objc func goToTasks() { show(.place(.tasks)) }
-    @objc func goToBlocks() { show(.place(.blocks)) }
-    @objc func goToTrash() { show(.place(.trash)) }
-    @objc func goToHistory() { show(.place(.history)) }
-    @objc func goToReview() { show(.place(.review)) }
-    @objc func goToReport() { show(.place(.report)) }
+    @objc func goToPlace(_ command: UICommand) {
+        if let place = Commands.place(command.id) { show(.place(place)) }
+    }
     @objc func showSettings() { show(.settings) }
+    @objc func showSettingsPage(_ command: UICommand) {
+        guard let page = LumennaApp.settingsPageOf(command: command.id) else { return }
+        show(.settings) { ($0 as? SettingsViewController)?.show(page: page) }
+    }
+    @objc func backUp() { core.backUpNow { [weak self] failed in self?.showFailure(failed) } }
     /// Time Left: the timer as it is, said, from any place (the core's `time-left`).
     @objc func timeLeft() { core.app.key("time-left") }
     @objc func undoChange() { undoInStore(core) }
@@ -141,34 +153,8 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     @objc func syncNow() { syncAndSay(core) }
 
     // The day's own actions from anywhere else: today's, on the day.
-    @objc func planTheDay() { onToday("plan-day") }
-    @objc func replanFromNow() { onToday("replan") }
-    @objc func whatNow() { onToday("what-now") }
-    @objc func energyToday() { onToday("energy-today") }
-    @objc func endTheDay() { onToday("end-day") }
-    @objc func clearTheDay() { onToday("clear-day") }
-
-    private func onToday(_ id: String) {
-        show(.place(.today)) { ($0 as? DayViewController)?.runDay(id) }
-    }
-
-    /// The overrun warning's Replan, which the app has taken: the day, Replan from Now over it.
-    @objc func openReplan() {
-        show(.place(.today))
-    }
-
-    /// A reminder chosen in Notification Center: its task beside the task list, or its
-    /// block on its day.
-    @objc func openReminded(kind: String, target: String, day: String) {
-        if kind == "task" {
-            show(.place(.tasks)) { [weak self] _ in
-                guard let self else { return }
-                open(TaskDetailViewController(core: core, id: target))
-            }
-        } else {
-            core.app.send(.showBlock(series: target, date: day))
-            show(.place(.today))
-        }
+    @objc func runOnDay(_ command: UICommand) {
+        show(.place(.today)) { ($0 as? DayViewController)?.runDay(command.id) }
     }
 }
 

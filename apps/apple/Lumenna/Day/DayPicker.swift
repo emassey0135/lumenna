@@ -4,8 +4,8 @@ import UIKit
 
 /// A question asking for a day — Go to Day, Another Day's — the app's question, its words the
 /// core's: the day typed, the calendar's, and why the last answer was refused. It stays open
-/// while the app refuses what was given, saying why with the typing kept, and goes once the app
-/// has taken an answer.
+/// while the app refuses what was given, saying why with the typing kept, and is taken down once
+/// the app has taken an answer (`PhoneAsker.withdraw`).
 final class DayPickerModel: ObservableObject {
     let label: String
     let hint: String
@@ -18,12 +18,8 @@ final class DayPickerModel: ObservableObject {
     /// Where the answer goes, once: the day typed if there is one, else the calendar's as ISO;
     /// nil is cancelled.
     private var answer: ((String?) -> Void)?
-    /// Closes the sheet.
-    var close: () -> Void = {}
-    private let app: AppModel
 
-    init(app: AppModel, label: String, hint: String, typed: String, problem: String?, day: Date, answered: @escaping (String?) -> Void) {
-        self.app = app
+    init(label: String, hint: String, typed: String, problem: String?, day: Date, answered: @escaping (String?) -> Void) {
         self.label = label
         self.hint = hint
         self.typed = typed
@@ -43,15 +39,11 @@ final class DayPickerModel: ObservableObject {
     var waiting: Bool { answer != nil }
 
     /// Answers with the day typed if there is one, else the calendar's. The app reads it: a day
-    /// it cannot read asks again (`askAgain`), and once it has asked nothing more, the sheet goes.
+    /// it cannot read asks again (`askAgain`), and one it takes takes the sheet down.
     func goThere() {
         guard waiting else { return }
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         give(typed.isEmpty ? Clock.isoDay(date) : typed)
-        app.whenStill { [weak self] in
-            guard let self, !self.waiting else { return }
-            self.close()
-        }
     }
 
     /// Answers nothing: Cancel, or the sheet swiped away.
@@ -118,12 +110,11 @@ struct DayPickerScreen: View {
 final class DayPickerViewController: UIHostingController<DayPickerScreen>, UIAdaptivePresentationControllerDelegate {
     let model: DayPickerModel
 
-    init(app: AppModel, title: String, label: String, hint: String, typed: String, problem: String?, day: Date, yes: String, answered: @escaping (String?) -> Void) {
-        let model = DayPickerModel(app: app, label: label, hint: hint, typed: typed, problem: problem, day: day, answered: answered)
+    init(title: String, label: String, hint: String, typed: String, problem: String?, day: Date, yes: String, answered: @escaping (String?) -> Void) {
+        let model = DayPickerModel(label: label, hint: hint, typed: typed, problem: problem, day: day, answered: answered)
         self.model = model
         super.init(rootView: DayPickerScreen(model: model))
         self.title = title
-        model.close = { [weak self] in self?.dismiss(animated: true) }
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
                 self?.model.cancel()

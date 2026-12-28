@@ -4,12 +4,21 @@ import UserNotifications
 
 /// A task's or block's reminders, the app's open list (`ViewModel.reminders`), as the Mac and
 /// the watch show them; the iPhone's is a UIKit list (`RemindersViewController`). The heading
-/// says how many and whether they are the defaults; each reads as the core words it; its own
-/// offer Remove Reminder; Add Reminder takes a phrase the core reads, and a refused one stays in
+/// says how many and whether they are the defaults; each reads as the core's line for it
+/// (`Lines.reminders`: a moment in this device's clock, the devices it is for); its own offer Remove Reminder; Add Reminder takes a phrase the core reads, and a refused one stays in
 /// its field with the app's reason. Held in the reminder list's hand, so a change lands here.
 final class RemindersModel: ObservableObject {
     let core: Core
     @Published private(set) var list: LumennaApp.ReminderList?
+    /// The reminders, each with its line.
+    @Published private(set) var rows: [Row] = []
+
+    struct Row: Hashable, Identifiable {
+        var reminder: LumennaApp.ReminderView
+        var line: LumennaApp.Line
+        var id: String { reminder.id }
+    }
+
     /// The phrase being typed for Add Reminder.
     @Published var typed = ""
     /// The app's reason it refused the phrase, shown with the field.
@@ -23,16 +32,21 @@ final class RemindersModel: ObservableObject {
 
     init(core: Core) {
         self.core = core
-        list = core.app.view.reminders
+        draw()
         observer = NotificationCenter.default.addObserver(forName: AppModel.shown, object: core.app, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.list = self.core.app.view.reminders
+            self.draw()
             if self.list == nil { self.close() }
         }
     }
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    private func draw() {
+        list = core.app.view.reminders
+        rows = zip(list?.reminders ?? [], core.app.lines.reminders).map(Row.init)
     }
 
     /// Someone looking at reminders wants them shown: the moment to ask, if never asked.
@@ -91,15 +105,13 @@ final class RemindersModel: ObservableObject {
 struct RemindersForm: View {
     @ObservedObject var model: RemindersModel
     #if !os(macOS)
-    @State private var offered: LumennaApp.ReminderView?
+    @State private var offered: RemindersModel.Row?
     #endif
 
     var body: some View {
         Form {
             Section {
-                ForEach(model.list?.reminders ?? [], id: \.id) { reminder in
-                    row(reminder)
-                }
+                ForEach(model.rows) { row($0) }
             } header: {
                 FormParts.heading(model.list?.announcement ?? model.core.app.view.remindersTitle ?? "")
             } footer: {
@@ -139,9 +151,9 @@ struct RemindersForm: View {
         #endif
         .onAppear { model.appeared() }
         #if !os(macOS)
-        .confirmationDialog(offered?.words ?? "", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }), presenting: offered) { reminder in
-            ForEach(reminder.offered, id: \.self) { action in
-                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: reminder.id) }
+        .confirmationDialog(offered?.line.title ?? "", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }), presenting: offered) { row in
+            ForEach(row.reminder.offered, id: \.self) { action in
+                Button(action.title, role: action.destructive ? .destructive : nil) { model.run(action, on: row.id) }
             }
         }
         #endif
@@ -158,30 +170,38 @@ struct RemindersForm: View {
         #endif
     }
 
-    /// A reminder: its words, and "Default" for one of the defaults. One of its own offers its
-    /// actions: on the Mac as buttons beside it, on the watch when tapped.
-    @ViewBuilder private func row(_ reminder: LumennaApp.ReminderView) -> some View {
-        let spoken = reminder.own ? reminder.words : "\(reminder.words), \(Wording.defaultReminder)"
+    /// A reminder: its line, the rest of it beneath. One of its own offers its actions: on the Mac
+    /// as buttons beside it, on the watch when tapped.
+    @ViewBuilder private func row(_ row: RemindersModel.Row) -> some View {
         #if os(macOS)
-        // A Mac form's row: the words, "Default" beneath for a default, the buttons beside.
         LabeledContent {
-            ForEach(reminder.offered, id: \.self) { action in
-                Button(action.title) { model.run(action, on: reminder.id) }
-                    .accessibilityLabel("\(action.title), \(reminder.words)")
+            ForEach(row.reminder.offered, id: \.self) { action in
+                Button(action.title) { model.run(action, on: row.id) }
+                    .accessibilityLabel("\(action.title), \(row.line.title)")
             }
         } label: {
-            Text(reminder.words)
-            if !reminder.own { Text(Wording.defaultReminder).foregroundStyle(Color.quietLabel) }
+            Text(row.line.title)
+            if !row.line.detail.isEmpty { Text(row.line.detail).foregroundStyle(Color.quietLabel) }
         }
         #else
-        if reminder.offered.isEmpty {
-            Text(spoken)
+        if row.reminder.offered.isEmpty {
+            words(row.line)
         } else {
-            Button { offered = reminder } label: {
-                Text(reminder.words).frame(maxWidth: .infinity, alignment: .leading)
+            Button { offered = row } label: {
+                words(row.line).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityLabel(spoken)
         }
         #endif
     }
+
+    #if !os(macOS)
+    private func words(_ line: LumennaApp.Line) -> some View {
+        VStack(alignment: .leading) {
+            Text(line.title)
+            if !line.detail.isEmpty { Text(line.detail).font(.footnote).foregroundStyle(Color.quietLabel) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.text)
+    }
+    #endif
 }

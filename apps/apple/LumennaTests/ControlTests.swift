@@ -171,13 +171,13 @@ final class ControlTests: XCTestCase {
 
     func testALaunchAskedForBeforeAnythingShowsTheAppWaitsForIt() {
         let launches = Launches()
-        var done: [String] = []
+        var done: [Launch] = []
         launches.ask("new-task")
         XCTAssertEqual(done, [])
         launches.handle { done.append($0) }
-        XCTAssertEqual(done, ["new-task"])
+        XCTAssertEqual(done, [.core("new-task")])
         launches.ask("today")
-        XCTAssertEqual(done, ["new-task", "today"])
+        XCTAssertEqual(done, [.core("new-task"), .core("today")])
     }
 
     func testTheNewTaskComplicationIsTheCoresLaunchShortcutOpenedByItsURL() throws {

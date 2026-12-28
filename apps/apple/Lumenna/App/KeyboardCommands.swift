@@ -12,148 +12,99 @@ import UIKit
     @objc optional func newFilter()
     @objc optional func syncNow()
     @objc optional func showSettings()
+    /// The settings page a command names (`settingsPageOf`): the devices, a backup to restore from.
+    @objc optional func showSettingsPage(_ command: UICommand)
+    @objc optional func backUp()
     @objc optional func undoChange()
     @objc optional func redoChange()
     @objc optional func filterTasks()
-    @objc optional func goToToday()
-    @objc optional func goToUpcoming()
-    @objc optional func goToTasks()
-    @objc optional func goToBlocks()
-    @objc optional func goToTrash()
-    @objc optional func goToHistory()
-    @objc optional func goToReview()
-    @objc optional func goToReport()
+    /// The place a command names (`Commands.place`).
+    @objc optional func goToPlace(_ command: UICommand)
     /// Time Left: the timer as it is, said (the core's `time-left`).
     @objc optional func timeLeft()
-    @objc optional func toggleDone()
-    @objc optional func putInBlock()
-    @objc optional func moveToProject()
-    @objc optional func moveToSection()
-    @objc optional func makeSubtask()
-    @objc optional func waitFor()
-    @objc optional func reconsider()
-    @objc optional func markReviewed()
-    @objc optional func moveToTrash()
+    /// The Task menu's: the command's own on the task in front.
+    @objc optional func runOnTask(_ command: UICommand)
     @objc optional func saveChanges()
     @objc optional func previousDay()
     @objc optional func nextDay()
     @objc optional func goToNow()
     @objc optional func goToDay()
-    /// The day's own actions (`Plan.actions`), each the shown day's action of its kind.
-    @objc optional func planTheDay()
-    @objc optional func replanFromNow()
-    @objc optional func whatNow()
-    /// Energy Today: the day's check-in, asked on today (the core's `energy-today`).
-    @objc optional func energyToday()
-    @objc optional func endTheDay()
-    @objc optional func clearTheDay()
-    /// A reminder's notification, chosen: its task, or its block on `day`.
-    @objc optional func openReminded(kind: String, target: String, day: String)
-    /// The overrun warning's Replan: today, with Replan from Now open over it.
-    @objc optional func openReplan()
+    /// The day's own actions (`Plan.actions`), the command's on the day shown.
+    @objc optional func runOnDay(_ command: UICommand)
 }
 
-/// Every keyboard command, once, with the Mac app's keys — an iPad or iPhone keyboard is a
-/// Mac keyboard — named as the core's menus name them (`Commands`), "…" after what asks first. On iPad they are the menu bar
-/// (`build(_:)`); the iPhone has none, so there they are the root's key commands (`all`).
+extension UICommand {
+    /// Which of the core's commands this is, by its id.
+    var id: String { propertyList as? String ?? "" }
+}
+
+/// Every keyboard command, once: the core's menus (`Commands`), in its order and words, "…" after
+/// what asks first, with the Mac app's keys (`CommandKey`) — an iPad or iPhone keyboard is a Mac
+/// keyboard. On iPad they are the menu bar (`build(_:)`); the iPhone has none, so there they are
+/// the root's key commands (`all`).
 enum KeyboardCommands {
-    private static func command(_ title: String, _ action: Selector, _ input: String, _ modifiers: UIKeyModifierFlags = .command) -> UIKeyCommand {
-        UIKeyCommand(title: title, action: action, input: input, modifierFlags: modifiers)
+    /// What each of the core's commands asks for: its id goes with it, for the few that run many.
+    static func action(_ id: String) -> Selector {
+        switch id {
+        case "new-task": #selector(CommandActions.newTask)
+        case "new-block": #selector(CommandActions.newBlock)
+        case "new-project": #selector(CommandActions.newProject)
+        case "new-label": #selector(CommandActions.newLabel)
+        case "new-filter": #selector(CommandActions.newFilter)
+        case "sync-now": #selector(CommandActions.syncNow)
+        case "back-up": #selector(CommandActions.backUp)
+        case "settings": #selector(CommandActions.showSettings)
+        case "undo": #selector(CommandActions.undoChange)
+        case "redo": #selector(CommandActions.redoChange)
+        case "filter": #selector(CommandActions.filterTasks)
+        case "save-task": #selector(CommandActions.saveChanges)
+        case "previous-day": #selector(CommandActions.previousDay)
+        case "next-day": #selector(CommandActions.nextDay)
+        case "go-to-now": #selector(CommandActions.goToNow)
+        case "go-to-day": #selector(CommandActions.goToDay)
+        case "time-left": #selector(CommandActions.timeLeft)
+        case _ where Commands.place(id) != nil: #selector(CommandActions.goToPlace(_:))
+        case _ where LumennaApp.settingsPageOf(command: id) != nil: #selector(CommandActions.showSettingsPage(_:))
+        case _ where Commands.ids("day").contains(id): #selector(CommandActions.runOnDay(_:))
+        default: #selector(CommandActions.runOnTask(_:))
+        }
     }
 
-    private static func item(_ title: String, _ action: Selector) -> UICommand {
-        UICommand(title: title, action: action)
+    /// The command `id`, with its key where it has one.
+    static func command(_ id: String) -> UICommand {
+        guard let key = CommandKey.all[id] else {
+            return UICommand(title: Commands.asking(id), action: action(id), propertyList: id)
+        }
+        var modifiers: UIKeyModifierFlags = .command
+        if key.shift { modifiers.insert(.shift) }
+        if key.option { modifiers.insert(.alternate) }
+        return UIKeyCommand(title: Commands.asking(id), action: action(id), input: key.key, modifierFlags: modifiers, propertyList: id)
     }
 
-    static var newItems: [UIMenuElement] {
-        [
-            command(Commands.asking("new-task"), #selector(CommandActions.newTask), "n"),
-            command(Commands.asking("new-block"), #selector(CommandActions.newBlock), "n", [.command, .shift]),
-            item(Commands.asking("new-project"), #selector(CommandActions.newProject)),
-            item(Commands.asking("new-label"), #selector(CommandActions.newLabel)),
-            item(Commands.asking("new-filter"), #selector(CommandActions.newFilter)),
-        ]
+    /// The core's commands that are not in the menu it lists them in: Settings is the app menu's,
+    /// closing and quitting the system's, Properties the Task menu's Edit Details, moving between
+    /// panes the system's Tab, and what is in two menus is in the first, since iPadOS takes a
+    /// command once.
+    static let elsewhere: Set<String> = ["settings", "properties", "close-window", "quit", "next-pane", "previous-pane"]
+
+    /// A menu's commands, a group for each its separators part.
+    private static func groups(_ menu: String) -> [[UICommand]] {
+        let taken = menu == "day" ? elsewhere.union(["new-block"]) : elsewhere
+        return Commands.groups(menu, elsewhere: taken).map { $0.map(command) }
     }
 
-    static var syncItems: [UIMenuElement] {
-        [command(Commands.asking("sync-now"), #selector(CommandActions.syncNow), "r", [.command, .shift])]
-    }
+    /// The menus with commands of ours, in the core's order.
+    private static let menus = ["file", "edit", "view", "task", "day"]
 
-    static var settingsItems: [UIMenuElement] {
-        [command(Commands.asking("settings"), #selector(CommandActions.showSettings), ",")]
-    }
-
-    static var undoItems: [UIMenuElement] {
-        [
-            command(Commands.asking("undo"), #selector(CommandActions.undoChange), "z"),
-            command(Commands.asking("redo"), #selector(CommandActions.redoChange), "z", [.command, .shift]),
-        ]
-    }
-
-    static var filterItems: [UIMenuElement] {
-        [command(Commands.asking("filter"), #selector(CommandActions.filterTasks), "f")]
-    }
-
-    static var viewItems: [UIMenuElement] {
-        [
-            command(Commands.asking("go-today"), #selector(CommandActions.goToToday), "1"),
-            command(Commands.asking("go-upcoming"), #selector(CommandActions.goToUpcoming), "8"),
-            command(Commands.asking("go-tasks"), #selector(CommandActions.goToTasks), "2"),
-            command(Commands.asking("go-blocks"), #selector(CommandActions.goToBlocks), "3"),
-            command(Commands.asking("go-trash"), #selector(CommandActions.goToTrash), "4"),
-            command(Commands.asking("go-history"), #selector(CommandActions.goToHistory), "5"),
-            command(Commands.asking("go-review"), #selector(CommandActions.goToReview), "6"),
-            command(Commands.asking("go-report"), #selector(CommandActions.goToReport), "7"),
-        ]
-    }
-
-    static var taskItems: [UIMenuElement] {
-        [
-            command(Commands.asking("mark-done"), #selector(CommandActions.toggleDone), "k"),
-            command(Commands.asking("put-in-block"), #selector(CommandActions.putInBlock), "b"),
-            command(Commands.asking("move-to-project"), #selector(CommandActions.moveToProject), "m", [.command, .shift]),
-            // The core's table gives it no key.
-            item(Commands.asking("move-to-section"), #selector(CommandActions.moveToSection)),
-            item(Commands.asking("make-subtask"), #selector(CommandActions.makeSubtask)),
-            item(Commands.asking("wait-for"), #selector(CommandActions.waitFor)),
-            item(Commands.asking("reconsider"), #selector(CommandActions.reconsider)),
-            item(Commands.asking("mark-reviewed"), #selector(CommandActions.markReviewed)),
-            command(Commands.asking("save-task"), #selector(CommandActions.saveChanges), "s"),
-            command(Commands.asking("trash-task"), #selector(CommandActions.moveToTrash), "\u{8}"),
-        ]
-    }
-
-    static var dayItems: [UIMenuElement] {
-        [
-            command(Commands.asking("previous-day"), #selector(CommandActions.previousDay), "["),
-            command(Commands.asking("next-day"), #selector(CommandActions.nextDay), "]"),
-            command(Commands.asking("go-to-now"), #selector(CommandActions.goToNow), "t"),
-            command(Commands.asking("go-to-day"), #selector(CommandActions.goToDay), "j"),
-        ]
-    }
-
-    /// The day's own actions, the Mac's Day menu's, with its keys (`DayKeys`). Each runs the
-    /// day's action of that kind, or says why the day has none (`notOffered`): the menu bar
-    /// is built once, not for each day, so it cannot leave out what a day lacks.
-    static var dayActionItems: [UIMenuElement] {
-        [
-            command(Commands.asking("plan-day"), #selector(CommandActions.planTheDay), DayKeys.planDay, [.command, .alternate]),
-            command(Commands.asking("replan"), #selector(CommandActions.replanFromNow), DayKeys.replan, [.command, .alternate]),
-            item(Commands.asking("what-now"), #selector(CommandActions.whatNow)),
-            // The shared table's Ctrl+Shift+T, a Mac keyboard's Command for Control.
-            command(Commands.asking("time-left"), #selector(CommandActions.timeLeft), "t", [.command, .shift]),
-            // The shared table's Ctrl+Shift+E.
-            command(Commands.asking("energy-today"), #selector(CommandActions.energyToday), "e", [.command, .shift]),
-            item(Commands.asking("end-day"), #selector(CommandActions.endTheDay)),
-            item(Commands.asking("clear-day"), #selector(CommandActions.clearTheDay)),
-        ]
-    }
+    /// Every command, as the menus list them.
+    static var commands: [UICommand] { menus.flatMap { groups($0).flatMap { $0 } } + [command("settings")] }
 
     /// The iPhone's: every command with a key.
-    static var all: [UIKeyCommand] {
-        [newItems, syncItems, settingsItems, undoItems, filterItems, viewItems, taskItems, dayItems, dayActionItems]
-            .flatMap { $0 }
-            .compactMap { $0 as? UIKeyCommand }
+    static var all: [UIKeyCommand] { commands.compactMap { $0 as? UIKeyCommand } }
+
+    /// The groups of `menu` as inline menus, which the bar draws separators between.
+    private static func inlined(_ menu: String) -> [UIMenu] {
+        groups(menu).enumerated().map { inline("\(menu)-\($0)", $1) }
     }
 
     private static func inline(_ name: String, _ children: [UIMenuElement]) -> UIMenu {
@@ -169,25 +120,24 @@ enum KeyboardCommands {
         for gone: UIMenu.Identifier in [.format, .find, .newScene, .openRecent] where builder.menu(for: gone) != nil {
             builder.remove(menu: gone)
         }
+        // The Edit menu's groups: Undo and Redo, then the filter.
+        let edit = inlined("edit")
         if builder.menu(for: .undoRedo) != nil {
-            builder.replace(menu: .undoRedo, with: inline("undo", undoItems))
+            builder.replace(menu: .undoRedo, with: edit[0])
         } else {
-            builder.insertChild(inline("undo", undoItems), atStartOfMenu: .edit)
+            builder.insertChild(edit[0], atStartOfMenu: .edit)
         }
-        builder.insertChild(inline("filter", filterItems), atEndOfMenu: .edit)
-        builder.insertChild(inline("new", newItems), atStartOfMenu: .file)
-        builder.insertChild(inline("sync", syncItems), atEndOfMenu: .file)
+        for group in edit.dropFirst() { builder.insertChild(group, atEndOfMenu: .edit) }
+        for group in inlined("file").reversed() { builder.insertChild(group, atStartOfMenu: .file) }
+        let settings = inline("settings", [command("settings")])
         if builder.menu(for: .preferences) != nil {
-            builder.replace(menu: .preferences, with: inline("settings", settingsItems))
+            builder.replace(menu: .preferences, with: settings)
         } else {
-            builder.insertChild(inline("settings", settingsItems), atStartOfMenu: .application)
+            builder.insertChild(settings, atStartOfMenu: .application)
         }
-        builder.insertChild(inline("go", viewItems), atStartOfMenu: .view)
-        let task = UIMenu(title: Commands.menu("task"), identifier: UIMenu.Identifier("dev.emassey0135.lumenna.task"), children: taskItems)
-        let day = UIMenu(
-            title: Commands.menu("day"), identifier: UIMenu.Identifier("dev.emassey0135.lumenna.day"),
-            children: dayItems + [inline("day-actions", dayActionItems)]
-        )
+        for group in inlined("view").reversed() { builder.insertChild(group, atStartOfMenu: .view) }
+        let task = UIMenu(title: Commands.menu("task"), identifier: UIMenu.Identifier("dev.emassey0135.lumenna.task"), children: inlined("task"))
+        let day = UIMenu(title: Commands.menu("day"), identifier: UIMenu.Identifier("dev.emassey0135.lumenna.day"), children: inlined("day"))
         builder.insertSibling(task, afterMenu: .view)
         builder.insertSibling(day, afterMenu: task.identifier)
     }

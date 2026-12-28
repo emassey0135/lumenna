@@ -216,7 +216,7 @@ final class LumennaWatchUITests: XCTestCase {
         XCTAssertTrue(reason.waitForExistence(timeout: 5) || reveal(reason, form: true).exists, "the core's reason, with the field")
         type("at end", into: field, clearing: "when it feels right".count)
         reveal(app.buttons["Add Reminder"], form: true).tap()
-        let own = app.buttons.matching(NSPredicate(format: "label CONTAINS 'when it ends'")).firstMatch
+        let own = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'when it ends'")).firstMatch
         XCTAssertTrue(own.waitForExistence(timeout: 5) || reveal(own, form: true, upward: true).exists, app.debugDescription)
     }
 
@@ -238,6 +238,10 @@ final class LumennaWatchUITests: XCTestCase {
         app.buttons["Devices and Sync"].tap()
         XCTAssertTrue(app.staticTexts["No devices are paired yet. Pair one to sync with it."].waitForExistence(timeout: 5), "the synced list, empty in a fresh store")
         try audit("devices")
+        back()
+        // What is done to the store as a whole, after the pages.
+        XCTAssertTrue(reveal(app.buttons["Erase Everything Deleted"]).exists)
+        try audit("settings with erasing")
     }
 
     func testAProjectIsMadeFromItsHeadingAndRenamed() throws {

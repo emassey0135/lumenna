@@ -182,7 +182,17 @@ struct SettingControl: View {
     let setting: LumennaApp.Setting
 
     var body: some View {
-        control.modifier(SettingHint(text: setting.kind == .choice ? "" : setting.hint))
+        control.modifier(SettingHint(text: hint))
+    }
+
+    /// Not a choice's, said under its section, nor on a phone a folder's, which says what a line
+    /// left empty means where there is a button for it.
+    private var hint: String {
+        #if os(iOS)
+        [.choice, .folder].contains(setting.kind) ? "" : setting.hint
+        #else
+        setting.kind == .choice ? "" : setting.hint
+        #endif
     }
 
     @ViewBuilder private var control: some View {
@@ -226,8 +236,14 @@ struct SettingControl: View {
                     Button(Wording.settings.useDefaultFolder) { model.set(setting.key, "default") }
                 }
             }
+            #elseif os(iOS)
+            // Its name, not its path, which on a phone is the system's own and says nothing.
+            LabeledContent(setting.title, value: FileManager.default.displayName(atPath: model.values[setting.key] ?? ""))
+            Button(Wording.folder.choose + "…") { model.chooseBackupFolder() }
+            // Back to the folder the app keeps them in by itself.
+            Button(Wording.settings.useDefaultFolder) { model.set(setting.key, "default") }
             #else
-            // A folder of this device's is chosen where there is a file system to choose from.
+            // A watch has no folder to choose, and lists no such setting (`Abilities`).
             EmptyView()
             #endif
         case .line:
@@ -462,10 +478,9 @@ private struct PageLine: View {
     }
 }
 
-#if !os(watchOS)
 /// What is done to the store as a whole (`SettingsView.offered`), a destructive button each,
-/// drawn as the task form's are, beside the backups whose history it reaches, the core's caption
-/// beneath. What it does is said again by the app's question, asked before anything is done.
+/// drawn as the task form's are, beside the backups whose history it reaches (on the watch, which
+/// has no page of them, after its pages), the core's caption beneath. What it does is said again by the app's question, asked before anything is done.
 struct StoreActions: View {
     @ObservedObject var model: SettingsModel
 
@@ -473,12 +488,7 @@ struct StoreActions: View {
         if !model.offered.isEmpty {
             Section {
                 ForEach(model.offered, id: \.self) { action in
-                    #if os(macOS)
-                    // On the Mac a button that asks ends in "…".
-                    WarningButton(action.asksFirst ? action.title + "…" : action.title) { model.act(action) }
-                    #else
-                    WarningButton(action.title) { model.act(action) }
-                    #endif
+                    WarningButton(action.named) { model.act(action) }
                 }
             } footer: {
                 if !model.offeredCaption.isEmpty { FormParts.caption(model.offeredCaption) }
@@ -486,4 +496,3 @@ struct StoreActions: View {
         }
     }
 }
-#endif

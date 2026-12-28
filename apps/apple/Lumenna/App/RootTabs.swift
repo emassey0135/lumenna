@@ -79,9 +79,10 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
 
     /// The tab showing `kind`, at its root, then `then` once it is in the window: a screen not
     /// yet shown can neither present nor take focus.
-    private func select(_ kind: LumennaApp.TabKind, then: ((RootTabs) -> Void)? = nil) {
+    /// `following` the app, which has gone there itself, a question of the app's own stays up.
+    private func select(_ kind: LumennaApp.TabKind, following: Bool = false, then: ((RootTabs) -> Void)? = nil) {
         guard let index = kinds.firstIndex(of: kind) else { return }
-        if let presented = presentedViewController { presented.dismiss(animated: false) }
+        if following { questions?.clear(self, keepingWhat: asker, sheets) } else { questions?.clear(self) }
         selectedIndex = index
         (viewControllers?[index] as? UINavigationController)?.popToRootViewController(animated: false)
         if let then { DispatchQueue.main.async { [weak self] in self.map(then) } }
@@ -91,42 +92,54 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     override var keyCommands: [UIKeyCommand]? { KeyboardCommands.all }
 
     /// The Home Screen's New Task (`SceneDelegate`), and ⌘N: quick add, over the task list it
-    /// adds to, from wherever the app was.
-    @objc func newTask() { select(.place(.tasks)) { $0.tasks.addTask() } }
+    /// adds to: the place shown where it takes tasks (a project, a label), else Tasks.
+    @objc func newTask() {
+        if let shown = (selectedViewController as? UINavigationController)?.topViewController as? TaskListViewController, shown.addsInPlace {
+            shown.addTask()
+        } else {
+            select(.place(.tasks)) { $0.tasks.addTask() }
+        }
+    }
     @objc func newBlock() { select(.place(.today)) { $0.day.newBlock() } }
     @objc func newProject() { openFromBrowse(.group(.projects)) { ($0 as? PlacesViewController)?.add() } }
     @objc func newLabel() { openFromBrowse(.group(.labels)) { ($0 as? PlacesViewController)?.add() } }
     @objc func newFilter() { openFromBrowse(.group(.filters)) { ($0 as? PlacesViewController)?.add() } }
 
     /// One of Browse's places, then `then` on its screen.
-    private func openFromBrowse(_ kind: LumennaApp.SidebarKind, then: ((UIViewController) -> Void)? = nil) {
-        select(.browse) { tabs in
+    private func openFromBrowse(_ kind: LumennaApp.SidebarKind, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        select(.browse, following: following) { tabs in
             let shown = tabs.browse.show(kind)
             then?(shown)
         }
     }
 
     /// The tab showing the app's place: a tab's own, any other in Browse.
-    func showAppPlace() {
+    func showAppPlace(opening task: String?) {
         guard let place = core.app.view.place else { return }
-        go(to: place)
+        go(to: place, following: true) { shown in
+            if let task { shown.showBeside(TaskDetailViewController(core: self.core, id: task)) }
+        }
     }
 
     /// The tab showing `place`: its own, else Browse's, wherever the core's arrangement puts it.
-    private func go(to place: LumennaApp.Place) {
-        if kinds.contains(.place(place)) { select(.place(place)) } else { openFromBrowse(.place(place)) }
+    /// `then` runs on its screen.
+    private func go(to place: LumennaApp.Place, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        guard kinds.contains(.place(place)) else { return openFromBrowse(.place(place), following: following, then: then) }
+        select(.place(place), following: following) { tabs in
+            if let shown = (tabs.selectedViewController as? UINavigationController)?.topViewController { then?(shown) }
+        }
     }
 
     @objc func filterTasks() { select(.place(.tasks)) { $0.tasks.focusFilter() } }
-    @objc func goToToday() { select(.place(.today)) }
-    @objc func goToUpcoming() { go(to: .upcoming) }
-    @objc func goToTasks() { select(.place(.tasks)) }
-    @objc func goToBlocks() { openFromBrowse(.place(.blocks)) }
-    @objc func goToTrash() { openFromBrowse(.place(.trash)) }
-    @objc func goToHistory() { openFromBrowse(.place(.history)) }
-    @objc func goToReview() { openFromBrowse(.place(.review)) }
-    @objc func goToReport() { openFromBrowse(.place(.report)) }
+    @objc func goToPlace(_ command: UICommand) {
+        if let place = Commands.place(command.id) { go(to: place) }
+    }
     @objc func showSettings() { select(.settings) }
+    @objc func showSettingsPage(_ command: UICommand) {
+        guard let page = LumennaApp.settingsPageOf(command: command.id) else { return }
+        select(.settings) { $0.settings.show(page: page) }
+    }
+    @objc func backUp() { core.backUpNow { [weak self] failed in self?.showFailure(failed) } }
     /// Time Left: the timer as it is, said, from any tab (the core's `time-left`).
     @objc func timeLeft() { core.app.key("time-left") }
     @objc func undoChange() { undoInStore(core) }
@@ -134,25 +147,5 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     @objc func syncNow() { syncAndSay(core) }
 
     // The day's own actions from anywhere else: today's, on the day.
-    @objc func planTheDay() { select(.place(.today)) { $0.day.runDay("plan-day") } }
-    @objc func replanFromNow() { select(.place(.today)) { $0.day.runDay("replan") } }
-    @objc func whatNow() { select(.place(.today)) { $0.day.runDay("what-now") } }
-    @objc func energyToday() { select(.place(.today)) { $0.day.runDay("energy-today") } }
-    @objc func endTheDay() { select(.place(.today)) { $0.day.runDay("end-day") } }
-    @objc func clearTheDay() { select(.place(.today)) { $0.day.runDay("clear-day") } }
-
-    /// The overrun warning's Replan, which the app has taken: the day, Replan from Now over it.
-    @objc func openReplan() {
-        select(.place(.today))
-    }
-
-    /// A reminder chosen in Notification Center: its task, or its block on its day, in hand.
-    @objc func openReminded(kind: String, target: String, day: String) {
-        if kind == "task" {
-            select(.place(.tasks)) { $0.tasks.showBeside(TaskDetailViewController(core: $0.core, id: target)) }
-        } else {
-            core.app.send(.showBlock(series: target, date: day))
-            select(.place(.today))
-        }
-    }
+    @objc func runOnDay(_ command: UICommand) { select(.place(.today)) { $0.day.runDay(command.id) } }
 }

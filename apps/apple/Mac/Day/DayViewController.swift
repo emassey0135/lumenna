@@ -33,7 +33,7 @@ struct MacDayScreen: View {
                 if !model.actions.isEmpty {
                     Menu(Wording.dayActions) {
                         ForEach(model.actions, id: \.self) { action in
-                            Button(action.asksFirst ? action.title + "…" : action.title) { model.perform(action) }
+                            Button(action.named) { model.perform(action) }
                         }
                     }
                     .fixedSize()
@@ -56,7 +56,7 @@ struct MacDayScreen: View {
                 .contextMenu(forSelectionType: String.self) { keys in
                     if let key = keys.first, let item = model.rows.first(where: { $0.id == key })?.item {
                         ForEach(item.offered, id: \.self) { action in
-                            Button(action.asksFirst ? action.title + "…" : action.title) { model.run(action, on: item) }
+                            Button(action.named) { model.run(action, on: item) }
                         }
                     }
                 } primaryAction: { _ in
@@ -206,17 +206,8 @@ final class DayViewController: NSViewController {
         }
     }
 
-    /// The day's actions as the pull-down offers them, for tests.
-    var dayActionTitles: [String] { model.actions.map(\.title) }
-
     // MARK: - Moving through days, from the Day menu
 
-    @objc func previousDay(_ sender: Any?) { model.move(.previous) }
-    @objc func nextDay(_ sender: Any?) { model.move(.next) }
-    /// Today, on now: the app puts now in hand and says the day.
-    @objc func goToToday(_ sender: Any?) { model.move(.now) }
-    @objc func newBlock(_ sender: Any?) { core.app.send(.block(.new(start: nil, minutes: nil))) }
-    /// Go to Day: the app's own question, asked by the window with the system's calendar beside
-    /// the line.
-    @objc func goToDay(_ sender: Any?) { model.move(.ask) }
+    func previousDay() { model.move(.previous) }
+    func nextDay() { model.move(.next) }
 }

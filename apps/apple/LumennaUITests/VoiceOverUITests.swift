@@ -33,6 +33,8 @@ final class VoiceOverUITests: XCTestCase {
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             field.typeText(text)
             app.buttons["Add"].tap()
+            // It closes once the app has taken the line, before the next is asked for.
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5), "quick add closes once the task is added")
         }
     }
 

@@ -103,12 +103,16 @@ final class AppModel {
         app.send(event: event)
     }
 
-    /// An overrun warning's Replan, pressed in its notification: the app's
-    /// (`DueEvent::ReplanFiring`, by the firing, since the system gave the warning and the app's
-    /// own list never held it), which shows today with Replan from Now over it, the screens
-    /// following, and dismisses the warning on every device once something is replanned.
-    func replan(from reminded: RemindedOf) {
-        send(.due(.replanFiring(key: reminded.key, occurrence: reminded.day)))
+    /// Goes where `launch` asks, then hands `then` the task whose details it opened, if any, once
+    /// the app is still.
+    func launch(_ launch: Launch, then: @escaping (String?) -> Void) {
+        send(launch.event)
+        whenStill { [weak self] in
+            guard let self else { return }
+            // Shown only if the app found it: one gone since is refused in the core's words.
+            let task = view.details?.task.id
+            then(launch == .core("task:\(task ?? "")") ? task : nil)
+        }
     }
 
     /// What a widget or complication shows for the next `hours`, the core's, worded in this
@@ -216,6 +220,18 @@ protocol RowAction: Hashable {
     var asksFirst: Bool { get }
 }
 
+extension RowAction {
+    /// Its name on a button or a menu item: the core's title, with "…" after it on the Mac where
+    /// it asks something first, as `ScreenAction.named`.
+    var named: String {
+        #if os(macOS)
+        asksFirst ? title + "…" : title
+        #else
+        title
+        #endif
+    }
+}
+
 extension LumennaApp.Action: RowAction {
     var asksFirst: Bool { question != .immediate }
 }
@@ -243,12 +259,7 @@ extension AppModel {
     /// table: "delete", "toggle". What it runs is the core's (`keys::runs`), the same on every
     /// app, refused in the core's words where the row has none of it.
     func key(_ id: String, on key: String, side: LumennaApp.Side? = nil) {
-        if let side {
-            send(.hold(field0: side, field1: key))
-        } else {
-            send(.focus(key))
-        }
-        send(.key(id))
+        send(.keyOn(field0: side.map { .held(field0: $0, field1: key) } ?? .row(key), field1: id))
     }
 
     /// A command of the core's table (`keys::what_runs`) by its id: the row in hand's own action
@@ -265,35 +276,7 @@ extension AppModel {
     /// away, and the level where it changes from the row shown before — what a tree control
     /// would say by itself, and a list cell does not.
     static func spoken(detail: String?, expanded: Bool?, level: String?) -> String {
-        [detail.flatMap { $0.isEmpty ? nil : $0 }, expanded.map { LumennaApp.foldState(expanded: $0) }, level]
-            .compactMap { $0 }
-            .joined(separator: ", ")
-    }
-}
-
-/// The keys of the day's own commands, Command-Option and a letter, the same on the Mac and
-/// the iPad: Plan the Day and Replan from Now, the two a person reaches for mid-day. The rest
-/// are menu items only. Not Control-Option, which is VoiceOver's.
-enum DayKeys {
-    static let planDay = "p"
-    static let replan = "r"
-
-    /// The letter shown beside one of the day's actions in a menu.
-    static func key(for kind: LumennaApp.ActionKind) -> String? {
-        switch kind {
-        case .planDay: planDay
-        case .replan: replan
-        default: nil
-        }
-    }
-
-    /// The core's command a letter runs.
-    static func command(for key: String) -> String? {
-        switch key {
-        case planDay: "plan-day"
-        case replan: "replan"
-        default: nil
-        }
+        LumennaApp.detailWithState(line: Line(title: "", detail: detail ?? "", text: "", braille: "", level: level), expanded: expanded)
     }
 }
 

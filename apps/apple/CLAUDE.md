@@ -17,7 +17,10 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   posts `AppModel.shown`; a screen draws `view` with the turn's `lines`, opens its place as it
   comes to the front unless the app shows it already, and moves VoiceOver only when `landing`
   went up. The app's questions are `AppQuestions`, asked through each platform's
-  `QuestionAsking` at each window's root; what the app opens by itself (the block form, a
+  `QuestionAsking` at each window's root, each by its number: one the app closes or replaces is
+  taken down (`withdraw`), and one answered is asked again only once the app has refused it
+  (`ViewModel.refusals`). Quick add is the shared `QuickAddModel` under each platform's field: a
+  line the app refuses stays with what was typed and why. What the app opens by itself (the block form, a
   proposal, a reminder list) is `AppSheets` (the watch's `WatchScreens`). A form takes the
   app's values only once the app is still (`AppModel.whenStill`): an answer for earlier typing
   would undo later typing, and the last turn's notice can come while a tick is under way.
@@ -31,7 +34,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   alone (`cargo rustc --crate-type staticlib`), the Mac's and the phone's with the `rpc`
   feature, then has BoltFFI generate the Swift (`Generated/App`, the watch's
   `Generated/Watch/App`). What it makes is named as the build phase's output, or a fresh
-  checkout looks for the Swift before the phase has run. The clean environment passes on the
+  checkout looks for the Swift before the phase has run. A watch simulator build that cannot
+  find a function the core just gained is linking against Xcode's stub of the framework as it was:
+  delete `LumennaApp.tbd` under the build's `EagerLinkingTBDs/Debug-watchsimulator`. The clean environment passes on the
   deployment targets Xcode gives it from project.yml (`IPHONEOS_DEPLOYMENT_TARGET` and the rest),
   or C objects target the SDK's own version; heed that linker warning. The Swift is generated
   afresh and put in place only when it differs, so an unchanged core compiles nothing again;
@@ -207,29 +212,30 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   `Core.changed` (the foreground's included), and in `BackgroundSync`'s leaving round and
   refresh, before the task ends. On launch, the foreground and a refresh it first catches up
   (`reminders_missed`, `kept: true`): what fired past the last window is shown at once, the
-  older as one summary. Dismiss and Snooze are a category whose buttons are the core's words,
-  answered by `ReminderResponder`, set as delegate before launch finishes. Permission is asked
+  older as one summary. After it, what is showing and dealt with elsewhere (dismissed or snoozed on
+  another device, its task done, its timer stopped) is taken away (`Reminders.takeAwayDealtWith`,
+  over `Device.remindersDealtWith`), as the Mac does at each look. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
+  one table (`Reminders.buttons`), a category for each set of them; answered by
+  `ReminderResponder`, set as delegate before launch finishes, through `Device.answerReminder`,
+  which does all a button means in one change (Carry Forward dismisses what it carries; Stop Timer
+  stops the firing's `sitting`), and which tells the system it is done only once what the press
+  left is scheduled, since the app may be suspended after. Permission is asked
   when the person opens a Reminders list, turns reminders on, or makes an edit that leaves
   something to fire, never at launch, and never under `LUMENNA_TEST_PROFILE` (the system's
   alert would cover the app under test). A sync's change notice carries `arrived`, so it is
   not taken for the person's edit. The scheduling is unit-tested through the
   `NotificationCentre` seam (`ReminderScheduleTests`); UI tests cannot post real ones.
-  A firing with `carry` set is in a second category, its third button the core's Carry
-  Forward (`carry_rest_forward` of `<target>@<occurrence>`). Setting categories replaces them
-  all, so the carry one is set from the last carry reminder seen whenever any is handed over:
-  one already showing keeps its button. An overrun warning (`replan` set) is a third, its
-  button the core's Replan, `.foreground`: `ReminderResponder` hands on a `RemindedOf` with
-  `replan`, and each app sends the app's `DueEvent::ReplanFiring` with the firing's key and
-  occurrence (`AppModel.replan(from:)`), never `ProposalEvent::Replan`: today with Replan from Now
-  over it, the screens following, and the warning dismissed on every device once something is
-  replanned. A sitting's planned length running out with its timer running (`stop` set, its
-  `snooze` empty) is a fourth, `stopCategory`: the core's Stop Timer, then Dismiss, never Snooze,
-  an ordinary notification that rings on for nothing; Stop Timer stops the firing's `sitting`
-  (`Device.stopTimer`) and dismisses it. The ordinary category is named by the last reminder
-  seen that snoozes, never a time-up's empty word. A timer starting, pausing or stopping is a
+  Setting categories replaces them all, so `Reminders.giveCategories` keeps those the system has
+  already beside the ones handed over: a notification still showing keeps its buttons, whichever
+  run of the app or the widget extension showed it, and a word a firing has not is never taken
+  for a button's. An overrun warning's Replan is `.foreground`: `ReminderResponder` hands on
+  `Launch.replan`, and each app sends the app's `DueEvent::ReplanFiring` with the firing's key and
+  occurrence, never `ProposalEvent::Replan`: today with Replan from Now over it, the screens
+  following, and the warning dismissed on every device once something is replanned. A sitting's
+  planned length running out with its timer running has Stop Timer and Dismiss, never Snooze: an
+  ordinary notification that rings on for nothing. A timer starting, pausing or stopping is a
   write, so `Core.changed` re-arms it; the Timer control's press in the widget extension, the app
-  perhaps not running, arms what the press left itself (`Reminders.arm`, keeping the categories
-  already set beside its own, since setting them replaces them all). No Apple app fills the app's due list (`DueEvent::Look`), the system holding the
+  perhaps not running, arms what the press left itself (`Reminders.arm`). No Apple app fills the app's due list (`DueEvent::Look`), the system holding the
   reminders, so `DueEvent::Replan(id)`, `Press` and `LookBack`, for that list, are never sent: a
   notification's button is answered through `Device` (`ReminderResponder`). A reminder's block is the
   app's `ShowBlock` on every Apple app.
@@ -279,24 +285,31 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   SwiftUI nodes (the audit reports it even for a stock button), or with no element at all on a
   `NamedRow` screen, where it comes and goes on the iPad between runs of one build. To see an
   unnamed finding, run with `AUDIT_ATTACH=1` and `xcrun xcresulttool export attachments`.
-- **Keyboard commands are the Mac's keys and names, once** (`KeyboardCommands.swift`): on
-  iPad the menu bar (`AppDelegate.buildMenu`, with Find and Format removed, which would take
-  ⌘F and ⌘B), on iPhone, which has none, `RootTabs.keyCommands`; never both, or a key has
-  two commands. Each is a selector up the responder chain, so the screen in front answers
+- **The menus are the core's, and their keys the Mac's, once**: `KeyboardCommands` builds
+  the iPad's menu bar (`AppDelegate.buildMenu`, with Find and Format removed, which would take
+  ⌘F and ⌘B) and the iPhone's `RootTabs.keyCommands`, which has no menu bar, from the core's
+  `menus()` (`Commands`), and the Mac's `MainMenu` its own, so a command the core adds is in
+  both; never both on one device, or a key has two commands. Those a platform keeps elsewhere are
+  its short `elsewhere`, which a test holds; the keys are one table (`CommandKey`, Plan the Day
+  and Replan from Now with Command-Option). Each iOS command carries its id (`UICommand.id`) up
+  the responder chain with one selector for each kind (`runOnTask`, `runOnDay`, `goToPlace`,
+  `showSettingsPage`), so the screen in front answers
   before `RootTabs`. **Something must be first responder** or the chain is empty and the
   Task and Day menus reach nothing: each screen with commands calls `takeKeyboardCommands`
   as it appears, unless text is being edited. ⌘Z in a field with typing to undo undoes
   the typing. Row commands act on the row with keyboard focus, else VoiceOver's (found
   through its containers when VoiceOver's element is not a view, as the iPad's is:
   `UIAccessibility.voiceOverView`), else the one open beside the list; the task open beside a
-  list answers them itself. **Every command is the core's by its id** (`Event::Key`, and
+  list answers them itself. **New Task (⌘N) adds to the place shown** where the core offers New
+  Task there (a project, a label), else in Tasks. **Every command is the core's by its id** (`Event::Key`, and
   `DetailsEvent::Key` for the task the details show: "mark-done", "put-in-block", "plan-day"),
   on every Apple app, a row's tap and Return ("open") and the Mac's menus included: what an id
   runs, and why a row has none, are the core's, so no app keeps a list of action kinds. The
   Mac's Mark Done takes its name from `ViewModel.commands` (Mark Not Done on a done task).
 - **Settings are the core's pages** (`SettingsView.pages`, `settingsPages`): the Mac's tabs, the
   iPhone's and iPad's list and the watch's, each page the shared `SettingsPageForm` (its
-  settings in order, a choice a section of its own, its buttons, its caption), what is a
+  settings in order, a choice a section of its own, a folder by its name with a button that opens
+  the system's picker, its buttons, its caption), what is a
   platform's own drawn beside: the Mac's login item and shortcuts on General, the exports and the
   store's own actions on Export and Import. Which pages have something on them here is the
   core's (`SettingsView.pages` lists only those: no General on iOS), never filtered by an app; the
@@ -379,9 +392,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   and project trees fold with Expand and Collapse actions and say which they are; a
   project's, label's or filter's actions are its own, the core's, as in Browse. A screen
   chosen by a command acts a turn later: it is not in the window until then.
-- **The Day menu ends in the day's own actions**, one item per kind (`dayActionItems`), since
-  the menu bar is built once: each runs the shown day's action of that kind through `RunDay`,
-  which says why a day lacks one. From another place they go to today first.
+- **The Day menu ends in the day's own actions**, from every place, on the Mac too, since a
+  menu bar is built once: each runs the shown day's action of that kind (`runOnDay`), and the core
+  says why a day lacks one. From another place they go to today first.
 - **⌘F never reaches the app in the iPad simulator**: no responder is asked about it, where
   ⌘3 is. Filter Tasks stays on ⌘F in the Edit menu, and its test skips on iPad.
 - **Three layers of iOS tests.** `LumennaTests` (unit tests hosted in the app) asks each
@@ -473,7 +486,9 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
 - **The menu bar item's menu is the core's tray** (`trayMenu`), with the Timer control's item
   before Quit, as Windows' and GTK's trays have it: `timerControlLine` ("Stop Timer, Essay, 12
   minutes left"), drawn as the menu opens and every 15 seconds in the run loop's common modes (so
-  while it is open too), dimmed where a press does nothing, pressed as `Device.toggleTimer`.
+  while it is open too), dimmed where a press does nothing, pressed as `Device.toggleTimer`. While
+  a timer runs, the core's Pause Timer is beneath it (`Device.pauseTimer` of
+  `TimerControl.timer.sitting`), as the Live Activity has both.
 - **Opening at login is the app's background setting** (`LoginItem`, `BackgroundKind::MacLogin`,
   over `SMAppService.mainApp`); General draws the setting's row, its title the toggle's and its
   hint beneath. Under `LUMENNA_TEST_PROFILE` the login item is a stand-in in memory, so no
@@ -485,19 +500,18 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   them. The Reminders list is the shared SwiftUI form (`Shared/Forms/ReminderList.swift`) in a
   sheet, shared with the watch: its Add Reminder answers the app's question itself, a refusal
   kept in its field with the app's reason.
-- **The Day menu ends in the day's own actions**, rebuilt as it opens (`MainMenu.DayMenu`):
-  the day shown's, else today's, which goes to the day first; also a Day Actions menu beside
-  the day's buttons. Plan the Day and Replan from Now have Command-Option-P and -R (`DayKeys`,
-  the iPad's too), answered by `DayMenu.menuHasKeyEquivalent` with the menu closed; that
-  stops AppKit looking through the menu's items, so it matches the fixed ones (Command-[)
-  itself. The proposal screen is a `HostedForm` sheet with its own Cancel and default
+- **A menu item is the core's command, run by its id** (`MainMenu.command`,
+  `AppDelegate.run`): what the window has a part in (a place, a settings page, quick add's sheet)
+  is done there, the day's go to Today first, and every other is `Event::Key`. None is dimmed for
+  what the row in hand lacks: chosen, the core says why. The day's own actions are also a Day
+  Actions menu beside the day's buttons. The proposal screen is a `HostedForm` sheet with its own Cancel and default
   button. A picker sheet's reason is its row's second line and VoiceOver help.
 - **The app's questions are asked where the person is** (`FrontAsker`): over Settings while it
   is in front, else over the main window, so what Settings offers (Erase Everything Deleted,
   a device's Unpair) asks there. Asked over the main window, they opened behind Settings. The
   store's own actions (`SettingsView.offered`) are destructive buttons on Export and Import, the
   page the core's words put erasing on (`StoreActions`, shared with iOS), the core's
-  `offeredCaption` beneath them; the watch has no such page, so it offers none.
+  `offeredCaption` beneath them; the watch, which has no such page, has them after its pages.
 - **Global shortcuts through Carbon's `RegisterEventHotKey`**, which needs no accessibility
   permission. Never Control-Option: it is VoiceOver's. The recorder warns of clashes with
   VoiceOver, VOCR (Control-Command S, P, L, I; Shift-Control-Command more) and macOS
@@ -599,9 +613,10 @@ What the App Store edition does differently, and why:
   forbids), and no Sparkle, since the store updates the app. Neither is in the app yet; when
   they come they go under `#if !APP_STORE`, left out rather than replaced, so nothing needs words
   in their place.
-- **A backup folder the person picks is kept as a security-scoped bookmark** (`BackupFolder`,
-  `files.bookmarks.app-scope`), taken up again at launch before the first backup: the open
-  panel's choice lasts only until the app quits. The default folder, beside the profile in the
+- **A backup folder the person picks is kept as a security-scoped bookmark**
+  (`Shared/BackupFolder.swift`, `files.bookmarks.app-scope`; the iPhone and iPad keep theirs the
+  same way), taken up again before the first backup: the picker's choice lasts only until the app
+  quits. One moved since is followed, the setting with it. The default folder, beside the profile in the
   group, needs none. On the Mac the folder is only ever chosen in its panel, in both editions,
   so no path is typed that the sandbox would refuse. Exports, imports and restores go through
   the save and open panels (`files.user-selected.read-write`), as in the direct download.

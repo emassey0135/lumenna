@@ -183,8 +183,8 @@ final class TaskListTests: XCTestCase {
         tasks.endAppearanceTransition()
         // The first row is in hand as soon as the list opens: the Task menu's commands act on it.
         settle { core.app.view.list?.items.isEmpty == false && core.app.view.focus != nil }
-        XCTAssertTrue(tasks.canPerformAction(#selector(TaskListViewController.moveToTrash), withSender: nil))
-        tasks.toggleDone()
+        XCTAssertTrue(tasks.canPerformAction(#selector(TaskListViewController.runOnTask(_:)), withSender: nil))
+        tasks.runOnTask(KeyboardCommands.command("mark-done"))
         settle()
         XCTAssertTrue(try core.app.device.listTasks(query: "").rows.isEmpty, "completed, so no longer listed")
     }
@@ -203,11 +203,11 @@ final class TaskListTests: XCTestCase {
 
     func testCommandDeleteMovesATaskToTheTrashAndOnATrashedOneAsksToDeleteItFromThereNeverToEraseIt() throws {
         _ = try core.app.device.addTask(text: "the secret")
-        opened(.tasks).moveToTrash()
+        opened(.tasks).runOnTask(KeyboardCommands.command("trash-task"))
         settle { (try? core.app.device.listTasks(query: "").rows.isEmpty) == true }
         XCTAssertTrue(try core.app.device.listTasks(query: "").rows.isEmpty, "moved to the trash")
 
-        opened(.trash).moveToTrash()
+        opened(.trash).runOnTask(KeyboardCommands.command("trash-task"))
         settle { core.app.view.asking != nil }
         guard case let .confirm(title, message, _) = core.app.view.asking?.question else {
             return XCTFail("a confirmation first: \(String(describing: core.app.view.asking?.question))")
@@ -275,5 +275,22 @@ final class TaskListTests: XCTestCase {
         garden.key("open", on: beds.row)
         settle { !garden.shown.contains { $0.row.title == "weed" } }
         XCTAssertEqual(try hint("Beds"), "Expand")
+    }
+
+    func testAProjectInReviewAndATrashedTaskHintAtWhatActivatingThemDoes() throws {
+        _ = try core.app.device.addTask(text: "the secret")
+        opened(.tasks).runOnTask(KeyboardCommands.command("trash-task"))
+        settle { (try? core.app.device.listTasks(query: "").rows.isEmpty) == true }
+        let trash = shownTasks(.trash)
+        settle { !trash.shown.isEmpty }
+        let secret = try XCTUnwrap(trash.shown.first)
+        XCTAssertEqual(TaskListScreen.hint(of: secret, in: .trash), "Restore")
+        // A project's review comes due a week after it is made, so its row is made here.
+        var item = secret.item
+        item.row.role = "project"
+        let open = LumennaApp.Offered(
+            kind: .openProject, subject: .project, title: "Open Project", sentence: "Open project", destructive: false, primary: true, other: nil, asks: .nothing
+        )
+        XCTAssertEqual(TaskListScreen.hint(of: TaskListModel.Row(item: item, line: nil, actions: [open]), in: .review), "Open Project")
     }
 }

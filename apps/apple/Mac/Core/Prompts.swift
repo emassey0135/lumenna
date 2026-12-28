@@ -46,14 +46,14 @@ extension NSMenu {
     func add<A: RowAction>(_ actions: [A], run: @escaping (A) -> Void) {
         for action in actions {
             if action.destructive, !items.isEmpty, items.last?.isSeparatorItem == false { addItem(.separator()) }
-            addItem(ClosureMenuItem(title: action.asksFirst ? action.title + "…" : action.title) { run(action) })
+            addItem(ClosureMenuItem(title: action.named) { run(action) })
         }
     }
 }
 
 /// The app's questions (`AppQuestions`): sheets on the window, or on the sheet in front of it,
-/// each saying when it was cancelled.
-extension NSWindow: QuestionAsking {
+/// each saying when it was cancelled. Asked through `FrontAsker`.
+extension NSWindow {
     func tell(title: String, _ sentence: String) {
         front.showFailure(sentence, title: title)
     }
@@ -149,6 +149,8 @@ extension NSWindow: QuestionAsking {
 /// Asked over the main window, Settings' questions opened behind it.
 final class FrontAsker: QuestionAsking {
     private weak var main: NSWindow?
+    /// The sheet the app's question is asked in, while it is up.
+    private weak var prompt: NSWindow?
 
     init(main: NSWindow) {
         self.main = main
@@ -164,23 +166,35 @@ final class FrontAsker: QuestionAsking {
         window?.tell(title: title, sentence)
     }
 
+    func withdraw() {
+        guard let prompt else { return }
+        self.prompt = nil
+        prompt.sheetParent?.endSheet(prompt, returnCode: .cancel)
+    }
+
+    /// Asks as `question` does on the window in front, keeping the sheet it puts up. False where
+    /// there is no window to ask on.
+    private func ask(_ question: (NSWindow) -> Void) -> Bool {
+        guard let window else { return false }
+        let over = window.front
+        question(window)
+        prompt = over.attachedSheet
+        return true
+    }
+
     func confirm(title: String, message: String, yes: String, destructive: Bool, answered: @escaping (Bool) -> Void) {
-        guard let window else { return answered(false) }
-        window.confirm(title: title, message: message, yes: yes, destructive: destructive, answered: answered)
+        if !ask({ $0.confirm(title: title, message: message, yes: yes, destructive: destructive, answered: answered) }) { answered(false) }
     }
 
     func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
-        guard let window else { return answered(nil) }
-        window.text(title: title, label: label, initial: initial, hint: hint, problem: problem, yes: yes, syntax: syntax, day: day, answered: answered)
+        if !ask({ $0.text(title: title, label: label, initial: initial, hint: hint, problem: problem, yes: yes, syntax: syntax, day: day, answered: answered) }) { answered(nil) }
     }
 
     func pick(title: String, offered: [Offered], yes: String, answered: @escaping (Picked) -> Void) {
-        guard let window else { return answered(.cancelled) }
-        window.pick(title: title, offered: offered, yes: yes, answered: answered)
+        if !ask({ $0.pick(title: title, offered: offered, yes: yes, answered: answered) }) { answered(.cancelled) }
     }
 
     func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) {
-        guard let window else { return answered(nil) }
-        window.choose(title: title, message: message, answers: answers, destructive: destructive, answered: answered)
+        if !ask({ $0.choose(title: title, message: message, answers: answers, destructive: destructive, answered: answered) }) { answered(nil) }
     }
 }

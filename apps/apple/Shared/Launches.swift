@@ -6,20 +6,43 @@ import LumennaApp
 /// widget's or complication's URL (`LaunchURL`), a control's press — handed to whoever shows the
 /// app: its scene, its window, the watch's root. A launch asked for before that is ready (the app
 /// started by it) waits for it, so none is lost to the order a cold start runs in.
+/// Somewhere the app is asked to go from outside.
+enum Launch: Equatable {
+    /// One of the core's launches, by its id: "new-task", "today", "task:<id>".
+    case core(String)
+    /// A block on its day, in hand: its reminder, chosen.
+    case block(series: String, day: String)
+    /// Replan from Now, for the overrun warning whose Replan was pressed: the app shows today with
+    /// it, and dismisses the warning on every device once something is replanned.
+    case replan(key: String, occurrence: String)
+
+    /// The app's event for it.
+    var event: LumennaApp.ShellEvent {
+        switch self {
+        case let .core(id): .launch(id)
+        case let .block(series, day): .showBlock(series: series, date: day)
+        case let .replan(key, occurrence): .due(.replanFiring(key: key, occurrence: occurrence))
+        }
+    }
+}
+
 @MainActor
 final class Launches {
     static let shared = Launches()
 
-    private var pending: [String] = []
-    private var handler: ((String) -> Void)?
+    private var pending: [Launch] = []
+    private var handler: ((Launch) -> Void)?
 
-    /// Asks for launch `id`: now, or once something shows the app.
-    func ask(_ id: String) {
-        if let handler { handler(id) } else { pending.append(id) }
+    /// Asks for `launch`: now, or once something shows the app.
+    func ask(_ launch: Launch) {
+        if let handler { handler(launch) } else { pending.append(launch) }
     }
 
+    /// Asks for one of the core's launches, by its id.
+    func ask(_ id: String) { ask(.core(id)) }
+
     /// What does each launch from now on, given every one that waited.
-    func handle(_ handler: @escaping (String) -> Void) {
+    func handle(_ handler: @escaping (Launch) -> Void) {
         self.handler = handler
         let waiting = pending
         pending = []
@@ -48,10 +71,6 @@ final class Launches {
     }
 }
 
-/// New Task, Control Center's button (`controls()`, whose id is the launch shortcut's): opens the
-/// app on the core's `new-task` launch, quick add. Compiled into the app as well as the widgets,
-/// since an intent that opens its app runs in the app: a control cannot open an app by a URL
-/// scheme of its own (Apple's engineers: only a universal link, which this app has none of).
 /// Energy Today, Control Center's button (`controls()`, whose id is the launch shortcut's): opens
 /// the app on the core's launch, Today with its check-in asked.
 struct EnergyTodayControlIntent: AppIntent {
@@ -72,6 +91,10 @@ struct EnergyTodayControlIntent: AppIntent {
     }
 }
 
+/// New Task, Control Center's button (`controls()`, whose id is the launch shortcut's): opens the
+/// app on the core's `new-task` launch, quick add. Compiled into the app as well as the widgets,
+/// since an intent that opens its app runs in the app: a control cannot open an app by a URL
+/// scheme of its own (Apple's engineers: only a universal link, which this app has none of).
 struct NewTaskControlIntent: AppIntent {
     static let title: LocalizedStringResource = "New Task"
     static let openAppWhenRun = true

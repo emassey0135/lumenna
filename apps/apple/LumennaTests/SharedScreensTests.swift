@@ -37,6 +37,40 @@ final class SharedScreensTests: XCTestCase {
         func pick(title: String, offered: [Lumenna.Offered], yes: String, answered: @escaping (Picked) -> Void) { answered(.cancelled) }
         func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) { answered(nil) }
         func tell(title: String, _ sentence: String) {}
+        func withdraw() { withdrawn += 1 }
+        var withdrawn = 0
+    }
+
+    func testAQuestionTheAppClosesIsTakenDownAndTheNextIsStillAsked() throws {
+        let asker = Asker()
+        let questions = AppQuestions(app: core.app, asker: asker) { _ in }
+        core.app.send(.open(.today))
+        settle { core.app.view.day != nil }
+        core.app.send(.day(.ask))
+        settle { !asker.asked.isEmpty }
+        // A widget, a control or a quick action, the question never answered: the app closes it.
+        core.app.send(.launch("today"))
+        settle { asker.withdrawn == 1 }
+        XCTAssertEqual(asker.withdrawn, 1, "taken down, since the app has none open")
+        core.app.send(.day(.ask))
+        settle { asker.asked.count == 2 }
+        XCTAssertEqual(asker.asked.count, 2, "and the next question is asked")
+        // The sheet that went reports its going as a cancel: no answer to the question now open.
+        asker.asked[0].answer(nil)
+        settle()
+        XCTAssertNotNil(core.app.current.view.asking, "the second question is still open")
+        // Replaced by another before it was answered: taken down for it.
+        let project = try XCTUnwrap(core.app.view.sidebar.first { $0.key == "group:Projects" }?.offered.first { $0.kind == .new })
+        core.app.run(project, on: "group:Projects", side: .sidebar)
+        settle { asker.asked.count == 3 }
+        XCTAssertEqual(asker.asked.count, 3)
+        asker.asked[1].answer("tomorrow")
+        settle()
+        XCTAssertEqual(core.app.view.day?.date, Clock.isoDay(.now), "an answer to a question gone answers nothing")
+        asker.asked[2].answer("Garden")
+        settle { core.app.view.place == .project("Garden") }
+        XCTAssertEqual(asker.asked.count, 3, "answered once, asked once")
+        _ = questions
     }
 
     func testGoToDayIsAskedWithTheDayShownAndARefusedDayIsAskedAgainWithWhy() throws {
@@ -117,6 +151,20 @@ final class SharedScreensTests: XCTestCase {
         XCTAssertEqual(said, pairing.words.needCode, "asked for a code, not paired with nothing")
     }
 
+    func testPairingOpensAgainOnTheScreenOpenedAfterOneHasEnded() throws {
+        core.app.send(.devices(.show))
+        settle { core.app.view.devices != nil }
+        for turn in ["first", "second"] {
+            let pairing = PairingModel(core: core, thisDevice: "this iPhone", name: "Test iPhone")
+            pairing.open()
+            settle { core.app.view.devices?.pairing != nil }
+            XCTAssertNotNil(core.app.view.devices?.pairing, "nothing to wait or join with on the \(turn) screen")
+            pairing.cancel()
+            settle { core.app.view.devices?.pairing == nil }
+            XCTAssertNil(core.app.view.devices?.pairing)
+        }
+    }
+
     func testAnExportGoesToTheLatestRequestAlone() throws {
         // Once the app holds the store: asked sooner, on a slow runner, there was nothing yet
         // to export.
@@ -152,15 +200,72 @@ final class SharedScreensTests: XCTestCase {
     }
 
     func testALaunchWaitsForWhatShowsTheAppAgainOnceItsSceneHasGone() {
-        var handled: [String] = []
+        var handled: [Launch] = []
         Launches.shared.handle { handled.append($0) }
         Launches.shared.letGo()
         Launches.shared.ask("today")
         XCTAssertTrue(handled.isEmpty, "not sent to a window no longer there")
-        var next: [String] = []
+        var next: [Launch] = []
         Launches.shared.handle { next.append($0) }
-        XCTAssertEqual(next, ["today"])
+        XCTAssertEqual(next, [.core("today")])
         Launches.shared.letGo()
+    }
+
+    func testATaskOpenedFromOutsideIsTheOneShownThoughItsListWasLeftFilteredOnAnother() throws {
+        let essay = try XCTUnwrap(core.app.device.addTask(text: "essay").task?.id)
+        _ = try core.app.device.addTask(text: "groceries")
+        core.app.tick()
+        core.app.send(.open(.tasks))
+        core.app.send(.filter("groceries"))
+        settle { core.app.view.list?.items.count == 1 }
+        core.app.send(.open(.today))
+        settle()
+        var opened: String?
+        core.app.launch(.core("task:\(essay)")) { opened = $0 }
+        settle { opened != nil }
+        XCTAssertEqual(opened, essay)
+        XCTAssertEqual(core.app.view.details?.task.title, "essay", "its details, not those of the row in hand before")
+        // One gone since is no task to open: the app says it is gone.
+        var answered = false
+        core.app.launch(.core("task:0199c0de-0000-7000-8000-000000000000")) { opened = $0; answered = true }
+        settle { answered }
+        XCTAssertNil(opened)
+    }
+
+    func testABlockFormsRefusalIsSaidOnceForEachTimeItIsRefused() throws {
+        core.app.send(.open(.today))
+        core.app.send(.block(.new(start: nil, minutes: nil)))
+        settle { core.app.view.blockForm != nil }
+        let model = AppBlockFormModel(core: core)
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertNotNil(model.failure, "a block with no name")
+        // Its alert closed; then any turn at all, a minute passing or a sync.
+        model.failure = nil
+        core.app.send(.day(.next))
+        settle()
+        XCTAssertNil(model.failure, "said already")
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertNotNil(model.failure, "refused again, said again")
+    }
+
+    func testAReminderAtAMomentIsReadInThisDevicesClockAsThePhonesListReadsIt() throws {
+        let task = try XCTUnwrap(core.app.device.addTask(text: "essay").task?.id)
+        core.app.tick()
+        core.app.send(.open(.tasks))
+        settle { core.app.view.list?.items.isEmpty == false }
+        let reminders = try XCTUnwrap(core.app.view.list?.offered.first { $0.kind == .reminders })
+        core.app.run(reminders, on: task)
+        settle { core.app.view.reminders != nil }
+        let model = RemindersModel(core: core)
+        model.typed = "2031-05-06 14:30"
+        model.add()
+        settle { !model.rows.isEmpty && model.typed.isEmpty }
+        let line = try XCTUnwrap(model.rows.first?.line, "\(model.problem ?? "")")
+        XCTAssertTrue(line.title.contains(Clock.time("14:30")), line.title)
+        XCTAssertEqual(model.rows.map(\.line), core.app.lines.reminders)
+        XCTAssertEqual(model.typed, "", "taken, the field starts again")
     }
 
     func testTheMissedSummaryIsNamedByWhatItSumsUp() {
