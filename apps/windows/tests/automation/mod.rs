@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
     WM_NEXTDLGCTL, GA_PARENT, GWL_STYLE, GetClientRect, GetScrollInfo, GetWindowLongW, GetWindowRect, SB_VERT, SCROLLINFO,
-    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL, GWL_EXSTYLE, WS_EX_TOPMOST, WindowFromPoint,
+    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL, GWL_EXSTYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WS_EX_TOPMOST, WindowFromPoint,
 };
 use windows::core::{BOOL, w};
 
@@ -214,6 +214,11 @@ impl Automation {
         if step == "context" {
             // What Shift+F10 or the Applications key sends: no point, so -1, -1.
             post(focus, WM_CONTEXTMENU, focus.0 as usize, -1);
+        } else if step == "doubleclick" {
+            // On the first line of the list with focus.
+            for message in [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP] {
+                post(focus, message, 0, 8 | (8 << 16));
+            }
         } else if let Some(text) = step.strip_prefix("text:") {
             for unit in text.encode_utf16() {
                 post(focus, WM_CHAR, usize::from(unit), 1);

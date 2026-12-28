@@ -939,6 +939,13 @@ fn a_blocks_reminders_are_listed_added_and_removed_as_the_core_offers_them() {
     });
     assert_eq!(changed, Some(own.reminders[0].id.clone()), "{:?}", store.reminders_of(series.clone()).unwrap());
 
+    // A double-click too, as in every other list.
+    app.post(&["focus:Reminders:", "doubleclick", "text:10m after end", "enter"]);
+    let changed = automation::wait(Duration::from_secs(5), || {
+        (store.reminders_of(series.clone()).unwrap().reminders[0].words == "10 minutes after it ends").then_some(())
+    });
+    assert!(changed.is_some(), "{:?} {:#?}", store.reminders_of(series.clone()).unwrap(), app.front());
+
     // Delete in the list removes it, and the default is back.
     app.post(&["focus:Reminders:", "delete"]);
     let after = store.reminders_of(series).unwrap();
