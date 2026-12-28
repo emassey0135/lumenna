@@ -1776,3 +1776,76 @@ fn reminders_past_due_are_listed_on_demand_with_what_dismissing_one_takes() {
     lum.ok(&["reminder", "dismiss", key, day]);
     assert!(!lum.ok(&["reminder", "due"]).contains("Call Sam"));
 }
+
+/// The identifier in brackets at the end of the line of `listing` that holds `words`.
+fn bracketed<'a>(listing: &'a str, words: &str) -> &'a str {
+    let line = listing.lines().find(|line| line.contains(words)).unwrap_or_else(|| panic!("no {words} in {listing}"));
+    line.rsplit_once('(').and_then(|(_, rest)| rest.strip_suffix(')')).unwrap_or_else(|| panic!("none on {line}"))
+}
+
+#[test]
+fn a_reminder_is_listed_with_the_time_of_its_moment_and_the_devices_it_is_for() {
+    let lum = Lum::new();
+    lum.ok(&["config", "set", "clock", "12-hour"]);
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "list"]);
+    lum.ok(&["reminder", "add", "1", "--at", "tomorrow 3:30pm"]);
+    let listed = lum.ok(&["reminder", "list", "1"]);
+    assert!(listed.contains("Tomorrow at 3:30 PM"), "{listed}");
+    pair_an_old_device(lum.path());
+    let id = bracketed(&listed, "Tomorrow").to_owned();
+    lum.ok(&["reminder", "deliver", &id, &format!("only:{}", "03".repeat(32))]);
+    let listed = lum.ok(&["reminder", "list", "1"]);
+    assert!(listed.contains("Tomorrow at 3:30 PM, only on Old Laptop"), "{listed}");
+}
+
+#[test]
+fn a_reminder_to_come_can_be_dismissed_by_what_its_line_gives() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "Essay"]);
+    lum.ok(&["task", "list"]);
+    let soon = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_hours(2)).unwrap();
+    lum.ok(&["reminder", "add", "1", "--at", &format!("{} {:02}:{:02}", soon.date(), soon.hour(), soon.minute())]);
+    let listed = lum.ok(&["reminder", "upcoming"]);
+    let (key, day) = bracketed(&listed, "Essay").split_once(' ').unwrap();
+    lum.ok(&["reminder", "dismiss", key, day]);
+    assert!(!lum.ok(&["reminder", "upcoming"]).contains("Essay"));
+}
+
+#[test]
+fn a_task_shown_says_its_section_its_streak_and_what_the_planner_asks() {
+    let lum = Lum::new();
+    lum.ok(&["project", "add", "Work"]);
+    lum.ok(&["section", "add", "Work", "Drafts"]);
+    lum.ok(&["task", "add", "Essay #Work"]);
+    let essay = first_task_id(&lum);
+    lum.ok(&["task", "move", &essay, "--section", "Work/Drafts"]);
+    let today = jiff::ZonedDateTime::now().date();
+    for days in 1..=6 {
+        lum.ok(&["task", "edit", &essay, "--due", &today.checked_add(jiff::ToSpan::days(days)).unwrap().to_string()]);
+    }
+    let shown = lum.ok(&["task", "show", &essay]);
+    assert!(shown.contains("section: Drafts"), "{shown}");
+    let json: serde_json::Value = serde_json::from_str(&lum.ok(&["--json", "task", "show", &essay])).unwrap();
+    let asking = json["asking"].as_str().unwrap_or_else(|| panic!("nothing asked: {json}"));
+    assert!(shown.contains(asking), "{shown}");
+    lum.ok(&["task", "rm", &essay]);
+    lum.ok(&["task", "add", "Stretch every day"]);
+    let stretch = first_task_id(&lum);
+    lum.ok(&["task", "done", &stretch]);
+    let shown = lum.ok(&["task", "show", &stretch]);
+    assert!(shown.contains("streak: done last time"), "{shown}");
+}
+
+#[test]
+fn a_block_shown_says_its_energy_and_a_filter_listed_its_colour() {
+    let lum = Lum::new();
+    lum.ok(&["block", "add", "Focus", "--at", "9am", "--minutes", "60", "--hours", "best"]);
+    lum.ok(&["block", "list"]);
+    let shown = lum.ok(&["block", "show", "1"]);
+    assert!(shown.contains("energy then: your best hours"), "{shown}");
+    lum.ok(&["filter", "add", "Urgent", "p1"]);
+    lum.ok(&["filter", "colour", "Urgent", "teal"]);
+    let listed = lum.ok(&["filter", "list"]);
+    assert!(listed.contains("p1  teal"), "{listed}");
+}
