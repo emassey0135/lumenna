@@ -14,11 +14,9 @@
 use std::rc::Rc;
 
 use lumenna_app::lines::Lines;
-use lumenna_app::{BlockEvent, DayItem, DayMove, ViewModel};
-use lumenna_ffi::ShellEvent;
+use lumenna_app::{DayItem, ViewModel};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
-use windows::Win32::UI::Controls::{NM_DBLCLK, NMHDR, WC_BUTTONW};
-use windows::Win32::UI::WindowsAndMessaging::{BN_CLICKED, BS_PUSHBUTTON, WS_TABSTOP};
+use windows::Win32::UI::Controls::{NM_DBLCLK, NMHDR};
 
 use super::app::App;
 use super::controls::{self, rect};
@@ -26,32 +24,16 @@ use super::rows::{Rows, Shown};
 use super::tree::Item;
 use super::view::{Metrics, View};
 use super::actions;
-use super::menu;
 
-const PREVIOUS: u16 = 500;
-const TODAY: u16 = 501;
-const NEXT: u16 = 502;
-const ADD: u16 = 503;
 const TREE: u16 = 504;
 
 pub struct DayView {
-    buttons: [HWND; 4],
     pub rows: Rows<DayItem>,
 }
 
 impl DayView {
     pub fn create(_app: &App, pane: HWND) -> Rc<Self> {
-        // Each the command's own, as the menus name it.
-        let button = |command: &str, id: u16| {
-            controls::create(pane, WC_BUTTONW, &menu::button(command), BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, id)
-        };
-        let buttons = [
-            button("previous-day", PREVIOUS),
-            button("go-today", TODAY),
-            button("next-day", NEXT),
-            button("new-block", ADD),
-        ];
-        Rc::new(Self { buttons, rows: Rows::create(pane, TREE, &super::words().the_day, false) })
+        Rc::new(Self { rows: Rows::create(pane, TREE, &super::words().the_day, false) })
     }
 
     /// Draws the app's day: `landed` when the app moved the row in hand itself.
@@ -89,28 +71,7 @@ impl View for DayView {
 
     fn layout(&self, width: i32, height: i32, m: Metrics) {
         let gap = m.gap();
-        let mut x = gap;
-        let widths = [m.px(100), m.px(64), m.px(80), m.px(96)];
-        for (button, width) in self.buttons.iter().zip(widths) {
-            controls::place(*button, rect(x, gap, width, m.button));
-            x += width + m.px(6);
-        }
-        let y = gap + m.button + gap;
-        controls::place(self.rows.tree.hwnd, rect(gap, y, width - 2 * gap, (height - y - gap).max(m.line)));
-    }
-
-    fn command(&self, app: &App, control: HWND, _id: u16, code: u16) -> bool {
-        if u32::from(code) != BN_CLICKED {
-            return false;
-        }
-        match self.buttons.iter().position(|b| *b == control) {
-            Some(0) => app.crux.send(ShellEvent::Day(DayMove::Previous)),
-            Some(1) => app.crux.send(ShellEvent::Day(DayMove::Now)),
-            Some(2) => app.crux.send(ShellEvent::Day(DayMove::Next)),
-            Some(3) => app.crux.send(ShellEvent::Block(BlockEvent::New { start: None, minutes: None })),
-            _ => return false,
-        }
-        true
+        controls::place(self.rows.tree.hwnd, rect(gap, gap, width - 2 * gap, (height - 2 * gap).max(m.line)));
     }
 
     fn notify(&self, app: &App, header: &NMHDR, lparam: LPARAM) -> Option<isize> {
@@ -142,8 +103,6 @@ impl View for DayView {
     }
 
     fn windows(&self) -> Vec<HWND> {
-        let mut windows = self.buttons.to_vec();
-        windows.push(self.rows.tree.hwnd);
-        windows
+        vec![self.rows.tree.hwnd]
     }
 }

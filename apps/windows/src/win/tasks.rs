@@ -7,7 +7,7 @@
 //! the Applications key or Shift+F10 offers every action the core gives the row. Each runs as
 //! the app's (`rows.rs`): the row in hand, then the action, its question the app's open one.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lumenna_app::ViewModel;
@@ -32,7 +32,8 @@ const FILTER: u16 = 400;
 const TREE: u16 = 401;
 
 pub struct TaskList {
-    pub place: Place,
+    /// The place, under the name it was last drawn with.
+    place: RefCell<Place>,
     trash: bool,
     /// Whether the place lists under a filter: not the trash, say, which lists what it holds.
     filtered: bool,
@@ -65,7 +66,7 @@ impl TaskList {
         // A place that lists only what it holds, such as the trash, has no filter to change.
         controls::show(label, filtered);
         controls::show(filter, filtered);
-        Rc::new(Self { place, trash, filtered, label, filter, readback, rows, filled: Cell::new(false), filling: Cell::new(false) })
+        Rc::new(Self { place: RefCell::new(place), trash, filtered, label, filter, readback, rows, filled: Cell::new(false), filling: Cell::new(false) })
     }
 
     /// Draws the app's list: `landed` when the app moved the row in hand itself.
@@ -101,6 +102,21 @@ impl TaskList {
             })
             .collect();
         self.rows.draw(app, shown, view.focus.as_deref(), landed);
+    }
+
+    /// The place it lists.
+    pub fn place(&self) -> Place {
+        self.place.borrow().clone()
+    }
+
+    /// Calls the list by its place's name now, and has its filter show a query changed elsewhere,
+    /// unless another is being typed over it.
+    pub fn rename(&self, place: Place) {
+        super::a11y::set_name(self.rows.tree.hwnd, &place.title());
+        let old = self.place.replace(place);
+        if controls::focused() != self.filter || controls::text(self.filter) == old.query() {
+            self.filled.set(false);
+        }
     }
 
     /// Whether it has a filter to change.

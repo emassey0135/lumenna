@@ -161,6 +161,30 @@ class TaskListTest(unittest.TestCase):
         self.assertEqual(self.session.active_window(), "Job – Lumenna")
         self.assertIn("Write the report", self.session.focus())
 
+    def test_a_place_renamed_elsewhere_keeps_the_filter_being_typed_in_it(self):
+        self.session.press("Shift+F6", *["Down"] * 3)
+        self.session.press("Control+f")
+        self.session.type("p1")
+        focus = self.session.focus()
+        self.assertTrue(focus.startswith("[text] "), focus)
+        self.session.lum("project", "rename", "Work", "Job")
+        self.session.press("Shift", wait=2.5)
+        self.assertEqual(self.session.active_window(), "Job – Lumenna")
+        self.assertEqual(self.session.focus(), focus)
+        self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), "p1")
+        # The list is called by its new name too.
+        self.assertIsNotNone(self.session.find("tree", "Job"))
+
+    def test_a_project_to_choose_in_the_details_says_the_level_it_is_at(self):
+        self.session.press("Return")
+        self.session.press("Alt+j", wait=0.5)
+        rows = []
+        for _ in range(3):
+            self.session.press("Down")
+            row = self.session.focused()
+            rows.append((row.get_child_at_index(0).get_name(), row.get_description()))
+        self.assertEqual(rows, [("Inbox", ""), ("Work", ""), ("Reports", "level 2")])
+
     def test_tab_leaves_a_tree_rather_than_going_through_its_rows(self):
         self.session.press("Tab")
         self.assertEqual(self.session.focus(), "[text] 'Title'")

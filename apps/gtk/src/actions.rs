@@ -26,6 +26,11 @@ pub fn connect(tree: &Rc<Tree>, offered: impl Fn(usize) -> Vec<Offered> + 'stati
             app.model.send(ShellEvent::Focus(key));
         }
     });
+    tree.connect_entered(|| {
+        if let Some(app) = crate::window::app() {
+            app.sidebar.left(&app);
+        }
+    });
     // What each key does to the row is the core's (`keys::runs`), on the row it was pressed on.
     let weak = Rc::downgrade(tree);
     let press = move |index: usize, id: &str| {
