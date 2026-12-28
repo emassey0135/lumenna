@@ -538,34 +538,53 @@ final class LumennaUITests: XCTestCase {
     }
 
     /// The start a new block today opens at: the next whole hour, never before the day starts
-    /// (8 AM in a new store) and never past 11 PM, as the device's clock shows it.
+    /// (8 AM in a new store) and never past 11 PM, as its line has it.
     private func nextHour(after now: Date) -> String {
         let hour = max(8, min(Calendar.current.component(.hour, from: now) + 1, 23))
-        let time = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: now) ?? now
-        return time.formatted(date: .omitted, time: .shortened).replacingOccurrences(of: "\u{202F}", with: " ")
+        return String(format: "%02d:00", hour)
     }
 
     func testANewBlockStartsAtTheNextHour() {
         tab("Today")
         let before = Date.now
         app.buttons["New Block"].tap()
-        let picker = app.datePickers["Starts at"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        let shown = (picker.descendants(matching: .any).firstMatch.value as? String)?
-            .replacingOccurrences(of: "\u{202F}", with: " ") ?? ""
+        let start = app.textFields["Starts at"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let shown = start.value as? String ?? ""
         // Either side of the hour, should it turn while the form opens.
         XCTAssertTrue([nextHour(after: before), nextHour(after: .now)].contains(shown), "starts at \(shown)")
+    }
+
+    /// A day and a time are each typed in a line, or chosen in the picker beside it, which shows
+    /// what the line says and fills it.
+    func testABlocksDayAndStartAreTypedOrChosenAndTheLineAndItsPickerAgree() {
+        tab("Today")
+        app.buttons["New Block"].tap()
+        let start = app.textFields["Starts at"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        replace(start, with: "9:30pm")
+        let chosen = app.datePickers["Choose a Time"].firstMatch.descendants(matching: .any).firstMatch
+        XCTAssertTrue(chosen.waitForValue("9:30\u{202F}PM"), "the picker shows it: \(chosen.value ?? "")")
+        setStart((hour: "3", minute: "00", period: "PM"))
+        XCTAssertTrue(start.waitForValue("15:00"), "and fills it")
+        let day = app.textFields["Day"]
+        replace(day, with: "tomorrow")
+        let name = app.textFields["Name"]
+        name.tap()
+        name.typeText("Deep work\n")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        app.buttons["Next Day"].tap()
+        XCTAssertTrue(cell(containing: "Deep work").waitForExistence(timeout: 5), "on the day typed")
     }
 
     func testAnotherDayAsksTheStartAgainUntilTheStartIsSet() {
         tab("Today")
         app.buttons["New Block"].tap()
-        let day = app.datePickers["Day"].firstMatch
+        let day = app.datePickers["Choose a Day"].firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
-        let start = app.datePickers["Starts at"].firstMatch
-        func shown() -> String {
-            (start.descendants(matching: .any).firstMatch.value as? String)?.replacingOccurrences(of: "\u{202F}", with: " ") ?? ""
-        }
+        let start = app.textFields["Starts at"]
+        func shown() -> String { start.value as? String ?? "" }
         // Another day of this month, so the calendar shows it without paging: the 1st, or the
         // 2nd when today is the 1st.
         let calendar = Calendar.current
@@ -579,7 +598,8 @@ final class LumennaUITests: XCTestCase {
         app.navigationBars["New Block"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "the calendar stayed open")
         // Another day starts when the day starts: 8 AM in a new store.
-        XCTAssertEqual(shown(), "8:00 AM", "another day's start")
+        XCTAssertEqual(app.textFields["Day"].value as? String, other.formatted(.iso8601.year().month().day()), "the line the calendar fills")
+        XCTAssertEqual(shown(), "08:00", "another day's start")
 
         // Set by the person, it stays whatever day is chosen.
         setStart((hour: "3", minute: "00", period: "PM"))
@@ -589,7 +609,7 @@ final class LumennaUITests: XCTestCase {
         today.tap()
         app.navigationBars["New Block"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(today.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(shown(), "3:00 PM", "the start the person set")
+        XCTAssertEqual(shown(), "15:00", "the start the person set")
     }
 
     func testTheDaySaysWhatItHoldsAndShowsFreeTime() throws {
@@ -1045,9 +1065,9 @@ final class LumennaUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
     }
 
-    /// Sets the block form's Starts at through its wheels, and closes them.
+    /// Sets the block form's Starts at through the wheels beside it, and closes them.
     private func setStart(_ start: (hour: String, minute: String, period: String)) {
-        let picker = app.datePickers["Starts at"].firstMatch
+        let picker = app.datePickers["Choose a Time"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5), app.debugDescription)
         picker.tap()
         let wheels = app.pickerWheels
@@ -1298,5 +1318,17 @@ final class LumennaUITests: XCTestCase {
         app.buttons["Plan the Ones Checked"].tap()
         XCTAssertTrue(app.navigationBars["Plan the Day"].waitForNonExistence(timeout: 5), "nothing more to plan, so it closes")
         XCTAssertTrue(app.row("write the report").waitForExistence(timeout: 5))
+    }
+}
+
+private extension XCUIElement {
+    /// Whether the value comes to `value` in time: what fills it is a turn of the app's.
+    func waitForValue(_ value: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if (self.value as? String) == value { return true }
+            usleep(100_000)
+        }
+        return false
     }
 }

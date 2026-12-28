@@ -35,6 +35,19 @@ enum Clock {
         parser.date(from: clock).map(speaker.string(from:)) ?? clock
     }
 
+    /// `14:30` as a moment today, for a time picker.
+    static func today(_ clock: String) -> Date? {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now)
+    }
+
+    /// The time of `date` as the core takes one: `14:30`.
+    static func clock(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
     /// The clock this device says times in, for what the core words with times in it (a
     /// proposal's sentences): the locale's, or the person's own 24-hour setting.
     static var style: LumennaApp.TimeStyle {

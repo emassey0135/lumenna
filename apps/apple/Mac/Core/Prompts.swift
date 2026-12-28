@@ -88,17 +88,10 @@ extension NSWindow {
         if !hint.isEmpty { field.setAccessibilityHelp(hint) }
         field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
         // A day (Go to Day, Another Day): the line first, the system's calendar beside it, open
-        // on the day the app gives; a day chosen there is the answer when nothing is typed.
-        let calendar = day.map { day -> NSDatePicker in
-            let picker = NSDatePicker()
-            picker.datePickerStyle = .clockAndCalendar
-            picker.datePickerElements = .yearMonthDay
-            picker.dateValue = Clock.day(day) ?? .now
-            picker.sizeToFit()
-            picker.setAccessibilityLabel(label)
-            return picker
-        }
-        if let calendar {
+        // on the day the app gives, which is the answer to a line left empty; a day chosen there
+        // fills the line, and one typed is shown there.
+        let filling = day.flatMap { day in core.map { DayFilling(field, opensOn: Clock.day(day) ?? .now, device: $0.app.device) } }
+        if let calendar = filling?.calendar {
             let width = max(calendar.frame.width, 240)
             let stack = NSStackView(views: [field, calendar])
             stack.orientation = .vertical
@@ -114,9 +107,7 @@ extension NSWindow {
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: front) { response in
             var text = response == .alertFirstButtonReturn ? field.stringValue : nil
-            if let typed = text, let calendar, typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                text = Clock.isoDay(calendar.dateValue)
-            }
+            if let typed = text, let filling { text = DayAsked.answer(typed, opensOn: filling.opensOn) }
             DispatchQueue.main.async { answered(text) }
         }
     }
@@ -197,4 +188,37 @@ final class FrontAsker: QuestionAsking {
     func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) {
         if !ask({ $0.choose(title: title, message: message, answers: answers, destructive: destructive, answered: answered) }) { answered(nil) }
     }
+}
+
+/// A day's line in an alert, and the system's calendar beside it: each shows what the other says.
+private final class DayFilling: NSObject, NSTextFieldDelegate {
+    let calendar = NSDatePicker()
+    let opensOn: Date
+    private let field: NSTextField
+    private let device: LumennaApp.Device
+
+    init(_ field: NSTextField, opensOn: Date, device: LumennaApp.Device) {
+        self.field = field
+        self.opensOn = opensOn
+        self.device = device
+        super.init()
+        calendar.datePickerStyle = .clockAndCalendar
+        calendar.datePickerElements = .yearMonthDay
+        calendar.dateValue = opensOn
+        calendar.sizeToFit()
+        calendar.setAccessibilityLabel(LinePart.day.name)
+        calendar.target = self
+        calendar.action = #selector(chose)
+        field.delegate = self
+        show()
+    }
+
+    /// The calendar on the day the line says, if it says one.
+    private func show() {
+        if let day = LinePart.day.read(field.stringValue, on: device) { calendar.dateValue = day }
+    }
+
+    @objc private func chose() { field.stringValue = LinePart.day.written(calendar.dateValue) }
+
+    func controlTextDidChange(_ notification: Notification) { show() }
 }

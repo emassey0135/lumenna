@@ -20,14 +20,15 @@ final class AppBlockFormModel: ObservableObject {
     @Published var fields: LumennaApp.BlockFields {
         didSet { typed(from: oldValue) }
     }
-    @Published var start: Date {
-        didSet { if !following { send("start", Self.clock(start)) } }
+    /// When it starts and on what day, as typed or as their pickers fill them: read by the core.
+    @Published var start: String {
+        didSet { if !following, start != oldValue { send("start", start) } }
     }
     @Published var minutes: Int {
         didSet { if !following { send("minutes", String(minutes)) } }
     }
-    @Published var day: Date {
-        didSet { if !following { send("date", Clock.isoDay(day)) } }
+    @Published var day: String {
+        didSet { if !following, day != oldValue { send("date", day) } }
     }
     /// Why the app refused the form, for an alert each time it does.
     @Published var failure: String?
@@ -48,9 +49,9 @@ final class AppBlockFormModel: ObservableObject {
             anchored: false, repeat: "", until: "", minMinutes: "", taskFilter: "", colour: "", hours: "", emoji: "", notes: ""
         )
         fields = values
-        start = Self.date(values.start)
+        start = values.start
         minutes = Int(values.minutes) ?? 60
-        day = form.flatMap { Self.day($0.date) } ?? .now
+        day = form?.date ?? ""
         observer = NotificationCenter.default.addObserver(forName: AppModel.shown, object: core.app, queue: .main) { [weak self] _ in
             self?.follow()
         }
@@ -102,10 +103,9 @@ final class AppBlockFormModel: ObservableObject {
         following = true
         defer { following = false }
         if fields != form.values { fields = form.values }
-        let start = Self.date(form.values.start)
-        if Self.clock(self.start) != form.values.start { self.start = start }
+        if start != form.values.start { start = form.values.start }
         if let minutes = Int(form.values.minutes), minutes != self.minutes { self.minutes = minutes }
-        if let day = Self.day(form.date), !Calendar.current.isDate(day, inSameDayAs: self.day) { self.day = day }
+        if day != form.date { day = form.date }
     }
 
     /// What changed in `fields`, each to the app by its key in the core's block form.
@@ -131,21 +131,9 @@ final class AppBlockFormModel: ObservableObject {
         core.app.send(.block(.cancel))
     }
 
-    private static func date(_ clock: String) -> Date {
-        let parts = clock.split(separator: ":").compactMap { Int($0) }
-        return Calendar.current.date(
-            bySettingHour: parts.first ?? 0, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: .now
-        ) ?? .now
-    }
-
-    private static func clock(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-    }
-
-    private static func day(_ iso: String) -> Date? {
-        iso.isEmpty ? nil : Clock.day(iso)
-    }
+    /// The longest a block lasts, in minutes: what the length's own controls go up to. A longer
+    /// one typed is the core's to refuse.
+    static let longest = 24 * 60
 }
 
 struct AppBlockForm: View {
@@ -158,10 +146,12 @@ struct AppBlockForm: View {
                     namedField(title.label, text: $model.fields.title, example: title.example).modifier(FieldHint(title.hint))
                 }
                 if let date = model.field("date") {
-                    NamedDatePicker(date.label, selection: $model.day, displayedComponents: .date, hint: date.hint)
+                    namedField(date, text: $model.day).modifier(Lowercase())
+                    LinePicker(.day, line: date.label, text: $model.day, device: model.core.app.device)
                 }
                 if let start = model.field("start") {
-                    NamedDatePicker(start.label, selection: $model.start, displayedComponents: .hourAndMinute)
+                    namedField(start, text: $model.start).modifier(Lowercase())
+                    LinePicker(.time, line: start.label, text: $model.start, device: model.core.app.device)
                 }
                 if model.shows("minutes") { lasts }
             } header: {
@@ -308,7 +298,7 @@ struct AppBlockForm: View {
         #if os(iOS) || os(watchOS)
         // The stepper says what it stands for, the length in words, rather than the core's
         // name for a field of minutes to type.
-        Stepper(value: $model.minutes, in: 5...720, step: 5) {
+        Stepper(value: $model.minutes, in: 5...AppBlockFormModel.longest, step: 5) {
             Text(LumennaApp.lasts(minutes: Clock.minutes(model.minutes)))
         }
         #else
@@ -318,7 +308,7 @@ struct AppBlockForm: View {
                     TextField(field.label, value: $model.minutes, format: .number)
                         .frame(width: 70)
                     // Says the length it stands for, as VoiceOver hears it.
-                    SpokenStepper(value: $model.minutes, in: 1...720, step: 5, name: Wording.length) { Clock.length($0) }
+                    SpokenStepper(value: $model.minutes, in: 1...AppBlockFormModel.longest, step: 5, name: Wording.length) { Clock.length($0) }
                     Text(Clock.length(model.minutes)).foregroundStyle(Color.quietLabel)
                 }
             }

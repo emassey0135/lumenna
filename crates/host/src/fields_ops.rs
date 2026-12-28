@@ -28,4 +28,15 @@ impl Lumenna {
         let now = jiff::ZonedDateTime::now();
         self.with(|store| lumenna_records::fields::new_block_start(&crate::repaired(store), date.as_deref(), &now))
     }
+
+    /// The day `text` says, `YYYY-MM-DD`, for a picker beside the line it is typed in: `None`
+    /// where it says none.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read.
+    pub fn day_typed(&self, text: &str) -> crate::Result<Option<String>> {
+        let now = jiff::ZonedDateTime::now();
+        self.with(|store| Ok(lumenna_records::fields::day_typed(&crate::repaired(store), text, &now)))
+    }
 }

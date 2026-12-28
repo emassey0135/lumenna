@@ -31,7 +31,9 @@ final class SharedScreensTests: XCTestCase {
         }
 
         func confirm(title: String, message: String, yes: String, destructive: Bool, answered: @escaping (Bool) -> Void) { answered(false) }
-        func pick(title: String, offered: [Lumenna.Offered], yes: String, answered: @escaping (Picked) -> Void) { answered(.cancelled) }
+        /// The pick asked, for the test to answer.
+        var picking: (offered: [Lumenna.Offered], answer: (Picked) -> Void)?
+        func pick(title: String, offered: [Lumenna.Offered], yes: String, answered: @escaping (Picked) -> Void) { picking = (offered, answered) }
         func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) { answered(nil) }
         func tell(title: String, _ sentence: String) {}
         func withdraw() { withdrawn += 1 }
@@ -65,8 +67,28 @@ final class SharedScreensTests: XCTestCase {
         settle()
         XCTAssertEqual(core.app.view.day?.date, Clock.isoDay(.now), "an answer to a question gone answers nothing")
         asker.asked[2].answer("Garden")
-        settle { core.app.view.place == .project("Garden") }
+        settle { if case .project(_, "Garden") = core.app.view.place { true } else { false } }
         XCTAssertEqual(asker.asked.count, 3, "answered once, asked once")
+        _ = questions
+    }
+
+    /// A project whose name another has offers to be merged into it, an action like any other.
+    func testAProjectWhoseNameAnotherHasOffersToBeMergedIntoItAndAsksWhich() throws {
+        let twins = core.app.seedTwins()
+        _ = try core.app.device.addProject(name: "Garden", parent: nil)
+        settle { core.app.view.sidebar.filter { $0.title == "Work" }.count == 2 }
+        let row = try XCTUnwrap(core.app.sidebarItems().first { $0.key == twins.projects[0].key })
+        let merge = try XCTUnwrap(row.actions.first { $0.kind == .mergeInto })
+        XCTAssertFalse(core.app.sidebarItems().first { $0.title == "Garden" }?.actions.contains { $0.kind == .mergeInto } ?? true)
+        let asker = Asker()
+        let questions = AppQuestions(app: core.app, asker: asker) { _ in }
+        core.app.run(merge, on: row.key, side: .sidebar)
+        settle { asker.picking != nil }
+        let picking = try XCTUnwrap(asker.picking)
+        XCTAssertEqual(picking.offered.map(\.title), ["Work"], "the other of its name")
+        picking.answer(.chose(picking.offered[0].id))
+        settle { core.app.view.sidebar.filter { $0.title == "Work" }.count == 1 }
+        XCTAssertEqual(core.app.view.sidebar.filter { $0.title == "Work" }.map(\.key), [twins.projects[0].key], "the older of the two stays, whichever was picked")
         _ = questions
     }
 
@@ -227,6 +249,87 @@ final class SharedScreensTests: XCTestCase {
         core.app.launch(.core("task:0199c0de-0000-7000-8000-000000000000")) { opened = $0; answered = true }
         settle { answered }
         XCTAssertNil(opened)
+    }
+
+    /// The new block's form, open.
+    private func blockForm() -> AppBlockFormModel {
+        core.app.send(.open(.today))
+        core.app.send(.block(.new(start: nil, minutes: nil)))
+        settle { core.app.view.blockForm != nil }
+        let model = AppBlockFormModel(core: core)
+        settle()
+        return model
+    }
+
+    func testABlocksDayAndStartAreLinesReadAsTypedAndARefusedOneStaysAsItWasTyped() throws {
+        let model = blockForm()
+        model.fields.title = "Deep work"
+        model.start = "elevenish"
+        model.day = "tomorrow"
+        settle()
+        XCTAssertEqual(model.start, "elevenish", "the start the person set, not the day's")
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertEqual(model.failure?.contains("elevenish"), true, "\(model.failure ?? "")")
+        XCTAssertEqual([model.day, model.start], ["tomorrow", "elevenish"], "as they were typed")
+        model.start = "9am"
+        model.save()
+        settle { core.app.view.blockForm == nil }
+        XCTAssertEqual(try core.app.device.plan(date: "tomorrow").blocks.map { [$0.title, $0.start] }, [["Deep work", "09:00"]])
+    }
+
+    /// The picker beside a line shows what the line says, and what it is set to is read back.
+    func testAPickerShowsWhatItsLineSaysAndFillsItAsTheCoreReadsIt() throws {
+        let device = core.app.device
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: .now))
+        XCTAssertEqual(LinePart.day.read("tomorrow", on: device).map(Clock.isoDay), Clock.isoDay(tomorrow))
+        XCTAssertEqual(LinePart.day.written(tomorrow), Clock.isoDay(tomorrow))
+        XCTAssertEqual(LinePart.time.read("2:30pm", on: device).map(Clock.clock), "14:30")
+        for unsaid in ["", "somed"] {
+            XCTAssertNil(LinePart.day.read(unsaid, on: device), "the picker stays as it was")
+            XCTAssertNil(LinePart.time.read(unsaid, on: device))
+        }
+        XCTAssertEqual([LinePart.day.name, LinePart.time.name], ["Choose a Day", "Choose a Time"])
+    }
+
+    func testADayLeftEmptyIsTheOneThePickerOpensOnAndOneChosenOrTypedIsTheLines() throws {
+        var given: [String?] = []
+        let asked = DayAsked(label: "Day", hint: "", typed: "", problem: nil, day: "2031-05-06", device: core.app.device) { given.append($0) }
+        asked.go()
+        asked.askAgain(problem: "no such day") { given.append($0) }
+        XCTAssertEqual([asked.problem, "\(asked.refusals)"], ["no such day", "1"])
+        // Chosen in the calendar, which fills the line.
+        asked.typed = LinePart.day.written(try XCTUnwrap(Clock.day("2031-05-09")))
+        asked.go()
+        asked.go()
+        XCTAssertEqual(given, ["2031-05-06", "2031-05-09"], "answered once each time it is asked")
+    }
+
+    func testABlockLongerThanADayIsRefusedInTheCoresWordsAndOneOfADayIsMade() throws {
+        let model = blockForm()
+        model.fields.title = "Away"
+        model.start = "00:00"
+        model.day = "tomorrow"
+        model.minutes = AppBlockFormModel.longest + 5
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertEqual(model.failure?.contains("24 hours"), true, "\(model.failure ?? "")")
+        XCTAssertEqual(model.minutes, AppBlockFormModel.longest + 5, "left to be put right")
+        model.minutes = AppBlockFormModel.longest
+        model.save()
+        settle { core.app.view.blockForm == nil }
+        XCTAssertEqual(try core.app.device.plan(date: "tomorrow").blocks.map(\.durationMins), [1440])
+    }
+
+    func testATimeSettingIsALineTheCoreReadsBack() throws {
+        let model = SettingsModel(core: core)
+        settle { !model.settings.isEmpty }
+        let setting = try XCTUnwrap(model.settings.first { $0.kind == .time })
+        model.set(setting.key, "7am")
+        settle { model.values[setting.key] == "07:00" }
+        model.set(setting.key, "sevenish")
+        settle { model.problems[setting.key] != nil }
+        XCTAssertEqual(model.values[setting.key], "07:00", "refused, it stays as it was")
     }
 
     func testABlockFormsRefusalIsSaidOnceForEachTimeItIsRefused() throws {

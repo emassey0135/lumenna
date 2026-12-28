@@ -363,6 +363,24 @@ pub fn picker_words() -> PickerWords {
     }
 }
 
+/// The day typed in a line, `YYYY-MM-DD`, for the picker beside the line to show: "tomorrow",
+/// "next friday". `None` for an empty line, and for one that reads as no day.
+#[must_use]
+pub fn day_typed(snapshot: &lumenna_core::snapshot::Snapshot, text: &str, now: &jiff::ZonedDateTime) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    crate::resolve::date(Some(text), now, snapshot.settings.week_start).ok().map(|day| day.to_string())
+}
+
+/// The time typed in a line, `HH:MM`, for the picker beside the line to show: "9am". `None` for
+/// one that reads as no time.
+#[must_use]
+pub fn time_typed(text: &str) -> Option<String> {
+    crate::resolve::time(text).ok().map(crate::words::time_text)
+}
+
 /// Text with no one's own words in it — a button, a fixed title — in sentence case, for a
 /// platform whose convention it is (Material, the web) and for braille, where every capital
 /// costs a cell. Never for a task's title or a name, whose capitals are their own.
