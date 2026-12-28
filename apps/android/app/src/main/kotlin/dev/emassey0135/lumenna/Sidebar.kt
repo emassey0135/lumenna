@@ -78,7 +78,13 @@ fun PlaceRows(
                 depth = row.depth,
                 actions = core.app.rowActions(row.key, row.entry.offered, side = Side.SIDEBAR),
                 keys = core.app.rowKeys(row.key, Side.SIDEBAR),
-                open = open(row),
+                // In hand, so what the place offers is its own though another shares its name.
+                open = open(row)?.let { opening ->
+                    {
+                        core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Hold(Side.SIDEBAR, row.key))
+                        opening()
+                    }
+                },
                 openLabel = openLabel(row),
                 focus = focus.requester(row.key),
                 key = row.key,

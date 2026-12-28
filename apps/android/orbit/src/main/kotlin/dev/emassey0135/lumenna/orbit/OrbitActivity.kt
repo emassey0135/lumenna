@@ -14,6 +14,7 @@ import dev.emassey0135.orbit.files.FileRequest
 import dev.emassey0135.orbit.files.PickKind
 import dev.emassey0135.orbit.files.PickedFile
 import androidx.lifecycle.lifecycleScope
+import dev.emassey0135.lumenna.Choosing
 import dev.emassey0135.lumenna.CoreHolder
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
@@ -40,19 +41,26 @@ class OrbitActivity : ComponentActivity() {
     private var front: Front? = null
     private var core: Core? = null
 
-    // What a file chosen in Orbit's File Manager goes to, and the folder the last one was in.
-    private var picking: ((PickedFile) -> Unit)? = null
+    // What is being chosen in Orbit's File Manager, and the folder the last one was in: both in the
+    // saved state, since Android may close this activity behind it.
+    private var choosing: Choosing? = null
     private var folder: String? = null
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val then = picking
-        picking = null
-        val file = FilePicker.picked(result.resultCode, result.data) ?: return@registerForActivityResult
+        val asked = choosing
+        choosing = null
+        val file = FilePicker.picked(result.resultCode, result.data)
+        if (file == null) {
+            if (asked?.what == Choosing.What.SAVE) Files.unstage(this, asked.of)
+            return@registerForActivityResult
+        }
         folder = file.parent
-        then?.invoke(file)
+        asked?.let { chosen(it, file) }
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        choosing = Choosing.from(state)
+        folder = state?.getString(FOLDER)
         thisDevice = ThisDevice.DEVICE
         // Debug builds take keys over adb too (the SDK's `DebugKeys`): `am broadcast -a <DEBUG_KEY>
         // --es name DOWN --ei action 0 --ez long false --ez phone false`.
@@ -75,7 +83,7 @@ class OrbitActivity : ComponentActivity() {
         this.core = core
         val app = core.app
         val ui = Ui(app, core, session, view, ::finish)
-        ui.chooseFile = { extensions -> pick(FileRequest(PickKind.OPEN_FILE, extensions = extensions, startIn = folder), ::importFrom) }
+        ui.chooseFile = { extensions -> pick(Choosing(Choosing.What.IMPORT, extensions = extensions)) }
         ui.chooseFolder = { key, current -> chooseFolder(key, current) }
         ui.reminderAccess = { Reminders.access(this).copy(background = !dev.emassey0135.orbit.Background.restricted(this)) }
         ui.allowNotifications = {
@@ -97,6 +105,12 @@ class OrbitActivity : ComponentActivity() {
         app.described = ui::turned
         lifecycleScope.launch { core.announcements.collect { ui.announce(it) } }
         lifecycleScope.launch { app.files.collect { saveFile(it) } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        choosing?.into(outState)
+        outState.putString(FOLDER, folder)
     }
 
     private var resumedOnce = false
@@ -163,6 +177,9 @@ class OrbitActivity : ComponentActivity() {
         /** What [Reminders.shouldAskHeldBack] asks about here: background use. */
         const val HELD_BACKGROUND = "background"
 
+        /** What [folder] is kept as in the saved state. */
+        const val FOLDER = "folder"
+
         // Where it is kept that the person was sent to allow all-files access once.
         const val FILES = "files"
         const val ASKED_ACCESS = "asked-all-files-access"
@@ -174,27 +191,40 @@ class OrbitActivity : ComponentActivity() {
     // reads itself: Android's own picker is one Orbit's screen reader clicks through by itself. The
     // File Manager grants the file it answers with, so no storage permission is needed.
 
-    /** Asks the File Manager for [request], then hands what was chosen to [then]; refused where it cannot be asked. */
-    private fun pick(request: FileRequest, then: (PickedFile) -> Unit) {
-        picking = then
-        val started = runCatching { FilePicker.launch(request) { picker.launch(it) } }.getOrDefault(false)
-        if (!started) {
-            picking = null
-            ui?.refuse()
+    /** Asks the File Manager for [asked]; refused where it cannot be asked. */
+    private fun pick(asked: Choosing) {
+        choosing = asked
+        val request = when (asked.what) {
+            Choosing.What.SAVE -> FileRequest(PickKind.SAVE_FILE, suggestedName = Files.stagedName(this, asked.of), startIn = folder)
+            Choosing.What.IMPORT -> FileRequest(PickKind.OPEN_FILE, extensions = asked.extensions, startIn = folder)
+            Choosing.What.FOLDER -> FileRequest(PickKind.OPEN_FOLDER, startIn = asked.current.ifEmpty { folder })
+        }
+        if (runCatching { FilePicker.launch(request) { picker.launch(it) } }.getOrDefault(false)) return
+        choosing = null
+        if (asked.what == Choosing.What.SAVE) Files.unstage(this, asked.of)
+        ui?.refuse()
+    }
+
+    /** [file], chosen for [asked]. */
+    private fun chosen(asked: Choosing, file: PickedFile) {
+        val context = applicationContext
+        val core = core ?: return
+        when (asked.what) {
+            // By its path the core writes it whole or not at all, which only all-files access allows
+            // beside any file; without it, through what the File Manager granted, for this file alone.
+            Choosing.What.SAVE -> Files.saveStaged(context, core, asked.of) { bytes ->
+                if (android.os.Environment.isExternalStorageManager()) dev.emassey0135.lumenna.app.saveFile(file.path, bytes)
+                else file.openOutput(context).use { it.write(bytes) }
+            }
+            Choosing.What.IMPORT -> Files.import(core, file.name) { file.openInput(context).use { it.readBytes() } }
+            Choosing.What.FOLDER -> core.app.send(ShellEvent.Settings(SettingsEvent.Set(asked.of, file.path)))
         }
     }
 
     /** Each file the app makes is saved where the person chooses, written off the main thread. */
-    private fun saveFile(file: SaveFile) {
-        pick(FileRequest(PickKind.SAVE_FILE, suggestedName = file.name, startIn = folder)) { chosen ->
-            val context = applicationContext
-            core?.let { core -> Files.save(core, file.name) { chosen.openOutput(context).use { it.write(file.bytes) } } }
-        }
-    }
-
-    private fun importFrom(file: PickedFile) {
-        val context = applicationContext
-        core?.let { core -> Files.import(core, file.name) { file.openInput(context).use { it.readBytes() } } }
+    private suspend fun saveFile(file: SaveFile) {
+        val core = core ?: return
+        Files.stage(this, core, file)?.let { pick(Choosing(Choosing.What.SAVE, it)) }
     }
 
     /**
@@ -205,31 +235,21 @@ class OrbitActivity : ComponentActivity() {
      * Manager granting it.
      */
     private fun chooseFolder(key: String, current: String) {
-        withFolderAccess {
-            pick(FileRequest(PickKind.OPEN_FOLDER, startIn = current.ifEmpty { folder })) { chosen ->
-                ui?.send(ShellEvent.Settings(SettingsEvent.Set(key, chosen.path)))
-            }
-        }
+        choosing = Choosing(Choosing.What.FOLDER, key, current)
+        withFolderAccess { choosing?.let(::pick) }
     }
 
-    // What waits for the person to come back from Android's all-files access screen.
-    private var afterAccess: (() -> Unit)? = null
-    private val access = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        afterAccess?.also { afterAccess = null }?.invoke()
-    }
+    // Back from Android's all-files access screen, whatever was chosen there: on with the pick.
+    private val access = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { choosing?.let(::pick) }
 
     /** Runs [then], first sending the person to allow all-files access if they never were. */
     private fun withFolderAccess(then: () -> Unit) {
         val asked = getSharedPreferences(FILES, MODE_PRIVATE)
         if (android.os.Environment.isExternalStorageManager() || asked.getBoolean(ASKED_ACCESS, false)) return then()
         asked.edit().putBoolean(ASKED_ACCESS, true).apply()
-        afterAccess = then
         val sent = runCatching {
             access.launch(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:$packageName")))
         }.isSuccess
-        if (!sent) {
-            afterAccess = null
-            then()
-        }
+        if (!sent) then()
     }
 }

@@ -15,7 +15,12 @@ import dev.emassey0135.lumenna.app.promptOf
 import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.ShellEvent
+import dev.emassey0135.lumenna.app.DetailsEvent
+import dev.emassey0135.lumenna.app.SettingsEvent
+import dev.emassey0135.lumenna.app.Typing
+import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.option
+import kotlinx.coroutines.flow.first
 import dev.emassey0135.lumenna.appWords
 
 /**
@@ -46,6 +51,9 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
     val refusals = if (asking == null) 0u else view?.refusals ?: 0u
     LaunchedEffect(asking?.number, asking?.action?.kind, asking?.action?.target, asking?.question, asking?.choices, asking?.refusal, refusals) {
         val asked = asking ?: return@LaunchedEffect
+        val to = AnswerTo(AnswerTo.What.QUESTION, asked.number.toString())
+        // Answered while the screens were closed behind the input screen, and not refused since.
+        if (asked.refusal == null && entry?.answeredAlready(to) == true) return@LaunchedEffect
         val action = asked.action
         val cancel = { app.send(ShellEvent.Cancel) }
         // Asked again after a refusal, the input screen's label says why first: on the
@@ -70,20 +78,20 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
                     // Any other is said or typed, after the usual ones.
                     val lengths = asked.lengths.map(::option) + Option("line", question.label)
                     navigator.choose(label(question.title), lengths, cancelled = cancel) { picked ->
-                        if (picked.key == "line") entry?.ask(label(question.title), cancel) { answer(Answer.Text(it)) } else answer(Answer.Text(picked.key))
+                        if (picked.key == "line") entry?.askFor(to, label(question.title), cancelled = cancel) { answer(Answer.Text(it)) } else answer(Answer.Text(picked.key))
                     }
                 } else if (asked.day != null) {
                     // A day: the line first, said or typed, then the watch's own calendar.
                     val from = asked.day
                     navigator.choose(question.title, listOf(Option("line", question.label), Option("calendar", appWords.picker.day)), cancelled = cancel) { way ->
-                        if (way.key == "calendar") calendar = from else entry?.ask(label(question.title), cancel) { answer(Answer.Text(it)) }
+                        if (way.key == "calendar") calendar = from else entry?.askFor(to, label(question.title), cancelled = cancel) { answer(Answer.Text(it)) }
                     }
                 } else if (action?.kind == ActionKind.EMOJI) {
                     // A project's emoji, from the input screen that offers the watch's emoji.
-                    entry?.askEmoji(label(question.title), cancel) { answer(Answer.Text(it)) }
+                    entry?.askFor(to, label(question.title), emoji = true, cancelled = cancel) { answer(Answer.Text(it)) }
                 } else {
                     // Backing out of the input screen gives the question up, as Cancel would.
-                    entry?.ask(label(question.title), cancel) { answer(Answer.Text(it)) }
+                    entry?.askFor(to, label(question.title), cancelled = cancel) { answer(Answer.Text(it)) }
                 }
             }
             is Question.Pick -> asked.choices?.let { offered ->
@@ -100,5 +108,38 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
                 cancelled = cancel,
             ) { picked -> answer(Answer.Picked(picked.key, null)) }
         }
+    }
+}
+
+/**
+ * Gives the app what the input screen answered ([text], null when backed out of) once Wear OS has
+ * closed the screen that asked: the question still open, quick add's line, a task's field, whose
+ * form opens on it, or a setting. A question goes with the app itself, when that was closed too.
+ */
+suspend fun deliver(core: Core, navigator: Navigator, to: AnswerTo, text: String?) {
+    val app = core.app
+    if (to.what == AnswerTo.What.QUESTION) {
+        if (app.view.value?.asking?.number?.toString() == to.of) app.send(text?.let { ShellEvent.Answer(Answer.Text(it)) } ?: ShellEvent.Cancel)
+        return
+    }
+    if (text == null) return
+    // The app may be starting: what follows needs its store read.
+    app.view.first { it?.sidebar?.isNotEmpty() == true }
+    when (to.what) {
+        AnswerTo.What.LINE -> {
+            if (app.view.value?.line == null) app.send(ShellEvent.Typing(Typing.Open))
+            val line = if (to.of.isEmpty()) text else "${to.of.trimEnd()} ${text.trim()}"
+            app.send(ShellEvent.Typing(Typing.Text(line, TextOffsets.bytes(line.length, line))))
+        }
+        AnswerTo.What.FIELD -> {
+            app.send(ShellEvent.Details(DetailsEvent.Show(to.of)))
+            app.send(ShellEvent.Details(DetailsEvent.Field(to.key, text)))
+            navigator.open(Screen.Task(to.of))
+        }
+        AnswerTo.What.SETTING -> {
+            app.send(ShellEvent.Settings(SettingsEvent.Open))
+            app.send(ShellEvent.Settings(SettingsEvent.Set(to.key, text.trim())))
+        }
+        AnswerTo.What.QUESTION -> {}
     }
 }

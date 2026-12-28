@@ -40,7 +40,10 @@ import dev.emassey0135.lumenna.Said
 import dev.emassey0135.lumenna.replan
 import dev.emassey0135.lumenna.sayInTurn
 import dev.emassey0135.lumenna.app.Place
+import androidx.compose.runtime.rememberCoroutineScope
+import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What can be shown: each screen of the app, and each list of choices it offers. */
 sealed interface Screen {
@@ -85,12 +88,21 @@ sealed interface Screen {
  */
 class Navigator(private val controller: NavHostController) {
     private val opened = mutableMapOf<String, Screen>()
-    private var next = 0
 
     fun open(screen: Screen) {
-        val route = "screen/${next++}"
+        // Never one that a stack kept from before Wear OS closed the screens still holds.
+        val route = "screen/${UUID.randomUUID()}"
         opened[route] = screen
         controller.navigate(route)
+    }
+
+    /**
+     * Back to the places when the stack is one Wear OS kept while it had the screens closed: its
+     * routes name nothing now, and each would show the places over again.
+     */
+    fun settle() {
+        val route = controller.currentBackStackEntry?.arguments?.getString("n")?.let { "screen/$it" } ?: return
+        if (route !in opened) controller.popBackStack("places", inclusive = false)
     }
 
     /** Back to the screen before. */
@@ -200,6 +212,7 @@ fun WearApp(
 ) {
     val controller = rememberSwipeDismissableNavController()
     val navigator = remember(controller) { Navigator(controller) }
+    LaunchedEffect(navigator) { navigator.settle() }
     // A reminder's notification, tapped: its task, or its block on its day, in hand, as the
     // phone opens it.
     val tapped = opened?.collectAsState()?.value
@@ -239,7 +252,8 @@ fun WearApp(
     }
     // AppScaffold shows the time at the top of every screen, as Wear OS asks of an app; each
     // screen's ScreenScaffold (`WearList`) moves it out of the way as its list scrolls.
-    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry())) {
+    val scope = rememberCoroutineScope()
+    CompositionLocalProvider(LocalTextEntry provides (entry ?: rememberSystemTextEntry { to, text -> scope.launch { deliver(core, navigator, to, text) } })) {
         AppScaffold {
             Box(Modifier.fillMaxSize()) {
                 SwipeDismissableNavHost(navController = controller, startDestination = "places") {

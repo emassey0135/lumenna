@@ -39,6 +39,7 @@ class ReminderScheduleTest {
         val cancelled = mutableListOf<String>()
         var rearm: Instant? = null
         override var armed: Set<String> = emptySet()
+        override var refillFrom: Instant? = null
         override fun set(alarm: ReminderAlarm, exact: Boolean) {
             set[alarm.id] = alarm to exact
         }
@@ -156,6 +157,35 @@ class ReminderScheduleTest {
         val alarms = Recorded()
         ReminderSchedule(core.device, alarms).arm()
         assertEquals(1, alarms.set.size)
+    }
+
+    /** An offline device never opened has only its alarms going off to set the rest. */
+    @Test
+    fun theHundredAndFirstReminderIsArmedAsTheOnesBeforeItGoOff() {
+        val (_, series) = blockIn("Deep work", 600)
+        for (minutes in 1..120) core.device.addReminderSaying(series, "${minutes}m before start")
+        val alarms = Recorded()
+        val schedule = ReminderSchedule(core.device, alarms)
+        val first = schedule.arm()
+        assertEquals("no more than Android takes at once", ReminderSchedule.MOST, first.size)
+        var going = 0
+        // Each goes off in turn, and says so, with nothing else happening.
+        while (alarms.set.size < 120 && going < first.size) schedule.refill(first[going++].at)
+        assertEquals("the last was armed while there were alarms yet to go off", 120, alarms.set.size)
+        assertTrue("$going had gone off", going < first.size)
+        assertTrue("none is taken away", alarms.cancelled.isEmpty())
+        assertEquals(120, alarms.armed.size)
+        assertEquals("and nothing is left to arm", null, alarms.refillFrom)
+    }
+
+    @Test
+    fun moreThanAHundredRemindersOfOneMomentAreAllArmed() {
+        core.device.setSetting("default-task-reminders", "at due")
+        for (number in 1..110) core.device.addTask("task $number tomorrow at 3pm")
+        val alarms = Recorded()
+        ReminderSchedule(core.device, alarms).arm()
+        assertEquals(110, alarms.set.size)
+        assertEquals(null, alarms.refillFrom)
     }
 
     @Test

@@ -26,12 +26,19 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   `Shell` from one thread of the app's, in order, what arrived together as one.
 - **A screen shows where the app goes** (`ViewModel.went`, a count): when it rises, a launch, a
   go-key, the timer's notification or a menu command has gone to a place or a day, which comes to
-  the front from under whatever was over it. A block's reminder and an overrun's Replan
-  (`ShowBlock`, `ReplanFiring`) do not raise it, so whoever sends them brings the day up itself.
+  the front from under whatever was over it, a block's reminder (`ShowBlock`) among them. An
+  overrun's Replan (`ReplanFiring`) does not raise it, so whoever sends it brings the day up itself.
 - **Turning the device closes nothing**: the phone's and the watch's activities take every
   configuration change themselves (`configChanges`), since one made anew loses text half typed and
   leaves a screen telling the app it closed. An activity Android does make again carries the intent
   it was first opened with, so what opens one is read through `Launching.unanswered`, never twice.
+- **Android may close the screens, or the whole app, behind a system screen** (a file picker, the
+  watch's input screen), so what its answer is for is saved by names alone, never as a callback: an
+  export is kept in the app's own storage (`Files.stage`) and its name in the saved state, a braille
+  device's File Manager's request is a `Choosing`, a line on the watch an `AnswerTo`. The
+  `RecreationTest`s close and make the screens again.
+- **A list's rows are keyed by `Item.key`**, never the row's id: a task is in Upcoming on the day
+  it starts and the day it is due, and Compose throws on two equal keys. The id is for its details.
 - **A row's key names its row** (`RowKeys.key`, `ShellEvent.KeyOn`): row and key in one event, so
   the app runs it on that row or refuses it, never on whatever is in hand by then.
 - **A file chosen is written and read by `Files`** (`Files.save`, `Files.import`), off the main
@@ -245,7 +252,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   front, where it syncs and pairs; it is not exclusive and `mdns-sd` binds 5353 with
   `SO_REUSEPORT`, so other apps' mDNS is unaffected. The emulator's NAT passes no multicast.
 - **Reminders are AlarmManager alarms** (`shared/Reminders.kt`, for the phone and the watch):
-  the next 48 hours of `upcoming_reminders`, at most 100, each a broadcast whose data is its
+  the next 48 hours of `upcoming_reminders`, 100 at once (and any due with the hundredth), half of
+  them gone off setting more (`ReminderSchedule.refill`), each a broadcast whose data is its
   firing (`key@occurrence`), so re-arming replaces it; what was set and is no longer listed is
   cancelled. Armed when the store changes (`Reminders.follow`, which the app's return to the
   front moves too, since it says the store changed), after `SyncWorker`'s round, on boot, an

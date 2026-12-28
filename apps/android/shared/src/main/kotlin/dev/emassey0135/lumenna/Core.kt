@@ -59,12 +59,6 @@ class Core(
     /** Whether the app is still, or not yet opened: what the tests wait on. */
     val still: Boolean get() = !appOpened || app.still
 
-    /**
-     * The file the app made, while the person chooses where it goes: kept here, since the system
-     * may close the screens with its picker in front of them.
-     */
-    var toSave: dev.emassey0135.lumenna.app.SaveFile? = null
-
     private val generation = MutableStateFlow(0L)
 
     /**

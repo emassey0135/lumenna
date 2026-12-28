@@ -229,7 +229,7 @@ internal fun ScalingLazyListScope.setting(core: Core, shown: SettingView) {
         SettingKind.TIME, SettingKind.NUMBER, SettingKind.FOLDER, SettingKind.LINE -> {
             item {
                 val said = if (setting.kind == SettingKind.TIME) Clock.time(setting.value) else setting.value
-                TextFieldButton(setting.title, said, if (setting.kind == SettingKind.TIME) timeExample else "") { set(it.trim()) }
+                TextFieldButton(setting.title, said, if (setting.kind == SettingKind.TIME) timeExample else "", to = AnswerTo(AnswerTo.What.SETTING, key = setting.key)) { set(it.trim()) }
             }
             // A time has the watch's own clock beside its line, named for the setting beneath, as
             // there are several.

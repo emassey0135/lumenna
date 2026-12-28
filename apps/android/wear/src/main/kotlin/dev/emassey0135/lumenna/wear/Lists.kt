@@ -126,7 +126,11 @@ fun PlacesScreen(core: Core, navigator: Navigator) {
                                 focus = focus,
                                 swatch = entry.swatch,
                                 emoji = entry.emoji,
-                                onClick = { navigator.open(placeScreen(kind.field0)) },
+                                onClick = {
+                                    // In hand, so what the place offers is its own though another shares its name.
+                                    app.send(ShellEvent.Hold(Side.SIDEBAR, entry.key))
+                                    navigator.open(placeScreen(kind.field0))
+                                },
                             )
                             // A heading folds what is under it when pressed.
                             is SidebarKind.Group -> Button(
@@ -242,7 +246,7 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
         finishing.forEach { (candidate, _) -> add("\u0000finishing ${candidate.text}") }
         if (list?.refusal != null) add("\u0000refusal")
         if (list != null && items.isEmpty()) add("\u0000empty")
-        items.forEach { (shown, _) -> add(shown.row.id) }
+        items.forEach { (shown, _) -> add(shown.key) }
     }
     val state = rememberScalingLazyListState()
     // TalkBack goes to the row the app moved, as on the phone.
@@ -263,14 +267,14 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
                 // device says one, a block with its times (Upcoming's).
                 val title = line?.title?.ifEmpty { null } ?: task.title
                 val offered = list?.offeredOf(shown).orEmpty()
-                val actions = app.rowActions(task.id, offered).sortedByDescending { it.primary }
+                val actions = app.rowActions(shown.key, offered).sortedByDescending { it.primary }
                 RowButton(
                     title,
                     detail = line?.detail?.ifEmpty { null },
                     state = spoken(shown, line).ifEmpty { null },
                     actions = actions,
                     onLongClick = { navigator.actions(title, actions) },
-                    key = task.id,
+                    key = shown.key,
                     focus = focus,
                     swatch = task.swatch,
                     emoji = task.emoji,
@@ -280,12 +284,12 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
                         when {
                             offered.isEmpty() -> Unit
                             task.role == "task" && place != Place.Trash -> {
-                                app.send(ShellEvent.Focus(task.id))
+                                app.send(ShellEvent.Focus(shown.key))
                                 navigator.open(Screen.Task(task.id))
                             }
                             // Its Enter, the core's: a day or a block of the days ahead shown, a
                             // task in the trash restored.
-                            else -> app.rowKeys(task.id).key("open")
+                            else -> app.rowKeys(shown.key).key("open")
                         }
                     },
                 )
@@ -293,7 +297,9 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
         }
         // A project's, label's or filter's actions, the app's, as buttons at the foot of its list.
         val heading = dev.emassey0135.lumenna.app.placeHeading(place, true).ifEmpty { null }
-        val entry = view?.sidebar.orEmpty().firstOrNull { (it.kind as? SidebarKind.Place)?.field0 == place }
+        // Of two places of one name, the one in hand: the one it was opened from.
+        val entries = view?.sidebar.orEmpty().filter { (it.kind as? SidebarKind.Place)?.field0 == place }
+        val entry = entries.firstOrNull { it.key == view?.sidebarHeld?.focus } ?: entries.firstOrNull()
         if (heading != null && entry != null) {
             item { Heading(heading) }
             entry.offered.filter { it.kind != ActionKind.EXPAND && it.kind != ActionKind.COLLAPSE }.forEach { action ->
@@ -326,7 +332,7 @@ fun BlocksScreen(core: Core, navigator: Navigator) {
         add("\u0000heading")
         shownActions(actions, emptyMap<String, Unit>()).forEach { add("\u0000${it.id}") }
         if (list != null && list.items.isEmpty()) add("\u0000empty")
-        list?.items.orEmpty().forEach { add(it.row.id) }
+        list?.items.orEmpty().forEach { add(it.key) }
     }
     val state = rememberScalingLazyListState()
     val focus = rememberLanding(core, keys) { state.scrollToItem(it) }
@@ -338,11 +344,11 @@ fun BlocksScreen(core: Core, navigator: Navigator) {
             item {
                 val row = shown.row
                 val line = lines?.list?.getOrNull(index)
-                val actions = app.rowActions(row.id, list?.offeredOf(shown).orEmpty())
+                val actions = app.rowActions(shown.key, list?.offeredOf(shown).orEmpty())
                 // Said as a task row is: when, in this watch's clock, then how long.
-                RowButton(row.title, detail = line?.detail?.ifEmpty { null }, actions = actions, onLongClick = { navigator.actions(row.title, actions) }, key = row.id, focus = focus, swatch = row.swatch, emoji = row.emoji) {
+                RowButton(row.title, detail = line?.detail?.ifEmpty { null }, actions = actions, onLongClick = { navigator.actions(row.title, actions) }, key = shown.key, focus = focus, swatch = row.swatch, emoji = row.emoji) {
                     // Its own screen is its form, for every occurrence: its Edit, on the row in hand.
-                    app.rowKeys(row.id).key("open")
+                    app.rowKeys(shown.key).key("open")
                 }
             }
         }

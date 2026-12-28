@@ -99,7 +99,7 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
     val app = core.app
     val view by app.view.collectAsState()
     // This screen's place is the app's while it is in front; back on it, the place again.
-    LaunchedEffect(screen.place) { app.send(ShellEvent.Open(screen.place)) }
+    LaunchedEffect(screen.place) { app.open(screen.place) }
     val here = view?.takeIf { it.place == screen.place }
     val list = here?.list
     val worded by app.lines.collectAsState()
@@ -164,14 +164,15 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
             core,
             shownRows(list?.items.orEmpty(), lines?.list.orEmpty()),
             list,
-            open = { row ->
+            open = { item ->
+                val row = item.row
                 if (row.role == "task" && !trash) {
-                    app.send(ShellEvent.Focus(row.id))
+                    app.send(ShellEvent.Focus(item.key))
                     navigator.push(Screen.Task(row.id))
                 } else {
                     // Its Enter, the core's: a day or a block of the days ahead shown, a task in
                     // the trash restored.
-                    app.rowKeys(row.id).key("open")
+                    app.rowKeys(item.key).key("open")
                 }
             },
             openLabelOf = { item ->
@@ -191,13 +192,13 @@ fun AppTaskRows(
     core: Core,
     items: List<Pair<Item, Line?>>,
     list: dev.emassey0135.lumenna.app.ListView?,
-    open: (RowView) -> Unit,
+    open: (Item) -> Unit,
     openLabel: String = appWords.showDetails,
     local: (dev.emassey0135.lumenna.app.Offered) -> Boolean = { false },
     openLabelOf: (Item) -> String? = { null },
 ) {
     val state = rememberLazyListState()
-    val keys = items.map { it.first.row.id }
+    val keys = items.map { it.first.key }
     val focus = rememberLanding(core, keys, state)
     LazyColumn(
         Modifier
@@ -205,7 +206,7 @@ fun AppTaskRows(
             .semantics { collectionInfo = CollectionInfo(rowCount = items.size, columnCount = 1) },
         state = state,
     ) {
-        itemsIndexed(items, key = { _, (item, _) -> item.row.id }) { index, (item, line) ->
+        itemsIndexed(items, key = { _, (item, _) -> item.key }) { index, (item, line) ->
             val row = item.row
             // A row the core offers nothing on (the time report's totals and its headings) is
             // no task and opens nothing: it is a line to read.
@@ -221,12 +222,12 @@ fun AppTaskRows(
                 heading = item.heading,
                 depth = row.depth.toInt(),
                 index = index,
-                actions = core.app.rowActions(row.id, offered, local),
-                keys = core.app.rowKeys(row.id),
-                open = { open(row) }.takeIf { offered.isNotEmpty() },
+                actions = core.app.rowActions(item.key, offered, local),
+                keys = core.app.rowKeys(item.key),
+                open = { open(item) }.takeIf { offered.isNotEmpty() },
                 openLabel = openLabelOf(item) ?: openLabel,
-                focus = focus.requester(row.id),
-                key = row.id,
+                focus = focus.requester(item.key),
+                key = item.key,
                 say = core::say,
                 swatch = row.swatch,
                 emoji = row.emoji,
