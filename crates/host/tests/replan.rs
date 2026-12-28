@@ -210,3 +210,56 @@ fn a_replan_never_moves_a_sitting_worked_on_since_it_was_proposed_nor_takes_a_ch
     let done = lumenna.apply_replan(proposal, vec![email.clone(), email.clone()], at()).unwrap();
     assert_eq!(done.change.announcement, format!("Replanned: {}", email.sentence));
 }
+
+#[test]
+fn every_replan_change_says_the_same_destination_in_the_same_clock() {
+    let study = |lumenna: &Lumenna| {
+        lumenna
+            .add_block(NewBlock {
+                title: "Study".to_owned(),
+                at: "14:00".to_owned(),
+                minutes: 120,
+                date: Some("2026-05-07".to_owned()),
+                kind: "work".to_owned(),
+                ..NewBlock::default()
+            })
+            .unwrap();
+    };
+    let said = |lumenna: &Lumenna, now: &str| {
+        [TimeStyle::TwelveHour, TimeStyle::TwentyFourHour]
+            .map(|style| lumenna.replan(style, ReplanPins::default(), Some(now.to_owned())).unwrap().announcement)
+    };
+    let sitting = |lumenna: &Lumenna, title: &str, block: &str, mins: u32| {
+        let id = lumenna.add_task(title).unwrap().affected.tasks[0].clone();
+        let series = lumenna.list_blocks().unwrap().rows.into_iter().find(|r| r.title == block).unwrap().id;
+        lumenna.assign(&id, &series, Some("2026-05-06".to_owned()), Some(mins)).unwrap();
+        id
+    };
+
+    // The second sitting split, then moved whole.
+    for (sittings, words) in [
+        ([("Essay", 20), ("Draft", 40)], "Draft keeps 20 minutes in Deep work, and the other 20 minutes move to Study tomorrow at "),
+        ([("Essay", 40), ("Email", 30)], "Email does not fit in Deep work and moves to Study tomorrow at "),
+    ] {
+        let (_directory, lumenna) = open();
+        study(&lumenna);
+        block(&lumenna, "Deep work", "work", "09:00", 60);
+        for (title, minutes) in sittings {
+            sitting(&lumenna, title, "Deep work", minutes);
+        }
+        assert_eq!(said(&lumenna, "2026-05-06T09:20"), ["2:00 PM", "14:00"].map(|at| format!("{words}{at}.")));
+    }
+
+    // Lightened, on a low day.
+    let (_directory, lumenna) = open();
+    study(&lumenna);
+    block(&lumenna, "Morning", "work", "12:00", 120);
+    lumenna.set_setting("energy-capacity", "2h").unwrap();
+    let essay = sitting(&lumenna, "Essay", "Morning", 45);
+    lumenna.edit_task(&essay, lumenna_host::TaskEdit { energy: Some("high".to_owned()), ..Default::default() }).unwrap();
+    sitting(&lumenna, "Email", "Morning", 45);
+    lumenna.check_in_energy("low", Some(NOW.to_owned())).unwrap();
+    let [twelve, twenty_four] = said(&lumenna, NOW);
+    assert!(twelve.contains("leaves Morning to lighten today") && twelve.contains("and moves to Study tomorrow at 2:00 PM"), "{twelve}");
+    assert!(twenty_four.contains("and moves to Study tomorrow at 14:00"), "{twenty_four}");
+}

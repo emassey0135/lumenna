@@ -4,7 +4,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::dayplan::SHORTEST_SITTING;
 use lumenna_core::edit::EditError;
-use lumenna_core::model::{AssignmentStatus, BlockAssignment, BlockKind, BlockSeries, ExceptionAction};
+use lumenna_core::model::{AssignmentStatus, BlockAssignment, BlockKind, BlockRef, BlockSeries, ExceptionAction};
 use lumenna_core::recur::Occurrence;
 use lumenna_core::row::{Role, Row, RowId};
 use lumenna_core::snapshot::Snapshot;
@@ -14,6 +14,18 @@ use crate::resolve;
 use crate::types::{TaskDetail, TaskShown, WorkBlock, WorkBlocks, BlockShown, CancelledBlock, Plan, PlanAssignment, PlanBlock, PlanItem, Rows, repetition_phrase};
 use crate::words::{block_details, count_line, duration, sitting_details, time_text, to_u32};
 
+
+/// The sittings in `block`, in order.
+pub(crate) fn assigned_to(snapshot: &Snapshot, block: BlockRef) -> Vec<&BlockAssignment> {
+    let mut assigned: Vec<&BlockAssignment> = snapshot.assignments.values().filter(|a| a.block_ref == block).collect();
+    assigned.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
+    assigned
+}
+
+/// The title of the task a sitting is of, which this device may not have yet.
+pub(crate) fn task_title(snapshot: &Snapshot, sitting: &BlockAssignment) -> String {
+    snapshot.tasks.get(&sitting.task_id).map_or_else(|| "(not loaded)".to_owned(), |t| t.title.clone())
+}
 
 /// A day's blocks and what is assigned to them, as it stands at `now`: what a day's screen
 /// shows and `lum plan` says.
@@ -29,12 +41,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
     for (index, occurrence) in occurrences.iter().enumerate() {
         let series = snapshot.series.get(&occurrence.series_id);
         let block_ref = series.map(|s| occurrence.block_ref(s));
-        let mut assigned: Vec<&BlockAssignment> = snapshot
-            .assignments
-            .values()
-            .filter(|a| Some(a.block_ref) == block_ref)
-            .collect();
-        assigned.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
+        let assigned = block_ref.map(|block| assigned_to(snapshot, block)).unwrap_or_default();
 
         let assignments = assigned
             .iter()
@@ -50,10 +57,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
                     row: assignment_row,
                     id: assignment.id.to_string(),
                     task: assignment.task_id.to_string(),
-                    title: snapshot
-                        .tasks
-                        .get(&assignment.task_id)
-                        .map_or_else(|| "(not loaded)".to_owned(), |t| t.title.clone()),
+                    title: task_title(snapshot, assignment),
                     status: if paused { "paused" } else { assignment.status.speech() }.to_owned(),
                     planned_mins: assignment.planned_mins,
                     minutes: elapsed.mins,

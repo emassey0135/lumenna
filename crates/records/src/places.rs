@@ -203,7 +203,8 @@ impl SidebarEntry {
         self.key.clone()
     }
 
-    /// What identifies a row of this kind, whether or not one is listed.
+    /// What identifies a row of this kind, whether or not one is listed: of the places of one
+    /// name (two devices can each make a project called Work), the first made ([`record_keys`]).
     #[must_use]
     pub fn key_of(kind: &SidebarKind) -> String {
         match kind {
@@ -211,6 +212,37 @@ impl SidebarEntry {
             SidebarKind::Place(place) => format!("place:{place:?}"),
         }
     }
+}
+
+/// The sidebar key of every project, label and saved filter listed, by its identifier. A place is
+/// named by its name, so of those sharing one (a filter its query too) the first made has the
+/// key [`SidebarEntry::key_of`] gives, as it is the one the name finds, and each other its own
+/// identifier after that: what is done to a row is done to the record it shows.
+#[must_use]
+pub fn record_keys(snapshot: &Snapshot) -> std::collections::BTreeMap<String, String> {
+    let projects = snapshot.projects.values().filter(|p| p.deleted_at.is_none()).map(|p| (p.id.to_string(), Place::Project(p.name.clone())));
+    let labels = snapshot.labels.values().filter(|l| l.deleted_at.is_none()).map(|l| (l.id.to_string(), Place::Label(l.name.clone())));
+    let filters = snapshot
+        .saved_filters
+        .values()
+        .filter(|f| f.deleted_at.is_none())
+        .map(|f| (f.id.to_string(), Place::Filter { name: f.name.clone(), query: f.query.clone() }));
+    let mut taken = std::collections::BTreeSet::new();
+    projects
+        .chain(labels)
+        .chain(filters)
+        .map(|(id, place)| {
+            let key = SidebarEntry::key_of(&SidebarKind::Place(place));
+            let key = if taken.insert(key.clone()) { key } else { format!("{key}#{id}") };
+            (id, key)
+        })
+        .collect()
+}
+
+/// Whether `key` is a sidebar row's of `place`: its own, or that of another of its name.
+#[must_use]
+pub fn is_key_of(key: &str, place: &Place) -> bool {
+    key.strip_prefix(&SidebarEntry::key_of(&SidebarKind::Place(place.clone()))).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
 }
 
 /// A place in the sidebar, with what is in it: "Work, 3 tasks".
@@ -269,12 +301,20 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
         row.value.iter().cloned().chain(row.state.iter().cloned()).collect::<Vec<_>>().join(", ")
     };
 
+    let mut keys = record_keys(snapshot);
+    let mut key_of = |entry: &mut SidebarEntry, id: &str| {
+        if let Some(key) = keys.remove(id) {
+            entry.key = key;
+        }
+    };
+
     // Upcoming beside Today, the days after it.
     let mut entries = vec![place(Place::Today, "", 0), place(Place::Upcoming, "", 0), place(Place::Tasks, "", 0)];
 
     entries.push(group(SidebarGroup::Projects, "Projects"));
     for row in crate::lists::projects(snapshot).map(|r| r.rows).unwrap_or_default() {
         let mut entry = place(Place::Project(row.title.clone()), &detail(&row), row.depth + 1);
+        key_of(&mut entry, &row.id);
         entry.archived = row.state.iter().any(|s| s == "archived");
         entry.swatch = row.swatch;
         entry.emoji = row.emoji;
@@ -285,6 +325,7 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
     entries.push(group(SidebarGroup::Labels, "Labels"));
     for row in crate::lists::labels(snapshot).map(|r| r.rows).unwrap_or_default() {
         let mut entry = place(Place::Label(row.title.clone()), &detail(&row), 1);
+        key_of(&mut entry, &row.id);
         entry.swatch = row.swatch;
         entry.actions = row.actions;
         entries.push(entry);
@@ -294,6 +335,7 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
     for filter in crate::lists::filters(snapshot).map(|f| f.filters).unwrap_or_default() {
         let detail = filter.colour.as_ref().map_or_else(|| filter.query.clone(), |colour| format!("{}, {colour}", filter.query));
         let mut entry = place(Place::Filter { name: filter.name, query: filter.query }, &detail, 1);
+        key_of(&mut entry, &filter.id);
         entry.swatch = filter.swatch;
         entry.actions = filter.actions;
         entries.push(entry);

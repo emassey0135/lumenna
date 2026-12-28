@@ -386,6 +386,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_import_caption_warns_that_existing_records_can_be_updated_from_the_file() {
+        let caption = export_caption();
+        let import = caption.split(". ").find(|sentence| sentence.contains("JSON export")).unwrap();
+        assert!(import.contains("changes what differs") && import.contains("settings"), "{caption}");
+        assert!(!import.contains("adds what this device lacks"), "{caption}");
+        let restore = caption.split(". ").find(|sentence| sentence.contains("backup")).unwrap();
+        assert!(restore.contains("adds what this device lacks"), "{caption}");
+    }
+
+    #[test]
     fn sentence_case_keeps_the_pronoun_i_and_acronyms() {
         assert_eq!(sentence_case("What Should I Work On?".to_owned()), "What should I work on?");
         assert_eq!(sentence_case("Export As JSON".to_owned()), "Export as JSON");
@@ -811,8 +821,8 @@ fn sentences(parts: &[&str]) -> String {
 /// What the Export and Import page says under its buttons.
 #[must_use]
 pub fn export_caption() -> String {
-    "An export is what you have now, with nothing from the trash. Importing a JSON export or restoring a backup adds what this \
-     device lacks and removes nothing."
+    "An export is what you have now, with nothing from the trash. Importing a JSON export changes what differs here to match \
+     it, your settings too. Restoring a backup adds what this device lacks. Neither removes anything."
         .to_owned()
 }
 

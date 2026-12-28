@@ -107,19 +107,25 @@ pub enum SearchKind {
 pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchDocument>> {
     let mut found = Vec::new();
     let facts = snapshot.facts();
-    for row in crate::lists::tasks(snapshot, "", now)?.rows {
+    for row in crate::lists::tasks_selected(snapshot, "", now)?.rows {
         if let Some(task) = row.id.parse().ok().and_then(|id| snapshot.tasks.get(&id)) {
             found.push(task_document(snapshot, &facts, task, now));
         }
     }
-    for project in snapshot.projects.values().filter(|p| p.deleted_at.is_none() && !p.archived && !p.is_inbox) {
-        found.push(named(SearchKind::Project, "project", &project.name, "Project"));
+    let projects: Vec<_> = snapshot.projects.values().filter(|p| p.deleted_at.is_none()).collect();
+    for project in projects.iter().filter(|p| !p.archived && !p.is_inbox) {
+        let launch = launch_of("project", &project.id.to_string(), &project.name, projects.iter().map(|p| p.name.as_str()));
+        found.push(named(SearchKind::Project, launch, &project.name, "Project"));
     }
-    for label in snapshot.labels.values().filter(|l| l.deleted_at.is_none()) {
-        found.push(named(SearchKind::Label, "label", &label.name, "Label"));
+    let labels: Vec<_> = snapshot.labels.values().filter(|l| l.deleted_at.is_none()).collect();
+    for label in &labels {
+        let launch = launch_of("label", &label.id.to_string(), &label.name, labels.iter().map(|l| l.name.as_str()));
+        found.push(named(SearchKind::Label, launch, &label.name, "Label"));
     }
-    for filter in snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()) {
-        found.push(SearchDocument { line: filter.query.clone(), ..named(SearchKind::Filter, "filter", &filter.name, "") });
+    let filters: Vec<_> = snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()).collect();
+    for filter in &filters {
+        let launch = launch_of("filter", &filter.id.to_string(), &filter.name, filters.iter().map(|f| f.name.as_str()));
+        found.push(named(SearchKind::Filter, launch, &filter.name, &filter.query));
     }
     for series in snapshot.series.values().filter(|s| s.deleted_at.is_none()) {
         let id = format!("block:{}", series.id);
@@ -164,7 +170,7 @@ pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<V
         return Ok(Vec::new());
     }
     let facts = snapshot.facts();
-    let mut found: Vec<SearchDocument> = crate::lists::search(snapshot, text, now)?
+    let mut found: Vec<SearchDocument> = crate::lists::search_selected(snapshot, text, now)?
         .rows
         .iter()
         .filter_map(|row| row.id.parse().ok().and_then(|id| snapshot.tasks.get(&id)))
@@ -179,9 +185,15 @@ pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<V
     Ok(found)
 }
 
-fn named(kind: SearchKind, prefix: &str, name: &str, line: &str) -> SearchDocument {
-    let id = format!("{prefix}:{name}");
-    SearchDocument { id: id.clone(), kind, title: name.to_owned(), line: line.to_owned(), keywords: Vec::new(), due: None, launch: id, task: None }
+/// What opens the record `id` called `name`: `project:<name>`, which stays its own wherever a
+/// platform keeps it, or by its identifier where another of `names`, its kind's, is the same.
+fn launch_of<'a>(prefix: &str, id: &str, name: &str, names: impl Iterator<Item = &'a str>) -> String {
+    let shared = names.filter(|other| lumenna_core::suggest::same_name(other, name)).nth(1).is_some();
+    format!("{prefix}:{}", if shared { id } else { name })
+}
+
+fn named(kind: SearchKind, launch: String, name: &str, line: &str) -> SearchDocument {
+    SearchDocument { id: launch.clone(), kind, title: name.to_owned(), line: line.to_owned(), keywords: Vec::new(), due: None, launch, task: None }
 }
 
 fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, task: &lumenna_core::model::Task, now: &ZonedDateTime) -> SearchDocument {

@@ -215,9 +215,12 @@ impl Screen {
             return None;
         }
         let store = self.store.as_ref()?;
+        // Of two of one name, the one in hand in the sidebar, else the one its name finds.
+        let held = self.sidebar_held.key.clone().filter(|held| lumenna_records::places::is_key_of(held, &place));
+        let key = held.unwrap_or_else(|| SidebarEntry::key_of(&SidebarKind::Place(place)));
         lumenna_records::places::sidebar(&store.snapshot, &store.now)
             .into_iter()
-            .find(|entry| matches!(&entry.kind, SidebarKind::Place(found) if *found == place))
+            .find(|entry| entry.key == key)
             .and_then(|entry| entry.actions.into_iter().find(|action| wanted(action)))
     }
 

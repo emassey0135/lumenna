@@ -220,11 +220,9 @@ pub fn arguments(op: &AssistantOperation, given: Vec<AutomationGiven>) -> Result
         }
         let title = &parameter.title;
         let value = match parameter.kind {
-            ParameterKind::Flag => ArgumentValue::Flag(match text.to_lowercase().as_str() {
-                "yes" | "true" | "on" | "1" => true,
-                "no" | "false" | "off" | "0" => false,
-                _ => return Err(LumennaError::new(format!("{title} takes yes or no, not {text}."))),
-            }),
+            ParameterKind::Flag => ArgumentValue::Flag(
+                crate::resolve::yes_or_no(text).map_err(|_| LumennaError::new(format!("{title} takes yes or no, not {text}.")))?,
+            ),
             ParameterKind::Priority => {
                 let number = text.strip_prefix(['p', 'P']).unwrap_or(text);
                 match number.parse::<i64>() {
@@ -232,7 +230,7 @@ pub fn arguments(op: &AssistantOperation, given: Vec<AutomationGiven>) -> Result
                     _ => return Err(LumennaError::new(format!("{title} takes 1 to 4, where 1 is highest, not {text}."))),
                 }
             }
-            ParameterKind::Minutes => match text.parse::<u32>().ok().map(Ok).unwrap_or_else(|| crate::resolve::minutes(text)) {
+            ParameterKind::Minutes => match crate::resolve::minutes(text) {
                 Ok(minutes) => ArgumentValue::Number(i64::from(minutes)),
                 Err(_) => return Err(LumennaError::new(format!("{title} takes a number of minutes, not {text}."))),
             },
@@ -527,6 +525,27 @@ pub fn automated(answer: &Assisted) -> Automated {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn automation_accepts_the_same_flags_and_lengths_as_the_shared_resolver() {
+        let op = |kind| AssistantOperation {
+            parameters: vec![crate::assistant::AssistantParameter { kind, name: "it".to_owned(), ..operation("add_task").unwrap().parameters[0].clone() }],
+            ..operation("add_task").unwrap()
+        };
+        let read = |kind, text: &str| {
+            arguments(&op(kind), vec![AutomationGiven { name: "it".to_owned(), text: text.to_owned() }]).map(|mut a| a.remove(0).value)
+        };
+        for text in ["yes", "TRUE", "On", "1", "no", "False", "off", "0", " yes ", "maybe", "y"] {
+            let shared = crate::resolve::yes_or_no(text.trim()).ok().map(ArgumentValue::Flag);
+            assert_eq!(format!("{:?}", read(ParameterKind::Flag, text).ok()), format!("{shared:?}"), "{text}");
+        }
+        for text in ["45", " 45 ", "1h30m", "1h 30m", "2h", "45 minutes", "45m tomorrow", "soon", "-5"] {
+            let shared = crate::resolve::minutes(text.trim()).ok().map(|m| ArgumentValue::Number(i64::from(m)));
+            assert_eq!(format!("{:?}", read(ParameterKind::Minutes, text).ok()), format!("{shared:?}"), "{text}");
+        }
+        assert!(read(ParameterKind::Flag, "Maybe").unwrap_err().message().ends_with("takes yes or no, not Maybe."));
+        assert!(read(ParameterKind::Minutes, "soon").unwrap_err().message().ends_with("takes a number of minutes, not soon."));
+    }
 
     #[test]
     fn the_setup_names_the_app_it_lets_run_the_action() {

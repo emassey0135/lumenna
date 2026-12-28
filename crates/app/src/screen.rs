@@ -318,7 +318,7 @@ fn beneath(view: &ViewModel, lines: &Lines) -> Shown {
             .filter(|(item, _)| !item.hidden)
             .map(|(item, line)| {
                 let offered = item.actions.iter().filter_map(|at| listed.offered.get(*at as usize).cloned()).collect();
-                (item.row.id.clone(), line.clone(), offered)
+                (item.key.clone(), line.clone(), offered)
             })
             .collect();
         return Shown::List(list(view.title.clone(), None, lines.readback.clone(), listed.empty.clone(), focus, &shown));

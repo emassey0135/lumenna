@@ -86,6 +86,7 @@ pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
     let before = task_fields(task);
     let changed = |now: &str, was: &str| now.trim() != was.trim();
     let or_none = |now: &str| if now.trim().is_empty() { "none".to_owned() } else { now.trim().to_owned() };
+    let moved = changed(&fields.project, &before.project) && !fields.project.trim().is_empty();
     let edit = TaskEdit {
         title: changed(&fields.title, &before.title).then(|| fields.title.trim().to_owned()),
         due: changed(&fields.due, &before.due).then(|| or_none(&fields.due)),
@@ -100,9 +101,10 @@ pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
         emoji: changed(&fields.emoji, &before.emoji).then(|| or_none(&fields.emoji)),
         notes: (fields.notes != before.notes).then(|| fields.notes.clone()),
         notes_from: (fields.notes != before.notes).then_some(before.notes),
-        project: (changed(&fields.project, &before.project) && !fields.project.trim().is_empty())
-            .then(|| fields.project.trim().to_owned()),
-        section: changed(&fields.section, &before.section).then(|| or_none(&fields.section)),
+        project: moved.then(|| fields.project.trim().to_owned()),
+        // Another project's section is another section, though it has the same name.
+        section: (changed(&fields.section, &before.section) || (moved && !fields.section.trim().is_empty()))
+            .then(|| or_none(&fields.section)),
         labels: (label_names(&fields.labels) != label_names(&before.labels)).then(|| label_names(&fields.labels)),
     };
     (edit != TaskEdit::default()).then_some(edit)
@@ -369,6 +371,19 @@ pub fn parse_weight(text: String) -> Result<Weight> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_between_projects_keeps_the_new_section_even_when_its_name_is_the_same() {
+        let mut under = task();
+        under.section = Some("Drafts".to_owned());
+        let fields = TaskFields { project: "Home".to_owned(), ..task_fields(under.clone()) };
+        let edit = task_edit(under.clone(), fields).unwrap();
+        assert_eq!((edit.project.as_deref(), edit.section.as_deref()), (Some("Home"), Some("Drafts")));
+        let none = TaskFields { project: "Home".to_owned(), section: String::new(), ..task_fields(under.clone()) };
+        assert_eq!(task_edit(under.clone(), none).unwrap().section.as_deref(), Some("none"));
+        let none_before = TaskFields { project: "Home".to_owned(), ..task_fields(task()) };
+        assert_eq!(task_edit(task(), none_before).unwrap().section, None, "under none before and after");
+    }
 
     fn task() -> TaskDetail {
         TaskDetail {

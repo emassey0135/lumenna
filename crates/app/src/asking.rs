@@ -156,7 +156,7 @@ impl Lumenna {
                 });
                 let Some(name) = name else { return refused(lumenna_records::no_longer_here()) };
                 model.open = None;
-                model.go(Place::Project(name));
+                model.go_to(Place::Project(name), &action.target);
                 return render();
             }
             // Folding is the app's: nothing stored changes.
