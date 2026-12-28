@@ -27,6 +27,22 @@ case $filter in *[!A-Za-z0-9_:]*) echo "error: a test's name is letters, digits 
 exec 9> "${TMPDIR:-/tmp}/lumenna-windows-vm.lock"
 lockf -s -t 0 9 || { echo "error: another run has the test VM" >&2; exit 1; }
 
+# Runs a script in a VM, what it says going to a log. Parallels now and then refuses to run anything
+# (PrlJob_…: Invalid argument) and takes the same a moment later: tried again only where the script
+# never said it started.
+guest_run() {
+  local vm=$1 log=$2 status
+  shift 2
+  for _ in 1 2 3 4 5; do
+    status=0
+    prlctl exec "$vm" --current-user "$@" > "$log" 2>&1 || status=$?
+    grep -q '^started' "$log" && return "$status"
+    grep -q '^PrlJob_' "$log" || return "$status"
+    sleep 5
+  done
+  return "$status"
+}
+
 # What git sees here, as a commit on no branch, for the VM to fetch from the shared home folder.
 index=$(mktemp -u)
 cp "$(git rev-parse --git-path index)" "$index"
@@ -43,6 +59,7 @@ shared=${shared//\//\\}
 from='//Mac/Home'$(cd "$(git rev-parse --git-common-dir)" && pwd | sed "s|^$HOME||")
 sed 's/$/\r/' > "$work/build.cmd" <<EOF
 @echo off
+echo started
 setlocal
 rem ring's C is built by Visual Studio's ARM64 clang.
 for /d %%d in ("C:\\Program Files\\Microsoft Visual Studio\\*") do for /d %%e in ("%%d\\*") do if exist "%%e\\VC\\Tools\\Llvm\\ARM64\\bin\\clang.exe" set "PATH=%%e\\VC\\Tools\\Llvm\\ARM64\\bin;%PATH%"
@@ -51,13 +68,13 @@ cd /d $guest || exit /b 1
 git -c safe.directory=* fetch -q --no-tags --depth 1 "$from" refs/lumenna/windows-vm || exit /b 1
 git -c core.longpaths=true checkout -q -f --detach FETCH_HEAD || exit /b 1
 cargo build -q -p lumenna-cli --bin lum || exit /b 1
-cargo test -p lumenna-windows --test ui --no-run --message-format=json > target\\ui-tests.json || exit /b 1
+cargo test -p lumenna-windows --test ui --no-run --message-format=json-render-diagnostics > target\\ui-tests.json || exit /b 1
 copy /y target\\ui-tests.json "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
 copy /y target\\debug\\lum.exe "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
 copy /y target\\debug\\lumenna.exe "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
 for /f "usebackq delims=" %%f in (\`powershell -NoProfile -Command "(Get-Content target\\ui-tests.json | ConvertFrom-Json | Where-Object { \$_.executable -and \$_.target.name -eq 'ui' }).executable"\`) do copy /y "%%f" "$shared\\target\\windows-vm\\payload\\ui.exe" > nul || exit /b 1
 EOF
-if ! prlctl exec "$build_vm" --current-user "$shared\\target\\windows-vm\\build.cmd" > "$work/build.log" 2>&1; then
+if ! guest_run "$build_vm" "$work/build.log" "$shared\\target\\windows-vm\\build.cmd"; then
   grep -A12 -E '^error' "$work/build.log" >&2 || tail -20 "$work/build.log" >&2
   exit 1
 fi
@@ -66,6 +83,7 @@ fi
 # In the test VM the two programs go where they were built: that path is compiled into the tests.
 sed 's/$/\r/' > "$payload/run.cmd" <<EOF
 @echo off
+echo started
 mkdir $guest\\target\\debug 2> nul
 copy /y %~dp0*.exe $guest\\target\\debug\\ > nul || exit /b 1
 cd /d $guest
@@ -93,7 +111,7 @@ done
 [ -n "$ready" ] || { echo "error: $test_vm did not come up signed in, with the shared folder" >&2; exit 1; }
 
 status=0
-prlctl exec "$test_vm" --current-user cmd /c '\\Mac\payload\run.cmd' > "$work/test.log" 2>&1 || status=$?
+guest_run "$test_vm" "$work/test.log" cmd /c '\\Mac\payload\run.cmd' || status=$?
 tr -d '\r' < "$work/test.log" | grep -E '^test |panicked at|^test result|^error' || tail -20 "$work/test.log"
 echo "log: $PWD/$work/test.log"
 exit "$status"
