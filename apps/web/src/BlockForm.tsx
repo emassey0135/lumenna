@@ -5,7 +5,6 @@
 // behaves. Which fields show, what saving sends (only what changed) and what is refused are the
 // app's; a refusal keeps the form open with the reason in it.
 
-import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Button,
@@ -30,6 +29,7 @@ import { CompletingField } from "./Completing";
 import { DayPicker, TimePicker } from "./Pickers";
 import { send } from "./session";
 import { SwatchMark } from "./Swatch";
+import { useTyped } from "./typed";
 import { words } from "./words";
 
 /**
@@ -41,32 +41,25 @@ function fieldOf(key: string): string {
 }
 
 /** Where the block form is shown: rendered once, in the app, while the app has one open. */
-export function BlockForms(props: { form: BlockFormView | null }) {
+export function BlockForms(props: { form: BlockFormView | null; refusals: number }) {
   return (
     <Modal isDismissable isOpen={props.form !== null} onOpenChange={(isOpen) => !isOpen && void send({ tag: "Block", value0: { tag: "Cancel" } })}>
-      {props.form && <Form form={props.form} />}
+      {props.form && <Form form={props.form} refusals={props.refusals} />}
     </Modal>
   );
 }
 
-function Form(props: { form: BlockFormView }) {
+/** What the form's fields hold, the day among them. */
+const valuesOf = (form: BlockFormView) => ({ ...form.values, date: form.date });
+
+function Form(props: { form: BlockFormView; refusals: number }) {
   const { form } = props;
-  // What each field shows, set at once as typed; the app's form is the same a moment later, and
-  // replaces it when it says otherwise (a kind's flags, the start a new day brings). While typing
-  // is on its way, an answer for earlier typing is not shown.
-  const [values, setValues] = useState({ ...form.values, date: form.date });
-  const pending = useRef(0);
-  useEffect(() => {
-    if (pending.current === 0) setValues({ ...form.values, date: form.date });
-  }, [JSON.stringify(form.values), form.date]);
+  // The app's form as it is typed, which the app changes too: a kind's flags, the start a new day
+  // brings.
+  const [values, type] = useTyped(valuesOf(form), (screen) => (screen.blockForm ? valuesOf(screen.blockForm) : undefined));
 
   const set = (key: string, value: string | boolean) => {
-    setValues((now) => ({ ...now, [key]: value }));
-    pending.current++;
-    void send({ tag: "Block", value0: { tag: "Field", key, value: String(value) } }).then((turn) => {
-      // The last answer is the form as all the typing left it, a kind's flags included.
-      if (--pending.current === 0 && turn.screen.blockForm) setValues({ ...turn.screen.blockForm.values, date: turn.screen.blockForm.date });
-    });
+    void type((now) => ({ ...now, [fieldOf(key)]: value }), send({ tag: "Block", value0: { tag: "Field", key, value: String(value) } }));
   };
 
   // Saved, the form closes, focus goes to the block and it is said, as every turn is; refused,
@@ -168,7 +161,8 @@ function Form(props: { form: BlockFormView }) {
           ))}
         </div>
         {form.refusal && (
-          <p role="alert" className="problem">
+          // Refused again for the same reason, it is another alert, which is said again.
+          <p key={props.refusals} role="alert" className="problem">
             {form.refusal}
           </p>
         )}

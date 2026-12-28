@@ -13,6 +13,7 @@ import type { Offered, ShownLine } from "./core";
 import { Syntax } from "./core";
 import { CompletingField } from "./Completing";
 import { send, typed } from "./session";
+import { useTyped } from "./typed";
 import { words } from "./words";
 
 /** Quick add, open while the app has a line, and from the moment it is asked for (`opening`), so
@@ -39,25 +40,13 @@ export function QuickAdd(props: { line: ShownLine | null; opening: boolean; onCl
 }
 
 function Line(props: { line: ShownLine | null; close: () => void }) {
-  // What the field shows, set at once as typed so the caret stays put; the app's line is the same
-  // a moment later. While typing is on its way, an answer for earlier typing is not shown.
-  const [text, setText] = useState(props.line?.text ?? "");
-  const pending = useRef(0);
+  const [text, type] = useTyped(props.line?.text ?? "", (screen) => screen.line?.text);
   const input = useRef<HTMLInputElement | null>(null);
   const line = props.line;
 
-  useEffect(() => {
-    if (line && pending.current === 0) setText(line.text);
-  }, [line?.text]);
-
   /** Tells the app the line and where the cursor is, which decides its readback and what fits
    * there. */
-  const tell = (value: string, cursor = input.current?.selectionStart ?? value.length) => {
-    pending.current++;
-    return typed(value, cursor).finally(() => {
-      pending.current--;
-    });
-  };
+  const tell = (value: string, cursor = input.current?.selectionStart ?? value.length) => type(value, typed(value, cursor));
 
   /** What fits at the cursor: the app's offer for the line as it is now, worded as its lines
    * are ("Inbox, project"). */
@@ -89,10 +78,7 @@ function Line(props: { line: ShownLine | null; close: () => void }) {
           label={said.label}
           syntax={Syntax.QuickAdd}
           value={text}
-          onChange={(value) => {
-            setText(value);
-            void tell(value);
-          }}
+          onChange={(value) => void tell(value)}
           offers={offers}
           hint={said.hint}
           placeholder={said.example}

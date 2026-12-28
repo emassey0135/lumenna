@@ -80,8 +80,9 @@ export function Questions(props: { asking: ShownAsking | null; form: (action: Ac
 
   if (!asking || asking.question.tag === "Form" || asking.question.tag === "Immediate") return null;
   const question = asking.question;
-  // A new question is a new dialog, so what was typed in the last one does not carry over.
-  const key = JSON.stringify([asking.action?.kind, asking.action?.target, question]);
+  // A new question is a new dialog, so what was typed in the last one does not carry over; the
+  // same one refused keeps its number, and its typing.
+  const key = asking.number;
 
   if (question.tag === "Confirm" || question.tag === "Choose") {
     const answers = question.tag === "Confirm" ? [{ id: "yes", title: question.yes }] : question.answers;
@@ -227,7 +228,7 @@ function PickQuestion(props: { heading: string; items: ShownChoice[]; count: str
               {(item: ShownChoice) => (
                 <ListBoxItem
                   textValue={item.text}
-                  aria-label={item.level ? `${item.text}, ${item.level}` : undefined}
+                  aria-label={item.said === item.text ? undefined : item.said}
                   style={{ paddingInlineStart: `${0.5 + (item.depth ?? 0)}em` }}
                 >
                   <SwatchMark swatch={item.swatch} />

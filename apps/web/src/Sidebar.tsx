@@ -11,7 +11,7 @@ import { Button, Collection, Tree, TreeItem, TreeItemContent } from "react-aria-
 import type { Key, Selection } from "react-aria-components";
 import type { ShortAction, SidebarEntry, Place } from "./core";
 import { ActionKind, Side } from "./core";
-import { actOn, byKind, isDelete, keyPressed, rowHeld } from "./actions";
+import { actOn, byKind, isDelete, keyOn, rowHeld } from "./actions";
 import { rowKey } from "./landing";
 import { asksForMenu, RowMenu } from "./RowMenu";
 import { send } from "./session";
@@ -82,7 +82,7 @@ export function Sidebar(props: {
       // Delete here does what it does in every other list, the core's, on the row held here.
       event.preventDefault();
       event.stopPropagation();
-      void send({ tag: "Hold", value0: Side.Sidebar, value1: key(at) }).then(() => send(keyPressed("delete")));
+      void send(keyOn(rowHeld(Side.Sidebar, key(at)), "delete"));
     }
   };
 

@@ -11,16 +11,16 @@ import { BlockForms } from "./BlockForm";
 import { Blocks } from "./Blocks";
 import { core } from "./core";
 import type { Place } from "./core";
-import { ActionKind, DayMove } from "./core";
+import { ActionKind } from "./core";
 import { Day } from "./Day";
 import { KeyboardShortcuts, asksForKeys, commandFor } from "./Keys";
-import { defer, focusIn, movePane, runCommand, useCommand } from "./commands";
+import { defer, movePane, runCommand, useCommand } from "./commands";
 import { Details } from "./Details";
 import type { DetailsHandle } from "./Details";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderLists, RemindersDue, useDelivery } from "./Reminders";
 import { say, useSaid } from "./say";
-import { refresh, send, settled, start, useScreen } from "./session";
+import { onStopped, refresh, send, settled, start, useScreen } from "./session";
 import { PairingQuestion } from "./Devices";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
@@ -41,12 +41,32 @@ function launchFromAddress(): void {
   if (id === null) return;
   address.searchParams.delete("launch");
   history.replaceState(history.state, "", address);
-  void send({ tag: "Launch", value0: id }, { land: true });
+  void send({ tag: "Launch", value0: id });
 }
+
+/** The shared commands that are the app's whole, whatever place is shown: each goes to it as its key. */
+const APPS_OWN = [
+  "go-today",
+  "go-upcoming",
+  "go-tasks",
+  "go-blocks",
+  "go-trash",
+  "go-history",
+  "go-review",
+  "go-report",
+  "previous-day",
+  "next-day",
+  "go-to-now",
+  "go-to-day",
+  "time-left",
+  "energy-today",
+  "sync-now",
+];
 
 export function App() {
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<string | undefined>();
+  const [stopped, setStopped] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   // The core's words once its module has loaded, which may be before the store opens or fails to.
   const [said, setSaid] = useState<Words | undefined>();
@@ -63,6 +83,7 @@ export function App() {
   useEffect(() => {
     // The words need the core's module, not the store, so even a tab waiting on another's says
     // the core's.
+    onStopped(() => setStopped(true));
     const read = loadWords();
     void read.then(() => setSaid(words()), () => undefined);
     // In a local-first app the browser may hold changes that are nowhere else yet: storage it
@@ -89,6 +110,20 @@ export function App() {
     if (!("setAppBadge" in navigator)) return;
     void (dueCount > 0 ? navigator.setAppBadge(dueCount) : navigator.clearAppBadge()).catch(() => undefined);
   }, [dueCount]);
+
+  // The timer running, in the page's title: seen and asked for from any place, and from another
+  // tab, as a tray or a menu bar item shows it on a desktop.
+  const [timer, setTimer] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const look = () => void core.timerLine().then(setTimer, () => undefined);
+    look();
+    const looking = setInterval(look, 10_000);
+    return () => clearInterval(looking);
+  }, [ready, screen?.landing]);
+  useEffect(() => {
+    if (said) document.title = timer ? `${timer} – ${said.metadata.name}` : said.metadata.name;
+  }, [timer, said]);
 
   // The app takes in whatever moved — another tab, `lum`, a sync, a minute — and draws it. One
   // tick with the worker at a time: a clock that jumps (a laptop waking, a test's) fires a burst
@@ -161,24 +196,8 @@ export function App() {
     return () => window.removeEventListener("keydown", keys, true);
   }, [ready]);
 
-  // Goes to a place, focus on its list once it has drawn.
-  const focusMain = useRef(false);
-  const goTo = (to: Place) => {
-    if (to === place) {
-      focusIn(".app > main", false);
-      return;
-    }
-    focusMain.current = true;
-    void send({ tag: "Open", value0: to });
-  };
-  useEffect(() => {
-    if (!focusMain.current) return;
-    focusMain.current = false;
-    focusIn(".app > main", false);
-  }, [screen?.place]);
   // Goes to `to` first, where the screen there runs command `id`.
   const thenRun = (to: Place, id: string) => {
-    focusMain.current = false;
     defer(id);
     void send({ tag: "Open", value0: to });
   };
@@ -207,39 +226,35 @@ export function App() {
   useCommand("settings", openSettings, -1);
   // The keyboard help, which the core marks the shell's own to show.
   useCommand("keyboard-help", () => setKeysOpen(true), -1);
-  useCommand(
-    "sync-now",
-    () =>
-      void send({ tag: "Devices", value0: { tag: "SyncNow" } }),
-    -1,
-  );
   useCommand("filter", () => thenRun({ tag: "Tasks" }, "filter"), -1);
-  useCommand("go-today", () => goTo({ tag: "Today" }), -1);
-  useCommand("go-upcoming", () => goTo({ tag: "Upcoming" }), -1);
-  useCommand("go-tasks", () => goTo({ tag: "Tasks" }), -1);
-  useCommand("go-blocks", () => goTo({ tag: "Blocks" }), -1);
-  useCommand("go-trash", () => goTo({ tag: "Trash" }), -1);
-  useCommand("go-history", () => goTo({ tag: "History" }), -1);
-  useCommand("go-review", () => goTo({ tag: "Review" }), -1);
-  useCommand("go-report", () => goTo({ tag: "Report" }), -1);
-  // What the timer has left, said from anywhere: the app's own, as Today's button sends it.
-  useCommand("time-left", () => void send(keyPressed("time-left")), -1);
-  // The day's energy check-in, from anywhere: the app goes to today and asks it.
-  useCommand("energy-today", () => void send(keyPressed("energy-today"), { land: true }), -1);
+  // The app's own, from anywhere: a place or a day gone to, where focus lands in its list
+  // (`went`, session.ts), what the timer has left, the day's energy check-in, a sync.
+  for (const id of APPS_OWN) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- a fixed list, called in the same order every time
+    useCommand(id, () => void send(keyPressed(id)), -1);
+  }
   useCommand("next-pane", () => movePane(1), -1);
   useCommand("previous-pane", () => movePane(-1), -1);
-  // The day's commands go to the day from any place: the app moves there itself.
-  const dayFrom = (step: DayMove) => () => void send({ tag: "Day", value0: step }, { land: true });
-  useCommand("previous-day", dayFrom(DayMove.Previous), -1);
-  useCommand("next-day", dayFrom(DayMove.Next), -1);
-  useCommand("go-to-now", dayFrom(DayMove.Now), -1);
-  useCommand("go-to-day", dayFrom(DayMove.Ask), -1);
   // With no task in hand anywhere, nothing runs them: the details' own words say so.
   for (const id of ["mark-done", "save-task", "put-in-block", "move-to-project"]) {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- a fixed list, called in the same order every time
     useCommand(id, () => say(words().details.none), -1);
   }
 
+  // The core stopped: nothing typed from here on would be kept, so nothing is left to type in.
+  if (stopped && said) {
+    return (
+      <main className="app">
+        <h1>{said.metadata.name}</h1>
+        <p role="alert">{said.stoppedResponding}</p>
+        <div className="buttons">
+          <Button autoFocus onPress={() => location.reload()}>
+            {said.startAgain}
+          </Button>
+        </div>
+      </main>
+    );
+  }
   if (failure) {
     return (
       <main className="app">
@@ -307,7 +322,7 @@ export function App() {
         }}
       />
       <Proposals proposal={screen.proposal} />
-      <BlockForms form={screen.blockForm} />
+      <BlockForms form={screen.blockForm} refusals={screen.refusals} />
       <QuickAdd line={screen.line} opening={opening} onClose={() => setOpening(false)} />
     </div>
   );

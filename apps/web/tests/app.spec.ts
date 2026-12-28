@@ -192,6 +192,42 @@ test("a row's check box marks it done at a click, and is no part of what a scree
   await expect(tasks.getByRole("row", { name: /^Call Sam/ })).toBeFocused();
 });
 
+test("Escape from Go to day leaves focus where it goes next: a later save stays in the details", async ({ page }) => {
+  await open(page);
+  await add(page, "Buy milk");
+  await page.getByRole("main").getByRole("row", { name: /^Buy milk/ }).focus();
+  await page.keyboard.press("Alt+Shift+KeyG");
+  await expect(page.getByRole("dialog", { name: /day/i })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const title = page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Title" });
+  await title.fill("Buy oat milk");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main").getByRole("row", { name: /^Buy oat milk/ })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(title).toBeFocused();
+});
+
+test("a core that stops says so, with a button that starts it again", async ({ page }) => {
+  // The module trapping in the middle of a task: the call never returns, and only the worker
+  // hears of it.
+  await page.route(/\/src\/worker\.ts/, async (route) => {
+    const response = await route.fetch();
+    const shim =
+      `self.addEventListener("message",(event)=>{if(JSON.stringify(event.data??null).includes("trap")){` +
+      `event.stopImmediatePropagation();void Promise.reject(new WebAssembly.RuntimeError("unreachable"));}});\n`;
+    await route.fulfill({ response, body: shim + (await response.text()) });
+  });
+  await open(page);
+  await add(page, "Buy milk");
+  await page.getByRole("combobox", { name: "Filter" }).fill("trap");
+  await expect(page.getByRole("alert")).toHaveText("Lumenna stopped responding");
+  const again = page.getByRole("button", { name: "Start again" });
+  await expect(again).toBeFocused();
+  await again.click();
+  await expect(page.getByRole("main").getByRole("row", { name: /^Buy milk/ })).toBeVisible({ timeout: 30_000 });
+});
+
 test("the row in hand is not said to be selected again each time the screen is drawn", async ({ page }) => {
   await open(page);
   await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Blocks/ }).click();

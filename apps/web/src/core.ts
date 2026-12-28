@@ -2,10 +2,18 @@
 
 import * as Comlink from "comlink";
 import type { Api } from "./worker";
+import { STOPPED } from "./stopped";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
 
 export const core: Comlink.Remote<Api> = Comlink.wrap<Api>(worker);
+
+/** Calls `then` if the core stops: the worker heard its module trap (`STOPPED`, which Comlink
+ * passes over), or it could not be loaded, an event that carries no message. */
+export function whenStopped(then: () => void): void {
+  worker.addEventListener("message", (event) => event.data === STOPPED && then());
+  worker.addEventListener("error", (event) => event.message || then());
+}
 
 export type { FixedWords, Offered, Said, Screen, Shown, ShownDay, ShownDayItem, ShownDetails, ShownAsking, ShownChoice, ShownDevice, ShownItem, ShownLine, ShownReminders } from "./worker";
 export type {

@@ -12,15 +12,14 @@
 // Delete deletes it; on free time, Enter adds a block there; on a cancelled day, Enter restores it.
 
 import { useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
 import { Button, Collection, Toolbar, Tree, TreeItem, TreeItemContent } from "react-aria-components";
-import type { Key, Selection } from "react-aria-components";
+import type { Key } from "react-aria-components";
 import type { Screen, ShellEvent, ShownDayItem } from "./core";
-import { ActionKind, DayKind, DayMove } from "./core";
-import { actOn, byKind, keyPressed, rowShown, sharedKey } from "./actions";
+import { ActionKind, DayKind } from "./core";
+import { actOn, byKind, rowShown } from "./actions";
 import { useCommand } from "./commands";
-import { rowKey } from "./landing";
-import { asksForMenu, RowMenu } from "./RowMenu";
+import { RowMenu } from "./RowMenu";
+import { useRows } from "./rows";
 import { send } from "./session";
 import { nest } from "./tree";
 import type { Node } from "./tree";
@@ -44,13 +43,10 @@ export function Day(props: { screen: Screen }) {
   const day = props.screen.day;
   const items = useMemo(() => day?.items ?? [], [day]);
   const tree = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState(false);
+  const rows = useRows(props.screen.focus, (key) => items.some((item) => item.key === key));
   const [dayMenu, setDayMenu] = useState(false);
   const nodes = useMemo(() => nest(items, (item) => item.key, (item) => item.depth), [items]);
   const expanded = useMemo(() => new Set<Key>(items.filter((i) => i.expanded).map((i) => i.key)), [items]);
-  // The same keys while the row in hand is the same: a new array each time is a new selection
-  // to React Aria, which says "… selected" for each while the tree has focus.
-  const selected = useMemo(() => (props.screen.focus ? [props.screen.focus] : []), [props.screen.focus]);
   const inHand = items.find((item) => item.key === props.screen.focus);
 
   const addBlock = () => void send({ tag: "Block", value0: { tag: "New", start: null, minutes: null } });
@@ -58,50 +54,7 @@ export function Day(props: { screen: Screen }) {
   /** Sends `event`; what comes back lands focus and is said as every turn is (session.ts). */
   const act = (event: ShellEvent) => void send(event);
 
-  const move = (step: DayMove) => act({ tag: "Day", value0: step });
-
-  // The Day menu's commands: each goes to the day first, from wherever it is pressed.
-  useCommand("previous-day", () => move(DayMove.Previous));
-  useCommand("next-day", () => move(DayMove.Next));
-  useCommand("go-to-day", () => move(DayMove.Ask));
-  useCommand("go-to-now", () => move(DayMove.Now));
   useCommand("new-block", addBlock);
-
-  /** Runs the shared table's command `command` on the row `key`, with that row in hand: Enter is
-   *  `open`, what the row is for, the core's. */
-  const onRow = async (key: string, command: string) => {
-    await send({ tag: "Focus", value0: key });
-    act(keyPressed(command));
-  };
-
-  const keysDown = (event: KeyboardEvent) => {
-    const key = rowKey(event);
-    const at = items.find((item) => item.key === key);
-    if (!at) return;
-    if (asksForMenu(event)) {
-      event.preventDefault();
-      void send({ tag: "Focus", value0: at.key }).then(() => setMenu(true));
-      return;
-    }
-    const pressed = sharedKey(event);
-    if (!pressed) return;
-    event.preventDefault();
-    event.stopPropagation();
-    void send({ tag: "Focus", value0: at.key }).then(() => act(keyPressed(pressed)));
-  };
-
-  const rightClick = (event: MouseEvent) => {
-    const key = rowKey(event);
-    if (!key) return;
-    event.preventDefault();
-    void send({ tag: "Focus", value0: key }).then(() => setMenu(true));
-  };
-
-  const chosen = (selection: Selection) => {
-    if (selection === "all") return;
-    const [key] = [...selection];
-    if (key !== undefined) void send({ tag: "Focus", value0: String(key) });
-  };
 
   // Left and Right fold a block: its own Expand or Collapse, run through the app.
   const fold = (open: Set<Key>) => {
@@ -125,22 +78,16 @@ export function Day(props: { screen: Screen }) {
           isOpen={dayMenu}
           onOpenChange={setDayMenu}
         />
-        <RowMenu actions={inHand?.offered ?? []} onAction={(action) => inHand && act(actOn(rowShown(inHand.key), action))} isOpen={menu} onOpenChange={setMenu} />
+        <RowMenu actions={inHand?.offered ?? []} onAction={(action) => inHand && act(actOn(rowShown(inHand.key), action))} isOpen={rows.menu} onOpenChange={rows.setMenu} />
       </Toolbar>
-      {/* Space and Delete are caught on the way down, before the tree takes Space for selection. */}
-      <div onKeyDownCapture={keysDown} onContextMenu={rightClick}>
+      <div {...rows.around}>
         <Tree
           ref={tree}
           aria-label={words().theDay}
           items={nodes}
-          selectionMode="single"
-          selectionBehavior="replace"
-          disallowEmptySelection
-          selectedKeys={selected}
-          onSelectionChange={chosen}
+          {...rows.tree}
           expandedKeys={expanded}
           onExpandedChange={fold}
-          onAction={(key) => void onRow(String(key), "open")}
         >
           {function item(node: Node<ShownDayItem>) {
             return (

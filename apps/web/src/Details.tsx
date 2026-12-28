@@ -5,7 +5,7 @@
 // fields that changed against the task as it was when the typing began, so a concurrent edit to
 // another field on another device is not reverted.
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef } from "react";
 import {
   Button,
   Form,
@@ -25,6 +25,7 @@ import { useCommand } from "./commands";
 import type { FormField, Screen, ShellEvent, TaskFields } from "./core";
 import { FieldKind } from "./core";
 import { send } from "./session";
+import { useTyped } from "./typed";
 import { words } from "./words";
 
 export interface DetailsHandle {
@@ -35,18 +36,9 @@ export interface DetailsHandle {
 export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function Details(props, ref) {
   const details = props.screen.details;
   const title = useRef<HTMLInputElement>(null);
-  // What each field shows, set at once as typed so the caret stays put; the app's draft is the
-  // same a moment later, and replaces it whenever it says otherwise (another task, a save, the
-  // store moving while nothing is typed).
-  const [fields, setFields] = useState<TaskFields | undefined>(details?.fields);
-  // Typing sent and not yet answered: an answer for earlier typing would undo later typing.
-  const pending = useRef(0);
-  const shownTask = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const another = shownTask.current !== details?.task.id;
-    shownTask.current = details?.task.id;
-    if (another || pending.current === 0) setFields(details?.fields);
-  }, [JSON.stringify(details?.fields), details?.task.id]);
+  // The app's draft as it is typed; another task's, or the store's moving while nothing is typed,
+  // replaces it.
+  const [fields, type] = useTyped<TaskFields | undefined>(details?.fields, (screen) => screen.details?.fields, details?.task.id);
 
   useImperativeHandle(ref, () => ({ focus: () => (title.current ?? undefined)?.focus() }));
 
@@ -73,15 +65,10 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
   if (!details || !fields) {
     return <p className="quiet">{said.none}</p>;
   }
-  const { task, projects, projectLevels, form } = details;
+  const { task, projects, projectLines, form } = details;
 
   const set = (key: keyof TaskFields, value: string | number) => {
-    setFields({ ...fields, [key]: value });
-    pending.current++;
-    void send({ tag: "Details", value0: { tag: "Field", key, value: String(value) } }).then((turn) => {
-      // The last answer is the form as all the typing left it.
-      if (--pending.current === 0 && turn.screen.details) setFields(turn.screen.details.fields);
-    });
+    void type((now) => now && { ...now, [key]: value }, send({ tag: "Details", value0: { tag: "Field", key, value: String(value) } }));
   };
 
   // Each field as the core describes it. The title is one line, so Enter saves; the project
@@ -96,19 +83,19 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
       </Text>
     );
     if (field.kind === FieldKind.Choice) {
-      const items: { id: string | number; title: string; depth: number; level: string | null }[] =
+      const items: { id: string | number; title: string; depth: number; said: string }[] =
         key === "project"
           ? [
-              ...projects.map((option, index) => ({ id: option.id, title: option.title, depth: option.depth ?? 0, level: projectLevels[index] ?? null })),
+              ...projects.map((option, index) => ({ id: option.id, title: option.title, depth: option.depth ?? 0, said: projectLines[index] ?? option.title })),
               // An archived project is offered to no task, but the one this task is in stays
               // its value until another is chosen.
-              ...(projects.some((option) => option.id === fields.project) ? [] : [{ id: fields.project, title: fields.project, depth: 0, level: null }]),
+              ...(projects.some((option) => option.id === fields.project) ? [] : [{ id: fields.project, title: fields.project, depth: 0, said: fields.project }]),
             ]
           : (field.options ?? []).map((option) => ({
               id: key === "priority" ? Number(option.id) : option.id,
               title: option.title,
               depth: 0,
-              level: null,
+              said: option.title,
             }));
       return (
         <Select key={field.key} className="field" value={fields[key]} onChange={(chosen) => set(key, key === "priority" ? Number(chosen) : String(chosen))}>
@@ -123,7 +110,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
                 <ListBoxItem
                   id={item.id}
                   textValue={item.title}
-                  aria-label={item.level ? `${item.title}, ${item.level}` : undefined}
+                  aria-label={item.said === item.title ? undefined : item.said}
                   style={item.depth > 0 ? { paddingInlineStart: `${item.depth * 1.25 + 0.5}em` } : undefined}
                 >
                   {item.title}
