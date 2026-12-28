@@ -2660,3 +2660,15 @@ fn a_place_renamed_elsewhere_keeps_focus_in_its_list() {
     app.store().rename_project("Garden", "Allotment").unwrap();
     assert!(app.lands(|focus| focus.starts_with("Tree 'Allotment'") && focus.contains("Prune roses")), "{}", app.focus());
 }
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn typing_fast_in_the_details_loses_and_reorders_nothing() {
+    let app = App::launch(|lumenna| add(lumenna, "Buy milk"));
+    app.post(&[GO_TASKS, "home", "f6"]);
+    let title = "Buy oat milk, bread, eggs, flour and a jar of honey from the shop on the corner";
+    for _ in 0..3 {
+        app.post(&["cmd:125", &format!("typed:{title}")]);
+        assert!(app.lands(|focus| focus.contains(&format!("value='{title}'"))), "{}", app.focus());
+    }
+}

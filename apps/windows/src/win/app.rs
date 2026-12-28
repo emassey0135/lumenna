@@ -552,7 +552,9 @@ impl App {
             self.layout();
         }
         let still = self.crux.is_still();
-        let mut typing = self.detail.draw(&turn.view, &turn.lines, still);
+        // Once the app is still the details are drawn as it holds them now: this turn may be from
+        // before the last typing, with others still in the window's queue.
+        let mut typing = if still { self.detail.draw(&now, &self.crux.lines(), true) } else { self.detail.draw(&turn.view, &turn.lines, false) };
         let list = self.task_list().filter(|list| turn.view.place.as_ref() == Some(&list.place));
         if let Some(list) = &list {
             list.draw(self, &turn.view, &turn.lines, landed);

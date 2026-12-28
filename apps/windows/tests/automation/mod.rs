@@ -218,6 +218,16 @@ impl Automation {
             for unit in text.encode_utf16() {
                 post(focus, WM_CHAR, usize::from(unit), 1);
             }
+        } else if let Some(text) = step.strip_prefix("typed:") {
+            // A key at a time, as fast as an app that types for the person: each while the app is
+            // still taking those before. Not slept between, which would be 15 milliseconds.
+            for unit in text.encode_utf16() {
+                post(focus, WM_CHAR, usize::from(unit), 1);
+                let sent = Instant::now();
+                while sent.elapsed() < Duration::from_millis(2) {
+                    std::hint::spin_loop();
+                }
+            }
         } else if let Some(id) = step.strip_prefix("cmd:").and_then(|id| id.parse::<usize>().ok()) {
             post(app, WM_COMMAND, id, 0);
         } else if let Some(name) = step.strip_prefix("focus:") {
