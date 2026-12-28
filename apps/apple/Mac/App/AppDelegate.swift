@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             quickAdd: { [weak self] in self?.quickAdd?.show() }
         )
         // Resident, so it gives reminders itself as they come due, as `lum notify` would.
-        let responder = ReminderResponder(device: core.app.device) { [weak self] reminded in self?.open(reminded) }
+        let responder = ReminderResponder(device: core.app.device) { Launches.shared.ask($0) }
         UNUserNotificationCenter.current().delegate = responder
         self.responder = responder
         reminders = ReminderDelivery(device: core.app.device)
@@ -89,13 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Launches.shared.ask(id)
     }
 
-    /// Launch `id`: the window, on the core's launch, which the window follows, and quick add
-    /// over it if the app opened its line (New Task).
-    private func launch(_ id: String) {
+    /// Launch `launch`: the window, on the app's place, which the window follows, with the task it
+    /// opened in the details, and quick add over it if the app opened its line (New Task).
+    private func launch(_ launch: Launch) {
         guard let core else { return }
         showMainWindow(nil)
-        core.app.send(.launch(id))
-        core.app.whenStill { [weak self] in
+        core.app.launch(launch) { [weak self] task in
+            if task != nil { self?.main?.showDetails() }
             if core.app.view.line != nil { self?.newTask(nil) }
         }
     }
@@ -293,23 +293,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func go(_ place: LumennaApp.Place, then: (() -> Void)? = nil) {
         showMainWindow(nil)
         main?.go(place, then: then)
-    }
-
-    /// A reminder chosen in Notification Center: its task, or its block on its day.
-    private func open(_ reminded: RemindedOf) {
-        showMainWindow(nil)
-        if reminded.replan {
-            // The overrun warning's Replan: today, with Replan from Now over it, the app's; the
-            // window follows.
-            core.app.replan(from: reminded)
-        } else if reminded.kind == "task" {
-            go(.tasks)
-            core.app.send(.focus(reminded.target))
-            core.app.whenStill { [weak self] in self?.main?.showDetails() }
-        } else {
-            // The block on its day, in hand: the app's, which the window follows.
-            core.app.send(.showBlock(series: reminded.target, date: reminded.day))
-        }
     }
 
     /// New Task: quick add, on the list shown, else from wherever the window is.

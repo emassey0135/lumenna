@@ -37,18 +37,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             watchLink = WatchLink(core: core)
             // Before launching finishes, so a reminder's button pressed while the app was not
             // running reaches it.
-            let responder = ReminderResponder(device: core.app.device) { reminded in
-                if reminded.replan {
-                    // The app's: today, with Replan from Now over it, which the screens follow.
-                    core.app.replan(from: reminded)
-                    Self.root?.openReplan?()
-                } else {
-                    Self.root?.openReminded?(kind: reminded.kind, target: reminded.target, day: reminded.day)
-                }
-            }
+            let reminders = ReminderSchedule(device: core.app.device)
+            let responder = ReminderResponder(device: core.app.device, schedule: reminders) { Launches.shared.ask($0) }
             UNUserNotificationCenter.current().delegate = responder
             self.responder = responder
-            let reminders = ReminderSchedule(device: core.app.device)
             reminders.follow()
             reminders.rearm(catchingUp: true)
             Self.reminders = reminders
@@ -67,13 +59,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
         UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
-    }
-
-    /// What the window shows, for a reminder chosen to open what it is about.
-    private static var root: CommandActions? {
-        UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow ?? ($0 as? UIWindowScene)?.windows.first }
-            .first?.rootViewController as? CommandActions
     }
 
     /// The iPad's menu bar, and the shortcuts a held ⌘ lists (`KeyboardCommands`).

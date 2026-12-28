@@ -27,8 +27,12 @@ final class ReminderScheduleTests: XCTestCase {
         var status: UNAuthorizationStatus = .authorized
 
         func pendingIdentifiers(_ done: @escaping ([String]) -> Void) { done(pending) }
-        func schedule(_ request: UNNotificationRequest) { scheduled.append(request) }
+        func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void) {
+            scheduled += requests
+            done()
+        }
         func cancel(_ identifiers: [String]) { cancelled += identifiers }
+        func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) { done(categories) }
         func useCategories(_ categories: Set<UNNotificationCategory>) { self.categories = categories }
         func authorization(_ done: @escaping (UNAuthorizationStatus) -> Void) { done(status) }
         func ask(_ done: @escaping (Bool) -> Void) { done(true) }
@@ -66,13 +70,13 @@ final class ReminderScheduleTests: XCTestCase {
         let request = try XCTUnwrap(centre.scheduled.first)
         XCTAssertEqual(request.content.title, "Deep work")
         XCTAssertEqual(request.content.body, "Deep work starts in 5 minutes — nothing assigned yet")
-        XCTAssertEqual(request.content.categoryIdentifier, Reminders.category)
+        XCTAssertEqual(request.content.categoryIdentifier, Reminders.category())
         XCTAssertTrue(request.identifier.hasPrefix(Reminders.prefix))
         let fires = try XCTUnwrap(moment(request))
         let expected = Calendar.current.date(bySetting: .second, value: 0, of: start.addingTimeInterval(-5 * 60)) ?? start
         XCTAssertEqual(fires.timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 60, "at the core's moment")
         // By name: the carry and replan categories join it once any reminder has offered them.
-        let category = try XCTUnwrap(centre.categories.first { $0.identifier == Reminders.category })
+        let category = try XCTUnwrap(centre.categories.first { $0.identifier == Reminders.category() })
         XCTAssertEqual(category.actions.map(\.title), ["Dismiss", "Snooze 10 Minutes"], "the core's words")
     }
 
@@ -123,7 +127,7 @@ final class ReminderScheduleTests: XCTestCase {
         try block("Deep work", inMinutes: 60)
         rearm()
         let request = try XCTUnwrap(centre.scheduled.first)
-        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.dismissAction, info: request.content.userInfo)
+        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.action("dismiss"), info: request.content.userInfo)
         centre.scheduled = []
         rearm()
         XCTAssertTrue(centre.scheduled.isEmpty, "dismissed, on every device")
@@ -133,7 +137,7 @@ final class ReminderScheduleTests: XCTestCase {
         try block("Deep work", inMinutes: 60)
         rearm()
         let request = try XCTUnwrap(centre.scheduled.first)
-        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.snoozeAction, info: request.content.userInfo)
+        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.action("snooze"), info: request.content.userInfo)
         centre.scheduled = []
         rearm()
         let again = try XCTUnwrap(centre.scheduled.first)
@@ -146,11 +150,9 @@ final class ReminderScheduleTests: XCTestCase {
         let (series, start) = try block("Deep work", inMinutes: 60)
         rearm()
         let request = try XCTUnwrap(centre.scheduled.first)
-        var opened: RemindedOf?
+        var opened: Launch?
         ReminderResponder(device: core.app.device) { opened = $0 }.answer(UNNotificationDefaultActionIdentifier, info: request.content.userInfo)
-        XCTAssertEqual(opened?.kind, "block")
-        XCTAssertEqual(opened?.target, series)
-        XCTAssertEqual(opened?.day, Clock.isoDay(start), "the occurrence's day")
+        XCTAssertEqual(opened, .block(series: series, day: Clock.isoDay(start)), "on the occurrence's day")
     }
 
     func testAProcessThatRunsShowsWhatCameDueOnceAndThenNothingMore() throws {
@@ -190,7 +192,7 @@ final class ReminderScheduleTests: XCTestCase {
         XCTAssertEqual(shown.count, 2, "\(shown.map(\.content.body))")
         let fresh = try XCTUnwrap(shown.first { $0.content.title == "Stand-up" })
         XCTAssertNil(fresh.trigger, "shown at once")
-        XCTAssertEqual(fresh.content.categoryIdentifier, Reminders.category, "with Dismiss and Snooze")
+        XCTAssertEqual(fresh.content.categoryIdentifier, Reminders.category(), "with Dismiss and Snooze")
         let summary = try XCTUnwrap(shown.first { $0.content.title.isEmpty })
         XCTAssertEqual(summary.content.body, "1 reminder missed: Deep work started.")
         XCTAssertTrue(schedule.catchUp().isEmpty, "shown once")
@@ -228,31 +230,80 @@ final class ReminderScheduleTests: XCTestCase {
         )
     }
 
+    /// The categories a centre has once it is given those `due` needs.
+    private func given(_ due: [LumennaApp.DueReminder]) -> Set<UNNotificationCategory> {
+        Reminders.giveCategories(for: due, to: centre)
+        return centre.categories
+    }
+
+    func testANotificationShownByAnEarlierRunOfTheAppKeepsItsButtons() throws {
+        // As the system has it from before this process started.
+        let earlier = UNNotificationCategory(identifier: "dev.emassey0135.lumenna.reminder.earlier", actions: [], intentIdentifiers: [])
+        centre.categories = [earlier]
+        try block("Deep work", inMinutes: 60)
+        rearm()
+        XCTAssertTrue(centre.categories.contains { $0.identifier == earlier.identifier }, "still the system's to name its buttons by")
+        XCTAssertTrue(centre.categories.contains { $0.identifier == Reminders.category() }, "beside the ones needed now")
+    }
+
+    func testTheSystemIsToldAButtonIsAnsweredOnlyOnceWhatItLeftIsScheduled() throws {
+        try block("Deep work", inMinutes: 60)
+        rearm()
+        let request = try XCTUnwrap(centre.scheduled.first)
+        centre.scheduled = []
+        let schedule = ReminderSchedule(device: core.app.device, centre: centre)
+        let done = expectation(description: "answered")
+        var scheduled: [String] = []
+        ReminderResponder(device: core.app.device, schedule: schedule) { _ in }.answer(Reminders.action("snooze"), info: request.content.userInfo) { [centre] in
+            scheduled = centre!.scheduled.map(\.identifier)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(scheduled, [request.identifier], "the snoozed reminder, handed over before the app may be suspended")
+    }
+
+    /// A block nearly over with work left short, and another to take it.
+    func testCarryForwardFromTheNotificationCarriesTheRestAndDismissesTheReminderInOneChange() throws {
+        let (series, start) = try block("Deep work", inMinutes: -25)
+        try block("More work", inMinutes: 24 * 60)
+        let on = Clock.isoDay(start)
+        let task = try XCTUnwrap(core.app.device.addTask(text: "Essay").task?.id)
+        let past = try XCTUnwrap(core.app.device.plan(date: on).blocks.first { $0.series == series })
+        _ = try core.app.device.assign(task: task, block: past.id, date: on, minutes: 25)
+        let due = try core.app.device.upcomingReminders(until: Instant.rfc3339(Date().addingTimeInterval(3600))).due
+        let end = try XCTUnwrap(due.first { !$0.carry.isEmpty }, "\(due)")
+        var answered = false
+        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.action("carry"), info: Reminders.content(end).userInfo) { answered = true }
+        XCTAssertTrue(answered)
+        let left = try core.app.device.upcomingReminders(until: Instant.rfc3339(Date().addingTimeInterval(3600))).due
+        XCTAssertFalse(left.contains { $0.key == end.key && $0.occurrence == end.occurrence }, "dismissed, on every device")
+    }
+
     func testAReminderOfferingCarryForwardHasTheButtonBesideDismissAndSnooze() throws {
         let carried = reminder(carry: "Carry Forward")
-        XCTAssertEqual(Reminders.content(carried).categoryIdentifier, Reminders.carryCategory)
-        XCTAssertEqual(Reminders.content(reminder(carry: "")).categoryIdentifier, Reminders.category)
-        let categories = Reminders.categories(for: [reminder(carry: ""), carried])
-        let carry = try XCTUnwrap(categories.first { $0.identifier == Reminders.carryCategory })
+        XCTAssertEqual(Reminders.content(carried).categoryIdentifier, Reminders.category("carry"))
+        XCTAssertEqual(Reminders.content(reminder(carry: "")).categoryIdentifier, Reminders.category())
+        let categories = given([reminder(carry: ""), carried])
+        let carry = try XCTUnwrap(categories.first { $0.identifier == Reminders.category("carry") })
         XCTAssertEqual(carry.actions.map(\.title), ["Dismiss", "Snooze", "Carry Forward"])
-        XCTAssertEqual(carry.actions.last?.identifier, Reminders.carryAction)
-        let plain = try XCTUnwrap(categories.first { $0.identifier == Reminders.category })
+        XCTAssertEqual(carry.actions.last?.identifier, Reminders.action("carry"))
+        let plain = try XCTUnwrap(categories.first { $0.identifier == Reminders.category() })
         XCTAssertEqual(plain.actions.map(\.title), ["Dismiss", "Snooze"])
     }
 
     func testAnOverrunWarningHasAReplanButtonThatOpensTheAppAtReplanFromNow() throws {
         let warned = reminder(carry: "", replan: "Replan")
-        XCTAssertEqual(Reminders.content(warned).categoryIdentifier, Reminders.replanCategory)
-        let categories = Reminders.categories(for: [warned])
-        let replan = try XCTUnwrap(categories.first { $0.identifier == Reminders.replanCategory })
+        XCTAssertEqual(Reminders.content(warned).categoryIdentifier, Reminders.category("replan"))
+        let categories = given([warned])
+        let replan = try XCTUnwrap(categories.first { $0.identifier == Reminders.category("replan") })
         XCTAssertEqual(replan.actions.map(\.title), ["Dismiss", "Snooze", "Replan"])
-        XCTAssertEqual(replan.actions.last?.identifier, Reminders.replanAction)
+        XCTAssertEqual(replan.actions.last?.identifier, Reminders.action("replan"))
         XCTAssertTrue(replan.actions.last?.options.contains(.foreground) ?? false, "it brings the app to the front")
 
-        var opened: RemindedOf?
+        var opened: Launch?
         let responder = ReminderResponder(device: core.app.device) { opened = $0 }
-        responder.answer(Reminders.replanAction, info: Reminders.content(warned).userInfo)
-        XCTAssertEqual(opened?.replan, true)
+        responder.answer(Reminders.action("replan"), info: Reminders.content(warned).userInfo)
+        XCTAssertEqual(opened, .replan(key: "k", occurrence: day))
     }
 
     // MARK: - A sitting's planned length running out
@@ -276,13 +327,13 @@ final class ReminderScheduleTests: XCTestCase {
             carry: "", replan: "", stop: "Stop Timer", sitting: "s", low: ""
         )
         let content = Reminders.content(up)
-        XCTAssertEqual(content.categoryIdentifier, Reminders.stopCategory)
+        XCTAssertEqual(content.categoryIdentifier, Reminders.category("stop"))
         XCTAssertEqual(content.userInfo["sitting"] as? String, "s", "what Stop Timer stops")
-        let categories = Reminders.categories(for: [up])
-        let stop = try XCTUnwrap(categories.first { $0.identifier == Reminders.stopCategory })
+        let categories = given([up])
+        let stop = try XCTUnwrap(categories.first { $0.identifier == Reminders.category("stop") })
         XCTAssertEqual(stop.actions.map(\.title), ["Stop Timer", "Dismiss"], "the core's order and words")
-        XCTAssertEqual(stop.actions.map(\.identifier), [Reminders.stopAction, Reminders.dismissAction])
-        XCTAssertFalse(stop.actions.contains { $0.identifier == Reminders.snoozeAction }, "said once, never snoozed")
+        XCTAssertEqual(stop.actions.map(\.identifier), [Reminders.action("stop"), Reminders.action("dismiss")])
+        XCTAssertFalse(stop.actions.contains { $0.identifier == Reminders.action("snooze") }, "said once, never snoozed")
         XCTAssertFalse(stop.actions.contains { $0.options.contains(.foreground) }, "an ordinary notification, nothing opened")
         XCTAssertFalse(categories.contains { $0.actions.contains { $0.title.isEmpty } }, "no button named by an empty snooze")
     }
@@ -290,32 +341,32 @@ final class ReminderScheduleTests: XCTestCase {
     func testATimerRunningWithAPlannedLengthArmsItsRunningOutWithItsSitting() throws {
         let sitting = try runningSitting(minutes: 20)
         rearm()
-        let up = try XCTUnwrap(centre.scheduled.first { $0.content.categoryIdentifier == Reminders.stopCategory })
+        let up = try XCTUnwrap(centre.scheduled.first { $0.content.categoryIdentifier == Reminders.category("stop") })
         XCTAssertEqual(up.content.userInfo["sitting"] as? String, sitting)
         let fires = try XCTUnwrap(moment(up))
         XCTAssertEqual(fires.timeIntervalSinceNow, 20 * 60, accuracy: 90, "when its planned length runs out")
-        let category = try XCTUnwrap(centre.categories.first { $0.identifier == Reminders.stopCategory })
+        let category = try XCTUnwrap(centre.categories.first { $0.identifier == Reminders.category("stop") })
         XCTAssertEqual(category.actions.first?.title, "Stop Timer")
     }
 
     func testStopTimerFromTheNotificationStopsTheSittingsTimerAndItIsArmedNoMore() throws {
         try runningSitting(minutes: 20)
         rearm()
-        let up = try XCTUnwrap(centre.scheduled.first { $0.content.categoryIdentifier == Reminders.stopCategory })
-        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.stopAction, info: up.content.userInfo)
+        let up = try XCTUnwrap(centre.scheduled.first { $0.content.categoryIdentifier == Reminders.category("stop") })
+        ReminderResponder(device: core.app.device) { _ in }.answer(Reminders.action("stop"), info: up.content.userInfo)
         XCTAssertFalse(try core.app.device.timerControl().running, "the timer stopped")
         centre.scheduled = []
         rearm()
-        XCTAssertFalse(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.stopCategory }, "nothing runs out now")
+        XCTAssertFalse(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.category("stop") }, "nothing runs out now")
     }
 
     func testPausingTheTimerDisarmsItsRunningOut() throws {
         let sitting = try runningSitting(minutes: 20)
         rearm()
-        XCTAssertTrue(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.stopCategory })
+        XCTAssertTrue(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.category("stop") })
         _ = try core.app.device.pauseTimer(assignment: sitting)
         centre.scheduled = []
         rearm()
-        XCTAssertFalse(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.stopCategory })
+        XCTAssertFalse(centre.scheduled.contains { $0.content.categoryIdentifier == Reminders.category("stop") })
     }
 }

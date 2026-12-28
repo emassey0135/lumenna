@@ -103,12 +103,16 @@ final class AppModel {
         app.send(event: event)
     }
 
-    /// An overrun warning's Replan, pressed in its notification: the app's
-    /// (`DueEvent::ReplanFiring`, by the firing, since the system gave the warning and the app's
-    /// own list never held it), which shows today with Replan from Now over it, the screens
-    /// following, and dismisses the warning on every device once something is replanned.
-    func replan(from reminded: RemindedOf) {
-        send(.due(.replanFiring(key: reminded.key, occurrence: reminded.day)))
+    /// Goes where `launch` asks, then hands `then` the task whose details it opened, if any, once
+    /// the app is still.
+    func launch(_ launch: Launch, then: @escaping (String?) -> Void) {
+        send(launch.event)
+        whenStill { [weak self] in
+            guard let self else { return }
+            // Shown only if the app found it: one gone since is refused in the core's words.
+            let task = view.details?.task.id
+            then(launch == .core("task:\(task ?? "")") ? task : nil)
+        }
     }
 
     /// What a widget or complication shows for the next `hours`, the core's, worded in this
@@ -243,12 +247,7 @@ extension AppModel {
     /// table: "delete", "toggle". What it runs is the core's (`keys::runs`), the same on every
     /// app, refused in the core's words where the row has none of it.
     func key(_ id: String, on key: String, side: LumennaApp.Side? = nil) {
-        if let side {
-            send(.hold(field0: side, field1: key))
-        } else {
-            send(.focus(key))
-        }
-        send(.key(id))
+        send(.keyOn(field0: side.map { .held(field0: $0, field1: key) } ?? .row(key), field1: id))
     }
 
     /// A command of the core's table (`keys::what_runs`) by its id: the row in hand's own action

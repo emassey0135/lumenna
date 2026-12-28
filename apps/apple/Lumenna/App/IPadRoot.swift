@@ -58,8 +58,12 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     private(set) var hasOpen = false
 
     /// The app's place, where a launch from outside left it.
-    func showAppPlace() {
-        if let place = core.app.view.place { show(.place(place), following: true) }
+    func showAppPlace(opening task: String?) {
+        guard let place = core.app.view.place else { return }
+        show(.place(place), following: true) { [weak self] _ in
+            guard let self, let task else { return }
+            open(TaskDetailViewController(core: core, id: task))
+        }
     }
 
     /// Shows `destination`, then `then` on its screen once it is in the window: a screen not
@@ -151,25 +155,6 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
 
     private func onToday(_ id: String) {
         show(.place(.today)) { ($0 as? DayViewController)?.runDay(id) }
-    }
-
-    /// The overrun warning's Replan, which the app has taken: the day, Replan from Now over it.
-    @objc func openReplan() {
-        show(.place(.today))
-    }
-
-    /// A reminder chosen in Notification Center: its task beside the task list, or its
-    /// block on its day.
-    @objc func openReminded(kind: String, target: String, day: String) {
-        if kind == "task" {
-            show(.place(.tasks)) { [weak self] _ in
-                guard let self else { return }
-                open(TaskDetailViewController(core: core, id: target))
-            }
-        } else {
-            core.app.send(.showBlock(series: target, date: day))
-            show(.place(.today))
-        }
     }
 }
 

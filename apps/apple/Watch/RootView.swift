@@ -77,10 +77,9 @@ struct RootView: View {
     @State private var adding = false
     @StateObject private var asker: WatchAsker
     @StateObject private var questions = Questions()
-    /// What a reminder chosen in its notification is about: its task, or the day.
-    @State private var remindedTask: TaskOpened?
-    @State private var remindedDay: LumennaApp.Place?
-    /// Where a complication tapped took the app: the core's launch, as the app left it.
+    /// A task opened from outside its list: by a launch, or by its Edit Details.
+    @State private var openedTask: TaskOpened?
+    /// Where a launch took the app, a complication tapped or a reminder chosen, as the app left it.
     @State private var launched: LumennaApp.Place?
 
     init(core: Core) {
@@ -108,11 +107,8 @@ struct RootView: View {
             .navigationDestination(for: LumennaApp.Place.self) { place in
                 PlaceView(core: core, place: place)
             }
-            .navigationDestination(item: $remindedTask) { task in
+            .navigationDestination(item: $openedTask) { task in
                 TaskView(id: task.id)
-            }
-            .navigationDestination(item: $remindedDay) { place in
-                PlaceView(core: core, place: place)
             }
             .navigationDestination(item: $launched) { place in
                 PlaceView(core: core, place: place)
@@ -121,19 +117,6 @@ struct RootView: View {
                 // A complication tapped, on one of the core's launches.
                 guard let id = LaunchURL.id(in: url) else { return }
                 Launches.shared.ask(id)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: Opened.reminded)) { note in
-                guard let reminded = note.object as? RemindedOf else { return }
-                if reminded.replan {
-                    // The overrun warning's Replan: Replan from Now, the phone's screen.
-                    core.app.replan(from: reminded)
-                } else if reminded.kind == "task" {
-                    remindedTask = TaskOpened(id: reminded.target)
-                } else {
-                    // The block on its day, in hand: the app's, as on every app.
-                    core.app.send(.showBlock(series: reminded.target, date: reminded.day))
-                    remindedDay = .today
-                }
             }
             .sheet(isPresented: $adding) {
                 QuickAddView(app: core.app, fresh: true).showsWhatIsSaid()
@@ -150,19 +133,24 @@ struct RootView: View {
                 if questions.asking == nil {
                     questions.asking = AppQuestions(app: core.app, asker: asker) { action in
                         if action.subject == .task || action.kind == .editTask {
-                            remindedTask = TaskOpened(id: action.target)
+                            openedTask = TaskOpened(id: action.target)
                         }
                     }
                     questions.asking?.answeredElsewhere = RemindersModel.answersItself
                     questions.screens = WatchScreens(core: core, asker: asker)
                 }
-                // A complication's or a control's launch (`NewTaskControlIntent`), and any that
-                // came before this screen did: the app's place, or quick add straight away if the
-                // app opened its line (New Task).
-                Launches.shared.handle { id in
-                    core.app.send(.launch(id))
-                    core.app.whenStill {
-                        if core.app.view.line != nil { adding = true } else { launched = core.app.view.place }
+                // A complication's or a control's launch (`NewTaskControlIntent`), a reminder chosen,
+                // and any that came before this screen did: the app's place, the task it opened,
+                // or quick add straight away if the app opened its line (New Task).
+                Launches.shared.handle { launch in
+                    core.app.launch(launch) { task in
+                        if core.app.view.line != nil {
+                            adding = true
+                        } else if let task {
+                            openedTask = TaskOpened(id: task)
+                        } else {
+                            launched = core.app.view.place
+                        }
                     }
                 }
             }

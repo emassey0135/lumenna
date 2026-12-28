@@ -114,12 +114,20 @@ struct StopTimerActivityIntent: LiveActivityIntent {
 enum TimerActivityIntents {
     /// After a button's write, in the app: the store changed (the reminders re-armed, the
     /// glance written, the watch told) and the Live Activity written again at once, since the
-    /// app may be in the background, where its look at the store's heads waits.
+    /// app may be in the background, where its look at the store's heads waits. Not done until the
+    /// reminders are armed again: the app may be suspended as soon as the button is, and a timer
+    /// stopped would still be said to have run out.
     static func changed() async {
         #if !LUMENNA_WIDGETS
         await MainActor.run {
             NotificationCenter.default.post(name: Core.changed, object: nil)
             TimerActivities.shared?.refresh()
+        }
+        await withCheckedContinuation { done in
+            DispatchQueue.main.async {
+                guard let reminders = AppDelegate.reminders else { return done.resume() }
+                reminders.rearm { done.resume() }
+            }
         }
         #endif
     }

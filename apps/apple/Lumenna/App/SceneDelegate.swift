@@ -40,7 +40,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = connectionOptions.urlContexts.first?.url {
             DispatchQueue.main.async { [weak self] in self?.open(url) }
         }
-        // A control's launch (`NewTaskControlIntent`), and any that came before the window did.
+        // A control's launch (`NewTaskControlIntent`), a reminder chosen, and any that came before the window did.
         DispatchQueue.main.async { [weak self] in
             Launches.shared.handle { self?.launch($0) }
         }
@@ -58,14 +58,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         Launches.shared.ask(id)
     }
 
-    /// Launch `id`, which the app does, then the screen showing the place it left, once it is
-    /// still, and quick add over it if the app opened its line (New Task).
-    private func launch(_ id: String) {
+    /// Launch `launch`, which the app does, then the screen showing the place it left, once it is
+    /// still, with the task it opened, and quick add over it if the app opened its line (New Task).
+    private func launch(_ launch: Launch) {
         guard let core else { return }
-        core.app.send(.launch(id))
-        core.app.whenStill { [weak self] in
+        core.app.launch(launch) { [weak self] task in
             guard let root = self?.window?.rootViewController else { return }
-            (root as? PlaceFollowing)?.showAppPlace()
+            (root as? PlaceFollowing)?.showAppPlace(opening: task)
             if core.app.view.line != nil { (root as? CommandActions)?.newTask?() }
         }
     }
@@ -134,7 +133,12 @@ enum QuickActions {
 
 /// A top level that shows the app's place when a launch from outside has moved it.
 protocol PlaceFollowing: AnyObject {
-    func showAppPlace()
+    /// Its place, and the details of `task` where the launch was to one.
+    func showAppPlace(opening task: String?)
+}
+
+extension PlaceFollowing {
+    func showAppPlace() { showAppPlace(opening: nil) }
 }
 
 /// What shows when the store cannot be opened.

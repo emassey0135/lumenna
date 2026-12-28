@@ -186,15 +186,72 @@ final class SharedScreensTests: XCTestCase {
     }
 
     func testALaunchWaitsForWhatShowsTheAppAgainOnceItsSceneHasGone() {
-        var handled: [String] = []
+        var handled: [Launch] = []
         Launches.shared.handle { handled.append($0) }
         Launches.shared.letGo()
         Launches.shared.ask("today")
         XCTAssertTrue(handled.isEmpty, "not sent to a window no longer there")
-        var next: [String] = []
+        var next: [Launch] = []
         Launches.shared.handle { next.append($0) }
-        XCTAssertEqual(next, ["today"])
+        XCTAssertEqual(next, [.core("today")])
         Launches.shared.letGo()
+    }
+
+    func testATaskOpenedFromOutsideIsTheOneShownThoughItsListWasLeftFilteredOnAnother() throws {
+        let essay = try XCTUnwrap(core.app.device.addTask(text: "essay").task?.id)
+        _ = try core.app.device.addTask(text: "groceries")
+        core.app.tick()
+        core.app.send(.open(.tasks))
+        core.app.send(.filter("groceries"))
+        settle { core.app.view.list?.items.count == 1 }
+        core.app.send(.open(.today))
+        settle()
+        var opened: String?
+        core.app.launch(.core("task:\(essay)")) { opened = $0 }
+        settle { opened != nil }
+        XCTAssertEqual(opened, essay)
+        XCTAssertEqual(core.app.view.details?.task.title, "essay", "its details, not those of the row in hand before")
+        // One gone since is no task to open: the app says it is gone.
+        var answered = false
+        core.app.launch(.core("task:0199c0de-0000-7000-8000-000000000000")) { opened = $0; answered = true }
+        settle { answered }
+        XCTAssertNil(opened)
+    }
+
+    func testABlockFormsRefusalIsSaidOnceForEachTimeItIsRefused() throws {
+        core.app.send(.open(.today))
+        core.app.send(.block(.new(start: nil, minutes: nil)))
+        settle { core.app.view.blockForm != nil }
+        let model = AppBlockFormModel(core: core)
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertNotNil(model.failure, "a block with no name")
+        // Its alert closed; then any turn at all, a minute passing or a sync.
+        model.failure = nil
+        core.app.send(.day(.next))
+        settle()
+        XCTAssertNil(model.failure, "said already")
+        model.save()
+        settle { model.failure != nil }
+        XCTAssertNotNil(model.failure, "refused again, said again")
+    }
+
+    func testAReminderAtAMomentIsReadInThisDevicesClockAsThePhonesListReadsIt() throws {
+        let task = try XCTUnwrap(core.app.device.addTask(text: "essay").task?.id)
+        core.app.tick()
+        core.app.send(.open(.tasks))
+        settle { core.app.view.list?.items.isEmpty == false }
+        let reminders = try XCTUnwrap(core.app.view.list?.offered.first { $0.kind == .reminders })
+        core.app.run(reminders, on: task)
+        settle { core.app.view.reminders != nil }
+        let model = RemindersModel(core: core)
+        model.typed = "2031-05-06 14:30"
+        model.add()
+        settle { !model.rows.isEmpty && model.typed.isEmpty }
+        let line = try XCTUnwrap(model.rows.first?.line, "\(model.problem ?? "")")
+        XCTAssertTrue(line.title.contains(Clock.time("14:30")), line.title)
+        XCTAssertEqual(model.rows.map(\.line), core.app.lines.reminders)
+        XCTAssertEqual(model.typed, "", "taken, the field starts again")
     }
 
     func testTheMissedSummaryIsNamedByWhatItSumsUp() {

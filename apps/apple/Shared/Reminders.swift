@@ -22,28 +22,32 @@ import UserNotifications
 /// firing's own, key and occurrence, the same on every device, and the trigger the same
 /// moment on both. Without the phone's, the watch shows its own after about 13 seconds.
 enum Reminders {
-    /// The category every reminder is in, with the core's Dismiss and Snooze as its buttons.
-    static let category = "dev.emassey0135.lumenna.reminder"
-    static let dismissAction = "dev.emassey0135.lumenna.reminder.dismiss"
-    static let snoozeAction = "dev.emassey0135.lumenna.reminder.snooze"
-    /// The category of a block's end with work left short: Dismiss and Snooze, and the core's
-    /// Carry Forward (`DueReminder.carry`), whose question the text already ends in.
-    static let carryCategory = "dev.emassey0135.lumenna.reminder.carry"
-    static let carryAction = "dev.emassey0135.lumenna.reminder.carry-forward"
-    /// The category of a block's work outrunning its time: Dismiss and Snooze, and the core's
-    /// Replan (`DueReminder.replan`), which opens the app at Replan from Now.
-    static let replanCategory = "dev.emassey0135.lumenna.reminder.replan"
-    static let replanAction = "dev.emassey0135.lumenna.reminder.replan-from-now"
-    /// The category of a sitting's planned length running out with its timer running: the
-    /// core's Stop Timer (`DueReminder.stop`), then Dismiss, and no Snooze, since it is said once
-    /// and never again (its `snooze` is empty). An ordinary notification: nothing rings on.
-    static let stopCategory = "dev.emassey0135.lumenna.reminder.time-up"
-    static let stopAction = "dev.emassey0135.lumenna.reminder.stop-timer"
-    /// The category of the day's energy check-in (`DueReminder.low`, its `kind` `day`): the
-    /// core's I'm Low Today, then Dismiss and Snooze. Chosen itself, it opens Today with the
-    /// check-in asked (the core's `energy-today` launch).
-    static let energyCategory = "dev.emassey0135.lumenna.reminder.energy"
-    static let lowAction = "dev.emassey0135.lumenna.reminder.low-today"
+    /// The buttons a reminder may have, by the core's names for them (`DueButton::id`, what
+    /// `Device.answerReminder` takes), in the core's order, with the word it gives each: empty
+    /// for one the reminder does not have. A sitting's time running out has no Snooze, since it
+    /// is said once and never again.
+    private static let buttons: [(id: String, word: (LumennaApp.DueReminder) -> String)] = [
+        ("stop", \.stop), ("low", \.low), ("dismiss", \.dismiss), ("snooze", \.snooze), ("carry", \.carry), (replan, \.replan),
+    ]
+    /// The one button that opens a screen, Replan from Now, rather than answering by itself.
+    static let replan = "replan"
+
+    /// The category of the reminders with a button named `extra` beside Dismiss and Snooze, or of
+    /// those with none.
+    static func category(_ extra: String = "") -> String {
+        let named = ["stop": ".time-up", "low": ".energy", "carry": ".carry", replan: ".replan"][extra] ?? ""
+        return "dev.emassey0135.lumenna.reminder" + named
+    }
+
+    /// What names a button's action to the system.
+    static func action(_ button: String) -> String { actionPrefix + button }
+    private static let actionPrefix = "dev.emassey0135.lumenna.reminder.button."
+
+    /// The button an action pressed is, if it is one of these.
+    static func button(_ action: String) -> String? {
+        action.hasPrefix(actionPrefix) ? String(action.dropFirst(actionPrefix.count)) : nil
+    }
+
     /// What every reminder's identifier starts with, so re-arming cancels only its own.
     static let prefix = "reminder "
     /// How far ahead to schedule: the system holds 64 pending, so not a week of blocks.
@@ -72,9 +76,7 @@ enum Reminders {
         content.title = reminder.title
         content.body = reminder.text
         content.sound = .default
-        content.categoryIdentifier = !reminder.stop.isEmpty ? stopCategory
-            : !reminder.low.isEmpty ? energyCategory
-            : !reminder.carry.isEmpty ? carryCategory : !reminder.replan.isEmpty ? replanCategory : category
+        content.categoryIdentifier = category(for: reminder).identifier
         // The reminders of one task or block group together.
         content.threadIdentifier = reminder.target
         content.userInfo = [
@@ -85,109 +87,37 @@ enum Reminders {
         return content
     }
 
-    /// The time-up category: the core's Stop Timer, then Dismiss, in the core's order
-    /// (`Due::buttons`), and no Snooze.
-    static func stopCategory(for reminder: LumennaApp.DueReminder) -> UNNotificationCategory {
-        UNNotificationCategory(
-            identifier: stopCategory,
-            actions: [
-                UNNotificationAction(identifier: stopAction, title: reminder.stop, options: []),
-                UNNotificationAction(identifier: dismissAction, title: reminder.dismiss, options: []),
-            ],
-            intentIdentifiers: [],
-            options: []
-        )
-    }
-
-    /// The check-in's category: the core's I'm Low Today, then Dismiss and Snooze, in the core's
-    /// order (`Due::buttons`).
-    static func energyCategory(for reminder: LumennaApp.DueReminder) -> UNNotificationCategory {
-        UNNotificationCategory(
-            identifier: energyCategory,
-            actions: [
-                UNNotificationAction(identifier: lowAction, title: reminder.low, options: []),
-                UNNotificationAction(identifier: dismissAction, title: reminder.dismiss, options: []),
-                UNNotificationAction(identifier: snoozeAction, title: reminder.snooze, options: []),
-            ],
-            intentIdentifiers: [],
-            options: []
-        )
-    }
-
-    /// The category, its buttons worded by the core. Every reminder that snoozes words them
-    /// alike, so any one of them names them; a time-up, which has no Snooze, never does.
+    /// The category of `reminder`: the buttons it has, worded by the core. Only Replan brings the
+    /// app to the front, since what it opens is a screen.
     static func category(for reminder: LumennaApp.DueReminder) -> UNNotificationCategory {
-        UNNotificationCategory(
-            identifier: category,
-            actions: [
-                UNNotificationAction(identifier: dismissAction, title: reminder.dismiss, options: []),
-                UNNotificationAction(identifier: snoozeAction, title: reminder.snooze, options: []),
-            ],
+        let offered = buttons.filter { !$0.word(reminder).isEmpty }
+        return UNNotificationCategory(
+            identifier: category(offered.first { !["dismiss", "snooze"].contains($0.id) }?.id ?? ""),
+            actions: offered.map { button in
+                UNNotificationAction(identifier: action(button.id), title: button.word(reminder), options: button.id == replan ? [.foreground] : [])
+            },
             intentIdentifiers: [],
             options: []
         )
     }
 
-    /// The carry category: the same buttons, then the core's Carry Forward.
-    static func carryCategory(for reminder: LumennaApp.DueReminder) -> UNNotificationCategory {
-        UNNotificationCategory(
-            identifier: carryCategory,
-            actions: [
-                UNNotificationAction(identifier: dismissAction, title: reminder.dismiss, options: []),
-                UNNotificationAction(identifier: snoozeAction, title: reminder.snooze, options: []),
-                UNNotificationAction(identifier: carryAction, title: reminder.carry, options: []),
-            ],
-            intentIdentifiers: [],
-            options: []
-        )
-    }
+    /// The categories this process has given the system: each needs giving once, and one given is
+    /// never taken back, so a notification still showing keeps its buttons.
+    private static var given: [String: UNNotificationCategory] = [:]
 
-    /// The replan category: the same buttons, then the core's Replan, which brings the app to
-    /// the front, since what it opens is a screen.
-    static func replanCategory(for reminder: LumennaApp.DueReminder) -> UNNotificationCategory {
-        UNNotificationCategory(
-            identifier: replanCategory,
-            actions: [
-                UNNotificationAction(identifier: dismissAction, title: reminder.dismiss, options: []),
-                UNNotificationAction(identifier: snoozeAction, title: reminder.snooze, options: []),
-                UNNotificationAction(identifier: replanAction, title: reminder.replan, options: [.foreground]),
-            ],
-            intentIdentifiers: [],
-            options: []
-        )
-    }
-
-    /// The last reminder seen offering Replan, for the same reason as `lastCarried`.
-    private static var lastReplanned: LumennaApp.DueReminder?
-
-    /// A reminder that offered Carry Forward, last seen: what names the carry category's
-    /// buttons when what is handed over now has none, since setting the categories replaces
-    /// them all, and a carry notification already shown still needs its button.
-    private static var lastCarried: LumennaApp.DueReminder?
-
-    /// The last reminder seen offering Stop Timer, for the same reason as `lastCarried`.
-    private static var lastStopped: LumennaApp.DueReminder?
-    /// The last check-in seen, for the same reason as `lastCarried`.
-    private static var lastChecked: LumennaApp.DueReminder?
-    /// The last reminder seen that snoozes, which names the ordinary category's buttons when
-    /// what is handed over now is only a time running out.
-    private static var lastSnoozed: LumennaApp.DueReminder?
-
-    /// Every category these reminders need, and the carry, replan and time-up ones once any has
-    /// offered them.
-    static func categories(for due: [LumennaApp.DueReminder]) -> Set<UNNotificationCategory> {
-        if let carried = due.first(where: { !$0.carry.isEmpty }) { lastCarried = carried }
-        if let replanned = due.first(where: { !$0.replan.isEmpty }) { lastReplanned = replanned }
-        if let stopped = due.first(where: { !$0.stop.isEmpty }) { lastStopped = stopped }
-        if let checked = due.first(where: { !$0.low.isEmpty }) { lastChecked = checked }
-        if let snoozed = due.first(where: { !$0.snooze.isEmpty }) { lastSnoozed = snoozed }
-        var categories = Set<UNNotificationCategory>()
-        if let lastSnoozed { categories.insert(category(for: lastSnoozed)) }
-        if let lastCarried { categories.insert(carryCategory(for: lastCarried)) }
-        if let lastReplanned { categories.insert(replanCategory(for: lastReplanned)) }
-        if let lastStopped { categories.insert(stopCategory(for: lastStopped)) }
-        if let lastChecked { categories.insert(energyCategory(for: lastChecked)) }
-        return categories
+    /// Gives `centre` the categories `due` needs, beside those it has. Setting them replaces them
+    /// all, and those of a notification shown by an earlier run of the app, or by the widgets'
+    /// extension, are only the system's to name.
+    static func giveCategories(for due: [LumennaApp.DueReminder], to centre: NotificationCentre, then done: @escaping () -> Void = {}) {
+        guard !due.isEmpty else { return done() }
+        for reminder in due {
+            let category = category(for: reminder)
+            given[category.identifier] = category
+        }
+        centre.categories { had in
+            centre.useCategories(had.filter { given[$0.identifier] == nil }.union(given.values))
+            done()
+        }
     }
 
     /// What to hand a system that schedules: each firing still to come, at its moment, the
@@ -210,23 +140,31 @@ enum Reminders {
             }
     }
 
+    /// Hands `centre` what fires next, replacing what it held of ours and cancelling what no
+    /// longer fires; `done` hears whether anything is to fire.
+    static func arm(_ upcoming: LumennaApp.DueReminders, now: Date, centre: NotificationCentre, then done: @escaping (Bool) -> Void) {
+        let requests = requests(upcoming.due, after: now)
+        let wanted = Set(requests.map(\.identifier))
+        giveCategories(for: upcoming.due, to: centre) {
+            centre.pendingIdentifiers { pending in
+                let stale = pending.filter { $0.hasPrefix(prefix) && !wanted.contains($0) }
+                if !stale.isEmpty { centre.cancel(stale) }
+                // The same identifier replaces what was pending, so a snooze or an edit moves it.
+                centre.schedule(requests) { done(!requests.isEmpty) }
+            }
+        }
+    }
+
     #if !os(macOS)
     /// What a process with no `ReminderSchedule` of its own hands over once it has changed the
     /// store: the Timer control's press in the widget extension (the iPhone's, the watch's), the
     /// app perhaps not running, so a sitting's time running out is armed, or no longer, as the
-    /// press left the timer. Setting the categories replaces them all, so those already set are
-    /// kept beside these, which this process alone may not know of.
-    static func arm(_ upcoming: LumennaApp.DueReminders, now: Date = Date(), centre: UNUserNotificationCenter = .current()) async {
-        let requests = requests(upcoming.due, after: now)
-        let wanted = Set(requests.map(\.identifier))
-        if !upcoming.due.isEmpty {
-            let ours = categories(for: upcoming.due)
-            let kept = await centre.notificationCategories().filter { old in !ours.contains { $0.identifier == old.identifier } }
-            centre.setNotificationCategories(kept.union(ours))
+    /// press left the timer.
+    @MainActor
+    static func arm(_ upcoming: LumennaApp.DueReminders, now: Date = Date(), centre: NotificationCentre = UNUserNotificationCenter.current()) async {
+        await withCheckedContinuation { done in
+            arm(upcoming, now: now, centre: centre) { _ in done.resume() }
         }
-        let stale = await centre.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) && !wanted.contains($0) }
-        if !stale.isEmpty { centre.removePendingNotificationRequests(withIdentifiers: stale) }
-        for request in requests { try? await centre.add(request) }
     }
     #endif
 
@@ -258,8 +196,10 @@ enum Reminders {
 /// handed over. Callbacks come on the main thread.
 protocol NotificationCentre: AnyObject {
     func pendingIdentifiers(_ done: @escaping ([String]) -> Void)
-    func schedule(_ request: UNNotificationRequest)
+    /// `done` once the system has them all: a process about to be suspended waits for it.
+    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void)
     func cancel(_ identifiers: [String])
+    func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void)
     func useCategories(_ categories: Set<UNNotificationCategory>)
     func authorization(_ done: @escaping (UNAuthorizationStatus) -> Void)
     func ask(_ done: @escaping (Bool) -> Void)
@@ -273,12 +213,21 @@ extension UNUserNotificationCenter: NotificationCentre {
         }
     }
 
-    func schedule(_ request: UNNotificationRequest) {
-        add(request, withCompletionHandler: nil)
+    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void) {
+        let adding = DispatchGroup()
+        for request in requests {
+            adding.enter()
+            add(request) { _ in adding.leave() }
+        }
+        adding.notify(queue: .main, execute: done)
     }
 
     func cancel(_ identifiers: [String]) {
         removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func categories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) {
+        getNotificationCategories { categories in DispatchQueue.main.async { done(categories) } }
     }
 
     func useCategories(_ categories: Set<UNNotificationCategory>) {
@@ -358,8 +307,7 @@ final class ReminderSchedule {
     private func show(_ found: LumennaApp.DueReminders?) -> [UNNotificationRequest] {
         guard let found else { return [] }
         let requests = ReminderDelivery.requests(found)
-        if !found.due.isEmpty { centre.useCategories(Reminders.categories(for: found.due)) }
-        requests.forEach(centre.schedule)
+        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) {} }
         return requests
     }
 
@@ -391,15 +339,8 @@ final class ReminderSchedule {
 
     private func arm(_ upcoming: LumennaApp.DueReminders, now: Date, asking: Bool, then done: @escaping () -> Void) {
         let centre = centre
-        let requests = Reminders.requests(upcoming.due, after: now)
-        if !upcoming.due.isEmpty { centre.useCategories(Reminders.categories(for: upcoming.due)) }
-        let wanted = Set(requests.map(\.identifier))
-        centre.pendingIdentifiers { pending in
-            let stale = pending.filter { $0.hasPrefix(Reminders.prefix) && !wanted.contains($0) }
-            if !stale.isEmpty { centre.cancel(stale) }
-            // The same identifier replaces what was pending, so a snooze or an edit moves it.
-            requests.forEach(centre.schedule)
-            if asking, !requests.isEmpty {
+        Reminders.arm(upcoming, now: now, centre: centre) { any in
+            if asking, any {
                 Reminders.askIfUndecided(centre, then: done)
             } else {
                 done()
@@ -510,8 +451,7 @@ final class ReminderDelivery {
         guard holding else { return [] }
         last = Date()
         let requests = Self.requests(found)
-        if !found.due.isEmpty { centre.useCategories(Reminders.categories(for: found.due)) }
-        requests.forEach(centre.schedule)
+        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) {} }
         return requests
     }
 
@@ -530,27 +470,18 @@ final class ReminderDelivery {
     }
 }
 
-/// What a reminder's notification opens: its task, or its block on its day.
-struct RemindedOf {
-    let kind: String
-    let target: String
-    /// The occurrence's day, ISO: with the key, which firing it was.
-    let day: String
-    /// Whether it was the overrun warning's Replan: the app opens at Replan from Now.
-    var replan = false
-    /// The firing's key (`DueReminder.key`).
-    var key = ""
-}
-
-/// Answers a reminder's buttons, the core's Dismiss, Snooze, Carry Forward and Stop Timer, and opens what it is about
-/// when it is chosen. Set as the notification center's delegate before launching finishes,
+/// Answers a reminder's buttons as the core does (`Device.answerReminder`), and opens what it is
+/// about when it is chosen. Set as the notification center's delegate before launching finishes,
 /// so a button pressed while the app was not running reaches it.
 final class ReminderResponder: NSObject, UNUserNotificationCenterDelegate {
     private let device: LumennaApp.Device
-    private let open: (RemindedOf) -> Void
+    private let schedule: ReminderSchedule?
+    private let open: (Launch) -> Void
 
-    init(device: LumennaApp.Device, open: @escaping (RemindedOf) -> Void) {
+    /// `schedule` is what the answer leaves to be armed again, where the system does the firing.
+    init(device: LumennaApp.Device, schedule: ReminderSchedule? = nil, open: @escaping (Launch) -> Void) {
         self.device = device
+        self.schedule = schedule
         self.open = open
     }
 
@@ -570,58 +501,43 @@ final class ReminderResponder: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         let action = response.actionIdentifier
         DispatchQueue.main.async { [self] in
-            answer(action, info: info)
-            completionHandler()
+            answer(action, info: info, then: completionHandler)
         }
     }
 
-    /// What one of a reminder's buttons does, or choosing the notification itself.
-    func answer(_ action: String, info: [AnyHashable: Any]) {
-        guard let key = info["key"] as? String, let occurrence = info["occurrence"] as? String else { return }
-        do {
-            let change: LumennaApp.Change
-            switch action {
-            case Reminders.dismissAction: change = try device.dismissReminder(key: key, occurrence: occurrence)
-            case Reminders.snoozeAction: change = try device.snoozeReminder(key: key, occurrence: occurrence, minutes: nil)
-            case Reminders.carryAction:
-                guard let target = info["target"] as? String else { return }
-                change = try device.carryRestForward(block: "\(target)@\(occurrence)")
-            case Reminders.stopAction:
-                // The sitting's timer stopped, its time logged, and the firing dismissed on every
-                // device, as the core's Stop Timer does in the app.
-                guard let sitting = info["sitting"] as? String, !sitting.isEmpty else { return }
-                let stopped = Result { try device.stopTimer(assignment: sitting, minutes: nil) }
-                _ = try? device.dismissReminder(key: key, occurrence: occurrence)
-                NotificationCenter.default.post(name: Core.changed, object: nil)
-                switch stopped {
-                case let .success(timer): Announcer.say(timer.announcement, notices: timer.notices)
-                case let .failure(error): Announcer.say(error.sentence)
+    /// What one of a reminder's buttons does, or choosing the notification itself. `done` runs once
+    /// what the answer left to fire has been handed over: told sooner, the system may suspend the
+    /// app before a snooze is scheduled, or while the store is read for it.
+    func answer(_ action: String, info: [AnyHashable: Any], then done: @escaping () -> Void = {}) {
+        guard let key = info["key"] as? String, let occurrence = info["occurrence"] as? String else { return done() }
+        let target = info["target"] as? String ?? ""
+        let button = Reminders.button(action)
+        if button == Reminders.replan {
+            open(.replan(key: key, occurrence: occurrence))
+            return done()
+        }
+        guard let button else {
+            if action == UNNotificationDefaultActionIdentifier {
+                switch info["kind"] as? String {
+                // The day's energy check-in: Today, with its question asked.
+                case "day": open(.core("energy-today"))
+                case "task": open(.core("task:\(target)"))
+                default: open(.block(series: target, day: occurrence))
                 }
-                return
-            case Reminders.lowAction:
-                // Low today, said as the core says it, and the check-in dismissed on every device.
-                change = try device.checkInEnergy(level: "low")
-                _ = try? device.dismissReminder(key: key, occurrence: occurrence)
-            case UNNotificationDefaultActionIdentifier where info["kind"] as? String == "day":
-                // The day's energy check-in: Today, with its question asked, the core's launch.
-                Task { @MainActor in Launches.shared.ask("energy-today") }
-                return
-            case Reminders.replanAction:
-                open(RemindedOf(kind: info["kind"] as? String ?? "block", target: info["target"] as? String ?? "", day: occurrence, replan: true, key: key))
-                return
-            case UNNotificationDefaultActionIdentifier:
-                if let kind = info["kind"] as? String, let target = info["target"] as? String {
-                    open(RemindedOf(kind: kind, target: target, day: occurrence, key: key))
-                }
-                return
-            default: return
             }
+            return done()
+        }
+        do {
+            let firing = LumennaApp.ReminderFiring(key: key, occurrence: occurrence, target: target, sitting: info["sitting"] as? String ?? "")
+            let change = try device.answerReminder(button: button, firings: [firing])
             // Every view reads the store again, the schedule follows, and the watch sends it on.
             NotificationCenter.default.post(name: Core.changed, object: nil)
             Announcer.say(change.announcement, notices: change.notices)
         } catch {
             Announcer.say(error.sentence)
         }
+        guard let schedule else { return done() }
+        schedule.rearm(then: done)
     }
 }
 #endif

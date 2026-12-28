@@ -108,17 +108,19 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     }
 
     /// The tab showing the app's place: a tab's own, any other in Browse.
-    func showAppPlace() {
+    func showAppPlace(opening task: String?) {
         guard let place = core.app.view.place else { return }
-        go(to: place, following: true)
+        go(to: place, following: true) { shown in
+            if let task { shown.showBeside(TaskDetailViewController(core: self.core, id: task)) }
+        }
     }
 
     /// The tab showing `place`: its own, else Browse's, wherever the core's arrangement puts it.
-    private func go(to place: LumennaApp.Place, following: Bool = false) {
-        if kinds.contains(.place(place)) {
-            select(.place(place), following: following)
-        } else {
-            openFromBrowse(.place(place), following: following)
+    /// `then` runs on its screen.
+    private func go(to place: LumennaApp.Place, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        guard kinds.contains(.place(place)) else { return openFromBrowse(.place(place), following: following, then: then) }
+        select(.place(place), following: following) { tabs in
+            if let shown = (tabs.selectedViewController as? UINavigationController)?.topViewController { then?(shown) }
         }
     }
 
@@ -145,19 +147,4 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     @objc func energyToday() { select(.place(.today)) { $0.day.runDay("energy-today") } }
     @objc func endTheDay() { select(.place(.today)) { $0.day.runDay("end-day") } }
     @objc func clearTheDay() { select(.place(.today)) { $0.day.runDay("clear-day") } }
-
-    /// The overrun warning's Replan, which the app has taken: the day, Replan from Now over it.
-    @objc func openReplan() {
-        select(.place(.today))
-    }
-
-    /// A reminder chosen in Notification Center: its task, or its block on its day, in hand.
-    @objc func openReminded(kind: String, target: String, day: String) {
-        if kind == "task" {
-            select(.place(.tasks)) { $0.tasks.showBeside(TaskDetailViewController(core: $0.core, id: target)) }
-        } else {
-            core.app.send(.showBlock(series: target, date: day))
-            select(.place(.today))
-        }
-    }
 }

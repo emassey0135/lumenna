@@ -141,7 +141,7 @@ final class PlannerTests: XCTestCase {
         core.app.tick()
         settle()
         core.app.send(.planFrom("\(day)T10:40"))
-        core.app.replan(from: RemindedOf(kind: "block", target: "", day: day, replan: true, key: "overrun"))
+        core.app.send(Launch.replan(key: "overrun", occurrence: day).event)
         settle { core.app.view.proposal?.ready == true }
         let model = AppProposalModel(core: core)
         XCTAssertEqual(model.title, "Replan from Now")
