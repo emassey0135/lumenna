@@ -1,15 +1,16 @@
 //! Pairing this computer with another of the person's devices: the app's pairing screen
 //! (`DevicesView::pairing`), drawn as a dialog over Settings while the app has it open.
 //!
-//! On one network the two find each other: both wait, and DNS-SD does the rest. Anywhere
-//! else, one shows a code and the other enters it. Either way both show the same three words,
-//! and only if the person says they match on both does anything get paired — the one
-//! mechanism for every platform. Running it, the code shown, the words and how it ended are the
-//! app's; this asks the words and sends what the person does.
+//! On one network both look, and DNS-SD does the rest. Anywhere else, one waits with a code and
+//! the other enters it. Either way both show the same three words, and only if the person says
+//! they match on both does anything get paired — the one mechanism for every platform. Running
+//! it, the code shown, the words and how it ended are the app's; this asks the words and sends
+//! what the person does.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use adw::prelude::AdwDialogExt;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use lumenna_app::devices::marked;
@@ -28,6 +29,8 @@ fn send(event: PairEvent) {
 
 struct Dialog {
     window: gtk::Window,
+    /// Finds a device on this network, where the words name it.
+    find: Option<gtk::Button>,
     wait: gtk::Button,
     my_code_label: gtk::Label,
     my_code: gtk::Entry,
@@ -38,8 +41,11 @@ struct Dialog {
     status: gtk::Label,
     /// Whether the person gave up while a pairing ran: the screen closes once it has stopped.
     closing: Cell<bool>,
-    /// The words last asked about, so each set is asked once.
-    asked: RefCell<Option<Vec<String>>>,
+    /// The question about words the app asks now, by its number (`PairingView::number`): each is
+    /// asked once.
+    asked: Cell<Option<u32>>,
+    /// That question's dialog, while it is open: closed when the app asks it no more.
+    question: RefCell<Option<adw::AlertDialog>>,
     /// The problem last drawn, so the need for a code is told once.
     problem: RefCell<Option<String>>,
     /// Whether the code shown was drawn yet, so focus goes to it once.
@@ -73,6 +79,7 @@ pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: 
         (None, None) => {}
         (None, Some(dialog)) => {
             OPEN.set(None);
+            dialog.take_back();
             dialog.window.destroy();
         }
         (Some(view), open) => {
@@ -80,7 +87,7 @@ pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: 
                 let dialog = build(parent, words.clone());
                 OPEN.set(Some(Rc::clone(&dialog)));
                 dialog.window.present();
-                prompts::focus_on(&dialog.wait);
+                prompts::focus_on(dialog.first());
                 dialog
             });
             dialog.show(app, view);
@@ -91,14 +98,19 @@ pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: 
 impl Dialog {
     fn show(self: &Rc<Self>, _app: &App, view: &lumenna_app::network::PairingView) {
         let was_running = self.running.replace(view.running);
-        if view.running && !was_running {
-            // Focus somewhere that stays: a disabled button that had it leaves it nowhere.
-            self.cancel.grab_focus();
+        // While it looks or waits, another way may be chosen, or a code entered: that gives up what
+        // is under way. Left as they are while words are asked about, the question being over
+        // them, so that focus is where it was if they are taken back.
+        if view.words.is_none() {
+            let may = !view.running || view.waiting;
+            let cancel: [&gtk::Widget; 1] = [self.cancel.upcast_ref()];
+            if let Some(find) = &self.find {
+                prompts::set_sensitive(find, may, &cancel);
+            }
+            prompts::set_sensitive(&self.wait, may, &cancel);
+            prompts::set_sensitive(&self.their_code, may, &cancel);
+            prompts::set_sensitive(&self.with_code, may, &cancel);
         }
-        prompts::set_sensitive(&self.wait, !view.running, &[self.cancel.upcast_ref()]);
-        // While waiting, a code can still be entered: it gives the wait up and joins instead,
-        // and the button pressed to join goes off with focus on it.
-        prompts::set_sensitive(&self.with_code, !view.running || view.waiting, &[self.cancel.upcast_ref()]);
         let code = view.mine.clone().unwrap_or_default();
         if self.my_code.text() != code {
             self.my_code.set_text(&code);
@@ -118,7 +130,11 @@ impl Dialog {
                 send(PairEvent::Cancel);
                 return;
             }
-            self.wait.grab_focus();
+            // Back to the start, unless the person is at what they would do next.
+            let near = [self.wait.upcast_ref::<gtk::Widget>(), self.their_code.upcast_ref(), self.with_code.upcast_ref()];
+            if !near.iter().any(|widget| prompts::within(*widget)) {
+                self.first().grab_focus();
+            }
         }
         // The need for a code is told, then the person is back at the field for it.
         let need = self.words.need_code.clone();
@@ -130,20 +146,47 @@ impl Dialog {
                 prompts::focus_on(&dialog.their_code);
             });
         }
-        // The words, asked once each time they come: whether they match on the other device.
-        let asked = self.asked.replace(view.words.clone());
-        if let Some(three) = &view.words
-            && asked.as_ref() != Some(three)
-        {
-            let dialog = Rc::clone(self);
-            // The question whole, as the core words it: what it asks, then the words.
-            let detail = view.matching.clone().unwrap_or_else(|| three.join(", "));
-            spawn(async move {
-                let said = &dialog.words;
-                let matched = prompts::yes_or_no(&dialog.window, &said.match_title, &detail, &said.match_no, &said.match_yes).await;
-                send(PairEvent::Confirm(matched));
-            });
+        // The words, asked about once each time they come: whether they match on the other device.
+        let asked = view.words.as_ref().map(|_| view.number);
+        if self.asked.replace(asked) != asked {
+            self.take_back();
+            if let Some(number) = asked {
+                // The question whole, as the core words it: what it asks, then the words.
+                self.ask(number, view.matching.clone().unwrap_or_default());
+            }
         }
+    }
+
+    /// Asks whether the words of question `number` match, in `detail`, and says what was answered.
+    /// One taken back answers nothing, however it closed.
+    fn ask(self: &Rc<Self>, number: u32, detail: String) {
+        let dialog = Rc::clone(self);
+        spawn(async move {
+            // Taken back before it could be asked, a menu having been open.
+            if dialog.asked.get() != Some(number) {
+                return;
+            }
+            let said = &dialog.words;
+            let question = prompts::question(&said.match_title, &detail, &said.match_no, &said.match_yes);
+            dialog.question.replace(Some(question.clone()));
+            let matched = prompts::yes_to(&dialog.window, &question).await;
+            if dialog.asked.get() == Some(number) {
+                dialog.question.replace(None);
+                send(PairEvent::Answer { number, matched });
+            }
+        });
+    }
+
+    /// Closes the question open, if one is: the app says why it is asked no more.
+    fn take_back(&self) {
+        if let Some(question) = self.question.take() {
+            question.force_close();
+        }
+    }
+
+    /// The first thing to do here.
+    fn first(&self) -> &gtk::Button {
+        self.find.as_ref().unwrap_or(&self.wait)
     }
 
     /// Gives up: the pairing under way, and then the screen.
@@ -157,6 +200,7 @@ impl Dialog {
 
 fn build(parent: &gtk::Window, words: PairingWords) -> Rc<Dialog> {
     let intro = gtk::Label::builder().label(&words.intro).wrap(true).xalign(0.0).build();
+    let find = words.find.as_ref().map(|find| gtk::Button::with_mnemonic(&marked(find, 'F', '_')));
     let wait = gtk::Button::with_mnemonic(&marked(&words.wait, 'W', '_'));
     let my_code = gtk::Entry::builder().editable(false).visible(false).build();
     let my_code_label = gtk::Label::builder().label(marked(&words.my_code, 'c', '_')).use_underline(true).xalign(0.0).visible(false).build();
@@ -176,9 +220,14 @@ fn build(parent: &gtk::Window, words: PairingWords) -> Rc<Dialog> {
         .margin_start(12)
         .margin_end(12)
         .build();
+    body.append(&intro);
+    if let Some(find) = &find {
+        find.set_halign(gtk::Align::Start);
+        find.connect_clicked(|_| send(PairEvent::Find));
+        body.append(find);
+    }
     for widget in [
-        intro.upcast_ref::<gtk::Widget>(),
-        wait.upcast_ref(),
+        wait.upcast_ref::<gtk::Widget>(),
         my_code_label.upcast_ref(),
         my_code.upcast_ref(),
         copy_code.upcast_ref(),
@@ -203,6 +252,7 @@ fn build(parent: &gtk::Window, words: PairingWords) -> Rc<Dialog> {
         .build();
     let dialog = Rc::new(Dialog {
         window: window.clone(),
+        find,
         wait: wait.clone(),
         my_code_label,
         my_code: my_code.clone(),
@@ -212,7 +262,8 @@ fn build(parent: &gtk::Window, words: PairingWords) -> Rc<Dialog> {
         cancel: cancel.clone(),
         status,
         closing: Cell::new(false),
-        asked: RefCell::new(None),
+        asked: Cell::new(None),
+        question: RefCell::new(None),
         problem: RefCell::new(None),
         shown_code: Cell::new(false),
         running: Cell::new(false),
