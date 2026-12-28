@@ -569,19 +569,16 @@ impl Lumenna {
     /// Runs `action` of the row in hand, wherever the person acts from. On the main list the
     /// details follow the row in hand from here on, not a task they were asked to show before.
     pub(crate) fn on_row(&self, action: Action, model: &mut Screen) -> Command<Effect, Event> {
-        if model.acting.is_none() {
+        if model.acting.is_none() && model.actions_in_hand().is_some() {
             model.details.shown = None;
         }
         self.perform(action, model)
     }
 
     pub(crate) fn run(&self, kinds: Vec<ActionKind>, model: &mut Screen) -> Command<Effect, Event> {
-        // A side list's row while the person acts from it, else the row in hand: never the main
-        // list's row for a key pressed in a side list, which would act on what is not there.
-        let actions = match model.acting {
-            Some(side) => model.side_actions(side),
-            None => model.actions_in_hand(),
-        };
+        // Never the main list's row for a key pressed in a side list, which would act on what is
+        // not there.
+        let actions = model.acted_on();
         // A side list with no row in hand refuses a key as its rows would.
         let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };

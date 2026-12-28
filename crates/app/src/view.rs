@@ -104,7 +104,8 @@ pub struct ViewModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminders_heading: Option<String>,
     /// Every row and day command of the shared table (`keys::COMMANDS`) as it stands: its name now
-    /// (Mark Not Done on a task done) and whether what is in hand offers it, for a menu to draw.
+    /// (Mark Not Done on a task done) and whether what a `Key` would act on offers it, for a menu to
+    /// draw; `DetailsView::commands` while focus is in the details.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandState>,
     /// What the screen shown offers of its own beside its rows, in order (`screen_actions`): the
@@ -322,6 +323,19 @@ fn shown(model: &Screen) -> ViewModel {
         }
         Err(error) => ListView { refusal: Some(error.message().to_owned()), ..ListView::default() },
     });
+    // The row and day commands as a menu draws them, for what a row's would act on.
+    let commands = |row: &[lumenna_records::Action]| {
+        let day = model.day_view().filter(|_| model.place() == Place::Today).map(|day| day.actions).unwrap_or_default();
+        let mut states = crate::keys::states(row, &day, model.capitals == crate::Capitals::Sentence);
+        // What Should I Work On? and Energy Today go to today from anywhere: each applies
+        // wherever today offers it.
+        for state in &mut states {
+            if let Some(enabled) = model.offered_from_today(&state.id) {
+                state.enabled = enabled;
+            }
+        }
+        states
+    };
     ViewModel {
         ready: true,
         sidebar: folded_sidebar(sidebar(&store.snapshot, &store.now), &model.sidebar_folded),
@@ -339,6 +353,7 @@ fn shown(model: &Screen) -> ViewModel {
             let form = lumenna_records::fields::task_form_in(&store.snapshot, &fields.project);
             DetailsView {
                 field_lines: crate::details::field_lines(&fields, &form, &projects),
+                commands: commands(&task.actions),
                 dirty: draft.is_some_and(|d| d.fields != lumenna_records::task_fields(d.original.clone())),
                 fields,
                 projects,
@@ -400,25 +415,7 @@ fn shown(model: &Screen) -> ViewModel {
         refusals: model.refusals,
         checkboxes: model.checkboxes,
         asking: model.open.as_ref().map(|open| asking(open, model)),
-        commands: {
-            let mut states = crate::keys::states(
-                &match model.acting {
-                    Some(side) => model.side_actions(side),
-                    None => model.actions_in_hand(),
-                }
-                .unwrap_or_default(),
-                &model.day_view().filter(|_| model.place() == Place::Today).map(|day| day.actions).unwrap_or_default(),
-                model.capitals == crate::Capitals::Sentence,
-            );
-            // What Should I Work On? and Energy Today go to today from anywhere: each applies
-            // wherever today offers it.
-            for state in &mut states {
-                if let Some(enabled) = model.offered_from_today(&state.id) {
-                    state.enabled = enabled;
-                }
-            }
-            states
-        },
+        commands: commands(&model.acted_on().unwrap_or_default()),
         screen_actions: Vec::new(),
         home: None,
     }

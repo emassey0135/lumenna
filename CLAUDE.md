@@ -392,7 +392,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `Event::Key("delete")`, Enter `Key("open")`, a menu's Mark Done `Key("mark-done")`, and never a
   list of kinds of its own, so a command does the same everywhere: a row's action, the day's, or
   the app's own (quick add, a place, undo, a day). One the row lacks is refused in
-  `not_offered`'s words; the details take `DetailsEvent::Key`. **Enter is `Key("open")` on every
+  `not_offered`'s words. **Enter is `Key("open")` on every
   row of every platform**, never a choice per place: a task's details, a block's form, free
   time's new block, a cancelled day back, a trashed task restored, a device renamed, a project's
   section heading folded (an empty one renamed); on a place in the sidebar or on Home, the place
@@ -403,13 +403,19 @@ directly (8805659 is the last commit before the move). How the app works inside 
   itself. What Enter does on a row, for a screen reader to name its default action (TalkBack's
   double tap), is `keys::runs_on("open", offered)` (`key_runs_on` over the FFI). The menu bar and the tray's menu
   are the core's (`keys::MENUS`, `TRAY`, `menus()`, `tray_menu()`), and each row or day command's
-  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done). A
+  name and whether it applies now are `ViewModel::commands` (Mark Not Done on a task done;
+  `DetailsView::commands` while focus is in the details). A
   platform adds only what is its own (Cut, Copy and Paste).
 - **A key or a letter pressed on a row is sent with its row** (`Event::KeyOn(ActingOn, id)`,
   `LetterOn(ActingOn, letter)`): the app puts that row in hand and runs it there, whatever list was
   acted from last, or refuses it (`no_longer_here`) where the row went as the key was pressed. Bare
-  `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name. `ActingOn::Details`
-  is the task the details show, for a key pressed in them.
+  `Key` and `Letter` are for a menu, a toolbar and a shell with no row to name.
+- **Where a command goes is one rule, the app's** (`Screen::acted_on`), so a menu's command and its
+  key do the same on every platform: the details' task where focus is in the details; else the row in
+  hand, in the side list focus is in or the main list; else, with no row in hand, the details' task.
+  A shell says only where focus is, and never decides by the place shown: `KeyOn(ActingOn::Details,
+  id)` for a key or a menu's command while focus is in the details, bare `Key(id)` otherwise,
+  having sent `Focus` or `Hold` as focus moved in a list.
 - **A command that goes somewhere says so** (`ViewModel::went`, a count): a go-to, a day's move, Go
   to Day's answer, a reminder's block shown (`ShowBlock`), a launch, and New Block, which from any place but Today and Blocks goes to today
   first. When it goes up a shell puts focus in the list, wherever focus was, though the place was

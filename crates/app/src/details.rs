@@ -86,6 +86,10 @@ pub struct DetailsView {
     /// High" (`field_lines`), for details read rather than edited.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub field_lines: Vec<String>,
+    /// The row and day commands as `ViewModel::commands` has them, for this task: what a menu
+    /// draws while focus is in the details, where a command is this task's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<crate::keys::CommandState>,
 }
 
 /// What field `key` of `fields` holds, as text: the priority as its number.

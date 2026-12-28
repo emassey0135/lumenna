@@ -524,6 +524,16 @@ impl Screen {
         self.rows()?.shown.into_iter().find(|(key, _)| key == focus).map(|(_, actions)| actions)
     }
 
+    /// The actions a command runs among where nothing is named with it: those of the row in hand (a
+    /// side list's while the person acts from it, which hands none on), else of the task the
+    /// details show. Where focus is in the details, the shell names them (`ActingOn::Details`).
+    pub(crate) fn acted_on(&self) -> Option<Vec<Action>> {
+        match self.acting {
+            Some(side) => self.side_actions(side),
+            None => self.actions_in_hand().or_else(|| self.details_shown().map(|task| task.actions)),
+        }
+    }
+
     /// Shows a day: Today shows today, and a new day opens on its summary, which it says.
     pub(crate) fn show_day(&mut self, day: Option<Date>) -> Command<Effect, Event> {
         let changed = self.place() != Place::Today || self.day != day || self.home;

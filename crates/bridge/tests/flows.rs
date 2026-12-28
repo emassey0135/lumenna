@@ -4636,6 +4636,43 @@ fn a_filter_typed_that_hides_the_row_in_hand_puts_the_next_match_after_it_in_han
     assert_eq!(app.view().focus, Some(app.id_of("Four")));
 }
 
+#[test]
+fn a_command_with_no_row_in_hand_acts_on_the_task_the_details_show() {
+    let mut app = App::new();
+    app.add("Essay");
+    let essay = app.id_of("Essay");
+    app.send(Event::Open(Place::Trash));
+    assert_eq!(app.view().focus, None);
+    let commands = |app: &App| app.view().commands.into_iter().filter(|c| c.enabled).map(|c| c.title).collect::<Vec<_>>();
+    assert!(!commands(&app).contains(&"Mark Done".to_owned()));
+    app.send(Event::Details(DetailsEvent::Show(essay.clone())));
+    assert!(commands(&app).contains(&"Mark Done".to_owned()), "{:?}", commands(&app));
+    app.send(Event::Key("mark-done".to_owned()));
+    let details = app.view().details.unwrap();
+    assert_eq!((details.task.id.as_str(), details.task.state.iter().any(|s| s == "completed")), (essay.as_str(), true), "done, and still shown");
+    assert!(commands(&app).contains(&"Mark Not Done".to_owned()), "{:?}", commands(&app));
+}
+
+#[test]
+fn a_command_is_the_details_tasks_where_focus_is_there_and_the_row_in_hands_elsewhere() {
+    let mut app = App::new();
+    app.add("Essay");
+    app.add("Letter");
+    let (essay, letter) = (app.id_of("Essay"), app.id_of("Letter"));
+    app.send(Event::Focus(essay.clone()));
+    app.send(Event::Details(DetailsEvent::Show(letter.clone())));
+    app.send(Event::KeyOn(ActingOn::Details, "mark-done".to_owned()));
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let done = |id: &str| store.show_task(id).unwrap().task.state.iter().any(|s| s == "completed");
+    assert_eq!((done(&essay), done(&letter)), (false, true));
+    // What a menu names there is the details' own, and elsewhere the row in hand's.
+    let title = |commands: &[lumenna_app::keys::CommandState]| commands.iter().find(|c| c.id == "mark-done").unwrap().title.clone();
+    let view = app.view();
+    assert_eq!((title(&view.details.unwrap().commands), title(&view.commands)), ("Mark Not Done".to_owned(), "Mark Done".to_owned()));
+    app.send(Event::Key("mark-done".to_owned()));
+    assert_eq!((done(&essay), done(&letter)), (true, true));
+}
+
 /// Two blocks of today as long as a length can be, one of them every day, a task as big worked
 /// in each, and reminders as far off as one can be: as another device could have made them, past
 /// everything this one's forms would say.

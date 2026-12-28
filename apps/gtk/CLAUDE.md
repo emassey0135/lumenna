@@ -58,8 +58,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   they say of the task `DetailsView::lines` (a read-only line each under About), and their
   buttons, after Save, the task's `primary` offered actions, the same button relabelled (Mark
   Done, Mark Not Done); Actions… opens every action it offers, as a row's menu does. The Task
-  menu sends `DetailsEvent::Key` where focus is in them, or in the day, whose sitting's task
-  they show.
+  menu sends its command to them (`KeyOn(ActingOn::Details, id)`) where focus is in them, and is
+  named by their `commands`; anywhere else it sends `Key(id)`, the row in hand's.
 - **The block form is a window the app opens and closes** (`view.block_form`): every field
   the core's form has for its purpose is made once, and shown or hidden as the app lists them
   (Until while it repeats). A refusal is told once, and again when `view.refusals` goes up.

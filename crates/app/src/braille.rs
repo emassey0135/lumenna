@@ -561,12 +561,7 @@ impl Lumenna {
         {
             return ran;
         }
-        let row = match model.acting {
-            _ if gone => None,
-            Some(side) => model.side_actions(side),
-            None => model.actions_in_hand(),
-        }
-        .unwrap_or_default();
+        let row = if gone { None } else { model.acted_on() }.unwrap_or_default();
         let matching: Vec<Action> = row.iter().filter(|action| action_letter(action.kind) == Some(letter.as_str())).cloned().collect();
         if let Some(first) = matching.first() {
             let several: Vec<Action> = matching.iter().filter(|action| action.kind == first.kind).cloned().collect();
