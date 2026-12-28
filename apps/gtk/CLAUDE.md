@@ -115,7 +115,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: the words are
   asked once each time they come, and Cancel while a pairing runs gives it up and then closes.
   An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
-  (`lumenna_ffi::save_file`), Settings closed since or not; Back Up Now is
+  (`lumenna_ffi::save_file`), Settings closed since or not, each format to its own; Back Up Now is
   the device's. What the store as a whole offers (`SettingsView::offered`: Erase Everything
   Deleted) is a button each after Import or Restore, in its `title`, libadwaita's
   `destructive-action` where destructive, handed back with `ActOn(ActingOn::Settings, …)`; its
