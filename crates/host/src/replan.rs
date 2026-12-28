@@ -11,7 +11,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::TaskId;
-use lumenna_core::model::{ExceptionAction, ReminderAck, ReminderAction};
+use lumenna_core::model::{AssignmentStatus, BlockAssignment, ExceptionAction, ReminderAck, ReminderAction};
 
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -26,6 +26,15 @@ pub use lumenna_records::proposals::{Replan, ReplanAlternative, ReplanChange, Re
 
 
 
+
+/// What was accepted of a proposal, each once however often it was named: one accepted twice is
+/// made once. One that was never proposed is refused.
+pub(crate) fn among<T: Clone + PartialEq>(accepted: Vec<T>, proposed: &[T]) -> Result<Vec<T>> {
+    if accepted.iter().any(|one| !proposed.contains(one)) {
+        return Err(LumennaError::new("that was not proposed"));
+    }
+    Ok(proposed.iter().filter(|one| accepted.contains(one)).cloned().collect())
+}
 
 /// Now, or for tests the local time given (`2026-05-06T10:40`).
 pub(crate) fn now_or(given: Option<&str>) -> Result<ZonedDateTime> {
@@ -95,6 +104,7 @@ impl Lumenna {
         firings: &[ReminderFiring],
     ) -> Result<Replanned> {
         let acks = self.acknowledgements(firings, &ReminderAction::Dismissed)?;
+        let accepted = among(accepted, &proposal.changes)?;
         let mut pins = proposal.pins.clone();
         for declined in proposal.changes.iter().filter(|c| !accepted.contains(c)) {
             match declined.kind.as_str() {
@@ -123,6 +133,8 @@ impl Lumenna {
             let snapshot = repaired(store);
             let occurrences = snapshot.day(day)?;
             let stale = || LumennaError::new("the day has changed since this was proposed");
+            // Only one not begun is ever moved: work logged or a timer started since would go with it.
+            let unworked = |a: &BlockAssignment| a.status == AssignmentStatus::Planned && a.accumulated_mins == 0;
             // A sitting of `task`, `minutes` planned, in the block and day `to` names.
             let put = |task: TaskId, to: &str, minutes: Option<u32>| -> Result<Edit> {
                 let (series, date) = to.split_once('@').ok_or_else(stale)?;
@@ -180,7 +192,7 @@ impl Lumenna {
                     }
                     "sitting" => {
                         let id = resolve::assignment_id(&snapshot, &change.target)?;
-                        let sitting = snapshot.assignments.get(&id).ok_or_else(stale)?.clone();
+                        let sitting = snapshot.assignments.get(&id).filter(|a| unworked(a)).ok_or_else(stale)?.clone();
                         let year = lumenna_store::doc::assignment_year(&sitting, snapshot.series.get(&sitting.block_ref.series_id()))
                             .ok_or_else(stale)?;
                         edits.push(edit::unassign(&snapshot, id, year)?);
@@ -190,7 +202,7 @@ impl Lumenna {
                     }
                     "split" => {
                         let id = resolve::assignment_id(&snapshot, &change.target)?;
-                        let sitting = snapshot.assignments.get(&id).ok_or_else(stale)?.clone();
+                        let sitting = snapshot.assignments.get(&id).filter(|a| unworked(a)).ok_or_else(stale)?.clone();
                         let length = sitting
                             .planned_mins
                             .or_else(|| snapshot.tasks.get(&sitting.task_id).and_then(|t| t.estimate_mins))

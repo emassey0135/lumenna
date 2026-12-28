@@ -47,6 +47,7 @@ impl Lumenna {
     ///
     /// If a sitting no longer applies.
     pub fn apply_day_plan(&self, plan: DayPlan, accepted: Vec<ProposedSitting>, now: Option<String>) -> Result<DayPlanned> {
+        let accepted = crate::replan::among(accepted, &plan.sittings)?;
         let mut pins = plan.pins.clone();
         for declined in plan.sittings.iter().filter(|s| !accepted.contains(s)) {
             let series = declined.block.split('@').next().unwrap_or_default();
