@@ -59,7 +59,7 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
         .occurrences(&(date..=last))
         .unwrap_or_default()
         .into_iter()
-        .filter(|o| o.flags.accepts_tasks && (o.date, o.start_time) >= ends && o.series_id != series)
+        .filter(|o| o.flags.accepts_tasks && (o.date, o.start_time) >= ends)
         .filter(|o| snapshot.series.get(&o.series_id).is_some_and(|s| s.deleted_at.is_none()))
         .collect();
     later.sort_by_key(|o| (o.date, o.start_time, o.series_id));
