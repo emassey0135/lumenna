@@ -566,6 +566,7 @@ fn an_erased_task_s_dismissed_default_reminder_goes_with_it_after_the_defaults_c
             acked_at: jiff::Timestamp::now(),
             acked_by: lumenna_core::id::NodeId::from_bytes([1; 32]),
             target: None,
+            set_for: None,
         };
         let edit = lumenna_core::edit::acknowledge(&store.snapshot().0, ack, "Dismissed".to_owned());
         store.apply_recorded(&edit).unwrap();

@@ -53,7 +53,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 pub const GENERATIONS: u32 = 2;
 pub use project::{Label, Project, SavedFilter, Section};
 pub use reminder::{
-    Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Trigger,
+    Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger,
 };
 pub use settings::{Settings, Verbosity};
 pub use task::{Due, Priority, Recurrence, Start, Task, TaskCompletion};

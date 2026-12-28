@@ -166,7 +166,7 @@ prop_compose! {
         for (key, occurrence_date, acked_at, again) in acks {
             let action = again.map_or(ReminderAction::Dismissed, |at| ReminderAction::Snoozed { until: at.to_zoned_datetime(TimeZone::UTC) });
             let acked_by = lumenna_core::id::NodeId::from_bytes([1; 32]);
-            let ack = ReminderAck { reminder_id: keys[key], occurrence_date, action, acked_at, acked_by, target: None };
+            let ack = ReminderAck { reminder_id: keys[key], occurrence_date, action, acked_at, acked_by, target: None, set_for: None };
             snapshot.acks.insert((keys[key], occurrence_date), ack);
         }
         snapshot.tasks.extend(tasks.into_iter().map(|t| (t.id, t)));
@@ -348,6 +348,7 @@ fn a_reminder_as_far_off_as_one_can_be_and_a_snooze_of_long_ago_silence_no_other
         acked_at: now.timestamp(),
         acked_by: lumenna_core::id::NodeId::from_bytes([1; 32]),
         target: None,
+        set_for: None,
     };
     snapshot.acks.insert((key, Date::MIN), ack);
     assert_eq!(comes(&snapshot), [(date(2026, 5, 7), 0)]);

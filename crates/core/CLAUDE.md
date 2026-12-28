@@ -117,7 +117,9 @@ surface's `reminders.rs` words them and answers the apps.
   device may still show it. It names the reminder and the day, so a dismissal answers only what
   had gone off by its `acked_at` (`ReminderAck::answers`, a few minutes over for a clock
   behind; the firing's own moment when dealt with ahead, `dealt_with_at`): a task or block moved
-  later that day is said again. An overrun, a length used up and the check-in, whose moments
+  later that day is said again. It names too what the firing was set for on the clock
+  (`ReminderAck::set_for`, `remind::set_for`), so one dealt with stays so in a zone where that
+  time comes later; one from a build before that is told by `acked_at` alone. An overrun, a length used up and the check-in, whose moments
   move by themselves, are dismissed for the day; a snooze stands. "Reminders on this device" is
   a device setting and never syncs.
 

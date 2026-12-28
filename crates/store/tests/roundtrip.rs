@@ -12,7 +12,7 @@ use lumenna_core::id::{FilterId, LabelId, NodeId, ProjectId, TaskId};
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries,
     Delivery, Device, Due, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
-    Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget,
+    Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor,
     SavedFilter, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
 };
 use lumenna_core::order::OrderKey;
@@ -112,6 +112,7 @@ fn every_core_record_round_trips() {
         acked_at: now(),
         acked_by: NodeId::from_bytes([9; 32]),
         target: Some(ReminderTarget::Task(task.id)),
+        set_for: Some(SetFor { clock: date(2026, 9, 1).at(14, 30, 0, 0), zone: Some(TzName::new("America/New_York")) }),
     };
     let device = Device {
         node_id: NodeId::from_bytes([3; 32]),
@@ -431,4 +432,25 @@ fn a_neutral_weight_is_kept_apart_from_no_weight() {
     assert_eq!(s.projects[&inherits.id].weight, None);
     assert_eq!(s.projects[&neutral.id].weight, Some(1.0));
     assert_eq!(s.projects[&cleared.id].weight, None);
+}
+
+#[test]
+fn a_dismissal_an_older_build_writes_over_keeps_what_the_reminder_was_set_for() {
+    let mut docs = Documents::new();
+    let ack = ReminderAck {
+        reminder_id: lumenna_core::id::ReminderId::new(),
+        occurrence_date: date(2026, 9, 1),
+        action: ReminderAction::Dismissed,
+        acked_at: now(),
+        acked_by: NodeId::from_bytes([9; 32]),
+        target: None,
+        set_for: Some(SetFor { clock: date(2026, 9, 1).at(14, 30, 0, 0), zone: None }),
+    };
+    docs.put_ack(&ack, None).unwrap();
+    // A build that does not know the field sees none, and writes none.
+    let seen = ReminderAck { set_for: None, ..ack.clone() };
+    let written = ReminderAck { acked_by: NodeId::from_bytes([8; 32]), ..seen.clone() };
+    docs.put_ack(&written, Some(&seen)).unwrap();
+    let kept = docs.snapshot().0.acks.into_values().next().unwrap();
+    assert_eq!(kept, ReminderAck { set_for: ack.set_for, ..written });
 }

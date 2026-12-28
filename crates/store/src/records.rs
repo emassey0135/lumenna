@@ -28,7 +28,7 @@ use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
     BlockSeries, Delivery, Device, Due, ExceptionAction, ExternalProvider, ExternalRef, Label,
     Priority, Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor,
-    ReminderTarget, SavedFilter, Section, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
+    ReminderTarget, SavedFilter, Section, SetFor, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
 };
 
 use crate::doc::Domain;
@@ -889,6 +889,7 @@ impl Record for ReminderAck {
                 Some("day") => Some(ReminderTarget::Day),
                 _ => None,
             },
+            set_for: r.parsed("set_for").map(|clock| SetFor { clock, zone: r.string("set_for_zone").map(TzName::new) }),
         })
     }
 
@@ -921,7 +922,10 @@ impl Record for ReminderAck {
             w.set_string("target_kind", None, kind)?;
             w.set_string("target_id", None, id)?;
         }
-        Ok(())
+        let was = was.map(|b| b.set_for.as_ref());
+        w.set_opt_str("set_for", was.map(|set| set.map(|set| &set.clock)), self.set_for.as_ref().map(|set| &set.clock))?;
+        let zone = |set: Option<&SetFor>| set.and_then(|set| set.zone.clone());
+        w.set_opt_str("set_for_zone", was.map(zone).as_ref().map(Option::as_ref), zone(self.set_for.as_ref()).as_ref())
     }
 }
 

@@ -637,6 +637,7 @@ impl Lumenna {
                     acked_at: lumenna_core::time::now(),
                     acked_by,
                     target: None,
+                    set_for: None,
                 })
             })
             .collect()

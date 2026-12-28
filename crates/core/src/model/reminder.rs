@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use jiff::civil;
 use jiff::{Timestamp, ZonedDateTime};
 
-use super::ModelError;
+use super::{ModelError, TzName};
 use crate::id::{NodeId, ReminderId, SeriesId, TaskId};
 
 /// What a reminder is about.
@@ -198,6 +198,22 @@ pub struct ReminderAck {
     /// task or block for good must take its acknowledgements too. `None` from builds before it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub target: Option<ReminderTarget>,
+    /// The moment it was set for, as the person set it, so that it stays dealt with in another
+    /// time zone, where 9:00 comes later. `None` for what has no such moment, and from builds
+    /// before it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub set_for: Option<SetFor>,
+}
+
+/// The moment a reminder is set for, as it was set: a time on a clock, the same wherever the
+/// person takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SetFor {
+    /// The day and time on the clock.
+    pub clock: civil::DateTime,
+    /// The zone it is held to, where it is held to one rather than to wherever the person is.
+    pub zone: Option<TzName>,
 }
 
 /// How far behind a device's clock may be for what it dealt with to still count as after the
@@ -207,10 +223,16 @@ const CLOCK_SLACK_MINS: i64 = 5;
 impl ReminderAck {
     /// Whether this deals with the firing at `at`, for one whose moment is a time the person
     /// set (a task's due time, a block's start or end): not one it was moved to since, later
-    /// that day, which has not been given yet.
+    /// that day, which has not been given yet. `set_for` is what it is set for now
+    /// ([`crate::remind::set_for`]): no later on the same clock than what was dealt with, it is
+    /// only the clock that has moved, with the person, to another zone.
     #[must_use]
-    pub fn answers(&self, at: Timestamp) -> bool {
-        at.duration_since(self.acked_at) <= jiff::SignedDuration::from_mins(CLOCK_SLACK_MINS)
+    pub fn answers(&self, at: Timestamp, set_for: Option<&SetFor>) -> bool {
+        let same_clock = match (&self.set_for, set_for) {
+            (Some(then), Some(now)) => now.zone == then.zone && now.clock <= then.clock,
+            _ => false,
+        };
+        same_clock || at.duration_since(self.acked_at) <= jiff::SignedDuration::from_mins(CLOCK_SLACK_MINS)
     }
 }
 

@@ -19,7 +19,7 @@ use jiff::{SignedDuration, Timestamp, civil};
 use uuid::Uuid;
 
 use crate::id::{NodeId, ReminderId};
-use crate::model::{Delivery, ExceptionAction, ReminderAction, ReminderAnchor, ReminderTarget, Trigger};
+use crate::model::{Delivery, ExceptionAction, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger, TzName};
 use crate::snapshot::Snapshot;
 
 /// One time a reminder goes off.
@@ -40,6 +40,9 @@ pub struct Firing {
     pub anchor_at: Timestamp,
     /// When it goes off, after any snooze.
     pub at: Timestamp,
+    /// What it is set for, as the person set it, before any snooze: for one that goes off by a
+    /// time they set and can move.
+    pub set_for: Option<SetFor>,
     /// Whether this firing is a snooze coming due.
     pub snoozed: bool,
     /// Whether the task's due date has no time, so `anchor_at` is the all-day hour.
@@ -69,6 +72,7 @@ impl Firing {
             trigger,
             anchor_at: at,
             at,
+            set_for: None,
             snoozed: false,
             all_day: false,
             carry: false,
@@ -78,13 +82,13 @@ impl Firing {
         }
     }
 
-    /// Whether it goes off by a time the person set and can move: a task's due time, a block's
-    /// start or end. An overrun, a planned length used up and the energy check-in go off when
-    /// the day's own state says, and a moment of its own never moves.
-    fn keeps_a_set_time(&self) -> bool {
-        self.overrun.is_none()
-            && self.time_up.is_none()
-            && matches!(self.trigger.anchor, ReminderAnchor::Due | ReminderAnchor::BlockStart | ReminderAnchor::BlockEnd)
+    /// One that goes off by a time the person set and can move, counted from `anchor` on the
+    /// clock of `zone`: a task's due time, a block's start or end. An overrun, a planned length
+    /// used up and the energy check-in go off when the day's own state says, and a moment of its
+    /// own never moves.
+    fn set_for(self, anchor: civil::DateTime, zone: Option<&TzName>) -> Self {
+        let clock = anchor.saturating_add(SignedDuration::from_mins(i64::from(self.trigger.offset_mins)));
+        Self { set_for: Some(SetFor { clock, zone: zone.cloned() }), ..self }
     }
 }
 
@@ -346,6 +350,20 @@ fn days_to_look(snapshot: &Snapshot, from: Timestamp, until: Timestamp, local: &
     days
 }
 
+/// What `key`'s firing on `occurrence` is set for ([`crate::model::ReminderAck::set_for`]), dealt
+/// with or not.
+#[must_use]
+pub fn set_for(snapshot: &Snapshot, key: ReminderId, occurrence: civil::Date) -> Option<SetFor> {
+    // Set by a clock, it is the same in any zone; and what is on `occurrence` is asked for alone.
+    let mut set = None;
+    every_firing(snapshot, &[occurrence..=occurrence], &TimeZone::UTC, |_| true, |firing| {
+        if firing.key == key && firing.occurrence == occurrence {
+            set = firing.set_for;
+        }
+    });
+    set
+}
+
 /// The moment to record for dealing `now` with `key`'s firing on `occurrence`
 /// ([`crate::model::ReminderAck::acked_at`]): the firing's own where it is dealt with ahead of
 /// time, so what is dismissed before it goes off never does.
@@ -408,11 +426,42 @@ fn firings_of(
     local: &TimeZone,
     device: Option<NodeId>,
 ) -> Firings {
-    let facts = snapshot.facts();
     let delivered = |delivery: &Delivery| match device {
         Some(device) => delivery.includes(&device),
         None => matches!(delivery, Delivery::AllDevices),
     };
+    let mut found = Vec::new();
+    let unreadable = every_firing(snapshot, days, local, delivered, |mut firing| {
+        if let Some(ack) = snapshot.acks.get(&(firing.key, firing.occurrence)) {
+            match &ack.action {
+                ReminderAction::Dismissed if firing.set_for.is_none() || ack.answers(firing.at, firing.set_for.as_ref()) => return,
+                // Moved later since it was dismissed: this is another moment, not yet given.
+                ReminderAction::Dismissed => {}
+                ReminderAction::Snoozed { until: again } => {
+                    firing.at = again.timestamp();
+                    firing.snoozed = true;
+                }
+            }
+        }
+        if firing.at > from && firing.at <= until {
+            found.push(firing);
+        }
+    });
+    found.sort_by_key(|f| (f.at, f.key));
+    Firings { firings: found, unreadable }
+}
+
+/// Hands `consider` every firing there is on `days`, dealt with or not, in no order, but those
+/// `delivered` says are not to be given here, and answers which series could not be read
+/// ([`Firings::unreadable`]).
+fn every_firing(
+    snapshot: &Snapshot,
+    days: &[RangeInclusive<civil::Date>],
+    local: &TimeZone,
+    delivered: impl Fn(&Delivery) -> bool,
+    mut consider: impl FnMut(Firing),
+) -> Vec<crate::id::SeriesId> {
+    let facts = snapshot.facts();
     // Each target's own reminders, live and for this device.
     let mut own: BTreeMap<ReminderTarget, Vec<(ReminderId, &Trigger)>> = BTreeMap::new();
     let mut absolute = Vec::new();
@@ -437,25 +486,6 @@ fn firings_of(
         }
     };
 
-    let mut found = Vec::new();
-    let mut consider = |firing: Firing| {
-        let key = (firing.key, firing.occurrence);
-        let mut firing = firing;
-        if let Some(ack) = snapshot.acks.get(&key) {
-            match &ack.action {
-                ReminderAction::Dismissed if !firing.keeps_a_set_time() || ack.answers(firing.at) => return,
-                // Moved later since it was dismissed: this is another moment, not yet given.
-                ReminderAction::Dismissed => {}
-                ReminderAction::Snoozed { until: again } => {
-                    firing.at = again.timestamp();
-                    firing.snoozed = true;
-                }
-            }
-        }
-        if firing.at > from && firing.at <= until {
-            found.push(firing);
-        }
-    };
     let offset = |trigger: &Trigger| SignedDuration::from_mins(i64::from(trigger.offset_mins));
 
     // Tasks: each open one with a due date, at its current occurrence.
@@ -470,12 +500,13 @@ fn firings_of(
                 continue;
             }
             let at = anchor_at.saturating_add(offset(&trigger)).unwrap_or(anchor_at);
-            consider(Firing {
+            let firing = Firing {
                 anchor_at,
                 own: is_own,
                 all_day,
                 ..Firing::new(key, target, due.date, trigger, at)
-            });
+            };
+            consider(firing.set_for(due.date.to_datetime(time), due.timezone.as_ref()));
         }
     }
 
@@ -510,20 +541,21 @@ fn firings_of(
         let mut triggers = triggers(target, &snapshot.settings.default_block_reminders);
         triggers.sort_by_key(|(key, trigger, _)| (!matches!(trigger.anchor, ReminderAnchor::BlockEnd), trigger.offset_mins, *key));
         for (key, trigger, is_own) in triggers {
-            let anchor_at = match trigger.anchor {
-                ReminderAnchor::BlockStart => start,
-                ReminderAnchor::BlockEnd => end,
+            let (anchor_at, set) = match trigger.anchor {
+                ReminderAnchor::BlockStart => (start, occurrence.starts()),
+                ReminderAnchor::BlockEnd => (end, occurrence.ends()),
                 _ => continue,
             };
             let at = anchor_at.saturating_add(offset(&trigger)).unwrap_or(anchor_at);
             let carries = carry && matches!(trigger.anchor, ReminderAnchor::BlockEnd) && trigger.offset_mins >= 0;
             carry &= !carries;
-            consider(Firing {
+            let firing = Firing {
                 anchor_at,
                 own: is_own,
                 carry: carries,
                 ..Firing::new(key, target, occurrence.date, trigger, at)
-            });
+            };
+            consider(firing.set_for(set, series.timezone.as_ref()));
         }
         // Planned work outrunning its time is said before the clock says it, unless the
         // overrun fits in the free time after the block, or is only a few minutes.
@@ -546,10 +578,11 @@ fn firings_of(
             }
         }
         if carry {
-            consider(Firing {
+            let firing = Firing {
                 carry: true,
                 ..Firing::new(carry_key(occurrence.series_id), target, occurrence.date, Trigger::at(ReminderAnchor::BlockEnd), end)
-            });
+            };
+            consider(firing.set_for(occurrence.ends(), series.timezone.as_ref()));
         }
     }
 
@@ -600,8 +633,7 @@ fn firings_of(
         }
     }
 
-    found.sort_by_key(|f| (f.at, f.key));
-    Firings { firings: found, unreadable: unreadable.into_iter().flatten().collect() }
+    unreadable.into_iter().flatten().collect()
 }
 
 #[cfg(test)]

@@ -282,7 +282,7 @@ fn acknowledged(snapshot: &lumenna_core::snapshot::Snapshot, firing: &DueReminde
         || firing.at.parse::<jiff::Timestamp>().map_or(true, |at| {
             let snooze_ended =
                 matches!(&ack.action, lumenna_core::model::ReminderAction::Snoozed { until } if until.timestamp() == at);
-            !snooze_ended && ack.answers(at)
+            !snooze_ended && ack.answers(at, lumenna_core::remind::set_for(snapshot, id, date).as_ref())
         })
 }
 
@@ -409,10 +409,54 @@ impl Lumenna {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTONS, DueEvent, buttons, covering};
+    use super::{BUTTONS, DueEvent, DueReminder, acknowledged, buttons, covering};
 
     fn look(since: &str, now: Option<&str>) -> (String, Option<String>) {
         (since.to_owned(), now.map(str::to_owned))
+    }
+
+    #[test]
+    fn a_reminder_given_here_leaves_the_list_once_dismissed_in_a_zone_where_its_time_came_first() {
+        use lumenna_core::model::{Due, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Task, Trigger};
+        let nine = jiff::civil::date(2026, 5, 6).at(9, 0, 0, 0);
+        let mut snapshot = lumenna_core::snapshot::Snapshot::default();
+        let mut task = Task::new(lumenna_core::ProjectId::INBOX, "Call the bank", lumenna_core::order::OrderKey::middle());
+        task.due = Some(Due::at(nine.date(), nine.time()));
+        let trigger = Trigger::at(ReminderAnchor::Due);
+        let key = lumenna_core::remind::default_key(&ReminderTarget::Task(task.id), &trigger);
+        snapshot.settings.default_task_reminders = vec![trigger];
+        snapshot.tasks.insert(task.id, task);
+        // Given at 9:00 in New York, dismissed at 9:00 in London.
+        let firing = DueReminder {
+            key: key.to_string(),
+            occurrence: nine.date().to_string(),
+            at: "2026-05-06T13:00:00Z".to_owned(),
+            target: String::new(),
+            kind: String::new(),
+            title: String::new(),
+            text: String::new(),
+            missed: String::new(),
+            dismiss: String::new(),
+            snooze: String::new(),
+            carry: String::new(),
+            replan: String::new(),
+            stop: String::new(),
+            sitting: String::new(),
+            low: String::new(),
+        };
+        for (set_for, gone) in [(None, false), (Some(SetFor { clock: nine, zone: None }), true)] {
+            let ack = ReminderAck {
+                reminder_id: key,
+                occurrence_date: nine.date(),
+                action: ReminderAction::Dismissed,
+                acked_at: "2026-05-06T08:00:00Z".parse().unwrap(),
+                acked_by: lumenna_core::id::NodeId::from_bytes([1; 32]),
+                target: None,
+                set_for,
+            };
+            snapshot.acks.insert((key, nine.date()), ack);
+            assert_eq!(acknowledged(&snapshot, &firing), gone);
+        }
     }
 
     #[test]

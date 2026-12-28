@@ -126,6 +126,7 @@ fn a_dismissal_stops_one_firing_and_a_snooze_moves_it() {
         acked_at: Timestamp::now(),
         acked_by: NodeId::from_bytes([1; 32]),
         target: None,
+        set_for: None,
     };
     world.snapshot.acks.insert((reminder.id, date(2026, 5, 6)), ack(date(2026, 5, 6), ReminderAction::Dismissed));
     let later = date(2026, 5, 7).at(9, 10, 0, 0).to_zoned_datetime(zone()).unwrap();
@@ -136,7 +137,7 @@ fn a_dismissal_stops_one_firing_and_a_snooze_moves_it() {
 
 /// What was done with `key`'s firing on `day`, at `acked_at`.
 fn done(key: ReminderId, day: jiff::civil::Date, action: ReminderAction, acked_at: Timestamp) -> ReminderAck {
-    ReminderAck { reminder_id: key, occurrence_date: day, action, acked_at, acked_by: NodeId::from_bytes([1; 32]), target: None }
+    ReminderAck { reminder_id: key, occurrence_date: day, action, acked_at, acked_by: NodeId::from_bytes([1; 32]), target: None, set_for: None }
 }
 
 #[test]
@@ -160,6 +161,41 @@ fn a_reminder_dismissed_fires_again_once_its_task_or_block_is_moved_later_that_d
 
     world.snapshot.acks.insert((due.id, day), done(due.id, day, ReminderAction::Dismissed, at(2026, 5, 6, 15, 1)));
     assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 10, 55)], "and dismissed where it went");
+}
+
+#[test]
+fn a_reminder_dealt_with_stays_so_where_the_time_it_was_set_for_comes_later() {
+    use lumenna_core::model::TzName;
+    let (london, honolulu) = (jiff::tz::TimeZone::get("Europe/London").unwrap(), jiff::tz::TimeZone::get("Pacific/Honolulu").unwrap());
+    let mut world = World::new();
+    let day = date(2026, 5, 6);
+    let call = world.task("Call the bank", Due::at(day, time(9, 0, 0, 0)));
+    let deep = world.daily("Deep work", 9, 0, 120);
+    let due = world.remind(ReminderTarget::Task(call), Trigger::before(ReminderAnchor::Due, 10));
+    let end = world.remind(ReminderTarget::Block(deep), Trigger::at(ReminderAnchor::BlockEnd));
+    let in_london = |h, m| day.at(h, m, 0, 0).to_zoned_datetime(london.clone()).unwrap().timestamp();
+    for (id, h, m) in [(due.id, 8, 50), (end.id, 11, 0)] {
+        let edit = lumenna_core::edit::acknowledge(&world.snapshot, done(id, day, ReminderAction::Dismissed, in_london(h, m)), String::new());
+        let [lumenna_core::edit::Change::Ack(ack)] = &edit.changes[..] else { panic!("{edit:?}") };
+        world.snapshot.acks.insert((id, day), ack.after.clone().unwrap());
+    }
+    let rest_of_day = |world: &World, zone: &jiff::tz::TimeZone| {
+        let until = day.at(23, 0, 0, 0).to_zoned_datetime(zone.clone()).unwrap().timestamp();
+        let found = firings(&world.snapshot, in_london(11, 30), until, zone, None).firings;
+        found.into_iter().map(|f| f.at.to_zoned_datetime(zone.clone()).time()).collect::<Vec<_>>()
+    };
+    assert!(rest_of_day(&world, &honolulu).is_empty(), "both dealt with in London");
+
+    // Moved later that day, it is another moment, there as anywhere.
+    world.snapshot.tasks.get_mut(&call).unwrap().due = Some(Due::at(day, time(10, 0, 0, 0)));
+    assert_eq!(rest_of_day(&world, &honolulu), [time(9, 50, 0, 0)]);
+    // So it is once held to another zone, where the same time on the clock comes later.
+    let held = Due { timezone: Some(TzName::new("Pacific/Honolulu")), ..Due::at(day, time(9, 0, 0, 0)) };
+    world.snapshot.tasks.get_mut(&call).unwrap().due = Some(held);
+    assert_eq!(rest_of_day(&world, &london), [time(19, 50, 0, 0)]);
+    // A dismissal from a build that does not say what it was set for is read as it always was.
+    world.snapshot.acks.values_mut().for_each(|ack| ack.set_for = None);
+    assert_eq!(rest_of_day(&world, &honolulu).len(), 2);
 }
 
 #[test]
@@ -216,6 +252,7 @@ fn a_default_dismissed_on_one_device_is_dismissed_on_all() {
             acked_at: Timestamp::now(),
             acked_by: NodeId::from_bytes([2; 32]),
             target: None,
+            set_for: None,
         },
     );
     assert!(world.fired(at(2026, 5, 6, 0, 0), at(2026, 5, 7, 0, 0)).is_empty());
@@ -358,6 +395,7 @@ fn a_running_timer_says_once_that_its_sittings_planned_length_is_used_up() {
             acked_at: Timestamp::now(),
             acked_by: NodeId::from_bytes([1; 32]),
             target: None,
+            set_for: None,
         },
     );
     assert!(world.fired(at(2026, 5, 6, 9, 0), at(2026, 5, 6, 10, 30)).is_empty(), "dismissed, said no more");
