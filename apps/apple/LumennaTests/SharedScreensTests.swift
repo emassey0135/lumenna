@@ -37,6 +37,40 @@ final class SharedScreensTests: XCTestCase {
         func pick(title: String, offered: [Lumenna.Offered], yes: String, answered: @escaping (Picked) -> Void) { answered(.cancelled) }
         func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) { answered(nil) }
         func tell(title: String, _ sentence: String) {}
+        func withdraw() { withdrawn += 1 }
+        var withdrawn = 0
+    }
+
+    func testAQuestionTheAppClosesIsTakenDownAndTheNextIsStillAsked() throws {
+        let asker = Asker()
+        let questions = AppQuestions(app: core.app, asker: asker) { _ in }
+        core.app.send(.open(.today))
+        settle { core.app.view.day != nil }
+        core.app.send(.day(.ask))
+        settle { !asker.asked.isEmpty }
+        // A widget, a control or a quick action, the question never answered: the app closes it.
+        core.app.send(.launch("today"))
+        settle { asker.withdrawn == 1 }
+        XCTAssertEqual(asker.withdrawn, 1, "taken down, since the app has none open")
+        core.app.send(.day(.ask))
+        settle { asker.asked.count == 2 }
+        XCTAssertEqual(asker.asked.count, 2, "and the next question is asked")
+        // The sheet that went reports its going as a cancel: no answer to the question now open.
+        asker.asked[0].answer(nil)
+        settle()
+        XCTAssertNotNil(core.app.current.view.asking, "the second question is still open")
+        // Replaced by another before it was answered: taken down for it.
+        let project = try XCTUnwrap(core.app.view.sidebar.first { $0.key == "group:Projects" }?.offered.first { $0.kind == .new })
+        core.app.run(project, on: "group:Projects", side: .sidebar)
+        settle { asker.asked.count == 3 }
+        XCTAssertEqual(asker.asked.count, 3)
+        asker.asked[1].answer("tomorrow")
+        settle()
+        XCTAssertEqual(core.app.view.day?.date, Clock.isoDay(.now), "an answer to a question gone answers nothing")
+        asker.asked[2].answer("Garden")
+        settle { core.app.view.place == .project("Garden") }
+        XCTAssertEqual(asker.asked.count, 3, "answered once, asked once")
+        _ = questions
     }
 
     func testGoToDayIsAskedWithTheDayShownAndARefusedDayIsAskedAgainWithWhy() throws {

@@ -24,8 +24,13 @@ extension UIViewController {
 final class PhoneAsker {
     private let core: Core
     private weak var presenter: UIViewController?
+    /// What the app's question is asked in, while it is up: an alert, or a sheet's navigation.
+    private(set) weak var prompt: UIViewController?
     /// The day asked for, while its sheet is up.
     private weak var dayPicker: DayPickerViewController?
+    /// Whether a prompt taken down is still going, and what to ask in once it has gone.
+    private var going = false
+    private var next: (() -> Void)?
 
     init(core: Core, from presenter: UIViewController) {
         self.core = core
@@ -38,6 +43,23 @@ final class PhoneAsker {
         var shown = presenter
         while let next = shown?.presentedViewController, !next.isBeingDismissed { shown = next }
         return shown
+    }
+}
+
+extension AppQuestions {
+    /// Clears what is over the window for a screen a command goes to: a question open there is
+    /// left, as its Cancel leaves it.
+    func clear(_ root: UIViewController) {
+        leave()
+        root.presentedViewController?.dismiss(animated: false)
+    }
+
+    /// Clears what is over the window for the place the app has gone to by itself, a launch from
+    /// outside or a reminder chosen: what the app itself has open stays over it, and a question
+    /// that came with it, asked over a sheet that goes, is asked again.
+    func clear(_ root: UIViewController, keepingWhat asker: PhoneAsker, _ sheets: AppSheets?) {
+        guard let presented = root.presentedViewController, presented !== asker.prompt, sheets?.shows(presented) != true else { return }
+        presented.dismiss(animated: false) { [weak self] in self?.askAgain() }
     }
 }
 
@@ -63,6 +85,35 @@ extension UIBarButtonItem {
 }
 
 extension PhoneAsker: QuestionAsking {
+    func withdraw() {
+        next = nil
+        guard let prompt else { return }
+        self.prompt = nil
+        guard let over = prompt.presentingViewController, !prompt.isBeingDismissed else { return }
+        going = true
+        over.dismiss(animated: true) { [weak self] in
+            guard let self else { return }
+            going = false
+            let next = self.next
+            self.next = nil
+            next?()
+        }
+    }
+
+    /// Asks in `prompt`, over whatever is in front, once the prompt before it has gone: a day's
+    /// sheet stays up until the app has taken the day, and what comes next is asked over what the
+    /// sheet was over, never over the sheet, whose going would take it along. `otherwise` where
+    /// there is nothing to ask over.
+    private func ask(in prompt: UIViewController, otherwise: @escaping () -> Void) {
+        withdraw()
+        self.prompt = prompt
+        let ask = { [weak self] in
+            guard let self, let front else { return otherwise() }
+            front.present(prompt, animated: true)
+        }
+        if going { next = ask } else { ask() }
+    }
+
     func tell(title: String, _ sentence: String) {
         front?.showFailure(sentence, title: title)
     }
@@ -71,7 +122,7 @@ extension PhoneAsker: QuestionAsking {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: Wording.cancel, style: .cancel) { _ in answered(false) })
         alert.addAction(UIAlertAction(title: yes, style: destructive ? .destructive : .default) { _ in answered(true) })
-        present(alert) { answered(false) }
+        ask(in: alert) { answered(false) }
     }
 
     func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
@@ -82,22 +133,21 @@ extension PhoneAsker: QuestionAsking {
                 open.model.askAgain(problem: problem, answered: answered)
                 return
             }
-            guard let front else { return answered(nil) }
             let picker = DayPickerViewController(
-                app: core.app, title: title, label: label, hint: hint, typed: initial, problem: problem,
+                title: title, label: label, hint: hint, typed: initial, problem: problem,
                 day: Clock.day(day) ?? .now, yes: yes, answered: answered
             )
             dayPicker = picker
-            front.present(UINavigationController(rootViewController: picker), animated: true)
+            ask(in: UINavigationController(rootViewController: picker)) { answered(nil) }
             return
         }
         let message = [problem, hint.isEmpty ? nil : hint].compactMap { $0 }.joined(separator: "\n\n")
         // The filter language completes, which an alert's field cannot: a sheet of its own.
-        if let syntax, let front {
+        if let syntax {
             let question = CompletingQuestionViewController(
                 core: core, title: title, label: label, initial: initial, message: message, yes: yes, syntax: syntax, answered: answered
             )
-            front.present(UINavigationController(rootViewController: question), animated: true)
+            ask(in: UINavigationController(rootViewController: question)) { answered(nil) }
             return
         }
         let alert = UIAlertController(title: title, message: message.isEmpty ? nil : message, preferredStyle: .alert)
@@ -115,16 +165,15 @@ extension PhoneAsker: QuestionAsking {
         alert.addAction(answer)
         // Return answers, as in the system's own text alerts; what it does is never destructive.
         alert.preferredAction = answer
-        present(alert) { answered(nil) }
+        ask(in: alert) { answered(nil) }
     }
 
     func pick(title: String, offered: [Offered], yes: String, answered: @escaping (Picked) -> Void) {
-        guard let front else { return answered(.cancelled) }
         let items = offered.map { AppItem(key: $0.id, title: $0.title, detail: $0.detail, depth: $0.depth, level: $0.level, reason: $0.reason, swatch: $0.swatch) }
         let picker = ChoicePicker(core: core, title: title, items: items, chosen: { id in
             answered(.chose(id))
         }, cancelled: { answered(.cancelled) })
-        front.present(UINavigationController(rootViewController: picker), animated: true)
+        ask(in: UINavigationController(rootViewController: picker)) { answered(.cancelled) }
     }
 
     func choose(title: String, message: String, answers: [(id: String, title: String)], destructive: Bool, answered: @escaping (String?) -> Void) {
@@ -134,12 +183,6 @@ extension PhoneAsker: QuestionAsking {
         }
         sheet.addAction(UIAlertAction(title: Wording.cancel, style: .cancel) { _ in answered(nil) })
         sheet.popoverPresentationController?.sourceView = front?.view
-        present(sheet) { answered(nil) }
-    }
-
-    /// Presents `alert` over whatever is in front, or says it was cancelled when nothing is.
-    private func present(_ alert: UIAlertController, otherwise: () -> Void) {
-        guard let front else { return otherwise() }
-        front.present(alert, animated: true)
+        ask(in: sheet) { answered(nil) }
     }
 }

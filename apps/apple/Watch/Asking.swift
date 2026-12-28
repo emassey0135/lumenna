@@ -10,8 +10,10 @@ final class WatchAsker: ObservableObject {
     private var showing: Asked?
     /// What to show once the sheet in front has gone.
     private var next: Asked?
+    /// The sheet of the app's question, while it is up or waiting to be.
+    private var question: Asked?
     /// The day asked for, while its sheet is up.
-    private weak var dayAsked: DayAsked?
+    private var dayAsked: DayAsked?
 
     init(core: Core) {
         self.core = core
@@ -19,7 +21,8 @@ final class WatchAsker: ObservableObject {
 
     /// Shows `view`, once the sheet in front has closed, so the two do not collide. `gone` is
     /// what its closing without an answer means — Cancel, or the sheet swiped away.
-    func show(_ view: some View, gone: (() -> Void)? = nil) {
+    @discardableResult
+    func show(_ view: some View, gone: (() -> Void)? = nil) -> Asked {
         let shown = Asked(view, gone: gone)
         if asked == nil, showing == nil {
             showing = shown
@@ -28,6 +31,7 @@ final class WatchAsker: ObservableObject {
             next = shown
             asked = nil
         }
+        return shown
     }
 
     /// Closes the sheet shown, its closing meaning nothing: the app let it go.
@@ -73,7 +77,16 @@ final class WatchAsker: ObservableObject {
 extension WatchAsker: QuestionAsking {
     /// Shows `view` for one of the app's questions, `gone` its answer if it closes unanswered.
     private func ask(_ view: some View, gone: @escaping () -> Void) {
-        show(view, gone: gone)
+        withdraw()
+        question = show(view, gone: gone)
+    }
+
+    func withdraw() {
+        guard let question else { return }
+        self.question = nil
+        dayAsked = nil
+        if next === question { next = nil }
+        if showing === question { close() }
     }
 
     func confirm(title: String, message: String, yes: String, destructive: Bool, answered: @escaping (Bool) -> Void) {
@@ -87,14 +100,13 @@ extension WatchAsker: QuestionAsking {
         // A day (Go to Day, Another Day): the line and the watch's own picker. Asked again after
         // a refusal, the sheet still up says why, the typing kept.
         if let day {
-            if let open = dayAsked, open.shown, !open.waiting {
+            if let open = dayAsked, !open.waiting {
                 open.askAgain(problem: problem) { reply($0) }
                 return
             }
-            let asked = DayAsked(app: core.app, label: label, hint: hint, typed: initial, problem: problem, day: Clock.day(day) ?? .now) { reply($0) }
-            asked.close = { [weak self] in self?.close() }
-            dayAsked = asked
+            let asked = DayAsked(label: label, hint: hint, typed: initial, problem: problem, day: Clock.day(day) ?? .now) { reply($0) }
             ask(DayChoice(asked: asked, title: title, yes: yes), gone: { asked.cancel() })
+            dayAsked = asked
             return
         }
         let message = [problem, hint.isEmpty ? nil : hint].compactMap { $0 }.joined(separator: " ")
@@ -169,21 +181,17 @@ private struct OfferedPrompt: View {
 
 /// A question asking for a day — Go to Day, Another Day's — the app's, its words the core's: the
 /// day typed or said, the picker's, and why the last answer was refused. It stays up while the
-/// app refuses what was given, and goes once the app has taken an answer.
+/// app refuses what was given, and is taken down once the app has taken an answer
+/// (`WatchAsker.withdraw`).
 final class DayAsked: ObservableObject {
     let label: String
     let hint: String
     @Published var typed: String
     @Published var day: Date
     @Published var problem: String?
-    /// Whether its sheet is up.
-    var shown = true
-    var close: () -> Void = {}
     private var answer: ((String?) -> Void)?
-    private let app: AppModel
 
-    init(app: AppModel, label: String, hint: String, typed: String, problem: String?, day: Date, answered: @escaping (String?) -> Void) {
-        self.app = app
+    init(label: String, hint: String, typed: String, problem: String?, day: Date, answered: @escaping (String?) -> Void) {
         self.label = label
         self.hint = hint
         self.typed = typed
@@ -202,21 +210,15 @@ final class DayAsked: ObservableObject {
     }
 
     /// The day typed if there is one, else the picker's. A day the app cannot read is asked
-    /// again (`askAgain`); once it asks nothing more, the sheet goes.
+    /// again (`askAgain`), and one it takes takes the sheet down.
     func go() {
         guard waiting else { return }
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         give(typed.isEmpty ? Clock.isoDay(day) : typed)
-        app.whenStill { [weak self] in
-            guard let self, !self.waiting else { return }
-            self.shown = false
-            self.close()
-        }
     }
 
     /// Closed without an answer.
     func cancel() {
-        shown = false
         give(nil)
     }
 

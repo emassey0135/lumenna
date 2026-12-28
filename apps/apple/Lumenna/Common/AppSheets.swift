@@ -68,6 +68,12 @@ final class AppSheets {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
+    /// Whether `screen` is the block form or a proposal the app still has open.
+    func shows(_ screen: UIViewController) -> Bool {
+        let view = core.app.view
+        return screen === blockForm && view.blockForm != nil || screen === proposal && view.proposal != nil
+    }
+
     /// What is in front, so a sheet opens over a question's alert gone or a sheet already up.
     private var front: UIViewController? {
         var shown = root

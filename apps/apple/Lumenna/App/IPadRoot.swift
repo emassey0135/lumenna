@@ -59,13 +59,14 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
 
     /// The app's place, where a launch from outside left it.
     func showAppPlace() {
-        if let place = core.app.view.place { show(.place(place)) }
+        if let place = core.app.view.place { show(.place(place), following: true) }
     }
 
     /// Shows `destination`, then `then` on its screen once it is in the window: a screen not
-    /// yet shown can neither present nor take focus.
-    func show(_ destination: Destination, then: ((UIViewController) -> Void)? = nil) {
-        if let presented = presentedViewController { presented.dismiss(animated: false) }
+    /// yet shown can neither present nor take focus. `following` the app, which has gone there
+    /// itself, a question of the app's own stays up.
+    func show(_ destination: Destination, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        if following { questions?.clear(self, keepingWhat: asker, sheets) } else { questions?.clear(self) }
         let screen = screen(for: destination)
         empty = destination == .settings ? Wording.noSettingsPage : Wording.details.none
         list.setViewControllers([screen], animated: false)

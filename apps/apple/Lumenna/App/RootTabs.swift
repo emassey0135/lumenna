@@ -79,9 +79,10 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
 
     /// The tab showing `kind`, at its root, then `then` once it is in the window: a screen not
     /// yet shown can neither present nor take focus.
-    private func select(_ kind: LumennaApp.TabKind, then: ((RootTabs) -> Void)? = nil) {
+    /// `following` the app, which has gone there itself, a question of the app's own stays up.
+    private func select(_ kind: LumennaApp.TabKind, following: Bool = false, then: ((RootTabs) -> Void)? = nil) {
         guard let index = kinds.firstIndex(of: kind) else { return }
-        if let presented = presentedViewController { presented.dismiss(animated: false) }
+        if following { questions?.clear(self, keepingWhat: asker, sheets) } else { questions?.clear(self) }
         selectedIndex = index
         (viewControllers?[index] as? UINavigationController)?.popToRootViewController(animated: false)
         if let then { DispatchQueue.main.async { [weak self] in self.map(then) } }
@@ -99,8 +100,8 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     @objc func newFilter() { openFromBrowse(.group(.filters)) { ($0 as? PlacesViewController)?.add() } }
 
     /// One of Browse's places, then `then` on its screen.
-    private func openFromBrowse(_ kind: LumennaApp.SidebarKind, then: ((UIViewController) -> Void)? = nil) {
-        select(.browse) { tabs in
+    private func openFromBrowse(_ kind: LumennaApp.SidebarKind, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {
+        select(.browse, following: following) { tabs in
             let shown = tabs.browse.show(kind)
             then?(shown)
         }
@@ -109,12 +110,16 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     /// The tab showing the app's place: a tab's own, any other in Browse.
     func showAppPlace() {
         guard let place = core.app.view.place else { return }
-        go(to: place)
+        go(to: place, following: true)
     }
 
     /// The tab showing `place`: its own, else Browse's, wherever the core's arrangement puts it.
-    private func go(to place: LumennaApp.Place) {
-        if kinds.contains(.place(place)) { select(.place(place)) } else { openFromBrowse(.place(place)) }
+    private func go(to place: LumennaApp.Place, following: Bool = false) {
+        if kinds.contains(.place(place)) {
+            select(.place(place), following: following)
+        } else {
+            openFromBrowse(.place(place), following: following)
+        }
     }
 
     @objc func filterTasks() { select(.place(.tasks)) { $0.tasks.focusFilter() } }
