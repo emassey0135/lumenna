@@ -5,7 +5,7 @@
 #![cfg(feature = "sync")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use lumenna_host::types::PairedWith;
@@ -13,14 +13,6 @@ use lumenna_host::{Lumenna, PairBy, PairingAnswers, PairingNote, PairingStep, Re
 use lumenna_sync::invite::Invitation;
 use lumenna_sync::node::Network;
 use lumenna_sync::pairing::{Code, Identity, Typed};
-
-/// Held while two devices find each other: a dozen sessions announced at once are more than the
-/// system's resolver answers in time, and one it misses is not found.
-static PAIRING: Mutex<()> = Mutex::new(());
-
-fn one_at_a_time() -> MutexGuard<'static, ()> {
-    PAIRING.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// One device's side of a pairing, its person answering each set of words as `reply` says, in turn:
 /// `None` leaves them unanswered. Its code goes to `code`.
@@ -83,7 +75,6 @@ fn paired() -> (tempfile::TempDir, Arc<Lumenna>, Arc<Lumenna>) {
     a.add_task("written on a before pairing").unwrap();
 
     let (code, heard) = mpsc::channel();
-    let _pairing = one_at_a_time();
     let waiting = {
         let a = Arc::clone(&a);
         std::thread::spawn(move || {
@@ -126,8 +117,7 @@ fn pairing_by_code_enrolls_both_devices_and_brings_everything_across() {
 #[expect(clippy::type_complexity, reason = "what a test takes apart")]
 fn waiting(
     replies: Vec<Option<bool>>,
-) -> ((tempfile::TempDir, MutexGuard<'static, ()>), Arc<Lumenna>, Lumenna, String, std::thread::JoinHandle<(lumenna_host::Result<PairedWith>, Vec<PairingNote>)>) {
-    let pairing = one_at_a_time();
+) -> (tempfile::TempDir, Arc<Lumenna>, Lumenna, String, std::thread::JoinHandle<(lumenna_host::Result<PairedWith>, Vec<PairingNote>)>) {
     let dir = tempfile::tempdir().unwrap();
     let a = Arc::new(Lumenna::open_at(&dir.path().join("a")).unwrap());
     let b = Lumenna::open_at(&dir.path().join("b")).unwrap();
@@ -141,7 +131,7 @@ fn waiting(
         })
     };
     let code = heard.recv_timeout(Duration::from_secs(30)).unwrap();
-    ((dir, pairing), a, b, code, went)
+    (dir, a, b, code, went)
 }
 
 #[test]

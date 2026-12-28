@@ -434,10 +434,23 @@ impl Lumenna {
         name: String,
         platform: String,
         answers: &PairingAnswers,
+        tell: impl FnMut(PairingStep),
+    ) -> Result<PairedWith> {
+        self.pair_waiting(PAIR_WAIT, by, network(reach), (name, platform), answers, tell).await
+    }
+
+    /// [`pair_async`](Self::pair_async), each thing waited for given up after `wait`: ten minutes, but
+    /// in a test.
+    async fn pair_waiting(
+        &self,
+        wait: Duration,
+        by: PairBy,
+        network: Network,
+        (name, platform): (String, String),
+        answers: &PairingAnswers,
         mut tell: impl FnMut(PairingStep),
     ) -> Result<PairedWith> {
         let cancelled = || SyncError::NotPaired("pairing was cancelled".to_owned());
-        let network = network(reach);
         let code = match &by {
             PairBy::Join(typed) => match Code::read(typed) {
                 Some(Typed::Code(code)) => Some(code),
@@ -470,7 +483,7 @@ impl Lumenna {
         let agreed = async {
             // Put off by each answer given here, and by nothing another device does: one that comes and
             // goes must not keep a session open that its person has left.
-            let mut until = Instant::now() + PAIR_WAIT;
+            let mut until = Instant::now() + wait;
             loop {
                 let meeting = session.meet(|nearby| {
                     tell(PairingStep::Note(match nearby {
@@ -486,14 +499,14 @@ impl Lumenna {
                     matched = answers.answered() => Ok(matched),
                     // Said no there first, or gone: nothing is left to compare with.
                     why = session.ended(&met) => Err(why),
-                    () = n0_future::time::sleep(PAIR_WAIT) => return Err(late("nobody said here whether the words match")),
+                    () = n0_future::time::sleep(wait) => return Err(late("nobody said here whether the words match")),
                 };
                 answers.take_back();
                 if answer.is_ok() {
-                    until = Instant::now() + PAIR_WAIT;
+                    until = Instant::now() + wait;
                 }
                 let agreed = match answer {
-                    Ok(true) => n0_future::time::timeout(PAIR_WAIT, session.agree(&mut met, &me))
+                    Ok(true) => n0_future::time::timeout(wait, session.agree(&mut met, &me))
                         .await
                         .map_err(|_| late("the other device did not answer"))?,
                     Ok(false) => {
@@ -1081,5 +1094,54 @@ mod tests {
             let running = SyncLoop { reach: running, requests, stop: Arc::new(stop) };
             assert_eq!(running.honours(asked).is_ok(), honoured, "{:?} {asked:?}", running.reach);
         }
+    }
+
+    /// How long a pairing that may wait ten seconds goes on, where a device comes with its code, stays
+    /// for `stays`, and goes; `answered` is whether its words are refused here first.
+    async fn goes_on_for(answered: bool, stays: Duration) -> Duration {
+        use lumenna_sync::invite::Invitation;
+        let dir = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open_at(&dir.path().join("mine")).unwrap();
+        let answers = PairingAnswers::default();
+        let (shows, code) = tokio::sync::oneshot::channel();
+        let mut shows = Some(shows);
+        let started = Instant::now();
+        let (tell, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let pairing = lumenna.pair_waiting(
+            Duration::from_secs(10),
+            PairBy::Wait,
+            Network::LocalOnly,
+            ("mine".to_owned(), "test".to_owned()),
+            &answers,
+            |step| match step {
+                PairingStep::Code(code) => shows.take().unwrap().send(code).unwrap(),
+                PairingStep::Words { number, .. } => tell.send(number).unwrap(),
+                PairingStep::Note(_) => {}
+            },
+        );
+        let other = async {
+            let Some(Typed::Code(code)) = Code::read(&code.await.unwrap()) else { panic!("its code reads back") };
+            let phone = Invitation::join(Network::LocalOnly, code).await.unwrap();
+            let met = phone.meet(|_| {}).await.unwrap();
+            let number = asked.recv().await.unwrap();
+            tokio::time::sleep(stays.saturating_sub(started.elapsed())).await;
+            if answered {
+                assert!(answers.answer(number, false));
+                phone.ended(&met).await;
+            }
+            phone.close().await;
+        };
+        let (ended, ()) = tokio::join!(pairing, other);
+        let ended = ended.unwrap_err();
+        assert!(ended.message().contains("no other device turned up"), "{}", ended.message());
+        started.elapsed()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pairing_waits_as_long_again_for_an_answer_given_here_and_not_for_a_device_that_goes() {
+        let stays = Duration::from_secs(6);
+        let (gone, answered) = tokio::join!(goes_on_for(false, stays), goes_on_for(true, stays));
+        assert!(gone < Duration::from_secs(13), "a device that came and went kept it open: {gone:?}");
+        assert!(answered > Duration::from_secs(15), "a person was there: {answered:?}");
     }
 }

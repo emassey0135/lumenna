@@ -131,6 +131,46 @@ pub(crate) enum Heard {
 /// Where a responder sends what it hears, from its own thread.
 pub(crate) type Hearing = Arc<dyn Fn(Heard) + Send + Sync>;
 
+/// The longest between one try at reading an instance and the next: the first few come sooner, while
+/// a person may be waiting, and one whose device has gone is asked after for as long as its record
+/// lingers.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+const READ_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Reads what the instance `name` announces and tells `heard`, trying again until it is read or what
+/// this returns is dropped, as the responder drops it once the instance is lost: the system says that
+/// an instance is there once, so one not read in time would never be found.
+///
+/// `read` may take as long as it likes: it is on a thread of its own, without holding up the rest.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn read_while_announced(
+    name: String,
+    heard: Hearing,
+    read: impl Fn(&str) -> Option<Announcement> + Send + 'static,
+) -> std::sync::mpsc::Sender<()> {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError, channel};
+    let (announced, lost) = channel();
+    // One that cannot start leaves the instance unread, as a network that hears nothing does.
+    let _ = std::thread::Builder::new().name("lumenna-dnssd-read".to_owned()).spawn(move || {
+        let mut wait = std::time::Duration::from_secs(1);
+        loop {
+            let found = read(&name);
+            if lost.try_recv() == Err(TryRecvError::Disconnected) {
+                return;
+            }
+            if let Some(found) = found {
+                heard(Heard::Found(name, found));
+                return;
+            }
+            if lost.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                return;
+            }
+            wait = READ_AGAIN.min(wait * 2);
+        }
+    });
+    announced
+}
+
 struct Shared {
     me: EndpointId,
     announce: Announce,
@@ -268,5 +308,47 @@ impl AddressLookup for LocalLookup {
             Some((Ok(item(&heard)), (first, later)))
         });
         Some(Box::pin(stream))
+    }
+}
+
+#[cfg(all(test, any(target_vendor = "apple", target_os = "linux")))]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn an_instance_is_read_again_until_it_answers_and_no_more_once_it_is_lost() {
+        let id = iroh::SecretKey::generate().public();
+        let (tell, heard) = channel();
+        let tell = Mutex::new(tell);
+        let hearing: Hearing = Arc::new(move |what| {
+            if let Heard::Found(name, _) = what {
+                let _ = tell.lock().unwrap().send(name);
+            }
+        });
+        // Never answers.
+        let (asked, times) = channel();
+        let silent = move |_: &str| {
+            asked.send(()).unwrap();
+            None
+        };
+        let lost = read_while_announced("lost".to_owned(), Arc::clone(&hearing), silent);
+        times.recv_timeout(Duration::from_secs(5)).unwrap();
+        times.recv_timeout(Duration::from_secs(5)).expect("it is asked again");
+        drop(lost);
+        // Its thread has ended, and what it asked with is gone.
+        while times.recv_timeout(Duration::from_secs(5)).is_ok() {}
+        assert_eq!(times.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+
+        // Answers the second time it is asked.
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let late = move |_: &str| {
+            let first = tries.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+            (!first).then(|| Announcement { id, addrs: Vec::new(), pairing: None })
+        };
+        let _announced = read_while_announced("late".to_owned(), hearing, late);
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), "late");
     }
 }

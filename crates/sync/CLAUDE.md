@@ -99,8 +99,10 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   as it does in a browser, which hears no network, keeps a failed relay lookup from ever being
   reported, and no dial follows a later look: two browsers pair and never sync.
 - **Bonjour reports an instance once per interface**, and a gone device's record can
-  linger. So an instance is resolved once, on its own thread, and lost only when gone from
-  every interface; dials to heard pairing sessions give up after three seconds.
+  linger. So an instance is read once, on a thread of its own, and lost only when gone from
+  every interface. One not read in time (a busy network, a dozen sessions at once) is read again,
+  sooner at first, for as long as it is announced, here and through Avahi (`read_while_announced`),
+  since neither says a second time that it is there; `mdns-sd` asks again by itself; dials to heard pairing sessions give up after three seconds.
 - **Only a session that looks dials what it hears**, the smaller key of the two dialling. One
   waiting with a code dials nobody, and one joining by code announces nothing.
 - **Tests that look do so under a service name of their own** (`Invitation::look_under`), or two of
