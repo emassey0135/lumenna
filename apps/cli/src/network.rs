@@ -21,7 +21,8 @@ use std::time::Duration;
 use anstream::eprint;
 use anstream::eprintln;
 use lumenna_app::words::{ThisDevice, device_named};
-use lumenna_host::{LumennaError, PairingPrompt, Reach, SyncListener};
+use lumenna_host::fields::pairing_note;
+use lumenna_host::{LumennaError, PairBy, PairingNote, PairingPrompt, Reach, SyncListener, pairing_words};
 
 use crate::api::Response;
 use crate::error::{CliError, Result};
@@ -62,25 +63,33 @@ pub(crate) fn platform() -> &'static str {
 /// output stays the response.
 struct TerminalPrompt {
     name: String,
+    finding: bool,
 }
 
 impl PairingPrompt for TerminalPrompt {
     fn show_code(&self, code: String) {
         eprintln!(
-            "Waiting to pair, as {}. On the other device, run `lum pair` too while on this \
-             network. If it is on a different network, run this there instead:\nlum pair {code}",
+            "Waiting to pair, as {}, with a device that has this code. In Lumenna there, enter it \
+             where you pair a device, or run:\nlum pair {code}",
             self.name
         );
     }
 
     fn confirm(&self, words: Vec<String>) -> bool {
         eprintln!("The words are: {}.", words.join(", "));
+        if self.finding {
+            eprintln!("If your other device shows others or none, say no, and this one looks again.");
+        }
         eprint!("Do the same three words show on the other device? Type yes or no: ");
         let mut answer = String::new();
         if std::io::stdin().read_line(&mut answer).is_err() {
             return false;
         }
         matches!(answer.trim().to_lowercase().as_str(), "yes" | "y")
+    }
+
+    fn note(&self, note: PairingNote) {
+        eprintln!("{}", pairing_note(&pairing_words("this device".to_owned(), true), &note, self.finding));
     }
 
     fn is_cancelled(&self) -> bool {
@@ -101,14 +110,19 @@ impl SyncListener for Quietly {
 // ---------------------------------------------------------------------------------------
 
 /// `lum pair`: finds or dials the other device, compares words, and syncs.
-pub(crate) fn pair(profile: &Profile, code: Option<&str>, local_only: bool) -> Result<Response> {
+pub(crate) fn pair(profile: &Profile, by: PairBy, local_only: bool) -> Result<Response> {
     let name = default_name();
-    if code.is_some() {
-        eprintln!("Connecting to the other device...");
+    match by {
+        PairBy::Find => eprintln!(
+            "Looking for a device on this network, as {name}. Run `lum pair` on the other one too, \
+             or have Lumenna there look for a device. For one on another network, use `lum pair --wait`."
+        ),
+        PairBy::Join(_) => eprintln!("Connecting to the other device..."),
+        PairBy::Wait => {}
     }
-    let prompt = Arc::new(TerminalPrompt { name: name.clone() });
+    let prompt = Arc::new(TerminalPrompt { name: name.clone(), finding: by == PairBy::Find });
     Ok(Response::new(profile.pair(
-        code.map(ToOwned::to_owned),
+        by,
         network(local_only),
         name,
         platform().to_owned(),

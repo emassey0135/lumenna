@@ -11,6 +11,7 @@ use lumenna_core::order::OrderKey;
 use lumenna_store::Store;
 use lumenna_sync::invite::{Invitation, identity};
 use lumenna_sync::node::{Network, Node};
+use lumenna_sync::pairing::{Code, Typed};
 use lumenna_sync::{SharedStore, SyncError};
 
 fn store() -> SharedStore {
@@ -27,46 +28,38 @@ fn has(store: &SharedStore, task: &Task) -> bool {
     store.lock().unwrap().snapshot().0.tasks.contains_key(&task.id)
 }
 
-/// Pairs two stores, each person answering `yes_a` and `yes_b` to the words.
-async fn pair(
-    a: &SharedStore,
-    b: &SharedStore,
-    yes_a: bool,
-    yes_b: bool,
-) -> (lumenna_sync::Result<lumenna_sync::invite::Paired>, lumenna_sync::Result<lumenna_sync::invite::Paired>, Vec<String>, Vec<String>) {
-    let waiting = Invitation::open(Network::LocalOnly, true).await.unwrap();
-    let joining = Invitation::open(Network::LocalOnly, false).await.unwrap();
-    let address = waiting.addr();
-    let (a_store, b_store) = (a.clone(), b.clone());
-    let (seen_a, seen_b) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
-    let (words_a, words_b) = (seen_a.clone(), seen_b.clone());
+/// How a pairing went on one device: who it is paired with, else why not.
+type Went = lumenna_sync::Result<lumenna_sync::invite::Paired>;
 
-    let left = tokio::spawn(async move {
-        let (conn, role) = waiting.wait().await.unwrap();
-        let me = identity(&a_store, "laptop", "linux").unwrap();
-        let result = waiting
-            .pair(&conn, role, &a_store, me, |words| async move {
-                *words_a.lock().unwrap() = words;
-                yes_a
-            })
-            .await;
-        waiting.close().await;
-        result
-    });
-    let right = tokio::spawn(async move {
-        let (conn, role) = joining.meet(Some(address)).await.unwrap();
-        let me = identity(&b_store, "phone", "android").unwrap();
-        let result = joining
-            .pair(&conn, role, &b_store, me, |words| async move {
-                *words_b.lock().unwrap() = words;
-                yes_b
-            })
-            .await;
-        joining.close().await;
-        result
-    });
-    let (left, right) = (left.await.unwrap(), right.await.unwrap());
-    let (a_words, b_words) = (seen_a.lock().unwrap().clone(), seen_b.lock().unwrap().clone());
+/// One device's side of a pairing, its person answering `yes`, and the words it showed.
+async fn side(session: Invitation, store: SharedStore, name: &'static str, platform: &'static str, yes: bool) -> (Went, Vec<String>) {
+    let me = identity(&store, name, platform).unwrap();
+    let mut met = session.meet(|_| {}).await.unwrap();
+    let words = met.words.clone();
+    let went = async {
+        if !yes {
+            // A person takes a moment; one who took none would be gone before the other device had
+            // words to show, which waits on for another.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            session.refuse(met);
+            return Err(SyncError::NotPaired("refused here".to_owned()));
+        }
+        let peer = session.agree(&mut met, &me).await?;
+        session.complete(met, &store, &me, peer).await
+    };
+    let went = went.await;
+    session.close().await;
+    (went, words)
+}
+
+/// Pairs two stores, each person answering `yes_a` and `yes_b` to the words.
+async fn pair(a: &SharedStore, b: &SharedStore, yes_a: bool, yes_b: bool) -> (Went, Went, Vec<String>, Vec<String>) {
+    let waiting = Invitation::wait(Network::LocalOnly).await.unwrap();
+    let Some(Typed::Code(code)) = Code::read(&waiting.code().unwrap()) else { panic!("its code reads back") };
+    let joining = Invitation::join(Network::LocalOnly, code).await.unwrap().at(waiting.addr());
+    let left = tokio::spawn(side(waiting, a.clone(), "laptop", "linux", yes_a));
+    let right = tokio::spawn(side(joining, b.clone(), "phone", "android", yes_b));
+    let ((left, a_words), (right, b_words)) = (left.await.unwrap(), right.await.unwrap());
     (left, right, a_words, b_words)
 }
 

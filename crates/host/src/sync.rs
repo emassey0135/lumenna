@@ -37,8 +37,9 @@ use std::time::Duration;
 use lumenna_core::edit;
 use lumenna_core::id::NodeId;
 use lumenna_store::ChangeHash;
-use lumenna_sync::invite::{Invitation, identity};
+use lumenna_sync::invite::{Invitation, Nearby, identity};
 use lumenna_sync::node::{Network, Node, PeerResult};
+use lumenna_sync::pairing::{Code, Typed};
 use lumenna_sync::{SharedStore, SyncError};
 use n0_future::time::Instant;
 
@@ -47,9 +48,9 @@ use crate::error::{LumennaError, Result};
 use crate::types::LinkSynced;
 use crate::types::{PairedWith, PeerSync, Reach, SyncReport, SyncStatus};
 use crate::words::count_line;
-use crate::{Lumenna, repaired};
+use crate::{Lumenna, PairBy, PairingNote, repaired};
 
-/// How long a pairing waits for the other device.
+/// How long a pairing waits for the other device, and then for the answer given on it.
 const PAIR_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// How often a running service syncs with everyone even when nothing changed here, so that
@@ -89,8 +90,12 @@ pub trait PairingPrompt: Send + Sync {
     fn show_code(&self, code: String);
 
     /// Whether the same words show on the other device. Called off the main thread, and may
-    /// block until the person answers.
+    /// block until the person answers. Asked again of another device when a pairing that looks or
+    /// waits goes on after a no.
     fn confirm(&self, words: Vec<String>) -> bool;
+
+    /// Something happened that ends nothing, to be said in `pairing_note`'s words.
+    fn note(&self, note: PairingNote);
 
     /// Whether the person has given up, which ends the wait for the other device.
     fn is_cancelled(&self) -> bool;
@@ -215,31 +220,34 @@ fn outcomes(report: &SyncReport) -> Outcomes {
 impl Lumenna {
     /// Pairs this device with another of the person's.
     ///
-    /// Without a `code`, this device waits to be found — on the local network, or by the code
-    /// it hands to [`PairingPrompt::show_code`]. With one, it dials the device that printed
-    /// it. Both devices show the same three words, and only if the person says they match on
-    /// both are the devices written into each other's lists. A first sync follows over the
-    /// same connection, so the new device has everything before this returns.
+    /// `by` is how the two meet. [`PairBy::Find`] looks on the local network for another device
+    /// that looks; [`PairBy::Wait`] shows a code through [`PairingPrompt::show_code`] and meets only
+    /// a device that has it; [`PairBy::Join`] is that code. Both devices show the same three
+    /// words, and only if the person says they match on both does either say who it is, and are the
+    /// two written into each other's lists. A first sync follows over the same connection, so the
+    /// new device has everything before this returns.
+    ///
+    /// A no to the words, on either device, ends a pairing by a code typed here; one that looks or
+    /// waits goes on, having said so ([`PairingPrompt::note`]).
     ///
     /// `name` and `platform` describe this device to the other, unless it already has a name
     /// from an earlier pairing. Blocks for as long as the pairing takes, up to ten minutes.
     ///
     /// # Errors
     ///
-    /// If the code does not read, nobody turns up, either person says no, or the network or
-    /// store fails.
+    /// If the code does not read, nobody turns up, a joined device's words are refused, or the
+    /// network or store fails.
     pub fn pair(
         &self,
-        code: Option<String>,
+        by: PairBy,
         reach: Reach,
         name: String,
         platform: String,
         prompt: Arc<dyn PairingPrompt>,
     ) -> Result<PairedWith> {
-        let showing = Arc::clone(&prompt);
-        let watching = Arc::clone(&prompt);
+        let (showing, watching, noting) = (Arc::clone(&prompt), Arc::clone(&prompt), Arc::clone(&prompt));
         runtime()?.block_on(self.pair_async(
-            code,
+            by,
             reach,
             name,
             platform,
@@ -249,9 +257,11 @@ impl Lumenna {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             },
-            move |words| async move {
-                tokio::task::spawn_blocking(move || prompt.confirm(words)).await.unwrap_or(false)
+            move |words| {
+                let prompt = Arc::clone(&prompt);
+                async move { tokio::task::spawn_blocking(move || prompt.confirm(words)).await.unwrap_or(false) }
             },
+            move |note| noting.note(note),
         ))
     }
 
@@ -359,8 +369,9 @@ impl Lumenna {
 impl Lumenna {
     /// Pairing as async code, for a client that runs its own executor — the browser — and
     /// underneath [`Lumenna::pair`] for everyone else. What it does is `pair`'s: `show_code`
-    /// is called with the code when this device waits to be found, the wait ends early when
-    /// `cancelled` completes, and `confirm` is asked whether the words match.
+    /// is called with the code when this device waits with one, the pairing is given up when
+    /// `cancelled` completes, `confirm` is asked whether the words match, and `note` hears what
+    /// happens in between.
     ///
     /// # Errors
     ///
@@ -368,57 +379,86 @@ impl Lumenna {
     #[expect(clippy::too_many_arguments, reason = "pair's arguments, with its prompt in parts")]
     pub async fn pair_async<Fut: Future<Output = bool>>(
         &self,
-        code: Option<String>,
+        by: PairBy,
         reach: Reach,
         name: String,
         platform: String,
         show_code: impl FnOnce(String),
         cancelled: impl Future<Output = ()>,
-        confirm: impl FnOnce(Vec<String>) -> Fut,
+        mut confirm: impl FnMut(Vec<String>) -> Fut,
+        mut note: impl FnMut(PairingNote),
     ) -> Result<PairedWith> {
-        let peer = code
-            .map(|code| {
-                // As typed: spaces between groups of the code are not part of it.
-                code.split_whitespace().collect::<String>().parse::<iroh::EndpointId>().map_err(|_| {
-                    LumennaError::new(format!(
-                        "'{code}' is not a pairing code; it is the long code the other \
-                         device shows while it waits"
-                    ))
-                })
-            })
-            .transpose()?;
+        let network = network(reach);
+        let code = match &by {
+            PairBy::Join(typed) => match Code::read(typed) {
+                Some(Typed::Code(code)) => Some(code),
+                Some(Typed::Older(id)) => match Invitation::older(network, id).await? {},
+                None => {
+                    return Err(LumennaError::new(format!(
+                        "'{typed}' is not a pairing code; it is the letters the other device shows while it waits"
+                    )));
+                }
+            },
+            PairBy::Find | PairBy::Wait => None,
+        };
         let store = self.shared();
         let me = this_node(&store)?;
         let known = repaired(&mut self.store()).devices.get(&me).map(|d| d.name.clone());
         let me = identity(&store, &known.unwrap_or(name), &platform)?;
 
-        let paired = async {
-            let session = Invitation::open(network(reach), peer.is_none()).await?;
-            if peer.is_none() {
-                show_code(session.code());
-            }
-            let met = tokio::select! {
-                met = n0_future::time::timeout(PAIR_WAIT, session.meet(peer.map(iroh::EndpointAddr::new))) => met,
-                () = cancelled => {
-                    session.close().await;
-                    return Err(SyncError::NotPaired("pairing was cancelled".to_owned()));
-                }
-            };
-            let met = met.map_err(|_| {
-                SyncError::NotPaired("no other device turned up in ten minutes".to_owned())
-            });
-            let (conn, role) = match met {
-                Ok(Ok(met)) => met,
-                Ok(Err(error)) | Err(error) => {
-                    session.close().await;
-                    return Err(error);
-                }
-            };
-            let result = session.pair(&conn, role, &store, me, confirm).await;
-            session.close().await;
-            result
+        let session = match (&by, code) {
+            (_, Some(code)) => Invitation::join(network, code).await?,
+            (PairBy::Find, None) => Invitation::look().await?,
+            _ => Invitation::wait(network).await?,
+        };
+        if let Some(code) = session.code() {
+            show_code(code);
         }
-        .await?;
+        let late = |what: &str| SyncError::NotPaired(format!("{what} in ten minutes"));
+        let agreed = async {
+            loop {
+                let meeting = session.meet(|nearby| {
+                    note(match nearby {
+                        Nearby::Several => PairingNote::Several,
+                        Nearby::Older => PairingNote::Older,
+                    });
+                });
+                let met = n0_future::time::timeout(PAIR_WAIT, meeting).await;
+                let mut met = met.map_err(|_| late("no other device turned up"))??;
+                let refused = if confirm(met.words.clone()).await {
+                    let agreed = n0_future::time::timeout(PAIR_WAIT, session.agree(&mut met, &me)).await;
+                    match agreed.map_err(|_| late("nobody answered on the other device"))? {
+                        Ok(peer) => return Ok((met, peer)),
+                        Err(SyncError::NotPaired(why)) => PairingNote::Again(why),
+                        Err(SyncError::Protocol(why)) => PairingNote::Again(SyncError::Protocol(why).to_string()),
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    session.refuse(met);
+                    PairingNote::Refused
+                };
+                // One that looks or waits goes on, its code still good: a stranger met on the way
+                // costs the person's own device nothing.
+                match (&by, refused) {
+                    (PairBy::Join(_), PairingNote::Again(why)) => return Err(SyncError::NotPaired(why)),
+                    (PairBy::Join(_), _) => {
+                        return Err(SyncError::NotPaired("you said the words did not match, so nothing was paired".to_owned()));
+                    }
+                    (_, refused) => note(refused),
+                }
+            }
+        };
+        let agreed = tokio::select! {
+            agreed = agreed => agreed,
+            () = cancelled => Err(SyncError::NotPaired("pairing was cancelled".to_owned())),
+        };
+        // Agreed on both, so it is no more to be given up.
+        let paired = match agreed {
+            Ok((met, peer)) => session.complete(met, &store, &me, peer).await,
+            Err(error) => Err(error),
+        };
+        session.close().await;
+        let paired = paired?;
 
         Ok(PairedWith {
             announcement: format!(

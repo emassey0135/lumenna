@@ -79,8 +79,11 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   holder's.
 - **Spans are UTF-8 byte offsets.** A client that indexes by code point converts both ways.
 - **`pair` replies when the pairing ends**, talking in between through `lumenna/pairing`
-  notifications (`{code, name}`, then `{words}`); the client answers `pair.confirm {match}`
-  or `pair.cancel`, and the server keeps answering everything else. One pairing at a time.
+  notifications (`{code, name}`, then `{words}`, and `{note}`, a sentence on what happened as it
+  goes on); the client answers `pair.confirm {match}` or `pair.cancel`, and the server keeps
+  answering everything else. One pairing at a time. `find: true` looks on this network with no
+  code, `code` joins, and neither waits with a code. A no goes back to looking or waiting, so
+  `{words}` may come more than once.
 - **The app, for a client that cannot link it** (`app.*`, `Apps`, `AppSession`): at a client's
   first `app.*` call the server opens an `App` over the client's own connection
   (`lumenna_ffi::rpc`, given by whoever serves: `lum rpc`, the daemon, a desktop app,

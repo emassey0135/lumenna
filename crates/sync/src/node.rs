@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
-use crate::discovery::LocalLookup;
+use crate::discovery::{Announce, LocalLookup};
 use lumenna_core::id::NodeId;
 
 use crate::error::{Result, SyncError};
@@ -61,7 +61,7 @@ pub(crate) async fn bind(
     alpn: &[u8],
     network: Network,
     service: &str,
-    advertise: bool,
+    announce: Announce,
 ) -> Result<(Endpoint, LocalLookup)> {
     let builder = match network {
         Network::Internet => Endpoint::builder(iroh::endpoint::presets::N0),
@@ -77,7 +77,7 @@ pub(crate) async fn bind(
     // The local network is the path that must always work, with no outside service.
     // Standard DNS-SD, so every platform's mDNS hears it; a network that forbids multicast
     // leaves it hearing nothing rather than refusing everything else.
-    let local = LocalLookup::start(endpoint.id(), service, advertise);
+    let local = LocalLookup::start(endpoint.id(), service, announce);
     // A browser hears no local network, so asking it only delays every first lookup.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     if let Ok(lookup) = endpoint.address_lookup() {
@@ -143,7 +143,7 @@ impl Node {
     /// If the key cannot be read or the endpoint cannot bind.
     pub async fn bind(store: SharedStore, network: Network) -> Result<Self> {
         let secret = device_key(&store)?;
-        let (endpoint, local) = bind(secret, ALPN_SYNC, network, DEVICE_SERVICE, true).await?;
+        let (endpoint, local) = bind(secret, ALPN_SYNC, network, DEVICE_SERVICE, Announce::Device).await?;
         Ok(Self { endpoint, store, _local: local, arrived: Arc::default(), kept: Arc::default() })
     }
 

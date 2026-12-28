@@ -137,7 +137,13 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   due date (written whole, with no chain), changed it again: the first change may stand, a
   deletion undone among them. After a second erasure: a word added to notes edited on two devices
   may be there twice. With a build from before `seen` among them: what a device changed offline of
-  a record both have. Otherwise nothing: never a whole record, but by such a deletion.
+  a record both have. Otherwise nothing: never a whole record, but by such a deletion. **These are
+  rare, known and accepted.** Two ways to be rid of them were tried and turned down. *Blanking* what
+  is erased within the history kept, with no new generation, leaves a trace of each record erased
+  and the earlier wording of every one kept, saves little space, and needs every build to blank to
+  the same bytes for good. *Replaying each device's unseen changes one by one* onto the rebuild,
+  each value named by the change it came from, is some 700 intricate lines more, grows what syncs,
+  and still loses one device's notes where two edited them and each then erased something.
 - **A rebuild never deletes what another process wrote meanwhile**: `erase` and
   `finish_adoption` read the sequence before reading the store, and `Db::replace_generation`
   replaces the documents only while the file holds the generation read and nothing has been

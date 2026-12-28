@@ -360,7 +360,11 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **What a shell used to ask the core for itself is the app's too.** Put in a Block's pick ends
   in the app's Another Day (`ANOTHER_DAY`), which asks Go to Day's question and offers that
   day's blocks. Pairing's words come with the Devices view, worded as the shell says it is
-  called (`Event::PairingAs`, sent once like the clock). A pairing code is taken as typed, spaces
+  called (`Event::PairingAs`, sent once like the clock). **Pairing has two ways, a button each**:
+  Find a Device on This Network (`PairEvent::Find`, `PairingWords::find`, none where the shell hears
+  no network), which both devices choose and which shows no code, and Wait with a Code
+  (`PairEvent::Wait`), whose code the other device is given (`Join`). Choosing one while another is
+  under way goes over to it; a no to the words goes back to it. A pairing code is taken as typed, spaces
   between its groups and all (`PairEvent::Code`, `lum pair`): no shell strips it.
 - **Each screen's own actions are the core's** (`ViewModel::screen_actions`, `ScreenAction`,
   `screen_actions.rs`): what the place shown offers beside its rows, in order (New Task, the

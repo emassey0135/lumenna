@@ -362,6 +362,21 @@ fn a_pairing_can_be_cancelled_and_only_one_runs_at_a_time() {
 }
 
 #[test]
+fn a_pairing_that_finds_a_device_shows_no_code_and_takes_none() {
+    let rpc = Rpc::new();
+    let mut live = Live::start(&rpc);
+    live.send(r#"{"jsonrpc":"2.0","id":1,"method":"pair","params":{"find":true,"code":"bcdf"}}"#);
+    assert!(live.wait_for(r#""id":1"#).contains("one or the other"));
+    live.send(r#"{"jsonrpc":"2.0","id":2,"method":"pair","params":{"find":true}}"#);
+    // Under way, nothing shown, until it is given up.
+    live.send(r#"{"jsonrpc":"2.0","id":3,"method":"pair","params":{"find":true}}"#);
+    assert!(live.wait_for(r#""id":3"#).contains("already under way"));
+    live.send(r#"{"jsonrpc":"2.0","id":4,"method":"pair.cancel"}"#);
+    let ended = live.wait_for(r#""id":2"#);
+    assert!(ended.contains("cancelled"), "{ended}");
+}
+
+#[test]
 fn two_servers_pair_by_code_comparing_words_through_notifications() {
     let (laptop, phone) = (Rpc::new(), Rpc::new());
     let mut waiting = Live::start(&laptop);

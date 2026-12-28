@@ -7,7 +7,10 @@
 //!   sessions;
 //! - the instance is `lumenna-` and the first sixteen characters of the key — a DNS label
 //!   holds 63 bytes, and a key written out is 64;
-//! - TXT `id` is the whole key, and `a0`, `a1`, … each one address, `ip:port`.
+//! - TXT `id` is the whole key, and `a0`, `a1`, … each one address, `ip:port`;
+//! - TXT `pair`, of a pairing session, is `look` for one looking for any other that looks, and
+//!   `code` for one that answers only its code ([`Pairing`]). One without it is a build from
+//!   before the two.
 //!
 //! The addresses are in TXT, not only in SRV and A records, because an endpoint may listen on
 //! different ports for IPv4 and IPv6 and an SRV record holds one. The SRV and A records are
@@ -20,6 +23,18 @@ use iroh::EndpointId;
 /// The TXT key for the whole key.
 const ID: &str = "id";
 
+/// The TXT key for what a pairing session is waiting for.
+const PAIR: &str = "pair";
+
+/// What a pairing session is open to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairing {
+    /// Any other session looking on this network.
+    Look,
+    /// Only a device with its code, which nothing announced gives away.
+    Code,
+}
+
 /// The most addresses one announcement carries. Each TXT string is at most 255 bytes, and a
 /// device rarely has more than a handful of addresses worth trying.
 const MOST_ADDRESSES: usize = 12;
@@ -31,6 +46,8 @@ pub(crate) struct Announcement {
     pub id: EndpointId,
     /// Where it listens.
     pub addrs: Vec<SocketAddr>,
+    /// What it is open to, for a pairing session of a build that says.
+    pub pairing: Option<Pairing>,
 }
 
 /// The DNS-SD service type for a service name: `lumenna` becomes `_lumenna._udp`.
@@ -59,6 +76,13 @@ impl Announcement {
                     .enumerate()
                     .map(|(n, addr)| (format!("a{n}"), addr.to_string())),
             )
+            .chain(self.pairing.map(|open_to| {
+                let open_to = match open_to {
+                    Pairing::Look => "look",
+                    Pairing::Code => "code",
+                };
+                (PAIR.to_owned(), open_to.to_owned())
+            }))
             .collect()
     }
 
@@ -69,14 +93,19 @@ impl Announcement {
     ) -> Option<Self> {
         let mut id = None;
         let mut addrs = Vec::new();
+        let mut pairing = None;
         for (key, value) in properties {
             if key.eq_ignore_ascii_case(ID) {
                 id = value.parse().ok();
+            } else if key.eq_ignore_ascii_case(PAIR) {
+                // What a later build may be open to is not for this one: it is dialled no more
+                // than one that answers only its code.
+                pairing = Some(if value == "look" { Pairing::Look } else { Pairing::Code });
             } else if key.starts_with('a') && key[1..].chars().all(|c| c.is_ascii_digit()) {
                 addrs.extend(value.parse::<SocketAddr>().ok());
             }
         }
-        Some(Self { id: id?, addrs })
+        Some(Self { id: id?, addrs, pairing })
     }
 
     /// The TXT record as DNS-SD carries it: each `key=value` prefixed with its length.
@@ -124,6 +153,7 @@ mod tests {
         let announced = Announcement {
             id: key(),
             addrs: vec!["192.168.1.20:4433".parse().unwrap(), "[fe80::1]:4434".parse().unwrap()],
+            pairing: Some(Pairing::Look),
         };
         assert_eq!(Announcement::from_record(&announced.to_record()), Some(announced.clone()));
         let pairs = announced.properties();
@@ -135,7 +165,7 @@ mod tests {
     fn keys_a_later_version_adds_are_ignored_and_a_missing_id_is_no_announcement() {
         let id = key();
         let found = Announcement::from_properties([("id", &*id.to_string()), ("colour", "teal")]);
-        assert_eq!(found, Some(Announcement { id, addrs: vec![] }));
+        assert_eq!(found, Some(Announcement { id, addrs: vec![], pairing: None }));
         assert_eq!(Announcement::from_properties([("a0", "10.0.0.1:1")]), None);
     }
 

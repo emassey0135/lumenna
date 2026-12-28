@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use lumenna_host::{Lumenna, PairingPrompt, Reach, SyncListener};
+use lumenna_host::{Lumenna, PairBy, PairingNote, PairingPrompt, Reach, SyncListener};
 
 struct Yes {
     code: Mutex<Option<mpsc::Sender<String>>>,
@@ -30,6 +30,29 @@ impl PairingPrompt for Yes {
     fn confirm(&self, words: Vec<String>) -> bool {
         *self.words.lock().unwrap() = words;
         true
+    }
+    fn note(&self, _: PairingNote) {}
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// A person who says no to the first words they are asked about, and yes to any after.
+struct NoThenYes {
+    code: Mutex<Option<mpsc::Sender<String>>>,
+    asked: AtomicUsize,
+    notes: Mutex<Vec<PairingNote>>,
+}
+
+impl PairingPrompt for NoThenYes {
+    fn show_code(&self, code: String) {
+        self.code.lock().unwrap().take().expect("one code for the whole pairing").send(code).unwrap();
+    }
+    fn confirm(&self, _: Vec<String>) -> bool {
+        self.asked.fetch_add(1, Ordering::SeqCst) > 0
+    }
+    fn note(&self, note: PairingNote) {
+        self.notes.lock().unwrap().push(note);
     }
     fn is_cancelled(&self) -> bool {
         false
@@ -60,14 +83,9 @@ fn eventually(within: Duration, check: impl Fn() -> bool) -> bool {
     check()
 }
 
-/// Pairing sessions waiting on one network find each other, which is the point — so two
-/// tests pairing at once in this process would pair with each other, both prompts saying
-/// yes. Tests that pair take turns.
-static ONE_PAIRING_AT_A_TIME: Mutex<()> = Mutex::new(());
-
-/// Pairs two fresh stores by code, as a phone and a laptop on one network would.
+/// Pairs two fresh stores by code, as a phone and a laptop would. Others may be pairing on this
+/// network at the same moment, tests among them: a code meets only the device given it.
 fn paired() -> (tempfile::TempDir, Arc<Lumenna>, Arc<Lumenna>) {
-    let _turn = ONE_PAIRING_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = tempfile::tempdir().unwrap();
     let a = Arc::new(Lumenna::open_at(&dir.path().join("a")).unwrap());
     let b = Arc::new(Lumenna::open_at(&dir.path().join("b")).unwrap());
@@ -78,13 +96,13 @@ fn paired() -> (tempfile::TempDir, Arc<Lumenna>, Arc<Lumenna>) {
     let waiting = {
         let (a, prompt) = (Arc::clone(&a), Arc::clone(&waiting_prompt));
         std::thread::spawn(move || {
-            a.pair(None, Reach::LocalOnly, "laptop".into(), "macos".into(), prompt)
+            a.pair(PairBy::Wait, Reach::LocalOnly, "laptop".into(), "macos".into(), prompt)
         })
     };
     let code = heard.recv_timeout(Duration::from_secs(30)).unwrap();
     let joining_prompt = Yes::new(None);
     let joined = b
-        .pair(Some(code), Reach::LocalOnly, "phone".into(), "ios".into(), joining_prompt.clone())
+        .pair(PairBy::Join(code), Reach::LocalOnly, "phone".into(), "ios".into(), joining_prompt.clone())
         .unwrap();
     let waited = waiting.join().unwrap().unwrap();
 
@@ -108,6 +126,41 @@ fn pairing_by_code_enrolls_both_devices_and_brings_everything_across() {
         assert_eq!(device.schema_version, lumenna_core::model::SCHEMA_VERSION, "{}", device.name);
     }
     assert!(titles(&b).contains(&"written on a before pairing".to_owned()));
+}
+
+#[test]
+fn a_no_to_the_words_goes_back_to_waiting_and_the_same_code_then_pairs() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Arc::new(Lumenna::open_at(&dir.path().join("a")).unwrap());
+    let b = Lumenna::open_at(&dir.path().join("b")).unwrap();
+    let (code, heard) = mpsc::channel();
+    let person = Arc::new(NoThenYes { code: Mutex::new(Some(code)), asked: AtomicUsize::new(0), notes: Mutex::default() });
+    let waiting = {
+        let (a, person) = (Arc::clone(&a), Arc::clone(&person));
+        std::thread::spawn(move || a.pair(PairBy::Wait, Reach::LocalOnly, "laptop".into(), "macos".into(), person))
+    };
+    let code = heard.recv_timeout(Duration::from_secs(30)).unwrap();
+    let join = || b.pair(PairBy::Join(code.clone()), Reach::LocalOnly, "phone".into(), "ios".into(), Yes::new(None));
+    let refused = join().unwrap_err();
+    assert!(refused.message().contains("the other device said the words did not match"), "{}", refused.message());
+    assert_eq!(b.devices().unwrap().devices.len(), 0, "nothing was written");
+    assert_eq!(join().unwrap().name, "laptop");
+    assert_eq!(waiting.join().unwrap().unwrap().name, "phone");
+    assert_eq!(*person.notes.lock().unwrap(), [PairingNote::Refused], "said once, as it went back to waiting");
+}
+
+#[test]
+fn what_is_not_a_code_is_refused_before_anything_opens_and_an_older_builds_says_to_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Lumenna::open_at(&dir.path().join("a")).unwrap();
+    let join = |code: &str| {
+        let refused = a.pair(PairBy::Join(code.into()), Reach::LocalOnly, "phone".into(), "ios".into(), Yes::new(None));
+        refused.unwrap_err().message().to_owned()
+    };
+    assert!(join("not-a-code").contains("'not-a-code' is not a pairing code"));
+    // As a build from before shows it: a key, whole.
+    let older = join("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    assert!(older.contains("Update Lumenna on the other device"), "{older}");
 }
 
 #[test]

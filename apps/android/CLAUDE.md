@@ -232,10 +232,10 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   screen that stays open past one (the watch's Settings, the BrailleSense's devices page) sends
   them through shared's `pairing`, which opens another first. The phone's and the Orbit's pairing
   screens close with it and open one each time.
-- **Pairing is tested against a `lum pair`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
-  takes its code as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
+- **Pairing is tested against `lum`** as on the iPhone: `pairingByCodeBringsTheOtherDevicesTasks`
+  takes the code of a `lum pair --wait` as `INSTRUMENT_ARGS="PAIR_CODE=…"` (a `lum daemon` on the same profile answering
   the first sync, which brings a task called "written on the mac"), and
-  `pairingOnTheLocalNetworkNeedsNoCode` runs with `PAIR_LOCAL=1` on a real phone; both skip
+  `pairingOnTheLocalNetworkNeedsNoCode` runs beside a `lum pair` with `PAIR_LOCAL=1` on a real phone; both skip
   without them. The emulator pairs over the relays.
 - **`run-instrumented-tests.sh`** runs the instrumented tests from APKs already built, with
   `am instrument`, which exits 0 whatever happened, so its summary decides. CI builds once

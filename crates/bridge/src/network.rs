@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use lumenna_app::{NetworkAnswer, NetworkRequest};
-use lumenna_host::{Lumenna, PairingPrompt, Reach, SyncListener, SyncService};
+use lumenna_host::{Lumenna, PairingNote, PairingPrompt, Reach, SyncListener, SyncService};
 use lumenna_records::words::spoken;
 
 use crate::Store;
@@ -167,6 +167,14 @@ impl PairingPrompt for Prompt {
         answered.recv().unwrap_or(false)
     }
 
+    fn note(&self, note: PairingNote) {
+        // Given up, which answers no to words shown: it goes on no more.
+        if self.is_cancelled() {
+            return;
+        }
+        self.resolver.lock().unwrap_or_else(PoisonError::into_inner).resolve(NetworkAnswer::Note(note));
+    }
+
     fn is_cancelled(&self) -> bool {
         self.inner.cancelled.load(Ordering::Relaxed)
     }
@@ -262,12 +270,12 @@ impl Inner {
                 Ok(status) => NetworkAnswer::Said(spoken(&status.announcement, &status.notices)),
                 Err(error) => NetworkAnswer::Said(error.message().to_owned()),
             },
-            NetworkRequest::Pair { code, name } => {
+            NetworkRequest::Pair { by, name } => {
                 // A pairing answers more than once: its code, its words, how it ended.
                 self.cancelled.store(false, Ordering::Relaxed);
                 let resolver = Arc::new(Mutex::new(resolver));
                 let prompt = Arc::new(Prompt { resolver: Arc::clone(&resolver), inner: Arc::clone(&self) });
-                let paired = self.lumenna.pair(code, self.reach, name, self.platform.clone(), prompt);
+                let paired = self.lumenna.pair(by, self.reach, name, self.platform.clone(), prompt);
                 let ended = NetworkAnswer::Paired(match paired {
                     Ok(paired) => Ok(spoken(&paired.announcement, &paired.notices)),
                     Err(error) => Err(error.message().to_owned()),

@@ -51,7 +51,7 @@ pub(crate) fn in_sentence_case(view: &mut ViewModel) {
     }
     if let Some(devices) = &mut view.devices {
         let words = &mut devices.words;
-        for word in [&mut words.title, &mut words.wait, &mut words.join, &mut words.match_title, &mut words.match_yes, &mut words.match_no, &mut words.copy_code] {
+        for word in [&mut words.title, &mut words.wait, &mut words.join, &mut words.match_title, &mut words.match_yes, &mut words.match_no, &mut words.copy_code].into_iter().chain(&mut words.find) {
             *word = sentence_case(std::mem::take(word));
         }
         words.heading = format!("{}. {}", words.title, words.intro_sentence);
