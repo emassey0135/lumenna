@@ -161,8 +161,10 @@ update. So:
   minutes stand, with none over. So do the two places that build a record from the model alone: an undo that
   creates again what its edit removed writes the record back as it stood first
   (`Documents::removed_by`, kept in the undo entry, format 2), and the JSON export carries what
-  each record holds beyond the model (`export_json_keeping`, its `unknown` list), which an
-  import writes back into each record it creates (`Documents::revive`), reminders included.
+  each record holds beyond what this build reads, at any depth (`export_json_keeping`, its
+  `unknown` list: a field it does not name, a value it reads as a default), which an import reads
+  with the record, since it may name what the build exporting did not (`Documents::filled`), and
+  writes back whole into each record it creates (`Documents::revive`), reminders included.
   Not kept: a record
   stored a key per field (an exception, an acknowledgement, a device), and a block's sittings
   in an export.
@@ -175,8 +177,9 @@ Kept apart in code, commands and wording, because confusing them is how someone 
 - **A backup** (`store::backup`) is every document's Automerge `save()` in one file: the
   whole history, trash included. Restoring **merges**, and can never take back a later
   change. One of another generation is refused, since it would bring back what was erased; a
-  real erasure has every device delete its automatic backups and take one afresh (the host's
-  `follow_erasure`).
+  real erasure has every device delete its automatic backups, one a crash cut short among them,
+  and take one afresh (the host's `follow_erasure`). One dated after now, by a clock that was
+  ahead, neither counts as the newest nor outlives those taken since.
 - **The device list is never in a backup**, and an older backup's is passed over on restoring.
   Do not add it back: the device's key is never in a backup, so devices restored from one
   could not sync until paired again, and pairing again with any one of them brings the list

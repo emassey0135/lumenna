@@ -34,6 +34,7 @@ use lumenna_core::model::{
 use crate::doc::Domain;
 use crate::error::Result;
 use crate::value::{Nested, Reader, Writer, date_key};
+use crate::words::Word;
 
 /// A type that lives in a keyed collection at the root of a document.
 pub(crate) trait Record: Sized {
@@ -74,62 +75,6 @@ pub(crate) trait Record: Sized {
     /// Writes the fields that differ from `before`, or all of them if there is no `before`.
     fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, before: Option<&Self>)
     -> Result<()>;
-}
-
-// ---------------------------------------------------------------------------------------
-// Enums, as strings.
-// ---------------------------------------------------------------------------------------
-
-fn block_kind(text: Option<String>) -> BlockKind {
-    match text.as_deref() {
-        Some("break") => BlockKind::Break,
-        Some("event") => BlockKind::Event,
-        _ => BlockKind::Work,
-    }
-}
-
-fn block_kind_str(kind: BlockKind) -> &'static str {
-    match kind {
-        BlockKind::Work => "work",
-        BlockKind::Break => "break",
-        BlockKind::Event => "event",
-    }
-}
-
-fn status(text: Option<String>) -> AssignmentStatus {
-    match text.as_deref() {
-        Some("in_progress") => AssignmentStatus::InProgress,
-        Some("worked") => AssignmentStatus::Worked,
-        Some("skipped") => AssignmentStatus::Skipped,
-        Some("deferred") => AssignmentStatus::Deferred,
-        _ => AssignmentStatus::Planned,
-    }
-}
-
-fn status_str(status: AssignmentStatus) -> &'static str {
-    match status {
-        AssignmentStatus::Planned => "planned",
-        AssignmentStatus::InProgress => "in_progress",
-        AssignmentStatus::Worked => "worked",
-        AssignmentStatus::Skipped => "skipped",
-        AssignmentStatus::Deferred => "deferred",
-    }
-}
-
-fn provider(text: Option<String>) -> ExternalProvider {
-    match text.as_deref() {
-        Some("caldav") => ExternalProvider::CalDav,
-        Some("ics_url") => ExternalProvider::IcsUrl,
-        _ => ExternalProvider::EventKit,
-    }
-}
-
-fn provider_str(provider: ExternalProvider) -> &'static str {
-    match provider {
-        ExternalProvider::EventKit => "eventkit",
-        ExternalProvider::CalDav => "caldav",
-        ExternalProvider::IcsUrl => "ics_url",
-    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -183,7 +128,7 @@ fn write_due<T: Transactable>(w: &mut Writer<'_, T>, due: &Due) -> Result<()> {
 
 fn read_external<D: ReadDoc>(r: &Reader<'_, D>) -> Option<ExternalRef> {
     Some(ExternalRef {
-        provider: provider(r.string("provider")),
+        provider: ExternalProvider::read(r.string("provider").as_deref()),
         external_id: r.string("external_id")?,
         read_only: r.bool("read_only").unwrap_or(true),
         last_synced: r.timestamp("last_synced")?,
@@ -191,7 +136,7 @@ fn read_external<D: ReadDoc>(r: &Reader<'_, D>) -> Option<ExternalRef> {
 }
 
 fn write_external<T: Transactable>(w: &mut Writer<'_, T>, ext: &ExternalRef) -> Result<()> {
-    w.set_string("provider", None, provider_str(ext.provider))?;
+    w.set_string("provider", None, ext.provider.word())?;
     w.set_string("external_id", None, &ext.external_id)?;
     w.set_bool("read_only", None, ext.read_only)?;
     w.set_time("last_synced", None, &ext.last_synced)
@@ -622,7 +567,7 @@ impl Record for BlockSeries {
     }
 
     fn hydrate<D: ReadDoc>(r: &Reader<'_, D>, id: SeriesId) -> Option<Self> {
-        let kind = block_kind(r.string("kind"));
+        let kind = BlockKind::read(r.string("kind").as_deref());
         Some(Self {
             id,
             title: r.string("title").unwrap_or_default(),
@@ -649,7 +594,7 @@ impl Record for BlockSeries {
     fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, was: Option<&Self>) -> Result<()> {
         w.set_string("title", was.map(|b| b.title.as_str()), &self.title)?;
         w.set_text("notes", was.map(|b| b.notes.as_str()), &self.notes)?;
-        w.set_string("kind", was.map(|b| block_kind_str(b.kind)), block_kind_str(self.kind))?;
+        w.set_string("kind", was.map(|b| b.kind.word()), self.kind.word())?;
         if was.map(|b| b.flags) != Some(self.flags) {
             let mut flags = w.map("flags")?;
             write_flags(&mut flags, &self.flags)?;
@@ -714,10 +659,8 @@ impl Record for BlockException {
                 start_time: r.parsed("start_time"),
                 duration_mins: r.u32("duration_mins"),
                 title: r.string("title"),
-                kind: r.string("kind").map(|k| block_kind(Some(k))),
-                flags: r.map("flags").map(|f| {
-                    read_flags(&f, r.string("kind").map_or(BlockKind::Work, |k| block_kind(Some(k))))
-                }),
+                kind: r.string("kind").map(|k| BlockKind::read(Some(&k))),
+                flags: r.map("flags").map(|f| read_flags(&f, BlockKind::read(r.string("kind").as_deref()))),
             }
         };
         Some(Self { series_id: key.0, original_date: key.1, action })
@@ -757,7 +700,7 @@ impl Record for BlockException {
                 w.set_opt_str("title", before.map(|b| b.2.as_ref()), title.as_ref())?;
                 if before.map(|b| b.3) != Some(kind) {
                     match kind {
-                        Some(k) => w.set_string("kind", None, block_kind_str(*k))?,
+                        Some(k) => w.set_string("kind", None, k.word())?,
                         None => w.clear("kind")?,
                     }
                 }
@@ -802,7 +745,7 @@ impl Record for BlockAssignment {
             accumulated_mins: r.u32("accumulated_mins").unwrap_or(0),
             extra_secs: extra_secs(r),
             running_since: r.timestamp("running_since"),
-            status: status(r.string("status")),
+            status: AssignmentStatus::read(r.string("status").as_deref()),
             order: r.parsed("order")?,
             created_at: r.timestamp("created_at")?,
         })
@@ -831,7 +774,7 @@ impl Record for BlockAssignment {
             was.map(|b| b.running_since.as_ref()),
             self.running_since.as_ref(),
         )?;
-        w.set_string("status", was.map(|b| status_str(b.status)), status_str(self.status))?;
+        w.set_string("status", was.map(|b| b.status.word()), self.status.word())?;
         w.set_str("order", was.map(|b| &b.order), &self.order)?;
         w.set_time("created_at", was.map(|b| &b.created_at), &self.created_at)
     }
@@ -1052,10 +995,7 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
             .bool("cascade_complete_subtasks")
             .unwrap_or(defaults.cascade_complete_subtasks),
         show_completed_subtasks: r.bool("show_completed_subtasks").unwrap_or(defaults.show_completed_subtasks),
-        verbosity: match r.string("verbosity").as_deref() {
-            Some("terse") => Verbosity::Terse,
-            _ => Verbosity::Full,
-        },
+        verbosity: Verbosity::read(r.string("verbosity").as_deref()),
         default_task_reminders: task_reminders,
         default_block_reminders: block_reminders,
         all_day_reminder_hour: r
@@ -1108,11 +1048,7 @@ pub(crate) fn write_settings<T: Transactable>(
         now.cascade_complete_subtasks,
     )?;
     w.set_bool("show_completed_subtasks", before.map(|b| b.show_completed_subtasks), now.show_completed_subtasks)?;
-    let verbosity = |v: Verbosity| match v {
-        Verbosity::Terse => "terse",
-        Verbosity::Full => "full",
-    };
-    w.set_string("verbosity", before.map(|b| verbosity(b.verbosity)), verbosity(now.verbosity))?;
+    w.set_string("verbosity", before.map(|b| b.verbosity.word()), now.verbosity.word())?;
     write_triggers(
         w,
         "default_task_reminders",

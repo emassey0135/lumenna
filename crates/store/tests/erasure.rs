@@ -508,6 +508,24 @@ fn an_export_from_before_an_erasure_does_not_bring_back_what_was_erased() {
 }
 
 #[test]
+fn importing_an_old_export_cannot_restore_a_reminder_of_an_erased_task() {
+    use lumenna_core::model::{Reminder, ReminderTarget, Trigger};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let secret = add(&mut store, "the secret");
+    let reminder = Reminder::new(ReminderTarget::Task(secret.id), Trigger::at(lumenna_core::model::ReminderAnchor::Due)).unwrap();
+    store.write(|docs| docs.put_reminder(&reminder, None)).unwrap();
+    let exported = lumenna_store::export::export_json(&store.snapshot().0, jiff::Timestamp::now());
+
+    erase(&mut store, &secret);
+    assert!(store.snapshot().0.reminders.is_empty());
+    let report = store.import(&lumenna_store::export::parse_json(&exported).unwrap()).unwrap();
+    assert_eq!((report.created, report.erased), (0, 2), "the task and its reminder are both passed over");
+    assert!(Store::open(&path).unwrap().snapshot().0.reminders.is_empty());
+}
+
+#[test]
 fn a_store_opened_again_still_counts_how_often_a_task_was_put_off() {
     use jiff::civil::date;
     let dir = tempfile::tempdir().unwrap();

@@ -465,6 +465,36 @@ fn edits_to_different_fields_of_one_occurrence_both_survive() {
 }
 
 #[test]
+fn two_flags_of_a_block_changed_on_two_devices_both_stay_changed() {
+    use jiff::civil::{date, time};
+    use lumenna_core::model::{BlockException, BlockFlags, BlockKind, BlockSeries, ExceptionAction};
+
+    let day = date(2026, 5, 6);
+    let series = BlockSeries::one_off("Deep work", BlockKind::Work, day, time(9, 0, 0, 0), 60).unwrap();
+    let on = BlockFlags { accepts_tasks: true, counts_capacity: true, anchored: true };
+    let series = BlockSeries { flags: on, ..series };
+    let one_day = |flags: BlockFlags| BlockException {
+        series_id: series.id,
+        original_date: day,
+        action: ExceptionAction::Modified { start_time: None, duration_mins: None, title: None, kind: None, flags: Some(flags) },
+    };
+    let mut alice = Documents::new();
+    alice.put_series(&series, None).unwrap();
+    alice.put_exception(&one_day(on), None).unwrap();
+    let mut bob = alice.fork();
+    for (docs, flags) in [(&mut alice, BlockFlags { counts_capacity: false, ..on }), (&mut bob, BlockFlags { anchored: false, ..on })] {
+        docs.put_series(&BlockSeries { flags, ..series.clone() }, Some(&series)).unwrap();
+        docs.put_exception(&one_day(flags), Some(&one_day(on))).unwrap();
+    }
+    alice.merge(&mut bob).unwrap();
+
+    let both = BlockFlags { accepts_tasks: true, counts_capacity: false, anchored: false };
+    let (s, _) = alice.snapshot();
+    assert_eq!(s.series[&series.id].flags, both);
+    assert_eq!(s.exceptions[&(series.id, day)], one_day(both));
+}
+
+#[test]
 fn sections_two_devices_make_apart_both_survive_a_merge() {
     // Neither store has the sections map yet, as one from before sections: each device's first
     // section brings in the same frozen change rather than a map of its own for merge to drop.

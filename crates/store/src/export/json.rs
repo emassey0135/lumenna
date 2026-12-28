@@ -27,7 +27,10 @@ use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
+use crate::doc::{DocId, Documents};
 use crate::error::{Result, StoreError};
+use crate::records::Record;
+use crate::words::Word;
 
 /// What the `format` field of every export says.
 pub const FORMAT: &str = "lumenna-export";
@@ -126,41 +129,14 @@ impl Imported {
 /// The present state as JSON, from the snapshot alone: what the model holds.
 #[must_use]
 pub fn export_json(snapshot: &Snapshot, now: Timestamp) -> String {
-    serde_json::to_string_pretty(&file_of(snapshot, now)).unwrap_or_default()
+    serde_json::to_string_pretty(&file_of(snapshot, now, None)).unwrap_or_default()
 }
 
 /// The present state as JSON, with what each record holds beyond the model: the fields a
 /// newer build wrote, from `docs`, so an import here or elsewhere keeps them.
 #[must_use]
-pub fn export_json_keeping(snapshot: &Snapshot, now: Timestamp, docs: &crate::Documents) -> String {
-    use crate::doc::DocId;
-    let mut file = file_of(snapshot, now);
-    let live_task = |id: &TaskId| snapshot.tasks.get(id).is_some_and(|t| !t.is_deleted());
-    let live_section = |s: &Section| is_live_section(snapshot, s);
-    let mut unknown = Vec::new();
-    unknown.extend(snapshot.tasks.values().filter(|t| !t.is_deleted()).filter_map(|t| docs.unknown_in(DocId::Core, t)));
-    unknown.extend(snapshot.projects.values().filter(|p| p.deleted_at.is_none()).filter_map(|p| docs.unknown_in(DocId::Core, p)));
-    unknown.extend(snapshot.labels.values().filter(|l| l.deleted_at.is_none()).filter_map(|l| docs.unknown_in(DocId::Core, l)));
-    unknown.extend(snapshot.sections.values().filter(|s| live_section(s)).filter_map(|s| docs.unknown_in(DocId::Core, s)));
-    unknown.extend(snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()).filter_map(|f| docs.unknown_in(DocId::Core, f)));
-    unknown.extend(snapshot.completions.values().filter(|c| live_task(&c.task_id)).filter_map(|c| docs.unknown_in(DocId::Core, c)));
-    unknown.extend(
-        snapshot.series.values().filter(|s| s.deleted_at.is_none()).filter_map(|s| docs.unknown_in(DocId::Blocks(s.start_date.year()), s)),
-    );
-    unknown.extend(
-        snapshot
-            .reminders
-            .values()
-            .filter(|r| r.deleted_at.is_none())
-            .filter(|r| match r.target {
-                ReminderTarget::Task(id) => live_task(&id),
-                ReminderTarget::Block(id) => snapshot.series.get(&id).is_some_and(|s| s.deleted_at.is_none()),
-                ReminderTarget::Day => false,
-            })
-            .filter_map(|r| docs.unknown_in(DocId::Core, r)),
-    );
-    file.unknown = unknown.iter().map(crate::doc::Removed::to_json).collect();
-    serde_json::to_string_pretty(&file).unwrap_or_default()
+pub fn export_json_keeping(snapshot: &Snapshot, now: Timestamp, docs: &Documents) -> String {
+    serde_json::to_string_pretty(&file_of(snapshot, now, Some(docs))).unwrap_or_default()
 }
 
 /// Whether a section is exported: not deleted, and of a project that is.
@@ -168,7 +144,13 @@ fn is_live_section(snapshot: &Snapshot, section: &Section) -> bool {
     section.deleted_at.is_none() && snapshot.projects.get(&section.project_id).is_some_and(|p| p.deleted_at.is_none())
 }
 
-fn file_of(snapshot: &Snapshot, now: Timestamp) -> File {
+/// Notes in `unknown` what `record`, exported from `docs`' document `doc`, holds beyond the model.
+fn beside<R: Record>(docs: Option<&Documents>, unknown: &mut Vec<serde_json::Value>, doc: DocId, record: &R) {
+    unknown.extend(docs.and_then(|docs| docs.unknown_in(doc, record)).map(|held| held.to_json()));
+}
+
+fn file_of(snapshot: &Snapshot, now: Timestamp, docs: Option<&Documents>) -> File {
+    let mut unknown = Vec::new();
     let live_task = |id: &TaskId| snapshot.tasks.get(id).is_some_and(|t| !t.is_deleted());
     let live_series =
         |id: &SeriesId| snapshot.series.get(id).is_some_and(|s| s.deleted_at.is_none());
@@ -182,24 +164,28 @@ fn file_of(snapshot: &Snapshot, now: Timestamp) -> File {
             .projects
             .values()
             .filter(|p| p.deleted_at.is_none())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(ProjectOut::from)
             .collect(),
         labels: snapshot
             .labels
             .values()
             .filter(|l| l.deleted_at.is_none())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(LabelOut::from)
             .collect(),
         sections: snapshot
             .sections
             .values()
             .filter(|s| is_live_section(snapshot, s))
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(SectionOut::from)
             .collect(),
         filters: snapshot
             .saved_filters
             .values()
             .filter(|f| f.deleted_at.is_none())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(FilterOut::from)
             .collect(),
         // A task in the trash is not exported, so nothing exported names it: a subtask whose
@@ -209,6 +195,7 @@ fn file_of(snapshot: &Snapshot, now: Timestamp) -> File {
             .tasks
             .values()
             .filter(|t| !t.is_deleted())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(|t| {
                 let mut out = TaskOut::from(t);
                 out.parent = t.parent_id.filter(|id| live_task(id)).map(|id| id.to_string());
@@ -221,12 +208,14 @@ fn file_of(snapshot: &Snapshot, now: Timestamp) -> File {
             .completions
             .values()
             .filter(|c| live_task(&c.task_id))
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(CompletionOut::from)
             .collect(),
         blocks: snapshot
             .series
             .values()
             .filter(|s| s.deleted_at.is_none())
+            .inspect(|s| beside(docs, &mut unknown, DocId::Blocks(s.start_date.year()), *s))
             .map(BlockOut::from)
             .collect(),
         exceptions: snapshot
@@ -250,9 +239,10 @@ fn file_of(snapshot: &Snapshot, now: Timestamp) -> File {
                 ReminderTarget::Block(id) => live_series(&id),
                 ReminderTarget::Day => false,
             })
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(ReminderOut::from)
             .collect(),
-        unknown: Vec::new(),
+        unknown,
     }
 }
 
@@ -329,12 +319,7 @@ struct ExternalOut {
 impl From<&ExternalRef> for ExternalOut {
     fn from(e: &ExternalRef) -> Self {
         Self {
-            provider: match e.provider {
-                ExternalProvider::EventKit => "eventkit",
-                ExternalProvider::CalDav => "caldav",
-                ExternalProvider::IcsUrl => "ics_url",
-            }
-            .to_owned(),
+            provider: e.provider.word().to_owned(),
             external_id: e.external_id.clone(),
             read_only: e.read_only,
             last_synced: e.last_synced.to_string(),
@@ -345,11 +330,7 @@ impl From<&ExternalRef> for ExternalOut {
 impl ExternalOut {
     fn into_model(self, record: &str) -> Result<ExternalRef> {
         Ok(ExternalRef {
-            provider: match self.provider.as_str() {
-                "caldav" => ExternalProvider::CalDav,
-                "ics_url" => ExternalProvider::IcsUrl,
-                _ => ExternalProvider::EventKit,
-            },
+            provider: ExternalProvider::read(Some(&self.provider)),
             external_id: self.external_id,
             read_only: self.read_only,
             last_synced: field(record, "timestamp", &self.last_synced)?,
@@ -373,22 +354,6 @@ impl From<&BlockFlags> for FlagsOut {
 impl From<FlagsOut> for BlockFlags {
     fn from(f: FlagsOut) -> Self {
         Self { accepts_tasks: f.accepts_tasks, counts_capacity: f.counts_capacity, anchored: f.anchored }
-    }
-}
-
-fn kind_word(kind: BlockKind) -> &'static str {
-    match kind {
-        BlockKind::Work => "work",
-        BlockKind::Break => "break",
-        BlockKind::Event => "event",
-    }
-}
-
-fn kind_of(word: &str) -> BlockKind {
-    match word {
-        "break" => BlockKind::Break,
-        "event" => BlockKind::Event,
-        _ => BlockKind::Work,
     }
 }
 
@@ -472,11 +437,7 @@ impl From<&Settings> for SettingsOut {
     fn from(s: &Settings) -> Self {
         Self {
             cascade_complete_subtasks: s.cascade_complete_subtasks,
-            verbosity: match s.verbosity {
-                Verbosity::Terse => "terse",
-                Verbosity::Full => "full",
-            }
-            .to_owned(),
+            verbosity: s.verbosity.word().to_owned(),
             default_task_reminders: s.default_task_reminders.iter().map(TriggerOut::from).collect(),
             default_block_reminders: s
                 .default_block_reminders
@@ -507,7 +468,7 @@ impl SettingsOut {
         };
         Ok(Settings {
             cascade_complete_subtasks: self.cascade_complete_subtasks,
-            verbosity: if self.verbosity == "terse" { Verbosity::Terse } else { Verbosity::Full },
+            verbosity: Verbosity::read(Some(&self.verbosity)),
             default_task_reminders: triggers(self.default_task_reminders)?,
             default_block_reminders: triggers(self.default_block_reminders)?,
             all_day_reminder_hour: field(record, "time", &self.all_day_reminder_hour)?,
@@ -921,7 +882,7 @@ impl From<&BlockSeries> for BlockOut {
             id: s.id.to_string(),
             title: s.title.clone(),
             notes: s.notes.clone(),
-            kind: kind_word(s.kind).to_owned(),
+            kind: s.kind.word().to_owned(),
             flags: FlagsOut::from(&s.flags),
             start_date: s.start_date.to_string(),
             start_time: s.start_time.to_string(),
@@ -944,7 +905,7 @@ impl BlockOut {
         let record = format!("block '{}'", self.title);
         Ok(BlockSeries {
             id: field::<SeriesId>(&record, "identifier", &self.id)?,
-            kind: kind_of(&self.kind),
+            kind: BlockKind::read(Some(&self.kind)),
             flags: self.flags.into(),
             start_date: field(&record, "date", &self.start_date)?,
             start_time: field(&record, "time", &self.start_time)?,
@@ -1001,7 +962,7 @@ impl From<&BlockException> for ExceptionOut {
                 out.start_time = start_time.map(|t| t.to_string());
                 out.duration_mins = *duration_mins;
                 out.title = title.clone();
-                out.kind = kind.map(|k| kind_word(k).to_owned());
+                out.kind = kind.map(|k| k.word().to_owned());
                 out.flags = flags.as_ref().map(FlagsOut::from);
             }
         }
@@ -1019,7 +980,7 @@ impl ExceptionOut {
                 start_time: optional(&record, "time", self.start_time.as_ref())?,
                 duration_mins: self.duration_mins,
                 title: self.title,
-                kind: self.kind.as_deref().map(kind_of),
+                kind: self.kind.as_deref().map(|kind| BlockKind::read(Some(kind))),
                 flags: self.flags.map(Into::into),
             }
         };
@@ -1068,14 +1029,7 @@ impl From<&BlockAssignment> for AssignmentOut {
             logged_mins: a.accumulated_mins,
             logged_extra_secs: a.extra_secs,
             running_since: a.running_since.map(|t| t.to_string()),
-            status: match a.status {
-                AssignmentStatus::Planned => "planned",
-                AssignmentStatus::InProgress => "in_progress",
-                AssignmentStatus::Worked => "worked",
-                AssignmentStatus::Skipped => "skipped",
-                AssignmentStatus::Deferred => "deferred",
-            }
-            .to_owned(),
+            status: a.status.word().to_owned(),
             order: a.order.to_string(),
             created_at: a.created_at.to_string(),
         }
@@ -1098,13 +1052,7 @@ impl AssignmentOut {
             accumulated_mins: self.logged_mins,
             extra_secs: self.logged_extra_secs.min(59),
             running_since: optional(&record, "timestamp", self.running_since.as_ref())?,
-            status: match self.status.as_str() {
-                "in_progress" => AssignmentStatus::InProgress,
-                "worked" => AssignmentStatus::Worked,
-                "skipped" => AssignmentStatus::Skipped,
-                "deferred" => AssignmentStatus::Deferred,
-                _ => AssignmentStatus::Planned,
-            },
+            status: AssignmentStatus::read(Some(&self.status)),
             order: field(&record, "order key", &self.order)?,
             created_at: field(&record, "timestamp", &self.created_at)?,
         })

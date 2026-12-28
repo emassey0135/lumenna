@@ -518,3 +518,37 @@ proptest! {
         prop_assert_eq!(back, snapshot.tasks);
     }
 }
+
+#[test]
+fn importing_a_one_off_block_into_another_year_moves_its_sittings_and_logged_seconds() {
+    use lumenna_core::model::{BlockAssignment, BlockKind, BlockRef, BlockSeries};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let task = Task::new(ProjectId::INBOX, "Essay", OrderKey::middle());
+    let time = jiff::civil::time(9, 0, 0, 0);
+    let block = BlockSeries::one_off("Deep work", BlockKind::Work, date(2026, 12, 30), time, 60).unwrap();
+    let mut sitting = BlockAssignment::new(BlockRef::OneOff(block.id), task.id, OrderKey::middle());
+    sitting.set_logged_secs(1_830);
+    store
+        .write(|docs| {
+            docs.put_task(&task, None)?;
+            docs.put_series(&block, None)?;
+            docs.put_assignment(2026, &sitting, None)
+        })
+        .unwrap();
+    // The same block, moved into January, as another store's export has it.
+    let mut elsewhere = store.snapshot().0;
+    let moved = elsewhere.series.get_mut(&block.id).unwrap();
+    moved.start_date = date(2027, 1, 2);
+    moved.end_date = Some(moved.start_date);
+    let exported = export_json(&elsewhere, jiff::Timestamp::now());
+    store.import(&parse_json(&exported).unwrap()).unwrap();
+
+    let in_year = |year: i16| {
+        let mut store = Store::open(&path).unwrap();
+        store.load_year(year).unwrap();
+        store.snapshot().0.assignments.into_values().map(|a| a.logged_secs()).collect::<Vec<_>>()
+    };
+    assert_eq!((in_year(2026), in_year(2027)), (vec![], vec![1_830]));
+}

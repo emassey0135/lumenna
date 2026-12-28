@@ -25,6 +25,7 @@ pub mod store;
 mod texts;
 pub mod undo;
 mod value;
+mod words;
 
 pub use automerge::ChangeHash;
 pub use automerge::sync::State as SyncState;

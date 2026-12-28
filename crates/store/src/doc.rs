@@ -26,7 +26,7 @@ use lumenna_core::model::{
     BlockAssignment, BlockException, BlockSeries, Device, Label, Project, Reminder, ReminderAck,
     SavedFilter, Section, Settings, Task, TaskCompletion,
 };
-use lumenna_core::edit::{Change, Edit};
+use lumenna_core::edit::{Change, Edit, Transition};
 use lumenna_core::id::ProjectId;
 use lumenna_core::snapshot::Snapshot;
 
@@ -491,18 +491,24 @@ impl Doc {
             let mut writer = Writer::inline(&mut self.doc, collection, format!("{key}/"));
             return record.write(&mut writer, before);
         }
-        // A record created again as it once stood: its old fields first, then the model's.
+        // A record created again as it once stood: its old fields first, then only what the
+        // model has otherwise than it reads there, so a value this build reads as nothing, or as
+        // a default, stays as it was.
+        let mut was = None;
         if let Some(raw) = self.revive.remove(&(R::COLLECTION.to_owned(), key.clone()))
             && !matches!(self.doc.get(&collection, key.as_str())?, Some((Value::Object(ObjType::Map), _)))
         {
             raw.write_at(&mut self.doc, &collection, &key)?;
+            if let Some((_, obj)) = self.doc.get(&collection, key.as_str())? {
+                was = R::hydrate(&Reader::new(&self.doc, obj), record.key());
+            }
         }
         let obj = match self.doc.get(&collection, key.as_str())? {
             Some((Value::Object(ObjType::Map), id)) => id,
             _ => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
         };
         let mut writer = Writer::new(&mut self.doc, obj);
-        record.write(&mut writer, before)
+        record.write(&mut writer, was.as_ref().or(before))
     }
 
     /// Keeps `raw` to write back first when the record at `collection` and `key` is next created
@@ -516,17 +522,23 @@ impl Doc {
         self.revive.clear();
     }
 
-    /// The fields of `record` as they stand here that this build does not name, if any: what
-    /// an export carries beside the known ones, so an import can write them back.
+    /// What stands of `record` here that this build does not read, at any depth, if anything: a
+    /// field it does not name, or a value it reads as nothing or as a default. What an export
+    /// carries beside the rest, so an import can write it back.
     pub(crate) fn unknown_of<R: Record>(&self, record: &R) -> Option<Raw> {
-        self.raw::<R>(&record.key())?.without(&known_keys(record))
+        self.raw::<R>(&record.key())?.beyond(&written(record)?.1)
     }
 
     /// A record's fields as they stand, known or not, or `None` if it is not here or is
     /// inline.
     pub(crate) fn raw<R: Record>(&self, key: &R::Key) -> Option<Raw> {
-        let collection = self.collection_for_read(R::COLLECTION)?;
-        match self.doc.get(&collection, R::key_string(key).as_str()).ok()?? {
+        self.raw_at(R::COLLECTION, &R::key_string(key))
+    }
+
+    /// [`raw`](Self::raw), of the record at `key` in `collection`.
+    fn raw_at(&self, collection: &str, key: &str) -> Option<Raw> {
+        let collection = self.collection_for_read(collection)?;
+        match self.doc.get(&collection, key).ok()?? {
             (Value::Object(ObjType::Map), obj) => Some(Raw::read_map(&self.doc, &obj)),
             _ => None,
         }
@@ -812,6 +824,15 @@ impl Documents {
     #[must_use]
     pub fn core_ref(&self) -> &Doc {
         &self.core
+    }
+
+    /// Any document by name, unless it is a year not here.
+    fn get(&self, id: DocId) -> Option<&Doc> {
+        match id {
+            DocId::Core => Some(&self.core),
+            DocId::Devices => Some(&self.devices),
+            DocId::Blocks(year) => self.blocks.get(&year),
+        }
     }
 
     /// Any document by name, creating a year's from its genesis if it is not here yet.
@@ -1923,6 +1944,29 @@ impl Doc {
     }
 }
 
+/// Where the record `change` removes outright is, if it removes one: its document, its
+/// collection and its key.
+fn removes(change: &Change) -> Option<(DocId, &'static str, String)> {
+    fn at<R: Record>(doc: impl Fn(&R) -> DocId, transition: &Transition<R>) -> Option<(DocId, &'static str, String)> {
+        let gone = transition.before.as_ref().filter(|_| transition.after.is_none())?;
+        Some((doc(gone), R::COLLECTION, R::key_string(&gone.key())))
+    }
+    match change {
+        Change::Task(t) => at(|_| DocId::Core, t),
+        Change::Completion(t) => at(|_| DocId::Core, t),
+        Change::Project(t) => at(|_| DocId::Core, t),
+        Change::Label(t) => at(|_| DocId::Core, t),
+        Change::Section(t) => at(|_| DocId::Core, t),
+        Change::Filter(t) => at(|_| DocId::Core, t),
+        Change::Reminder(t) => at(|_| DocId::Core, t),
+        Change::Series(t) => at(|series| DocId::Blocks(series.start_date.year()), t),
+        Change::Assignment { year, transition } => at(|_| DocId::Blocks(*year), transition),
+        // Kept a key per field, with no one copy to take, and none of them ever erased by name.
+        Change::Exception(_) | Change::Ack(_) | Change::Device(_) => None,
+        Change::Settings { .. } => None,
+    }
+}
+
 /// A record an edit removed, as it stood, for the edit's undo to write back: what the model
 /// holds is put back by the undo itself, and this keeps what it does not (fields a newer build
 /// wrote).
@@ -1959,57 +2003,23 @@ impl Documents {
     /// and is put back from the model alone.
     #[must_use]
     pub fn removed_by(&self, edit: &Edit) -> Vec<Removed> {
-        fn taken<R: Record>(doc: &Doc, key: &R::Key) -> Option<Removed> {
-            Some(Removed { doc: doc.id, collection: R::COLLECTION.to_owned(), key: R::key_string(key), raw: doc.raw::<R>(key)? })
-        }
-        let core = &self.core;
-        let year = |y: i16| self.blocks.get(&y);
-        edit.changes
-            .iter()
-            .filter_map(|change| match change {
-                Change::Task(t) if t.after.is_none() => taken::<Task>(core, &t.before.as_ref()?.id),
-                Change::Completion(t) if t.after.is_none() => taken::<TaskCompletion>(core, &t.before.as_ref()?.id),
-                Change::Project(t) if t.after.is_none() => taken::<Project>(core, &t.before.as_ref()?.id),
-                Change::Label(t) if t.after.is_none() => taken::<Label>(core, &t.before.as_ref()?.id),
-                Change::Section(t) if t.after.is_none() => taken::<Section>(core, &t.before.as_ref()?.id),
-                Change::Filter(t) if t.after.is_none() => taken::<SavedFilter>(core, &t.before.as_ref()?.id),
-                Change::Reminder(t) if t.after.is_none() => taken::<Reminder>(core, &t.before.as_ref()?.id),
-                Change::Series(t) if t.after.is_none() => {
-                    let before = t.before.as_ref()?;
-                    taken::<BlockSeries>(year(before.start_date.year())?, &before.id)
-                }
-                Change::Assignment { year: y, transition } if transition.after.is_none() => {
-                    taken::<BlockAssignment>(year(*y)?, &transition.before.as_ref()?.id)
-                }
-                _ => None,
-            })
-            .collect()
+        let taken = |(doc, collection, key): (DocId, &str, String)| {
+            Some(Removed { doc, collection: collection.to_owned(), raw: self.get(doc)?.raw_at(collection, &key)?, key })
+        };
+        edit.changes.iter().filter_map(removes).filter_map(taken).collect()
     }
 
     /// Every record `edit` removes outright, as `<collection>/<key>`: what erasing it for good
     /// leaves out of the next generation ([`Store::erase`](crate::Store::erase)).
     #[must_use]
     pub fn erased_by(edit: &Edit) -> Vec<String> {
-        fn key<R: Record>(key: &R::Key) -> String {
-            format!("{}/{}", R::COLLECTION, R::key_string(key))
-        }
-        edit.changes
-            .iter()
-            .filter_map(|change| match change {
-                Change::Task(t) if t.after.is_none() => Some(key::<Task>(&t.before.as_ref()?.id)),
-                Change::Completion(t) if t.after.is_none() => Some(key::<TaskCompletion>(&t.before.as_ref()?.id)),
-                Change::Project(t) if t.after.is_none() => Some(key::<Project>(&t.before.as_ref()?.id)),
-                Change::Label(t) if t.after.is_none() => Some(key::<Label>(&t.before.as_ref()?.id)),
-                Change::Section(t) if t.after.is_none() => Some(key::<Section>(&t.before.as_ref()?.id)),
-                Change::Filter(t) if t.after.is_none() => Some(key::<SavedFilter>(&t.before.as_ref()?.id)),
-                Change::Reminder(t) if t.after.is_none() => Some(key::<Reminder>(&t.before.as_ref()?.id)),
-                Change::Series(t) if t.after.is_none() => Some(key::<BlockSeries>(&t.before.as_ref()?.id)),
-                Change::Assignment { transition, .. } if transition.after.is_none() => {
-                    Some(key::<BlockAssignment>(&transition.before.as_ref()?.id))
-                }
-                _ => None,
-            })
-            .collect()
+        edit.changes.iter().filter_map(removes).map(|(_, collection, key)| format!("{collection}/{key}")).collect()
+    }
+
+    /// What `edit` does beside removing records outright.
+    pub(crate) fn left_of(mut edit: Edit) -> Edit {
+        edit.changes.retain(|change| removes(change).is_none());
+        edit
     }
 
     /// Keeps each of `removed` to write back first should its record be created again: by the
@@ -2023,12 +2033,32 @@ impl Documents {
     /// The fields of `record`, in document `doc`, that this build does not name, as an export
     /// carries them so an import can write them back.
     pub(crate) fn unknown_in<R: Record>(&self, doc: DocId, record: &R) -> Option<Removed> {
-        let held = match doc {
-            DocId::Core => &self.core,
-            DocId::Devices => &self.devices,
-            DocId::Blocks(year) => self.blocks.get(&year)?,
+        let raw = self.get(doc)?.unknown_of(record)?;
+        Some(Removed { doc, collection: R::COLLECTION.to_owned(), key: R::key_string(&record.key()), raw })
+    }
+
+    /// `records` of an export with what it carried of each beyond them (`unknown`) put back, as
+    /// this build reads the two together: another may have named what this one does not, or the
+    /// other way about. What is kept in `unknown` of each is then the whole of it, for
+    /// [`revive`](Self::revive).
+    pub(crate) fn filled<R: Record + Clone>(records: &[R], unknown: &mut [Removed]) -> Vec<R> {
+        let mut beside: BTreeMap<String, &mut Removed> =
+            unknown.iter_mut().filter(|held| held.collection == R::COLLECTION).map(|held| (held.key.clone(), held)).collect();
+        let whole = |record: &R, held: &mut Removed| -> Option<R> {
+            let (mut scratch, _) = written(record)?;
+            held.raw.write_into(&mut scratch, &ROOT, "record").ok()?;
+            let Some((Value::Object(ObjType::Map), obj)) = scratch.get(ROOT, "record").ok()? else { return None };
+            let read = R::hydrate(&Reader::new(&scratch, obj.clone()), record.key())?;
+            held.raw = Raw::read_map(&scratch, &obj);
+            Some(read)
         };
-        Some(Removed { doc, collection: R::COLLECTION.to_owned(), key: R::key_string(&record.key()), raw: held.unknown_of(record)? })
+        records
+            .iter()
+            .map(|record| {
+                let held = beside.get_mut(&R::key_string(&record.key()));
+                held.and_then(|held| whole(record, held)).unwrap_or_else(|| record.clone())
+            })
+            .collect()
     }
 
     /// Forgets whatever [`revive`](Self::revive) kept that was not created after all.
@@ -2050,27 +2080,36 @@ pub(crate) enum Raw {
     Text(String),
 }
 
-/// The keys `record` writes, by writing it into a document of its own: what this build names.
-fn known_keys<R: Record>(record: &R) -> std::collections::BTreeSet<String> {
+/// `record` in a document of its own, under `record`, and as it stands there: what this build
+/// writes of it.
+fn written<R: Record>(record: &R) -> Option<(AutoCommit, Raw)> {
     let mut scratch = AutoCommit::new();
-    let Ok(obj) = scratch.put_object(ROOT, "record", ObjType::Map) else { return Default::default() };
-    let mut writer = Writer::new(&mut scratch, obj.clone());
-    if record.write(&mut writer, None).is_err() {
-        return Default::default();
-    }
-    scratch.keys(&obj).collect()
+    let obj = scratch.put_object(ROOT, "record", ObjType::Map).ok()?;
+    record.write(&mut Writer::new(&mut scratch, obj.clone()), None).ok()?;
+    let raw = Raw::read_map(&scratch, &obj);
+    Some((scratch, raw))
 }
 
 impl Raw {
-    /// A map without the keys `known`, or `None` when nothing is left: the fields this build
-    /// cannot name.
-    pub(crate) fn without(self, known: &std::collections::BTreeSet<String>) -> Option<Self> {
-        match self {
-            Self::Map(fields) => {
-                let left: Vec<(String, Self)> = fields.into_iter().filter(|(key, _)| !known.contains(key)).collect();
+    /// What of this `known` does not say the same, or `None` when it says it all: within a map
+    /// both have, only what differs there.
+    fn beyond(self, known: &Self) -> Option<Self> {
+        match (self, known) {
+            (Self::Map(fields), Self::Map(known)) => {
+                let known: BTreeMap<&String, &Self> = known.iter().map(|(key, value)| (key, value)).collect();
+                let left: Vec<(String, Self)> = fields
+                    .into_iter()
+                    .filter_map(|(key, value)| {
+                        let left = match known.get(&key) {
+                            Some(known) => value.beyond(known),
+                            None => Some(value),
+                        };
+                        left.map(|left| (key, left))
+                    })
+                    .collect();
                 (!left.is_empty()).then_some(Self::Map(left))
             }
-            _ => None,
+            (value, known) => (value != *known).then_some(value),
         }
     }
 

@@ -18,6 +18,8 @@ use jiff::civil::{Date, Time};
 use lumenna_core::model::{BlockKind, BlockSeries, ExceptionAction};
 use lumenna_core::snapshot::Snapshot;
 
+use crate::words::Word;
+
 /// The live block series as an iCalendar file.
 #[must_use]
 pub fn ics(snapshot: &Snapshot, now: Timestamp) -> String {
@@ -45,7 +47,7 @@ pub fn ics(snapshot: &Snapshot, now: Timestamp) -> String {
         if !series.notes.is_empty() {
             lines.push(format!("DESCRIPTION:{}", escape(&series.notes)));
         }
-        lines.push(format!("CATEGORIES:{}", kind_word(series.kind)));
+        lines.push(format!("CATEGORIES:{}", series.kind.word()));
         if series.kind == BlockKind::Break {
             // A break is free time as far as anyone else's calendar is concerned.
             lines.push("TRANSP:TRANSPARENT".to_owned());
@@ -88,7 +90,7 @@ pub fn ics(snapshot: &Snapshot, now: Timestamp) -> String {
             ));
             lines.push(format!("DURATION:PT{}M", duration_mins.unwrap_or(series.duration_mins)));
             lines.push(format!("SUMMARY:{}", escape(title.as_deref().unwrap_or(&series.title))));
-            lines.push(format!("CATEGORIES:{}", kind_word(kind.unwrap_or(series.kind))));
+            lines.push(format!("CATEGORIES:{}", kind.unwrap_or(series.kind).word()));
             lines.push("END:VEVENT".to_owned());
         }
     }
@@ -99,14 +101,6 @@ pub fn ics(snapshot: &Snapshot, now: Timestamp) -> String {
         out.push_str(&fold(&line));
     }
     out
-}
-
-fn kind_word(kind: BlockKind) -> &'static str {
-    match kind {
-        BlockKind::Work => "work",
-        BlockKind::Break => "break",
-        BlockKind::Event => "event",
-    }
 }
 
 /// `NAME:20261003T090000` floating, or `NAME;TZID=Europe/London:20261003T090000` anchored.

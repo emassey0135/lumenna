@@ -671,6 +671,7 @@ impl Store {
     /// taken automatically, which hold what it erased. In a folder shared with another store, one
     /// is this store's when it holds any record the store has, or any it erased; anything else
     /// kept there is never touched.
+    /// So is one begun and never finished.
     /// Returns how many there could not be read, which are left.
     ///
     /// # Errors
@@ -851,8 +852,18 @@ impl Store {
             }
         }
 
-        // What the export held beyond the model goes back into each record it creates.
-        self.docs.revive(imported.unknown.clone());
+        // What the export held beyond the model of the build that wrote it goes back into each
+        // record it creates, and what of that this build reads into each already here.
+        let mut unknown = imported.unknown.clone();
+        let projects = Documents::filled(&imported.projects, &mut unknown);
+        let labels = Documents::filled(&imported.labels, &mut unknown);
+        let sections = Documents::filled(&imported.sections, &mut unknown);
+        let filters = Documents::filled(&imported.filters, &mut unknown);
+        let tasks = Documents::filled(&imported.tasks, &mut unknown);
+        let completions = Documents::filled(&imported.completions, &mut unknown);
+        let all_series = Documents::filled(&imported.series, &mut unknown);
+        let reminders = Documents::filled(&imported.reminders, &mut unknown);
+        self.docs.revive(unknown);
         let mut erased_out = 0;
         let mut out = |gone: bool| {
             if gone {
@@ -866,43 +877,43 @@ impl Store {
             {
                 docs.put_settings(settings, Some(&current.settings))?;
             }
-            for p in imported.projects.iter().filter(|p| !out(left("projects", p.id.to_string()))) {
+            for p in projects.iter().filter(|p| !out(left("projects", p.id.to_string()))) {
                 let before = current.projects.get(&p.id);
                 if tally(&mut report, before, p) {
                     docs.put_project(p, before)?;
                 }
             }
-            for l in imported.labels.iter().filter(|l| !out(left("labels", l.id.to_string()))) {
+            for l in labels.iter().filter(|l| !out(left("labels", l.id.to_string()))) {
                 let before = current.labels.get(&l.id);
                 if tally(&mut report, before, l) {
                     docs.put_label(l, before)?;
                 }
             }
-            for s in imported.sections.iter().filter(|s| !out(left("sections", s.id.to_string()))) {
+            for s in sections.iter().filter(|s| !out(left("sections", s.id.to_string()))) {
                 let before = current.sections.get(&s.id);
                 if tally(&mut report, before, s) {
                     docs.put_section(s, before)?;
                 }
             }
-            for f in imported.filters.iter().filter(|f| !out(left("filters", f.id.to_string()))) {
+            for f in filters.iter().filter(|f| !out(left("filters", f.id.to_string()))) {
                 let before = current.saved_filters.get(&f.id);
                 if tally(&mut report, before, f) {
                     docs.put_filter(f, before)?;
                 }
             }
-            for t in imported.tasks.iter().filter(|t| !out(erased_task(&t.id))) {
+            for t in tasks.iter().filter(|t| !out(erased_task(&t.id))) {
                 let before = current.tasks.get(&t.id);
                 if tally(&mut report, before, t) {
                     docs.put_task(t, before)?;
                 }
             }
-            for c in imported.completions.iter().filter(|c| !out(left("completions", c.id.to_string()) || erased_task(&c.task_id))) {
+            for c in completions.iter().filter(|c| !out(left("completions", c.id.to_string()) || erased_task(&c.task_id))) {
                 let before = current.completions.get(&c.id);
                 if tally(&mut report, before, c) {
                     docs.put_completion(c, before)?;
                 }
             }
-            for s in imported.series.iter().filter(|s| !out(left("series", s.id.to_string()))) {
+            for s in all_series.iter().filter(|s| !out(left("series", s.id.to_string()))) {
                 let before = current.series.get(&s.id);
                 if tally(&mut report, before, s) {
                     docs.put_series(s, before)?;
@@ -918,8 +929,7 @@ impl Store {
                 // A one-off block's assignment lives in its series' year, and the series is in
                 // the file or in the store; with neither there is no telling which document it
                 // belongs to, and guessing would leave a fragment in the wrong one.
-                let series = imported
-                    .series
+                let series = all_series
                     .iter()
                     .find(|s| s.id == a.block_ref.series_id())
                     .or_else(|| current.series.get(&a.block_ref.series_id()));
@@ -932,7 +942,7 @@ impl Store {
                     docs.put_assignment(year, a, before)?;
                 }
             }
-            for r in imported.reminders.iter().filter(|r| !out(!gone.keeps_reminder(&r.id.to_string()))) {
+            for r in reminders.iter().filter(|r| !out(!gone.keeps_reminder(r))) {
                 let before = current.reminders.get(&r.id);
                 if tally(&mut report, before, r) {
                     docs.put_reminder(r, before)?;
@@ -1618,6 +1628,93 @@ mod tests {
         assert_eq!(elsewhere.docs.core().field("tasks", &key, "written_by_a_newer_build").as_deref(), Some("keep me"));
         // What the model holds is written over it, as it is anywhere else.
         assert_eq!(elsewhere.docs.core().field("tasks", &key, "title").as_deref(), Some("essay"));
+    }
+
+    #[test]
+    fn values_this_build_cannot_read_come_back_with_an_undo_and_go_with_an_export() {
+        let mut store = Store::open_in_memory().unwrap();
+        let task = Task::new(ProjectId::INBOX, "essay", OrderKey::middle());
+        store.apply_recorded(&create_task(task.clone())).unwrap();
+        let start = jiff::civil::date(2026, 5, 6);
+        let kind = lumenna_core::model::BlockKind::Work;
+        let block = lumenna_core::model::BlockSeries::one_off("Rest", kind, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+        store.write(|docs| docs.put_series(&block, None)).unwrap();
+        let (task_key, block_key) = (task.id.to_string(), block.id.to_string());
+        store.docs.core().plant("tasks", &task_key, "energy", "boundless");
+        store.docs.blocks(2026).plant("series", &block_key, "kind", "siesta");
+        let held = |store: &mut Store| {
+            let energy = store.docs.core().field("tasks", &task_key, "energy");
+            (energy, store.docs.blocks(2026).field("series", &block_key, "kind"))
+        };
+        let as_written = (Some("boundless".to_owned()), Some("siesta".to_owned()));
+
+        let (snapshot, _) = store.snapshot();
+        let json = crate::export::export_json_keeping(&snapshot, jiff::Timestamp::now(), store.documents());
+        let mut elsewhere = Store::open_in_memory().unwrap();
+        elsewhere.import(&crate::export::parse_json(&json).unwrap()).unwrap();
+        assert_eq!(held(&mut elsewhere), as_written, "imported");
+
+        let removed = lumenna_core::edit::Transition { before: snapshot.series.get(&block.id).cloned(), after: None };
+        let no_block = lumenna_core::edit::Edit {
+            description: "Removed Rest".to_owned(),
+            changes: vec![lumenna_core::edit::Change::Series(Box::new(removed))],
+        };
+        for edit in [purge_task(&snapshot, task.id).unwrap(), no_block] {
+            store.apply_recorded(&edit).unwrap();
+            assert!(matches!(store.undo().unwrap(), crate::undo::Step::Done(_)));
+        }
+        assert_eq!(held(&mut store), as_written, "undone");
+    }
+
+    #[test]
+    fn an_older_builds_export_gives_what_only_this_build_names_to_records_new_and_already_here() {
+        let mut store = Store::open_in_memory().unwrap();
+        let mut task = Task::new(ProjectId::INBOX, "essay", OrderKey::middle());
+        task.energy = Some(lumenna_core::energy::Energy::High);
+        store.apply_recorded(&create_task(task.clone())).unwrap();
+        // As a build from before energy writes it: what it could not name is beside the rest.
+        let (snapshot, _) = store.snapshot();
+        let json = crate::export::export_json(&snapshot, jiff::Timestamp::now());
+        let mut file: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let energy = file["tasks"][0].as_object_mut().unwrap().remove("energy").unwrap();
+        file["unknown"] = serde_json::json!([{
+            "doc": "core", "collection": "tasks", "key": task.id.to_string(), "raw": { "map": { "energy": { "str": energy } } },
+        }]);
+        let exported = crate::export::parse_json(&file.to_string()).unwrap();
+
+        let mut elsewhere = Store::open_in_memory().unwrap();
+        for store in [&mut store, &mut elsewhere] {
+            store.import(&exported).unwrap();
+            assert_eq!(store.snapshot().0.tasks[&task.id].energy, task.energy);
+        }
+        assert_eq!(elsewhere.import(&exported).unwrap().updated, 0, "the same again changes nothing");
+    }
+
+    #[test]
+    fn a_json_export_keeps_a_newer_field_inside_a_due_dates_recurrence() {
+        use automerge::ReadDoc;
+        use automerge::transaction::Transactable;
+        let mut store = Store::open_in_memory().unwrap();
+        let mut task = Task::new(ProjectId::INBOX, "water the plants", OrderKey::middle());
+        let recurrence = lumenna_core::model::Recurrence { rrule: "FREQ=DAILY".to_owned(), from_completion: false };
+        task.due = Some(lumenna_core::model::Due { recurrence: Some(recurrence), ..lumenna_core::model::Due::on(jiff::civil::date(2026, 5, 6)) });
+        store.apply_recorded(&create_task(task.clone())).unwrap();
+        let path = ["tasks", &task.id.to_string(), "due", "recurrence"];
+        let inside = |store: &mut Store| {
+            let doc = store.docs.core().automerge_mut();
+            path.iter().fold(automerge::ROOT, |obj, key| doc.get(&obj, *key).unwrap().unwrap().1)
+        };
+        let recurrence = inside(&mut store);
+        store.docs.core().automerge_mut().put(&recurrence, "skips", "bank holidays").unwrap();
+
+        let (snapshot, _) = store.snapshot();
+        let json = crate::export::export_json_keeping(&snapshot, jiff::Timestamp::now(), store.documents());
+        let mut elsewhere = Store::open_in_memory().unwrap();
+        elsewhere.import(&crate::export::parse_json(&json).unwrap()).unwrap();
+        assert_eq!(elsewhere.snapshot().0.tasks[&task.id], task);
+        let recurrence = inside(&mut elsewhere);
+        let kept = elsewhere.docs.core().automerge_mut().get(&recurrence, "skips").unwrap();
+        assert_eq!(kept.and_then(|(value, _)| value.as_str().map(str::to_owned)).as_deref(), Some("bank holidays"));
     }
 
     #[test]

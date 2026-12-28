@@ -101,6 +101,16 @@ pub(crate) fn postponed_before(docs: &Documents) -> BTreeMap<String, u32> {
     docs.core_ref().root_text("postponed").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
+/// Whether the reminder `raw` is of a task or a block `erased` names.
+fn of_something_in(erased: &Erased, raw: &Raw) -> bool {
+    let collection = match raw.text_at("target_kind") {
+        Some("task") => "tasks",
+        Some("block") => "series",
+        _ => return false,
+    };
+    raw.text_at("target_id").is_some_and(|id| erased.contains(&format!("{collection}/{id}")))
+}
+
 /// What goes with what was erased, worked out once from the documents: the tasks erased, and
 /// the reminders that go with them or were erased themselves, whose acknowledgements go too.
 pub(crate) struct Gone<'a> {
@@ -123,7 +133,7 @@ impl<'a> Gone<'a> {
             erased.iter().filter_map(|key| key.strip_prefix("reminders/")).map(str::to_owned).collect();
         let core = docs.core_ref();
         for (key, raw) in core.entries("reminders").unwrap_or_default() {
-            if raw.text_at("target_kind") == Some("task") && raw.text_at("target_id").is_some_and(|task| tasks.contains(task)) {
+            if of_something_in(erased, &raw) {
                 reminders.insert(key);
             }
         }
@@ -156,9 +166,16 @@ impl<'a> Gone<'a> {
         Self { erased, tasks, reminders, acks }
     }
 
-    /// Whether the reminder `id` stays: not erased, nor one of an erased task's.
-    pub(crate) fn keeps_reminder(&self, id: &str) -> bool {
-        !self.reminders.contains(id)
+    /// Whether `reminder`, from outside the store, may come in: not erased, nor one of something
+    /// erased.
+    pub(crate) fn keeps_reminder(&self, reminder: &lumenna_core::model::Reminder) -> bool {
+        use lumenna_core::model::ReminderTarget;
+        let of = match reminder.target {
+            ReminderTarget::Task(task) => self.erased.contains(&format!("tasks/{task}")),
+            ReminderTarget::Block(series) => self.erased.contains(&format!("series/{series}")),
+            ReminderTarget::Day => false,
+        };
+        !of && !self.reminders.contains(&reminder.id.to_string())
     }
 
     /// Whether a record goes into a generation that has erased what this names: not one named
@@ -172,7 +189,7 @@ impl<'a> Gone<'a> {
         }
         match collection {
             "completions" | "assignments" => raw.text_at("task_id").is_none_or(|task| !self.tasks.contains(task)),
-            "reminders" => !self.reminders.contains(record),
+            "reminders" => !self.reminders.contains(record) && !of_something_in(self.erased, raw),
             // Keyed `<reminder>@<date>`.
             "acks" => {
                 !self.acks.contains(record)
