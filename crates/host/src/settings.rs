@@ -222,8 +222,13 @@ impl Lumenna {
             .map(|(_, v)| v.to_owned())
     }
 
-    /// Writes a device setting; `None` puts it back to its default.
+    /// Writes a device setting; `None` puts it back to its default. One writer at a time among
+    /// this device's processes, the file replaced whole: read, changed and written back with
+    /// another between, it would lose the other's setting.
     pub(crate) fn write_device_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
+        // Let go of as it is dropped. Where a file cannot be locked, written all the same.
+        let lock = std::fs::File::create(self.directory.join("device-settings.lock"));
+        let _held = lock.ok().filter(|file| file.lock().is_ok());
         let text = std::fs::read_to_string(self.device_settings_path()).unwrap_or_default();
         let mut lines: Vec<String> = text
             .lines()
@@ -237,7 +242,7 @@ impl Lumenna {
         if !body.is_empty() {
             body.push('\n');
         }
-        std::fs::write(self.device_settings_path(), body)?;
+        crate::durability::write_whole(&self.device_settings_path(), body.as_bytes())?;
         Ok(())
     }
 

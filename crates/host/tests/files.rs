@@ -42,3 +42,27 @@ fn an_export_inside_the_profile_is_refused_so_it_cannot_write_over_the_store() {
     let outside = directory.path().join("tasks.md").display().to_string();
     lumenna.export(ExportFormat::Markdown, Some(outside), false).unwrap();
 }
+
+#[test]
+fn device_settings_written_at_once_are_all_kept() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().to_str().unwrap().to_owned();
+    drop(Lumenna::open(&path).unwrap());
+    // Each writer its own connection, as `lum`, its service and an app are.
+    let settings = [("backup-keep", ["3", "4"]), ("backup-every", ["6h", "12h"]), ("clock", ["12-hour", "24-hour"]), ("reminders", ["false", "false"])];
+    std::thread::scope(|scope| {
+        for (key, values) in settings {
+            let path = &path;
+            scope.spawn(move || {
+                let lumenna = Lumenna::open(path).unwrap();
+                for round in 0..50 {
+                    lumenna.set_setting(key, values[round % 2]).unwrap();
+                }
+            });
+        }
+    });
+    let kept = std::fs::read_to_string(directory.path().join("device-settings")).unwrap();
+    for (key, _) in settings {
+        assert!(kept.lines().any(|line| line.starts_with(&format!("{key}\t"))), "{key} is gone: {kept}");
+    }
+}
