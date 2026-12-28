@@ -194,6 +194,7 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
       chooses the entry whose label contains `label` — failing if it is not offered there;
     - `("app", label)` opens the main menu (M-Chord) and chooses from it;
     - `("key", text, letter)` presses a letter on that row;
+    - `text` may be a row's place in the menu instead, where two rows say the same;
     - `("back",)` leaves; `("wait",)` stays until the exit condition fires, as the real menu
       would on its refresh.
 
@@ -207,6 +208,8 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
     script.menus.append({
         "context": context_menu, "app": app_menu, "keys": dict(global_keys or {}), "empty": empty_message,
         "rows": [item.get_title() for item in menu],
+        # The row it opens on.
+        "at": default,
         # What each row says after it, as the device says a row's hint: by the row's title.
         "hints": {item.get_title(): item.hint for item in menu if item.hint},
         "announced": _ignored.get("announce_title", True),
@@ -259,6 +262,9 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
         visible = [i for i, it in enumerate(menu) if it.dependency is None or it.dependency()]
 
         def row(text):
+            if isinstance(text, int):
+                handle.selection = text
+                return menu[text]
             found = [i for i in visible if text in menu[i].get_title()]
             if not found:
                 rows = [menu[i].get_title() for i in visible]

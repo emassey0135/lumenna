@@ -1066,6 +1066,29 @@ class Menus(unittest.TestCase):
         self.session.show(L.PlaceToday())
         self.assertEqual((self.session.view().focus, self.session.view().day.date), (held, shown))
 
+    def test_a_task_on_two_days_of_upcoming_is_two_rows_each_taken_in_hand(self):
+        self.call("task.add", text="essay in 3 days")
+        task = self.task("essay")["id"]
+        self.call("task.edit", id=task, start="tomorrow")
+        self.store.caught_up()
+        self.session.show(L.PlaceUpcoming())
+        listed = [(at, row) for at, row in enumerate(tasks.list_rows(self.session)) if row.title == "essay"]
+        self.assertEqual(len(listed), 2, "a row under each day")
+        (_, first), (at, second) = listed
+        self.assertNotEqual(first.key, second.key, "each row is its own")
+        # What is done to the second is done to the task, and the menu opens again on that row.
+        script = self.run_script(
+            [("context", at, "Energy"), ("choose", "High"), ("back",)],
+            lambda: tasks.upcoming(self.session),
+        )
+        self.assertEqual(self.session.view().focus, second.key)
+        self.assertEqual(script.menus[-1]["at"], at)
+        # Its details are the task's from either row.
+        shown = play([])
+        for row in (first, second):
+            tasks.show(self.session, row)
+        self.assertEqual([lines[0] for lines in shown.shown], ["essay", "essay"])
+
     def test_a_task_form_has_its_start_and_deadline_after_its_due_date_and_saves_them(self):
         self.call("task.add", text="draft the essay")
         made = self.task("draft the essay")["id"]

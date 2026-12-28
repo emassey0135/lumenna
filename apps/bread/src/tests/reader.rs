@@ -61,6 +61,8 @@ pub struct Reader {
     pub saving: Option<String>,
     /// What the person picks there.
     pub pick: Option<std::path::PathBuf>,
+    /// Where the app last put the cursor in a list.
+    pub cursor: Option<usize>,
     next_system: u32,
 }
 
@@ -149,7 +151,8 @@ impl Native for Reader {
         }
         Ok(())
     }
-    fn cursor(&mut self, _screen: ScreenId, _index: usize) -> Result<()> {
+    fn cursor(&mut self, _screen: ScreenId, index: usize) -> Result<()> {
+        self.cursor = Some(index);
         Ok(())
     }
     fn can_back(&mut self, _screen: ScreenId, _can_back: bool) -> Result<()> {

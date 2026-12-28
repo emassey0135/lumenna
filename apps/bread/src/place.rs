@@ -61,7 +61,7 @@ fn row_offered(lumenna: &Lumenna, key: &str) -> Option<(String, ActingOn, Vec<Of
         });
     }
     let list = lumenna.view.list.as_ref()?;
-    let (index, item) = list.items.iter().enumerate().find(|(_, item)| item.row.id == key)?;
+    let (index, item) = list.items.iter().enumerate().find(|(_, item)| item.key == key)?;
     let title = lumenna.lines.list.get(index).map_or_else(|| item.row.title.clone(), |line| line.title.clone());
     let offered = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
     Some((title, ActingOn::Row(key.to_owned()), offered))
@@ -73,7 +73,7 @@ fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     for (index, item) in list.items.iter().enumerate().filter(|(_, item)| !item.hidden) {
         let line = lumenna.lines.list.get(index);
         let row = &item.row;
-        let key = row.id.to_string();
+        let key = item.key.clone();
         let title = line.map_or_else(|| row.title.clone(), |line| line.title.clone());
         let detail = line.map(|line| lumenna_app::lines::detail_with_state(line, row.expanded)).unwrap_or_default();
         let on = ActingOn::Row(key.clone());

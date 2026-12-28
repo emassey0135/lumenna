@@ -57,7 +57,8 @@ def place_commands(session: Session, skip=()) -> list[Command]:
 
 
 def list_rows(session: Session) -> list[Row]:
-    """The rows of the list the app shows, not folded away, each with its line."""
+    """The rows of the list the app shows, not folded away, each with its line, known by its
+    `Item::key`: Upcoming can have a task twice, `row.id` being the task's."""
     view, lines = session.view(), session.lines()
     if view.list is None:
         return []
@@ -69,7 +70,7 @@ def list_rows(session: Session) -> list[Row]:
         line = lines.list[index] if index < len(lines.list) else None
         # A list's rows name their actions in short, each held once in the list.
         rows.append(Row(
-            item.row.id, line.text if line else item.row.title, [offered[at] for at in item.actions], item.row,
+            item.key, line.text if line else item.row.title, [offered[at] for at in item.actions], item.row,
             level=item.level, expanded=item.row.expanded, title=item.row.title,
             braille=line.braille if line else "",
         ))
@@ -182,8 +183,8 @@ def details_of(session: Session, task: str):
 
 
 def show(session: Session, row) -> str:
-    """A task's details, as lines to pan through."""
-    details = details_of(session, row.key)
+    """A task's details, as lines to pan through: the task's, whichever of its rows this is."""
+    details = details_of(session, row.record.id)
     if details is None:
         return ""
     return task_details(details, session.lines().details)

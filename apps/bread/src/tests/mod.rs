@@ -95,6 +95,11 @@ impl Flow {
     /// The person moves to the row starting `starting`.
     fn focus(&mut self, starting: &str) {
         let (index, id) = self.row(starting);
+        self.focus_at(index, id);
+    }
+
+    /// The person moves to the row at `index`, whose id is `id`.
+    fn focus_at(&mut self, index: usize, id: u32) {
         let screen = self.top().id;
         self.focused = Some((screen, id, index));
         self.event(Event::Focused { screen, id, index: Some(index) });
@@ -686,6 +691,33 @@ fn a_key_on_a_row_gone_since_it_was_drawn_leaves_the_next_alone() {
     }
     flow.key(Key::space('d'));
     assert!(flow.rows().iter().any(|row| row.starts_with("Call the bank")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_task_on_two_days_of_upcoming_is_two_rows_each_taken_in_hand() {
+    let mut flow = Flow::start();
+    flow.seed("Essay in 3 days");
+    let essay = flow.lumenna.device.search_results("Essay".to_owned()).expect("found").remove(0).launch;
+    let id = essay.strip_prefix("task:").expect("a task").to_owned();
+    let starts = lumenna_records::TaskEdit { start: Some("tomorrow".to_owned()), ..Default::default() };
+    flow.lumenna.device.edit_task(id.clone(), starts).expect("it starts tomorrow");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("Upcoming");
+    let rows: Vec<(usize, u32)> = flow.top().rows.iter().enumerate().filter(|(_, (_, text))| text.starts_with("Essay")).map(|(at, (id, _))| (at, *id)).collect();
+    let [first, second] = <[(usize, u32); 2]>::try_from(rows).expect("a row under each day");
+    assert_ne!(first.1, second.1, "each row is its own");
+    flow.focus_at(second.0, second.1);
+    let held = flow.lumenna.view.focus.clone().expect("a row in hand");
+    assert_ne!(held, id, "the second, not the task's first");
+    // What is done to it is done to the task, and lands on the row it was done from.
+    flow.reader.cursor = None;
+    flow.key(Key::enter('g'));
+    flow.choose("High");
+    let details = flow.lumenna.view.details.clone().expect("the task in hand's details");
+    assert_eq!((details.task.id.as_str(), details.value("energy").as_str()), (id.as_str(), "high"));
+    assert_eq!(flow.lumenna.view.focus.as_deref(), Some(held.as_str()));
+    assert_eq!(flow.reader.cursor, Some(second.0), "the reader's cursor with it");
 }
 
 #[test]
