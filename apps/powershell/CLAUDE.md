@@ -14,9 +14,11 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   `Work` and `work` are two on Linux and `@{}` would make them one), started again if it
   has stopped, and stopped with the module (`OnRemove`). Newline-delimited JSON-RPC, as UTF-8
   bytes whatever the console's code page; what it pushes unasked (`lumenna/changed`) is passed
-  over. A request whose server stops mid-way is not sent again, since it may have been done; one
-  whose pipe breaks as it is written is. Every request holds one lock, so two threads never
-  interleave on a pipe. When the app or `lum`'s daemon runs, `lum rpc` relays to it, so a write
+  over. A request whose server stops mid-way, or does not take it in and answer it within
+  `$script:RequestTimeout`, is not sent again, since it may have been done; one whose pipe breaks as
+  it is written is, once, since what ends it never arrived. Writing is inside that time, never a
+  plain `Write`, which waits for good on a server that does not read. Every request holds one lock,
+  so two threads never interleave on a pipe. When the app or `lum`'s daemon runs, `lum rpc` relays to it, so a write
   goes through whatever holds the store, and that holder must be new enough to answer `assist`.
 - **It speaks three methods**: `assist {operation, args}`, `assist.list` and `complete {kind,
   text}` (`crates/host/CLAUDE.md`). Anything else a cmdlet wants belongs in the assistant table

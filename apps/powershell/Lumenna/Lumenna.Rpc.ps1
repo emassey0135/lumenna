@@ -13,8 +13,8 @@
 $script:Servers = New-Object System.Collections.Hashtable ([System.StringComparer]::Ordinal)
 $script:ServersLock = New-Object System.Object
 $script:NextRequest = 0
-# How long a request waits for its answer. Every operation answers in well under a second; this
-# is for a server that never will.
+# How long a request takes at most, from its sending to its answer. Every operation answers in well
+# under a second; this is for a server that never will.
 $script:RequestTimeout = [TimeSpan]::FromSeconds(60)
 
 # Where `lum` is: on PATH, else beside the module, else where the Windows installer puts it.
@@ -82,6 +82,39 @@ function Stop-LumennaServers {
     }
 }
 
+function Get-LumennaTimeLeft([DateTime] $Deadline) {
+    $left = $Deadline - [DateTime]::UtcNow
+    if ($left -lt [TimeSpan]::Zero) { [TimeSpan]::Zero } else { $left }
+}
+
+# Writes a request to a server, and says how that went: `sent`; `late`, the deadline come with the
+# server not reading, since a pipe holds only so much; or `broken`, the server gone.
+function Send-LumennaRequest($Server, [byte[]] $Bytes, [DateTime] $Deadline) {
+    try {
+        if (-not $Server.Input.WriteAsync($Bytes, 0, $Bytes.Length).Wait((Get-LumennaTimeLeft $Deadline))) { return 'late' }
+        if (-not $Server.Input.FlushAsync().Wait((Get-LumennaTimeLeft $Deadline))) { return 'late' }
+        'sent'
+    } catch {
+        for ($why = $_.Exception; $why; $why = $why.InnerException) {
+            if ($why -is [System.IO.IOException]) { return 'broken' }
+        }
+        throw
+    }
+}
+
+function New-LumennaRefusal([string] $Reason) {
+    [pscustomobject] @{ error = [pscustomobject] @{ message = $Reason } }
+}
+
+# The refusal of a request whose server stopped, with what it said of why, and the end of it.
+function Complete-StoppedServer([string] $Key, $Server) {
+    [void] $Server.Process.WaitForExit(5000)
+    $said = if ($Server.Errors.Wait(5000)) { ($Server.Errors.Result -split '\r?\n' | Where-Object { $_ }) -join ' ' } else { '' }
+    Stop-LumennaServer $Server
+    $script:Servers.Remove($Key)
+    New-LumennaRefusal $(if ($said) { "lum rpc stopped: $said" } else { 'lum rpc stopped' })
+}
+
 # Sends one request to the profile's server, starting it if it is not running, and returns its
 # reply: an object with `result`, or `error` and its `message`. $null when there is no `lum`.
 function Invoke-LumennaRpc {
@@ -98,8 +131,13 @@ function Invoke-LumennaRpc {
         $id = $script:NextRequest
         $request = ConvertTo-Json -InputObject ([ordered] @{ jsonrpc = '2.0'; id = $id; method = $Method; params = $Params }) -Depth 64 -Compress
         $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($request + "`n")
+        # A server that does not take the request in and answer it in time is stopped, and the
+        # request refused, rather than left to hang whatever waits on it.
+        $deadline = [DateTime]::UtcNow.Add($script:RequestTimeout)
+        $late = "lum rpc did not answer $Method within $($script:RequestTimeout.TotalSeconds) seconds, so it was stopped"
         # A server that stopped since the last request is started again, as is one whose pipe
-        # breaks as this is written, since it cannot have taken the request in.
+        # breaks as this is written, since it cannot have taken the request in without the newline
+        # that ends it.
         $server = $null
         foreach ($attempt in 1, 2) {
             $server = $script:Servers[$key]
@@ -113,39 +151,34 @@ function Invoke-LumennaRpc {
                 if (-not $server) { return $null }
                 $script:Servers[$key] = $server
             }
-            try {
-                $server.Input.Write($bytes, 0, $bytes.Length)
-                $server.Input.Flush()
-                break
-            } catch [System.IO.IOException] {
-                Stop-LumennaServer $server
+            $sending = Send-LumennaRequest $server $bytes $deadline
+            if ($sending -eq 'sent') { break }
+            if ($sending -eq 'late') {
+                # Killed rather than told by its input's end, which could wait on what is still
+                # being written there.
+                try {
+                    $server.Process.Kill()
+                    [void] $server.Process.WaitForExit(5000)
+                } catch { }
+                $server.Process.Dispose()
                 $script:Servers.Remove($key)
-                if ($attempt -eq 2) { throw }
+                return New-LumennaRefusal $late
             }
+            $stopped = Complete-StoppedServer $key $server
+            if ($attempt -eq 2) { return $stopped }
         }
-        # A server that does not answer in time is stopped, and the request refused, rather than
-        # left to hang whatever waits on it.
-        $deadline = [DateTime]::UtcNow.Add($script:RequestTimeout)
         while ($true) {
             $reading = $server.Output.ReadLineAsync()
-            $left = $deadline - [DateTime]::UtcNow
-            if ($left -lt [TimeSpan]::Zero) { $left = [TimeSpan]::Zero }
-            if (-not $reading.Wait($left)) {
+            if (-not $reading.Wait((Get-LumennaTimeLeft $deadline))) {
                 Stop-LumennaServer $server
                 $script:Servers.Remove($key)
-                $why = "lum rpc did not answer $Method within $($script:RequestTimeout.TotalSeconds) seconds, so it was stopped"
-                return [pscustomobject] @{ error = [pscustomobject] @{ message = $why } }
+                return New-LumennaRefusal $late
             }
             $line = $reading.Result
             if ($null -eq $line) {
                 # It stopped with the request in hand: whether that was done is not known, so it
                 # is not sent again.
-                [void] $server.Process.WaitForExit(5000)
-                $said = if ($server.Errors.Wait(5000)) { ($server.Errors.Result -split '\r?\n' | Where-Object { $_ }) -join ' ' } else { '' }
-                $why = if ($said) { "lum rpc stopped: $said" } else { 'lum rpc stopped' }
-                Stop-LumennaServer $server
-                $script:Servers.Remove($key)
-                return [pscustomobject] @{ error = [pscustomobject] @{ message = $why } }
+                return Complete-StoppedServer $key $server
             }
             if (-not $line.Trim()) { continue }
             $reply = $line | ConvertFrom-Json

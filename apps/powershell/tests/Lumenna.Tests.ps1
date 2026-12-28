@@ -495,6 +495,32 @@ Describe 'One lum rpc for the module''s session' {
             @(Get-ServerIds).Count | Should -Be 0
         }
 
+        It 'counts sending the request in the time it waits, so a server that reads nothing cannot hold it up' {
+            New-FakeLum -windows 'ping -n 30 127.0.0.1 > nul' -unix 'exec sleep 30'
+            & $module { $script:RequestTimeout = [TimeSpan]::FromSeconds(2) }
+            $took = [System.Diagnostics.Stopwatch]::StartNew()
+            # More than any pipe holds, so writing it cannot finish, and less than the 2 MB Windows
+            # PowerShell's JSON may refuse.
+            $errors = $null
+            Add-LumennaTask ('x' * 1MB) -ErrorAction SilentlyContinue -ErrorVariable errors | Should -BeNullOrEmpty
+            $took.Elapsed.TotalSeconds | Should -BeLessThan 15
+            $errors[0].Exception.Message | Should -Be 'lum rpc did not answer assist within 2 seconds, so it was stopped'
+            @(Get-ServerIds).Count | Should -Be 0
+            Should -Invoke Find-Lum -ModuleName Lumenna -Times 1 -Exactly -Because 'a change it may have taken is not sent again'
+            # The next request has a server of its own.
+            & $module { $script:RequestTimeout = [TimeSpan]::FromSeconds(60) }
+            $env:LUMENNA_TEST_LUM = $lum
+            (Add-LumennaTask 'after it').changed | Should -BeTrue
+            @(Get-LumennaTask | ForEach-Object { $_.title }) | Should -Be @('after it')
+        }
+
+        It 'says why a server stopped that never read the request' {
+            New-FakeLum -windows 'echo no store here 1>&2' -unix 'echo no store here >&2'
+            $reply = & $module { Invoke-LumennaRpc -Method 'assist.list' -Params @{ text = 'x' * 1MB } }
+            $reply.error.message.Trim() | Should -Be 'lum rpc stopped: no store here'
+            @(Get-ServerIds).Count | Should -Be 0
+        }
+
         It 'does not send a request again when its server stops with it in hand' {
             # Takes the request in, notes it, and stops without answering.
             New-FakeLum -windows 'set /p request=', 'echo seen>> "%LUMENNA_TEST_SEEN%"' -unix 'read request', 'echo seen >> "$LUMENNA_TEST_SEEN"'
