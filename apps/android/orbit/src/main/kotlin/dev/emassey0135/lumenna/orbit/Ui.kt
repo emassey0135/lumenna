@@ -567,7 +567,7 @@ class Ui(
         val items = menuBarItems(app.offeredNow(bar, on), ::withLetter, hot) { item ->
             // A row's menu holds its actions, handed back as offered; any other a command.
             val action = item.action
-            if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id)
+            if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id, on)
         }
         return MenuBar(items, hot)
     }

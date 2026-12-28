@@ -619,7 +619,7 @@ class Shell(
         return app.offeredNow(brailleMenuBar(place, page == Page.Home, true), on).map { menu ->
             MenuItem(menu.title, letter = menu.letter.singleOrNull(), children = menu.items.map { item ->
                 val letter = item.letter.singleOrNull()
-                MenuItem(item.title, letter = letter, value = { runMenuCommand(item.id) },
+                MenuItem(item.title, letter = letter, value = { runMenuCommand(item.id, on) },
                     hotKey = letter?.takeIf { item.hotKey }?.let(BrailleLetters::press), asks = item.asks)
             })
         }
@@ -627,9 +627,11 @@ class Shell(
 
     /**
      * Runs what the menu bar names: what is the shell's own (a page of its, the filter, the key
-     * help, About, the reminders due, a heading's places on Home), else the app's, as `Key(id)`.
+     * help, About, the reminders due, a heading's places on Home), else the app's, as `Key(id)`; or
+     * with what the menu was opened [on] where that is no row of a list's: the task whose form is in
+     * front, or one of Home's own actions, where no row's command is run.
      */
-    private fun runMenuCommand(id: String) {
+    private fun runMenuCommand(id: String, on: ActingOn? = null) {
         // A command that opens a settings page (Devices, Export and Import, Restore from a Backup) opens the core's page for it.
         settingsPageOf(id)?.let { page -> return openSettingsPage(page) }
         when (id) {
@@ -650,8 +652,7 @@ class Shell(
             "go-history" -> goTo(id, Place.History)
             "go-review" -> goTo(id, Place.Review)
             "go-report" -> goTo(id, Place.Report)
-            // On a task's form, a command is that task's.
-            else -> send(if (topPage?.page is Page.Task) ShellEvent.KeyOn(ActingOn.Details, id) else ShellEvent.Key(id))
+            else -> send(if (on == ActingOn.Details || on == ActingOn.ScreenAction) ShellEvent.KeyOn(on, id) else ShellEvent.Key(id))
         }
     }
 

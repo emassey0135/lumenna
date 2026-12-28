@@ -57,6 +57,11 @@ class BrailleDeviceTest {
         assertTrue("on the project, it can be deleted", "trash-task" in offered(ActingOn.Held(Side.SIDEBAR, garden), home = true))
         val own = offered(ActingOn.ScreenAction, home = true)
         assertEquals("done to a row", emptySet<String>(), own intersect done)
+        // What it does offer runs, sent as what the cursor is on; what it does not is refused, the project left.
+        app.send(ShellEvent.KeyOn(ActingOn.ScreenAction, "trash-task"))
+        app.send(ShellEvent.KeyOn(ActingOn.ScreenAction, "new-task"))
+        until("quick add open") { it.line != null }
+        assertTrue(app.view.value!!.asking == null && app.view.value!!.sidebar.any { it.title == "Garden" })
         assertTrue("$own", own.containsAll(listOf("new-task", "settings", "go-today")))
     }
 
