@@ -4,7 +4,7 @@
 //! estimate fits your remaining 35 minutes"). Nothing is excluded for not fitting or for being
 //! in a block elsewhere today; it is only ranked lower.
 
-use jiff::ZonedDateTime;
+use jiff::{Timestamp, ZonedDateTime};
 
 use crate::filter::{Context, Expr};
 use crate::id::TaskId;
@@ -66,20 +66,21 @@ pub struct Suggestion {
 
 /// The minutes left in `block` (of `length` minutes) once the time still owed in it is
 /// counted: each sitting planned or under way, of a task still open, at its planned length,
-/// else its task's estimate, less what has been worked in it already.
+/// else its task's estimate, less what has been worked in it by `now`, a running timer's time
+/// too.
 ///
 /// A sitting skipped, moved on or worked, or one whose task is done, takes no room; and the
 /// minutes already worked are not counted again, since for the block under way they are in
 /// the time already gone.
 #[must_use]
-pub fn remaining(snapshot: &Snapshot, block: BlockRef, length: u32) -> u32 {
+pub fn remaining(snapshot: &Snapshot, block: BlockRef, length: u32, now: Timestamp) -> u32 {
     let owed: u32 = snapshot
         .assignments
         .values()
         .filter(|a| a.block_ref == block && matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
         .filter_map(|a| {
             let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted() && !snapshot.is_completed(t))?;
-            Some(a.planned_mins.or(task.estimate_mins).unwrap_or(0).saturating_sub(a.accumulated_mins))
+            Some(a.planned_mins.or(task.estimate_mins).unwrap_or(0).saturating_sub(crate::edit::time_had(snapshot, a, now).mins))
         })
         .sum();
     length.saturating_sub(owed)
@@ -99,9 +100,21 @@ pub fn suggest(
     now: &ZonedDateTime,
     limit: usize,
 ) -> Vec<Suggestion> {
+    suggest_in(snapshot, filter, block, remaining(snapshot, block, length, now.timestamp()), now, limit)
+}
+
+/// [`suggest`], where `left` is what the block has free already: its time less its sittings.
+#[must_use]
+pub fn suggest_in(
+    snapshot: &Snapshot,
+    filter: Option<&Expr>,
+    block: BlockRef,
+    left: u32,
+    now: &ZonedDateTime,
+    limit: usize,
+) -> Vec<Suggestion> {
     let cx = Context::new(snapshot, now);
     let facts = snapshot.facts();
-    let left = remaining(snapshot, block, length);
     let inside: std::collections::BTreeSet<TaskId> =
         snapshot.assignments.values().filter(|a| a.block_ref == block && a.status != AssignmentStatus::Worked).map(|a| a.task_id).collect();
     let coefficients = snapshot.settings.urgency;

@@ -85,7 +85,7 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
             })
             .and_then(|o| {
                 let (target, year) = snapshot.series.get(&o.series_id)?.place(o.date);
-                let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins);
+                let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins, now.timestamp());
                 let title = snapshot.series.get(&o.series_id).map(|s| s.title.clone()).unwrap_or_default();
                 Some((target, year, o.date, title, left.saturating_sub(room)))
             });

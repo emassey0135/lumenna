@@ -189,11 +189,12 @@ move made by the change that completed a repeating task is not counted).
   running, work and time shrink together, so it outruns from the timer's start or never.
 - **The whole-day plan is greedy** (`core::dayplan`, the surface's `dayplan.rs`): each work
   block still to come takes the tasks its suggestions rank first until the estimates fill it;
-  none with a sitting still to come that day, none blocked. A task worked earlier and still
+  none with a sitting still to come that day (one missed, cancelled or deleted is no longer:
+  `Snapshot::stands`), none blocked. A task worked earlier and still
   open is planned again, for what is left of its estimate (`spent_mins`: a repeating task's
   since it was last done); one without an estimate, or past it, counted as 30 minutes and said
   so. **A task is never given up for being big**: one bigger than every block's free time takes
-  all the room there is where no later block has more, the rest left for another sitting.
+  all the room there is where no later block that takes it has more, the rest left for another sitting.
   **A task with a sitting length** (`Task::sitting_mins`, quick add's `in 45m sittings`, the
   form's own field) is planned a sitting of that length at a time, even where more would fit.
   Either way one sitting a day, unless its due date leaves too few days for one a day
@@ -241,7 +242,7 @@ move made by the change that completed a repeating task is not counted).
   on a block, shows it on its day in hand (`ActionKind::ShowDay`).
 - **The planner asks, never acts** (`core::review`, `records::review`): a task among the five
   most urgent with nothing done on it for three weeks is stale; one put off five times (its date
-  moved later by hand, or planned and left) since last answered is asked about, a repeating one
+  moved later by hand, or planned and left undone, `Facts::was_left`) since last answered is asked about, a repeating one
   offered half as often (`less_often`). A project comes up for review at its interval
   (`review_every_days`, a week unless set, `Some(0)` never) after it was last reviewed or made,
   its making read from its UUIDv7. Every answer is an ordinary change that settles the

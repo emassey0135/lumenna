@@ -137,7 +137,7 @@ pub fn checked_in(level: Energy, capacity: Option<&Capacity>, lighter: bool) -> 
 pub fn lightens(snapshot: &lumenna_core::snapshot::Snapshot, now: &jiff::ZonedDateTime) -> bool {
     let window = lumenna_core::time::minutes_of_day(snapshot.settings.day_window.1).max(24 * 60);
     lumenna_core::energy::checked_in(&snapshot.settings, now.date()) == Some(Energy::Low)
-        && lumenna_core::reflow::propose_reflow(snapshot, now.date(), lumenna_core::time::minutes_of_day(now.time()), window, &[])
+        && lumenna_core::reflow::propose_reflow(snapshot, now, window, &[])
             .is_ok_and(|p| p.changes.iter().any(|c| matches!(c, lumenna_core::reflow::Proposed::Lighten { .. })))
 }
 

@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil};
 
 use crate::id::{ProjectId, TaskId};
-use crate::model::{AssignmentStatus, Project, Recurrence, Task};
+use crate::model::{Project, Recurrence, Task};
 use crate::snapshot::Snapshot;
 use crate::state::Facts;
 
@@ -65,7 +65,6 @@ impl Counts {
     /// Every task's counts as of `now`.
     #[must_use]
     pub fn new(snapshot: &Snapshot, facts: &Facts<'_>, now: &ZonedDateTime) -> Self {
-        let today = now.date();
         let zone = now.time_zone();
         let mut counts = Self::default();
         for sitting in snapshot.assignments.values() {
@@ -77,9 +76,7 @@ impl Counts {
                     let last = counts.last_done.entry(sitting.task_id).or_insert(at);
                     *last = (*last).max(at);
                 }
-            } else if day.is_some_and(|d| d < today)
-                && matches!(sitting.status, AssignmentStatus::Planned | AssignmentStatus::Skipped | AssignmentStatus::Deferred)
-            {
+            } else if facts.was_left(sitting, now) {
                 *counts.left.entry(sitting.task_id).or_default() += 1;
             }
         }

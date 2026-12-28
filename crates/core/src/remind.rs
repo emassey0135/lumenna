@@ -454,12 +454,7 @@ pub fn firings(
         if series.deleted_at.is_some() {
             continue;
         }
-        let zone = zone_of(series.timezone.as_ref(), local);
-        let start = instant(occurrence.date, occurrence.start_time, &zone);
-        // Its real length, across a change of the clocks too.
-        let end = start
-            .saturating_add(SignedDuration::from_mins(i64::from(occurrence.duration_mins)))
-            .unwrap_or(start);
+        let (start, end) = snapshot.span(occurrence, local);
         let target = ReminderTarget::Block(occurrence.series_id);
         // Work left short is offered on at the end: with the first reminder at or after the
         // end, or, without one, by a firing of its own then. A scheduling device arms it from

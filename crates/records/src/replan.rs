@@ -85,7 +85,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         let window = minutes_of(snapshot.settings.day_window.1);
         let last = day.iter().map(|o| minutes_of(o.start_time) + i64::from(o.duration_mins)).max().unwrap_or(0);
         let window_end = if last > window { last.max(24 * 60) } else { window };
-        let proposal = propose_reflow(snapshot, now.date(), minutes_of(now.time()), window_end, &pins)
+        let proposal = propose_reflow(snapshot, &now, window_end, &pins)
             .map_err(|e| LumennaError::new(e.to_string()))?;
         let starts: std::collections::BTreeMap<SeriesId, i64> =
             day.iter().map(|o| (o.series_id, minutes_of(o.start_time))).collect();
