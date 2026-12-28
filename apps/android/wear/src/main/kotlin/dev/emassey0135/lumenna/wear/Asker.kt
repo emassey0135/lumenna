@@ -9,7 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.Option
+import dev.emassey0135.lumenna.dayOf
 import dev.emassey0135.lumenna.app.ActionKind
+import dev.emassey0135.lumenna.app.promptOf
 import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.Question
 import dev.emassey0135.lumenna.app.ShellEvent
@@ -20,7 +22,7 @@ import dev.emassey0135.lumenna.appWords
  * The question the app has open (`ViewModel.asking`), asked the watch's way: Wear's AlertDialog
  * for a confirmation, a list to choose from for a pick or a choice of answers, and the system's
  * input screen for a line of text. A length is chosen from the lengths a sitting usually takes,
- * as typing one on a watch is slow. Each question is asked once as it opens, and again when an
+ * as typing one on a watch is slow, or said or typed when none of them is it. Each question is asked once as it opens, and again when an
  * answer was refused, the app saying why; giving one up tells the app. A task's form is its own
  * screen.
  */
@@ -40,18 +42,21 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
             app.send(ShellEvent.Answer(Answer.Text(day)))
         }
     }
-    LaunchedEffect(asking?.number, asking?.action?.kind, asking?.action?.target, asking?.question, asking?.choices, asking?.refusal) {
+    // Refused again for the same reason, it is asked again all the same.
+    val refusals = if (asking == null) 0u else view?.refusals ?: 0u
+    LaunchedEffect(asking?.number, asking?.action?.kind, asking?.action?.target, asking?.question, asking?.choices, asking?.refusal, refusals) {
         val asked = asking ?: return@LaunchedEffect
         val action = asked.action
         val cancel = { app.send(ShellEvent.Cancel) }
         // Asked again after a refusal, the input screen's label says why first: on the
         // watch's own screen behind it, the reason was never seen.
-        val label = { title: String -> listOfNotNull(asked.refusal?.trimEnd('.'), title).joinToString(". ") }
+        val label = { title: String -> promptOf(listOfNotNull(asked.refusal, title)) }
         val answer = { given: Answer -> app.send(ShellEvent.Answer(given)) }
         when (val question = asked.question) {
             Question.Immediate -> {}
             Question.Form -> {
-                if (action != null && action.kind == ActionKind.EDIT_TASK) navigator.open(Screen.Task(action.target))
+                // Only a task's is the shell's to open (Edit, and a sitting's Edit task).
+                if (action != null) navigator.open(Screen.Task(action.target))
                 cancel()
             }
             is Question.Confirm -> navigator.confirm(
@@ -62,8 +67,10 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
                 // sitting's planned length, minutes logged, the length a pick asks once
                 // something is picked. Each answers in the core's own words for it.
                 if (asked.lengths.isNotEmpty()) {
-                    navigator.choose(label(question.title), asked.lengths.map(::option), cancelled = cancel) { picked ->
-                        answer(Answer.Text(picked.key))
+                    // Any other is said or typed, after the usual ones.
+                    val lengths = asked.lengths.map(::option) + Option("line", question.label)
+                    navigator.choose(label(question.title), lengths, cancelled = cancel) { picked ->
+                        if (picked.key == "line") entry?.ask(label(question.title), cancel) { answer(Answer.Text(it)) } else answer(Answer.Text(picked.key))
                     }
                 } else if (asked.day != null) {
                     // A day: the line first, said or typed, then the watch's own calendar.
@@ -88,7 +95,7 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
             }
             is Question.Choose -> navigator.choose(
                 question.title,
-                question.answers.map { Option(it.id, it.title) },
+                question.answers.map(::option),
                 question.message,
                 cancelled = cancel,
             ) { picked -> answer(Answer.Picked(picked.key, null)) }

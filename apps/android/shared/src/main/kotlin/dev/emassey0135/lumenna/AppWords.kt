@@ -2,7 +2,6 @@ package dev.emassey0135.lumenna
 
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Action
-import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Choice
 import dev.emassey0135.lumenna.app.Item
 import dev.emassey0135.lumenna.app.Line
@@ -92,24 +91,14 @@ fun AppModel.actingOn(on: ActingOn, actions: List<Offered>, local: (Offered) -> 
         }
     }
 
-/**
- * What a key does to [row]: the row put in hand (or held in [side]) first, as the app runs a
- * key on the row in hand.
- */
+/** What a key does to [row], or to a row of the list beside the main one, [side]. */
 class RowKeys(private val app: AppModel, private val row: String, private val side: Side?) {
-    private fun inHand() = app.send(if (side != null) ShellEvent.Hold(side, row) else ShellEvent.Focus(row))
-
-    /** A key of the core's table by its id ("delete"): what it does to the row is the core's (`keys::runs`). */
-    fun key(id: String) {
-        inHand()
-        app.send(ShellEvent.Key(id))
-    }
-
-    /** A key the row offers no action of [kind] for: the app runs it there and says why, in the core's words. */
-    fun refuse(kind: ActionKind) {
-        inHand()
-        app.send(ShellEvent.Run(listOf(kind)))
-    }
+    /**
+     * A key of the core's table by its id ("delete"): what it does to the row is the core's
+     * (`keys::runs`), which puts it in hand first. Naming the row and the key in one event, the
+     * app runs it on that row or refuses it, never on whatever is in hand by then.
+     */
+    fun key(id: String) = app.send(ShellEvent.KeyOn(if (side != null) ActingOn.Held(side, row) else ActingOn.Row(row), id))
 }
 
 /** The keys on [row], or on a row held in [side]. */

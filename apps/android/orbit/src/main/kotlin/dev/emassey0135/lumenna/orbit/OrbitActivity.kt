@@ -7,6 +7,8 @@ import android.view.Gravity
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.emassey0135.lumenna.Files
+import dev.emassey0135.lumenna.Launching
 import dev.emassey0135.orbit.files.FilePicker
 import dev.emassey0135.orbit.files.FileRequest
 import dev.emassey0135.orbit.files.PickKind
@@ -24,9 +26,7 @@ import dev.emassey0135.lumenna.app.ThisDevice
 import dev.emassey0135.lumenna.appWords
 import dev.emassey0135.lumenna.thisDevice
 import dev.emassey0135.orbit.session.OrbitSession
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The one activity: a text view showing the current line, for a sighted helper, while Orbit's
@@ -75,9 +75,12 @@ class OrbitActivity : ComponentActivity() {
         this.core = core
         val app = core.app
         val ui = Ui(app, core, session, view, ::finish)
-        ui.chooseFile = { pick(FileRequest(PickKind.OPEN_FILE, startIn = folder), ::importFrom) }
+        ui.chooseFile = { extensions -> pick(FileRequest(PickKind.OPEN_FILE, extensions = extensions, startIn = folder), ::importFrom) }
         ui.chooseFolder = { key, current -> chooseFolder(key, current) }
         ui.reminderAccess = { Reminders.access(this).copy(background = !dev.emassey0135.orbit.Background.restricted(this)) }
+        ui.allowNotifications = {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        }
         ui.allowBackground = { dev.emassey0135.orbit.Background.openSettings(this) }
         ui.returnToPrevious = { dev.emassey0135.orbit.Foreground.returnToPrevious(this) }
         this.ui = ui
@@ -90,7 +93,7 @@ class OrbitActivity : ComponentActivity() {
             Reminders.askedHeldBack(this, HELD_BACKGROUND)
             ui.push(HeldBackScreen())
         }
-        reminderTapped(intent)
+        openedFrom(Launching.unanswered(intent, state))
         app.described = ui::turned
         lifecycleScope.launch { core.announcements.collect { ui.announce(it) } }
         lifecycleScope.launch { app.files.collect { saveFile(it) } }
@@ -122,16 +125,18 @@ class OrbitActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        reminderTapped(intent)
+        openedFrom(intent)
     }
 
     /**
-     * Opened from a reminder's notification: its task, its block's day, or a replan; or brought to
+     * Opened from a reminder's notification: its task, its block's day, or a replan; from the running
+     * timer's, or another way in: the core's launch, which the screens follow; or brought to
      * the front by a reminder going off, which is said as its dialog. The ring is taken out of the
      * intent once heard, so the activity made again keeps no ringing of the past.
      */
-    private fun reminderTapped(intent: android.content.Intent?) {
+    private fun openedFrom(intent: android.content.Intent?) {
         Reminders.opened(this, intent)?.reminded?.let { ui?.reminded(it) }
+        Launching.id(intent)?.let { ui?.send(ShellEvent.Launch(it)) }
         dev.emassey0135.lumenna.Ringing.of(intent)?.let { ringing ->
             dev.emassey0135.lumenna.Ringing.heard(intent)
             // Come to the front over another app for it: back to that app once it is dealt with.
@@ -183,21 +188,15 @@ class OrbitActivity : ComponentActivity() {
     private fun saveFile(file: SaveFile) {
         pick(FileRequest(PickKind.SAVE_FILE, suggestedName = file.name, startIn = folder)) { chosen ->
             val context = applicationContext
-            lifecycleScope.launch(Dispatchers.IO) { runCatching { chosen.openOutput(context).use { it.write(file.bytes) } } }
+            core?.let { core -> Files.save(core, file.name) { chosen.openOutput(context).use { it.write(file.bytes) } } }
         }
     }
 
     private fun importFrom(file: PickedFile) {
         val context = applicationContext
-        lifecycleScope.launch(Dispatchers.IO) {
-            val bytes = runCatching { file.openInput(context).use { it.readBytes() } }.getOrNull() ?: return@launch
-            withContext(Dispatchers.Main) {
-                ui?.send(ShellEvent.Settings(SettingsEvent.Import(file.name, bytes)))
-            }
-        }
+        core?.let { core -> Files.import(core, file.name) { file.openInput(context).use { it.readBytes() } } }
     }
 
-    /** A folder setting set to the folder chosen, starting where it is now. */
     /**
      * A folder setting set to the folder chosen, starting where it is now. The core writes backups
      * into it by its path, which Android lets an app without all-files access do only in folders such

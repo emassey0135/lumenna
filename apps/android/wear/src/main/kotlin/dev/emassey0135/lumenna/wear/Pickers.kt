@@ -14,7 +14,9 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimePicker
 import dev.emassey0135.lumenna.appWords
 import java.time.LocalDate
-import java.time.LocalTime
+import dev.emassey0135.lumenna.dayOf
+import dev.emassey0135.lumenna.timeOf
+import dev.emassey0135.lumenna.timeText
 
 /*
  * The watch's own day and time pickers, beside the line they fill: the line stays first and the
@@ -23,13 +25,6 @@ import java.time.LocalTime
  * their own columns and confirm with their own button; only the button that opens one is the
  * core's words (`picker_words`).
  */
-
-private val isoDay = Regex("""\d{4}-\d{2}-\d{2}""")
-private val clockTime = Regex("""(\d{1,2}):(\d{2})""")
-
-/** The day `line` names, if it is a date, else `from`, else today. */
-fun dayOf(line: String, from: String? = null): LocalDate =
-    (line.trim().takeIf { isoDay.matches(it) } ?: from)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
 
 /** Wear's calendar, over everything, open on `start`; a day chosen is given back ISO. */
 @Composable
@@ -63,13 +58,12 @@ fun ChooseTime(line: String, of: String? = null, picked: (String) -> Unit) {
         label = { Text(appWords.picker.time) },
         secondaryLabel = of?.let { { Text(it) } },
     )
-    val shown = clockTime.matchEntire(line.trim())
-    val start = shown?.let { runCatching { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }.getOrNull() } ?: LocalTime.of(9, 0)
+    val start = timeOf(line)
     Dialog(visible = open, onDismissRequest = { open = false }) {
         // The clock the person set: Wear's picker follows it by itself.
         TimePicker(initialTime = start, onTimePicked = {
             open = false
-            picked("%02d:%02d".format(it.hour, it.minute))
+            picked(timeText(it.hour, it.minute))
         })
     }
 }

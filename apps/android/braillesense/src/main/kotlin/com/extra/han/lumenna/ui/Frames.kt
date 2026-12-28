@@ -55,7 +55,7 @@ class FormFrame(
     /** A control as the controller holds it now, in the SDK's terms. */
     private fun control(shown: ControlShown): DialogControl = when (shown.kind) {
         ControlType.TEXT -> DialogControl.Text(shown.key, shown.value)
-        ControlType.LINE, ControlType.LINES -> DialogControl.Line(shown.key, shown.label, boxOf(shown), shown.example.ifEmpty { shown.hint })
+        ControlType.LINE, ControlType.LINES -> DialogControl.Line(shown.key, shown.label, boxOf(shown), shown.hint.ifEmpty { shown.example })
         ControlType.CHOICE -> DialogControl.Choice(shown.key, shown.label, optionLines(shown), controller.selected(shown) ?: -1, shown.options.map { it.title })
         ControlType.LIST -> DialogControl.ListBox(shown.key, shown.label, optionLines(shown), controller.selected(shown) ?: -1, shown.options.map { it.title })
         ControlType.CHECK -> DialogControl.Check(shown.key, shown.label, controller.checked(shown))
@@ -76,6 +76,12 @@ class FormFrame(
         val line = controller.control?.takeIf { it.kind == ControlType.LINE || it.kind == ControlType.LINES } ?: return
         val text = boxOf(line).text
         if (text != controller.text(line)) controller.type(text)
+    }
+
+    /** The page is left by a key of its own, not Tab: the line in hand is taken as Tab takes it, a word still in cells with it. */
+    fun leave() {
+        takeTyped()
+        controller.commit()
     }
 
     override fun focusOn(at: Int) {

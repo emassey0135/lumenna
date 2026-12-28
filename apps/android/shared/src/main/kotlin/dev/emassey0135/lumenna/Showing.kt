@@ -8,10 +8,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.emassey0135.lumenna.app.BlockEvent
 import dev.emassey0135.lumenna.app.ProposalEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Typing
+
+/**
+ * Whether a screen going away is only being laid out elsewhere, as when a phone turned on its side
+ * shows it beside its list: what the app has open for it stays open.
+ */
+val LocalMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 /**
  * A screen showing something the app has open — a proposal, a reminder list, the block form —
@@ -22,7 +29,8 @@ import dev.emassey0135.lumenna.app.Typing
 fun ShowingApp(open: Boolean, stillOpen: () -> Boolean, back: () -> Unit, close: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(open) { if (open) shown = true else if (shown) back() }
-    DisposableEffect(Unit) { onDispose { if (stillOpen()) close() } }
+    val moving = LocalMoving.current
+    DisposableEffect(Unit) { onDispose { if (stillOpen() && !moving()) close() } }
 }
 
 /** Replan from Now's or Plan the Day's screen, on the app's proposal. */
@@ -56,7 +64,8 @@ fun ShowingReminders(app: AppModel, back: () -> Unit) {
 @Composable
 fun ShowingLine(app: AppModel, back: () -> Unit): Boolean {
     val view by app.view.collectAsState()
-    LaunchedEffect(Unit) { app.send(ShellEvent.Typing(Typing.Open)) }
+    // Unless it is open already: the app opened it, or this is the screen moved, its line kept.
+    LaunchedEffect(Unit) { if (app.view.value?.line == null) app.send(ShellEvent.Typing(Typing.Open)) }
     ShowingApp(
         open = view?.line != null,
         stillOpen = { app.view.value?.line != null },

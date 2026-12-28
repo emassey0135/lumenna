@@ -1,11 +1,13 @@
 package dev.emassey0135.lumenna.orbit
 
+import dev.emassey0135.lumenna.braille.OwnButtons
+import dev.emassey0135.lumenna.braille.reminderControls
+import dev.emassey0135.lumenna.rowKeys
 import dev.emassey0135.lumenna.SettingsPages
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.BlockEvent
 import dev.emassey0135.lumenna.app.ControlSends
 import dev.emassey0135.lumenna.app.ControlShown
-import dev.emassey0135.lumenna.app.ControlType
 import dev.emassey0135.lumenna.app.DialogShown
 import dev.emassey0135.lumenna.app.Offered
 import dev.emassey0135.lumenna.app.DetailsEvent
@@ -30,6 +32,8 @@ class DetailsScreen(private val id: String) : CoreDialog() {
     override fun shown(): DialogShown? = host.app.taskForm()?.takeIf { host.view.details?.task?.id == id }
 
     override val toldAsDialog: Boolean get() = false
+
+    override val page: Boolean get() = true
 
     override fun resumed() {
         host.send(ShellEvent.Details(DetailsEvent.Show(id)))
@@ -88,6 +92,8 @@ class BlockFormScreen : CoreDialog() {
 
 /** The core's settings pages. */
 class SettingsScreen : AppList() {
+    override val page: Boolean get() = true
+
     override val title: String get() = titleOf("settings")
 
     override fun loaded(view: ViewModel): Boolean = view.settings?.settings?.isNotEmpty() == true
@@ -118,32 +124,16 @@ class SettingsScreen : AppList() {
  * as it changes, the page's caption, its buttons and the store's own actions. A page has nothing to
  * cancel: Escape leaves it.
  */
-class PageScreen(private val page: SettingsPage) : CoreDialog() {
+class PageScreen(private val settings: SettingsPage) : CoreDialog() {
+    override val page: Boolean get() = true
+
     override fun shown(): DialogShown? {
-        val core = host.app.settingsPage(page.id) ?: return null
-        return if (page.id == "reminders") core.copy(controls = core.controls + reminderControls()) else core
+        val core = host.app.settingsPage(settings.id) ?: return null
+        // Coming to the front is by root here, which nothing in Android's settings allows.
+        return if (settings.id == "reminders") core.copy(controls = core.controls + reminderControls(host.reminderAccess(), front = true)) else core
     }
 
-    /**
-     * What Android allows reminders, after the Reminders page's own: Android's, so this app's to add,
-     * as the core's records. Restricted in the background, no reminder goes off until the app is opened.
-     */
-    private fun reminderControls(): List<ControlShown> {
-        if (host.reminderAccess().background) return emptyList()
-        val words = appWords.notifications
-        return listOf(
-            own(HELD_BACK, ControlType.TEXT, value = words.heldBack),
-            own(ALLOW_BACKGROUND, ControlType.BUTTON, label = words.allowBackground),
-        )
-    }
-
-    private fun own(key: String, kind: ControlType, label: String = "", value: String = "") = ControlShown(
-        key = key, kind = kind, label = label, value = value, hint = "", example = "", options = emptyList(), selected = null,
-        checked = false, `field` = null, syntax = null, letter = "", asks = false, default = false, cancel = false,
-        sends = ControlSends.Shell(key), line = "", optionLines = emptyList(),
-    )
-
-    override val title: String get() = shown()?.title?.ifEmpty { null } ?: page.title
+    override val title: String get() = shown()?.title?.ifEmpty { null } ?: settings.title
 
     override val toldAsDialog: Boolean get() = false
 
@@ -161,25 +151,24 @@ class PageScreen(private val page: SettingsPage) : CoreDialog() {
     override fun shell(control: ControlShown) {
         when (control.key) {
             "back-up" -> host.core.backUpNow()
-            "restore-backup", "import" -> host.pickImport()
+            "restore-backup" -> host.chooseFile(appWords.backupExtensions)
+            "import" -> host.chooseFile(appWords.importableExtensions)
             "pair" -> host.push(DevicesScreen())
-            ALLOW_BACKGROUND -> host.allowBackground()
+            OwnButtons.ALLOW_NOTIFICATIONS -> host.allowNotifications()
+            OwnButtons.ALLOW_BACKGROUND -> host.allowBackground()
             // A folder setting (`backup-dir`): chosen in Orbit's File Manager, starting where it is.
             else -> (control.sends as? ControlSends.Shell)?.takeIf { control.key.startsWith("setting:") }
                 ?.let { host.chooseFolder(it.field0, control.value) }
                 ?: host.refuse()
         }
     }
-
-    private companion object {
-        const val HELD_BACK = "held-back"
-        const val ALLOW_BACKGROUND = "allow-background"
-    }
 }
 
 /** The paired devices, how syncing goes, and pairing another. */
 class DevicesScreen : AppList() {
     override val lands: Lands get() = Lands.SIDE
+
+    override val page: Boolean get() = true
 
     override val title: String get() = SettingsPages.all.firstOrNull { it.devices }?.title.orEmpty()
 
@@ -201,40 +190,41 @@ class DevicesScreen : AppList() {
         return buildList {
             view.status.takeIf { it.isNotEmpty() }?.let { add(Row("status", it)) }
             view.list?.devices?.forEachIndexed { index, device ->
-                add(Row(device.nodeId, lines.getOrNull(index)?.text ?: device.name, null, device.offered, ActingOn.Held(Side.DEVICES, device.nodeId)))
+                add(Row(device.nodeId, lines.getOrNull(index)?.text ?: device.name, { host.app.rowKeys(device.nodeId, Side.DEVICES).key("open") },
+                    device.offered, ActingOn.Held(Side.DEVICES, device.nodeId)))
             }
             add(Row("sync", titleOf("sync-now"), { host.send(ShellEvent.Key("sync-now")) }, letter = buttonLetter("sync-now")))
             add(Row("wait", view.words.wait, { pair(null) }, letter = buttonLetter("pair")))
-            add(Row("join", view.words.join, {
-                host.stack.askLine(view.words.theirCode, "", view.words.intro) { code ->
-                    // As typed, spaces and all: the core reads the code.
-                    if (code != null) pair(code)
-                }
-            }))
+            add(Row("join", view.words.join, { host.askCode { pair(it) } }))
         }
     }
 
     private fun pair(code: String?) {
-        if (code != null && code.isEmpty()) {
-            host.say(host.view.devices?.words?.needCode.orEmpty())
-            return
-        }
-        host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(deviceName()))))
-        if (code != null) {
-            host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Code(code))))
-            host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Join)))
-        } else {
-            host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Wait)))
-        }
+        host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(host.deviceName))))
+        if (code != null) host.join(code) else host.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Wait)))
         host.push(PairingScreen())
     }
+}
 
-    private fun deviceName(): String = android.os.Build.MODEL.orEmpty()
+/** Asks for the other device's code, and hands on what was typed, as typed, spaces and all: the core reads the code. */
+private fun Ui.askCode(then: (String) -> Unit) {
+    val words = view.devices?.words ?: return
+    stack.askLine(words.theirCode, "", words.intro) { code ->
+        if (code != null) if (code.isEmpty()) say(words.needCode) else then(code)
+    }
+}
+
+/** Joins the device showing [code]. */
+private fun Ui.join(code: String) {
+    send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Code(code))))
+    send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Join)))
 }
 
 /** Pairing under way: the code to give, the words to compare, the answer, what went wrong. */
 class PairingScreen : AppList() {
     private var answered = false
+
+    override val page: Boolean get() = true
 
     override val title: String get() = host.view.devices?.words?.title.orEmpty()
 
@@ -259,6 +249,8 @@ class PairingScreen : AppList() {
                 add(Row("no", words.matchNo, { confirm(false) }))
             } else {
                 pairing.mineLine?.let { add(Row("code", it)) }
+                // While it waits to be joined, the other device's code may be given here instead.
+                if (pairing.waiting) add(Row("join", words.join, { host.askCode(host::join) }))
             }
             add(Row("cancel", appWords.cancel, { host.pop() }))
         }

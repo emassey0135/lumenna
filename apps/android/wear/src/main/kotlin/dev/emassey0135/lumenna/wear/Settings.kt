@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna.wear
 
+import dev.emassey0135.lumenna.pairing
 import dev.emassey0135.lumenna.appWords
 import dev.emassey0135.lumenna.on
 import dev.emassey0135.lumenna.SettingsPages
@@ -20,7 +21,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -31,11 +31,9 @@ import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
-import dev.emassey0135.lumenna.Option
 import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.commandTitle
-import dev.emassey0135.lumenna.RowAction
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.material3.RadioButton
 
@@ -174,27 +172,25 @@ private fun PairingButtons(core: Core) {
         app.send(ShellEvent.Devices(DevicesEvent.Show))
         pair(PairEvent.Open(deviceName(context)))
     }
+    // This screen stays open once a device is paired, which closes the app's pairing.
+    val start = { events: Array<PairEvent> ->
+        pairing(app.view.value?.devices?.pairing, deviceName(context), *events).forEach(app::send)
+    }
     // Pairing's words come with the Devices page, in the watch's capitals.
     val words = view?.devices?.words ?: return
     DisposableEffect(Unit) { onDispose { pair(PairEvent.Cancel) } }
     androidx.compose.foundation.layout.Column {
         Heading(words.title)
-        val status = pairing?.problem ?: when {
-            pairing?.mine != null -> words.waiting
-            pairing?.running == true -> words.connecting
-            else -> words.introSentence.ifEmpty { words.intro }
-        }
-        Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(view?.devices?.pairingStatus.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         pairing?.mineLine?.let { Text(it) }
-        Button(onClick = { pair(PairEvent.Wait) }, enabled = pairing?.running != true, modifier = Modifier.fillMaxWidth(), label = { Text(words.wait) })
+        Button(onClick = { start(arrayOf(PairEvent.Wait)) }, enabled = pairing?.running != true, modifier = Modifier.fillMaxWidth(), label = { Text(words.wait) })
         if (pairing?.running != true || pairing.waiting) {
             TextFieldButton(words.theirCode, "") { code ->
-                pair(PairEvent.Code(code))
-                pair(PairEvent.Join)
+                start(arrayOf(PairEvent.Code(code), PairEvent.Join))
             }
         }
-        pairing?.words?.let { three ->
-            Text("${words.matchTitle} ${pairing.matching ?: three.joinToString(", ")}", Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        pairing?.question?.let { question ->
+            Text(question, Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             Button(onClick = { pair(PairEvent.Confirm(true)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchYes) })
             Button(onClick = { pair(PairEvent.Confirm(false)) }, modifier = Modifier.fillMaxWidth(), label = { Text(words.matchNo) })
         }

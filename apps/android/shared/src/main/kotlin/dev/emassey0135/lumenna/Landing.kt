@@ -1,7 +1,6 @@
 package dev.emassey0135.lumenna
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,9 +32,11 @@ class RowFocus internal constructor() {
 
 /**
  * A list on the app's rows: whenever the app moves the row in hand itself ([ViewModel.landing]
- * goes up, past what opening the place moved), focus goes to that row — input focus and
- * TalkBack's — and then what the turn said is said. [keys] are the rows as now listed, and
- * [scrollTo] brings one on screen: the phone's list and the watch's each scroll their own way.
+ * goes up, past what opening the place moved), or a command went to this place
+ * ([ViewModel.went]), focus goes to that row — input focus and TalkBack's — and then what the turn
+ * said is said. A question or a form the command opened over the list keeps focus instead. [keys]
+ * are the rows as now listed, and [scrollTo] brings one on screen: the phone's list and the
+ * watch's each scroll their own way.
  */
 @Composable
 fun rememberLanding(core: Core, keys: List<String>, scrollTo: suspend (Int) -> Unit): RowFocus {
@@ -44,11 +45,17 @@ fun rememberLanding(core: Core, keys: List<String>, scrollTo: suspend (Int) -> U
     val shown by core.app.view.collectAsState()
     val opened by core.app.opened.collectAsState()
     val landing = shown?.landing
-    val first = remember { landing }
-    LaunchedEffect(landing) {
-        if (landing == null || landing == first || landing <= opened) return@LaunchedEffect
-        val place = shown?.focus?.let(keys::indexOf)?.takeIf { it >= 0 }
-        if (place != null) {
+    // The last landing answered, so what else runs the effect again lands nothing twice.
+    val answered = remember { arrayOf(landing) }
+    val went = shown?.went
+    val place = shown?.focus?.let(keys::indexOf)?.takeIf { it >= 0 }
+    LaunchedEffect(landing, went, place != null) {
+        // Only the list holding the row in hand is the place gone to.
+        val gone = went != null && place != null && core.app.arrive(went)
+        val landed = landing != null && landing != answered[0] && landing > opened
+        answered[0] = landing
+        if (!gone && !landed) return@LaunchedEffect
+        if (place != null && !(gone && shown?.asksSomething == true)) {
             scrollTo(place)
             // The row has to be composed, and laid out, before it can take focus.
             withFrameNanos {}
@@ -60,6 +67,10 @@ fun rememberLanding(core: Core, keys: List<String>, scrollTo: suspend (Int) -> U
     }
     return focus
 }
+
+/** Whether something the app opened is over the place: a question, quick add, a form, a proposal, a reminder list. */
+private val dev.emassey0135.lumenna.app.ViewModel.asksSomething: Boolean
+    get() = asking != null || line != null || blockForm != null || proposal != null || reminders != null
 
 /**
  * A list beside the main one — the places, a reminder list, the devices — on the app's row in

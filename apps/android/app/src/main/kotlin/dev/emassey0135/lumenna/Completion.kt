@@ -66,8 +66,10 @@ fun CompletingField(
     imeAction: ImeAction = ImeAction.Done,
     focused: Boolean = false,
     focus: FocusRequester = remember { FocusRequester() },
-    /** Beneath the field, read by TalkBack with it: why an answer was refused, else the question's hint. */
+    /** Beneath the field, read by TalkBack with it: the question's hint. */
     hint: String? = null,
+    /** Why an answer was refused, said as the field's error. */
+    refusal: String? = null,
 ) {
     if (focused) LaunchedEffect(Unit) { focus.requestFocus() }
     // What could go at the cursor, and the span it would replace, in UTF-16 units.
@@ -94,9 +96,11 @@ fun CompletingField(
             label = { Text(label) },
             placeholder = { Text(example) },
             supportingText = hint?.let { { Text(it) } },
+            isError = refusal != null,
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
+                .refused(refusal)
                 .semantics { customActions = listOf(CustomAccessibilityAction(SHOW_COMPLETIONS) { listing = true; true }) }
                 .onPreviewKeyEvent { event ->
                     // Down, or Ctrl+Space, opens the list on a keyboard, as on every desktop.

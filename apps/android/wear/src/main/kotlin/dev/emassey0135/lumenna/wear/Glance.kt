@@ -50,6 +50,7 @@ import dev.emassey0135.lumenna.Glances
 import dev.emassey0135.lumenna.Launching
 import dev.emassey0135.lumenna.withEmoji
 import dev.emassey0135.lumenna.app.GlanceEntry
+import dev.emassey0135.lumenna.app.GlanceTimer
 import java.time.Duration
 import java.time.Instant
 import kotlin.time.toKotlinDuration
@@ -94,7 +95,7 @@ class LumennaTile : Material3TileService() {
             val start = Glances.at(entry) ?: now
             val end = until(entries, index, start)
             timelineEntry(
-                glanceLayout(entry, open, launching(this@LumennaTile, NewTaskComplication.NEW_TASK)),
+                glanceLayout(entry, open, launching(this@LumennaTile, NEW_TASK)),
                 timeInterval(Duration.between(Instant.EPOCH, start).toKotlinDuration(), Duration.between(Instant.EPOCH, end).toKotlinDuration()),
             )
         }
@@ -121,7 +122,7 @@ internal fun MaterialScope.glanceLayout(entry: GlanceEntry, open: Clickable, new
                 entry.next?.let { add(withEmoji(entry.moment.next?.emoji, it.text)) }
             }
             val parts = lines.map { text(it.layoutString, typography = Typography.BODY_MEDIUM, maxLines = 2, modifier = LayoutModifier.clearSemantics()) }.toMutableList()
-            entry.moment.timer?.let { timer -> Glances.instant(timer.countingFrom)?.let { parts.add(timerText(it)) } }
+            entry.moment.timer?.let { timer -> parts.add(timerText(timer)) }
             column(*parts.toTypedArray(), modifier = LayoutModifier.contentDescription(entry.spoken))
         },
         bottomSlot = { newTaskButton(newTask) },
@@ -130,22 +131,29 @@ internal fun MaterialScope.glanceLayout(entry: GlanceEntry, open: Clickable, new
 
 /** New Task beneath the glance, in the core's words, which TalkBack hears as a button of its own. */
 internal fun MaterialScope.newTaskButton(newTask: Clickable): LayoutElement {
-    val words = newTaskControl().sentence
+    val words = control(NEW_TASK).sentence
     return textEdgeButton(
         onClick = newTask,
         modifier = LayoutModifier.contentDescription(words).semanticsRole(SEMANTICS_ROLE_BUTTON),
     ) { text(words.layoutString) }
 }
 
-/** The time since [since], counted by the watch: hours, minutes and seconds. */
-private fun MaterialScope.timerText(since: Instant): LayoutElement {
-    val elapsed = DynamicInstant.withSecondsPrecision(since).durationUntil(DynamicInstant.platformTimeWithSecondsPrecision())
+/**
+ * What is left of a running timer's planned length, or, with none or once it is gone, the time
+ * since it began: hours, minutes and seconds, counted by the watch.
+ */
+private fun MaterialScope.timerText(timer: GlanceTimer): LayoutElement {
+    val now = Instant.now()
+    val left = Glances.counting(timer)?.first?.takeIf { it.isAfter(now) }
+    val from = left ?: Glances.instant(timer.countingFrom) ?: now
+    val (at, today) = DynamicInstant.withSecondsPrecision(from) to DynamicInstant.platformTimeWithSecondsPrecision()
+    val elapsed = if (left != null) today.durationUntil(at) else at.durationUntil(today)
     val two = DynamicInt32.IntFormatter.Builder().setMinIntegerDigits(2).build()
     val shown: DynamicString = elapsed.toIntHours().format()
         .concat(DynamicString.constant(":")).concat(elapsed.minutesPart.format(two))
         .concat(DynamicString.constant(":")).concat(elapsed.secondsPart.format(two))
-    val seconds = Duration.between(since, Instant.now()).seconds.coerceAtLeast(0)
-    val static = "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+    val seconds = Duration.between(from, now).abs().seconds
+    val static = "%d:%02d:%02d".format(java.util.Locale.ROOT, seconds / 3600, seconds / 60 % 60, seconds % 60)
     return text(
         LayoutString(static, shown, StringLayoutConstraint.Builder("00:00:00").build()),
         typography = Typography.NUMERAL_MEDIUM,

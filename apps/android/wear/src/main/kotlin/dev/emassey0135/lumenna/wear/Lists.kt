@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna.wear
 
+import dev.emassey0135.lumenna.app.Syntax
 import dev.emassey0135.lumenna.rowKeys
 import dev.emassey0135.lumenna.appWords
 import dev.emassey0135.lumenna.app.foldState
@@ -41,13 +42,10 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import dev.emassey0135.lumenna.Option
 import dev.emassey0135.lumenna.Core
-import dev.emassey0135.lumenna.RowAction
 import dev.emassey0135.lumenna.detailOf
 import dev.emassey0135.lumenna.sentence
 import dev.emassey0135.lumenna.name
-import dev.emassey0135.lumenna.commandTitle
 import dev.emassey0135.lumenna.AppModel
 import dev.emassey0135.lumenna.app.ScreenAction
 
@@ -201,7 +199,9 @@ internal fun placeScreen(place: Place): Screen = when (place) {
 fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(place) { app.send(ShellEvent.Open(place)) }
+    // Unless the app shows it already: opened again as a question's list closes over it, it closes
+    // the question asked next (how long, after which block).
+    LaunchedEffect(place) { if (app.view.value?.place != place) app.send(ShellEvent.Open(place)) }
     // Where a place's action leads is the app's (merged, deleted): when the app moves on from
     // the place shown, the screen goes with it, as the phone's does. Only while this screen is
     // the one shown, so a place opened over it is not taken for a move.
@@ -233,10 +233,13 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
             }
         },
     )
+    // What could finish its last word, beneath it, as quick add's.
+    val finishing = remember(filter) { finishing(app, filter, Syntax.FILTER) }
     val actions = here?.screenActions.orEmpty()
     val keys = buildList {
         add("\u0000heading")
         shownActions(actions, own).forEach { add("\u0000${it.id}") }
+        finishing.forEach { (candidate, _) -> add("\u0000finishing ${candidate.text}") }
         if (list?.refusal != null) add("\u0000refusal")
         if (list != null && items.isEmpty()) add("\u0000empty")
         items.forEach { (shown, _) -> add(shown.row.id) }
@@ -247,6 +250,10 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     WearList(state) {
         item { Heading(placeTitle(place)) }
         screenActionItems(app, actions, own)
+        completions(finishing) {
+            filter = it
+            app.send(ShellEvent.Filter(it))
+        }
         list?.refusal?.let { item { Text(it) } }
         if (list != null && items.isEmpty()) item { Text(lines?.readback.orEmpty()) }
         items.forEach { (shown, line) ->
@@ -272,11 +279,12 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
                     onClick = {
                         when {
                             offered.isEmpty() -> Unit
-                            task.role == "task" -> {
+                            task.role == "task" && place != Place.Trash -> {
                                 app.send(ShellEvent.Focus(task.id))
                                 navigator.open(Screen.Task(task.id))
                             }
-                            // A day or a block of the days ahead: its Enter, the core's (Show the day).
+                            // Its Enter, the core's: a day or a block of the days ahead shown, a
+                            // task in the trash restored.
                             else -> app.rowKeys(task.id).key("open")
                         }
                     },
@@ -307,7 +315,7 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
 fun BlocksScreen(core: Core, navigator: Navigator) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(Unit) { app.send(ShellEvent.Open(Place.Blocks)) }
+    LaunchedEffect(Unit) { if (app.view.value?.place != Place.Blocks) app.send(ShellEvent.Open(Place.Blocks)) }
     val here = view?.takeIf { it.place == Place.Blocks }
     val list = here?.list
     val worded by app.lines.collectAsState()

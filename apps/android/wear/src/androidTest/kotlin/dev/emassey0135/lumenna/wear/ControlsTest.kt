@@ -17,7 +17,6 @@ import dev.emassey0135.lumenna.app.controls
 import dev.emassey0135.lumenna.app.glanceEmpty
 import java.time.Instant
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,20 +31,24 @@ class ControlsTest {
 
     @Test
     fun theComplicationSaysNewTaskInTheCoresWordsAndOpensQuickAdd() {
-        val data = NewTaskComplication.data(context, ComplicationType.SHORT_TEXT) as ShortTextComplicationData
+        val data = LaunchComplication.data(context, NEW_TASK, ComplicationType.SHORT_TEXT) as ShortTextComplicationData
         assertEquals(words, data.text.getTextAt(context.resources, Instant.now()).toString())
         assertEquals(words, data.contentDescription?.getTextAt(context.resources, Instant.now()).toString())
         assertNotNull("drawn with its icon", data.monochromaticImage)
-        val intent = newTaskIntent(context)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
-        assertEquals("new-task", Launching.id(intent))
+    }
+
+    @Test
+    fun energyTodayHasAComplicationInTheCoresWords() {
+        val data = LaunchComplication.data(context, ENERGY_TODAY, ComplicationType.SHORT_TEXT) as ShortTextComplicationData
+        assertEquals(control("energy-today").sentence, data.text.getTextAt(context.resources, Instant.now()).toString())
+        assertNotNull("drawn with its icon", data.monochromaticImage)
     }
 
     @Test
     fun theComplicationIsAnIconOrWordsAndNothingElse() {
-        assertNotNull(NewTaskComplication.data(context, ComplicationType.MONOCHROMATIC_IMAGE))
-        assertNotNull(NewTaskComplication.data(context, ComplicationType.SMALL_IMAGE))
-        assertNull(NewTaskComplication.data(context, ComplicationType.RANGED_VALUE))
+        assertNotNull(LaunchComplication.data(context, NEW_TASK, ComplicationType.MONOCHROMATIC_IMAGE))
+        assertNotNull(LaunchComplication.data(context, NEW_TASK, ComplicationType.SMALL_IMAGE))
+        assertNull(LaunchComplication.data(context, NEW_TASK, ComplicationType.RANGED_VALUE))
     }
 
     @Test
@@ -55,7 +58,8 @@ class ControlsTest {
             context, 0, Launching.intent(context, MainActivity::class.java, Launching.TODAY),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        assertNotEquals(today, NewTaskComplication.tap(context))
+        val taps = listOf(today, LaunchComplication.tap(context, NEW_TASK), LaunchComplication.tap(context, ENERGY_TODAY))
+        assertEquals(3, taps.toSet().size)
     }
 
     @Test

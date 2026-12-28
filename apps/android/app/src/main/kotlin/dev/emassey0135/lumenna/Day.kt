@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import dev.emassey0135.lumenna.app.keyRunsOn
 import dev.emassey0135.lumenna.app.durationWords
 import dev.emassey0135.lumenna.app.ActingOn
 import androidx.compose.foundation.layout.Arrangement
@@ -15,13 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,18 +27,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,17 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import dev.emassey0135.lumenna.app.Action
-import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.BlockEvent
-import dev.emassey0135.lumenna.app.BlockFields
 import dev.emassey0135.lumenna.app.DayKind
-import dev.emassey0135.lumenna.app.DayMove
 import dev.emassey0135.lumenna.app.FieldKind
 import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.placeTitle
@@ -168,16 +155,16 @@ fun DayScreen(core: Core, navigator: Navigator, screen: Screen.Day) {
                     key = item.key,
                     say = core::say,
                     open = when {
-                        // A block's Enter, the core's: its Edit, or why it has none.
-                        item.kind == DayKind.BLOCK -> ({ app.rowKeys(item.key).key("open") })
                         item.kind == DayKind.SITTING -> item.sitting?.let { sitting -> { navigator.push(Screen.Task(sitting.task)) } }
+                        // Its Enter, the core's: a block's Edit, free time's New block, a
+                        // cancelled day back.
+                        item.offered.isNotEmpty() -> ({ app.rowKeys(item.key).key("open") })
                         else -> null
                     },
-                    // A block's is its Edit, as the app offers it.
                     openLabel = if (item.kind == DayKind.SITTING) {
                         appWords.showTheTask
                     } else {
-                        item.offered.firstOrNull { it.kind == ActionKind.EDIT }?.name ?: appWords.open
+                        keyRunsOn("open", item.offered)?.name ?: appWords.open
                     },
                     swatch = item.block?.takeIf { item.kind == DayKind.BLOCK }?.swatch,
                     // A block's emoji, or a sitting's task's, before its title.
@@ -225,9 +212,8 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
         if (form != null) IconButton(onClick = { save() }) { Icon(Icons.Filled.Check, contentDescription = form.yes) }
     }) {
         if (form == null) return@ScreenFrame
-        val fields = form.values
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            form.refusal?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
+            form.refusal?.let { Refusal(it, view?.refusals ?: 1u) }
             // The app's fields, in the core's order: the kind a choice among its options, the
             // flags switches, the rest lines of text the core reads.
             form.fields.forEach { field ->
@@ -235,29 +221,14 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                     FieldKind.CHOICE -> {
                         Heading(field.label)
                         // The kind's options, or the colours, each with its swatch.
-                        val chosen = fields.text(field.key)
-                        Column(Modifier.selectableGroup()) {
-                            field.options.forEach { option ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .selectable(chosen == option.id, role = Role.RadioButton) { set(field.key, option.id) }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(selected = chosen == option.id, onClick = null)
-                                    option.swatch?.let { SwatchDot(it, Modifier.padding(start = 12.dp)) }
-                                    Text(option.title, Modifier.padding(start = 12.dp))
-                                }
-                            }
-                        }
+                        val chosen = form.value(field.key)
+                        RadioChoices(field.options, chosen) { set(field.key, it) }
                         field.hint.ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
                     }
-                    FieldKind.TOGGLE -> Flag(field.label, fields.flag(field.key)) { set(field.key, it.toString()) }
+                    FieldKind.TOGGLE -> Flag(field.label, form.value(field.key) == "true") { set(field.key, it.toString()) }
                     else -> {
                         val minutes = field.kind == FieldKind.MINUTES
-                        val value = typed[field.key] ?: if (field.key == "date") form.date else fields.text(field.key)
+                        val value = typed[field.key] ?: form.value(field.key)
                         // The length is read back as it is typed.
                         val help = if (field.key == "minutes") {
                             value.trim().toUIntOrNull()?.let { durationWords(it).replaceFirstChar(Char::uppercase) } ?: field.hint.ifEmpty { null }
@@ -284,7 +255,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                         } else BlockField(
                             field.label, value, field.example, help,
                             number = minutes,
-                            prose = field.key == "title" || field.key == "notes",
+                            prose = isProse(field.key),
                             lines = if (field.kind == FieldKind.LINES) 3 else 1,
                             changed = change,
                         )

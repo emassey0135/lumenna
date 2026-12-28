@@ -1,9 +1,13 @@
 package dev.emassey0135.lumenna.orbit
 
+import dev.emassey0135.lumenna.braille.HeldBack
+import dev.emassey0135.lumenna.braille.OwnButtons
+import dev.emassey0135.lumenna.braille.heldBackDialog
+import dev.emassey0135.lumenna.braille.ownControl
+import dev.emassey0135.lumenna.braille.ringingDialog
 import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Candidate
-import dev.emassey0135.lumenna.app.ControlSends
 import dev.emassey0135.lumenna.app.ControlShown
 import dev.emassey0135.lumenna.app.ControlType
 import dev.emassey0135.lumenna.app.DialogShown
@@ -12,7 +16,6 @@ import dev.emassey0135.lumenna.app.Offered
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.ViewModel
 import dev.emassey0135.lumenna.app.candidateLine
-import dev.emassey0135.lumenna.app.dueLetter
 import dev.emassey0135.lumenna.app.firstLetter
 import dev.emassey0135.lumenna.app.noRowStartsWith
 import dev.emassey0135.lumenna.appWords
@@ -264,26 +267,20 @@ abstract class CoreDialog : DialogScreen(), AppScreen {
 
     companion object {
         /** A dialog of this app's own: one line, then Confirm and Cancel, each this app's to do. */
-        fun ownLine(id: String, title: String, label: String, value: String, hint: String, confirm: String, multiline: Boolean = false): DialogShown =
+        fun ownLine(id: String, title: String, label: String, value: String, hint: String, confirm: String): DialogShown =
             DialogShown(
                 id = id,
                 title = title,
                 // Nothing to read ahead of its line: its prompt is its title.
                 prompt = title,
                 controls = listOf(
-                    own("line", if (multiline) ControlType.LINES else ControlType.LINE, label, value, hint),
-                    own("confirm", ControlType.BUTTON, confirm).copy(default = true),
-                    own("cancel", ControlType.BUTTON, appWords.cancel).copy(cancel = true),
+                    ownControl("line", ControlType.LINE, label, value, hint),
+                    ownControl("confirm", ControlType.BUTTON, confirm, default = true),
+                    ownControl("cancel", ControlType.BUTTON, appWords.cancel, cancel = true),
                 ),
                 focus = 0u,
                 cancel = emptyList(),
             )
-
-        private fun own(key: String, kind: ControlType, label: String, value: String = "", hint: String = "") = ControlShown(
-            key = key, kind = kind, label = label, value = value, hint = hint, example = "", options = emptyList(), selected = null,
-            checked = false, `field` = null, syntax = null, letter = "", asks = false, default = false, cancel = false,
-            sends = ControlSends.Shell(key), line = "", optionLines = emptyList(),
-        )
     }
 }
 
@@ -293,102 +290,42 @@ abstract class CoreDialog : DialogScreen(), AppScreen {
  * with its letter, handed back by its id. It rings no more than its notification did. Back leaves it
  * due, among Home's Reminders Due; dealt with here or anywhere else, it goes.
  */
-class RingingScreen(val id: String, private val fromBackground: Boolean = false) : DialogScreen(), AppScreen {
-    override lateinit var host: Ui
-
+class RingingScreen(val id: String, private val fromBackground: Boolean = false) : CoreDialog() {
     private val due get() = host.view.due.firstOrNull { it.id == id }
 
-    override val title: String get() = due?.title.orEmpty()
-
-    override val loaded: Boolean get() = host.view.ready && due != null
-
-    override fun stands(): Boolean = due != null
-
     // Opening on its message, so it is read first, as the alarm's is.
-    private var at = 0
+    override fun shown(): DialogShown? = due?.let { ringingDialog(it, focus = 0) }
 
-    override val focus: Int get() = at
-
-    override fun focusOn(at: Int) {
-        this.at = at
-    }
-
-    override fun controls(): List<DialogControl> {
-        val due = due ?: return emptyList()
-        return listOf(DialogControl.Text(MESSAGE, due.text)) + due.buttons.map { button ->
-            val letter = dueLetter(button.id)
-            DialogControl.Button(button.id, host.withLetter(button.title, letter), letter?.singleOrNull())
-        }
-    }
+    override fun stands(view: ViewModel): Boolean = due != null
 
     /** The button last pressed: Replan carries on in the app, so the person stays. */
     private var pressedButton: String? = null
 
-    override fun pressed(control: DialogControl) {
-        if (control !is DialogControl.Button) return
+    override fun shell(control: ControlShown) {
         pressedButton = control.key
         host.send(ShellEvent.Due(DueEvent.Press(id, control.key)))
     }
 
     // Brought to the front over another app for it, the app goes back there once it is dealt with or
     // Back is pressed on it, as the Alarm Clock's dialog leaves; not after Replan, which goes on here.
-    override fun closed() {
-        super.closed()
-        if (fromBackground && pressedButton != REPLAN) host.returnToPrevious()
-    }
-
-    // Nothing in it is typed, chosen or checked.
-    override fun lineDone(line: DialogControl.Line, text: String) {}
-
-    override fun lineSet(line: DialogControl.Line, text: String) {}
-
-    override fun chose(choice: DialogControl.Choice, option: Int): Boolean = false
-
-    override fun toggled(check: DialogControl.Check): Boolean? = null
-
-    private companion object {
-        const val MESSAGE = "message"
-        const val REPLAN = "replan"
+    override fun leaving() {
+        if (fromBackground && pressedButton != "replan") host.returnToPrevious()
     }
 }
 
 /**
  * Asked once, as the app opens and first finds Android holding it back in the background (on these
  * devices DuraSpeed, which restricts every app not switched on in its list): no reminder goes off
- * until the app is opened, and reminders are often added by themselves, so the Reminders page alone
- * is not enough. Its message in the core's words, then a button to where background use is allowed
- * and Not Now; after it only the Reminders page says so.
+ * until the app is opened. Its message in the core's words, then a button to where background use is
+ * allowed and Not Now; after it only the Reminders page says so.
  */
 class HeldBackScreen : CoreDialog() {
-    private val shown: DialogShown by lazy {
-        val words = appWords.notifications
-        DialogShown(
-            id = "held-back", title = words.channel, prompt = words.channel,
-            controls = listOf(
-                own(MESSAGE, ControlType.TEXT, value = words.heldBack),
-                own(ALLOW, ControlType.BUTTON, label = words.allowBackground).copy(default = true),
-                own(NOT_NOW, ControlType.BUTTON, label = words.notNow).copy(cancel = true),
-            ),
-            focus = 0u, cancel = emptyList(),
-        )
-    }
+    private val shown: DialogShown by lazy { heldBackDialog(HeldBack(background = true, front = false), focus = 0) }
 
     override fun shown(): DialogShown = shown
 
     override fun shell(control: ControlShown) {
-        if (control.key == ALLOW) host.allowBackground()
+        if (control.key == OwnButtons.ALLOW_BACKGROUND) host.allowBackground()
         host.remove(this)
-    }
-
-    private fun own(key: String, kind: ControlType, label: String = "", value: String = "") = ControlShown(
-        key = key, kind = kind, label = label, value = value, hint = "", example = "", options = emptyList(), selected = null,
-        checked = false, `field` = null, syntax = null, letter = "", asks = false, default = false, cancel = false,
-        sends = ControlSends.Shell(key), line = "", optionLines = emptyList(),
-    )
-
-    private companion object {
-        const val MESSAGE = "message"
-        const val ALLOW = "allow-background"
-        const val NOT_NOW = "not-now"
     }
 }

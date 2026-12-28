@@ -12,14 +12,8 @@ import dev.emassey0135.lumenna.rowActions
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.SettingsEvent
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -58,7 +52,7 @@ fun RemindersScreen(core: Core, navigator: Navigator) {
                 val words = line?.title ?: reminder.words
                 if (reminder.own) {
                     val actions = app.rowActions(reminder.id, reminder.offered, side = Side.REMINDERS)
-                    RowButton(words, actions = actions, onLongClick = { navigator.actions(words, actions) }, key = reminder.id, focus = focus) {
+                    RowButton(words, detail = line?.detail?.ifEmpty { null }, actions = actions, onLongClick = { navigator.actions(words, actions) }, key = reminder.id, focus = focus) {
                         navigator.actions(words, actions)
                     }
                 } else {

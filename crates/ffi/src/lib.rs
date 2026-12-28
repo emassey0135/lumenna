@@ -235,6 +235,13 @@ impl App {
         braille::offered_now(bar, &view)
     }
 
+    /// `bar` (`braille_menu_bar`, `braille_menu_bar_on_row`) holding only what applies now on what
+    /// screen `screen` shows, under the names it has there (`braille::offered_now`): for a device
+    /// whose bar has the row's own menu first, or that shows a page of its own over the app's place.
+    pub fn braille_offered_now(&self, screen: u32, bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+        braille::offered_now(bar, &self.view_on(screen))
+    }
+
     /// What a widget, complication or tile shows for the next `hours` (at most two days),
     /// worded in this device's clock: the moment now, then one wherever that changes, each
     /// whole, for the platform's widget system to be handed as a timeline.

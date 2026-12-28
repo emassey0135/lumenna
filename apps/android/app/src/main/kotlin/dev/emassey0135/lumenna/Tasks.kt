@@ -5,7 +5,6 @@ import dev.emassey0135.lumenna.app.Typing
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,10 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -46,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,13 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -170,17 +164,18 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
             core,
             shownRows(list?.items.orEmpty(), lines?.list.orEmpty()),
             list,
-            open = if (trash) null else { row ->
-                if (row.role == "task") {
+            open = { row ->
+                if (row.role == "task" && !trash) {
                     app.send(ShellEvent.Focus(row.id))
                     navigator.push(Screen.Task(row.id))
                 } else {
-                    // A day or a block of the days ahead: its Enter, the core's (Show the day).
+                    // Its Enter, the core's: a day or a block of the days ahead shown, a task in
+                    // the trash restored.
                     app.rowKeys(row.id).key("open")
                 }
             },
             openLabelOf = { item ->
-                if (item.row.role == "task") null else list?.let { keyRunsOn("open", it.offeredOf(item))?.name }
+                if (item.row.role == "task" && !trash) null else list?.let { keyRunsOn("open", it.offeredOf(item))?.name }
             },
         )
     }
@@ -196,7 +191,7 @@ fun AppTaskRows(
     core: Core,
     items: List<Pair<Item, Line?>>,
     list: dev.emassey0135.lumenna.app.ListView?,
-    open: ((RowView) -> Unit)?,
+    open: (RowView) -> Unit,
     openLabel: String = appWords.showDetails,
     local: (dev.emassey0135.lumenna.app.Offered) -> Boolean = { false },
     openLabelOf: (Item) -> String? = { null },
@@ -228,7 +223,7 @@ fun AppTaskRows(
                 index = index,
                 actions = core.app.rowActions(row.id, offered, local),
                 keys = core.app.rowKeys(row.id),
-                open = open?.takeIf { offered.isNotEmpty() }?.let { { it(row) } },
+                open = { open(row) }.takeIf { offered.isNotEmpty() },
                 openLabel = openLabelOf(item) ?: openLabel,
                 focus = focus.requester(row.id),
                 key = row.id,
