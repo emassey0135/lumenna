@@ -3062,6 +3062,7 @@ dependencies = [
  "flate2",
  "jiff",
  "lumenna-app",
+ "lumenna-core",
  "lumenna-ffi",
  "lumenna-host",
  "lumenna-records",

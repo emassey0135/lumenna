@@ -94,6 +94,8 @@ const NUMBERS: &[(&str, u16)] = &[
 
 /// The tray's timer: the timer's control (`Device::toggle_timer`), named as it is now.
 pub const TIMER: u16 = 210;
+/// The tray's Pause Timer, while a timer runs.
+pub const PAUSE_TIMER: u16 = 211;
 
 /// Each command's access key: the letter of its name marked, as Windows marks one.
 const LETTERS: &[(&str, char)] = &[
@@ -246,8 +248,9 @@ pub fn menus() -> Vec<(String, Vec<(u16, String)>)> {
 }
 
 /// The tray's menu, as `(command, text)`: the core's, with the timer's control before Quit
-/// (`timer`, its name now), as the phones' controls offer it.
-pub fn tray(timer: Option<&str>) -> Vec<(u16, String)> {
+/// (`timer`, its name now), as the phones' controls offer it, Pause Timer over it while one is
+/// `running`.
+pub fn tray(timer: Option<&str>, running: bool) -> Vec<(u16, String)> {
     let mut items: Vec<(u16, String)> = Vec::new();
     for item in keys::tray(false) {
         if item.id.is_empty() {
@@ -257,6 +260,9 @@ pub fn tray(timer: Option<&str>) -> Vec<(u16, String)> {
         if item.id == "quit"
             && let Some(timer) = timer
         {
+            if running {
+                items.push((PAUSE_TIMER, devices::marked(&super::words().pause_timer, 'P', '&')));
+            }
             items.push((TIMER, devices::marked(timer, 'T', '&')));
             items.push((0, String::new()));
         }
@@ -361,7 +367,7 @@ mod tests {
 
     #[test]
     fn no_two_items_in_a_menu_share_a_letter() {
-        let tray: Vec<(u16, String)> = tray(Some("Start Timer"));
+        let tray: Vec<(u16, String)> = tray(Some("Stop Timer"), true);
         for (title, items) in menus().into_iter().chain([("tray".to_owned(), tray)]) {
             let mut seen: Vec<char> = Vec::new();
             for (_, text) in items.iter().filter(|(id, _)| *id != 0) {
@@ -386,7 +392,7 @@ mod tests {
         for command in keys::COMMANDS {
             assert!(number(command.id).is_some_and(|n| n > 2), "{} has no number of its own", command.id);
         }
-        let mut numbers: Vec<u16> = NUMBERS.iter().map(|(_, n)| *n).chain([CUT, COPY, PASTE, SELECT_ALL, TIMER]).collect();
+        let mut numbers: Vec<u16> = NUMBERS.iter().map(|(_, n)| *n).chain([CUT, COPY, PASTE, SELECT_ALL, TIMER, PAUSE_TIMER]).collect();
         numbers.sort_unstable();
         let count = numbers.len();
         numbers.dedup();

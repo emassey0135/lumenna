@@ -16,8 +16,8 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use lumenna_app::{ActingOn, Side};
 use lumenna_ffi::ShellEvent;
-use lumenna_records::reminders::ReminderList;
-use lumenna_records::{ActionKind, Change, LumennaError};
+use lumenna_records::ActionKind;
+use lumenna_records::reminders::{ReminderFiring, ReminderList};
 
 use crate::actions;
 use crate::tree::{Item, Landing, Tree};
@@ -47,13 +47,21 @@ pub fn start(app: &Rc<App>) {
         // Off the main thread: a look reads the store, and the window must not wait on it.
         let device = std::sync::Arc::clone(&app.model.device);
         let (giving, looking) = (Rc::clone(&giving), Rc::clone(&looking));
+        let shown = SHOWN.with_borrow(|shown| shown.iter().flat_map(|(_, firings)| firings.clone()).collect::<Vec<_>>());
         glib::spawn_future_local(async move {
-            let found = crate::off_main(move || device.deliver_reminders(crate::clock::pinned_instant())).await;
+            let (found, gone) = crate::off_main(move || {
+                let now = crate::clock::pinned_instant();
+                // First, so what was snoozed and is due again is given, and not taken away.
+                let gone = device.reminders_dealt_with(shown, now.clone()).unwrap_or_default();
+                (device.deliver_reminders(now), gone)
+            })
+            .await;
             looking.set(false);
             let Some(app) = crate::window::app() else { return };
             match found {
                 Ok(found) => {
                     giving.set(!found.elsewhere);
+                    withdraw(&app, &gone);
                     deliver(&app, &found);
                 }
                 Err(error) => eprintln!("Reminders: {}", error.message()),
@@ -75,130 +83,77 @@ fn deliver(app: &App, found: &lumenna_records::reminders::DueReminders) {
     }
 }
 
+thread_local! {
+    /// The notifications shown and not yet dealt with: each one's id, and the firings it stands for.
+    static SHOWN: RefCell<Vec<(String, Vec<ReminderFiring>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Takes away the notifications whose every firing is `gone`: dealt with on another device, in
+/// the app, or its task done.
+fn withdraw(app: &App, gone: &[ReminderFiring]) {
+    let dealt_with = |firings: &[ReminderFiring]| firings.iter().all(|firing| gone.contains(firing));
+    SHOWN.with_borrow_mut(|shown| {
+        shown.retain(|(id, firings)| {
+            let keep = !dealt_with(firings);
+            if !keep {
+                app.application.withdraw_notification(id);
+            }
+            keep
+        });
+    });
+}
+
 /// One reminder as a notification: its title and message, the core's buttons, and activating
 /// it opens what it is about (a summary of what was missed, the window).
 fn notify(app: &App, due: &lumenna_app::due::Due, missed: bool) {
     let notification = gio::Notification::new(&due.title);
     notification.set_body(Some(&due.text));
-    let firings: Vec<(String, String)> = due.firings.iter().map(|f| (f.key.clone(), f.occurrence.clone())).collect();
+    let firings: Vec<ReminderFiring> = due.firings.iter().map(Into::into).collect();
     // What was missed, as one, has no firing of its own: dismissing it dismisses every one.
-    let (Some(first), false) = (due.firings.first(), missed) else {
-        add_buttons(&notification, MISSED, due, &firings);
-        notification.set_default_action("app.show-window");
-        app.application.send_notification(Some(MISSED), &notification);
-        return;
+    let id = match due.firings.first().filter(|_| !missed) {
+        Some(first) => {
+            notification.set_priority(gio::NotificationPriority::High);
+            let target = (first.kind.clone(), first.target.clone(), first.occurrence.clone()).to_variant();
+            notification.set_default_action_and_target_value("app.reminder-open", Some(&target));
+            format!("reminder-{}-{}", first.key, first.occurrence)
+        }
+        None => {
+            notification.set_default_action("app.show-window");
+            MISSED.to_owned()
+        }
     };
-    let shown = id(&first.key, &first.occurrence);
-    notification.set_priority(gio::NotificationPriority::High);
-    add_buttons(&notification, &shown, due, &firings);
-    let target = (first.kind.clone(), first.target.clone(), first.occurrence.clone()).to_variant();
-    notification.set_default_action_and_target_value("app.reminder-open", Some(&target));
-    app.application.send_notification(Some(&shown), &notification);
+    // Each button is the application's action, handed the button and the firings it answers.
+    let answers: Vec<_> = firings.iter().map(|f| (f.key.as_str(), f.occurrence.as_str(), f.target.as_str(), f.sitting.as_str())).collect();
+    for button in &due.buttons {
+        let target = (id.as_str(), button.id.as_str(), answers.clone()).to_variant();
+        notification.add_button_with_target_value(&button.title, "app.reminder-answer", Some(&target));
+    }
+    app.application.send_notification(Some(&id), &notification);
+    SHOWN.with_borrow_mut(|shown| {
+        shown.retain(|(other, _)| *other != id);
+        shown.push((id, firings));
+    });
 }
 
 /// The summary of what was missed, as the desktop knows it: one at a time.
 const MISSED: &str = "reminders-missed";
 
-/// The core's buttons on `notification`, each the application's action for it.
-fn add_buttons(notification: &gio::Notification, shown: &str, due: &lumenna_app::due::Due, firings: &[(String, String)]) {
-    let first = &firings[0];
-    for button in &due.buttons {
-        // What each button says once done goes with it: the app is not there to say it.
-        let (action, target) = match button.id.as_str() {
-            "dismiss" | "snooze" => (format!("app.reminder-{}", button.id), (shown, firings.to_vec(), button.said.as_str()).to_variant()),
-            // At a block's end with work left short; the message already ends in the question.
-            "carry" => ("app.reminder-carry".to_owned(), (first.0.clone(), first.1.clone(), due.block.clone().unwrap_or_default()).to_variant()),
-            // When a block's work outruns its time: Replan from Now.
-            "replan" => ("app.reminder-replan".to_owned(), first.to_variant()),
-            // A sitting's planned length run out: its timer stopped.
-            "stop" => ("app.reminder-stop".to_owned(), (first.0.clone(), first.1.clone(), due.sitting.clone().unwrap_or_default()).to_variant()),
-            // The day's energy check-in: low today.
-            "low" => ("app.reminder-low".to_owned(), first.to_variant()),
-            _ => continue,
-        };
-        notification.add_button_with_target_value(&button.title, &action, Some(&target));
-    }
-}
-
-fn id(key: &str, occurrence: &str) -> String {
-    format!("reminder-{key}-{occurrence}")
-}
-
 /// The notifications' buttons and their opening, as the application's actions: a
 /// notification reaches the app by name, whether its window is up or not.
 fn add_actions(app: &App) {
-    let pair = glib::VariantTy::new("(ss)").expect("a valid type");
-    let answer = |name: &str, run: fn(&App, String, String) -> Result<Change, LumennaError>| {
-        let action = gio::SimpleAction::new(name, Some(glib::VariantTy::new("(sa(ss)s)").expect("a valid type")));
-        action.connect_activate(move |_, parameter| {
-            let (Some(app), Some((shown, firings, said))) =
-                (crate::window::app(), parameter.and_then(|p| p.get::<(String, Vec<(String, String)>, String)>()))
-            else {
-                return;
-            };
-            app.application.withdraw_notification(&shown);
-            // Every firing a summary stands for; the first refusal is what is said.
-            let mut done = None;
-            for (key, occurrence) in firings {
-                let result = run(&app, key, occurrence);
-                let failed = result.is_err();
-                done = Some(result);
-                if failed {
-                    break;
-                }
-            }
-            if let Some(done) = done {
-                answered(&app, done, &said);
-            }
-        });
-        action
-    };
-    app.application.add_action(&answer("reminder-dismiss", |app, key, occurrence| {
-        app.model.device.dismiss_reminder(key, occurrence)
-    }));
-    app.application.add_action(&answer("reminder-snooze", |app, key, occurrence| {
-        app.model.device.snooze_reminder(key, occurrence, None)
-    }));
-    let carry = gio::SimpleAction::new("reminder-carry", Some(glib::VariantTy::new("(sss)").expect("a valid type")));
-    carry.connect_activate(|_, parameter| {
-        // What carrying carries, `<series>@<date>`, is the core's (`Due::block`).
-        let (Some(app), Some((key, occurrence, block))) =
-            (crate::window::app(), parameter.and_then(|p| p.get::<(String, String, String)>()))
+    let answer = gio::SimpleAction::new("reminder-answer", Some(glib::VariantTy::new("(ssa(ssss))").expect("a valid type")));
+    answer.connect_activate(|_, parameter| {
+        type Answers = Vec<(String, String, String, String)>;
+        let (Some(app), Some((shown, button, answers))) =
+            (crate::window::app(), parameter.and_then(|p| p.get::<(String, String, Answers)>()))
         else {
             return;
         };
-        app.application.withdraw_notification(&id(&key, &occurrence));
-        answered(&app, app.model.device.carry_rest_forward(block), "");
+        let firings: Vec<ReminderFiring> =
+            answers.into_iter().map(|(key, occurrence, target, sitting)| ReminderFiring { key, occurrence, target, sitting }).collect();
+        answered(&app, &shown, button, firings);
     });
-    app.application.add_action(&carry);
-    let low = gio::SimpleAction::new("reminder-low", Some(pair));
-    low.connect_activate(|_, parameter| {
-        // Low today, said as the host says it, and the check-in dismissed on every device.
-        let (Some(app), Some((key, occurrence))) = (crate::window::app(), parameter.and_then(|p| p.get::<(String, String)>())) else {
-            return;
-        };
-        app.application.withdraw_notification(&id(&key, &occurrence));
-        let device = &app.model.device;
-        let said = device.check_in_energy("low".to_owned()).and_then(|said| device.dismiss_reminder(key, occurrence).map(|_| said));
-        answered(&app, said, "");
-    });
-    app.application.add_action(&low);
-    let stop = gio::SimpleAction::new("reminder-stop", Some(glib::VariantTy::new("(sss)").expect("a valid type")));
-    stop.connect_activate(|_, parameter| {
-        // The sitting whose time ran out stops, its stop said, and the firing is dismissed.
-        let (Some(app), Some((key, occurrence, sitting))) =
-            (crate::window::app(), parameter.and_then(|p| p.get::<(String, String, String)>()))
-        else {
-            return;
-        };
-        app.application.withdraw_notification(&id(&key, &occurrence));
-        let device = &app.model.device;
-        let stopped = device
-            .stop_timer(sitting, None)
-            .and_then(|stopped| device.dismiss_reminder(key, occurrence).map(|_| Change::unchanged(stopped.announcement)));
-        answered(&app, stopped, "");
-    });
-    app.application.add_action(&stop);
+    app.application.add_action(&answer);
     let open = gio::SimpleAction::new("reminder-open", Some(glib::VariantTy::new("(sss)").expect("a valid type")));
     open.connect_activate(|_, parameter| {
         let (Some(app), Some((kind, target, occurrence))) =
@@ -209,20 +164,6 @@ fn add_actions(app: &App) {
         open_target(&app, &kind, &target, &occurrence);
     });
     app.application.add_action(&open);
-    let replan = gio::SimpleAction::new("reminder-replan", Some(pair));
-    replan.connect_activate(|_, parameter| {
-        let (Some(app), Some((key, occurrence))) =
-            (crate::window::app(), parameter.and_then(|p| p.get::<(String, String)>()))
-        else {
-            return;
-        };
-        app.application.withdraw_notification(&id(&key, &occurrence));
-        app.show_window();
-        // The app opens today with Replan from Now, and dismisses the warning once something
-        // is replanned, so other devices stop showing it too.
-        app.model.send(ShellEvent::Due(lumenna_app::due::DueEvent::ReplanFiring { key, occurrence }));
-    });
-    app.application.add_action(&replan);
     let show = gio::SimpleAction::new("show-window", None);
     show.connect_activate(|_, _| {
         if let Some(app) = crate::window::app() {
@@ -232,19 +173,30 @@ fn add_actions(app: &App) {
     app.application.add_action(&show);
 }
 
-/// What a notification's button did, or why it could not: a button pressed with nothing to say
-/// would leave the person wondering whether it took. `said` is the button's own sentence, where
-/// it has one ("Dismissed"), else the change's.
-fn answered(app: &App, done: Result<Change, LumennaError>, said: &str) {
-    match done {
-        Ok(change) => {
-            app.model.tick();
-            if said.is_empty() {
-                app.say(&lumenna_records::words::spoken(&change.announcement, &change.notices));
-            } else {
-                app.say(said);
-            }
+/// Does what a notification's button does, and says what that did, or why it could not: a button
+/// pressed with nothing to say would leave the person wondering whether it took.
+fn answered(app: &App, shown: &str, button: String, firings: Vec<ReminderFiring>) {
+    let withdraw = || {
+        app.application.withdraw_notification(shown);
+        SHOWN.with_borrow_mut(|all| all.retain(|(id, _)| id != shown));
+    };
+    // A screen of the app's: today with Replan from Now, the warning dismissed once something is
+    // replanned, so other devices stop showing it too.
+    if button == "replan" {
+        withdraw();
+        app.show_window();
+        if let Some(ReminderFiring { key, occurrence, .. }) = firings.into_iter().next() {
+            app.model.send(ShellEvent::Due(lumenna_app::due::DueEvent::ReplanFiring { key, occurrence }));
         }
+        return;
+    }
+    match app.model.device.answer_reminder(button, firings) {
+        Ok(change) => {
+            withdraw();
+            app.model.tick();
+            app.say(&lumenna_records::words::spoken(&change.announcement, &change.notices));
+        }
+        // Nothing changed, and the reminder is due yet.
         Err(error) => app.fail(error.message()),
     }
 }
@@ -394,15 +346,12 @@ impl List {
         self.landing.land(&self.tree, &self.window, held.focus.as_deref(), held.landing, rebuilt);
     }
 
-    /// Runs one of a reminder's actions, held there so what it changes lands there; one the
-    /// reminder lacks is refused by the app, which says why.
-    fn act_on_selected(&self, event: ShellEvent) {
-        let shown = self.shown.borrow().clone();
-        let Some(reminder) = self.tree.selected().and_then(|index| shown.as_ref().and_then(|list| list.reminders.get(index).cloned())) else {
-            return;
-        };
-        send(ShellEvent::Hold(Side::Reminders, reminder.id));
-        send(event);
+    /// Deletes the reminder chosen, held there so the change lands there; one of the defaults is
+    /// refused by the app, which says why.
+    fn delete_selected(&self) {
+        if let Some(key) = self.tree.selected().and_then(|index| self.tree.key(index)) {
+            send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, key), "delete".to_owned()));
+        }
     }
 }
 
@@ -468,7 +417,7 @@ fn build(app: &App) -> Rc<List> {
         let weak = Rc::downgrade(&list);
         remove.connect_clicked(move |_| {
             if let Some(list) = weak.upgrade() {
-                list.act_on_selected(ShellEvent::Run(vec![ActionKind::Delete]));
+                list.delete_selected();
             }
         });
     }
@@ -487,7 +436,7 @@ fn build(app: &App) -> Rc<List> {
         list.tree.connect_key(move |key, modifiers, _| {
             let Some(list) = weak.upgrade() else { return glib::Propagation::Proceed };
             if matches!(key, gdk::Key::Delete | gdk::Key::KP_Delete) && modifiers.is_empty() {
-                list.act_on_selected(ShellEvent::Key("delete".to_owned()));
+                list.delete_selected();
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed

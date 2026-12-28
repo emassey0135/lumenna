@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::{ActingOn, DayItem, DayKind};
+use lumenna_app::{ActingOn, DayItem};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::ActionKind;
 
@@ -64,23 +64,25 @@ impl DayView {
                 app.model.send(ShellEvent::Focus(key));
             }
         });
-        self.tree.connect_activate(move |_| {
-            if let Some(app) = crate::window::app() {
-                app.model.send(ShellEvent::Key("open".to_owned()));
+        // What each key does to the row is the core's (`keys::runs`), on the row it was pressed on.
+        let weak = Rc::downgrade(self);
+        let press = move |index: usize, id: &str| {
+            let (Some(day), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
+            if let Some(key) = day.tree.key(index) {
+                app.model.send(ShellEvent::KeyOn(ActingOn::Row(key), id.to_owned()));
             }
-        });
-        self.tree.connect_key(move |key, modifiers, _| {
-            let Some(app) = crate::window::app() else { return glib::Propagation::Proceed };
+        };
+        let open = press.clone();
+        self.tree.connect_activate(move |index| open(index, "open"));
+        self.tree.connect_key(move |key, modifiers, index| {
             if modifiers.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
                 return glib::Propagation::Proceed;
             }
-            // What each key does to the row in hand is the core's (`keys::runs`).
-            let id = match key {
-                gdk::Key::space | gdk::Key::KP_Space => "toggle",
-                gdk::Key::Delete | gdk::Key::KP_Delete => "delete",
+            match key {
+                gdk::Key::space | gdk::Key::KP_Space => press(index, "toggle"),
+                gdk::Key::Delete | gdk::Key::KP_Delete => press(index, "delete"),
                 _ => return glib::Propagation::Proceed,
-            };
-            app.model.send(ShellEvent::Key(id.to_owned()));
+            }
             glib::Propagation::Stop
         });
         let weak = Rc::downgrade(self);
@@ -121,14 +123,8 @@ impl DayView {
                 text: lines.day.get(at).map_or_else(|| item.key.clone(), |line| line.text.clone()),
                 depth: item.depth,
                 expanded: item.expanded,
-                // A block's colour; its sittings are drawn beneath it, without.
-                swatch: item.block.as_ref().filter(|_| item.kind == DayKind::Block).and_then(|block| block.swatch.clone()),
-                // A block's emoji, and a sitting's, its task's.
-                emoji: match item.kind {
-                    DayKind::Block => item.block.as_ref().and_then(|block| block.emoji.clone()),
-                    DayKind::Sitting => item.sitting.as_ref().and_then(|sitting| sitting.emoji.clone()),
-                    _ => None,
-                },
+                swatch: item.swatch(),
+                emoji: item.emoji(),
                 ..Default::default()
             })
             .collect();

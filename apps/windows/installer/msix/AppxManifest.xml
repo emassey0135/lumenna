@@ -66,7 +66,7 @@
         </com:Extension>
         <!-- Its widgets, the core's (`lumenna_records::glance::widgets`, whose test checks these
              names and descriptions): Now, small (what is happening now, and the timer running),
-             and Today, medium (that, the next block, and what is due, each with its Mark Done).
+             and Today, medium (that, the next block, what is due, each with its Mark Done, and energy).
              The card drawn is chosen by size, so each offers only its own. -->
         <uap3:Extension Category="windows.appExtension">
           <uap3:AppExtension Name="com.microsoft.windows.widgets" Id="Lumenna" DisplayName="@NAME@">

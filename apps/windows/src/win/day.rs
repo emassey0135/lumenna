@@ -14,7 +14,7 @@
 use std::rc::Rc;
 
 use lumenna_app::lines::Lines;
-use lumenna_app::{BlockEvent, DayItem, DayKind, DayMove, ViewModel};
+use lumenna_app::{BlockEvent, DayItem, DayMove, ViewModel};
 use lumenna_ffi::ShellEvent;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::UI::Controls::{NM_DBLCLK, NMHDR, WC_BUTTONW};
@@ -69,14 +69,8 @@ impl DayView {
                     depth: item.depth,
                     checked: None,
                     expanded: item.expanded,
-                    // A block's colour beside it; its sittings beneath go without.
-                    swatch: item.block.as_ref().filter(|_| item.kind == DayKind::Block).and_then(|block| block.swatch.clone()),
-                    // A block's emoji, and a sitting's, its task's.
-                    emoji: match item.kind {
-                        DayKind::Block => item.block.as_ref().and_then(|block| block.emoji.clone()),
-                        DayKind::Sitting => item.sitting.as_ref().and_then(|sitting| sitting.emoji.clone()),
-                        _ => None,
-                    },
+                    swatch: item.swatch(),
+                    emoji: item.emoji(),
                     heading: false,
                 },
                 row: item.clone(),

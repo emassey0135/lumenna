@@ -159,8 +159,9 @@ pub fn show(app: &App, id: &str) {
 
 /// Asks the app to read in a file — a JSON export or a backup, the core tells which — and
 /// say what it did.
-pub fn import(owner: HWND, title: &str, types: &[(&str, &str)]) {
-    let Some(path) = system::open_file(owner, title, types) else { return };
+pub fn import(owner: HWND, title: &str, types: &[(&str, String)]) {
+    let types: Vec<(&str, &str)> = types.iter().map(|(kind, pattern)| (*kind, pattern.as_str())).collect();
+    let Some(path) = system::open_file(owner, title, &types) else { return };
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     match std::fs::read(&path) {
         Ok(bytes) => app::send(ShellEvent::Settings(SettingsEvent::Import { name, bytes })),
@@ -175,21 +176,26 @@ pub fn save(owner: HWND, file: &lumenna_app::SaveFile) {
     let kind = lumenna_app::words::files_of(&extension);
     let Some(path) = system::save_file(owner, &super::words().files.export, &file.name, &[(&kind, &pattern)]) else { return };
     // The dialog already asked about replacing a file that was there.
-    if let Err(error) = std::fs::write(&path, &file.bytes) {
-        prompts::fail(owner, &lumenna_app::words::could_not_save(&path.display().to_string(), &format!("{error}.")));
+    if let Err(error) = lumenna_ffi::save_file(path.display().to_string(), file.bytes.clone()) {
+        prompts::fail(owner, &super::core::sentence(&error));
     }
 }
 
-/// What a backup file is called in a file dialog.
-pub fn backups() -> [(&'static str, &'static str); 2] {
+/// What a file dialog lists: backups, and all files.
+pub fn backups() -> [(&'static str, String); 2] {
     let words = super::words();
-    [(&words.backups, "*.lumbak"), (&words.all_files, "*.*")]
+    [(&words.backups, patterns(&words.backup_extensions)), (&words.all_files, "*.*".to_owned())]
 }
 
 /// What can be read in.
-pub fn importable() -> [(&'static str, &'static str); 2] {
+pub fn importable() -> [(&'static str, String); 2] {
     let words = super::words();
-    [(&words.importable, "*.json;*.lumbak"), (&words.all_files, "*.*")]
+    [(&words.importable, patterns(&words.importable_extensions)), (&words.all_files, "*.*".to_owned())]
+}
+
+/// Extensions as a file dialog takes them: `*.json;*.lumbak`.
+fn patterns(extensions: &[String]) -> String {
+    extensions.iter().map(|extension| format!("*.{extension}")).collect::<Vec<_>>().join(";")
 }
 
 // ---------------------------------------------------------------------------------------
@@ -470,16 +476,11 @@ impl Page {
         self.devices.borrow().get(index).cloned()
     }
 
-    /// The chosen device's action of `kind`, as the app's: a device cannot unpair itself, so
-    /// its own row has no Unpair, and the app says why on this page's status line.
-    fn act_on_device(&self, page: HWND, kind: ActionKind) {
-        let Some(device) = self.chosen_device(page) else { return };
-        match actions::of_kind(&device.offered, &[kind]) {
-            Some(action) => app::send(ShellEvent::ActOn(ActingOn::Held(Side::Devices, device.node_id), action)),
-            None => {
-                app::send(ShellEvent::Hold(Side::Devices, device.node_id));
-                app::send(ShellEvent::Run(vec![kind]));
-            }
+    /// Presses a key of the core's on the chosen device. A device cannot unpair itself, so its own
+    /// row has no Unpair, and the app says why on this page's status line.
+    fn press_on_device(&self, page: HWND, key: &str) {
+        if let Some(device) = self.chosen_device(page) {
+            app::send(ShellEvent::KeyOn(ActingOn::Held(Side::Devices, device.node_id), key.to_owned()));
         }
     }
 
@@ -802,9 +803,9 @@ impl Dialog for Page {
             if let Some(button) = &button {
                 self.press(app, page, button);
             } else if id == RENAME {
-                self.act_on_device(page, ActionKind::Rename);
+                self.press_on_device(page, "rename");
             } else if id == UNPAIR {
-                self.act_on_device(page, ActionKind::Unpair);
+                self.press_on_device(page, "delete");
             } else if (CHANGE..CHANGE + 2).contains(&id) {
                 self.change_shortcut(app, page, HotKind::ALL[usize::from(id - CHANGE)]);
             } else if (TOGGLE..TOGGLE + 2).contains(&id) {
@@ -854,15 +855,12 @@ impl Dialog for Page {
             match message {
                 // F2 renames, as in Explorer.
                 WM_VKEYTOITEM if controls::low_word(wparam.0) == VK_F2.0 => {
-                    self.act_on_device(page, ActionKind::Rename);
+                    self.press_on_device(page, "rename");
                     return Some(-2);
                 }
                 // What Delete runs is the core's (`keys::runs`): here, Unpair.
                 WM_VKEYTOITEM if controls::low_word(wparam.0) == VK_DELETE.0 => {
-                    if let Some(device) = self.chosen_device(page) {
-                        app::send(ShellEvent::Hold(Side::Devices, device.node_id));
-                        app::send(ShellEvent::Key("delete".into()));
-                    }
+                    self.press_on_device(page, "delete");
                     return Some(-2);
                 }
                 WM_VKEYTOITEM => return Some(-1),

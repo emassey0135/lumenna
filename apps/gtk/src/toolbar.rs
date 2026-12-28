@@ -2,6 +2,8 @@
 //! pane: New Task, the filter, the day's moves, Undo and Redo, whatever the place shown offers
 //! that is no row's, in the core's order and names.
 //!
+//! Its buttons go on to another row where the pane is too narrow for them all.
+//!
 //! A box with the toolbar role, named by the core (`ShellWords::screen_actions`), so Orca says
 //! "Commands toolbar" going in. **It is one Tab stop**, as the ARIA toolbar pattern has it: only
 //! one button is focusable, the last one used, and Left, Right, Home and End move among the
@@ -18,6 +20,7 @@ use gtk::{gdk, glib};
 use lumenna_app::ScreenAction;
 use lumenna_ffi::ShellEvent;
 
+use crate::prompts::within;
 use crate::window::App;
 
 pub struct Toolbar {
@@ -31,14 +34,13 @@ pub struct Toolbar {
 impl Toolbar {
     pub fn new() -> Rc<Self> {
         let widget = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
             .margin_top(8)
             .margin_start(8)
             .margin_end(8)
             .accessible_role(gtk::AccessibleRole::Toolbar)
             .css_classes(["toolbar"])
             .build();
+        widget.set_layout_manager(Some(glib::Object::new::<Rows>()));
         widget.update_property(&[gtk::accessible::Property::Label(&crate::words().screen_actions)]);
         let toolbar = Rc::new(Self { widget, buttons: RefCell::new(Vec::new()), current: RefCell::new(String::new()) });
         let arrows = gtk::EventControllerKey::new();
@@ -90,7 +92,7 @@ impl Toolbar {
             }
             return;
         }
-        let had_focus = holds_focus(&self.widget);
+        let had_focus = within(&self.widget);
         for (_, button) in self.buttons.take() {
             self.widget.remove(&button);
         }
@@ -192,17 +194,90 @@ impl Toolbar {
 
     /// Whether focus is on one of its buttons.
     pub fn has_focus(&self) -> bool {
-        holds_focus(&self.widget)
+        within(&self.widget)
     }
+}
+
+glib::wrapper! {
+    /// Lays the buttons out in rows.
+    pub struct Rows(ObjectSubclass<imp::Rows>) @extends gtk::LayoutManager;
+}
+
+mod imp {
+    use gtk::glib;
+    use gtk::subclass::prelude::*;
+
+    #[derive(Default)]
+    pub struct Rows;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Rows {
+        const NAME: &'static str = "LumennaToolbarRows";
+        type Type = super::Rows;
+        type ParentType = gtk::LayoutManager;
+    }
+
+    impl ObjectImpl for Rows {}
+
+    impl LayoutManagerImpl for Rows {
+        fn request_mode(&self, _: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, toolbar: &gtk::Widget, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            super::measure(toolbar, orientation, for_size)
+        }
+
+        fn allocate(&self, toolbar: &gtk::Widget, width: i32, _: i32, _: i32) {
+            super::rows(toolbar, width, true);
+        }
+    }
+}
+
+/// The room between two buttons, and between two rows of them.
+const GAP: i32 = 6;
+
+/// Lays the buttons in rows as wide as `width`, each row as many as fit: the toolbar asks for no
+/// more width than its widest button, so it never pushes the panes beside it out of the window.
+/// Returns the height of the rows.
+fn rows(toolbar: &gtk::Widget, width: i32, place: bool) -> i32 {
+    let backwards = toolbar.direction() == gtk::TextDirection::Rtl;
+    let (mut x, mut y, mut tallest) = (0, 0, 0);
+    for button in std::iter::successors(toolbar.first_child(), gtk::prelude::WidgetExt::next_sibling) {
+        let wide = button.measure(gtk::Orientation::Horizontal, -1).1.min(width.max(1));
+        let tall = button.measure(gtk::Orientation::Vertical, wide).1;
+        if x > 0 && x + wide > width {
+            y += tallest + GAP;
+            (x, tallest) = (0, 0);
+        }
+        if place {
+            let left = if backwards { width - x - wide } else { x };
+            button.size_allocate(&gtk::Allocation::new(left, y, wide, tall), -1);
+        }
+        x += wide + GAP;
+        tallest = tallest.max(tall);
+    }
+    y + tallest
+}
+
+/// The toolbar's size: as narrow as its widest button, as wide as all of them in one row, and as
+/// tall as its rows are at `for_size` wide.
+fn measure(toolbar: &gtk::Widget, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+    let widths = || {
+        std::iter::successors(toolbar.first_child(), gtk::prelude::WidgetExt::next_sibling)
+            .map(|button| button.measure(gtk::Orientation::Horizontal, -1).1)
+    };
+    let one_row = || (widths().map(|wide| wide + GAP).sum::<i32>() - GAP).max(0);
+    let (least, natural) = if orientation == gtk::Orientation::Horizontal {
+        (widths().max().unwrap_or(0), one_row())
+    } else {
+        let tall = rows(toolbar, if for_size < 0 { one_row() } else { for_size }, false);
+        (tall, tall)
+    };
+    (least, natural, -1, -1)
 }
 
 /// A button's words: the core's title, and "…" after one that asks something first.
 fn label(action: &ScreenAction) -> String {
     if action.asks { format!("{}…", action.title) } else { action.title.clone() }
-}
-
-/// Whether focus is on `widget` or inside it.
-fn holds_focus(widget: &impl IsA<gtk::Widget>) -> bool {
-    let widget = widget.upcast_ref::<gtk::Widget>();
-    widget.root().and_then(|root| root.focus()).is_some_and(|focus| focus == *widget || focus.is_ancestor(widget))
 }

@@ -4,7 +4,7 @@
 //! What the form holds, which fields it shows, what a kind brings with it and what saving
 //! sends are the app's: each field typed or chosen goes to it (`BlockEvent::Field`), and the
 //! fields are refilled from what it says — the three flags when the kind changes, Starts at when
-//! a new block's day does — except the one being typed in, which holds the newest already. A
+//! a new block's day does — the one being typed in once the app is still (`fields`). A
 //! field the form does not show now (Until while nothing repeats) is hidden, not removed.
 
 use std::cell::{Cell, RefCell};
@@ -13,10 +13,11 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::{BlockEvent, BlockFormView};
+use lumenna_app::{BlockEvent, BlockFormView, ViewModel};
 use lumenna_ffi::ShellEvent;
-use lumenna_records::{BlockFields, FieldKind};
+use lumenna_records::FieldKind;
 
+use crate::fields::{Control, Filling};
 use crate::prompts;
 use crate::window::App;
 
@@ -37,55 +38,9 @@ fn mnemonic(key: &str) -> char {
         "task_filter" => 'f',
         "colour" => 'C',
         "emoji" => 'o',
+        "hours" => 'y',
         "notes" => 'N',
         _ => '\0',
-    }
-}
-
-/// A field's control.
-enum Control {
-    Line(gtk::Entry),
-    Choice(gtk::DropDown, Vec<String>),
-    Flag(gtk::CheckButton),
-    Notes(gtk::TextView),
-}
-
-impl Control {
-    fn widget(&self) -> gtk::Widget {
-        match self {
-            Self::Line(entry) => entry.clone().upcast(),
-            Self::Choice(choice, _) => choice.clone().upcast(),
-            Self::Flag(check) => check.clone().upcast(),
-            Self::Notes(notes) => notes.clone().upcast(),
-        }
-    }
-
-    /// What it holds, as the app takes a field: a flag as `true` or `false`.
-    fn value(&self) -> String {
-        match self {
-            Self::Line(entry) => entry.text().to_string(),
-            Self::Choice(choice, ids) => ids.get(choice.selected() as usize).cloned().unwrap_or_default(),
-            Self::Flag(check) => check.is_active().to_string(),
-            Self::Notes(notes) => {
-                let buffer = notes.buffer();
-                buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
-            }
-        }
-    }
-
-    /// Shows `value`, unless focus is in it: what is typed there is the newest.
-    fn fill(&self, value: &str) {
-        let widget = self.widget();
-        let typing = widget.root().and_then(|root| root.focus()).is_some_and(|focus| focus == widget || focus.is_ancestor(&widget));
-        if self.value() == value || (typing && !matches!(self, Self::Flag(_))) {
-            return;
-        }
-        match self {
-            Self::Line(entry) => entry.set_text(value),
-            Self::Choice(choice, ids) => choice.set_selected(ids.iter().position(|id| id == value).unwrap_or(0) as u32),
-            Self::Flag(check) => check.set_active(value == "true"),
-            Self::Notes(notes) => notes.buffer().set_text(value),
-        }
     }
 }
 
@@ -98,38 +53,16 @@ fn described(field: &lumenna_records::FormField) -> String {
     }
 }
 
-/// What a field holds in the app's values, by its key.
-fn value_of(values: &BlockFields, date: &str, key: &str) -> String {
-    match key {
-        "title" => values.title.clone(),
-        "date" => date.to_owned(),
-        "start" => values.start.clone(),
-        "minutes" => values.minutes.clone(),
-        "kind" => values.kind.clone(),
-        "accepts_tasks" => values.accepts_tasks.to_string(),
-        "counts_capacity" => values.counts_capacity.to_string(),
-        "anchored" => values.anchored.to_string(),
-        "repeat" => values.repeat.clone(),
-        "until" => values.until.clone(),
-        "min_minutes" => values.min_minutes.clone(),
-        "task_filter" => values.task_filter.clone(),
-        "colour" => values.colour.clone(),
-        "emoji" => values.emoji.clone(),
-        "notes" => values.notes.clone(),
-        _ => String::new(),
-    }
-}
-
 /// The form open.
 struct Open {
     window: gtk::Window,
     heading: String,
     /// Each field's control, and what shows or hides with it (its label, its scroller).
-    fields: HashMap<String, (Control, Vec<gtk::Widget>)>,
+    fields: HashMap<String, (Rc<Control>, Vec<gtk::Widget>)>,
     /// Whether the controls are being filled from the app, not typed.
     filling: Rc<Cell<bool>>,
-    /// The refusal last told, so one is told once.
-    refusal: RefCell<Option<String>>,
+    /// The app's count of refusals when one was last told, so each is told once.
+    refusals: Cell<u32>,
 }
 
 thread_local! {
@@ -137,34 +70,41 @@ thread_local! {
 }
 
 /// Draws the form the app has open: opens its window when it opens, refills it as the app
-/// changes it, closes it when the app closes it.
-pub fn draw(app: &App) {
-    let view = app.model.view().block_form.clone();
+/// changes it, closes it when the app closes it. Returns whether it left the field being typed in
+/// as it was, to be written once the app is `still`.
+pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
     let open = OPEN.with_borrow(Clone::clone);
-    match (view, open) {
-        (None, None) => {}
+    match (&view.block_form, open) {
+        (None, None) => false,
         (None, Some(open)) => {
             OPEN.set(None);
             open.window.destroy();
+            false
         }
-        (Some(view), Some(open)) if open.heading == view.heading => fill(&open, &view, app),
-        (Some(view), open) => {
-            if let Some(open) = open {
-                open.window.destroy();
-            }
-            let open = build(app, &view);
-            OPEN.set(Some(Rc::clone(&open)));
-            fill(&open, &view, app);
+        (Some(form), Some(open)) if open.heading == form.heading => fill(&open, form, view.refusals, still),
+        (Some(form), before) => {
+            // A new block saved while the person typed on is the same form, now changing it:
+            // focus stays in the field it was in.
+            let typing = before.as_ref().and_then(|open| open.fields.iter().find(|(_, (control, _))| prompts::within(&control.widget())));
+            let first = typing.map_or("title", |(key, _)| key.as_str());
+            let open = build(app, form, view.refusals);
+            let held = fill(&open, form, view.refusals, still);
             open.window.present();
-            if let Some((control, _)) = open.fields.get("title") {
+            if let Some((control, _)) = open.fields.get(first) {
                 prompts::focus_on(&control.widget());
             }
+            if let Some(before) = &before {
+                before.window.destroy();
+            }
+            OPEN.set(Some(open));
+            held
         }
     }
 }
 
-fn fill(open: &Rc<Open>, view: &BlockFormView, app: &App) {
+fn fill(open: &Rc<Open>, view: &BlockFormView, refusals: u32, still: bool) -> bool {
     open.filling.set(true);
+    let filling = Filling::new(still);
     for (key, (control, with)) in &open.fields {
         let shown = view.fields.iter().any(|field| &field.key == key);
         control.widget().set_visible(shown);
@@ -177,20 +117,20 @@ fn fill(open: &Rc<Open>, view: &BlockFormView, app: &App) {
         {
             control.widget().update_property(&[gtk::accessible::Property::Description(&described(field))]);
         }
-        control.fill(&value_of(&view.values, &view.date, key));
+        filling.write(control, &view.value(key));
     }
     open.filling.set(false);
-    // A refusal is told once, and the form stays with what was typed so it can be put right.
-    let told = open.refusal.replace(view.refusal.clone());
-    if let Some(refusal) = &view.refusal
-        && told.as_ref() != Some(refusal)
+    // Each refusal is told once, the same words again too, and the form stays with what was typed
+    // so it can be put right.
+    if open.refusals.replace(refusals) != refusals
+        && let Some(refusal) = &view.refusal
     {
         prompts::fail(&open.window, refusal);
     }
-    let _ = app;
+    filling.held()
 }
 
-fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
+fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
     let adding = view.fields.iter().any(|field| field.key == "date");
     let form = lumenna_records::block_form();
     let marked = |key: &str, label: &str| lumenna_app::devices::marked(label, mnemonic(key), '_');
@@ -210,13 +150,9 @@ fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
     for described in form.iter().filter(|field| (field.key != "date" || adding) && (!once || field.one_day)) {
         let key = described.key.clone();
         let mut with: Vec<gtk::Widget> = Vec::new();
-        let control = match key.as_str() {
-            // The kind and the colour: one of the core's options.
-            _ if described.kind == FieldKind::Choice => {
-                let ids: Vec<String> = described.options.iter().map(|option| option.id.clone()).collect();
-                let titles: Vec<&str> = described.options.iter().map(|option| option.title.as_str()).collect();
-                Control::Choice(gtk::DropDown::from_strings(&titles), ids)
-            }
+        let control = Rc::new(match key.as_str() {
+            // The kind, the colour, its hours for energy: one of the core's options.
+            _ if described.kind == FieldKind::Choice => Control::choice(&described.options),
             "accepts_tasks" | "counts_capacity" | "anchored" => {
                 let check = prompts::check(&marked(&key, &described.label));
                 check.set_margin_top(4);
@@ -224,9 +160,9 @@ fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
             }
             "notes" => Control::Notes(gtk::TextView::builder().accepts_tab(false).wrap_mode(gtk::WrapMode::WordChar).build()),
             _ => Control::Line(gtk::Entry::builder().activates_default(true).build()),
-        };
+        });
         let widget = control.widget();
-        if !matches!(control, Control::Flag(_)) {
+        if !matches!(*control, Control::Flag(_)) {
             let label = gtk::Label::builder().label(marked(&key, &described.label)).use_underline(true).xalign(0.0).margin_top(6).build();
             label.set_mnemonic_widget(Some(&widget));
             body.append(&label);
@@ -236,10 +172,10 @@ fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
             widget.update_property(&[gtk::accessible::Property::Description(&self::described(described))]);
         }
         // Tasks from is the filter language: it completes as the list's filter does.
-        if let (Control::Line(entry), Some(lumenna_records::Syntax::Filter)) = (&control, &described.syntax) {
+        if let (Control::Line(entry), Some(lumenna_records::Syntax::Filter)) = (&*control, &described.syntax) {
             crate::completion::attach(entry, crate::completion::Source::Filter);
         }
-        match &control {
+        match &*control {
             Control::Notes(notes) => {
                 prompts::leaves_on_tab(notes);
                 let scroller = gtk::ScrolledWindow::builder()
@@ -267,34 +203,17 @@ fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
             _ => body.append(&widget),
         }
         // Each field typed or chosen goes to the app.
-        let send = {
+        {
             let filling = Rc::clone(&filling);
             let key = key.clone();
-            move |value: String| {
+            control.connect_changed(move |value| {
                 if filling.get() {
                     return;
                 }
                 if let Some(app) = crate::window::app() {
                     app.model.send(ShellEvent::Block(BlockEvent::Field { key: key.clone(), value }));
                 }
-            }
-        };
-        match &control {
-            Control::Line(entry) => {
-                entry.connect_changed(move |entry| send(entry.text().to_string()));
-            }
-            Control::Choice(choice, ids) => {
-                let ids = ids.clone();
-                choice.connect_selected_notify(move |choice| send(ids.get(choice.selected() as usize).cloned().unwrap_or_default()));
-            }
-            Control::Flag(check) => {
-                check.connect_toggled(move |check| send(check.is_active().to_string()));
-            }
-            Control::Notes(notes) => {
-                notes.buffer().connect_changed(move |buffer| {
-                    send(buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string());
-                });
-            }
+            });
         }
         fields.insert(key, (control, with));
     }
@@ -342,10 +261,5 @@ fn build(app: &App, view: &BlockFormView) -> Rc<Open> {
         glib::Propagation::Proceed
     });
     window.add_controller(escape);
-    Rc::new(Open { window, heading: view.heading.clone(), fields, filling, refusal: RefCell::new(None) })
-}
-
-/// A new block, on the day shown or today, from the menu or the Add Block button.
-pub fn add(app: &App) {
-    app.model.send(ShellEvent::Block(BlockEvent::New { start: None, minutes: None }));
+    Rc::new(Open { window, heading: view.heading.clone(), fields, filling, refusals: Cell::new(refusals) })
 }

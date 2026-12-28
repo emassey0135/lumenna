@@ -69,8 +69,7 @@ impl Sidebar {
                 let deletes = lumenna_app::keys::runs("delete").unwrap_or_default();
                 let offers = entry.offered.iter().any(|action| deletes.contains(&action.kind));
                 if offers || matches!(&entry.kind, SidebarKind::Place(Place::Project(_) | Place::Label(_) | Place::Filter { .. })) {
-                    app.model.send(ShellEvent::Hold(Side::Sidebar, entry.key.clone()));
-                    app.model.send(ShellEvent::Key("delete".to_owned()));
+                    app.model.send(ShellEvent::KeyOn(ActingOn::Held(Side::Sidebar, entry.key.clone()), "delete".to_owned()));
                 }
                 return glib::Propagation::Stop;
             }

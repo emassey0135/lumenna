@@ -65,12 +65,8 @@ impl Pairing {
         // This device's code, while it waits to be dialled.
         let mine = view.mine.clone().unwrap_or_default();
         let code = dialog::item(hwnd, MY_CODE);
-        if controls::text(code) != mine {
-            controls::set_text(code, &mine);
-            if !mine.is_empty() {
-                controls::focus(code);
-            }
-        }
+        let comes = !mine.is_empty() && controls::text(code) != mine;
+        controls::set_text(code, &mine);
         // Focus first leaves the code and Copy if they are about to be hidden, or it would go
         // nowhere.
         let focus = controls::focused();
@@ -79,6 +75,9 @@ impl Pairing {
         }
         for id in [MY_CODE_LABEL, MY_CODE, COPY] {
             controls::show(dialog::item(hwnd, id), view.mine.is_some());
+        }
+        if comes {
+            controls::focus(code);
         }
         // While waiting, a code can still be entered: it gives up the wait and dials. One
         // pairing runs at a time, so while dialling there is nothing more to enter.

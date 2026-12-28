@@ -8,14 +8,16 @@
 //!
 //! Its menu is the core's (`keys::tray`), and the timer's control (`Device::timer_control`)
 //! beside it, as the phones' Quick Settings tile and Control Center have it: Start Timer on what
-//! to work on now, or Stop Timer on the one running.
+//! to work on now, or Stop Timer on the one running, Pause Timer before it.
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use ksni::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
+use lumenna_records::LumennaError;
 use lumenna_records::controls::TimerControl;
+use lumenna_records::words::spoken;
 
 use crate::core::{Event, post};
 
@@ -64,11 +66,11 @@ impl ksni::Tray for Tray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut menu = Vec::new();
-        let mut timer = self.timer.as_ref().map(timer_item);
+        let mut timer = self.timer.iter().flat_map(timer_items);
         for item in &self.items {
             if item.id.is_empty() {
-                // The timer's control goes with the commands, before the first separator.
-                menu.extend(timer.take());
+                // The timer's goes with the commands, before the first separator.
+                menu.extend(timer.by_ref());
                 menu.push(MenuItem::Separator);
                 continue;
             }
@@ -87,18 +89,22 @@ impl ksni::Tray for Tray {
     }
 }
 
-/// The timer's control as an item: what a press does, and what it is about ("Stop Timer,
-/// Write the report"), as the core's lines join a title and its detail; greyed where a press
-/// would do nothing.
-fn timer_item(control: &TimerControl) -> MenuItem<Tray> {
+/// The timer's items: Pause Timer while one runs, then its control, what a press does and what it
+/// is about ("Stop Timer, Write the report"), as the core's lines join a title and its detail;
+/// greyed where a press would do nothing.
+fn timer_items(control: &TimerControl) -> Vec<MenuItem<Tray>> {
+    let item = |label: &str, enabled: bool, press: fn() -> Event| {
+        StandardItem {
+            label: crate::menus::label("timer", label, false),
+            enabled,
+            activate: Box::new(move |_: &mut Tray| post(press())),
+            ..Default::default()
+        }
+        .into()
+    };
     let text = lumenna_app::glance::control_line(control, jiff::Timestamp::now(), false);
-    StandardItem {
-        label: crate::menus::label("timer", &text, false),
-        enabled: control.enabled,
-        activate: Box::new(|_: &mut Tray| post(Event::ToggleTimer)),
-        ..Default::default()
-    }
-    .into()
+    let pause = control.timer.is_some().then(|| item(&crate::words().pause_timer, true, || Event::PauseTimer));
+    pause.into_iter().chain([item(&text, control.enabled, || Event::ToggleTimer)]).collect()
 }
 
 /// Puts the icon in the tray, for as long as the app runs, and keeps its timer control current.
@@ -152,13 +158,28 @@ async fn read() {
 /// and says what it did, or why not.
 pub fn toggle_timer(app: &crate::window::App) {
     let device = Arc::clone(&app.model.device);
+    press(move || device.toggle_timer().map(|change| spoken(&change.announcement, &change.notices)));
+}
+
+/// Pause Timer pressed: pauses the timer running as it is now, the menu being up to two seconds
+/// old, and says what it did, or why not.
+pub fn pause_timer(app: &crate::window::App) {
+    let device = Arc::clone(&app.model.device);
+    press(move || {
+        let sitting = device.timer_control()?.timer.map(|timer| timer.sitting).unwrap_or_default();
+        device.pause_timer(sitting).map(|timer| spoken(&timer.announcement, &timer.notices))
+    });
+}
+
+/// Does what an item of the timer's does off the main thread, and says what came of it.
+fn press(does: impl FnOnce() -> Result<String, LumennaError> + Send + 'static) {
     gtk::glib::spawn_future_local(async move {
-        let done = crate::off_main(move || device.toggle_timer()).await;
+        let done = crate::off_main(does).await;
         let Some(app) = crate::window::app() else { return };
         match done {
-            Ok(change) => {
+            Ok(said) => {
                 app.model.tick();
-                app.say(&lumenna_records::words::spoken(&change.announcement, &change.notices));
+                app.say(&said);
             }
             Err(error) => app.fail(error.message()),
         }

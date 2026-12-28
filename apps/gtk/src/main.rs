@@ -21,6 +21,7 @@ mod completion;
 mod core;
 mod day;
 mod detail;
+mod fields;
 mod help;
 mod menus;
 mod model;

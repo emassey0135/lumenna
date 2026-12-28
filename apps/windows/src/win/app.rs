@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Gdi::{
     COLOR_BTNFACE, CreateFontIndirectW, DeleteObject, GetDC, GetTextMetricsW, HBRUSH, HFONT, LOGFONTW,
     ReleaseDC, SelectObject, TEXTMETRICW,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Controls::{
     ICC_BAR_CLASSES, ICC_DATE_CLASSES, ICC_HOTKEY_CLASS, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
@@ -63,6 +64,7 @@ use super::tray::{self, WM_SHOW_RUNNING, WM_TRAY};
 use super::view::{Metrics, View};
 use super::{a11y, core::sentence};
 use lumenna_records::places::{Place, SidebarGroup};
+use lumenna_records::reminders::ReminderFiring;
 use crate::{keys, profile, speech};
 use lumenna_app::keys::Runs;
 
@@ -131,6 +133,8 @@ pub struct App {
     /// The last turn's sequence and its landing count: focus moves only when the count does.
     seq: Cell<u32>,
     landing: Cell<u32>,
+    /// The app's count of the times a command went somewhere (`ViewModel::went`), as last drawn.
+    went: Cell<u32>,
     /// Whether the app's open question is being asked now.
     asking: Cell<bool>,
     /// The number of the question last asked (`Asking::number`), and whether it has been
@@ -397,6 +401,7 @@ impl App {
             directory,
             seq: Cell::new(0),
             landing: Cell::new(0),
+            went: Cell::new(0),
             asking: Cell::new(false),
             asked: Cell::new(0),
             answered: Cell::new(false),
@@ -536,6 +541,12 @@ impl App {
         // which of its dialogs are open.
         let now = self.crux.view();
         self.follow(now.place.clone());
+        // A command went to a place or a day: focus goes into it, wherever it was.
+        if self.went.replace(now.went) != now.went
+            && let Some(content) = self.content()
+        {
+            controls::focus(content.view().focus_target());
+        }
         self.sidebar.draw(self, &turn.view);
         if self.toolbar.draw(&now.screen_actions) {
             self.layout();
@@ -555,7 +566,7 @@ impl App {
         }
         let form = self.block_form.borrow().clone();
         if let Some(form) = &form {
-            typing |= form.draw(self, now.block_form.as_ref(), still);
+            typing |= form.draw(self, &now, still);
         }
         let screen = self.proposal.borrow().clone();
         if let Some(screen) = &screen {
@@ -572,7 +583,7 @@ impl App {
         // which hides nothing of the window's but takes focus with it.
         let adding = self.quick_add.borrow().clone();
         let added = adding.as_ref().is_some_and(|open| {
-            open.draw(self, now.line.as_ref(), now.add_refused.as_ref());
+            open.draw(self, &now);
             now.line.is_none()
         });
         let open_list = self.reminder_list.borrow().clone();
@@ -627,7 +638,12 @@ impl App {
         if let Some(now) = place
             && self.place_shown().as_ref() != Some(&now)
         {
+            // Focus in the list of a place renamed elsewhere stays in it, by its new name.
+            let had_focus = controls::within(self.panes[1], controls::focused());
             self.present(now);
+            if had_focus && let Some(content) = self.content() {
+                controls::focus(content.view().focus_target());
+            }
         }
     }
 
@@ -670,6 +686,10 @@ impl App {
     /// Does a way in from outside (`lumenna_records::launch`), with the window shown: once the
     /// app is still, so it runs over the store the app has read.
     pub fn launch(&self, id: String) {
+        // Quick add open already is what New Task shows, as it was typed.
+        if let Some(open) = self.quick_add.borrow().clone().filter(|_| id == "new-task") {
+            return open.show();
+        }
         self.show_window();
         *self.launching.borrow_mut() = Some(id);
         unsafe {
@@ -710,7 +730,7 @@ impl App {
         self.detail.draw(&now, &self.crux.lines(), true);
         let form = self.block_form.borrow().clone();
         if let Some(form) = form {
-            form.draw(self, now.block_form.as_ref(), true);
+            form.draw(self, &now, true);
         }
     }
 
@@ -949,7 +969,16 @@ impl App {
     fn setting_changed(&self) {
         // Dark or light, and whether a high-contrast theme came or went.
         if dark::refresh() {
-            dark::window(self.main);
+            // Every window of the app's: a dialog open is not a child of the main one.
+            unsafe extern "system" fn tell(hwnd: HWND, main: LPARAM) -> windows::core::BOOL {
+                if hwnd.0 as isize == main.0 || controls::is_visible(hwnd) {
+                    dark::window(hwnd);
+                }
+                true.into()
+            }
+            unsafe {
+                let _ = EnumThreadWindows(GetCurrentThreadId(), Some(tell), LPARAM(self.main.0 as isize));
+            }
         }
         // Colours' marks in the appearance now, or none under high contrast.
         swatch::redraw_all();
@@ -1017,7 +1046,7 @@ impl App {
         let detail = m.px(340).min(width / 3);
         let middle = (width - sidebar - detail).max(0);
         // The screen's own actions over the list they act on.
-        let bar = self.toolbar.height(m.button).min(body);
+        let bar = self.toolbar.height(middle, m.button).min(body);
         controls::place(self.panes[0], rect(0, 0, sidebar, body));
         controls::place(self.toolbar.hwnd, rect(sidebar, 0, middle, bar));
         controls::place(self.panes[1], rect(sidebar, bar, middle, body - bar));
@@ -1041,7 +1070,8 @@ impl App {
             } else {
                 let _ = ShowWindow(self.main, SW_SHOW);
             }
-            let _ = SetForegroundWindow(self.main);
+            // The dialog open over it, if one is, which has disabled it: focus would be nowhere.
+            let _ = SetForegroundWindow(GetLastActivePopup(self.main));
         }
     }
 
@@ -1064,8 +1094,12 @@ impl App {
 
     /// Quick add, its line the app's (starting with the place shown's own, so a task added while
     /// looking at a project lands in it): from New Task, over the window; or from anywhere — the
-    /// global shortcut, or the notification area's New Task — over whatever is in front.
+    /// global shortcut, or the notification area's New Task — over whatever is in front. Open
+    /// already, it comes to the front as it was typed: a second would take the app's line from it.
     fn quick_add(&self, from_anywhere: bool) {
+        if let Some(open) = self.quick_add.borrow().clone() {
+            return open.show();
+        }
         let owner = (!from_anywhere || controls::is_visible(self.main)).then_some(self.main);
         // The app adds it, holds what it made, and says so.
         quick_add::run(self, owner);
@@ -1105,12 +1139,8 @@ impl App {
     /// Whether focus is in a text field, where the edit commands are the field's own.
     fn editing(&self) -> Option<HWND> {
         let focus = controls::focused();
-        let mut class = [0u16; 16];
-        let length = unsafe { GetClassNameW(focus, &mut class) };
-        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
-        class.eq_ignore_ascii_case("Edit").then_some(focus)
+        controls::class(focus).eq_ignore_ascii_case("Edit").then_some(focus)
     }
-
 
     /// Whether the Task menu acts on a task list's row in hand, rather than the task the details
     /// show (focus is there, or the day or Blocks list is shown).
@@ -1170,6 +1200,7 @@ impl App {
                 return;
             }
             menu::TIMER => return self.toggle_timer(),
+            menu::PAUSE_TIMER => return self.pause_timer(),
             _ => {}
         }
         if let Some(id) = menu::command(number) {
@@ -1190,8 +1221,7 @@ impl App {
             "keyboard-help" => help::show(self.main),
             "about" => self.about(),
             "settings" => settings::show(self, "general"),
-            "devices" => settings::show(self, "devices"),
-            "export-import" => settings::show(self, "export"),
+            "devices" | "export-import" => settings::show(self, keys::settings_page_of(id).unwrap_or("general")),
             "restore-backup" => settings::import(self.main, &super::words().files.restore, &settings::backups()),
             // This device's own backup, into its backups, as the automatic ones are.
             "back-up" => self.back_up(),
@@ -1218,30 +1248,6 @@ impl App {
             },
             // The details' fields as typed, saved as only what changed.
             "save-task" => self.detail.save(self),
-            "go-today" => self.go(Place::Today, true),
-            "go-tasks" => self.go(Place::Tasks, true),
-            "go-blocks" => self.go(Place::Blocks, true),
-            "go-trash" => self.go(Place::Trash, true),
-            "go-history" => self.go(Place::History, true),
-            "go-upcoming" => self.go(Place::Upcoming, true),
-            "go-review" => self.go(Place::Review, true),
-            "go-report" => self.go(Place::Report, true),
-            "new-block" => {
-                // Added where blocks are shown, to land on: the day, or the Blocks list; else
-                // today.
-                if self.day().is_none() && self.blocks().is_none() {
-                    self.go(Place::Today, true);
-                }
-                self.crux.send(ShellEvent::Key(id.to_owned()));
-            }
-            "previous-day" | "next-day" | "go-to-now" | "go-to-day" => {
-                // The app goes to the day from wherever it is, and the window with it.
-                self.crux.send(ShellEvent::Key(id.to_owned()));
-                self.follow_place();
-                if let Some(day) = self.day() {
-                    controls::focus(day.rows.tree.hwnd);
-                }
-            }
             // The details are already the task's own form while focus is there.
             "open-task" | "properties" if in_details => self.open_detail(),
             _ => match keys::what_runs(id) {
@@ -1288,7 +1294,22 @@ impl App {
     /// The tray's timer pressed: the device's own toggle (`Device::toggle_timer`), which stops
     /// the timer running, else starts on what to work on now, its sentence said.
     fn toggle_timer(&self) {
-        match self.device.toggle_timer() {
+        self.changed_outside(self.device.toggle_timer());
+    }
+
+    /// The tray's Pause Timer pressed: the timer running as it is now, its menu having been open.
+    fn pause_timer(&self) {
+        let paused = self.device.timer_control().and_then(|control| {
+            let sitting = control.timer.map(|timer| timer.sitting).unwrap_or_default();
+            let timer = self.device.pause_timer(sitting)?;
+            Ok(Change { announcement: timer.announcement, notices: timer.notices, ..Change::unchanged(String::new()) })
+        });
+        self.changed_outside(paused);
+    }
+
+    /// What a write through the device did, said, the app having taken it in; or why it could not.
+    fn changed_outside(&self, done: Result<Change>) {
+        match done {
             Ok(change) => {
                 self.store_changed();
                 self.say_change(&change);
@@ -1296,7 +1317,6 @@ impl App {
             Err(error) => self.fail(&sentence(&error)),
         }
     }
-
 
     fn on_command(&self, wparam: WPARAM, lparam: LPARAM) {
         let id = controls::low_word(wparam.0);
@@ -1388,7 +1408,7 @@ impl App {
                 // what a press does, beside what it runs or would start, or why nothing would.
                 let timer = self.device.timer_control().ok();
                 let name = timer.as_ref().map(|timer| lumenna_app::glance::control_line(timer, jiff::Timestamp::now(), false));
-                let items = menu::tray(name.as_deref());
+                let items = menu::tray(name.as_deref(), timer.as_ref().is_some_and(|timer| timer.timer.is_some()));
                 let items: Vec<(u16, &str)> = items.iter().map(|(id, text)| (*id, text.as_str())).collect();
                 let popup = menu::popup(&items);
                 if timer.is_some_and(|timer| !timer.enabled) {
@@ -1408,8 +1428,7 @@ impl App {
                 match chosen.and_then(|number| menu::command(number).map(|id| (number, id))) {
                     Some((_, "new-task")) => self.quick_add(true),
                     Some((number, _)) => self.menu_command(number),
-                    None if chosen == Some(menu::TIMER) => self.toggle_timer(),
-                    None => {}
+                    None => chosen.into_iter().for_each(|number| self.menu_command(number)),
                 }
             }
             _ => {}
@@ -1441,13 +1460,21 @@ impl App {
         if self.toasts.is_none() || self.delivering.replace(true) {
             return;
         }
+        let shown = self.toasts.as_ref().map(Toasts::firings).unwrap_or_default();
         let device = Arc::clone(&self.device);
         let window = Poster::new(self.main);
         std::thread::spawn(move || {
+            // First, so what was snoozed and is due again is given, and not taken away.
+            let gone = device.reminders_dealt_with(shown, None).unwrap_or_default();
             // The device's own, as the Mac gives them: it takes the right to give them while no
             // other process has it, and keeps it.
             let due = device.deliver_reminders(None);
-            let then: Then = Box::new(move |app: &App| app.reminders_due(due.ok()));
+            let then: Then = Box::new(move |app: &App| {
+                if let Some(toasts) = &app.toasts {
+                    toasts.withdraw(&gone);
+                }
+                app.reminders_due(due.ok());
+            });
             window.send(WM_THEN, then);
         });
     }
@@ -1466,54 +1493,19 @@ impl App {
         }
     }
 
-    /// A toast answered: one of its buttons, written through the device, or what it is about
-    /// opened.
+    /// A toast answered: one of its buttons, which is the core's to answer
+    /// (`Device::answer_reminder`), or what it is about opened.
     fn reminder_answered(&self, answered: Answered) {
-        let Answered::Button { id, said, firings } = answered else { return self.reminder_opened(answered) };
-        let done: Vec<Result<Change>> = match id.as_str() {
-            "dismiss" => firings.iter().map(|f| self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())).collect(),
-            "snooze" => firings.iter().map(|f| self.device.snooze_reminder(f.key.clone(), f.occurrence.clone(), None)).collect(),
-            "carry" => firings.iter().map(|f| self.device.carry_rest_forward(format!("{}@{}", f.target, f.occurrence))).collect(),
-            // A sitting's time run out: its timer stopped, said as the stop's own sentence, and
-            // the firing dismissed on every device.
-            "stop" => firings
-                .iter()
-                .map(|f| {
-                    let stopped = self.device.stop_timer(f.sitting.clone(), None)?;
-                    self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())?;
-                    Ok(Change::unchanged(stopped.announcement))
-                })
-                .collect(),
-            // The day's energy check-in: low today, said as the host says it, and the firing
-            // dismissed on every device.
-            "low" => firings
-                .iter()
-                .map(|f| {
-                    let said = self.device.check_in_energy("low".to_owned())?;
-                    self.device.dismiss_reminder(f.key.clone(), f.occurrence.clone())?;
-                    Ok(said)
-                })
-                .collect(),
-            // The app's Today with Replan from Now open over it, the window in front: the firing
-            // named as the device delivered it, so the app dismisses its warning once something
-            // is replanned.
-            "replan" => {
-                let Some(firing) = firings.into_iter().next() else { return };
-                self.show_window();
-                let replan = lumenna_app::DueEvent::ReplanFiring { key: firing.key, occurrence: firing.occurrence };
-                return self.crux.send(ShellEvent::Due(replan));
-            }
-            _ => return,
-        };
-        self.store_changed();
-        match done.as_slice() {
-            // One change: its own sentence, else what the core says of the button.
-            [Ok(change)] if !change.announcement.is_empty() => self.say_change(change),
-            _ => match done.iter().find_map(|done| done.as_ref().err()) {
-                Some(error) => self.fail(&sentence(error)),
-                None => self.say(&said),
-            },
+        let Answered::Button { id, firings } = answered else { return self.reminder_opened(answered) };
+        // The app's Today with Replan from Now open over it, the window in front: the firing
+        // named as the device delivered it, so the app dismisses its warning once something
+        // is replanned.
+        if id == "replan" {
+            let Some(ReminderFiring { key, occurrence, .. }) = firings.into_iter().next() else { return };
+            self.show_window();
+            return self.crux.send(ShellEvent::Due(lumenna_app::DueEvent::ReplanFiring { key, occurrence }));
         }
+        self.changed_outside(self.device.answer_reminder(id, firings));
     }
 
     /// A toast's body: the window, at what it is about.

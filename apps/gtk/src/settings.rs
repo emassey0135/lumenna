@@ -20,30 +20,11 @@ use lumenna_app::devices::marked;
 use lumenna_app::{ActingOn, Asks, DevicesEvent, Offered, Side, SettingsEvent, SettingsView};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::fields::{sentence_case, setting_words};
-use lumenna_records::{ActionKind, ExportFormat, Setting, SettingKind};
+use lumenna_records::{ExportFormat, Setting, SettingKind};
 
 use crate::prompts;
 use crate::tree::{Item, Landing, Tree};
 use crate::window::{App, spawn};
-
-/// The pages opened directly.
-#[derive(Clone, Copy)]
-pub enum Page {
-    General,
-    Devices,
-    Export,
-}
-
-impl Page {
-    /// The core's id for it (`SettingsPage::id`).
-    fn id(self) -> &'static str {
-        match self {
-            Self::General => "general",
-            Self::Devices => "devices",
-            Self::Export => "export",
-        }
-    }
-}
 
 /// Each setting's and page button's mnemonic, by key or id: the one thing about them that is
 /// this app's. One missing here, or whose letter its page has used, takes the first letter of
@@ -167,12 +148,13 @@ struct Window {
     /// under them, and what they are.
     store: gtk::Box,
     store_offered: RefCell<(Vec<Offered>, String)>,
-    /// A file chosen to save the next one the app makes into: an export.
-    saving: RefCell<Option<PathBuf>>,
 }
 
 thread_local! {
     static OPEN: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) };
+    /// A file chosen to save the next one the app makes into, an export: kept though Settings
+    /// closes before it is made.
+    static SAVING: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 fn open() -> Option<Rc<Window>> {
@@ -202,21 +184,23 @@ pub fn say(text: &str) -> bool {
 
 /// A file the app made for the person to keep: an export, saved where they chose.
 pub fn save(app: &App, file: &lumenna_app::SaveFile) {
-    let Some(path) = open().and_then(|open| open.saving.take()) else { return };
-    if let Err(error) = std::fs::write(&path, &file.bytes) {
-        prompts::fail(&app.window, &lumenna_app::words::could_not_save(&file_name(&path), &error.to_string()));
+    let Some(path) = SAVING.take() else { return };
+    if let Err(error) = lumenna_ffi::save_file(path.display().to_string(), file.bytes.clone()) {
+        prompts::fail(&app.window, error.message());
     }
 }
 
-/// Opens Settings on a page.
-pub fn show(app: &Rc<App>, page: Page) {
-    let pages = lumenna_records::fields::settings_pages(true, false);
-    let index = pages.iter().position(|shown| shown.id == page.id()).unwrap_or(0);
+/// Opens Settings on the page the core calls `page` (`SettingsPage::id`).
+pub fn show(app: &Rc<App>, page: &str) {
     if let Some(open) = open() {
-        open.tabs.go(index, false);
+        open.tabs.go(open.tabs.ids.iter().position(|id| id == page).unwrap_or(0), false);
         open.window.present();
         return;
     }
+    app.model.send(ShellEvent::Settings(SettingsEvent::Open));
+    // Those this device lists, which the app knows at once; what they hold comes after.
+    let pages = app.model.current().0.settings.map(|settings| settings.pages).unwrap_or_default();
+    let index = pages.iter().position(|shown| shown.id == page).unwrap_or(0);
     let stack = gtk::Stack::new();
     let mut statuses = Vec::new();
     let mut slots = Vec::new();
@@ -248,7 +232,7 @@ pub fn show(app: &Rc<App>, page: Page) {
             if let Some(tabs) = tabs.upgrade() {
                 tabs.settle();
             }
-            if stack.visible_child_name().as_deref() == Some(Page::Devices.id()) {
+            if stack.visible_child_name().as_deref() == Some("devices") {
                 send(ShellEvent::Devices(DevicesEvent::Show));
             }
         });
@@ -331,11 +315,9 @@ pub fn show(app: &Rc<App>, page: Page) {
         devices: devices.unwrap_or_else(|| Rc::new(DevicesPage::empty())),
         store: store.unwrap_or_default(),
         store_offered: RefCell::new((Vec::new(), String::new())),
-        saving: RefCell::new(None),
     });
     OPEN.set(Some(open));
-    app.model.send(ShellEvent::Settings(SettingsEvent::Open));
-    if matches!(page, Page::Devices) {
+    if page == "devices" {
         app.model.send(ShellEvent::Devices(DevicesEvent::Show));
     }
     window.present();
@@ -710,7 +692,7 @@ fn page_buttons(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage, sta
                 }
                 "restore-backup" | "import" => {
                     let (name, files) = (name.clone(), if id == "import" { importable_files() } else { backup_files() });
-                    spawn(async move { import(&window, &name, &files).await });
+                    spawn(async move { import(&window, &name, files).await });
                 }
                 _ => {}
             }
@@ -779,13 +761,11 @@ impl DevicesPage {
         }
     }
 
-    /// Sends `event` for the chosen device (a `Run` of one kind, or a key), held there so what
-    /// it changes lands there. A device without the action (Unpair on this one) is refused by
-    /// the app, which says why.
-    fn act(&self, app: &App, event: ShellEvent) {
+    /// Presses `key` on the chosen device, held there so what it changes lands there. A device
+    /// without its action (Unpair on this one) is refused by the app, which says why.
+    fn press(&self, app: &App, key: &str) {
         let Some(device) = self.list.selected().and_then(|index| self.devices.borrow().get(index).cloned()) else { return };
-        app.model.send(ShellEvent::Hold(Side::Devices, device.node_id.clone()));
-        app.model.send(event);
+        app.model.send(ShellEvent::KeyOn(ActingOn::Held(Side::Devices, device.node_id), key.to_owned()));
     }
 }
 
@@ -816,11 +796,11 @@ fn devices_page(spec: &lumenna_records::fields::SettingsPage) -> Built {
     row.append(&rename);
     row.append(&unpair);
     page.add(&row);
-    for (button, kind) in [(&rename, ActionKind::Rename), (&unpair, ActionKind::Unpair)] {
+    for (button, key) in [(&rename, "rename"), (&unpair, "delete")] {
         let devices = Rc::downgrade(&devices);
         button.connect_clicked(move |_| {
             if let (Some(app), Some(devices)) = (crate::window::app(), devices.upgrade()) {
-                devices.act(&app, ShellEvent::Run(vec![kind]));
+                devices.press(&app, key);
             }
         });
     }
@@ -842,7 +822,7 @@ fn devices_page(spec: &lumenna_records::fields::SettingsPage) -> Built {
                 return glib::Propagation::Proceed;
             }
             if let (Some(app), Some(devices)) = (crate::window::app(), weak.upgrade()) {
-                devices.act(&app, ShellEvent::Key("delete".to_owned()));
+                devices.press(&app, "delete");
             }
             glib::Propagation::Stop
         });
@@ -909,16 +889,13 @@ fn backups(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage) -> Built
 
 /// Reads a file in — a JSON export or a backup, the app tells which by its name — and the app
 /// says what it did.
-pub async fn import(window: &gtk::Window, title: &str, types: &[(String, &str)]) {
-    let filters = gio::ListStore::new::<gtk::FileFilter>();
-    for (name, pattern) in types {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some(name));
-        for pattern in pattern.split(';') {
-            filter.add_pattern(pattern);
-        }
-        filters.append(&filter);
+pub async fn import(window: &gtk::Window, title: &str, (kind, extensions): (&str, &[String])) {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some(kind));
+    for extension in extensions {
+        filter.add_suffix(extension);
     }
+    let filters = gio::ListStore::from_iter([filter]);
     let dialog = gtk::FileDialog::builder().title(title).modal(true).filters(&filters).build();
     let Some(path) = dialog.open_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
     match std::fs::read(&path) {
@@ -935,14 +912,14 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
-/// The kinds a restore opens: backups.
-pub fn backup_files() -> [(String, &'static str); 1] {
-    [(crate::words().backups.clone(), "*.lumbak")]
+/// The kinds a restore opens, by their extensions: backups.
+pub fn backup_files() -> (&'static str, &'static [String]) {
+    (&crate::words().backups, &crate::words().backup_extensions)
 }
 
 /// The kinds an import opens: exports and backups.
-fn importable_files() -> [(String, &'static str); 1] {
-    [(crate::words().importable.clone(), "*.json;*.lumbak")]
+fn importable_files() -> (&'static str, &'static [String]) {
+    (&crate::words().importable, &crate::words().importable_extensions)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -984,8 +961,6 @@ async fn export_to(window: &gtk::Window, format: ExportFormat) {
     let dialog = gtk::FileDialog::builder().title(crate::words().files.export.as_str()).initial_name(&name).modal(true).build();
     // The dialog already asked about replacing a file that was there.
     let Some(path) = dialog.save_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
-    if let Some(open) = open() {
-        *open.saving.borrow_mut() = Some(path);
-    }
+    SAVING.set(Some(path));
     send(ShellEvent::Settings(SettingsEvent::Export(format)));
 }

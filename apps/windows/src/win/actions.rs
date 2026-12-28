@@ -43,7 +43,7 @@ pub fn act_on_row(app: &App, key: &str, action: &Offered) {
 }
 
 /// Whether an action is a task's own form, which is the details pane.
-fn opens_details(action: &Offered) -> bool {
+pub fn opens_details(action: &Offered) -> bool {
     action.asks == Asks::Form && action.subject == Subject::Task && matches!(action.kind, ActionKind::Edit | ActionKind::EditTask)
 }
 
