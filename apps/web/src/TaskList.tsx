@@ -41,10 +41,11 @@ export function TaskList(props: { screen: Screen }) {
   const filterField = useRef<HTMLInputElement>(null);
   const rows = useRows(screen.focus, (id) => items.some((item) => item.key === id));
 
-  // A new place starts from its own query. Compared by what the place is: every turn brings a
-  // new object, and resetting on each put the field back to the app's answer for earlier typing,
-  // losing a key typed since ("@ca" came out "@a").
-  const placeIs = screen.place && placeId(screen.place);
+  // A new place starts from its own query, and so does a saved filter given another. Compared by
+  // what the place is: every turn brings a new object, and resetting on each put the field back to
+  // the app's answer for earlier typing, losing a key typed since ("@ca" came out "@a").
+  const { place } = screen;
+  const placeIs = place && ("query" in place ? `${placeId(place)}:${place.query}` : placeId(place));
   useEffect(() => setFilter(screen.query), [placeIs]);
 
   const nodes = useMemo(() => nest(items, (item) => item.key, (item) => item.row.depth), [items]);
