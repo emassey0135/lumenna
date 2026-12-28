@@ -333,6 +333,8 @@ final class SharedScreensTests: XCTestCase {
     }
 
     func testABlockFormsRefusalIsSaidOnceForEachTimeItIsRefused() throws {
+        // No form opens until the app has read its store.
+        settle { !core.app.view.sidebar.isEmpty }
         core.app.send(.open(.today))
         core.app.send(.block(.new(start: nil, minutes: nil)))
         settle { core.app.view.blockForm != nil }

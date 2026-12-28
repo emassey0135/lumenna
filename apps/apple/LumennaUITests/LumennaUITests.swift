@@ -289,9 +289,7 @@ final class LumennaUITests: XCTestCase {
             XCTFail("no Title field in:\n\(app.debugDescription)")
         }
         filled(title, with: "draft")
-        // A double tap selects the word, so what is typed replaces it wherever the cursor was.
-        title.doubleTap()
-        title.typeText("draft the essay")
+        replace(title, with: "draft the essay")
         app.buttons["Save"].tap()
         goBack()
         XCTAssertTrue(row("draft the essay").waitForExistence(timeout: 5))
@@ -303,9 +301,8 @@ final class LumennaUITests: XCTestCase {
         let title = app.textFields["Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         filled(title, with: "draft")
-        title.doubleTap()
         // Return saves rather than starting a second line.
-        title.typeText("draft the essay\n")
+        replace(title, with: "draft the essay\n")
         XCTAssertEqual(title.value as? String, "draft the essay")
         goBack()
         XCTAssertTrue(row("draft the essay").waitForExistence(timeout: 5))
