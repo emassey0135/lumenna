@@ -142,15 +142,28 @@ final class LumennaMacUITests: XCTestCase {
             // rest are, by where that text is, when it is in the dimmed window behind an open
             // sheet ("No task selected") and not in the sheet.
             if issue.auditType == .contrast, issue.element == nil, sheet.exists,
-               let said = issue.detailedDescription.components(separatedBy: "Contrast failed for ").last
-                   ?? issue.compactDescription.components(separatedBy: "Contrast failed for ").last,
+               let said = self.textJudged(issue.detailedDescription),
                case let saying = NSPredicate(format: "value == %@ OR label == %@", said, said),
                !sheet.staticTexts.matching(saying).firstMatch.exists,
                self.window.staticTexts.matching(saying).firstMatch.exists { return true }
+            // Nor what the open sheet hides: text found in the window right behind it, where the
+            // sheet itself has no such text.
+            if issue.auditType == .contrast, sheet.exists, let element = issue.element, element.elementType == .staticText,
+               case let frame = element.frame, case let said = element.value as? String ?? "",
+               case let words = said.isEmpty ? element.label : said, !words.isEmpty,
+               case let saying = NSPredicate(format: "value == %@ OR label == %@", words, words),
+               !sheet.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame.intersects(frame) }),
+               self.app.windows.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame == frame }) { return true }
             // Contrast is judged on a Retina screen. CI's Mac has a 1x display, where the
             // audit failed plain black labels ("Day", "Kind") on the block form's light grey:
             // text drawn at 1x is mostly antialiased edge, and measures low.
             if issue.auditType == .contrast, (NSScreen.main?.backingScaleFactor ?? 2) < 2 { return true }
+            // The audit misjudges some text in a virtual Mac (macOS 27.3): of the details' labels,
+            // drawn alike at 13 to 1, it failed "Due" and passed "Title", the same ones each run.
+            // So a finding is measured, and stands unless the text as drawn has the 4.5 to 1.
+            // Only a text's own: a row's title would answer for the fainter line beneath it.
+            if issue.auditType == .contrast, let element = issue.element, element.elementType == .staticText,
+               let drawn = self.contrastDrawn(in: element), drawn >= 4.5 { return true }
             // VoiceOver's caption and braille panels float over whatever is beneath them, where
             // the person put them, so text there is judged against the panel. Only contrast,
             // only under a window VoiceOver owns.
@@ -160,6 +173,14 @@ final class LumennaMacUITests: XCTestCase {
             // press (AXPress opens them) but not the audit's question about it; only that
             // finding, only on those.
             if [.popUpButton, .menuButton].contains(issue.element?.elementType), issue.compactDescription == "Action is missing" { return true }
+            // The arrows AppKit draws inside its own date and time fields have no role since
+            // macOS 27.3: only that finding, only on something with no name and no value (the field
+            // and its parts have theirs) in the trailing half of one of those fields.
+            if issue.compactDescription == "Unknown role", let element = issue.element, element.elementType == .other,
+               element.label.isEmpty, (element.value as? String ?? "").isEmpty, case let frame = element.frame,
+               self.app.datePickers.allElementsBoundByIndex.contains(where: {
+                   $0.frame.insetBy(dx: -2, dy: -2).contains(frame) && frame.minX > $0.frame.midX
+               }) { return true }
             // Only that service's window and what fills it, only for having no description.
             if issue.compactDescription == "Element has no description", let frame = issue.element?.frame,
                siriPanels.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) }) { return true }
@@ -168,6 +189,59 @@ final class LumennaMacUITests: XCTestCase {
             return true
         }
         XCTAssertTrue(issues.isEmpty, "\(screen)\n" + issues.joined(separator: "\n"))
+    }
+
+    /// The text a contrast finding names, in either of the audit's sentences: "Contrast failed for
+    /// …", and for a near miss "Contrast is not high enough for … unless font size is larger."
+    private func textJudged(_ description: String) -> String? {
+        for (before, after) in [("Contrast failed for ", ""), ("Contrast is not high enough for ", " unless font size is larger.")]
+        where description.hasPrefix(before) && description.hasSuffix(after) {
+            return String(description.dropFirst(before.count).dropLast(after.count))
+        }
+        return nil
+    }
+
+    /// The contrast of what a text element draws: its commonest colour, the background, against
+    /// the colour furthest from it that covers a hundredth of it, so no stray pixel counts as text.
+    private func contrastDrawn(in element: XCUIElement) -> Double? {
+        guard let image = element.screenshot().image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let (width, height) = (image.width, image.height)
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        // Grouped to the nearest 8 of 256, so one flat colour's slight variations count together;
+        // each group is judged by the mean of the colours really in it.
+        struct Group { var count = 0, red = 0, green = 0, blue = 0 }
+        var groups: [Int: Group] = [:]
+        for pixel in stride(from: 0, to: pixels.count, by: 4) {
+            let (red, green, blue) = (Int(pixels[pixel]), Int(pixels[pixel + 1]), Int(pixels[pixel + 2]))
+            let key = ((red >> 3) << 10) | ((green >> 3) << 5) | (blue >> 3)
+            groups[key, default: Group()].count += 1
+            groups[key]!.red += red
+            groups[key]!.green += green
+            groups[key]!.blue += blue
+        }
+        func luminance(_ group: Group) -> Double {
+            func linear(_ sum: Int) -> Double {
+                let value = Double(sum) / Double(group.count) / 255
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(group.red) + 0.7152 * linear(group.green) + 0.0722 * linear(group.blue)
+        }
+        guard let background = groups.values.max(by: { $0.count < $1.count }) else { return nil }
+        let behind = luminance(background)
+        return groups.values.filter { $0.count * 100 >= width * height }.map { group in
+            let front = luminance(group)
+            return (max(front, behind) + 0.05) / (min(front, behind) + 0.05)
+        }.max()
     }
 
     /// The frames of another process's windows on screen, in the top-left coordinates
@@ -301,6 +375,17 @@ final class LumennaMacUITests: XCTestCase {
         let status = settings.staticTexts["status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5), settings.debugDescription)
         XCTAssertFalse((status.value as? String ?? "").isEmpty, settings.debugDescription)
+        // A Mac never asked, as a fresh virtual one is, asks about local networks now, over the
+        // window and dimming it: answered on the way to the next click.
+        let asked = addUIInterruptionMonitor(withDescription: "Local networks") { prompt in
+            let refuse = prompt.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+            guard refuse.exists else { return false }
+            refuse.click()
+            return true
+        }
+        defer { removeUIInterruptionMonitor(asked) }
+        Thread.sleep(forTimeInterval: 2)
+        status.click()
         try audit("settings, something said", in: settings)
     }
 

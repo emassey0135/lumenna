@@ -91,7 +91,8 @@ final class LumennaWatchUITests: XCTestCase {
         app.buttons["New Task"].firstMatch.tap()
         type("call the bank tomorrow p1", into: app.textFields["Task"])
         let readback = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'priority 1'")).firstMatch
-        XCTAssertTrue(readback.waitForExistence(timeout: 5), "what will be saved is read back first")
+        // Below the screen's edge on the smallest watch, whose list holds only the rows it shows.
+        XCTAssertTrue(readback.waitForExistence(timeout: 5) || reveal(readback).exists, "what will be saved is read back first")
         try audit("quick add")
         reveal(app.buttons["Add"]).tap()
 

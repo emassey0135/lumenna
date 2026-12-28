@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The Mac app's UI tests in a throwaway macOS VM, built here first: run on the Mac in use they
+# take its keyboard and what is in front. No window, no sound, and the VM is deleted after.
+#
+#   apps/apple/test-mac-vm.sh              everything
+#   apps/apple/test-mac-vm.sh -only-testing:LumennaMacUITests/LumennaMacUITests/testX
+#
+# Needs Tart and the tart-xcode-runner plugin (github.com/novotnyllc/tart-xcode-runner), whose
+# script is found in Claude Code's plugins or named by $TART_RUNNER, and its base image,
+# `tart-xcui-base`. The result bundle's path is printed as `results:`.
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$(cd ../.. && pwd)
+runner=${TART_RUNNER:-$(ls -d "$HOME"/.claude/plugins/cache/novotnyllc/tart-xcode-runner/*/skills/tart-xcode-runner/references/tart-runner 2> /dev/null | sort -V | tail -1 || true)}
+[ -x "$runner" ] || { echo "error: no tart-runner; install the tart-xcode-runner plugin or set TART_RUNNER" >&2; exit 1; }
+
+# Signed ad hoc: the VM has no identity, and an unsigned runner hangs before it connects.
+xcodegen > /dev/null
+build=$PWD/build/mac-vm
+mkdir -p "$build"
+if ! xcodebuild -project Lumenna.xcodeproj -scheme LumennaMac -destination 'platform=macOS' \
+  -derivedDataPath "$build" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+  PROVISIONING_PROFILE_SPECIFIER= build-for-testing > "$build/build.log" 2>&1; then
+  grep -E 'error:' "$build/build.log" >&2 || tail -20 "$build/build.log" >&2
+  exit 1
+fi
+(cd "$root" && cargo build --quiet -p lumenna-cli --bin lum)
+
+# What the VM is given: the products, `lum`, and what to run. It copies them to its own disk.
+payload=$(mktemp -d)
+trap 'rm -rf "$payload"' EXIT
+cp -Rc "$build/Build/Products" "$payload/Products"
+cp -c "$root/target/debug/lum" "$payload/lum"
+cat > "$payload/run.sh" <<'GUEST'
+#!/bin/zsh
+# $1 is the checkout the tests were built in: they look for `lum` there, by the path compiled in.
+set -eu
+debug=$1/target/debug; shift
+# The image's own password, for a VM nothing outside it can reach.
+print admin | sudo -S mkdir -p "$debug" 2> /dev/null
+print admin | sudo -S cp lum "$debug/lum" 2> /dev/null
+"$debug/lum" --version
+xcodebuild test-without-building -xctestrun Products/*.xctestrun -destination 'platform=macOS' \
+  -collect-test-diagnostics never -resultBundlePath "$TART_ARTIFACTS/Result.xcresult" \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+  -maximum-test-execution-time-allowance 300 "$@"
+GUEST
+chmod +x "$payload/run.sh"
+
+# Its whole log is in the results; here, how each test went and what a failure said.
+log=$build/test.log
+status=0
+"$runner" run --repo "$payload" -- ./run.sh "$root" "$@" > "$log" 2>&1 || status=$?
+grep -E "^(results|xcresult|error):|^Test Case .*(passed|failed|skipped)|Executed [0-9]+ test" "$log" || tail -20 "$log"
+awk '/\.swift:[0-9]+: error: /{p=1} p&&/^ +t =|^[0-9]{4}-|^Test Case/{p=0} p' "$log"
+exit "$status"

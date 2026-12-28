@@ -517,7 +517,10 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   and gives its name to the form's scroll area. It has to be the hosting view's own
   override; set from outside, it goes on reporting itself as a group.
 - **The pick sheet's cell recolours itself on selection** (`TwoLineCell.backgroundStyle`): the
-  quiet grey fails contrast on the selection highlight.
+  quiet grey fails contrast on the selection highlight. A SwiftUI list's row does it with
+  `.rowDetailColour()` on its second line, never a bare `quietLabel`: in light mode that was near
+  black on the highlight's blue. A plain value in a form is `quietLabel` too, by `Named` on the
+  Mac: the grey `LabeledContent` gives it by itself is under contrast in light mode.
 - **The window's minimum size is set after its content**, or the split view shrinks it to
   almost nothing.
 - **UI tests enter text by pasting** (`enter(_:into:)`): the test Mac runs VoiceOver, and
@@ -527,9 +530,20 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   fail contrast without being what anyone reads. It also skips contrast under VoiceOver's
   own caption and braille panels. Also excused: the Touch Bar, SwiftUI pop-ups' "Action is
   missing" (and a menu button's: the day's Day Actions, which AXPress opens), a "Parent/Child
-  mismatch" with no element, and a contrast finding with no element whose text is in the
-  dimmed window behind an open sheet and not in the sheet.
-- UI tests need macOS to have authorized UI automation for Xcode once.
+  mismatch" with no element, a contrast finding with no element whose text is in the
+  dimmed window behind an open sheet and not in the sheet, or on a text the sheet hides, and
+  "Unknown role" on the arrows AppKit draws within its own date and time fields (macOS 27.3). A
+  contrast finding on one text is measured from its pixels (`contrastDrawn`) and stands only under
+  4.5 to 1: in a virtual Mac the audit fails some labels drawn at 13 to 1.
+- **`apps/apple/test-mac-vm.sh` runs the Mac UI tests in a throwaway macOS VM** (Tart, through the
+  tart-xcode-runner plugin), built here first: about twelve minutes, taking neither the screen nor
+  the keyboard. Use it rather than `xcodebuild test` on a Mac in use. The VM is in light mode at
+  2x, so it judges contrast where CI's 1x display cannot.
+- **Run the watch's UI tests on a simulated watch paired with no phone** (`xcrun simctl create
+  "Lumenna Watch" <type> <runtime>`): Xcode's own come paired, and the phone, which has no Lumenna,
+  has the watch uninstall it some 15 seconds after each install, in the middle of the first test
+  ("Application … is not running", or a field that never comes).
+- UI tests run on the Mac itself need macOS to have authorized UI automation for Xcode once.
 - **What VoiceOver says can be heard without listening**: with "Allow VoiceOver to be
   controlled with AppleScript" on, `tell application "VoiceOver" to return content of last
   phrase` gives the last thing it said. Interact with a list by VO-Shift-Down
