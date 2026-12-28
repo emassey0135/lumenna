@@ -128,7 +128,8 @@ A person chooses between two ways, `PairBy` in the core:
 - **Wait with a Code** (`Invitation::wait`) on one, and its code given to the other
   (`Invitation::join`), on this network or another. It meets only a device that has the code.
 
-The code is a secret of 24 letters, some 98 bits, and the waiting session's key is made from it
+The code is a secret of 24 letters, some 96 bits, with no letter twice running and none of the short
+forms contracted braille would read as a word (`SHORT_FORMS`), and the waiting session's key is made from it
 (`Code::key`): the one joining finds that key and knows it for the code's, and nobody makes the code
 from the key. On one stream, opened by whoever dials, inside a connection both keys authenticate
 (ALPN `lumenna/pair/1`):

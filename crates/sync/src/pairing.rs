@@ -99,7 +99,15 @@ const GROUP: usize = 4;
 /// one cell. A doubled letter does too (`cc`, `ff`), so none follows itself.
 const ALPHABET: &[u8; 18] = b"bcdfgjkmnpqrtvwxyz";
 
-/// The code one device shows and the other is given: some 98 bits nobody else has, good for one
+/// What no code holds: English braille's short forms that these letters write (could, friend, good,
+/// paid, quick, today, tomorrow, tonight, would, itself, your; deceive and receive by their first two
+/// letters; great, myself, rejoice, together). A code typed a cell a letter on a display set to
+/// contracted braille would come out as those words, in some tables in the middle of other letters
+/// too.
+const SHORT_FORMS: [&str; 17] =
+    ["cd", "fr", "gd", "pd", "qk", "td", "tm", "tn", "wd", "xf", "yr", "dc", "rc", "grt", "myf", "rjc", "tgr"];
+
+/// The code one device shows and the other is given: some 96 bits nobody else has, good for one
 /// session.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Code(String);
@@ -134,12 +142,23 @@ pub enum Typed {
 }
 
 impl Code {
-    /// A new one.
+    /// A new one, every code there can be as likely as any other: one that will not do is thrown away
+    /// whole, since changing a letter of it would make its neighbours likelier.
     ///
     /// # Errors
     ///
     /// If there is no randomness to be had.
     pub fn fresh() -> Result<Self> {
+        loop {
+            let letters = Self::letters()?;
+            if !SHORT_FORMS.iter().any(|form| letters.contains(form)) {
+                return Ok(Self(letters));
+            }
+        }
+    }
+
+    /// The letters of one, none twice running.
+    fn letters() -> Result<String> {
         let mut code = String::with_capacity(LETTERS);
         while code.len() < LETTERS {
             for byte in nonce()? {
@@ -152,7 +171,7 @@ impl Code {
                 }
             }
         }
-        Ok(Self(code))
+        Ok(code)
     }
 
     /// Reads one as typed: in either case, in groups or not, whatever stands between them.
@@ -449,12 +468,15 @@ mod tests {
     }
 
     #[test]
-    fn a_code_holds_no_letter_twice_running_and_none_it_should_not() {
-        for _ in 0..200 {
+    fn a_code_is_made_of_its_own_letters_none_twice_running_and_holds_none_of_brailles_short_forms() {
+        for _ in 0..500 {
             let Code(letters) = Code::fresh().unwrap();
             assert_eq!(letters.len(), LETTERS);
             assert!(letters.bytes().all(|letter| ALPHABET.contains(&letter)), "{letters}");
             assert!(letters.as_bytes().windows(2).all(|two| two[0] != two[1]), "{letters}");
+            for form in ["cd", "fr", "gd", "pd", "qk", "wd", "dcv", "rcv", "grt", "rjc", "tgr"] {
+                assert!(!letters.contains(form), "{letters} would be misread as contracted: {form}");
+            }
         }
     }
 
