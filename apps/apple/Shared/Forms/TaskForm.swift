@@ -123,25 +123,34 @@ final class TaskDetailModel: NSObject, ObservableObject {
     /// A field the person changed, to the app.
     private func typed(_ key: String, _ value: String) {
         guard !following, task != nil else { return }
+        onThisTask()
         core.app.send(.details(.field(key: key, value: value)))
     }
 
-    var hasChanges: Bool { core.app.view.details?.dirty == true }
+    /// The app's details are this task's, before anything is done in its form: they go with the row
+    /// in hand, and on the iPad VoiceOver passing over the list beside an open form puts another
+    /// task there, which what is typed, saved or done here would then be done to.
+    private func onThisTask() {
+        core.app.send(.details(.show(id)))
+    }
 
     /// Sends only the fields that changed; the app says if nothing did.
     func save() {
+        onThisTask()
         core.app.send(.details(.save))
     }
 
     /// Runs one of the task's actions, the app's: after Move to Trash the form leaves.
     func run(_ action: LumennaApp.Offered) {
         if action.kind == .delete { trashing = true }
+        onThisTask()
         core.app.act(action, on: .details)
     }
 
     /// The core's command `id` on this task ("mark-done", "put-in-block"), as a key asks, or the
     /// app says why it has none.
     func key(_ id: String) {
+        onThisTask()
         core.app.send(.details(.key(id)))
     }
 

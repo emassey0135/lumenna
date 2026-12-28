@@ -82,4 +82,38 @@ final class TaskFormTests: XCTestCase {
         XCTAssertEqual(saved.title, "water the plants")
         XCTAssertEqual(saved.priority, 2, "what was not typed stays")
     }
+
+    /// The iPad's third column holds a task's form while VoiceOver passes over the list beside it.
+    func testWhatIsDoneInAnOpenFormIsDoneToItsTaskWhateverRowIsInHandBesideIt() throws {
+        core.app.send(.open(.tasks))
+        let other = try XCTUnwrap(core.app.device.addTask(text: "call the bank").task?.id)
+        let model = try form("water plants")
+        let id = try XCTUnwrap(model.task?.id)
+
+        core.app.send(.focus(other))
+        settle { core.app.view.focus == other }
+        XCTAssertEqual(core.app.view.details?.task.id, other, "the app's details follow the row in hand")
+        model.title = "water the plants"
+        settle()
+        core.app.send(.focus(other))
+        settle()
+        model.save()
+        settle()
+        XCTAssertEqual(try core.app.device.showTask(id: id).task.title, "water the plants")
+        XCTAssertEqual(try core.app.device.showTask(id: other).task.title, "call the bank")
+
+        core.app.send(.focus(other))
+        settle()
+        model.toggleDone()
+        settle()
+        XCTAssertTrue(try core.app.device.showTask(id: id).task.state.contains("completed"))
+        XCTAssertFalse(try core.app.device.showTask(id: other).task.state.contains("completed"))
+
+        core.app.send(.focus(other))
+        settle()
+        let trash = try XCTUnwrap(model.task?.offered.first { $0.kind == .delete })
+        model.run(trash)
+        settle()
+        XCTAssertTrue(try core.app.device.listTasks(query: "").rows.contains { $0.id == other }, "the task beside it is not the one trashed")
+    }
 }
