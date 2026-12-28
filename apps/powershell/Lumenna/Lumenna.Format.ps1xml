@@ -55,6 +55,34 @@
       </TableControl>
     </View>
     <View>
+      <Name>Lumenna.Reminder</Name>
+      <ViewSelectedBy>
+        <TypeName>Lumenna.Reminder</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>About</Label></TableColumnHeader>
+          <TableColumnHeader><Label>When</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Time</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Devices</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Own</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Id</Label></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>about</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>words</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>time</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>delivery</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>own</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>id</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+    <View>
       <Name>Lumenna.Filter</Name>
       <ViewSelectedBy>
         <TypeName>Lumenna.Filter</TypeName>

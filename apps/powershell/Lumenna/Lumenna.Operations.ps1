@@ -15,6 +15,7 @@ $script:Operations = [ordered]@{
     'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project' } }
     'list_labels' = @{ Cmdlet = 'Get-LumennaLabel'; Switch = $null; Title = 'List Labels'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
     'list_filters' = @{ Cmdlet = 'Get-LumennaFilter'; Switch = $null; Title = 'List Saved Filters'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
+    'list_reminders' = @{ Cmdlet = 'Get-LumennaReminder'; Switch = $null; Title = 'List Reminders'; Writes = $false; Confirms = $false; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block' } }
     'what_should_i_work_on' = @{ Cmdlet = 'Get-LumennaChoice'; Switch = $null; Title = 'What Should I Work On?'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
     'propose_replan' = @{ Cmdlet = 'Get-LumennaReplan'; Switch = $null; Title = 'Propose a Replan of Today'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
     'timer' = @{ Cmdlet = 'Get-LumennaTimer'; Switch = $null; Title = 'Show the Timer'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
@@ -31,7 +32,12 @@ $script:Operations = [ordered]@{
     'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
-    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
+    'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change Where a Reminder Goes Off'; Writes = $true; Confirms = $false; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'Devices' = 'devices' } }
+    'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
+    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
+    'restore_block_day' = @{ Cmdlet = 'Restore-LumennaBlockDay'; Switch = $null; Title = 'Bring Back a Day of a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
     'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
     'unassign' = @{ Cmdlet = 'Remove-LumennaSitting'; Switch = $null; Title = 'Take a Task out of a Block'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
     'start_timer' = @{ Cmdlet = 'Start-LumennaTimer'; Switch = $null; Title = 'Start a Timer'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
@@ -388,6 +394,50 @@ function Get-LumennaFilter {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'list_filters' $PSBoundParameters
+    }
+}
+
+function Get-LumennaReminder {
+    <#
+    .SYNOPSIS
+    List Reminders
+
+    .DESCRIPTION
+    The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself.
+
+    .PARAMETER Task
+    The task's identifier, for a task's reminders. Give this or `block`, not both.
+
+    .PARAMETER Block
+    The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaReminder is the assistant operation list_reminders (lum assist list_reminders), also found by: reminders, alerts, notifications.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Task,
+
+        [Parameter()]
+        [string]
+        $Block,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'list_reminders' $PSBoundParameters
     }
 }
 
@@ -1058,19 +1108,163 @@ function Set-LumennaProject {
     }
 }
 
+function Add-LumennaReminder {
+    <#
+    .SYNOPSIS
+    Add a Reminder
+
+    .DESCRIPTION
+    Gives a task or a block a reminder of its own. The first it has replaces the defaults it took from settings.
+
+    .PARAMETER When
+    When it goes off: counted from a task's due time ("30m before", "at due", "1h after") or a block's start or end ("5m before start", "at end"), or a day and a time ("tomorrow at 9am"), the only kind for a task with no due date.
+
+    .PARAMETER Task
+    The task's identifier, for a task's reminders. Give this or `block`, not both.
+
+    .PARAMETER Block
+    The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Add-LumennaReminder is the assistant operation add_reminder (lum assist add_reminder), also found by: remind, alert, notify, reminder.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $When,
+
+        [Parameter(ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Task,
+
+        [Parameter()]
+        [string]
+        $Block,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'add_reminder' $PSBoundParameters
+    }
+}
+
+function Set-LumennaReminder {
+    <#
+    .SYNOPSIS
+    Change Where a Reminder Goes Off
+
+    .DESCRIPTION
+    Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.
+
+    .PARAMETER Reminder
+    The identifier of a task's or a block's own reminder, whole, as Get-LumennaReminder gives it.
+
+    .PARAMETER Devices
+    `all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Set-LumennaReminder is the assistant operation edit_reminder (lum assist edit_reminder), also found by: reminder, device, notify, only on.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Reminder,
+
+        [Parameter(Mandatory = $true, Position = 1)]
+        [string]
+        $Devices,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'edit_reminder' $PSBoundParameters
+    }
+}
+
+function Remove-LumennaReminder {
+    <#
+    .SYNOPSIS
+    Remove a Reminder
+
+    .DESCRIPTION
+    Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.
+
+    .PARAMETER Reminder
+    The identifier of a task's or a block's own reminder, whole, as Get-LumennaReminder gives it.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Remove-LumennaReminder is the assistant operation remove_reminder (lum assist remove_reminder), also found by: reminder, stop reminding, delete.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Reminder,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'remove_reminder' $PSBoundParameters
+    }
+}
+
 function Set-LumennaBlock {
     <#
     .SYNOPSIS
     Edit a Block
 
     .DESCRIPTION
-    Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.
+    Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.
 
     .PARAMETER Block
     The block's identifier, as the day or the list of blocks names it.
 
     .PARAMETER Title
     A new title.
+
+    .PARAMETER At
+    A new time to start, such as "9am" or "14:30".
+
+    .PARAMETER Minutes
+    How long it lasts, in minutes.
+
+    .PARAMETER Date
+    For a block that repeats: the one day whose title, time or length changes, the others staying as they are.
+
+    .PARAMETER EveryDay
+    For a block that repeats: true to change every day it happens.
 
     .PARAMETER Colour
     A colour of Lumenna's palette, by name ("teal", "red"), or `none` to take it away. It is drawn beside the name, never in place of it.
@@ -1082,7 +1276,7 @@ function Set-LumennaBlock {
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
 
     .NOTES
-    Set-LumennaBlock is the assistant operation edit_block (lum assist edit_block), also found by: rename, colour, color, emoji, block.
+    Set-LumennaBlock is the assistant operation edit_block (lum assist edit_block), also found by: rename, time, length, longer, shorter, colour, color, emoji, block.
 
     .LINK
     Get-LumennaOperation
@@ -1100,6 +1294,22 @@ function Set-LumennaBlock {
 
         [Parameter()]
         [string]
+        $At,
+
+        [Parameter()]
+        [ValidateRange(0, 2147483647)] [int]
+        $Minutes,
+
+        [Parameter()]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [switch]
+        $EveryDay,
+
+        [Parameter()]
+        [string]
         $Colour,
 
         [Parameter()]
@@ -1113,6 +1323,94 @@ function Set-LumennaBlock {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'edit_block' $PSBoundParameters
+    }
+}
+
+function Skip-LumennaBlockDay {
+    <#
+    .SYNOPSIS
+    Cancel a Day of a Block
+
+    .DESCRIPTION
+    Cancels one day of a block that repeats, every other day staying as it is. Restore-LumennaBlockDay brings it back.
+
+    .PARAMETER Block
+    The block's identifier, as the day or the list of blocks names it.
+
+    .PARAMETER Date
+    The day to cancel, as a person says it ("friday", "2026-11-03").
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Skip-LumennaBlockDay is the assistant operation cancel_block_day (lum assist cancel_block_day), also found by: cancel, skip, day off, block.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Block,
+
+        [Parameter(Mandatory = $true, Position = 1)]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'cancel_block_day' $PSBoundParameters
+    }
+}
+
+function Restore-LumennaBlockDay {
+    <#
+    .SYNOPSIS
+    Bring Back a Day of a Block
+
+    .DESCRIPTION
+    Puts one day of a block that repeats back as its other days are: a day cancelled (Get-LumennaDay lists those), or one whose title, time or length was changed alone.
+
+    .PARAMETER Block
+    The block's identifier, as the day or the list of blocks names it.
+
+    .PARAMETER Date
+    The day to bring back, as a person says it ("friday", "2026-11-03").
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Restore-LumennaBlockDay is the assistant operation restore_block_day (lum assist restore_block_day), also found by: restore, uncancel, bring back, block.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Block,
+
+        [Parameter(Mandatory = $true, Position = 1)]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'restore_block_day' $PSBoundParameters
     }
 }
 

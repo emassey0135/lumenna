@@ -397,7 +397,7 @@ const OPERATIONS: &[Op] = &[
     write("restore_block_day", "Bring Back a Day of a Block", C::Day, &["restore", "uncancel", "bring back", "block"], &[
         BLOCK,
         Param("date", "Day", K::Date, false, "The day to bring back, as a person says it (\"friday\", \"2026-11-03\")."),
-    ], "Puts one day of a block that repeats back as its other days are: a day cancelled (the `day` lists those), or one whose title, time or length was changed alone.").idempotent(),
+    ], "Puts one day of a block that repeats back as its other days are: a day cancelled (`day` lists those), or one whose title, time or length was changed alone.").idempotent(),
     write("assign", "Put a Task in a Block", C::Day, &["schedule", "block", "time block", "plan"], &[
         Param("task", "Task", K::Task, false, "The task's identifier."),
         Param("block", "Block", K::Block, false, "The block's identifier, as the day lists it."),

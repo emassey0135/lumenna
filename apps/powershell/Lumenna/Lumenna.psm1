@@ -17,6 +17,7 @@ $ExecutionContext.SessionState.Module.OnRemove = { Stop-LumennaServers }
 $script:Listings = @{
     rows       = @{ Property = 'rows'; Type = 'Lumenna.Row' }
     filters    = @{ Property = 'filters'; Type = 'Lumenna.Filter' }
+    reminders  = @{ Property = 'reminders'; Type = 'Lumenna.Reminder' }
     choices    = @{ Property = 'choices'; Type = 'Lumenna.Choice' }
     operations = @{ Property = 'operations'; Type = 'Lumenna.Operation' }
 }

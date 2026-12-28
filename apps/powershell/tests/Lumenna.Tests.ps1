@@ -380,6 +380,38 @@ Describe 'Round trips' {
         (Get-LumennaOperation erase_task_permanently).cmdlet | Should -Be 'Remove-LumennaTask -Permanently'
     }
 
+    It 'gives a task and a block reminders, and takes them away down the pipeline' {
+        $task = (Add-LumennaTask 'call the bank tomorrow at 3pm').task.id
+        Add-LumennaTask 'block Writing 9am to 10am every day' | Out-Null
+        (Get-LumennaTask | Add-LumennaReminder '30m before').changed | Should -BeTrue
+        Add-LumennaReminder 'at end' -Block (Get-LumennaBlock).id | Out-Null
+        $set = @(Get-LumennaReminder)
+        $set[0].PSObject.TypeNames[0] | Should -Be 'Lumenna.Reminder'
+        @($set | ForEach-Object { $_.about }) | Should -Be @('call the bank', 'Writing')
+        @(Get-LumennaTask | Get-LumennaReminder | ForEach-Object { $_.words }) | Should -Be @('30 minutes before it is due')
+        Set-LumennaReminder $set[0].id 'only Fridge' -ErrorAction SilentlyContinue -ErrorVariable refused | Out-Null
+        $refused[0].Exception.Message | Should -BeLike '*no device here is called Fridge*'
+        $set | Remove-LumennaReminder -WhatIf
+        @(Get-LumennaReminder).Count | Should -Be 2
+        $set | Remove-LumennaReminder | Out-Null
+        @(Get-LumennaReminder).Count | Should -Be 0
+    }
+
+    It 'changes one day of a block or every day, cancels a day and brings it back' {
+        Add-LumennaTask 'block Writing 9am to 10am every day' | Out-Null
+        $block = (Get-LumennaBlock).id
+        Set-LumennaBlock $block -At 2pm -ErrorAction SilentlyContinue -ErrorVariable refused | Should -BeNullOrEmpty
+        $refused[0].Exception.Message | Should -BeLike '*say which day to change*'
+        Set-LumennaBlock $block -At 2pm -Minutes 30 -Date tomorrow | Out-Null
+        @((Get-LumennaDay -Date tomorrow).blocks)[0].start | Should -Be '14:00'
+        Get-LumennaBlock | Set-LumennaBlock -At 10am -EveryDay | Out-Null
+        @((Get-LumennaDay -Date 'in 2 days').blocks)[0].start | Should -Be '10:00'
+        Get-LumennaBlock | Skip-LumennaBlockDay -Date 'in 2 days' | Out-Null
+        @((Get-LumennaDay -Date 'in 2 days').blocks).Count | Should -Be 0
+        Restore-LumennaBlockDay $block 'in 2 days' | Out-Null
+        @((Get-LumennaDay -Date 'in 2 days').blocks).Count | Should -Be 1
+    }
+
     It 'passes an array in an operation''s arguments as a list, however PowerShell wrapped it' {
         $id = (Add-LumennaTask 'sort the post').task.id
         # As a pipeline hands one over: an array wrapped as a PSObject.

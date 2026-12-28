@@ -41,8 +41,9 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   `-Permanently` erases). The switch's value picks the operation, never the parameter set, which
   `-Permanently:$false` picks too. Nothing else about a cmdlet is decided here.
 - **The record a cmdlet acts on comes down the pipeline by its id**: an operation's first
-  required identifier (a task, sitting, choice or block), or with nothing required its first
-  parameter when that is one (`Stop-LumennaTimer`'s sitting, the timer running when left out),
+  required identifier (a task, sitting, choice, block or reminder), or with none required its first
+  that is one (`Stop-LumennaTimer`'s sitting, the timer running when left out; the task
+  `Add-LumennaReminder` reminds of),
   binds `ValueFromPipelineByPropertyName`, aliased `Id`, so a listing's rows, the day's sittings and What Should I Work On?'s choices pipe
   into what acts on them. No other parameter binds from the pipeline: a row's `title` piped into
   `Set-LumennaTask -Title` would send an unchanged field, which reverts a concurrent edit.
@@ -53,7 +54,8 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   test checks it asks where no one can answer, and that trashing does not. A calling
   function's own `-WhatIf` is read from its session state (`$WhatIfPreference`), since a module's
   functions do not see it and its dry run would write.
-- **A listing's items are written one by one** (`rows`, `filters`, `choices`, `operations`), so
+- **A listing's items are written one by one** (`rows`, `filters`, `reminders`, `choices`,
+  `operations`), so
   the pipeline binds each; anything else is the record whole, without `version` and `result`.
   Each is named `Lumenna.<Kind>` for `Lumenna.Format.ps1xml`. Notices are warnings; a listing's
   announcement and a filter's readback are verbose. Nothing here composes a sentence of its own.

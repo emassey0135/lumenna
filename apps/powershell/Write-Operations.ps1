@@ -103,7 +103,7 @@ $types = @{
     day_plan_sittings = '[psobject[]]'
 }
 $completers = @{ line = 'line'; query = 'filter'; project = 'project'; labels = 'label' }
-$identifiers = @('task', 'sitting', 'choice', 'block')
+$identifiers = @('task', 'sitting', 'choice', 'block', 'series', 'reminder')
 $impacts = @{ None = 0; Low = 1; Medium = 2; High = 3 }
 
 function Get-Impact($op) {
@@ -115,15 +115,17 @@ function Get-Taken($op) {
     @($op.parameters | Where-Object { $_.name -ne 'confirm' })
 }
 
-# What an operation acts on: its first required parameter; with none required, its first when
-# that names a record (a sitting left out meaning the timer running), so a record still pipes in.
+# What an operation acts on: its first required parameter that names a record, else its first
+# that does (a sitting left out meaning the timer running; a reminder's task, beside when it goes
+# off), so a record pipes in; else, with none, its first required one.
 function Get-Acted($op) {
     # Wrapped, since a function's one result comes back unrolled, and strict mode refuses
     # indexing it.
     $taken = @(Get-Taken $op)
     $required = @($taken | Where-Object { -not $_.optional })
+    $records = @($required + $taken | Where-Object { $identifiers -contains $_.kind })
+    if ($records.Count) { return $records[0] }
     if ($required.Count) { return $required[0] }
-    if ($taken.Count -and $identifiers -contains $taken[0].kind) { return $taken[0] }
     $null
 }
 

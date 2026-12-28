@@ -18,6 +18,7 @@
     list_sections            = @{ Cmdlet = 'Get-LumennaSection' }
     list_labels              = @{ Cmdlet = 'Get-LumennaLabel' }
     list_filters             = @{ Cmdlet = 'Get-LumennaFilter' }
+    list_reminders           = @{ Cmdlet = 'Get-LumennaReminder' }
     what_should_i_work_on    = @{ Cmdlet = 'Get-LumennaChoice' }
     propose_replan           = @{ Cmdlet = 'Get-LumennaReplan' }
     timer                    = @{ Cmdlet = 'Get-LumennaTimer' }
@@ -34,7 +35,12 @@
     move_task                = @{ Cmdlet = 'Move-LumennaTask' }
     add_section              = @{ Cmdlet = 'Add-LumennaSection' }
     edit_project             = @{ Cmdlet = 'Set-LumennaProject' }
+    add_reminder             = @{ Cmdlet = 'Add-LumennaReminder' }
+    edit_reminder            = @{ Cmdlet = 'Set-LumennaReminder' }
+    remove_reminder          = @{ Cmdlet = 'Remove-LumennaReminder' }
     edit_block               = @{ Cmdlet = 'Set-LumennaBlock' }
+    cancel_block_day         = @{ Cmdlet = 'Skip-LumennaBlockDay' }
+    restore_block_day        = @{ Cmdlet = 'Restore-LumennaBlockDay' }
     assign                   = @{ Cmdlet = 'Add-LumennaSitting' }
     unassign                 = @{ Cmdlet = 'Remove-LumennaSitting'; Parameters = @{ assignment = 'Sitting' } }
     start_timer              = @{ Cmdlet = 'Start-LumennaTimer'; Parameters = @{ assignment = 'Sitting' } }
