@@ -207,9 +207,9 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                 let expr = if filter.trim().is_empty() { None } else { Some(resolve::query(snapshot, &filter)?) };
                 let length = snapshot
                     .day(day)
-                    .ok()
-                    .and_then(|day| day.into_iter().find(|o| o.series_id == series.id).map(|o| o.duration_mins))
-                    .unwrap_or(series.duration_mins);
+                    .into_iter()
+                    .find(|o| o.series_id == series.id)
+                    .map_or(series.duration_mins, |o| o.duration_mins);
                 let offered = lumenna_core::suggestions::suggest(snapshot, expr.as_ref(), occurrence, length, now, usize::MAX)
                     .into_iter()
                     .filter_map(|suggestion| {
@@ -323,7 +323,7 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
 /// If a block's filter or a day cannot be read.
 pub fn what_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Choices> {
     let mut offered = Vec::new();
-    let (filter, block, left, none) = match where_now(snapshot, now)? {
+    let (filter, block, left, none) = match where_now(snapshot, now) {
         Now::Block(occurrence, left) => {
             let series = snapshot.series.get(&occurrence.series_id);
             let title = series.map(|s| s.title.clone()).unwrap_or_default();

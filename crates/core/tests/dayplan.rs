@@ -42,7 +42,7 @@ impl World {
 
     fn plan(&self, now: &str) -> lumenna_core::dayplan::DayProposal {
         let now = now.parse::<jiff::civil::DateTime>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
-        propose_day(&self.snapshot, date(2026, 5, 6), &now, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new()).unwrap()
+        propose_day(&self.snapshot, date(2026, 5, 6), &now, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new())
     }
 
     fn titles(&self, proposal: &lumenna_core::dayplan::DayProposal, block: SeriesId) -> Vec<String> {
@@ -298,12 +298,12 @@ fn a_bigger_block_that_does_not_take_a_task_does_not_keep_it_out_of_the_one_that
     let now = day.at(8, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
     let filters = BTreeMap::from([(calls, Expr::Predicate(Predicate::Search("call".to_owned())))]);
     let none = BTreeSet::new();
-    let proposal = propose_day(&world.snapshot, day, &now, &filters, &BTreeSet::new(), &none).unwrap();
+    let proposal = propose_day(&world.snapshot, day, &now, &filters, &BTreeSet::new(), &none);
     assert_eq!(world.titles(&proposal, morning), ["Essay"]);
     assert_eq!(proposal.short, [(essay, 60)]);
     // One turned down in the bigger block is out of it the same way.
     let declined = BTreeSet::from([(essay, calls)]);
-    let proposal = propose_day(&world.snapshot, day, &now, &BTreeMap::new(), &BTreeSet::new(), &declined).unwrap();
+    let proposal = propose_day(&world.snapshot, day, &now, &BTreeMap::new(), &BTreeSet::new(), &declined);
     assert_eq!(world.titles(&proposal, morning), ["Essay"]);
 }
 
@@ -318,7 +318,7 @@ fn a_block_the_clocks_change_in_has_the_time_left_that_its_end_reminder_says() {
         let task = world.task("Long", 1, Some(300));
         let now = now.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(zone.clone());
         let none = BTreeSet::new();
-        let proposal = propose_day(&world.snapshot, day, &now, &BTreeMap::new(), &none, &BTreeSet::new()).unwrap();
+        let proposal = propose_day(&world.snapshot, day, &now, &BTreeMap::new(), &none, &BTreeSet::new());
         world.snapshot.series.remove(&night);
         world.snapshot.tasks.remove(&task);
         proposal.sittings.first().map(|s| s.minutes)

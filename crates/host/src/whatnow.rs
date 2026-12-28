@@ -139,7 +139,7 @@ impl Lumenna {
             let task = snapshot.tasks.get(&task_id).ok_or_else(|| LumennaError::new("that task is not here"))?.clone();
             let mut edits = Vec::new();
             let mut world = snapshot.clone();
-            let (block, year, block_title) = match where_now(&snapshot, now)? {
+            let (block, year, block_title) = match where_now(&snapshot, now) {
                 Now::Block(occurrence, _) => {
                     let series = snapshot.series.get(&occurrence.series_id).ok_or_else(|| LumennaError::new("that block is not here"))?;
                     let (block, year) = series.place(occurrence.date);

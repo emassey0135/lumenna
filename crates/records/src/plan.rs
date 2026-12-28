@@ -28,13 +28,14 @@ pub(crate) fn task_title(snapshot: &Snapshot, sitting: &BlockAssignment) -> Stri
 }
 
 /// A day's blocks and what is assigned to them, as it stands at `now`: what a day's screen
-/// shows and `lum plan` says.
+/// shows and `lum plan` says. A block whose days cannot be worked out is not among them, and a
+/// notice names it.
 ///
 /// # Errors
 ///
-/// If a block's rule cannot be expanded.
+/// Never; a `Result` as every listing is.
 pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) -> Result<Plan> {
-    let occurrences = snapshot.day(day)?;
+    let occurrences = snapshot.day(day);
 
     let mut assignment_row = 0;
     let mut blocks = Vec::new();
@@ -152,7 +153,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             crate::words::capitalised(&lumenna_core::time::day_words(day, now.date())),
             count_line(blocks.len(), "block")
         ),
-        notices: Vec::new(),
+        notices: snapshot.unreadable(&(day..=day)).into_iter().map(|series| left_out_words(snapshot, series)).collect(),
         date: day.to_string(),
         count: to_u32(blocks.len()),
         summary: summary(&blocks, overdue, energy),
@@ -167,6 +168,15 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
     let what_now = what_now_offered(snapshot, now);
     crate::actions::fill_plan(&mut plan, &carries, what_now);
     Ok(plan)
+}
+
+/// What a day says of a block left out of it, since no device can work out which days it repeats
+/// on: a rule that does not read, or one begun centuries ago.
+fn left_out_words(snapshot: &Snapshot, series: lumenna_core::id::SeriesId) -> String {
+    format!(
+        "{} is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.",
+        crate::reminders::target_name(snapshot, lumenna_core::model::ReminderTarget::Block(series))
+    )
 }
 
 /// One block series: what an editor starts from.
@@ -385,30 +395,30 @@ pub enum Now {
 }
 
 /// Where `now` falls in its day.
-pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Now> {
+#[must_use]
+pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Now {
     let at = minutes_of(now.time());
-    let mut day = snapshot.day(now.date())?;
+    let mut day = snapshot.day(now.date());
     day.sort_by_key(|o| o.start_time);
     if let Some(current) = day.iter().find(|o| {
         let start = minutes_of(o.start_time);
         start <= at && at < start + i64::from(o.duration_mins)
     }) {
         let left = minutes_of(current.start_time) + i64::from(current.duration_mins) - at;
-        return Ok(Now::Block(current.clone(), u32::try_from(left).unwrap_or(0)));
+        return Now::Block(current.clone(), u32::try_from(left).unwrap_or(0));
     }
     let next = day.iter().map(|o| minutes_of(o.start_time)).filter(|start| *start > at).min();
     // With nothing after, free time runs to the day's end, or past it to midnight.
     let window = minutes_of(snapshot.settings.day_window.1);
     let end = next.unwrap_or(if at < window { window } else { 24 * 60 });
-    Ok(Now::Free(u32::try_from(end - at).unwrap_or(0), next.is_some()))
+    Now::Free(u32::try_from(end - at).unwrap_or(0), next.is_some())
 }
 
 /// Whether today offers the question now: not inside a block that takes no tasks.
 pub fn what_now_offered(snapshot: &Snapshot, now: &ZonedDateTime) -> bool {
     match where_now(snapshot, now) {
-        Ok(Now::Block(occurrence, _)) => occurrence.flags.accepts_tasks,
-        Ok(Now::Free(minutes, _)) => minutes >= SHORTEST_SITTING,
-        Err(_) => false,
+        Now::Block(occurrence, _) => occurrence.flags.accepts_tasks,
+        Now::Free(minutes, _) => minutes >= SHORTEST_SITTING,
     }
 }
 
@@ -433,7 +443,7 @@ pub const WORK_BLOCK_DAYS: u32 = 7;
 ///
 /// # Errors
 ///
-/// If a block's rule cannot be expanded.
+/// Never; a `Result` as every listing is.
 pub fn work_blocks(snapshot: &Snapshot, first: jiff::civil::Date, days: u32, now: &ZonedDateTime) -> Result<WorkBlocks> {
     let days = days.clamp(1, 31);
     let mut blocks = Vec::new();

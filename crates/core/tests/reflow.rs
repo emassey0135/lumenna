@@ -50,7 +50,7 @@ impl World {
     }
 
     fn reflow(&self, now: i64, pins: &[Pin]) -> lumenna_core::reflow::Proposal {
-        propose_reflow(&self.snapshot, &moment(now), DAY_END, pins).unwrap()
+        propose_reflow(&self.snapshot, &moment(now), DAY_END, pins)
     }
 }
 
@@ -165,7 +165,7 @@ fn a_block_pushed_past_midnight_does_not_fit_even_when_the_day_runs_late() {
     world.block("Deep work", BlockKind::Work, 22, 0, 130, false);
     let review = world.block("Review", BlockKind::Work, 23, 30, 30, false);
     // Deep work runs to 00:10, so Review, even shrunk, would start on the next day.
-    let proposal = propose_reflow(&world.snapshot, &moment(at(23, 40)), 26 * 60, &[]).unwrap();
+    let proposal = propose_reflow(&world.snapshot, &moment(at(23, 40)), 26 * 60, &[]);
     assert_eq!(proposal.unplaceable, [review]);
 }
 

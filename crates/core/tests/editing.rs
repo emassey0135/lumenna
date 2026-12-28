@@ -1032,7 +1032,7 @@ fn changing_one_occurrence_moves_that_day_and_leaves_the_rest() {
     let edit = except_occurrence(&world.snapshot, block, date(2026, 5, 6), moved_to(14)).unwrap();
     world.apply(&edit);
 
-    let start = |day| world.snapshot.day(day).unwrap()[0].start_time;
+    let start = |day| world.snapshot.day(day)[0].start_time;
     assert_eq!(start(date(2026, 5, 6)), jiff::civil::time(14, 0, 0, 0));
     assert_eq!(start(date(2026, 5, 7)), jiff::civil::time(9, 0, 0, 0));
 }
@@ -1043,13 +1043,13 @@ fn a_cancelled_occurrence_is_gone_from_its_day_and_can_be_put_back() {
     let block = world.daily_block();
     let day = date(2026, 5, 6);
     world.apply(&except_occurrence(&world.snapshot, block, day, ExceptionAction::Cancelled).unwrap());
-    assert!(world.snapshot.day(day).unwrap().is_empty());
+    assert!(world.snapshot.day(day).is_empty());
 
     // A cancelled occurrence is still one the rule placed there, so it can be changed again.
     assert!(except_occurrence(&world.snapshot, block, day, moved_to(10)).is_ok());
 
     world.apply(&restore_occurrence(&world.snapshot, block, day).unwrap());
-    assert_eq!(world.snapshot.day(day).unwrap().len(), 1);
+    assert_eq!(world.snapshot.day(day).len(), 1);
 }
 
 #[test]
@@ -1072,7 +1072,7 @@ fn a_block_that_happens_once_is_changed_through_the_block_not_an_occurrence() {
     let mut after = before.clone();
     after.title = "Writing".to_owned();
     world.apply(&update_series(before, after));
-    assert_eq!(world.snapshot.day(date(2026, 5, 1)).unwrap()[0].title, "Writing");
+    assert_eq!(world.snapshot.day(date(2026, 5, 1))[0].title, "Writing");
 }
 
 #[test]
@@ -1087,7 +1087,7 @@ fn a_series_change_keeps_what_one_occurrence_overrode() {
     after.title = "Writing".to_owned();
     world.apply(&update_series(before, after));
 
-    let moved = &world.snapshot.day(day).unwrap()[0];
+    let moved = &world.snapshot.day(day)[0];
     assert_eq!(moved.title, "Writing", "the title follows the series");
     assert_eq!(moved.start_time, jiff::civil::time(14, 0, 0, 0), "the time stays overridden");
 }

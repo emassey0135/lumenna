@@ -348,7 +348,7 @@ pub const UPCOMING_DAYS: i16 = 7;
 ///
 /// # Errors
 ///
-/// If a block's repetition cannot be read.
+/// Never; a `Result` as every listing is.
 pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     use lumenna_core::model::Task;
     let today = now.date();
@@ -358,9 +358,16 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     let mut rows: Vec<Row> = Vec::new();
     // Each block's end, by its row's place, set once the rows are numbered.
     let mut ends: Vec<(usize, String)> = Vec::new();
+    // What is left out of the days, said once however many it is left out of.
+    let mut notices: Vec<String> = Vec::new();
     for offset in 0..UPCOMING_DAYS {
         let Some(day) = today.checked_add(jiff::Span::new().days(offset)).ok() else { break };
         let plan = crate::plan::plan(snapshot, day, now)?;
+        for notice in plan.notices {
+            if !notices.contains(&notice) {
+                notices.push(notice);
+            }
+        }
         let mut tasks: Vec<&Task> = open.iter().copied().filter(|t| lumenna_core::when::falls_on(t, day)).collect();
         // A time due that day first, in time order; then the rest most urgent first.
         let urgency = |t: &Task| lumenna_core::urgency::urgency(snapshot, facts, t, now, &snapshot.settings.urgency).score;
@@ -416,6 +423,7 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         format!("{}, {}", count_line(days, "day"), lumenna_core::words::listed(&held))
     };
     listed.empty = "Nothing is coming up.".to_owned();
+    listed.notices = notices;
     for (at, end) in ends {
         if let Some(row) = listed.rows.get_mut(at) {
             row.ends = Some(end);

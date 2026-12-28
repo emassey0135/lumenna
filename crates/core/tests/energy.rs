@@ -64,7 +64,6 @@ impl World {
 
     fn plan(&self) -> lumenna_core::dayplan::DayProposal {
         propose_day(&self.snapshot, DAY, &Self::now("2026-05-06T08:00"), &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new())
-            .unwrap()
     }
 
     fn titles(&self, proposal: &lumenna_core::dayplan::DayProposal, block: SeriesId) -> Vec<String> {
@@ -175,7 +174,7 @@ fn replan_from_now_lightens_a_low_day_the_most_demanding_first() {
     world.assign(essay, morning);
     world.assign(email, morning);
     world.assign(calls, afternoon);
-    let reflow = |world: &World| propose_reflow(&world.snapshot, &World::now("2026-05-06T08:00"), 22 * 60, &[]).unwrap();
+    let reflow = |world: &World| propose_reflow(&world.snapshot, &World::now("2026-05-06T08:00"), 22 * 60, &[]);
     // Not low: nothing leaves, though the day spends more than its usual 120.
     assert!(!reflow(&world).changes.iter().any(|c| matches!(c, Proposed::Lighten { .. })));
     world.low_today();

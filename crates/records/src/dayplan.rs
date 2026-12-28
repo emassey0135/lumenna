@@ -60,9 +60,8 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
             },
         }
     }
-    let proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined)
-        .map_err(|e| LumennaError::new(e.to_string()))?;
-    let occurrences = snapshot.day(day)?;
+    let proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined);
+    let occurrences = snapshot.day(day);
     let mut sittings = Vec::new();
     for planned in &proposal.sittings {
         let series = planned.block.series_id();

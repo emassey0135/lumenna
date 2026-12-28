@@ -131,7 +131,7 @@ impl Lumenna {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
-            let occurrences = snapshot.day(day)?;
+            let occurrences = snapshot.day(day);
             let stale = || LumennaError::new("the day has changed since this was proposed");
             // Only one not begun is ever moved: work logged or a timer started since would go with it.
             let unworked = |a: &BlockAssignment| a.status == AssignmentStatus::Planned && a.accumulated_mins == 0;

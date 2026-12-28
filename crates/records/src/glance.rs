@@ -205,7 +205,7 @@ pub fn watch_tile() -> GlanceWidget {
 /// If a day's blocks cannot be worked out.
 pub fn timeline(snapshot: &Snapshot, now: &ZonedDateTime, until: Timestamp) -> Result<Vec<GlanceMoment>> {
     let last = until.to_zoned_datetime(now.time_zone().clone()).date();
-    let spans = spans(snapshot, now, last)?;
+    let spans = spans(snapshot, now, last);
     let mut changes: BTreeSet<Timestamp> = spans.iter().flat_map(|span| [span.starts, span.ends]).collect();
     let mut day = now.date();
     while let Ok(next) = day.tomorrow() {
@@ -327,11 +327,11 @@ struct Span<'a> {
 /// Every block that can be under way or start from `now` to the end of `last`, as it is lived:
 /// from two days before, for one that runs past midnight in a zone behind this one, to the day
 /// after, for one held to a zone ahead.
-fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Result<Vec<Span<'a>>> {
+fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Vec<Span<'a>> {
     let first = now.date().saturating_sub(jiff::Span::new().days(2));
     let last = last.saturating_add(jiff::Span::new().days(1));
     let mut spans: Vec<Span<'a>> = snapshot
-        .occurrences(&(first..=last))?
+        .occurrences(&(first..=last))
         .into_iter()
         .filter_map(|occurrence| {
             let series = snapshot.series.get(&occurrence.series_id)?;
@@ -341,7 +341,7 @@ fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Result<
         .collect();
     // Stable, so blocks starting together keep the day's order.
     spans.sort_by_key(|span| span.starts);
-    Ok(spans)
+    spans
 }
 
 impl Span<'_> {

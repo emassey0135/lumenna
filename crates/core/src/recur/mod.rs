@@ -456,26 +456,8 @@ fn floor_for(series: &BlockSeries, kind: BlockKind, duration_mins: u32) -> u32 {
 /// identifier — the last two only so that two blocks starting at the same minute have a
 /// stable order rather than one that changes between devices.
 ///
-/// # Errors
-///
-/// If any series' rule cannot be expanded. One bad rule fails the range rather than
-/// silently omitting a block, because a day view missing a meeting is worse than one that
-/// says it could not be built.
-pub fn expand_all(
-    series: &BTreeMap<SeriesId, BlockSeries>,
-    exceptions: &BTreeMap<(SeriesId, civil::Date), crate::model::BlockException>,
-    range: &RangeInclusive<civil::Date>,
-) -> Result<Vec<Occurrence>, RecurError> {
-    let (out, unreadable) = expand_readable(series, exceptions, range);
-    match unreadable.into_iter().next() {
-        Some((_, error)) => Err(error),
-        None => Ok(out),
-    }
-}
-
-/// As [`expand_all`], every series that can be expanded, and apart, each that cannot with
-/// why: for what must go on without one bad rule, such as reminders, where a series no
-/// device can read would otherwise silence every other block's.
+/// Beside them, each series that cannot be expanded and why: one bad rule takes no other block's
+/// days with it, and whoever shows a day says what was left out of it.
 #[must_use]
 pub fn expand_readable(
     series: &BTreeMap<SeriesId, BlockSeries>,

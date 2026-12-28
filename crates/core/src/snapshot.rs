@@ -155,26 +155,24 @@ impl Snapshot {
     /// Expanding on read is what sparse exceptions buy: a daily routine is one
     /// series record and a handful of edits, not a row per day forever.
     ///
-    /// # Errors
-    ///
-    /// If any loaded series carries a rule that cannot be expanded.
-    pub fn occurrences(
-        &self,
-        range: &std::ops::RangeInclusive<civil::Date>,
-    ) -> Result<Vec<crate::recur::Occurrence>, crate::recur::RecurError> {
-        crate::recur::expand_all(&self.series, &self.exceptions, range)
+    /// A block whose days cannot be worked out is left out, never an error: one bad rule would
+    /// take every other block's day with it. What shows a day names it ([`unreadable`](Self::unreadable)).
+    #[must_use]
+    pub fn occurrences(&self, range: &std::ops::RangeInclusive<civil::Date>) -> Vec<crate::recur::Occurrence> {
+        crate::recur::expand_readable(&self.series, &self.exceptions, range).0
     }
 
-    /// Every block occurrence on one day.
-    ///
-    /// # Errors
-    ///
-    /// If any loaded series carries a rule that cannot be expanded.
-    pub fn day(
-        &self,
-        date: civil::Date,
-    ) -> Result<Vec<crate::recur::Occurrence>, crate::recur::RecurError> {
+    /// Every block occurrence on one day. See [`occurrences`](Self::occurrences).
+    #[must_use]
+    pub fn day(&self, date: civil::Date) -> Vec<crate::recur::Occurrence> {
         self.occurrences(&(date..=date))
+    }
+
+    /// The blocks whose days in `range` cannot be worked out: a rule from outside this app that
+    /// does not read, or one begun too long ago to follow.
+    #[must_use]
+    pub fn unreadable(&self, range: &std::ops::RangeInclusive<civil::Date>) -> Vec<crate::id::SeriesId> {
+        crate::recur::expand_readable(&self.series, &self.exceptions, range).1.into_iter().map(|(id, _)| id).collect()
     }
 
     /// How many times a task has been completed.

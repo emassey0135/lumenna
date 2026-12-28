@@ -12,7 +12,7 @@ use jiff::civil::{date, time};
 use lumenna_core::model::{
     BlockException, BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Recurrence,
 };
-use lumenna_core::recur::{Advanced, RecurError, Rule, advance, expand, expand_all};
+use lumenna_core::recur::{Advanced, RecurError, Rule, advance, expand, expand_readable};
 
 fn rule(text: &str) -> Rule {
     Rule::parse(text).unwrap()
@@ -513,7 +513,7 @@ fn a_day_comes_out_in_the_order_it_is_lived() {
     }
 
     let monday = date(2026, 5, 4);
-    let found = expand_all(&series, &BTreeMap::new(), &(monday..=monday)).unwrap();
+    let (found, _) = expand_readable(&series, &BTreeMap::new(), &(monday..=monday));
     assert_eq!(
         found.iter().map(|o| (o.start_time, o.title.as_str())).collect::<Vec<_>>(),
         vec![
@@ -526,7 +526,7 @@ fn a_day_comes_out_in_the_order_it_is_lived() {
 }
 
 #[test]
-fn expand_all_applies_each_series_own_exceptions() {
+fn expanding_a_range_applies_each_series_own_exceptions() {
     let a = work_block(date(2026, 5, 4), Some("FREQ=DAILY"));
     let b = BlockSeries {
         rrule: Some("FREQ=DAILY".to_owned()),
@@ -548,22 +548,26 @@ fn expand_all_applies_each_series_own_exceptions() {
     );
 
     let tuesday = date(2026, 5, 5);
-    let found = expand_all(&series, &exceptions, &(tuesday..=tuesday)).unwrap();
+    let (found, _) = expand_readable(&series, &exceptions, &(tuesday..=tuesday));
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].series_id, b.id);
 }
 
 #[test]
-fn one_bad_rule_fails_the_range_rather_than_hiding_a_block() {
+fn one_bad_rule_hides_no_other_block_and_is_named() {
     let broken = BlockSeries {
         rrule: Some("FREQ=NONSENSE".to_owned()),
         end_date: None,
         ..BlockSeries::one_off("Broken", BlockKind::Work, date(2026, 5, 4), time(9, 0, 0, 0), 60)
             .unwrap()
     };
-    let series: BTreeMap<_, _> = [(broken.id, broken)].into_iter().collect();
+    let sound = BlockSeries::one_off("Sound", BlockKind::Work, date(2026, 5, 4), time(9, 0, 0, 0), 60).unwrap();
+    let (broken_id, sound_id) = (broken.id, sound.id);
+    let mut snapshot = lumenna_core::snapshot::Snapshot::default();
+    snapshot.series = [(broken_id, broken), (sound_id, sound)].into_iter().collect();
     let day = date(2026, 5, 4);
-    assert!(expand_all(&series, &BTreeMap::new(), &(day..=day)).is_err());
+    assert_eq!(snapshot.day(day).iter().map(|o| o.series_id).collect::<Vec<_>>(), [sound_id]);
+    assert_eq!(snapshot.unreadable(&(day..=day)), [broken_id]);
 }
 
 // ---------------------------------------------------------------------------------------

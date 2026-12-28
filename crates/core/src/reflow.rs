@@ -121,16 +121,13 @@ struct Slot {
 
 /// A re-flow of the day it is, from `moment` to `end` (the day window's end, in minutes from
 /// midnight), keeping to `pins`.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
+#[must_use]
 pub fn propose_reflow(
     snapshot: &Snapshot,
     moment: &jiff::ZonedDateTime,
     end: i64,
     pins: &[Pin],
-) -> Result<Proposal, crate::recur::RecurError> {
+) -> Proposal {
     let (day, now) = (moment.date(), minutes(moment.time()));
     let open = |a: &crate::model::BlockAssignment| {
         snapshot.tasks.get(&a.task_id).is_some_and(|t| !t.is_deleted() && !snapshot.is_completed(t))
@@ -141,7 +138,7 @@ pub fn propose_reflow(
         pins.iter().filter_map(|p| if let Pin::Floor(s, m) = p { Some((*s, *m)) } else { None }).collect();
     let staying: BTreeSet<AssignmentId> =
         pins.iter().filter_map(|p| if let Pin::KeepSitting(a) = p { Some(*a) } else { None }).collect();
-    let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
+    let mut occurrences: Vec<Occurrence> = snapshot.day(day);
     occurrences.sort_by_key(|o| (o.start_time, o.series_id));
 
     // The block under way, if any: started, not yet over.
@@ -152,7 +149,7 @@ pub fn propose_reflow(
 
     // A low day is lightened first: what leaves it frees its block's time too.
     let mut lightened: BTreeSet<AssignmentId> = BTreeSet::new();
-    let work = crate::energy::work_mins(snapshot, day)?;
+    let work = crate::energy::work_mins(snapshot, day);
     if let Some(capacity) = crate::energy::capacity(&snapshot.settings, day, work)
         .filter(|c| c.level == Some(crate::energy::Energy::Low))
     {
@@ -337,5 +334,5 @@ pub fn propose_reflow(
         .collect();
     moved.sort_by_key(|(start, _)| *start);
     proposal.changes.extend(moved.into_iter().map(|(_, change)| change));
-    Ok(proposal)
+    proposal
 }

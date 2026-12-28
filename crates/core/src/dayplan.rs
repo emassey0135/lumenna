@@ -10,7 +10,7 @@ use jiff::ZonedDateTime;
 use crate::filter::{Context, Expr};
 use crate::id::{SeriesId, TaskId};
 use crate::model::{AssignmentStatus, BlockRef};
-use crate::recur::{Occurrence, RecurError};
+use crate::recur::Occurrence;
 use crate::snapshot::Snapshot;
 use crate::suggestions::{Reason, remaining, suggest_in};
 
@@ -74,10 +74,7 @@ pub struct DayProposal {
 /// hours are filled first, so demanding work goes there, and their worst last; and the plan
 /// stops before the day's capacity is spent, a sitting of a demanding task counting double and
 /// of a light one half. Rating nothing changes nothing.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
+#[must_use]
 pub fn propose_day(
     snapshot: &Snapshot,
     day: jiff::civil::Date,
@@ -85,8 +82,8 @@ pub fn propose_day(
     filters: &BTreeMap<SeriesId, Expr>,
     excluded: &BTreeSet<TaskId>,
     declined: &BTreeSet<(TaskId, SeriesId)>,
-) -> Result<DayProposal, RecurError> {
-    let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
+) -> DayProposal {
+    let mut occurrences: Vec<Occurrence> = snapshot.day(day);
     occurrences.sort_by_key(|o| (o.start_time, o.series_id));
     let today = now.date();
     let cx = Context::new(snapshot, now);
@@ -116,7 +113,7 @@ pub fn propose_day(
         }
     }
     let facts = snapshot.facts();
-    let work = crate::energy::work_mins(snapshot, day)?;
+    let work = crate::energy::work_mins(snapshot, day);
     let capacity = crate::energy::capacity(&snapshot.settings, day, work);
     let spent = crate::energy::spent(snapshot, day);
     let mut energy_left = capacity.map(|c| c.minutes.saturating_sub(spent));
@@ -253,7 +250,7 @@ pub fn propose_day(
             Some(_) => {}
         }
     }
-    Ok(proposal)
+    proposal
 }
 
 /// What `task` still needs, having had `spent` minutes: what is left of its estimate, or

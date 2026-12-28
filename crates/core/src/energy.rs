@@ -274,12 +274,9 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
 }
 
 /// The length of `day`'s blocks that take tasks, for a low day with no usual amount.
-///
-/// # Errors
-///
-/// If a block's rule cannot be expanded.
-pub fn work_mins(snapshot: &Snapshot, day: civil::Date) -> Result<u32, crate::recur::RecurError> {
-    Ok(crate::time::total_mins(snapshot.day(day)?.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins)))
+#[must_use]
+pub fn work_mins(snapshot: &Snapshot, day: civil::Date) -> u32 {
+    crate::time::total_mins(snapshot.day(day).iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins))
 }
 
 /// Whether a block starting at `start` is in the person's best or worst hours: its own mark,
@@ -302,7 +299,6 @@ pub fn hours_of(snapshot: &Snapshot, block: BlockRef) -> Option<Hours> {
     let date = snapshot.block_date(block)?;
     let start = snapshot
         .day(date)
-        .ok()?
         .into_iter()
         .find(|o| o.series_id == block.series_id())
         .map(|o| o.start_time)

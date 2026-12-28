@@ -46,7 +46,7 @@ fn length_edit(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date, mi
 /// When a day's occurrence of `series` started, and how long it lasts.
 fn occurrence_on(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date) -> Result<(Timestamp, u32)> {
     let occurrence = snapshot
-        .day(day)?
+        .day(day)
         .into_iter()
         .find(|o| o.series_id == series)
         .ok_or_else(|| LumennaError::new("that block does not happen that day"))?;
@@ -139,7 +139,7 @@ impl Lumenna {
             let mut edits = Vec::new();
             let mut ended = None;
             let mut cleared = 0;
-            for occurrence in snapshot.day(day)? {
+            for occurrence in snapshot.day(day) {
                 let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
                 let (start, length) = occurrence_on(&snapshot, series.id, day)?;
                 let end = start.saturating_add(SignedDuration::from_mins(i64::from(length))).unwrap_or(start);

@@ -317,7 +317,7 @@ fn a_routine_begun_last_year_is_still_there_on_new_years_day() {
 
     let mut store = Store::open(&path).unwrap();
     store.load_year(2027).unwrap();
-    let day = store.snapshot().0.day(date(2027, 1, 1)).unwrap();
+    let day = store.snapshot().0.day(date(2027, 1, 1));
     assert_eq!(day.len(), 1, "the routine disappeared at New Year");
     assert_eq!(day[0].series_id, routine.id);
     assert_eq!(
@@ -347,7 +347,7 @@ fn a_store_from_before_the_index_has_its_routines_found() {
     let mut store = Store::open(&path).unwrap();
     assert_eq!(store.documents().recurring_years(), vec![2026]);
     store.load_year(2027).unwrap();
-    assert_eq!(store.snapshot().0.day(date(2027, 2, 1)).unwrap().len(), 1);
+    assert_eq!(store.snapshot().0.day(date(2027, 2, 1)).len(), 1);
 }
 
 #[test]

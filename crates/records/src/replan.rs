@@ -7,7 +7,7 @@ use lumenna_core::reflow::{Pin, Proposed, propose_reflow};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::actions::Choice;
-use crate::error::{LumennaError, Result};
+use crate::error::Result;
 use crate::proposals::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, TimeStyle};
 use crate::resolve;
 use crate::plan::minutes_of;
@@ -87,14 +87,13 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         for floor in &floors {
             pins.push(Pin::Floor(resolve::series_id(snapshot, &floor.block)?, floor.minutes));
         }
-        let day = snapshot.day(now.date())?;
+        let day = snapshot.day(now.date());
         // The day ends at the window's end; once the person has planned past it, at midnight,
         // or later still if a block already runs past that.
         let window = minutes_of(snapshot.settings.day_window.1);
         let last = day.iter().map(|o| minutes_of(o.start_time) + i64::from(o.duration_mins)).max().unwrap_or(0);
         let window_end = if last > window { last.max(24 * 60) } else { window };
-        let proposal = propose_reflow(snapshot, &now, window_end, &pins)
-            .map_err(|e| LumennaError::new(e.to_string()))?;
+        let proposal = propose_reflow(snapshot, &now, window_end, &pins);
         let starts: std::collections::BTreeMap<SeriesId, i64> =
             day.iter().map(|o| (o.series_id, minutes_of(o.start_time))).collect();
         Ok((proposal, window_end, starts))
@@ -273,7 +272,7 @@ fn other_options(
     score: (usize, i64),
 ) -> Result<Vec<ReplanAlternative>> {
     let at = minutes_of(now.time());
-    let mut day = snapshot.day(now.date())?;
+    let mut day = snapshot.day(now.date());
     day.sort_by_key(|o| (o.start_time, o.series_id));
     // Every block not over yet but the one under way, which re-flow keeps as it is: one due
     // to start during it, and run over, is a choice as much as one still to come.

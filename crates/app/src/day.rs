@@ -147,7 +147,8 @@ pub struct DayView {
     pub date: String,
     /// Whether it is today.
     pub today: bool,
-    /// The core's summary: "2 blocks, 3 hours of work, 1 task assigned".
+    /// The core's summary: "2 blocks, 3 hours of work, 1 task assigned", then what the day leaves
+    /// out and why, each a sentence.
     pub summary: String,
     /// The summary as a braille display shows it: "2 blk, 3:00 wrk, 1 tsk".
     pub summary_braille: String,
@@ -220,11 +221,15 @@ pub fn day(plan: &Plan, today: bool, folded: &BTreeSet<String>) -> DayView {
         }
         previous = item.depth;
     }
+    // What the day leaves out is said with what it holds, in the one line every shell shows and says.
+    let noticed = |summary: &str| {
+        crate::screen::said_together(&std::iter::once(summary).chain(plan.notices.iter().map(String::as_str)).collect::<Vec<_>>())
+    };
     DayView {
         date: plan.date.clone(),
         today,
-        summary: plan.summary.clone(),
-        summary_braille: plan.summary_braille.clone(),
+        summary: noticed(&plan.summary),
+        summary_braille: noticed(&plan.summary_braille),
         actions: plan.actions.clone(),
         offered: Vec::new(),
         items,

@@ -407,3 +407,46 @@ fn a_longer_block_already_stored_shows_and_everything_but_its_length_can_be_chan
     elsewhere.import(&path).unwrap();
     assert_eq!(elsewhere.show_block(&id).unwrap().minutes, 7 * 24 * 60);
 }
+
+/// A daily block begun centuries ago, as a year mistyped makes it: further back than a rule is
+/// followed, so none of its days can be worked out.
+fn from_centuries_ago(lumenna: &Lumenna) -> String {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let start = jiff::civil::date(202, 6, 1);
+    let mut old = BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+    old.rrule = Some("FREQ=DAILY".to_owned());
+    old.end_date = None;
+    lumenna.store().write(|docs| docs.put_series(&old, None)).unwrap();
+    old.id.to_string()
+}
+
+#[test]
+fn a_block_whose_days_cannot_be_worked_out_is_named_on_the_day_and_the_rest_is_shown() {
+    let (_directory, lumenna) = open();
+    let old = from_centuries_ago(&lumenna);
+    lumenna.add_block(NewBlock { repeat: Some("every day".to_owned()), minutes: 1440, ..block("Deep work", "work") }).unwrap();
+    let left_out = "Morning is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.";
+
+    for day in ["today", "tomorrow", "yesterday"] {
+        assert_eq!(lumenna.plan(Some(day.to_owned())).unwrap().notices, [left_out], "{day}");
+    }
+    let plan = lumenna.plan(None).unwrap();
+    assert_eq!(plan.blocks.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["Deep work"]);
+
+    // Every other reader of the day goes on without it.
+    lumenna.add_task("Report").unwrap();
+    let upcoming = lumenna.upcoming().unwrap();
+    assert_eq!(upcoming.rows.iter().filter(|r| r.title == "Deep work").count(), 7);
+    assert_eq!(upcoming.notices, [left_out], "once, not once a day");
+    let proposal = lumenna.propose_day_plan(None, lumenna_host::TimeStyle::TwelveHour, lumenna_host::DayPins::default(), None).unwrap();
+    assert!(proposal.sittings.iter().all(|s| s.sentence.contains("Deep work")), "{proposal:?}");
+    lumenna.replan(lumenna_host::TimeStyle::TwelveHour, lumenna_host::ReplanPins::default(), None).unwrap();
+    assert_eq!(lumenna.work_blocks(None, None).unwrap().blocks.len(), 7);
+    assert_eq!(lumenna.glance(1).unwrap()[0].current.as_ref().unwrap().title, "Deep work");
+    assert_eq!(lumenna.search_documents().unwrap().iter().filter(|d| d.title == "Morning").count(), 1, "still found");
+
+    // It is there to delete, and the days are whole again.
+    assert!(lumenna.list_blocks().unwrap().rows.iter().any(|r| r.id.starts_with(&old)));
+    lumenna.delete_block(&old).unwrap();
+    assert!(lumenna.plan(None).unwrap().notices.is_empty());
+}

@@ -41,13 +41,12 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
     let cx = Context::new(snapshot, now);
     let ends = snapshot
         .day(date)
-        .ok()
-        .and_then(|day| day.into_iter().find(|o| o.series_id == series))
+        .into_iter()
+        .find(|o| o.series_id == series)
         .map_or(date.at(23, 59, 0, 0), |o| o.ends());
     let last = date.checked_add(jiff::Span::new().days(DAYS_AHEAD)).unwrap_or(date);
     let mut later: Vec<_> = snapshot
         .occurrences(&(date..=last))
-        .unwrap_or_default()
         .into_iter()
         .filter(|o| o.flags.accepts_tasks && o.starts() >= ends)
         .filter(|o| snapshot.series.get(&o.series_id).is_some_and(|s| s.deleted_at.is_none()))

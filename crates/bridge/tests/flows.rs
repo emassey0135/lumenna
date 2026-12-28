@@ -4626,3 +4626,29 @@ fn a_block_as_long_as_a_length_can_be_is_made_no_longer_and_ends_with_the_day() 
     let left = lumenna.plan(None).unwrap().blocks;
     assert!(left.iter().all(|block| block.duration_mins <= 24 * 60), "each under way ends now: {left:?}");
 }
+
+#[test]
+fn a_block_begun_centuries_ago_is_named_on_today_and_deleted_from_blocks() {
+    use lumenna_core::model::{BlockKind, BlockSeries};
+    let mut app = App::new();
+    let start = jiff::civil::date(202, 6, 1);
+    let old = BlockSeries {
+        rrule: Some("FREQ=DAILY".to_owned()),
+        end_date: None,
+        ..BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap()
+    };
+    let elsewhere = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    elsewhere.store().write(|docs| docs.put_series(&old, None)).unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Today));
+    let day = app.view().day.unwrap();
+    assert_eq!(day.summary, "No blocks. Morning is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.");
+    assert!(day.items.iter().any(|item| item.kind == lumenna_app::day::DayKind::Free || item.kind == lumenna_app::day::DayKind::Now), "the day is shown");
+    app.send(Event::Open(Place::Blocks));
+    assert_eq!(app.titles(), ["Morning"]);
+    app.send(Event::Focus(app.id_of("Morning")));
+    app.send(Event::Key("delete".to_owned()));
+    app.send(Event::Answer(Answer::Yes));
+    app.send(Event::Open(Place::Today));
+    assert_eq!(app.view().day.unwrap().summary, "No blocks");
+}

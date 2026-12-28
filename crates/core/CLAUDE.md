@@ -59,6 +59,10 @@ nothing else.
   occurrence meets a real zone.
 - **An anchor that does not match the rule is not an occurrence** (RFC 5545): "every
   Monday, starting Tuesday" never occurs on its start date.
+- **A block whose days cannot be worked out is left out, never an error** (a rule from outside
+  that does not read, or one begun centuries ago, past `MAX_SEARCH`): `Snapshot::occurrences`
+  returns the rest, `Snapshot::unreadable` the ones left out, and a day's `Plan::notices` names
+  each, said with the day's summary, so it can be found in Blocks and corrected.
 - **`advance` re-anchors the rule** on each completion, because the model keeps only the
   current due date. Exact for `UNTIL` and every `BY*` part, *not* for `COUNT`, which is why
   the caller passes `occurrences_completed`.
