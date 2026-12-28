@@ -111,24 +111,9 @@ final class AppBlockFormModel: ObservableObject {
     /// What changed in `fields`, each to the app by its key in the core's block form.
     private func typed(from old: LumennaApp.BlockFields) {
         guard !following else { return }
-        let new = fields
-        let changes: [(String, String, String)] = [
-            ("title", old.title, new.title),
-            ("kind", old.kind, new.kind),
-            ("accepts_tasks", String(old.acceptsTasks), String(new.acceptsTasks)),
-            ("counts_capacity", String(old.countsCapacity), String(new.countsCapacity)),
-            ("anchored", String(old.anchored), String(new.anchored)),
-            ("repeat", old.repeat, new.repeat),
-            ("until", old.until, new.until),
-            ("min_minutes", old.minMinutes, new.minMinutes),
-            ("task_filter", old.taskFilter, new.taskFilter),
-            ("colour", old.colour, new.colour),
-            ("hours", old.hours, new.hours),
-            ("emoji", old.emoji, new.emoji),
-            ("notes", old.notes, new.notes),
-        ]
-        for (key, before, after) in changes where before != after {
-            send(key, after)
+        let value = { (values: LumennaApp.BlockFields, key: String) in LumennaApp.blockFieldValue(fields: values, date: "", key: key) }
+        for key in shown.map(\.key) where value(old, key) != value(fields, key) {
+            send(key, value(fields, key))
         }
     }
 

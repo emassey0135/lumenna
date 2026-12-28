@@ -36,13 +36,13 @@ final class TaskFormTests: XCTestCase {
         let model = try form("draft")
         settle { model.projects.contains { $0.id == "Work" } }
         XCTAssertEqual(model.projects.map(\.id), ["Inbox", "Work"])
-        model.project = "Work"
+        model["project"] = "Work"
         settle()
         model.save()
         settle()
         let id = try XCTUnwrap(model.task?.id)
         XCTAssertEqual(try core.app.device.showTask(id: id).task.project, "Work")
-        XCTAssertEqual(model.project, "Work", "the form shows what was saved")
+        XCTAssertEqual(model["project"], "Work", "the form shows what was saved")
     }
 
     func testASectionIsChosenFromItsProjectsAndAnotherProjectWithNoneTakesTheFieldAway() throws {
@@ -54,8 +54,8 @@ final class TaskFormTests: XCTestCase {
         let section = try XCTUnwrap(model.form.first { $0.key == "section" }, "a project with a section offers it: \(keys)")
         XCTAssertEqual(keys.firstIndex(of: "section"), keys.firstIndex(of: "project").map { $0 + 1 }, "beside the project")
         XCTAssertEqual(section.options.map(\.id), ["", "Errands"], "No Section first, then the project's")
-        XCTAssertEqual(model.section, "")
-        model.section = "Errands"
+        XCTAssertEqual(model["section"], "")
+        model["section"] = "Errands"
         settle()
         model.save()
         settle()
@@ -63,17 +63,17 @@ final class TaskFormTests: XCTestCase {
         XCTAssertEqual(try core.app.device.showTask(id: id).task.section, "Errands")
 
         // The Inbox has no sections: the app clears the one chosen and the field goes.
-        model.project = "Inbox"
+        model["project"] = "Inbox"
         // The field goes with the view, the value only once the app is still (`fill`), a moment
         // later on a slow runner.
-        settle { !model.form.contains { $0.key == "section" } && model.section.isEmpty }
+        settle { !model.form.contains { $0.key == "section" } && model["section"].isEmpty }
         XCTAssertFalse(model.form.contains { $0.key == "section" })
-        XCTAssertEqual(model.section, "", "the app's cleared section, not the one chosen before")
+        XCTAssertEqual(model["section"], "", "the app's cleared section, not the one chosen before")
     }
 
     func testATitleTypedIsSavedAndNothingElseIsSent() throws {
         let model = try form("water plants tomorrow p2")
-        model.title = "water the plants"
+        model["title"] = "water the plants"
         settle()
         model.save()
         settle()
@@ -93,7 +93,7 @@ final class TaskFormTests: XCTestCase {
         core.app.send(.focus(other))
         settle { core.app.view.focus == other }
         XCTAssertEqual(core.app.view.details?.task.id, other, "the app's details follow the row in hand")
-        model.title = "water the plants"
+        model["title"] = "water the plants"
         settle()
         core.app.send(.focus(other))
         settle()

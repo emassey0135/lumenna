@@ -148,7 +148,7 @@ extension SettingsModel {
     /// Reads a JSON export or a backup in; the core tells them apart.
     func importFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Wording.files.importableExtensions.map { UTType(filenameExtension: $0) ?? .data }
+        panel.allowedContentTypes = Wording.importableExtensions.map { UTType(filenameExtension: $0) ?? .data }
         panel.prompt = Wording.`import`
         panel.message = Wording.files.`import`
         guard let window else { return }
