@@ -9,7 +9,7 @@ import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.Lines
 import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.Shell
-import dev.emassey0135.lumenna.app.brailleMenuBarOffRows
+import dev.emassey0135.lumenna.app.brailleOffTheRows
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Turn
 import dev.emassey0135.lumenna.app.ViewModel
@@ -121,7 +121,7 @@ class AppModel(
      */
     fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>, on: ActingOn?): List<dev.emassey0135.lumenna.app.LetteredMenu> = when (on) {
         ActingOn.Details -> app.brailleOfferedInDetails(0u, bar)
-        ActingOn.ScreenAction, ActingOn.Reminders -> brailleMenuBarOffRows(app.brailleOfferedNow(0u, bar))
+        ActingOn.ScreenAction, ActingOn.Reminders -> brailleOffTheRows(app.brailleOfferedNow(0u, bar))
         else -> app.brailleOfferedNow(0u, bar)
     }
 

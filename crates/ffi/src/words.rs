@@ -160,10 +160,11 @@ pub fn braille_menu_bar_on_row(place: Option<Place>, main: bool, sentence: bool,
     lumenna_app::braille::menu_bar_on_row(place.as_ref(), main, sentence, Some(lumenna_app::braille::RowMenu { title: &title, offered: &offered }))
 }
 
-/// `bar` over one of the screen's own actions listed among its rows (`ActingOn::ScreenAction`,
-/// Home's own), where nothing done to a row is offered (`braille::off_the_rows`).
+/// `bar` without the commands done to a row (`braille::off_the_rows`): for a menu opened with the
+/// cursor on one of the screen's own actions, as Home lists them. What is picked from it is sent
+/// with `ActingOn::ScreenAction`.
 #[export]
-pub fn braille_menu_bar_off_rows(bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+pub fn braille_off_the_rows(bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
     lumenna_app::braille::off_the_rows(bar)
 }
 
