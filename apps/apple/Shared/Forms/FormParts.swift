@@ -90,8 +90,10 @@ struct Named<Control: View>: View {
             control.accessibilityLabel(name)
         }
         #else
+        // The system's own grey for a plain value is under contrast in light mode; this one
+        // reads. Fields, menus and buttons keep their own colours.
         LabeledContent {
-            control.labelsHidden()
+            control.labelsHidden().foregroundStyle(Color.quietLabel)
         } label: {
             Text(name)
         }

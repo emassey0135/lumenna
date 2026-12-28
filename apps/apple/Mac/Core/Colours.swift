@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Whether Increase Contrast is on, which the app's colours follow as the system's do.
 private var increasedContrast: Bool {
@@ -28,5 +29,23 @@ extension NSColor {
 
     private convenience init(_ shade: Shades.RGB) {
         self.init(red: shade.red, green: shade.green, blue: shade.blue, alpha: 1)
+    }
+}
+
+/// The colour of a list row's second line: quiet, or the overdue red, until the row is selected
+/// in the list with focus. The highlight is then the accent's blue, on which the quiet grey was
+/// near black in light mode; the system turns a row's `.primary` text white there, and this too.
+private struct RowDetailColour: ViewModifier {
+    let colour: Color
+    @Environment(\.backgroundProminence) private var prominence
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(colour))
+    }
+}
+
+extension View {
+    func rowDetailColour(_ colour: Color = .quietLabel) -> some View {
+        modifier(RowDetailColour(colour: colour))
     }
 }

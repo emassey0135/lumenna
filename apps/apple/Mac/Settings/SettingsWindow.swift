@@ -182,7 +182,8 @@ struct GeneralSettings: View {
                 ForEach(HotKeys.Kind.allCases, id: \.self) { kind in
                     Named(kind.name) {
                         HStack {
-                            Text(model.shortcutDescription(kind))
+                            // Whole: the buttons squeezed it to "Control-Comma…".
+                            Text(model.shortcutDescription(kind)).fixedSize()
                             Button(words.change + "…") { model.recordShortcut(kind) }
                                 .accessibilityLabel(LumennaApp.changeShortcutFor(name: kind.name))
                             let toggle = HotKeys.shortcut(kind) == nil ? words.turnOn : words.turnOff

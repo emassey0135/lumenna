@@ -217,7 +217,12 @@ struct TaskDetailView: View {
             // the rule it repeats by, what it waits for, and its past, on its own screen only.
             Section {
                 ForEach(model.lines, id: \.key) { line in
-                    LabeledContent(line.label, value: line.value)
+                    // The system's own value grey is under contrast; this one reads.
+                    LabeledContent {
+                        Text(line.value).foregroundStyle(Color.quietLabel)
+                    } label: {
+                        Text(line.label)
+                    }
                 }
             } header: {
                 FormParts.heading(model.words.about)

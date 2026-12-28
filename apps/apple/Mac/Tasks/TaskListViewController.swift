@@ -172,7 +172,7 @@ struct MacTaskListScreen: View {
                     if !detail.isEmpty {
                         Text(detail)
                             .font(.subheadline)
-                            .foregroundStyle(row.row.state.contains("overdue") ? Color.warningLabel : Color.quietLabel)
+                            .rowDetailColour(row.row.state.contains("overdue") ? .warningLabel : .quietLabel)
                     }
                 }
             }

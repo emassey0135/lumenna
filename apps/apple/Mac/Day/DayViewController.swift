@@ -111,7 +111,7 @@ struct MacDayScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.line?.title ?? "").font(row.item.kind == .now ? .headline : .body)
                 if !detail.isEmpty {
-                    Text(detail).font(.subheadline).foregroundStyle(Color.quietLabel)
+                    Text(detail).font(.subheadline).rowDetailColour()
                 }
             }
         }

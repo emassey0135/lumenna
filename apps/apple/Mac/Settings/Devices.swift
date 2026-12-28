@@ -124,7 +124,7 @@ struct DevicesScreen: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text(title)
             if !detail.isEmpty {
-                Text(detail).font(.subheadline).foregroundStyle(Color.quietLabel)
+                Text(detail).font(.subheadline).rowDetailColour()
             }
         }
         // A group named by its whole line, as the task list's rows are.
