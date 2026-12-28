@@ -47,7 +47,7 @@ fn occurrence_on(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date) 
         .day(day)?
         .into_iter()
         .find(|o| o.series_id == series)
-        .ok_or_else(|| LumennaError::new("that block does not happen today"))?;
+        .ok_or_else(|| LumennaError::new("that block does not happen that day"))?;
     let zone = snapshot
         .series
         .get(&series)
@@ -55,6 +55,11 @@ fn occurrence_on(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date) 
         .and_then(|z| z.get().ok())
         .unwrap_or_else(jiff::tz::TimeZone::system);
     Ok((lumenna_core::remind::instant(occurrence.date, occurrence.start_time, &zone), occurrence.duration_mins))
+}
+
+/// The day a block's identifier names, `<series>@<date>`: none for a series alone.
+fn day_named(id: &str) -> Result<Option<jiff::civil::Date>> {
+    id.split_once('@').map(|(_, day)| day.trim().parse().map_err(|_| LumennaError::new(format!("'{day}' is not a day")))).transpose()
 }
 
 fn merged(description: String, edits: Vec<Edit>) -> Edit {
@@ -67,15 +72,22 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If the block is not under way.
+    /// If the block is not under way: not begun, or on another day than today.
     pub fn end_block_now(&self, id: &str) -> Result<Change> {
         let now = Timestamp::now();
+        let not_under_way = || LumennaError::new("that block is not under way");
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
             let day = ZonedDateTime::now().date();
+            if day_named(id)?.is_some_and(|named| named != day) {
+                return Err(not_under_way());
+            }
             let (start, length) = occurrence_on(&snapshot, series, day)?;
+            if start > now {
+                return Err(not_under_way());
+            }
             let ran = u32::try_from(now.duration_since(start).as_mins().max(1)).unwrap_or(1);
             if ran >= length {
                 return Ok(Change::unchanged("it has already ended"));
@@ -88,17 +100,18 @@ impl Lumenna {
         })
     }
 
-    /// Gives the block under way `minutes` more on this day alone.
+    /// Gives a block (`<series>@<date>`, today's where no day is named) `minutes` more on that
+    /// day alone.
     ///
     /// # Errors
     ///
-    /// If the block does not happen today.
+    /// If the block does not happen that day.
     pub fn extend_block(&self, id: &str, minutes: u32) -> Result<Change> {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let series = resolve::series_id(&snapshot, id)?;
-            let day = ZonedDateTime::now().date();
+            let day = day_named(id)?.unwrap_or_else(|| ZonedDateTime::now().date());
             let (_, length) = occurrence_on(&snapshot, series, day)?;
             let change = length_edit(&snapshot, series, day, length + minutes)?;
             let title = snapshot.series.get(&series).map(|s| s.title.clone()).unwrap_or_default();

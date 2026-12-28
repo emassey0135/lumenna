@@ -358,3 +358,18 @@ fn a_change_made_through_the_servers_own_tools_is_told_of_too() {
     let told = mcp.notified(UPDATED, Duration::from_secs(10)).expect("the filter's tasks were told of");
     assert_eq!(told["params"]["uri"], "lumenna://tasks/%40calls", "{told}");
 }
+
+#[test]
+fn a_write_given_a_name_it_does_not_take_is_refused_never_run_on_something_else() {
+    let mut mcp = Mcp::start(true);
+    let (added, _) = mcp.tool("add_task", json!({ "text": "Essay" }));
+    let id = added["affected"]["tasks"][0].as_str().unwrap().to_owned();
+    mcp.tool("start_on", json!({ "choice": &id }));
+    let (running, _) = mcp.tool("timer", json!({}));
+    assert_eq!(running["running"], true, "{running}");
+    let (refused, error) = mcp.tool("stop_timer", json!({ "assigment": "another", "minutes": 0 }));
+    assert!(error, "{refused}");
+    assert!(refused.as_str().unwrap().contains("takes no assigment"), "{refused}");
+    let (running, _) = mcp.tool("timer", json!({}));
+    assert_eq!(running["running"], true, "{running}");
+}

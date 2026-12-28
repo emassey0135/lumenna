@@ -591,3 +591,21 @@ fn a_content_length_past_what_is_read_ends_the_session_without_the_server_fallin
     assert!(server.wait().unwrap().success(), "it ends as the input does, not by aborting");
     assert!(out.contains(r#""id":1"#), "{out}");
 }
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_never_taken_for_one_left_out() {
+    let rpc = Rpc::new();
+    let out = rpc.talk(&[
+        r#"{"jsonrpc":"2.0","id":1,"method":"project.add","params":{"name":"Work"}}"#,
+        r##"{"jsonrpc":"2.0","id":2,"method":"task.add","params":{"text":"Essay #Work"}}"##,
+        r#"{"jsonrpc":"2.0","id":3,"method":"project.rm","params":{"name":"Work","keep_tasks":"true"}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"project.move","params":{"name":"Work","parent":5}}"#,
+        r#"{"jsonrpc":"2.0","id":5,"method":"project.colour","params":{"name":"Work","colour":5}}"#,
+        r#"{"jsonrpc":"2.0","id":6,"method":"task.list","params":{"query":null}}"#,
+    ]);
+    let reply = |id: u32| out.lines().find(|line| line.contains(&format!(r#""id":{id}"#))).unwrap_or_else(|| panic!("{out}")).to_owned();
+    assert!(reply(3).contains("'keep_tasks' must be true or false"), "{out}");
+    assert!(reply(4).contains("'parent' has to be a string"), "{out}");
+    assert!(reply(5).contains("'colour' has to be a string"), "{out}");
+    assert!(reply(6).contains(r#""title":"Essay""#), "null is left out, and nothing was trashed: {out}");
+}

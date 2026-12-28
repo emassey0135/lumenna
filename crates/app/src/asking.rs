@@ -478,7 +478,7 @@ impl Lumenna {
                     model.hold(&key);
                 }
             }
-            For::Nothing | For::Proposal(_) => {}
+            For::Nothing | For::Proposal => {}
         }
         // What it made is what the person works on next.
         if let Some(task) = &change.task {

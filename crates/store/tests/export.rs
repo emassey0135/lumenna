@@ -413,6 +413,7 @@ fn backups_land_in_their_directory_and_are_taken_only_when_due() {
     let dir = tempfile::tempdir().unwrap();
     let policy = backup::Policy {
         directory: dir.path().join("backups"),
+        shared: false,
         keep: 2,
         every: Some(backup::Policy::DEFAULT_EVERY),
     };

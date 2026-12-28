@@ -168,7 +168,7 @@ crosses the FFI.
   in one record**, `lumenna_app::words::ShellWords`, asked for once as it starts in its capitals
   and as it calls itself (`shell_words(capitals, ThisDevice)` over the FFI and the web's core,
   `app.words` over RPC): its panes' and lists' names, its dialogs' buttons, its file dialogs'
-  kinds, a row's hint, a keyboard help's headings, the words of quick add, the details, the
+  kinds with the extensions each admits, a row's hint, a keyboard help's headings, the words of quick add, the details, the
   file and folder dialogs, notifications and the shortcuts from anywhere, and what the device
   calls itself (`this_device`, what it says as `PairingAs`). A word with parts is a function,
   since it is said with them (`could_not_read(what, reason)`, `press_to_add(key)`,
@@ -274,7 +274,7 @@ crosses the FFI.
   menu bar item shows the task, counts down to `runs_out_at` (else up from `counting_from`), and
   offers the core's Pause Timer and Stop Timer (`Device::pause_timer`, `stop_timer` of
   `timer.sitting`). Running out is a reminder (`DueReminder::stop`, `sitting`; no `snooze`),
-  said once where the platform notifies, its Stop Timer pressed as `DueEvent::Press` `stop`.
+  said once where the platform notifies, its Stop Timer answered as any reminder's button.
   Inside the app a sitting's line says what is left, and Time Left (`Key("time-left")`) says the
   timer on request from anywhere.
 - **Energy is the person's, weighed where they gave it** (`core::energy`, `records::energy`): a
@@ -424,7 +424,12 @@ directly (8805659 is the last commit before the move). How the app works inside 
   once the store says so, at the next look for reminders as at the next tick; a summary of what was
   missed refuses Snooze in the core's words. **A button is handed back by its id**
   (`DueEvent::Press { id, button }`, `DueButton::id`): no shell maps `dismiss`, `snooze`, `carry`
-  or `replan` to an event itself. A list of reminders due opening looks back over the last day by
+  or `replan` to an event itself. **A press is one change, wherever it is made**
+  (`Lumenna::answer_reminder(button, firings)`): what the button does with the reminder's dismissal
+  or snooze beside it, so one undo takes both back, and a replan dismisses its warning in the same
+  change (`apply_replan_answering`). A notification's button, pressed without the app, is
+  `Device::answer_reminder` with the button's id and the firings it stands for (`ReminderFiring`,
+  kept with the notification), for every button but Replan. A list of reminders due opening looks back over the last day by
   the app's own clock (`DueEvent::LookBack`), never by the shell's arithmetic.
 - **A braille device's letters are the core's** (`lumenna_app::braille`): a letter per kind of
   action (`action_letter`), per settings page and button (`page_letter`, `button_letter`), per

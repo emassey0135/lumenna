@@ -267,6 +267,7 @@ impl Lumenna {
     pub(crate) fn propose(&self, kind: Kind, model: &mut Screen) -> Command<Effect, Event> {
         model.proposal = Some(Sheet::new(kind));
         model.proposal_made = false;
+        model.replanning.clear();
         self.repropose(None, model)
     }
 
@@ -326,8 +327,8 @@ impl Lumenna {
                 }
                 screen.busy = true;
                 let accepted = screen.checked.iter().enumerate().filter(|(_, on)| **on).map(|(at, _)| at).collect();
-                let now = model.plan_from.clone();
-                let (number, sent) = write(model, HostRequest::Apply { proposal, accepted, now }, For::Proposal(None));
+                let (now, firings) = (model.plan_from.clone(), model.replanning.clone());
+                let (number, sent) = write(model, HostRequest::Apply { proposal, accepted, now, firings }, For::Proposal);
                 if let Some(screen) = &mut model.proposal {
                     screen.applying = Some(number);
                 }
@@ -341,14 +342,12 @@ impl Lumenna {
                 self.repropose(pins, model)
             }
             ProposalEvent::Close => {
-                let applying = screen.applying;
                 model.proposal_made = screen.made;
                 model.proposal = None;
-                // One still being applied dismisses the warning it was opened from once it has.
-                if let Some(writing) = model.under_way.iter_mut().find(|writing| Some(writing.number) == applying) {
-                    writing.what = For::Proposal(model.replanning.take());
-                }
-                render().and(self.replanned(model))
+                // One still being applied dismisses the warning it was opened from all the same:
+                // that is part of what it applies.
+                model.replanning.clear();
+                render()
             }
             ProposalEvent::Replan => Command::done(),
         }
@@ -357,19 +356,14 @@ impl Lumenna {
     pub(crate) fn applied(&self, number: u64, result: Result<Applied, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
             model.take(store);
+            model.drop_acknowledged();
             model.settle();
         }
-        let what = model.answered(number);
+        model.answered(number);
         let Some(screen) = model.proposal.as_mut().filter(|screen| screen.applying == Some(number)) else {
             // Its screen was closed meanwhile, another's perhaps open since: said all the same.
             return match result {
-                Ok(applied) => {
-                    let dealt = match what {
-                        For::Proposal(Some(warning)) => self.dealt_by_replanning(warning, model),
-                        _ => Command::done(),
-                    };
-                    render().and(say(lumenna_records::words::spoken(&applied.announcement, &applied.notices))).and(dealt)
-                }
+                Ok(applied) => render().and(say(lumenna_records::words::spoken(&applied.announcement, &applied.notices))),
                 Err(error) => render().and(say(error.message())),
             };
         };
@@ -377,13 +371,14 @@ impl Lumenna {
         match result {
             Ok(applied) => {
                 screen.made = true;
+                model.replanning.clear();
                 screen.refusal = None;
                 let said = lumenna_records::words::spoken(&applied.announcement, &applied.notices);
                 // Nothing left to propose: the screen closes, saying what was made.
                 if applied.next.is_empty() {
                     model.proposal_made = true;
                     model.proposal = None;
-                    return render().and(say(said)).and(self.replanned(model));
+                    return render().and(say(said));
                 }
                 screen.show(applied.next);
                 render().and(say(said))

@@ -63,6 +63,30 @@ pub struct DueReminder {
     pub low: String,
 }
 
+/// Which firing a reminder's button answers, and what about: what a notification keeps of the
+/// [`DueReminder`] it shows, for a button pressed when the app may not be running
+/// (`Lumenna::answer_reminder`).
+#[boltffi::data]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReminderFiring {
+    /// [`DueReminder::key`].
+    pub key: String,
+    /// [`DueReminder::occurrence`].
+    pub occurrence: String,
+    /// [`DueReminder::target`]: the block Carry Forward carries from. Read for no other button.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// [`DueReminder::sitting`]: the sitting Stop Timer stops. Read for no other button.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sitting: String,
+}
+
+impl From<&DueReminder> for ReminderFiring {
+    fn from(due: &DueReminder) -> Self {
+        Self { key: due.key.clone(), occurrence: due.occurrence.clone(), target: due.target.clone(), sitting: due.sitting.clone() }
+    }
+}
+
 /// What reminders to give now, or over a while.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

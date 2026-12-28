@@ -5,7 +5,6 @@ use lumenna_core::edit::{self, EditError, ProjectDeletion};
 use lumenna_core::id::FilterId;
 use lumenna_core::model::{Label, Project, SavedFilter};
 use lumenna_core::order::OrderKey;
-use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
 use crate::resolve::{self, order_after};
@@ -53,20 +52,22 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If there is no project by the first name, or already one by the second.
+    /// If there is no project by the first name, already one by the second, or it is the Inbox.
     pub fn rename_project(&self, name: &str, to: &str) -> Result<Change> {
         named("project", "a name", to)?;
         self.told(|store| {
             let snapshot = repaired(store);
             let before = resolve::project(&snapshot, name)?.clone();
+            keeps_its_place(&before, "renamed", to != before.name)?;
             if snapshot.project_by_name(to).is_some_and(|other| other.id != before.id) {
                 return Err(LumennaError::new(format!("there is already a project '{to}'")));
             }
+            let said = format!("Renamed {} to {to}", before.name);
             let mut after = before.clone();
             after.name = to.to_owned();
             let change = edit::update_project(before, after);
             store.apply_recorded(&change)?;
-            Ok(Change::announced(format!("Renamed {name} to {to}"), &change))
+            Ok(Change::announced(said, &change))
         })
     }
 
@@ -75,20 +76,18 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If there is no project by that name.
+    /// If there is no project by that name, or it is the Inbox.
     pub fn archive_project(&self, name: &str) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
             let before = resolve::project(&snapshot, name)?.clone();
             let mut after = before.clone();
             after.archived = !before.archived;
-            let archived = after.archived;
+            keeps_its_place(&before, "archived", after.archived)?;
+            let said = format!("{} {}", if after.archived { "Archived" } else { "Unarchived" }, before.name);
             let change = edit::update_project(before, after);
             store.apply_recorded(&change)?;
-            Ok(Change::announced(
-                if archived { format!("Archived {name}") } else { format!("Unarchived {name}") },
-                &change,
-            ))
+            Ok(Change::announced(said, &change))
         })
     }
 
@@ -127,6 +126,8 @@ impl Lumenna {
         self.told(|store| {
             let snapshot = repaired(store);
             let before = resolve::project(&snapshot, name)?.clone();
+            // Said by its name, whatever named it: a row's action names it by its identifier.
+            let name = before.name.clone();
             let mut after = before.clone();
             let Weight::Value { value } = weight else {
                 let project_id = before.id;
@@ -238,7 +239,7 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If there is no label by that name, or no colour of the palette's by that one.
+    /// If there is no label by that name.
     pub fn delete_label(&self, name: &str) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
@@ -301,16 +302,21 @@ impl Lumenna {
     pub fn delete_filter(&self, name: &str) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let target = filter_named(&snapshot, name)?;
+            let target = resolve::filter(&snapshot, name)?;
             let change = edit::trash_filter(&snapshot, target.id)?;
             record_or(store, &change, "that filter is already gone")
         })
     }
 }
 
-/// The saved filter called `name`, ignoring case.
-pub(crate) fn filter_named<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a SavedFilter> {
-    resolve::filter(snapshot, name)
+/// Refuses what would take the Inbox from its name or place: its row offers none of it
+/// (`actions::project`), so whatever did it could not be put back from an app. `done` is what
+/// it would be; `changes` is whether it would be anything else than it is.
+fn keeps_its_place(project: &Project, done: &str, changes: bool) -> Result<()> {
+    if project.is_inbox && changes {
+        return Err(LumennaError::new(format!("the Inbox cannot be {done}")));
+    }
+    Ok(())
 }
 
 impl Lumenna {
@@ -318,12 +324,14 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If either project does not exist, or the move would put a project inside itself.
+    /// If either project does not exist, it is the Inbox, or the move would put a project
+    /// inside itself.
     pub fn move_project(&self, name: &str, parent: Option<String>) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
             let before = resolve::project(&snapshot, name)?.clone();
             let parent = parent.map(|p| resolve::project(&snapshot, &p).map(|p| p.id)).transpose()?;
+            keeps_its_place(&before, "moved", parent != before.parent_id)?;
             // A local move that closes a cycle is a mistake this device can see; merge can
             // still make one, which `repair` handles.
             let mut ancestor = parent;
@@ -437,7 +445,8 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If there is no project by that name, already another by the new one, no colour of the
+    /// If there is no project by that name, already another by the new one, it is the Inbox and
+    /// another name for it is given, no colour of the
     /// palette's by that name, or what is given as its emoji is not one emoji.
     pub fn edit_project(&self, name: &str, to: Option<&str>, colour: Option<&str>, emoji: Option<&str>) -> Result<Change> {
         if let Some(to) = to {
@@ -450,6 +459,7 @@ impl Lumenna {
             let before = resolve::project(&snapshot, name)?.clone();
             let mut after = before.clone();
             if let Some(to) = to {
+                keeps_its_place(&before, "renamed", to != before.name)?;
                 if snapshot.project_by_name(to).is_some_and(|other| other.id != before.id) {
                     return Err(LumennaError::new(format!("there is already a project '{to}'")));
                 }
@@ -479,7 +489,7 @@ impl Lumenna {
     pub fn recolour_filter(&self, name: &str, colour: Option<String>) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let before = live_filter(&snapshot, name)?.clone();
+            let before = resolve::filter(&snapshot, name)?.clone();
             let mut after = before.clone();
             after.color = match colour { Some(name) => lumenna_records::colours::colour_named(&name)?, None => None };
             let change = edit::update_filter(before, after);
@@ -521,7 +531,7 @@ impl Lumenna {
         }
         self.told(|store| {
             let snapshot = repaired(store);
-            let before = live_filter(&snapshot, name)?.clone();
+            let before = resolve::filter(&snapshot, name)?.clone();
             let mut after = before.clone();
             if let Some(rename) = rename {
                 if snapshot.saved_filters.values().any(|f| {
@@ -559,7 +569,7 @@ impl Lumenna {
     pub fn reorder_filter(&self, name: &str, direction: Direction) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let before = live_filter(&snapshot, name)?.clone();
+            let before = resolve::filter(&snapshot, name)?.clone();
             let siblings: Vec<_> = snapshot
                 .saved_filters
                 .values()
@@ -574,10 +584,6 @@ impl Lumenna {
             record(store, &edit::update_filter(before, after))
         })
     }
-}
-
-fn live_filter<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a SavedFilter> {
-    resolve::filter(snapshot, name)
 }
 
 pub(crate) const fn edge(direction: Direction) -> &'static str {

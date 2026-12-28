@@ -3,8 +3,9 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
-use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction};
+use lumenna_core::model::{AssignmentStatus, BlockKind, BlockSeries, ExceptionAction, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
+use lumenna_core::time::minutes_words;
 
 use crate::error::{LumennaError, Result};
 use crate::resolve::{self, block_kind};
@@ -200,8 +201,12 @@ impl Lumenna {
                                 }
                                 after.start_date = first;
                             }
+                            // One that happened once ended on its own day; one that repeated
+                            // already keeps the last day it has.
+                            if before.rrule.is_none() {
+                                after.end_date = None;
+                            }
                             after.rrule = Some(rrule);
-                            after.end_date = None;
                         }
                     }
                     apply_extras(
@@ -437,22 +442,9 @@ impl Lumenna {
             let series =
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?;
 
-            // A one-off block's assignments name only the series, so that moving the block
-            // carries them with it. A repeating block's name the day, and are sharded
-            // by it; a one-off's follow the series' year.
-            let (block_ref, year, day) = if series.is_recurring() {
-                (BlockRef::Occurrence(series_id, day), day.year(), day)
-            } else {
-                (BlockRef::OneOff(series_id), series.start_date.year(), series.start_date)
-            };
-
-            let mut change = edit::assign_task(&snapshot, task_id, block_ref, year)?;
-            if let Some(minutes) = minutes
-                && let Some(edit::Change::Assignment { transition, .. }) = change.changes.first_mut()
-                && let Some(assignment) = transition.after.as_mut()
-            {
-                assignment.planned_mins = Some(minutes);
-            }
+            let (block_ref, year) = series.place(day);
+            let day = block_ref.date().unwrap_or(series.start_date);
+            let change = edit::assign_task_with(&snapshot, task_id, block_ref, year, |sitting| sitting.planned_mins = minutes)?;
             let announcement = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("{} into {}", change.description, series.title)
             } else {
@@ -608,9 +600,9 @@ impl Lumenna {
             store.apply_recorded(&change)?;
             Ok(if elapsed.capped {
                 timer.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} minutes; if \
+                    "that timer ran past the end of its block, so it was capped at {}; if \
                      that is wrong, log the real figure in its place",
-                    elapsed.mins
+                    minutes_words(elapsed.mins)
                 ))
             } else {
                 timer
@@ -629,6 +621,12 @@ impl Lumenna {
     ///
     /// If no assignment matches `assignment`.
     pub fn stop_timer(&self, assignment: &str, minutes: Option<u32>) -> Result<Timer> {
+        self.stop_timer_answering(assignment, minutes, &[])
+    }
+
+    /// [`stop_timer`](Self::stop_timer), answering the reminders `acks` acknowledges in the same
+    /// change: one that is not running any more is still answered.
+    pub(crate) fn stop_timer_answering(&self, assignment: &str, minutes: Option<u32>, acks: &[ReminderAck]) -> Result<Timer> {
         let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
@@ -652,7 +650,7 @@ impl Lumenna {
                 let change = edit::log_minutes(&snapshot, id, year, minutes)?;
                 if change.is_empty() {
                     return Ok(timer(
-                        format!("{minutes} minutes were already logged"),
+                        format!("{} {} already logged", minutes_words(minutes), if minutes == 1 { "was" } else { "were" }),
                         false,
                         minutes,
                         false,
@@ -674,7 +672,9 @@ impl Lumenna {
                 });
 
             let (change, elapsed) = edit::stop_timer(&snapshot, id, year, cap, &now)?;
-            if change.is_empty() {
+            let stopped = !change.is_empty();
+            store.apply_recorded(&crate::reminders::answering(&snapshot, change, acks))?;
+            if !stopped {
                 return Ok(timer(
                     format!(
                         "that timer is not running; {} logged",
@@ -685,17 +685,16 @@ impl Lumenna {
                     elapsed.capped,
                 ));
             }
-            store.apply_recorded(&change)?;
 
             let stopped =
-                timer(format!("Logged {} minutes", elapsed.mins), true, elapsed.mins, elapsed.capped);
+                timer(format!("Logged {}", minutes_words(elapsed.mins)), true, elapsed.mins, elapsed.capped);
             Ok(if elapsed.capped {
                 // Recorded so the sitting is not lost, and said so that it can be replaced
                 // with the real figure.
                 stopped.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} \
-                     minutes; if that is wrong, log the real figure in its place",
-                    elapsed.mins
+                    "that timer ran past the end of its block, so it was capped at {}; \
+                     if that is wrong, log the real figure in its place",
+                    minutes_words(elapsed.mins)
                 ))
             } else {
                 stopped

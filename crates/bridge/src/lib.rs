@@ -146,36 +146,14 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         }
         HostRequest::Devices => HostAnswer::Devices(lumenna.devices()),
         HostRequest::RemindersDue { since, now } => HostAnswer::Found(lumenna.reminders_due(since, now), after()),
-        HostRequest::Dismiss(firings) => wrote(each(&firings, |(key, occurrence)| lumenna.dismiss_reminder(key.clone(), occurrence.clone()))),
-        HostRequest::Snooze(firings) => wrote(each(&firings, |(key, occurrence)| lumenna.snooze_reminder(key.clone(), occurrence.clone(), None))),
-        HostRequest::CarryForward { block, firings } => wrote(lumenna.carry_rest_forward(&block).and_then(|carried| {
-            each(&firings, |(key, occurrence)| lumenna.dismiss_reminder(key.clone(), occurrence.clone()))?;
-            Ok(carried)
-        })),
-        HostRequest::StopTimer { sitting, firings } => wrote({
-            let stop = lumenna_records::Action::new(
-                lumenna_records::ActionKind::StopTimer,
-                lumenna_records::Subject::Sitting,
-                "Stop Timer",
-                sitting,
-            );
-            lumenna.act(stop, lumenna_records::actions::Answer::Yes)
-        }
-        .and_then(|stopped| {
-            each(&firings, |(key, occurrence)| lumenna.dismiss_reminder(key.clone(), occurrence.clone()))?;
-            Ok(stopped)
-        })),
-        HostRequest::CheckIn { level, firings } => wrote(lumenna.check_in_energy(&level, None).and_then(|said| {
-            each(&firings, |(key, occurrence)| lumenna.dismiss_reminder(key.clone(), occurrence.clone()))?;
-            Ok(said)
-        })),
+        HostRequest::AnswerReminder { button, firings } => wrote(lumenna.answer_reminder(&button, &firings)),
         HostRequest::Undo => wrote(lumenna.undo()),
         HostRequest::Redo => wrote(lumenna.redo()),
-        HostRequest::Apply { proposal, accepted, now } => {
+        HostRequest::Apply { proposal, accepted, now, firings } => {
             let applied = match proposal {
                 Proposal::Replan(replan) => {
                     let changes = accepted.iter().filter_map(|at| replan.changes.get(*at).cloned()).collect();
-                    lumenna.apply_replan(replan, changes, now.clone()).map(|made| Applied {
+                    lumenna.apply_replan_answering(replan, changes, now.clone(), &firings).map(|made| Applied {
                         announcement: made.announcement,
                         notices: made.notices,
                         next: Proposal::Replan(made.next),
@@ -194,19 +172,6 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         }
     }
 }
-
-/// Runs `one` over every firing, answering with the last change: what a summary's Dismiss says.
-fn each(
-    firings: &[(String, String)],
-    one: impl Fn(&(String, String)) -> lumenna_host::Result<lumenna_records::Change>,
-) -> lumenna_host::Result<lumenna_records::Change> {
-    let mut last = lumenna_records::Change::unchanged("");
-    for firing in firings {
-        last = one(firing)?;
-    }
-    Ok(last)
-}
-
 
 /// The store's work under way: what has been handed to the [`StoreWorker`] and not yet answered.
 /// The app is still when it is none: everything an event led to has been drawn and said, but for

@@ -112,16 +112,16 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
             found.push(task_document(snapshot, &facts, task, now));
         }
     }
-    for project in snapshot.projects.values().filter(|p| !p.archived && !p.is_inbox) {
+    for project in snapshot.projects.values().filter(|p| p.deleted_at.is_none() && !p.archived && !p.is_inbox) {
         found.push(named(SearchKind::Project, "project", &project.name, "Project"));
     }
-    for label in snapshot.labels.values() {
+    for label in snapshot.labels.values().filter(|l| l.deleted_at.is_none()) {
         found.push(named(SearchKind::Label, "label", &label.name, "Label"));
     }
-    for filter in snapshot.saved_filters.values() {
+    for filter in snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()) {
         found.push(SearchDocument { line: filter.query.clone(), ..named(SearchKind::Filter, "filter", &filter.name, "") });
     }
-    for series in snapshot.series.values() {
+    for series in snapshot.series.values().filter(|s| s.deleted_at.is_none()) {
         let id = format!("block:{}", series.id);
         // How long it runs, which needs no clock: a time of day is the platform's to say.
         let line = crate::words::duration(series.duration_mins);
@@ -263,5 +263,32 @@ mod tests {
         let titles: Vec<&str> = named.iter().map(|d| d.title.as_str()).collect();
         assert_eq!(titles, ["Buy milk", "Call the bank"], "in the order named, done ones too");
         assert!(named[0].task.as_ref().unwrap().done);
+    }
+
+    #[test]
+    fn what_was_deleted_is_never_found() {
+        use lumenna_core::id::FilterId;
+        use lumenna_core::model::{BlockKind, BlockSeries, Label, SavedFilter};
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let deleted_at = Some(now.timestamp());
+        let mut snapshot = Snapshot::default();
+        let mut project = Project::new("Errands project", OrderKey::middle());
+        let mut label = Label::new("errands", OrderKey::middle());
+        let mut filter =
+            SavedFilter { id: FilterId::new(), name: "Errands filter".to_owned(), query: "p1".to_owned(), order: OrderKey::middle(), color: None, deleted_at: None };
+        let mut series = BlockSeries::one_off("Errands block", BlockKind::Work, now.date(), jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+        let found = |snapshot: &Snapshot| results(snapshot, "errands", &now).unwrap().len();
+        let hold = |snapshot: &mut Snapshot, project: &Project, label: &Label, filter: &SavedFilter, series: &BlockSeries| {
+            snapshot.projects.insert(project.id, project.clone());
+            snapshot.labels.insert(label.id, label.clone());
+            snapshot.saved_filters.insert(filter.id, filter.clone());
+            snapshot.series.insert(series.id, series.clone());
+        };
+        hold(&mut snapshot, &project, &label, &filter, &series);
+        assert_eq!(found(&snapshot), 4);
+        (project.deleted_at, label.deleted_at, filter.deleted_at, series.deleted_at) = (deleted_at, deleted_at, deleted_at, deleted_at);
+        hold(&mut snapshot, &project, &label, &filter, &series);
+        assert_eq!(found(&snapshot), 0);
+        assert!(documents(&snapshot, &now).unwrap().is_empty());
     }
 }

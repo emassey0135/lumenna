@@ -36,7 +36,7 @@ fn length(text: Option<&str>) -> Result<Option<u32>> {
     }
 }
 
-fn timer(timer: crate::types::Timer) -> Change {
+pub(crate) fn timer(timer: crate::types::Timer) -> Change {
     Change {
         announcement: timer.announcement,
         notices: timer.notices,
@@ -67,7 +67,7 @@ impl Lumenna {
                 Subject::Project => crate::actions::project(&snapshot, resolve::project(&snapshot, target)?),
                 Subject::Label => crate::actions::label(&snapshot, resolve::label(&snapshot, target)?),
                 Subject::Section => crate::actions::section(&snapshot, resolve::section(&snapshot, target, None)?),
-                Subject::Filter => crate::actions::filter(&snapshot, crate::organise::filter_named(&snapshot, target)?),
+                Subject::Filter => crate::actions::filter(&snapshot, resolve::filter(&snapshot, target)?),
                 Subject::Series | Subject::Block => {
                     let id = resolve::series_id(&snapshot, target)?;
                     let series = snapshot.series.get(&id).ok_or_else(|| LumennaError::new("no such block"))?;

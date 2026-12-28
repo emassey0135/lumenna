@@ -304,3 +304,118 @@ fn a_task_held_to_a_time_zone_says_so_and_its_reminder_fires_at_that_zones_time(
     let here = tomorrow.at(15, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
     assert_eq!(floating, here, "a floating time is this device's");
 }
+
+#[test]
+fn a_task_held_to_a_time_zone_stays_held_to_it_when_its_due_date_moves() {
+    let (_directory, lumenna) = open();
+    let task = lumenna.add_task("call London tomorrow at 3pm").unwrap().affected.tasks[0].clone();
+    lumenna.set_task_zone(&task, Some("Europe/London".to_owned())).unwrap();
+    let edit = |due: &str| lumenna_host::TaskEdit { due: Some(due.to_owned()), ..Default::default() };
+    lumenna.edit_task(&task, edit("in 2 days at 4pm")).unwrap();
+    let value = |lumenna: &Lumenna| lumenna.list_tasks("").unwrap().rows.remove(0).value.unwrap_or_default();
+    assert!(value(&lumenna).contains("Europe/London time"), "{}", value(&lumenna));
+    // A day alone has no time to hold to a zone.
+    lumenna.edit_task(&task, edit("tomorrow")).unwrap();
+    assert!(!value(&lumenna).contains("Europe/London"), "{}", value(&lumenna));
+}
+
+/// A block under way that ends in an hour with Essay left short of its planned hour, its own
+/// reminder at its end, and a block to carry the rest to tomorrow: the block's end, as the
+/// reminder says it.
+fn ending_short(lumenna: &Lumenna) -> lumenna_host::DueReminder {
+    let series = block_in(lumenna, "Deep work", -10, None);
+    lumenna.add_reminder(series.clone(), "end".to_owned(), 0).unwrap();
+    let tomorrow = ZonedDateTime::now().date().tomorrow().unwrap().to_string();
+    let admin = NewBlock { title: "Admin".to_owned(), at: "09:00".to_owned(), minutes: 60, date: Some(tomorrow), kind: "work".to_owned(), ..NewBlock::default() };
+    lumenna.add_block(admin).unwrap();
+    let essay = lumenna.add_task("Essay").unwrap().affected.tasks[0].clone();
+    let day = lumenna.show_block(&series).unwrap().start_date;
+    lumenna.assign(&essay, &series, Some(day), Some(60)).unwrap();
+    at_its_end(lumenna).expect("its end offers the rest on")
+}
+
+fn at_its_end(lumenna: &Lumenna) -> Option<lumenna_host::DueReminder> {
+    lumenna.upcoming_reminders(hours(3)).unwrap().due.into_iter().find(|d| d.text.starts_with("Deep work is ending"))
+}
+
+#[test]
+fn a_reminders_carry_forward_dismisses_it_and_one_undo_takes_both_back() {
+    let (_directory, lumenna) = open();
+    let due = ending_short(&lumenna);
+    assert_eq!(due.carry, "Carry Forward");
+    let tomorrow = || lumenna.plan(Some("tomorrow".to_owned())).unwrap().blocks[0].assignments.len();
+    let carried = lumenna.answer_reminder("carry", &[(&due).into()]).unwrap();
+    assert_eq!(carried.announcement, "Carried forward Essay to Admin");
+    assert_eq!((at_its_end(&lumenna).map(|d| d.text), tomorrow()), (None, 1), "carried, and dealt with on every device");
+    assert_eq!(lumenna.undo().unwrap().announcement, "Undid: Carried forward Essay to Admin");
+    assert_eq!((at_its_end(&lumenna).map(|d| d.carry), tomorrow()), (Some("Carry Forward".to_owned()), 0), "as it was, to be answered again");
+}
+
+#[test]
+fn a_summarys_dismiss_and_a_snooze_are_each_one_change_whatever_they_answer() {
+    let (_directory, lumenna) = open();
+    block_in(&lumenna, "Deep work", 60, None);
+    block_in(&lumenna, "Review", 90, None);
+    let due = || lumenna.upcoming_reminders(hours(3)).unwrap().due;
+    let firings: Vec<_> = due().iter().map(Into::into).collect();
+    assert_eq!(firings.len(), 2);
+    assert_eq!(lumenna.answer_reminder("dismiss", &firings).unwrap().announcement, "Dismissed");
+    assert!(due().is_empty());
+    lumenna.undo().unwrap();
+    assert_eq!(due().len(), 2, "both back at once");
+    assert_eq!(lumenna.answer_reminder("snooze", &firings).unwrap().announcement, "Snoozed for 10 minutes");
+    lumenna.undo().unwrap();
+    assert_eq!(due().iter().map(lumenna_host::ReminderFiring::from).collect::<Vec<_>>(), firings);
+    assert!(lumenna.answer_reminder("replan", &firings).is_err(), "Replan is a screen of the app's");
+    assert!(lumenna.answer_reminder("dismiss", &[]).is_err(), "nothing was answered");
+}
+
+#[test]
+fn stopping_the_timer_or_saying_low_from_a_reminder_dismisses_it_in_the_same_change() {
+    let (_directory, lumenna) = open();
+    let series = block_in(&lumenna, "Deep work", -10, None);
+    let essay = lumenna.add_task("Essay").unwrap().affected.tasks[0].clone();
+    let day = lumenna.show_block(&series).unwrap().start_date;
+    lumenna.assign(&essay, &series, Some(day.clone()), Some(25)).unwrap();
+    let sitting = || lumenna.plan(Some(day.clone())).unwrap().blocks.into_iter().find(|b| b.title == "Deep work").unwrap().assignments.remove(0);
+    lumenna.start_timer(&sitting().id).unwrap();
+    let up = || lumenna.upcoming_reminders(hours(1)).unwrap().due.into_iter().find(|d| !d.stop.is_empty());
+    let due = up().expect("its planned length runs out");
+    let stopped = lumenna.answer_reminder("stop", &[(&due).into()]).unwrap();
+    assert_eq!(stopped.announcement, "Logged 0 minutes");
+    assert!(!sitting().running);
+    lumenna.undo().unwrap();
+    assert!(sitting().running && up().is_some(), "running again, and to be said again");
+    // Stopped elsewhere already: said, and dealt with all the same.
+    lumenna.stop_timer(&sitting().id, None).unwrap();
+    let again = lumenna.answer_reminder("stop", &[(&due).into()]).unwrap();
+    assert_eq!(again.announcement, "that timer is not running; no minutes logged");
+    assert_eq!(lumenna.undo().unwrap().announcement, "Undid: Dismissed", "the answer alone, nothing else having changed");
+
+    let check_in = lumenna_host::ReminderFiring {
+        key: lumenna_core::remind::check_in_key().to_string(),
+        occurrence: ZonedDateTime::now().date().to_string(),
+        ..Default::default()
+    };
+    let low = || lumenna.energy_today().unwrap().level;
+    let before = low();
+    assert!(lumenna.answer_reminder("low", &[check_in]).unwrap().announcement.starts_with("You are low today"));
+    lumenna.undo().unwrap();
+    assert_eq!(low(), before);
+}
+
+#[test]
+fn a_reminder_too_fresh_to_be_called_missed_is_caught_up_at_the_next_look() {
+    let (_directory, lumenna) = open();
+    block_in(&lumenna, "Deep work", 60, None);
+    let fire: Timestamp = lumenna.upcoming_reminders(hours(3)).unwrap().due[0].at.parse().unwrap();
+    let after = |seconds: i64| fire.checked_add(SignedDuration::from_secs(seconds)).unwrap();
+    let look = |seconds| lumenna.missed_at(Vec::new(), false, after(seconds)).unwrap();
+    look(-600);
+    // Half a minute late may be the system about to give it.
+    assert!(look(30).due.is_empty());
+    let found = look(300);
+    assert_eq!(found.due.len() + found.missed.len(), 1, "never given, so said now");
+    let found = look(400);
+    assert_eq!(found.due.len() + found.missed.len(), 0, "and once");
+}

@@ -39,8 +39,9 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
 - **`task.erase`, `task.erase_permanently` and `erase_everything_deleted` require
   `"confirm": true`**: nothing here can prompt.
 - **A method refuses a parameter it does not take** (`TAKES`, checked before it runs), as
-  `assist` does: a typo must not pass for a parameter left out. `METHODS` and `TAKES` list
-  every method `answer` has an arm for, which a test reads from the source to hold them equal.
+  `assist` does: a typo must not pass for a parameter left out. `TAKES` is the
+  list of methods too, every one `answer` has an arm for, which a test reads from the source to
+  hold them equal.
 - **A path is refused unless whole** (`backup.to`, `restore.file`, `export.output`,
   `import.file`, `config.set backup-dir`): a relative one would be the server's working
   directory's, not the client's.
@@ -59,7 +60,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   session; a holder from before them (an app or daemon `lum rpc` relays to) answers none.
 - **A real erasure is followed by every process** (`follow_erasure`, around every operation in
   `Lumenna::with`): when the store's generation is not the one its automatic backups were last
-  taken of (`backups-of`), they are deleted and one is taken afresh. It is refused while a
+  taken of (`backups-of`), they are deleted (this store's alone, where
+  another profile's share the folder) and one is taken afresh. It is refused while a
   paired device runs a version from before generations (`too_old_to_follow`). It never fails
   the operation it runs beside: a backup folder it cannot clear is said as a notice, not
   tried again by this process, and `backups-of` is left for the next process to try.

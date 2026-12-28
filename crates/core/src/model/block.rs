@@ -134,6 +134,23 @@ impl BlockSeries {
     pub const fn is_recurring(&self) -> bool {
         self.rrule.is_some()
     }
+
+    /// How a sitting refers to this block on `date`.
+    ///
+    /// A one-off block's sittings name the series alone, so that moving the block carries them
+    /// with it. A recurring block's occurrence has no identifier of its own until it is
+    /// excepted, so it is named by series and date.
+    #[must_use]
+    pub const fn reference(&self, date: civil::Date) -> BlockRef {
+        if self.is_recurring() { BlockRef::Occurrence(self.id, date) } else { BlockRef::OneOff(self.id) }
+    }
+
+    /// [`reference`](Self::reference), and the year whose document such a sitting lives in: its
+    /// day's for a repeating block, the block's own for a one-off.
+    #[must_use]
+    pub fn place(&self, date: civil::Date) -> (BlockRef, i16) {
+        (self.reference(date), if self.is_recurring() { date.year() } else { self.start_date.year() })
+    }
 }
 
 /// A preset that seeds [`BlockFlags`].

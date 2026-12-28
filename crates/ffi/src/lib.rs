@@ -50,7 +50,7 @@ use lumenna_records::glance::GlanceWidget;
 use lumenna_records::launch::LaunchShortcut;
 use lumenna_records::{Completions, LumennaError, Syntax};
 
-pub use device::Device;
+pub use device::{Device, save_file};
 #[cfg(feature = "network")]
 pub use device::LinkStream;
 pub use lumenna_app::ShellEvent;

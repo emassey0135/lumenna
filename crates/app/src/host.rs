@@ -77,6 +77,8 @@ pub enum HostRequest {
         accepted: Vec<usize>,
         /// The moment it was proposed against, when the shell pinned it.
         now: Option<String>,
+        /// The overrun warnings a Replan answers, dismissed with it.
+        firings: Vec<lumenna_records::reminders::ReminderFiring>,
     },
     /// A saved filter, from its two questions.
     AddFilter {
@@ -114,32 +116,13 @@ pub enum HostRequest {
         /// The moment looked at, for tests; now when absent.
         now: Option<String>,
     },
-    /// Dismiss these firings (key, occurrence), on every device.
-    Dismiss(Vec<(String, String)>),
-    /// Snooze these firings for the core's ten minutes.
-    Snooze(Vec<(String, String)>),
-    /// Carry the rest of a block's short work forward, and dismiss the firings that offered it.
-    CarryForward {
-        /// `<series>@<date>`.
-        block: String,
-        /// The firings, dismissed once it is carried.
-        firings: Vec<(String, String)>,
-    },
-    /// Stop the timer of a sitting whose planned length ran out, and dismiss the firings that
-    /// said so.
-    StopTimer {
-        /// The sitting.
-        sitting: String,
-        /// The firings, dismissed once it is stopped.
-        firings: Vec<(String, String)>,
-    },
-    /// Say how the person's energy is today, answering the day's check-in, and dismiss the
-    /// firings that asked.
-    CheckIn {
-        /// `low`, `usual` or `high`.
-        level: String,
-        /// The firings, dismissed once it is said.
-        firings: Vec<(String, String)>,
+    /// Do what a reminder's button does, for every firing the reminder stands for: all of it one
+    /// change (`Lumenna::answer_reminder`).
+    AnswerReminder {
+        /// The button, `DueButton::id`.
+        button: String,
+        /// The firings, dealt with by it.
+        firings: Vec<lumenna_records::reminders::ReminderFiring>,
     },
     /// Undo the last change made on this device.
     Undo,
@@ -213,9 +196,8 @@ pub enum For {
     /// A reminder due, by `Due::id`: it leaves the list once this is answered, and stays if it
     /// failed.
     Due(String),
-    /// A proposal applied (`Sheet::applying` is its number while its screen is open), and the
-    /// overrun warning to dismiss once it has made something, its screen closed meanwhile.
-    Proposal(Option<(String, Option<(String, String)>)>),
+    /// A proposal applied (`Sheet::applying` is its number while its screen is open).
+    Proposal,
 }
 
 

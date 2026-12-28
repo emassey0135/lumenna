@@ -8,7 +8,7 @@
 //! Android). Delivery is each app's; deciding, wording and acknowledging are here.
 
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
-use lumenna_core::edit;
+use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::{NodeId, ReminderId};
 use lumenna_core::model::{
     Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Trigger, Verbosity,
@@ -22,7 +22,7 @@ use crate::words::{count_line, duration};
 use crate::{Lumenna, repaired, resolve};
 use lumenna_records::reminders::{gap, reminder_target, target_name, trigger_words};
 use lumenna_records::words::capitalised;
-pub use lumenna_records::reminders::{DueReminder, DueReminders, ReminderList, ReminderView, SNOOZE_MINS, STALE_MINS};
+pub use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView, SNOOZE_MINS, STALE_MINS};
 
 
 
@@ -100,11 +100,7 @@ fn sittings_detail(snapshot: &Snapshot, series: lumenna_core::SeriesId, date: ji
     if !block.flags.accepts_tasks {
         return None;
     }
-    let reference = if block.is_recurring() {
-        lumenna_core::model::BlockRef::Occurrence(series, date)
-    } else {
-        lumenna_core::model::BlockRef::OneOff(series)
-    };
+    let reference = block.reference(date);
     let mut assigned: Vec<_> = snapshot.assignments.values().filter(|a| a.block_ref == reference).collect();
     assigned.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
     let first = assigned.first().and_then(|a| snapshot.tasks.get(&a.task_id)).map(|t| t.title.clone());
@@ -226,7 +222,9 @@ impl Lumenna {
     #[doc(hidden)]
     pub fn missed_at(&self, shown: Vec<String>, kept: bool, now: Timestamp) -> Result<DueReminders> {
         let last = self.device_setting("reminders-caught-up").and_then(|t| t.parse::<Timestamp>().ok());
-        self.write_device_setting("reminders-caught-up", Some(&now.to_string()))?;
+        // Looked through up to a minute ago, since one fresher may be about to be given; the next
+        // look starts there, and only once this one has succeeded.
+        let caught_up = |to: Timestamp| self.write_device_setting("reminders-caught-up", Some(&to.to_string()));
         let empty = || DueReminders {
             announcement: "No reminders".to_owned(),
             notices: Vec::new(),
@@ -235,7 +233,10 @@ impl Lumenna {
             missed_summary: String::new(),
             elsewhere: false,
         };
-        let Some(last) = last else { return Ok(empty()) };
+        let Some(last) = last else {
+            caught_up(now)?;
+            return Ok(empty());
+        };
         // Never further back than a day, as delivery does.
         let since = last.max(now.checked_sub(SignedDuration::from_hours(24)).unwrap_or(now));
         let until = now.checked_sub(SignedDuration::from_mins(1)).unwrap_or(now);
@@ -244,6 +245,7 @@ impl Lumenna {
         }
         let armed = self.device_setting("reminders-armed-until").and_then(|t| t.parse::<Timestamp>().ok());
         let mut found = self.notifications(since, until, now)?;
+        caught_up(until)?;
         let given = |n: &DueReminder| {
             let at = n.at.parse::<Timestamp>().ok();
             shown.iter().any(|s| *s == format!("{}@{}", n.key, n.occurrence))
@@ -458,7 +460,7 @@ impl Lumenna {
     ///
     /// If `key` or `occurrence` cannot be read.
     pub fn dismiss_reminder(&self, key: String, occurrence: String) -> Result<Change> {
-        self.acknowledge(&key, &occurrence, ReminderAction::Dismissed, "Dismissed".to_owned())
+        self.answer_reminder("dismiss", &[ReminderFiring { key, occurrence, ..ReminderFiring::default() }])
     }
 
     /// Snoozes one firing of a reminder for `minutes` (the notification button's ten when
@@ -472,23 +474,78 @@ impl Lumenna {
         if minutes == 0 {
             return Err(LumennaError::new("a snooze lasts at least a minute"));
         }
-        let until = ZonedDateTime::now()
-            .checked_add(SignedDuration::from_mins(i64::from(minutes)))
-            .map_err(|e| LumennaError::new(e.to_string()))?;
-        self.acknowledge(&key, &occurrence, ReminderAction::Snoozed { until }, format!("Snoozed for {}", duration(minutes)))
+        self.snooze(&[ReminderFiring { key, occurrence, ..ReminderFiring::default() }], minutes)
     }
 }
 
+/// `change` with the reminders `acks` acknowledges answered beside it, so that one press of a
+/// button is one change and one undo takes all of it back. With nothing to change, the answer
+/// alone.
+pub(crate) fn answering(snapshot: &Snapshot, change: Edit, acks: &[ReminderAck]) -> Edit {
+    let mut joined = if change.is_empty() { Edit { description: DISMISSED.to_owned(), changes: Vec::new() } } else { change };
+    joined.changes.extend(acks.iter().flat_map(|ack| edit::acknowledge(snapshot, ack.clone(), String::new()).changes));
+    joined
+}
+
+/// What dismissing a reminder says.
+const DISMISSED: &str = "Dismissed";
+
 impl Lumenna {
-    fn acknowledge(&self, key: &str, occurrence: &str, action: ReminderAction, said: String) -> Result<Change> {
-        let reminder_id: ReminderId = key.trim().parse().map_err(|_| LumennaError::new(format!("'{key}' is not a reminder")))?;
-        let occurrence_date: jiff::civil::Date =
-            occurrence.trim().parse().map_err(|_| LumennaError::new(format!("'{occurrence}' is not a day")))?;
+    /// Does what the button `button` of a reminder does (`DueButton::id`), wherever it is
+    /// pressed, for the firings the reminder stands for: `dismiss`, `snooze` (the core's ten
+    /// minutes), `carry` (the rest of what the block left short, to its next blocks), `stop`
+    /// (the timer that ran out) or `low` (low today). Whichever it is, the reminder is dealt
+    /// with on every device, and all of it is one change: one undo takes it all back. What it
+    /// answers is what to say. Replan is a screen of the app's (`DueEvent::ReplanFiring`), so it
+    /// is refused here.
+    ///
+    /// # Errors
+    ///
+    /// If no firing is given, one's `key` or `occurrence` cannot be read, the button is none of
+    /// those, or what it does cannot be done: then nothing changes, the reminder still due.
+    pub fn answer_reminder(&self, button: &str, firings: &[ReminderFiring]) -> Result<Change> {
+        let first = firings.first().ok_or_else(|| LumennaError::new("no reminder was named"))?;
+        let dismissed = || self.acknowledgements(firings, &ReminderAction::Dismissed);
+        match button {
+            "dismiss" => self.acknowledge(&dismissed()?, DISMISSED.to_owned()),
+            "snooze" => self.snooze(firings, SNOOZE_MINS),
+            "carry" => self.carry_rest_answering(&format!("{}@{}", first.target, first.occurrence), &dismissed()?),
+            "stop" => self.stop_timer_answering(&first.sitting, None, &dismissed()?).map(crate::actions_ops::timer),
+            "low" => self.check_in_answering("low", None, &dismissed()?),
+            other => Err(LumennaError::new(format!("'{other}' is not dismiss, snooze, carry, stop or low"))),
+        }
+    }
+
+    fn snooze(&self, firings: &[ReminderFiring], minutes: u32) -> Result<Change> {
+        let until = ZonedDateTime::now()
+            .checked_add(SignedDuration::from_mins(i64::from(minutes)))
+            .map_err(|e| LumennaError::new(e.to_string()))?;
+        let acks = self.acknowledgements(firings, &ReminderAction::Snoozed { until })?;
+        self.acknowledge(&acks, format!("Snoozed for {}", duration(minutes)))
+    }
+
+    /// The acknowledgements that do `action` to each of `firings`, for [`answering`].
+    pub(crate) fn acknowledgements(&self, firings: &[ReminderFiring], action: &ReminderAction) -> Result<Vec<ReminderAck>> {
         let acked_by = self.reminder_device().unwrap_or_else(|| NodeId::from_bytes([0; 32]));
+        firings
+            .iter()
+            .map(|ReminderFiring { key, occurrence, .. }| {
+                Ok(ReminderAck {
+                    reminder_id: key.trim().parse().map_err(|_| LumennaError::new(format!("'{key}' is not a reminder")))?,
+                    occurrence_date: occurrence.trim().parse().map_err(|_| LumennaError::new(format!("'{occurrence}' is not a day")))?,
+                    action: action.clone(),
+                    acked_at: lumenna_core::time::now(),
+                    acked_by,
+                    target: None,
+                })
+            })
+            .collect()
+    }
+
+    fn acknowledge(&self, acks: &[ReminderAck], said: String) -> Result<Change> {
         self.told(|store| {
             let snapshot = repaired(store);
-            let ack = ReminderAck { reminder_id, occurrence_date, action, acked_at: lumenna_core::time::now(), acked_by, target: None };
-            let change = edit::acknowledge(&snapshot, ack, said);
+            let change = Edit { description: said, ..answering(&snapshot, Edit::nothing(), acks) };
             if change.is_empty() {
                 return Ok(Change::unchanged("it was already dealt with"));
             }

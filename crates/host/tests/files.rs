@@ -42,3 +42,47 @@ fn an_export_inside_the_profile_is_refused_so_it_cannot_write_over_the_store() {
     let outside = directory.path().join("tasks.md").display().to_string();
     lumenna.export(ExportFormat::Markdown, Some(outside), false).unwrap();
 }
+
+#[test]
+fn device_settings_written_at_once_are_all_kept() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().to_str().unwrap().to_owned();
+    drop(Lumenna::open(&path).unwrap());
+    // Each writer its own connection, as `lum`, its service and an app are.
+    let settings = [("backup-keep", ["3", "4"]), ("backup-every", ["6h", "12h"]), ("clock", ["12-hour", "24-hour"]), ("reminders", ["false", "false"])];
+    std::thread::scope(|scope| {
+        for (key, values) in settings {
+            let path = &path;
+            scope.spawn(move || {
+                let lumenna = Lumenna::open(path).unwrap();
+                for round in 0..50 {
+                    lumenna.set_setting(key, values[round % 2]).unwrap();
+                }
+            });
+        }
+    });
+    let kept = std::fs::read_to_string(directory.path().join("device-settings")).unwrap();
+    for (key, _) in settings {
+        assert!(kept.lines().any(|line| line.starts_with(&format!("{key}\t"))), "{key} is gone: {kept}");
+    }
+}
+
+#[test]
+fn a_dialog_for_a_backup_or_an_import_admits_the_files_lumenna_makes() {
+    use lumenna_records::exports;
+    let (_directory, lumenna) = open();
+    let extension = |name: &str| name.rsplit_once('.').unwrap().1.to_owned();
+    assert_eq!(extension(&lumenna.backup_file().unwrap().name), exports::BACKUP);
+    let export = exports::export_name(ExportFormat::Json, jiff::civil::date(2026, 10, 4));
+    assert_eq!(exports::IMPORTABLE, [extension(&export).as_str(), exports::BACKUP]);
+}
+
+#[test]
+fn device_settings_that_cannot_be_read_are_not_written_over() {
+    let directory = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+    let file = directory.path().join("device-settings");
+    std::fs::write(&file, b"backup-keep\t3\nbackup-dir\t/caf\xe9\n").unwrap();
+    assert!(lumenna.set_setting("clock", "12-hour").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"backup-keep\t3\nbackup-dir\t/caf\xe9\n");
+}

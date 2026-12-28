@@ -28,6 +28,12 @@ pub const EXPORTS: [Export; 4] = [
     Export { format: ExportFormat::Ics, label: "Export a Calendar File of Your Blocks...", key: 'C', extension: "ics" },
 ];
 
+/// The extension a backup's file takes, as the store names it, without its dot.
+pub const BACKUP: &str = "lumbak";
+
+/// The extensions of what can be read in: a complete export and a backup.
+pub const IMPORTABLE: [&str; 2] = ["json", BACKUP];
+
 /// The file name an export is offered under, dated: "Lumenna 2026-10-04.json".
 pub fn export_name(format: ExportFormat, today: jiff::civil::Date) -> String {
     let extension = EXPORTS.iter().find(|e| e.format == format).map_or("txt", |e| e.extension);

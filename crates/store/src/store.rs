@@ -145,6 +145,13 @@ const POSTPONED: &str = "postponed";
 /// the next process has little to follow, seldom enough that a write costs no more than it did.
 const SAVE_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
 
+/// This device's note of which backups it has looked at are this store's.
+const WHOSE_BACKUPS: &str = "whose-backups";
+
+fn name_of(entry: &crate::backup::Entry) -> String {
+    entry.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 impl Store {
     /// Opens the profile at `path`, creating it if it is not there.
     ///
@@ -614,7 +621,82 @@ impl Store {
         now: jiff::Timestamp,
     ) -> Result<crate::backup::Written> {
         let bytes = self.backup()?;
-        crate::backup::write(policy, &bytes, now)
+        let mut whose = self.whose()?;
+        whose.insert(crate::backup::file_name(now), true);
+        let written = crate::backup::write(policy, &bytes, now, |entry| self.is_ours(policy, &mut whose, entry));
+        self.keep_whose(&policy.directory, whose)?;
+        written
+    }
+
+    /// This store's backups under `policy`, oldest first, passing over another's in a folder
+    /// they share.
+    ///
+    /// # Errors
+    ///
+    /// If the directory exists but cannot be read.
+    pub fn backups(&mut self, policy: &crate::backup::Policy) -> Result<Vec<crate::backup::Entry>> {
+        let mut found = crate::backup::list(&policy.directory)?;
+        let mut whose = self.whose()?;
+        found.retain(|entry| self.is_ours(policy, &mut whose, entry));
+        self.keep_whose(&policy.directory, whose)?;
+        Ok(found)
+    }
+
+    /// Removes this store's backups under `policy`: what a real erasure does with the backups
+    /// taken automatically, which hold what it erased. In a folder shared with another store, one
+    /// is this store's when it holds any record the store has, or any it erased; anything else
+    /// kept there is never touched.
+    /// Returns how many there could not be read, which are left.
+    ///
+    /// # Errors
+    ///
+    /// If the directory exists but cannot be read, or a backup cannot be removed.
+    pub fn remove_backups(&mut self, policy: &crate::backup::Policy) -> Result<usize> {
+        let mut known: std::collections::BTreeSet<String> = crate::backup::told_by(self.docs.core_ref()).collect();
+        known.extend(crate::generation::erased(&self.docs));
+        let whose = self.whose()?;
+        let mut unread = 0;
+        for entry in crate::backup::list(&policy.directory)? {
+            // One taken for another's before may hold this store's since, as after pairing.
+            let ours = if !policy.shared || whose.get(&name_of(&entry)) == Some(&true) {
+                Some(true)
+            } else {
+                crate::backup::holds_any(&entry.path, &known)
+            };
+            match ours {
+                Some(true) => std::fs::remove_file(&entry.path)?,
+                Some(false) => {}
+                None => unread += 1,
+            }
+        }
+        Ok(unread)
+    }
+
+    /// Whether the backup `entry` is this store's, read from it once and then remembered.
+    fn is_ours(
+        &self,
+        policy: &crate::backup::Policy,
+        whose: &mut std::collections::BTreeMap<String, bool>,
+        entry: &crate::backup::Entry,
+    ) -> bool {
+        !policy.shared || *whose.entry(name_of(entry)).or_insert_with(|| {
+            let known = crate::backup::told_by(self.docs.core_ref()).collect();
+            crate::backup::holds_any(&entry.path, &known).unwrap_or(false)
+        })
+    }
+
+    /// Whether each backup looked at is this store's, by file name: this device's own note.
+    fn whose(&self) -> Result<std::collections::BTreeMap<String, bool>> {
+        Ok(self.db.local_value(WHOSE_BACKUPS)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default())
+    }
+
+    /// Keeps `whose`, of those still in `directory`, where it says anything new.
+    fn keep_whose(&mut self, directory: &std::path::Path, mut whose: std::collections::BTreeMap<String, bool>) -> Result<()> {
+        whose.retain(|name, _| directory.join(name).exists());
+        if whose != self.whose()? {
+            self.db.set_local_value(WHOSE_BACKUPS, &serde_json::to_vec(&whose).unwrap_or_default())?;
+        }
+        Ok(())
     }
 
     /// Takes a backup if the newest under `policy` is older than its interval.
@@ -630,7 +712,10 @@ impl Store {
         policy: &crate::backup::Policy,
         now: jiff::Timestamp,
     ) -> Result<Option<crate::backup::Written>> {
-        if !crate::backup::is_due(policy, now)? {
+        let mut whose = self.whose()?;
+        let due = crate::backup::is_due(policy, now, |entry| self.is_ours(policy, &mut whose, entry))?;
+        self.keep_whose(&policy.directory, whose)?;
+        if !due {
             return Ok(None);
         }
         self.back_up_to(policy, now).map(Some)

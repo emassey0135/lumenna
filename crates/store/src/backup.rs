@@ -35,8 +35,9 @@
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use lumenna_core::id::ProjectId;
 
-use crate::doc::SyncName;
+use crate::doc::{Doc, DocId, SyncName};
 use crate::error::{Result, StoreError};
 
 const MAGIC: &[u8] = b"LUMENNA-BACKUP\n";
@@ -112,6 +113,29 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded> {
     Ok(decoded)
 }
 
+/// The core document's collections whose records are made once, each under an identifier of its
+/// own: what tells one store's history from another's.
+const TELLING: [&str; 5] = ["projects", "tasks", "sections", "labels", "filters"];
+
+/// What the core document `doc` holds of [`TELLING`], each as `<collection>/<key>`.
+pub(crate) fn told_by(doc: &Doc) -> impl Iterator<Item = String> {
+    TELLING.into_iter().flat_map(|collection| {
+        doc.entries(collection).unwrap_or_default().into_keys().map(move |key| format!("{collection}/{key}"))
+    })
+    // Every store's Inbox is the same one.
+    .filter(|key| *key != format!("projects/{}", ProjectId::INBOX))
+}
+
+/// Whether the backup at `path` holds any record `known` has: one of the same store, or of one
+/// it was paired with or restored from. `None` where it cannot be read, or is from a version
+/// that writes them otherwise.
+pub(crate) fn holds_any(path: &Path, known: &std::collections::BTreeSet<String>) -> Option<bool> {
+    let decoded = decode(&std::fs::read(path).ok()?).ok()?;
+    let (_, core) = decoded.documents.iter().find(|(name, _)| name.id == DocId::Core)?;
+    let core = Doc::load(DocId::Core, core).ok()?;
+    Some(told_by(&core).any(|key| known.contains(&key)))
+}
+
 fn truncated() -> StoreError {
     StoreError::Unreadable("that backup is cut short, or damaged".to_owned())
 }
@@ -136,6 +160,9 @@ pub struct Policy {
     /// The directory. It should be **outside** the profile directory, so that a bug that
     /// corrupts one cannot take both.
     pub directory: PathBuf,
+    /// Whether another store's backups may be there too, as in a folder the person chose: which
+    /// are this one's is then told by what they hold, not by their names.
+    pub shared: bool,
     /// How many to keep. The oldest go first.
     pub keep: usize,
     /// How old the newest may get before another is taken. `None` turns automatic backups
@@ -238,7 +265,8 @@ pub struct Written {
     pub pruning_failed: Option<String>,
 }
 
-/// Writes a backup into the policy's directory and prunes the oldest beyond `keep`.
+/// Writes a backup into the policy's directory and prunes the oldest beyond `keep`, of those
+/// `ours` says are this store's: a folder may hold another profile's too.
 ///
 /// Written to a temporary name and renamed into place, so an interrupted backup never leaves
 /// a file that looks complete. On Unix it is readable by its owner only: it holds the whole
@@ -248,7 +276,7 @@ pub struct Written {
 ///
 /// If the directory cannot be created or written. Pruning that fails is said in
 /// [`Written::pruning_failed`], not as an error, since the backup was taken.
-pub fn write(policy: &Policy, bytes: &[u8], taken: Timestamp) -> Result<Written> {
+pub(crate) fn write(policy: &Policy, bytes: &[u8], taken: Timestamp, mut ours: impl FnMut(&Entry) -> bool) -> Result<Written> {
     std::fs::create_dir_all(&policy.directory)?;
     let path = policy.directory.join(file_name(taken));
     let partial = path.with_extension("partial");
@@ -264,7 +292,9 @@ pub fn write(policy: &Policy, bytes: &[u8], taken: Timestamp) -> Result<Written>
     }
     std::fs::rename(&partial, &path)?;
 
-    let pruned = list(&policy.directory).and_then(|existing| {
+    let pruned = list(&policy.directory).and_then(|mut existing| {
+        // The one just written is ours, whatever it holds.
+        existing.retain(|entry| entry.path == path || ours(entry));
         let surplus = existing.len().saturating_sub(policy.keep.max(1));
         for old in existing.into_iter().take(surplus) {
             std::fs::remove_file(old.path)?;
@@ -277,31 +307,16 @@ pub fn write(policy: &Policy, bytes: &[u8], taken: Timestamp) -> Result<Written>
     })
 }
 
-/// Removes every backup in `directory`, as [`list`] finds them by name: what a real erasure
-/// does with the backups taken automatically, which hold what it erased. Anything else kept
-/// there is never touched. Returns how many went.
-///
-/// # Errors
-///
-/// If the directory exists but cannot be read, or a backup cannot be removed.
-pub fn remove_all(directory: &Path) -> Result<usize> {
-    let found = list(directory)?;
-    for backup in &found {
-        std::fs::remove_file(&backup.path)?;
-    }
-    Ok(found.len())
-}
-
-/// Whether the newest backup is older than the policy allows.
+/// Whether the newest backup `ours` says is this store's is older than the policy allows.
 ///
 /// # Errors
 ///
 /// If the directory cannot be read.
-pub fn is_due(policy: &Policy, now: Timestamp) -> Result<bool> {
+pub(crate) fn is_due(policy: &Policy, now: Timestamp, mut ours: impl FnMut(&Entry) -> bool) -> Result<bool> {
     let Some(every) = policy.every else {
         return Ok(false);
     };
-    Ok(match list(&policy.directory)?.last() {
+    Ok(match list(&policy.directory)?.iter().rev().find(|entry| ours(entry)) {
         None => true,
         Some(newest) => now.duration_since(newest.taken) >= every,
     })
@@ -310,7 +325,6 @@ pub fn is_due(policy: &Policy, now: Timestamp) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DocId;
 
     #[test]
     fn a_frame_round_trips() {
@@ -368,11 +382,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.txt"), "mine").unwrap();
         let policy =
-            Policy { directory: dir.path().to_path_buf(), keep: 3, every: Some(Policy::DEFAULT_EVERY) };
+            Policy { directory: dir.path().to_path_buf(), shared: false, keep: 3, every: Some(Policy::DEFAULT_EVERY) };
         let start = Timestamp::from_second(1_790_000_000).unwrap();
         for hour in 0..5 {
             let taken = start + jiff::SignedDuration::from_hours(hour);
-            write(&policy, b"backup", taken).unwrap();
+            write(&policy, b"backup", taken, |_| true).unwrap();
         }
         let kept = list(dir.path()).unwrap();
         assert_eq!(kept.len(), 3);
@@ -384,14 +398,14 @@ mod tests {
     fn a_backup_is_due_only_once_the_interval_has_passed() {
         let dir = tempfile::tempdir().unwrap();
         let policy =
-            Policy { directory: dir.path().join("b"), keep: 3, every: Some(Policy::DEFAULT_EVERY) };
+            Policy { directory: dir.path().join("b"), shared: false, keep: 3, every: Some(Policy::DEFAULT_EVERY) };
         let start = Timestamp::from_second(1_790_000_000).unwrap();
-        assert!(is_due(&policy, start).unwrap(), "no backup yet");
-        write(&policy, b"x", start).unwrap();
-        assert!(!is_due(&policy, start + jiff::SignedDuration::from_hours(23)).unwrap());
-        assert!(is_due(&policy, start + jiff::SignedDuration::from_hours(24)).unwrap());
+        assert!(is_due(&policy, start, |_| true).unwrap(), "no backup yet");
+        write(&policy, b"x", start, |_| true).unwrap();
+        assert!(!is_due(&policy, start + jiff::SignedDuration::from_hours(23), |_| true).unwrap());
+        assert!(is_due(&policy, start + jiff::SignedDuration::from_hours(24), |_| true).unwrap());
         let off = Policy { every: None, ..policy };
-        assert!(!is_due(&off, start + jiff::SignedDuration::from_hours(48)).unwrap());
+        assert!(!is_due(&off, start + jiff::SignedDuration::from_hours(48), |_| true).unwrap());
     }
 
     #[test]
