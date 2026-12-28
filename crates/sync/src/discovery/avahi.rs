@@ -36,24 +36,21 @@ fn failed(error: zbus::Error) -> std::io::Error {
     std::io::Error::other(format!("Avahi: {error}"))
 }
 
+/// The interface and protocol an instance is heard on.
+type Place = (i32, i32);
+
 /// What `ResolveService` returns.
 type Resolved = (i32, i32, String, String, String, String, i32, String, u16, Vec<Vec<u8>>, u32);
 
-/// Reads one instance's TXT record and address through Avahi.
-fn resolve(
-    connection: &Connection,
-    interface: i32,
-    protocol: i32,
-    name: &str,
-    service_type: &str,
-    domain: &str,
-) -> Option<Announcement> {
+/// Reads one instance's TXT record and address through Avahi, on whichever network has it: the one it
+/// was first heard on may go while it is still announced on another.
+fn resolve(connection: &Connection, name: &str, service_type: &str, domain: &str) -> Option<Announcement> {
     let reply = block_on(connection.call_method(
         Some(AVAHI),
         "/",
         Some(SERVER),
         "ResolveService",
-        &(interface, protocol, name, service_type, domain, ANY, 0_u32),
+        &(ANY, ANY, name, service_type, domain, ANY, 0_u32),
     ))
     .ok()?;
     let resolved: Resolved = reply.body().deserialize().ok()?;
@@ -74,7 +71,7 @@ fn resolve(
 async fn watch(watching: &Connection, mine: &OwnedObjectPath, messages: &mut MessageStream, heard: &Hearing) {
     // Avahi reports an instance once per interface and protocol; it is read once, when first
     // heard, and lost only when gone from all of them: what reads it stops then.
-    let mut seen: HashMap<String, (HashSet<(i32, i32)>, Sender<()>)> = HashMap::new();
+    let mut seen: HashMap<String, (HashSet<Place>, Sender<()>)> = HashMap::new();
     // Ends as the connection closes, whether or not its stream does.
     let closed = async {
         watching.closed().await;
@@ -98,7 +95,7 @@ async fn watch(watching: &Connection, mine: &OwnedObjectPath, messages: &mut Mes
                 let (places, _) = seen.entry(name.clone()).or_insert_with(|| {
                     // Avahi gives up on one that does not answer within a few seconds.
                     let connection = watching.clone();
-                    let read = move |name: &str| resolve(&connection, interface, protocol, name, &kind, &domain);
+                    let read = move |name: &str| resolve(&connection, name, &kind, &domain);
                     (HashSet::new(), read_while_announced(name, Arc::clone(heard), read))
                 });
                 places.insert((interface, protocol));
@@ -249,5 +246,100 @@ impl Drop for Responder {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+/// Against the Avahi that is running, where one is: each passes over a system without.
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Duration;
+
+    use super::*;
+
+    /// How long Avahi gives a resolve before it says that nothing answered, and a little more.
+    const ONE_LOOK: Duration = Duration::from_secs(7);
+    /// Longer than anything that is to be heard takes.
+    const SOON: Duration = Duration::from_secs(20);
+
+    /// A responder that looks among `service_type`, with what it hears; none where Avahi is not running.
+    fn looks(service_type: &str) -> Option<(Responder, Receiver<Heard>)> {
+        let (tell, heard) = channel();
+        let tell = Mutex::new(tell);
+        let hearing: Hearing = Arc::new(move |what| {
+            let _ = tell.lock().unwrap().send(what);
+        });
+        Responder::start(service_type, hearing).ok().map(|responder| (responder, heard))
+    }
+
+    /// A service of one test's own, `invite`'s among those it is not.
+    fn service_type(test: &str) -> String {
+        format!("_lumt-{test}{:x}._udp", std::process::id() & 0xffff)
+    }
+
+    fn announcement() -> Announcement {
+        let id = iroh::SecretKey::generate().public();
+        Announcement { id, addrs: vec!["127.0.0.1:4433".parse().unwrap()], pairing: None }
+    }
+
+    /// Has the network told through `by` that `name` is one of `service_type`'s instances, and nothing
+    /// of what it announces, until the group this returns is freed.
+    fn named_alone(by: &Responder, name: &str, service_type: &str) -> OwnedObjectPath {
+        let mut to = Vec::new();
+        for label in std::iter::once(name).chain(service_type.split('.')).chain(["local"]) {
+            to.push(u8::try_from(label.len()).unwrap());
+            to.extend_from_slice(label.as_bytes());
+        }
+        to.push(0);
+        let call = |path: &str, on: &str, method: &str| {
+            block_on(by.connection.call_method(Some(AVAHI), path, Some(on), method, &())).unwrap()
+        };
+        let group: OwnedObjectPath = call("/", SERVER, "EntryGroupNew").body().deserialize().unwrap();
+        // A PTR record of the internet class.
+        let record = (ANY, ANY, 0_u32, format!("{service_type}.local"), 1_u16, 12_u16, 120_u32, to);
+        block_on(by.connection.call_method(Some(AVAHI), group.as_str(), Some(ENTRY_GROUP), "AddRecord", &record)).unwrap();
+        call(group.as_str(), ENTRY_GROUP, "Commit");
+        group
+    }
+
+    #[test]
+    fn an_instance_is_found_once_however_many_networks_it_is_heard_on_and_lost_once() {
+        let service_type = service_type("v1");
+        let Some((_looks, heard)) = looks(&service_type) else { return };
+        let (answers, _) = looks(&service_type).unwrap();
+        let announced = announcement();
+        answers.announce(&announced).unwrap();
+        let Ok(Heard::Found(name, found)) = heard.recv_timeout(SOON) else { panic!("it was not found") };
+        assert_eq!((name.as_str(), found.id, &found.addrs), (instance(&announced.id).as_str(), announced.id, &announced.addrs));
+        assert!(heard.recv_timeout(Duration::from_secs(3)).is_err(), "once");
+        drop(answers);
+        assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Lost(lost)) if lost == name));
+        assert!(heard.recv_timeout(Duration::from_secs(3)).is_err(), "and lost once");
+    }
+
+    #[test]
+    fn an_instance_that_takes_longer_to_answer_than_one_look_is_found_when_it_does() {
+        let service_type = service_type("v2");
+        let Some((_looks, heard)) = looks(&service_type) else { return };
+        let (answers, _) = looks(&service_type).unwrap();
+        let announced = announcement();
+        named_alone(&answers, &instance(&announced.id), &service_type);
+        assert!(heard.recv_timeout(ONE_LOOK).is_err(), "there is nothing to read yet");
+        answers.announce(&announced).unwrap();
+        let Ok(Heard::Found(_, found)) = heard.recv_timeout(SOON) else { panic!("it was never read") };
+        assert_eq!(found.id, announced.id);
+    }
+
+    #[test]
+    fn an_instance_lost_before_it_answers_is_never_found() {
+        let service_type = service_type("v3");
+        let Some((_looks, heard)) = looks(&service_type) else { return };
+        let (answers, _) = looks(&service_type).unwrap();
+        let name = instance(&announcement().id);
+        let group = named_alone(&answers, &name, &service_type);
+        assert!(heard.recv_timeout(Duration::from_secs(2)).is_err(), "there is nothing to read yet");
+        block_on(answers.connection.call_method(Some(AVAHI), group.as_str(), Some(ENTRY_GROUP), "Free", &())).unwrap();
+        assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Lost(lost)) if lost == name));
+        assert!(heard.recv_timeout(ONE_LOOK).is_err(), "and nothing more is said of it");
     }
 }
