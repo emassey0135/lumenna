@@ -645,3 +645,28 @@ fn deleting_the_project_an_older_build_put_the_inbox_under_leaves_the_inbox_and_
     assert_eq!(left, ["Buy milk"]);
     lumenna.add_task("Call Sam").unwrap();
 }
+
+#[test]
+fn completing_a_repeating_task_twice_moves_it_on_twice_so_neither_promises_to_be_idempotent() {
+    use lumenna_records::assistant::{Argument, ArgumentValue, Assisted, operations};
+    let (_directory, lumenna) = open();
+    let id = lumenna.add_task("Stretch every day").unwrap().task.unwrap().id;
+    let due = || lumenna.show_task(&id).unwrap().task.due.unwrap();
+    let run = |operation: &str| {
+        let Assisted::Change(done) = lumenna
+            .assist(operation, vec![Argument { name: "id".to_owned(), value: ArgumentValue::Text(id.clone()) }])
+            .unwrap()
+        else {
+            panic!("not a change")
+        };
+        done
+    };
+    let mut seen = vec![due()];
+    for operation in ["complete_task", "complete_task", "uncomplete_task", "uncomplete_task"] {
+        run(operation);
+        assert_ne!(seen.last(), Some(&due()), "{operation} again does more");
+        seen.push(due());
+        assert!(!operations().into_iter().find(|op| op.id == operation).unwrap().idempotent, "{operation}");
+    }
+    assert_eq!(seen[0], seen[4], "both taken back");
+}
