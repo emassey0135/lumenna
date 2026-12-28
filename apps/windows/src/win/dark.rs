@@ -10,13 +10,10 @@
 //!   Windows asks it to (`menu_bar`), in the messages Notepad takes; it is still Windows' menu.
 //! - **Trees, lists, fields, combo boxes and push buttons**: the `DarkMode_Explorer` and
 //!   `DarkMode_CFD` visual styles, and the colours given through `WM_CTLCOLOR*`.
-//! - **Check boxes and group boxes** draw unthemed in dark mode: their themed text ignores the
-//!   colour given and stays black, which cannot be read on a dark background. Unthemed, they
-//!   take the colours.
-//!
-//! - **Controls with no dark style at all** (a sheet's tabs, a date or time picker, its arrows
-//!   and its calendar, the hotkey control) draw themselves light, off the screen, and are shown
-//!   with their lightness turned round (`turned_round`): light text on dark, their hues kept.
+//! - **Controls with no dark style** (check boxes and group boxes, whose text stays black whatever
+//!   colour they are given, a sheet's tabs, a date or time picker, its arrows and its calendar, the
+//!   hotkey control) draw themselves light, off the screen, and are shown with their lightness
+//!   turned round (`turned_round`): light text on dark, their hues kept.
 //! - **A field's example** is drawn again over the theme's, which is 1.9:1.
 //!
 //! Left light, being Windows' own windows: task dialogs and message boxes.
@@ -31,14 +28,14 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, COLOR_3DFACE, ClientToScreen, CreateCompatibleDC, CreateDIBSection,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection,
     CreateSolidBrush, DIB_RGB_COLORS, DT_CENTER, DT_HIDEPREFIX, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
-    DrawTextW, EndPaint, FillRect, FrameRect, GdiFlush, GetDC, GetSysColorBrush, GetWindowDC, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT,
+    DrawTextW, EndPaint, ExcludeClipRect, FillRect, FrameRect, GdiFlush, GetDC, GetStockObject, GetTextExtentPoint32W, GetWindowDC, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT,
     RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode,
-    SetTextColor, TRANSPARENT,
+    SetTextColor, TRANSPARENT, WHITE_BRUSH,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -50,11 +47,11 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_TYPEMASK, ES_MULTILINE, EnumChildWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetMenuBarInfo, GetMenuStringW,
+    BM_SETCHECK, BM_SETSTATE, BS_GROUPBOX, BS_TYPEMASK, ES_MULTILINE, EnumChildWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetMenuBarInfo, GetMenuStringW,
     GetWindowLongW, GetWindowRect, GetWindowTextLengthW, HMENU, MENUBARINFO, MF_BYPOSITION, OBJID_MENU, PRF_CLIENT, PRF_ERASEBKGND,
     SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_GETFONT, WM_KILLFOCUS, WM_NCPAINT, WM_PAINT,
-    WM_PRINTCLIENT, WM_SETFOCUS, WS_EX_CLIENTEDGE, WS_VSCROLL,
+    WM_PRINTCLIENT, WM_ENABLE, WM_SETFOCUS, WM_SETTEXT, WM_UPDATEUISTATE, WS_EX_CLIENTEDGE, WS_VSCROLL,
 };
 use windows::core::{PCSTR, PCWSTR, w};
 
@@ -227,32 +224,32 @@ fn control(hwnd: HWND) {
             // Check boxes, radio buttons, three-state boxes and group boxes: styles 2 to 7,
             // and 9 for an automatic radio button. 0 and 1 are push buttons.
             if matches!(kind, 2..=7 | 9) {
-                // Themed, their text stays black whatever colour is given: unthemed, they
-                // take it.
-                if dark {
-                    theme(Some(w!("")), Some(w!("")));
-                } else {
-                    theme(None, None);
-                }
+                turn(hwnd, dark, BACKGROUND);
             } else {
                 theme(dark.then(|| w!("DarkMode_Explorer")), None);
             }
         }
-        "SysTabControl32" | "SysDateTimePick32" | "msctls_updown32" | "SysMonthCal32" | "msctls_hotkey32" => unsafe {
-            if dark {
-                let lowest = if class == "SysTabControl32" { BACKGROUND } else { FIELD };
-                let _ = SetWindowSubclass(hwnd, Some(turned_round), 3, (lowest.0 & 0xFF) as usize);
-            } else {
-                let _ = RemoveWindowSubclass(hwnd, Some(turned_round), 3);
-            }
-            let _ = RedrawWindow(Some(hwnd), None, None, RDW_FRAME | RDW_INVALIDATE);
-        },
+        "SysTabControl32" => turn(hwnd, dark, BACKGROUND),
+        "SysDateTimePick32" | "msctls_updown32" | "SysMonthCal32" | "msctls_hotkey32" => turn(hwnd, dark, FIELD),
         _ => {}
     }
 }
 
+/// Has a control shown with its lightness turned round while `dark`, white becoming `lowest`.
+fn turn(hwnd: HWND, dark: bool, lowest: COLORREF) {
+    unsafe {
+        if dark {
+            let _ = SetWindowSubclass(hwnd, Some(turned_round), 3, (lowest.0 & 0xFF) as usize);
+        } else {
+            let _ = RemoveWindowSubclass(hwnd, Some(turned_round), 3);
+        }
+        let _ = RedrawWindow(Some(hwnd), None, None, RDW_FRAME | RDW_INVALIDATE);
+    }
+}
+
 thread_local! {
-    /// A control is drawing itself light, to be turned round: nothing answers it with dark colours.
+    /// A control is drawing itself light, to be turned round: whatever it asks is behind it is
+    /// white, which turns into exactly the dark background.
     static DRAWING_LIGHT: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -295,7 +292,7 @@ unsafe extern "system" fn turned_round(hwnd: HWND, message: u32, wparam: WPARAM,
                 let memory = CreateCompatibleDC(Some(dc));
                 if let Ok(bitmap) = CreateDIBSection(Some(dc), &header, DIB_RGB_COLORS, &mut bits, None, 0) {
                     let old = SelectObject(memory, bitmap.into());
-                    FillRect(memory, &area, GetSysColorBrush(COLOR_3DFACE));
+                    FillRect(memory, &area, white());
                     DRAWING_LIGHT.set(true);
                     DefSubclassProc(hwnd, WM_PRINTCLIENT, WPARAM(memory.0 as usize), LPARAM((PRF_CLIENT | PRF_ERASEBKGND) as isize));
                     DRAWING_LIGHT.set(false);
@@ -305,6 +302,14 @@ unsafe extern "system" fn turned_round(hwnd: HWND, message: u32, wparam: WPARAM,
                         let [blue, green, red] = turn_round([pixel[0], pixel[1], pixel[2]], lowest as u8);
                         *pixel = [blue, green, red, pixel[3]];
                     }
+                    if group_box(hwnd) {
+                        // Its frame and its name alone: what it frames is drawn by itself.
+                        let mut size = SIZE::default();
+                        let font = SelectObject(memory, HGDIOBJ(controls::send(hwnd, WM_GETFONT, 0, 0) as _));
+                        let _ = GetTextExtentPoint32W(memory, &[u16::from(b'X')], &mut size);
+                        SelectObject(memory, font);
+                        ExcludeClipRect(dc, FRAME, size.cy, width - FRAME, height - FRAME);
+                    }
                     let _ = BitBlt(dc, 0, 0, width, height, Some(memory), 0, 0, SRCCOPY);
                     SelectObject(memory, old);
                     let _ = DeleteObject(bitmap.into());
@@ -313,9 +318,28 @@ unsafe extern "system" fn turned_round(hwnd: HWND, message: u32, wparam: WPARAM,
                 let _ = EndPaint(hwnd, &paint);
                 LRESULT(0)
             }
+            // A button draws these at once, and light, without waiting to be asked to paint.
+            BM_SETCHECK | BM_SETSTATE | WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE | WM_SETTEXT | WM_UPDATEUISTATE if on() => {
+                let result = DefSubclassProc(hwnd, message, wparam, lparam);
+                let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE);
+                result
+            }
             _ => DefSubclassProc(hwnd, message, wparam, lparam),
         }
     }
+}
+
+/// The most a group box's frame is thick, in pixels.
+const FRAME: i32 = 3;
+
+fn group_box(hwnd: HWND) -> bool {
+    let mut name = [0u16; 16];
+    let length = unsafe { GetClassNameW(hwnd, &mut name) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..length]) == "Button" && unsafe { GetWindowLongW(hwnd, GWL_STYLE) } & BS_TYPEMASK == BS_GROUPBOX
+}
+
+fn white() -> HBRUSH {
+    HBRUSH(unsafe { GetStockObject(WHITE_BRUSH) }.0)
 }
 
 /// Draws the menu bar while dark, when Windows asks the window to: the whole bar, then each item.
@@ -433,10 +457,16 @@ pub fn background() -> Option<HBRUSH> {
 
 /// Colours for a control asking through `WM_CTLCOLOR*`, while dark: the brush to answer with.
 pub fn colour(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
-    if !on() || DRAWING_LIGHT.get() {
+    if !on() {
         return None;
     }
     let dc = HDC(wparam.0 as _);
+    if DRAWING_LIGHT.get() {
+        unsafe {
+            SetBkColor(dc, rgb(0xFF, 0xFF, 0xFF));
+        }
+        return Some(LRESULT(white().0 as isize));
+    }
     let control = HWND(lparam.0 as _);
     let enabled = unsafe { IsWindowEnabled(control) }.as_bool();
     let (back, brush) = match message {
@@ -453,7 +483,7 @@ pub fn colour(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
 
 /// Paints a window's background dark, answering `WM_ERASEBKGND`, while dark.
 pub fn erase(hwnd: HWND, wparam: WPARAM) -> Option<LRESULT> {
-    let brush = background().filter(|_| !DRAWING_LIGHT.get())?;
+    let brush = background().map(|dark| if DRAWING_LIGHT.get() { white() } else { dark })?;
     let mut area = RECT::default();
     unsafe {
         let _ = GetClientRect(hwnd, &mut area);

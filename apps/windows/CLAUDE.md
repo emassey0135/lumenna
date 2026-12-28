@@ -282,8 +282,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   snapshot first. Use it rather than `cargo test` in a Windows in use. Its screen is 2560 by 1600
   at 200%, where CI's is at 100%.
 - **Dark mode is all in `dark.rs`**, whose top says how each kind of control is made dark. A stock
-  control Windows has no dark style for (tabs, a picker, its arrows and calendar, the hotkey
-  control) goes in the list that is drawn with its lightness turned round, never painted by hand.
+  control Windows has no dark style for (check and group boxes, tabs, a picker, its arrows and
+  calendar, the hotkey control) goes in the list that is drawn with its lightness turned round, never painted by hand.
   The UI test in dark mode (`LUMENNA_DARK=1`) reads the screen: every control dark behind, its
   words at least 3:1, so a new kind of control left light fails it.
 - **A dialog too tall for the screen scrolls** (`dialog.rs`, `scroll.rs`), every dialog and page of

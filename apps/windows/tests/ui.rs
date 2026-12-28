@@ -1246,6 +1246,17 @@ fn in_dark_mode_every_control_is_dark_and_its_words_can_be_read() {
     let mut wrong = not_dark(&app, app.window, "The main window");
     app.post(&["cmd:101"]);
     wrong.extend(not_dark(&app, app.automation.front(app.window), "New Block"));
+    // Reached with Tab, a check box shows it has focus.
+    app.post(&["focus:Lasts, in minutes:", "tab", "tab"]);
+    let takes_tasks = app.automation.focused(app.window);
+    assert!(app.focus().starts_with("CheckBox 'Takes tasks'"), "{}", app.focus());
+    let place = automation::place(takes_tasks);
+    let with_focus = on_screen(place);
+    app.post(&["tab"]);
+    assert!(with_focus != on_screen(place), "a check box looks the same with focus as without");
+    // A check box draws itself again as it takes focus and as it is checked.
+    app.post(&["focus:Anchored, never moved when the day slips", "space"]);
+    wrong.extend(not_dark(&app, app.automation.front(app.window), "New Block, anchored"));
     // The calendar a day's picker opens is a window of its own.
     app.post(&["focus:Day:", "tab", "f4"]);
     let calendar = unsafe { FindWindowW(w!("DropDown"), None) }.expect("the calendar opened");
