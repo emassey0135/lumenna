@@ -12,7 +12,7 @@ use boltffi::data;
 use lumenna_records::exports;
 use lumenna_records::fields::{
     DetailsWords, FileWords, FolderWords, NotificationWords, QuickAddWords, ReadBackWords, SettingWords, file_words,
-    folder_words, notification_words, picker_words, quick_add_words, read_back_words, setting_words,
+    folder_words, notification_words, pairing_words, picker_words, quick_add_words, read_back_words, setting_words,
 };
 use lumenna_records::words::{self as core, AppMetadata};
 use lumenna_records::{ActionKind, Choice, PickerWords};
@@ -593,6 +593,9 @@ pub struct EmacsWords {
     pub import_any: String,
     /// "Pair a Device".
     pub pair_a_device: String,
+    /// Pairing's own [`wait`](lumenna_records::PairingWords::wait), named before its words come with the view: "Wait
+    /// with a Code".
+    pub wait_with_code: String,
     /// "Copy Code".
     pub copy_code: String,
     /// "Cancel a Pairing".
@@ -816,6 +819,7 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         change_it: c("Change It"),
         import_any: c("Import an Export or a Backup"),
         pair_a_device: c("Pair a Device"),
+        wait_with_code: c(&pairing_words(String::new(), true).wait),
         copy_code: c("Copy Code"),
         cancel_pairing: c("Cancel a Pairing"),
         open_about: c("Open What It Is About"),
