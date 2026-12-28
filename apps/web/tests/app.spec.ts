@@ -298,3 +298,40 @@ test("a task on two days of Upcoming is two rows, each its own to put in hand an
   await expect(inHand).toBeFocused();
   expect(complaints).toEqual([]);
 });
+
+for (const [name, key] of [["Trash", "Digit4"], ["History", "Digit5"], ["Time report", "Digit7"]] as const) {
+  test(`Filter tasks from ${name} opens Tasks with its filter in focus, once`, async ({ page }) => {
+    await open(page);
+    await add(page, "Buy milk");
+    await page.keyboard.press(`Alt+Shift+${key}`);
+    const heading = page.getByRole("main").getByRole("heading", { level: 2 });
+    await expect(heading).toHaveText(name);
+    await page.keyboard.press("Alt+Shift+KeyF");
+    await expect(heading).toHaveText("Tasks");
+    const filter = page.getByRole("combobox", { name: "Filter" });
+    await expect(filter).toBeFocused();
+    // Asked once: a visit after another place opens on its row, not in the filter.
+    await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Today/ }).click();
+    await expect(heading).not.toHaveText("Tasks");
+    await page.keyboard.press("Alt+Shift+Digit2");
+    await expect(page.getByRole("main").getByRole("row", { name: /^Buy milk/ })).toBeFocused();
+    await page.waitForTimeout(500);
+    await expect(filter).not.toBeFocused();
+  });
+}
+
+test("a tab waiting for the store leaves the icon's count to the tab that has it", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    const counted: string[] = [];
+    (window as unknown as { counted: string[] }).counted = counted;
+    Object.defineProperty(navigator, "setAppBadge", { value: async (count: number) => void counted.push(`set ${count}`) });
+    Object.defineProperty(navigator, "clearAppBadge", { value: async () => void counted.push("clear") });
+  });
+  const counted = (tab: typeof page) => tab.evaluate(() => (window as unknown as { counted: string[] }).counted);
+  await open(page);
+  await expect.poll(() => counted(page)).toContain("clear");
+  const waiting = await context.newPage();
+  await waiting.goto("/");
+  await expect(waiting.getByText(/another tab/i)).toBeVisible({ timeout: 30_000 });
+  expect(await counted(waiting)).toEqual([]);
+});

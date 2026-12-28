@@ -260,7 +260,9 @@ pairing with `lum`.
   and a key pressed straight after Go to Trash must act in the trash. Keys run in the order
   pressed, each after what the one before it sent (`commands` in `App.tsx`), or a later key
   acts on the screen before the first has changed it. A deferred command keeps trying each frame
-  for a moment while its screen cannot act yet (a day still loading).
+  for a moment once it has gone to its screen, which may not have drawn or cannot act yet (a day
+  still loading), and gives way to a command run since; no component mounting runs one, since
+  Trash, History and Tasks are one component, mounted all along.
 - **Three engines**, each in CI: `npm test` is Chromium, `npm run test:webkit` Safari's engine and
   `npm run test:firefox` Firefox (whose ephemeral contexts open the store as they are;
   Playwright's Firefox may not start on a Mac, so run it on Windows or Linux). **Playwright stays

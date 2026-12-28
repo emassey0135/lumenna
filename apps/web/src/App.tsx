@@ -195,10 +195,7 @@ export function App() {
   }, [ready]);
 
   // Goes to `to` first, where the screen there runs command `id`.
-  const thenRun = (to: Place, id: string) => {
-    defer(id);
-    void send({ tag: "Open", value0: to });
-  };
+  const thenRun = (to: Place, id: string) => defer(id, send({ tag: "Open", value0: to }));
 
   // Asked for, quick add stays open until the screen drawn has its line, or the app's answer has
   // none: that answer can come before the turn that draws the line, and in Firefox quick add
