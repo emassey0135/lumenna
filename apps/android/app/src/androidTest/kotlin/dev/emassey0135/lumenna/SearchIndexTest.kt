@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.appsearch.app.GetByDocumentIdRequest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.emassey0135.lumenna.app.TaskEdit
 import java.io.File
 import java.util.UUID
 import org.junit.After
@@ -29,6 +30,7 @@ class SearchIndexTest {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val core = Core(directory)
         val task = core.device.addTask("Renew the passport tomorrow @errands").task ?: error("the change names its task")
+        core.device.editTask(task.id, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, "low", null))
         val document = core.device.searchDocuments().first { it.id == "task:${task.id}" }
         val session = SearchIndex.indexNow(context, core)
         val ids = listOf(document.id)
@@ -42,6 +44,7 @@ class SearchIndexTest {
         assertEquals(listOf("errands"), indexed.getPropertyStringArray("labels")?.toList())
         assertEquals(4L, indexed.getPropertyLong("priority"))
         assertEquals(false, indexed.getPropertyBoolean("done"))
+        assertEquals("low", indexed.getPropertyString("energy"))
         core.device.trashTask(task.id)
         SearchIndex.indexNow(context, core)
         val after = session.getByDocumentIdAsync(GetByDocumentIdRequest.Builder(SearchIndex.NAMESPACE).addIds(ids).build()).get()

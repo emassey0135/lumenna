@@ -19,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 import dev.emassey0135.lumenna.app.sentenceCase
 import dev.emassey0135.lumenna.app.DueReminder
 import dev.emassey0135.lumenna.app.DueEvent
+import dev.emassey0135.lumenna.app.ReminderFiring
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Device
 import dev.emassey0135.lumenna.app.LumennaError
@@ -314,8 +315,11 @@ object Reminders {
     /** The missed summary's tag. */
     private const val MISSED = "missed"
 
-    /** The tag of what carrying forward from a notification said. No `@`: it is no firing. */
-    private const val CARRIED = "carried"
+    /** The tag of what a notification's button said it did. No `@`: it is no firing. */
+    private const val ANSWERED = "carried"
+
+    /** The buttons [ReminderReceiver] answers, each by the core's id for it. */
+    private val answers = mapOf(DISMISS to "dismiss", SNOOZE to "snooze", CARRY to "carry", STOP to "stop", LOW to "low")
 
     /** Notifications are posted under their firing's identity, with this one number. */
     private const val NOTIFICATION = 1
@@ -433,103 +437,36 @@ object Reminders {
             .build()
     }
 
-    /** The notification's Dismiss button: on every device, as soon as they hear of it. */
-    fun dismiss(context: Context, core: Core, key: String, occurrence: String) {
-        context.getSystemService(NotificationManager::class.java).cancel("$key@$occurrence", NOTIFICATION)
-        core.attempt { core.device.dismissReminder(key, occurrence) }
-        core.changed()
-        arm(context, core)
-    }
-
-    /** The notification's Snooze button: back in the core's ten minutes, on every device. */
-    fun snooze(context: Context, core: Core, key: String, occurrence: String) {
-        context.getSystemService(NotificationManager::class.java).cancel("$key@$occurrence", NOTIFICATION)
-        core.attempt { core.device.snoozeReminder(key, occurrence, null) }
-        core.changed()
-        arm(context, core)
-    }
-
     /**
-     * The notification's Carry Forward button, at a block's end with work left short: carries
-     * the rest of each sitting to the next block that takes its task, and says what it did in
-     * the notification's place, since the app may not be open to say it.
+     * A notification's [button] pressed (`Device::answer_reminder`: `dismiss`, `snooze`, `carry`,
+     * `stop`, `low`): the core does it and deals with the firing on every device, as one change.
+     * What it did, or why it could not, is said; and what it did beyond the reminder itself quietly
+     * in its place too, since the app may not be open to say it. One that could not be done leaves
+     * the reminder due, and its notification.
      */
-    fun carry(context: Context, core: Core, key: String, target: String, occurrence: String) {
+    fun answer(context: Context, core: Core, button: String, firing: ReminderFiring) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.cancel("$key@$occurrence", NOTIFICATION)
+        var done = true
         val said = try {
-            val change = core.device.carryRestForward("$target@$occurrence")
-            core.changed()
-            core.say(change)
+            val change = core.device.answerReminder(button, listOf(firing))
+            manager.cancel("${firing.key}@${firing.occurrence}", NOTIFICATION)
             sentence(change.announcement, change.notices)
         } catch (error: LumennaError) {
-            core.say(error.sentence)
-            error.sentence
-        }
-        if (notificationsAllowed(context)) {
-            try {
-                manager.notify(CARRIED, NOTIFICATION, told(context, said))
-            } catch (_: SecurityException) {
-                // Notifications were refused after the check.
-            }
-        }
-        arm(context, core)
-    }
-
-    /**
-     * The notification's Stop Timer button, as a sitting's planned length ran out with its timer
-     * running: stops that sitting's timer, logging what it ran, and dismisses the firing on every
-     * device, saying what it did as Carry Forward does, since the app may not be open to say it.
-     */
-    fun stop(context: Context, core: Core, key: String, sitting: String, occurrence: String) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.cancel("$key@$occurrence", NOTIFICATION)
-        val said = try {
-            val stopped = core.device.stopTimer(sitting, null)
-            core.device.dismissReminder(key, occurrence)
-            sentence(stopped.announcement, stopped.notices).also(core::say)
-        } catch (error: LumennaError) {
-            // Stopped elsewhere already, say: the firing is dealt with all the same.
-            core.attempt { core.device.dismissReminder(key, occurrence) }
-            core.say(error.sentence)
+            done = false
             error.sentence
         }
         core.changed()
-        if (notificationsAllowed(context)) {
+        core.say(said)
+        val more = !done || (button != "dismiss" && button != "snooze")
+        if (more && notificationsAllowed(context)) {
             try {
-                manager.notify(CARRIED, NOTIFICATION, told(context, said))
+                manager.notify(ANSWERED, NOTIFICATION, told(context, said))
             } catch (_: SecurityException) {
                 // Notifications were refused after the check.
             }
         }
         arm(context, core)
-        TimerNotification.show(context)
-    }
-
-    /**
-     * The day's energy check-in answered from its notification: low today, said as the core says
-     * it in the quiet notification of what a button did, and the check-in dismissed on every device.
-     */
-    fun low(context: Context, core: Core, key: String, occurrence: String) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.cancel("$key@$occurrence", NOTIFICATION)
-        val said = try {
-            val change = core.device.checkInEnergy("low")
-            core.device.dismissReminder(key, occurrence)
-            sentence(change.announcement, change.notices).also(core::say)
-        } catch (error: LumennaError) {
-            core.say(error.sentence)
-            error.sentence
-        }
-        core.changed()
-        if (notificationsAllowed(context)) {
-            try {
-                manager.notify(CARRIED, NOTIFICATION, told(context, said))
-            } catch (_: SecurityException) {
-                // Notifications were refused after the check.
-            }
-        }
-        arm(context, core)
+        if (button == "stop") TimerNotification.show(context)
     }
 
     /** What a notification's button did, said quietly where the reminder was, and gone in a while. */
@@ -693,17 +630,10 @@ object Reminders {
         val occurrence = intent.getStringExtra(OCCURRENCE)
         when (intent.action) {
             FIRE -> if (key != null && occurrence != null) fire(context, core, key, occurrence, intent.getStringExtra(AT).orEmpty())
-            DISMISS -> if (key != null && occurrence != null) dismiss(context, core, key, occurrence)
-            SNOOZE -> if (key != null && occurrence != null) snooze(context, core, key, occurrence)
-            CARRY -> {
-                val target = intent.getStringExtra(TARGET)
-                if (key != null && target != null && occurrence != null) carry(context, core, key, target, occurrence)
+            in answers -> if (key != null && occurrence != null) {
+                val firing = ReminderFiring(key, occurrence, intent.getStringExtra(TARGET).orEmpty(), intent.getStringExtra(SITTING).orEmpty())
+                answer(context, core, answers.getValue(intent.action!!), firing)
             }
-            STOP -> {
-                val sitting = intent.getStringExtra(SITTING)?.takeIf { it.isNotEmpty() }
-                if (key != null && sitting != null && occurrence != null) stop(context, core, key, sitting, occurrence)
-            }
-            LOW -> if (key != null && occurrence != null) low(context, core, key, occurrence)
             // The running timer's own notification (`TimerNotification`): its Pause and Stop.
             TimerNotification.PAUSE, TimerNotification.STOP ->
                 intent.getStringExtra(TimerNotification.SITTING)?.takeIf { it.isNotEmpty() }

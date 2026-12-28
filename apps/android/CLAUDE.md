@@ -252,15 +252,15 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
 - **Notifications are asked for once** (Android 13 and later), when the person first adds a
   reminder or turns reminders on; after that the Reminders page says they are off and opens
   the system's page. Tests grant the permission first, or the system's question covers the app.
-- **Carry Forward on a reminder** (`DueReminder.carry`) is `ReminderReceiver`'s too: it runs
-  `carryRestForward("<target>@<occurrence>")` and says the change in a quiet notification of its
-  own (tag `carried`, no `@`, so arming does not take it for a firing), since the app may not be
-  open to say it.
+- **A notification's button is one call** (`Reminders.answer`, over `Device.answerReminder(button,
+  firings)`): Dismiss, Snooze, Carry forward, Stop timer and Low today, each the core's id, does
+  what it does and deals with the firing as one change, undone together. What it did beyond the
+  reminder, or why it could not (the reminder then stays due, and its notification), is said in a
+  quiet notification of its own too (tag `carried`, no `@`, so arming does not take it for a
+  firing), since the app may not be open to say it.
 - **A sitting's planned length running out** is an ordinary reminder (`DueReminder.stop`,
   `sitting`), said once, never ringing on: its buttons (`Reminders.buttons`, which the tests check)
-  are Stop timer and Dismiss, never Snooze, since the core gives it an empty `snooze`. Stop timer is
-  `ReminderReceiver`'s, as Carry Forward is: `stopTimer(sitting, null)` and `dismissReminder`, said
-  in the quiet `carried` notification. Its alarm moves with the timer: starting, pausing or
+  are Stop timer and Dismiss, never Snooze, since the core gives it an empty `snooze`. Its alarm moves with the timer: starting, pausing or
   stopping one writes the store, which re-arms as any change does.
 - **A running timer is an ongoing notification** (shared's `TimerNotification`, from
   `Device.timerControl().timer`), on its own low-importance channel (the core's `timerChannel`),
@@ -330,7 +330,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   `Glances`: `Core.glance`, the app's while it runs, else the device's): the entry true now, drawn
   again when the store changes and at the next moment the timeline names (`GlanceWorker`, one
   unique WorkManager job), on what each Application shows it on (`GlanceShower`). A running timer
-  counts by itself from `countingFrom`: the phone's chronometer (`AndroidRemoteViews` over
+  counts by itself, down to `runsOutAt` where the core gives it, else up from `countingFrom`
+  (`Glances.counting`): the phone's chronometer (`AndroidRemoteViews` over
   `widget_timer.xml`), the tile's dynamic time. Each is one TalkBack stop named by the glance's
   `spoken`. The larger widget's tasks are the glance's own lines (`GlanceEntry.tasks`), each with a
   button of the core's `markDoneSentence`, named with the task's title, marking it done through
@@ -438,15 +439,15 @@ phone does.
   `TimelineEntry` and a `ComplicationDataTimeline` entry for each moment, so the system switches
   between them itself. The ranged value is the block's progress from its start and end instants,
   counted by the watch where dynamic values exist (Wear OS 4 and later).
-- **New Task is the core's control on the watch too** (`Controls.kt`, `controls()`): a
-  complication (`NewTaskComplication`: short text in the core's sentence with its icon, or the
-  icon alone, named by the sentence; never asked for again, since it never changes) and an edge
-  button beneath the tile's glance (`newTaskButton`), a TalkBack stop of its own named by the
-  sentence, while a tap anywhere else still opens Today. Both open the app on `new-task`, which
-  is quick add with the system's input screen straight away. The complication's pending intent
-  has a request code of its own: an intent differing only in its extras is the same pending
-  intent, and the Now complication's would open on New Task. Its picker name
-  (`complication_new_task`) is checked by a test of the core. The timer has no control on the
+- **New Task and Energy today are the core's controls on the watch too** (`Controls.kt`,
+  `controls()`): a complication each (`LaunchComplication`: short text in the core's sentence with
+  its icon, or the icon alone, named by the sentence; never asked for again, since it never
+  changes), and New Task an edge button beneath the tile's glance (`newTaskButton`), a TalkBack
+  stop of its own named by the sentence, while a tap anywhere else still opens Today. Each opens
+  the app on its launch: `new-task` is quick add with the system's input screen straight away.
+  Each complication's pending intent has a request code of its own: an intent differing only in
+  its extras is the same pending intent, and the Now complication's would open on New Task. Their
+  picker names (`complication_<id>`) are checked by a test of the core. The timer has no control on the
   watch, but one running is an Ongoing Activity over its notification (`WearApplication.ongoing`,
   `androidx.wear.ongoing`), counting as the phone's notification counts, in the watch's
   elapsed-realtime clock, with its Pause and Stop.

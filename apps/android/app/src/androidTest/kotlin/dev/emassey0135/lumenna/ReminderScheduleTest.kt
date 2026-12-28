@@ -198,10 +198,12 @@ class ReminderScheduleTest {
         // What the button runs: its intent reaches the app's own store, so the test runs it on this one.
         val manager = context.getSystemService(NotificationManager::class.java)
         try {
-            Reminders.carry(context, core, end.key, end.target, end.occurrence)
+            Reminders.answer(context, core, "carry", dev.emassey0135.lumenna.app.ReminderFiring(end.key, end.occurrence, end.target, end.sitting))
             assertEquals(50u, core.device.plan("2026-05-07").blocks.single().assignments.single().plannedMins)
             val told = manager.activeNotifications.single { it.tag == "carried" }
             assertEquals("Carried forward Essay to Admin", told.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            // The offer is dealt with by the same change, on every device.
+            assertTrue(core.device.remindersDue(instant("2026-05-06T09:59"), instant("2026-05-06T10:01")).due.isEmpty())
         } finally {
             manager.cancel("carried", 1)
         }

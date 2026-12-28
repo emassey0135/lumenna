@@ -199,16 +199,15 @@ mod tests {
     #[test]
     fn android_names_its_controls_ahead_as_the_core_words_them() {
         // The Quick Settings tiles' manifest labels, before a tile is first drawn, and the watch's
-        // New Task complication as the complication picker lists it: sentence case, as Android's.
+        // complications as the complication picker lists them: sentence case, as Android's.
         for control in controls() {
             let name = format!("control_{}", control.id.replace('-', "_"));
             assert_eq!(android_string("apps/android/app/src/main/res/values/strings.xml", &name), control.sentence);
+            if control.kind == ControlKind::Button {
+                let name = format!("complication_{}", control.id.replace('-', "_"));
+                assert_eq!(android_string("apps/android/wear/src/main/res/values/strings.xml", &name), control.sentence);
+            }
         }
-        let new_task = controls().into_iter().find(|c| c.id == "new-task").unwrap();
-        assert_eq!(
-            android_string("apps/android/wear/src/main/res/values/strings.xml", "complication_new_task"),
-            new_task.sentence
-        );
     }
 
     #[test]

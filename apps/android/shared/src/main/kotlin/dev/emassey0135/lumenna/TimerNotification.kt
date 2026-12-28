@@ -82,15 +82,15 @@ object TimerNotification {
         line: (TimerControl, String, Boolean) -> String = ::timerControlLine,
     ): TimerShown? {
         val timer = control.timer?.takeIf { control.running } ?: return null
-        val runsOut = timer.runsOutAt?.let(Glances::instant)
+        val (at, down) = Glances.counting(timer) ?: (now to false)
         val left = countdown(timer, now.toString())
         return TimerShown(
             sitting = timer.sitting,
             task = timer.task,
             text = left ?: timer.block,
             block = timer.block.takeIf { left != null && it.isNotEmpty() },
-            countsDown = runsOut != null,
-            at = (runsOut ?: Glances.instant(timer.countingFrom) ?: now).toEpochMilli(),
+            countsDown = down,
+            at = at.toEpochMilli(),
             description = line(control, now.toString(), true),
         )
     }

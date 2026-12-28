@@ -87,13 +87,30 @@
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="0" />
         </service>
-        <!-- New Task for a watch face (Controls.kt): the core's control, an icon with or without
-             its words, opening quick add. It never changes, so it is never asked for again. -->
+        <!-- New Task and Energy today for a watch face (Controls.kt): the core's controls, each an
+             icon with or without its words, opening the app there. They never change, so they are
+             never asked for again. -->
         <service
             android:name=".NewTaskComplication"
             android:exported="true"
             android:icon="@drawable/ic_new_task"
             android:label="@string/complication_new_task"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,MONOCHROMATIC_IMAGE,SMALL_IMAGE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+        <service
+            android:name=".EnergyTodayComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_energy"
+            android:label="@string/complication_energy_today"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />

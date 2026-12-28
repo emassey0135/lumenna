@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import dev.emassey0135.lumenna.app.GlanceEntry
+import dev.emassey0135.lumenna.app.GlanceTimer
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -23,8 +24,8 @@ import kotlinx.coroutines.launch
  * What the home screen's widgets, the watch's tile and its complications show: the core's
  * glance (`records::glance`, worded by `lumenna_app::glance`), a timeline of moments, each whole.
  * Each is drawn again when the store changes and at the next moment the timeline names (a block
- * starting or ending, a due time passing, midnight); a running timer counts by itself from its
- * `countingFrom`, so it needs no moment of its own. What draws a glance decides nothing about
+ * starting or ending, a due time passing, midnight); a running timer counts by itself
+ * ([Glances.counting]), so it needs no moment of its own. What draws a glance decides nothing about
  * what it shows.
  */
 object Glances {
@@ -42,6 +43,13 @@ object Glances {
 
     /** An instant the core gives (a block's start or end, a timer's counting from). */
     fun instant(text: String): Instant? = runCatching { Instant.parse(text) }.getOrNull()
+
+    /**
+     * Where a running timer counts by itself: down to where its planned length runs out, where it
+     * has one, else up from where it counts from; and whether it is down.
+     */
+    fun counting(timer: GlanceTimer): Pair<Instant, Boolean>? =
+        timer.runsOutAt?.let(::instant)?.let { it to true } ?: instant(timer.countingFrom)?.let { it to false }
 
     /** The entry true at [now], the core's: the last whose moment has come, else the first. */
     fun now(entries: List<GlanceEntry>, now: Instant = Instant.now()): GlanceEntry? =

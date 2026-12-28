@@ -58,7 +58,7 @@ fun RemindersScreen(core: Core, navigator: Navigator) {
                 val words = line?.title ?: reminder.words
                 if (reminder.own) {
                     val actions = app.rowActions(reminder.id, reminder.offered, side = Side.REMINDERS)
-                    RowButton(words, actions = actions, onLongClick = { navigator.actions(words, actions) }, key = reminder.id, focus = focus) {
+                    RowButton(words, detail = line?.detail?.ifEmpty { null }, actions = actions, onLongClick = { navigator.actions(words, actions) }, key = reminder.id, focus = focus) {
                         navigator.actions(words, actions)
                     }
                 } else {

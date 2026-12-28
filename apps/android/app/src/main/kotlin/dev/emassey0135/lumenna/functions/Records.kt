@@ -32,6 +32,8 @@ data class TaskWhole(
     val notes: String,
     /** The project it is in, by name. */
     val project: String?,
+    /** The section of its project it is under, by name. */
+    val section: String?,
     /** The identifier of the task it is a subtask of. */
     val parent: String?,
     /** Its priority, 1 to 4, 1 highest. */
