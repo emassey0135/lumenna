@@ -258,6 +258,11 @@ impl Lumenna {
         if let Some(explicit) = std::env::var_os("LUMENNA_BACKUP_DIR") {
             return PathBuf::from(explicit);
         }
+        self.own_backup_directory()
+    }
+
+    /// The folder beside the profile, named for it, which no other profile's backups go to.
+    pub(crate) fn own_backup_directory(&self) -> PathBuf {
         let name = self
             .directory
             .file_name()
@@ -285,7 +290,8 @@ impl Lumenna {
             Some(text) => parse_every(&text)?,
             None => Some(Policy::DEFAULT_EVERY),
         };
-        Ok(Policy { directory, keep, every })
+        let shared = directory != self.own_backup_directory();
+        Ok(Policy { directory, shared, keep, every })
     }
 
     /// The device settings' current values.

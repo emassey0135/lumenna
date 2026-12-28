@@ -64,7 +64,15 @@ impl Lumenna {
             #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
             {
                 let policy = self.backup_policy()?;
-                backup::remove_all(&policy.directory)?;
+                let unread = store.remove_backups(&policy)?;
+                if unread > 0 {
+                    self.unsaid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                        "{} in {} could not be read, so nothing says it is this store's, and it was left there: \
+                         one of this store's may hold what was erased, and is yours to delete",
+                        count_line(unread, "backup"),
+                        policy.directory.display()
+                    ));
+                }
                 if policy.every.is_some() {
                     store.back_up_to(&policy, Timestamp::now())?;
                 }
@@ -96,11 +104,14 @@ impl Lumenna {
         let mut policy = self.backup_policy()?;
         if let Some(to) = to {
             policy.directory = absolute(Path::new(&to));
+            policy.shared = policy.directory != self.own_backup_directory();
             refuse_inside(&self.directory, &policy.directory)?;
         }
-        let written = self.store().back_up_to(&policy, Timestamp::now())?;
+        let mut store = self.store();
+        let written = store.back_up_to(&policy, Timestamp::now())?;
+        let kept = store.backups(&policy)?.len();
+        drop(store);
         let path = written.path;
-        let kept = backup::list(&policy.directory)?.len();
         let mut done = BackupDone {
             announcement: format!("Backed up to {}", path.display()),
             notices: Vec::new(),

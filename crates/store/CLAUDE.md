@@ -177,6 +177,11 @@ Kept apart in code, commands and wording, because confusing them is how someone 
   could not sync until paired again, and pairing again with any one of them brings the list
   back. Merging another store's backup's devices was the only thing it did, and that adds
   devices to trust that nobody compared words with.
+- **A folder of backups the person chose may be shared** by profiles (`Policy::shared`), so there
+  one is due, pruned and removed after an erasure by what it holds, never by its name alone
+  (`Store::backups`, `remove_backups`): it is this store's when it holds any record the store has
+  (but the Inbox, every store's the same), or any it erased. What was found of each is kept in the
+  store's local values, so a due check reads none twice. The folder beside the profile is its own.
 - **A backup taken is reported taken** even when pruning the oldest failed
   (`backup::Written::pruning_failed`, which the host says as a notice).
 - **An export** (`store::export`) is current state only. JSON is complete and versioned

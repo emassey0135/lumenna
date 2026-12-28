@@ -60,7 +60,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   session; a holder from before them (an app or daemon `lum rpc` relays to) answers none.
 - **A real erasure is followed by every process** (`follow_erasure`, around every operation in
   `Lumenna::with`): when the store's generation is not the one its automatic backups were last
-  taken of (`backups-of`), they are deleted and one is taken afresh. It is refused while a
+  taken of (`backups-of`), they are deleted (this store's alone, where
+  another profile's share the folder) and one is taken afresh. It is refused while a
   paired device runs a version from before generations (`too_old_to_follow`). It never fails
   the operation it runs beside: a backup folder it cannot clear is said as a notice, not
   tried again by this process, and `backups-of` is left for the next process to try.
