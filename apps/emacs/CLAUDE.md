@@ -99,7 +99,8 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **Three speech layers, each skipped where it would double up**: echo-area text; faces
   through `voice-setup-add-map` plus Emacspeak auditory icons; and under Emacsvox, facts on
   each line and events on the notification lane, whose rules are one per role and event (a
-  rule per method plays the sound twice). The Emacsvox layer is tested against Emacsvox
+  rule per method plays the sound twice). Which change makes which sound, and what it is to
+  Emacsvox, is one table (`lumenna-voice-events`). The Emacsvox layer is tested against Emacsvox
   itself (`test/lumenna-emacsvox-test.el`, skipped without it).
 - **The day's own actions are its heading's**: the heading is the day's summary row, so `.`
   on it offers the plan's `actions`; `P`, `r`, `w`, `E` and `C` run them from anywhere in the

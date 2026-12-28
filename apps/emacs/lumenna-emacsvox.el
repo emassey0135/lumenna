@@ -21,6 +21,7 @@
 ;;; Code:
 
 (require 'lumenna)
+(require 'lumenna-voice)
 (require 'emacsvox-aural)
 (require 'emacsvox-aural-source)
 (require 'emacsvox-aural-submission)
@@ -48,22 +49,6 @@
     (lumenna-reminder-due :kind event :summary "A Lumenna reminder came due" :roles (lumenna-reminder)))
   "What Lumenna's facts mean, registered with Emacsvox and owned by Lumenna.")
 
-(defconst lumenna-emacsvox-events
-  '(("task/mark_done" lumenna-task lumenna-task-completed task-done)
-    ("task/delete" lumenna-task lumenna-deleted delete-object)
-    ("task/delete_for_good" lumenna-task lumenna-deleted delete-object)
-    ("task/erase_permanently" lumenna-task lumenna-deleted delete-object)
-    ;; What it erases is tasks: the trash and everything ever deleted.
-    ("store/erase_everything_deleted" lumenna-task lumenna-deleted delete-object)
-    ("block/delete" lumenna-block lumenna-deleted delete-object)
-    ("series/delete" lumenna-block lumenna-deleted delete-object)
-    ("sitting/unassign" lumenna-sitting lumenna-deleted delete-object)
-    ("sitting/start_timer" lumenna-sitting lumenna-timer-started open-object)
-    ("sitting/resume_timer" lumenna-sitting lumenna-timer-started open-object)
-    ("sitting/stop_timer" lumenna-sitting lumenna-timer-stopped close-object)
-    ("reminder/due" lumenna-reminder lumenna-reminder-due alarm))
-  "Each change, by the action that made it (SUBJECT/KIND): its role, event and cue.")
-
 (defun lumenna-emacsvox--register ()
   "Register Lumenna's semantics and its rules, once."
   (dolist (definition lumenna-emacsvox-semantics)
@@ -80,12 +65,13 @@
        ;; deleted by moving it to the trash or by erasing it), and a rule for
        ;; each would play its cue once per rule.
        ,(mapcar (lambda (event)
-                  (pcase-let* ((`(,role ,id ,cue) event)
-                               (name (format "%s-%s" id (string-remove-prefix "lumenna-" (symbol-name role)))))
+                  (let* ((role (plist-get event :role)) (id (plist-get event :event))
+                         (cue (plist-get event :cue))
+                         (name (format "%s-%s" id (string-remove-prefix "lumenna-" (symbol-name role)))))
                     `(:id ,(intern (concat name "-cue"))
                       :match (:role ,role :module lumenna :event ,id)
                       :render (:after ((:id ,(intern (concat name "-sound")) :kind cue :cue ,cue))))))
-                (seq-uniq (mapcar #'cdr lumenna-emacsvox-events))))
+                (seq-uniq (mapcar #'cdr lumenna-voice-events))))
      :source "lumenna-emacsvox")))
 
 (defconst lumenna-emacsvox--roles
@@ -120,8 +106,8 @@ Emacsvox then presents the line as that object."
 (defun lumenna-emacsvox--changed (event _result)
   "Remember EVENT's facts, for the announcement that follows it."
   (setq lumenna-emacsvox--event
-        (when-let* ((known (assoc event lumenna-emacsvox-events)))
-          (list :role (nth 1 known) :event (nth 2 known)))))
+        (when-let* ((known (cdr (assoc event lumenna-voice-events))))
+          (list :role (plist-get known :role) :event (plist-get known :event)))))
 
 (defun lumenna-emacsvox-announce (announcement notices)
   "Say ANNOUNCEMENT and NOTICES on Emacsvox's notification lane.
