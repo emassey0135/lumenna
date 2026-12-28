@@ -314,7 +314,7 @@ def devices(session: Session) -> str:
             # The status heading already says nothing is paired; the empty list adds only the key.
             empty=L.press_to_pair(L.button_letter("pair")),
             app_title=L.menu_of(page.title),
-            focus=lambda: session.view().devices_held.focus,
+            focus=lambda: session.view().devices_held,
         )
     return ""
 

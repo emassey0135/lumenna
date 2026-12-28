@@ -133,8 +133,12 @@ impl Flow {
     /// The option starting `starting` chosen from the choice in front.
     fn choose(&mut self, starting: &str) {
         assert_eq!(self.top().kind, Kind::Choice);
-        let (index, id) = self.row(starting);
-        let screen = self.top().id;
+        self.answer(self.row(starting).0);
+    }
+
+    /// The option at `index` chosen from the choice in front.
+    fn answer(&mut self, index: usize) {
+        let (screen, id) = (self.top().id, self.top().rows[index].0);
         self.reader.stack.pop();
         self.event(Event::Answered { screen, id, value: i32::try_from(index).unwrap_or(0) });
         self.settle();
@@ -831,4 +835,194 @@ fn projects_on_the_menu_opens_home_on_them_unfolded() {
     let held = flow.lumenna.view.sidebar_held.focus.clone().expect("a row in hand");
     let entry = flow.lumenna.view.sidebar.iter().find(|entry| entry.key == held).expect("the row");
     assert_eq!((entry.title.as_str(), entry.expanded), ("Projects", Some(true)));
+}
+
+/// The row of the list in front the reader's cursor was last put on, by the words it starts with.
+fn cursor_row(flow: &Flow) -> String {
+    let at = flow.reader.cursor.expect("the cursor was put on a row");
+    flow.rows()[at].split(',').next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_menu_command_chosen_for_a_row_gone_since_leaves_the_next_alone() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    flow.menu();
+    // Not Tasks, the screen's own.
+    let task = flow.rows().iter().position(|menu| menu == "Task").expect("the Task menu");
+    flow.answer(task);
+    let gone = flow.lumenna.view.list.as_ref().and_then(|l| l.items.iter().find(|i| i.row.title == "Buy milk")).map(|i| i.row.id.clone()).expect("the task");
+    flow.lumenna.device.trash_task(gone).expect("trashed");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.choose("Mark done");
+    assert!(flow.lumenna.view.list.as_ref().is_some_and(|list| list.items.iter().any(|item| item.row.title == "Call the bank" && item.row.checked == Some(false))), "{:?}", flow.rows());
+    assert!(flow.reader.said.iter().any(|said| said.contains("no longer here")), "{:?}", flow.reader.said);
+}
+
+#[test]
+fn a_day_refused_is_asked_again_with_why_on_what_was_typed() {
+    let mut flow = Flow::start();
+    flow.enter("Today");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("go-to-day".to_owned()));
+    flow.settle();
+    flow.type_line("the thirty-third of never");
+    assert_eq!(flow.top().kind, Kind::Line, "asked again");
+    assert!(flow.top().title.contains("could not read a date"), "{:?}", flow.top().title);
+    assert_eq!(flow.reader.value, "the thirty-third of never");
+    flow.type_line("tomorrow");
+    assert_eq!(flow.top().kind, Kind::List);
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().expect("a day").to_string();
+    assert_eq!(flow.lumenna.view.day.as_ref().map(|day| day.date.clone()), Some(tomorrow));
+}
+
+#[test]
+fn a_new_task_refused_is_asked_again_with_why_on_what_was_typed() {
+    let mut flow = Flow::start();
+    flow.enter("New task");
+    flow.type_line("Call mum #Nowhere");
+    assert_eq!(flow.top().kind, Kind::Line, "asked again");
+    assert!(flow.top().title.contains("Nowhere"), "{:?}", flow.top().title);
+    assert_eq!(flow.reader.value, "Call mum #Nowhere");
+    // Refused again for the same reason, it is asked again as well.
+    flow.type_line("Call mum #Nowhere");
+    assert_eq!(flow.top().kind, Kind::Line, "and again");
+    flow.type_line("Call mum");
+    flow.enter("Tasks");
+    assert!(flow.rows().iter().any(|row| row.starts_with("Call mum")), "{:?}", flow.rows());
+}
+
+#[test]
+fn a_pick_refused_is_asked_again() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    let id = |flow: &Flow, title: &str| flow.lumenna.view.list.as_ref().and_then(|l| l.items.iter().find(|i| i.row.title == title)).map(|i| i.row.id.clone()).expect("the task");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let (milk, bank) = (id(&flow, "Buy milk"), id(&flow, "Call the bank"));
+    let under = flow.lumenna.view.list.as_ref().expect("the list").offered.iter().find(|o| o.kind == lumenna_records::ActionKind::MakeSubtaskOf).cloned().expect("Make Subtask Of");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(milk.clone()), under));
+    flow.settle();
+    assert_eq!(flow.top().kind, Kind::Choice);
+    // Under it already by the time it is picked, on another device: a loop.
+    flow.lumenna.device.move_task(bank, lumenna_records::MoveTarget::Parent { id: milk }).expect("moved");
+    flow.choose("Call the bank");
+    assert_eq!(flow.top().kind, Kind::Choice, "asked again: {:?}", flow.reader.said);
+}
+
+#[test]
+fn space_with_s_on_a_place_of_home_opens_settings_once() {
+    let mut flow = Flow::start();
+    flow.focus("Tasks");
+    flow.key(Key::space('s'));
+    assert_eq!(flow.reader.stack.len(), 2, "the settings, over Home");
+    let page = flow.rows().into_iter().find(|row| row.starts_with("Planning")).expect("a page");
+    flow.enter(page.split(',').next().unwrap_or_default());
+    flow.exit();
+    flow.exit();
+    assert_eq!(flow.reader.stack.len(), 1, "Home again");
+    assert!(flow.lumenna.view.settings.is_none());
+    flow.focus("Tasks");
+    flow.key(Key::space('s'));
+    assert!(flow.rows().iter().any(|row| row.starts_with("Planning")), "and again: {:?}", flow.rows());
+}
+
+#[test]
+fn a_project_made_on_home_is_put_in_hand_there() {
+    let mut flow = Flow::start();
+    flow.focus("Projects");
+    flow.reader.cursor = None;
+    let new = flow.lumenna.view.sidebar.iter().find(|entry| entry.title == "Projects").and_then(|entry| entry.offered.first()).cloned().expect("New Project");
+    let on = lumenna_app::ActingOn::Held(lumenna_app::Side::Sidebar, flow.lumenna.view.sidebar_held.focus.clone().expect("a row"));
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(on, new));
+    flow.settle();
+    flow.type_line("Work");
+    assert_eq!(cursor_row(&flow), "Work", "{:?}", flow.rows());
+}
+
+#[test]
+fn undo_pressed_on_home_leaves_the_cursor_on_undo() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.focus("Tasks");
+    flow.reader.cursor = None;
+    flow.enter("Undo");
+    assert_eq!(flow.reader.cursor, None);
+    flow.enter("Redo");
+    assert_eq!(flow.reader.cursor, None);
+}
+
+#[test]
+fn a_new_task_in_a_place_is_put_in_hand_there() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.reader.cursor = None;
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("new-task".to_owned()));
+    flow.settle();
+    flow.type_line("Dust");
+    let held = flow.lumenna.view.focus.clone().expect("a row in hand");
+    let at = flow.lumenna.view.list.as_ref().expect("the list").items.iter().position(|item| item.key == held);
+    assert_eq!(flow.reader.cursor, at, "{:?}", flow.rows());
+}
+
+#[test]
+fn a_place_opened_again_is_on_the_row_it_was_left_on() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk");
+    flow.seed("Call the bank");
+    flow.enter("Tasks");
+    flow.focus("Call the bank");
+    flow.exit();
+    flow.reader.cursor = None;
+    flow.enter("Tasks");
+    assert_eq!(cursor_row(&flow), "Call the bank");
+}
+
+#[test]
+fn a_reminder_added_and_the_one_after_one_removed_are_put_in_hand() {
+    let mut flow = Flow::start();
+    flow.seed("Buy milk tomorrow at 9am");
+    flow.enter("Tasks");
+    flow.focus("Buy milk");
+    let reminders = flow.lumenna.view.list.as_ref().expect("the list").offered.iter().find(|o| o.kind == lumenna_records::ActionKind::Reminders).cloned().expect("Reminders");
+    flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(flow.lumenna.view.focus.clone().expect("a row")), reminders));
+    flow.settle();
+    flow.reader.cursor = None;
+    flow.enter("Add");
+    flow.type_line("1h before");
+    let held = |flow: &Flow| {
+        let held = flow.lumenna.view.reminders_held.focus.clone().expect("a reminder in hand");
+        flow.lumenna.view.reminders.as_ref().expect("the list").reminders.iter().position(|reminder| reminder.id == held)
+    };
+    assert!(flow.reader.cursor.is_some(), "{:?}", flow.rows());
+    assert_eq!(flow.reader.cursor, held(&flow), "the one added: {:?}", flow.rows());
+}
+
+#[test]
+fn a_reminder_due_opened_from_its_question_is_the_one_in_hand() {
+    let mut flow = Flow::start();
+    block_begun(&flow.lumenna.device, "Deep work", -3);
+    block_begun(&flow.lumenna.device, "Email", -4);
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.lumenna.looked = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_mins(6)).expect("a moment ago");
+    flow.timers();
+    let last = flow.lumenna.view.due.last().expect("two due").text.clone();
+    let question = flow.reader.system.iter().find(|(_, text, _)| *text == last).map(|(id, ..)| *id).expect("asked");
+    flow.event(Event::System { id: question, answer: 1 });
+    flow.settle();
+    assert_eq!(flow.rows().len(), 2);
+    assert_eq!(flow.reader.cursor, Some(1), "{:?}", flow.rows());
+    // Dismissed, what takes its place.
+    let (index, id) = flow.row(&last);
+    flow.focus_at(index, id);
+    flow.reader.cursor = None;
+    flow.key(Key::space('d'));
+    assert_eq!(flow.reader.cursor, Some(0), "{:?}", flow.rows());
 }

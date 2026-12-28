@@ -95,7 +95,7 @@ def day_plan(session: Session) -> str:
             bar=(L.PlaceToday(), False),
             empty=core.words().nothing_planned,
             app_title=L.menu_of(L.place_title(L.PlaceToday())),
-            focus=lambda: session.view().focus,
+            focus=session.view,
         )
     return ""
 
@@ -137,7 +137,7 @@ def blocks(session: Session) -> str:
             bar=(L.PlaceBlocks(), False),
             empty=empty_then(session, lambda: tasks.readback(session), "new-block"),
             app_title=L.menu_of(L.place_title(L.PlaceBlocks())),
-            focus=lambda: session.view().focus,
+            focus=session.view,
         )
     return ""
 

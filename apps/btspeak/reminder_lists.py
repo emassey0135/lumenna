@@ -77,7 +77,7 @@ def reminders_of(session: Session, row=None) -> str:
                 app=own,
                 empty=L.press_to_add(L.action_letter(K.NEW)),
                 app_title=L.menu_of(session.view().reminders_title or core.words().reminders_due),
-                focus=lambda: session.view().reminders_held.focus,
+                focus=lambda: session.view().reminders_held,
                 until=lambda: session.view().reminders is None,
             )
     finally:
@@ -90,10 +90,6 @@ def reminders_of(session: Session, row=None) -> str:
 # ---------------------------------------------------------------------------------------
 # What came due
 # ---------------------------------------------------------------------------------------
-
-
-#: A reminder's buttons, by the ids the core gives them (`DueButton::id`), for their letters.
-BUTTONS = ("carry", "replan", "stop", "low", "dismiss", "snooze")
 
 
 def due(session: Session) -> str:
@@ -137,21 +133,10 @@ def due(session: Session) -> str:
         return next((b for b in row.record.buttons if b.id == which), None)
 
     def commands(rows) -> list[Command]:
-        """Each row's buttons, the core's, in its order: what a reminder offers of its own
-        (Carry forward, Replan, Stop timer) first, then Dismiss, which the delete keys run, and Snooze. A
-        letter of a button some reminder here offers is pressed as the app's letter on every row
-        (`Event::Letter`), the app saying why where a reminder lacks it."""
-        order: list[str] = []
-        for row in rows:
-            for offered in row.record.buttons:
-                if offered.id not in order:
-                    order.append(offered.id)
-        # A letter of a button no reminder here offers still goes to the app, which says why.
-        unoffered = [
-            Command("", lambda _: "", key=L.due_letter(which) or "", through=True, listed=False)
-            for which in BUTTONS if which not in order and L.due_letter(which)
-        ]
-        return unoffered + [
+        """Every button a reminder can have, the core's, in its order (`due_buttons`): each offered
+        on the rows that have it, Dismiss run by the delete keys. Its letter is pressed as the app's
+        letter on every row (`Event::Letter`), the app saying why where a reminder lacks it."""
+        return [
             Command(
                 lambda row, which=which: button(row, which).title,
                 lambda row, which=which: press(row, which),
@@ -160,7 +145,7 @@ def due(session: Session) -> str:
                 deletes=which == "dismiss",
                 through=True,
             )
-            for which in order
+            for which in L.due_buttons()
         ]
 
     with screen("lumenna-reminders"):
@@ -171,6 +156,6 @@ def due(session: Session) -> str:
             app=undo_commands(session),
             empty=core.words().nothing_due,
             app_title=L.menu_of(core.words().reminders_due),
-            focus=lambda: session.view().due_held.focus,
+            focus=lambda: session.view().due_held,
         )
     return ""

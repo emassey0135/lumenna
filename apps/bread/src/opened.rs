@@ -6,7 +6,7 @@ use lumenna_app::{ActingOn, ProposalEvent, Side};
 use lumenna_ffi::ShellEvent;
 
 use crate::{menus, rows};
-use crate::state::Lumenna;
+use crate::state::{List, Lumenna};
 
 /// What the app has open now, shown over the screens if it is not already.
 pub fn follow(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
@@ -101,6 +101,7 @@ impl Screen<Lumenna> for RemindersScreen {
             });
             items.push(menus::with_letters(item, Some(&ActingOn::Reminders), &list.offered));
         }
+        lumenna.drawing(&items);
         View::List { items, empty: String::new() }
     }
 
@@ -108,10 +109,12 @@ impl Screen<Lumenna> for RemindersScreen {
         lumenna.view.reminders.is_some()
     }
 
+    fn on_top(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+        lumenna.show(ui, List::Side(Side::Reminders), None);
+    }
+
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {
-        if let Some(key) = key.filter(|key| !key.starts_with("add:")) {
-            lumenna.send(ShellEvent::Hold(Side::Reminders, key.to_owned()));
-        }
+        lumenna.moved(List::Side(Side::Reminders), key.filter(|key| !key.starts_with("add:")));
     }
 
     fn back(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>) -> bool {
@@ -121,6 +124,7 @@ impl Screen<Lumenna> for RemindersScreen {
 
     fn closed(&mut self, lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         lumenna.reminders_shown = false;
+        lumenna.left(List::Side(Side::Reminders));
         lumenna.closed_screen(ui);
     }
 }

@@ -66,7 +66,7 @@ const DELETE: &str = "d";
 fn press_letter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, letter: &str, on: Option<&ActingOn>, row_has: bool) {
     let shells = lumenna.view.screen_actions.iter().find(|a| a.letter == letter && a.shell && a.enabled).map(|a| a.id.clone());
     match shells {
-        Some(id) if !row_has => run_command(lumenna, ui, &id),
+        Some(id) if !row_has => run_command(lumenna, ui, &id, on),
         _ => lumenna.send(match on {
             Some(on) => ShellEvent::LetterOn(on.clone(), letter.to_owned()),
             None => ShellEvent::Letter(letter.to_owned()),
@@ -96,16 +96,17 @@ fn menu_of(menu: LetteredMenu, on: Option<&ActingOn>) -> MenuItem<Lumenna> {
                     lumenna.send(ShellEvent::ActOn(on.clone(), action.clone()));
                 }));
             }
-            let id = item.id;
-            Some(MenuItem::new(item.title, move |lumenna: &mut Lumenna, ui| run_command(lumenna, ui, &id)))
+            let (id, on) = (item.id, on.cloned());
+            Some(MenuItem::new(item.title, move |lumenna: &mut Lumenna, ui| run_command(lumenna, ui, &id, on.as_ref())))
         })
         .collect();
     MenuItem::submenu(menu.title, children)
 }
 
 /// A command of the menu bar or one of a screen's own actions: what is the shell's run here,
-/// every other as `Key(id)`.
-pub fn run_command(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
+/// every other as the app runs it, on the row it was chosen for (`KeyOn`, refused once that is gone)
+/// where there is one.
+pub fn run_command(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str, on: Option<&ActingOn>) {
     match id {
         "about" => ui.document(lumenna.words.about_lines.join("\n")),
         "home" => crate::home::go_home(lumenna, ui),
@@ -123,7 +124,10 @@ pub fn run_command(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
         "keyboard-help" => crate::help::open(lumenna, ui),
         // The app keeps running, as the readers' apps do: Exit leaves it for Home.
         "close-window" | "quit" => ui.home(),
-        _ => lumenna.send(ShellEvent::Key(id.to_owned())),
+        _ => lumenna.send(match on {
+            Some(on) => ShellEvent::KeyOn(on.clone(), id.to_owned()),
+            None => ShellEvent::Key(id.to_owned()),
+        }),
     }
 }
 

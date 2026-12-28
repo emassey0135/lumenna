@@ -147,7 +147,7 @@ def home(session: Session) -> None:
                 context=context,
                 app=commands,
                 app_title=L.menu_of(name),
-                focus=lambda: session.view().sidebar_held.focus,
+                focus=lambda: session.view().sidebar_held,
                 until=went,
                 screen_first=True,
                 bar=(None, True),

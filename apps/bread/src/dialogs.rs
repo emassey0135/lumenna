@@ -54,7 +54,9 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
         ([line], _) if matches!(line.kind, ControlType::Line | ControlType::Lines) => {
             // Quick add's hint names a key no reader has (Down arrow).
             let hint = if line.sends == ControlSends::QuickAdd { "" } else { line.hint.as_str() };
-            let label = lumenna_app::screen::prompt(&[prompt.as_str(), hint, line.label.as_str()]);
+            // Why a line to add was refused comes after it, where a question's reason is in its prompt.
+            let refused = lumenna.view.add_refused.as_deref().filter(|_| line.sends == ControlSends::QuickAdd).unwrap_or_default();
+            let label = lumenna_app::screen::prompt(&[refused, prompt.as_str(), hint, line.label.as_str()]);
             let (line, dialog) = ((*line).clone(), dialog.clone());
             ui.ask_line(label, line.value.clone(), line.kind == ControlType::Lines, move |lumenna: &mut Lumenna, ui, text| match text {
                 // A line written in the quick-add or filter language is offered what would finish its
@@ -234,15 +236,22 @@ fn changed(lumenna: &mut Lumenna, id: &str, change: FormChange) {
 }
 
 /// A line or a list answered: the button that sends what it holds pressed with it, else the
-/// default.
+/// default. Refused, the dialog is asked again.
 fn submit(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: &DialogShown, source: &ControlShown, value: &str) {
     let button = dialog
         .controls
         .iter()
         .find(|c| takes(dialog, &c.key).as_ref() == Some(&source.key))
         .or_else(|| dialog.controls.iter().find(|c| c.default));
+    lumenna.answered(dialog);
     match button {
-        Some(button) if takes(dialog, &button.key).is_some() => send_all(lumenna, control_event(&button.sends, value, ControlMove::Pressed)),
+        Some(button) if takes(dialog, &button.key).is_some() => {
+            if button.sends == ControlSends::QuickAdd {
+                // The app's line is what was typed, for asking again on it.
+                send_all(lumenna, control_event(&source.sends, value, ControlMove::Set));
+            }
+            send_all(lumenna, control_event(&button.sends, value, ControlMove::Pressed));
+        }
         Some(button) => {
             send_all(lumenna, control_event(&source.sends, value, ControlMove::Set));
             press(lumenna, ui, dialog, button);

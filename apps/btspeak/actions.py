@@ -316,26 +316,3 @@ def commands(session: Session, rows, before=(), after=()) -> list[Command]:
     made.append(Command("Delete key", lambda row: press(session, "delete", row), deletes=True, listed=False))
     return [*before, *made, *after]
 
-
-def heading_action(session: Session, group):
-    """What the places' heading for `group` adds (New Project, New Label, New Saved Filter),
-    and the heading it is on; none if it offers none."""
-    for entry in session.view().sidebar:
-        if isinstance(entry.kind, L.SidebarKindGroup) and entry.kind.field_0 == group:
-            action = next((a for a in entry.offered if a.kind == K.NEW), None)
-            return (action, L.ActingOnHeld(L.Side.SIDEBAR, entry.key)) if action is not None else None
-    return None
-
-
-def heading_command(session: Session, group) -> list[Command]:
-    """The command adding a project, label or saved filter, under the core's name for it
-    ("New project"), as a screen's main menu offers it; none if the heading offers none."""
-    found = heading_action(session, group)
-    if found is None:
-        return []
-
-    def run(_row) -> str:
-        action, on = heading_action(session, group) or found
-        return act(session, action, on=on)
-
-    return [Command(named(found[0]), run, key=L.action_letter(K.NEW) or "")]

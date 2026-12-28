@@ -195,6 +195,8 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
     - `("app", label)` opens the main menu (M-Chord) and chooses from it;
     - `("key", text, letter)` presses a letter on that row;
     - `text` may be a row's place in the menu instead, where two rows say the same;
+    - `("move", text)` moves the cursor to that row and does nothing there; `("do", function)` is
+      something happening elsewhere while the menu is up, `function` called;
     - `("back",)` leaves; `("wait",)` stays until the exit condition fires, as the real menu
       would on its refresh.
 
@@ -208,8 +210,8 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
     script.menus.append({
         "context": context_menu, "app": app_menu, "keys": dict(global_keys or {}), "empty": empty_message,
         "rows": [item.get_title() for item in menu],
-        # The row it opens on.
-        "at": default,
+        # The row it opens on, and the rows themselves.
+        "at": default, "items": menu,
         # What each row says after it, as the device says a row's hint: by the row's title.
         "hints": {item.get_title(): item.hint for item in menu if item.hint},
         "announced": _ignored.get("announce_title", True),
@@ -271,6 +273,15 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
                 raise ScriptError(f"no row says {text!r} in {title!r}: {rows}")
             handle.selection = found[0]
             return menu[found[0]]
+
+        if kind in ("move", "do"):
+            _, what = script.steps.pop(0)
+            if kind == "do":
+                what()
+            else:
+                row(what)
+                selection = handle.selection
+            continue
 
         def command(commands, label, where):
             offered = [c for c in commands if c.applies(handle)]
