@@ -321,9 +321,11 @@ class MainActivity : ComponentActivity(), Host {
     companion object {
         const val PLATFORM = "android"
 
+        /** What [folder] is kept as in the saved state. */
+        private const val FOLDER = "folder"
+
         // Where it is kept that the person was sent to allow all-files access once.
         private const val FILES = "files"
-        private const val FOLDER = "folder"
         private const val ASKED_ACCESS = "asked-all-files-access"
 
         // What [Reminders.shouldAskHeldBack] asks about here: background use, and coming to the front.
