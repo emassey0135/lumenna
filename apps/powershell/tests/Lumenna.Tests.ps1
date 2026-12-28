@@ -380,6 +380,42 @@ Describe 'Round trips' {
         (Get-LumennaOperation erase_task_permanently).cmdlet | Should -Be 'Remove-LumennaTask -Permanently'
     }
 
+    It 'changes nothing through Invoke-LumennaOperation with -WhatIf, its own or a calling function''s' {
+        $id = (Add-LumennaTask 'keep me').task.id
+        Invoke-LumennaOperation trash_task @{ id = $id } -WhatIf | Should -BeNullOrEmpty
+        function Clear-Old {
+            [CmdletBinding(SupportsShouldProcess = $true)]
+            param([switch] $Really)
+            if ($Really) { return Invoke-LumennaOperation trash_task @{ id = $id } -WhatIf:$false }
+            Invoke-LumennaOperation trash_task @{ id = $id }
+            Invoke-LumennaOperation erase_everything_deleted @{ confirm = $true } -Confirm:$false
+            # What only reads is run in a dry run too.
+            Invoke-LumennaOperation list_tasks
+        }
+        @(Clear-Old -WhatIf | ForEach-Object { $_.id }) | Should -Be @($id)
+        @(Get-LumennaTask | ForEach-Object { $_.id }) | Should -Be @($id)
+        (Clear-Old -Really -WhatIf).changed | Should -BeTrue
+        @(Get-LumennaTask -Filter deleted | ForEach-Object { $_.id }) | Should -Be @($id)
+    }
+
+    It 'asks before erasing through Invoke-LumennaOperation, and with -Confirm:$false or confirm among its arguments erases' {
+        $first, $second, $third = @('one', 'two', 'three' | ForEach-Object { (Add-LumennaTask $_).task.id })
+        # Trashing asks nothing where no one could answer, unless asked to.
+        Invoke-Unattended "Invoke-LumennaOperation trash_task @{ id = '$first' } -Confirm"
+        @(Get-LumennaTask).Count | Should -Be 3
+        foreach ($id in $first, $second, $third) { Invoke-Unattended "Invoke-LumennaOperation trash_task @{ id = '$id' }" }
+        @(Get-LumennaTask -Filter deleted).Count | Should -Be 3
+
+        Invoke-Unattended "Invoke-LumennaOperation erase_task_permanently @{ id = '$first' }"
+        Invoke-LumennaOperation erase_task_permanently @{ id = $first; confirm = $false } -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+        @(Get-LumennaTask -Filter deleted).Count | Should -Be 3
+
+        Invoke-Unattended "Invoke-LumennaOperation erase_task_permanently @{ id = '$first' } -Confirm:`$false"
+        @(Get-LumennaTask -Filter deleted).Count | Should -Be 2
+        Invoke-Unattended "Invoke-LumennaOperation erase_task_permanently @{ id = '$second'; confirm = `$true }"
+        @(Get-LumennaTask -Filter deleted | ForEach-Object { $_.id }) | Should -Be @($third)
+    }
+
     It 'gives a task and a block reminders, and takes them away down the pipeline' {
         $task = (Add-LumennaTask 'call the bank tomorrow at 3pm').task.id
         Add-LumennaTask 'block Writing 9am to 10am every day' | Out-Null

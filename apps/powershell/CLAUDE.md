@@ -49,9 +49,12 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   `Set-LumennaTask -Title` would send an unchanged field, which reverts a concurrent edit.
 - **Whatever writes has `-WhatIf` and `-Confirm`**: `ConfirmImpact` Low for a change, Medium for
   one that removes (`destructive`), High for one that `confirms`, which then gets `confirm` once
-  ShouldProcess has answered. A cmdlet has one `ConfirmImpact`, the first operation's, so
-  `-Permanently` raises `$ConfirmPreference` in the cmdlet's own scope to ask as High would; a
-  test checks it asks where no one can answer, and that trashing does not. A calling
+  ShouldProcess has answered. Whether one goes ahead is one function's (`Test-LumennaGoAhead`),
+  the generated cmdlets' and `Invoke-LumennaOperation`'s alike. A cmdlet has one `ConfirmImpact`,
+  its first operation's, so that function asks by the operation's own (`$script:Operations`'
+  `Impact`), lowering `$ConfirmPreference` in its own scope (`-Permanently`, and anything run by
+  its id); tests check it asks where no one can answer, and that trashing does not. `confirm`
+  given among `Invoke-LumennaOperation`'s arguments is an answer already, true or false. A calling
   function's own `-WhatIf` is read from its session state (`$WhatIfPreference`), since a module's
   functions do not see it and its dry run would write.
 - **A listing's items are written one by one** (`rows`, `filters`, `reminders`, `choices`,

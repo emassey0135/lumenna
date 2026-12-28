@@ -5,55 +5,55 @@
 # Each operation, by its id: its cmdlet, what it does to the store, and its parameters' names
 # here against the table's.
 $script:Operations = [ordered]@{
-    'list_tasks' = @{ Cmdlet = 'Get-LumennaTask'; Switch = $null; Title = 'List Tasks'; Writes = $false; Confirms = $false; Target = $null; Names = @{ 'Filter' = 'query' } }
-    'search_tasks' = @{ Cmdlet = 'Search-LumennaTask'; Switch = $null; Title = 'Search Tasks'; Writes = $false; Confirms = $false; Target = 'Text'; Names = @{ 'Text' = 'text' } }
-    'show_task' = @{ Cmdlet = 'Get-LumennaTaskDetail'; Switch = $null; Title = 'Show a Task'; Writes = $false; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'day' = @{ Cmdlet = 'Get-LumennaDay'; Switch = $null; Title = 'Show the Day'; Writes = $false; Confirms = $false; Target = $null; Names = @{ 'Date' = 'date' } }
-    'list_upcoming' = @{ Cmdlet = 'Get-LumennaUpcoming'; Switch = $null; Title = 'Show What Is Coming Up'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'list_blocks' = @{ Cmdlet = 'Get-LumennaBlock'; Switch = $null; Title = 'List Blocks'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'list_projects' = @{ Cmdlet = 'Get-LumennaProject'; Switch = $null; Title = 'List Projects'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project' } }
-    'list_labels' = @{ Cmdlet = 'Get-LumennaLabel'; Switch = $null; Title = 'List Labels'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'list_filters' = @{ Cmdlet = 'Get-LumennaFilter'; Switch = $null; Title = 'List Saved Filters'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'list_reminders' = @{ Cmdlet = 'Get-LumennaReminder'; Switch = $null; Title = 'List Reminders'; Writes = $false; Confirms = $false; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block' } }
-    'what_should_i_work_on' = @{ Cmdlet = 'Get-LumennaChoice'; Switch = $null; Title = 'What Should I Work On?'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'propose_replan' = @{ Cmdlet = 'Get-LumennaReplan'; Switch = $null; Title = 'Propose a Replan of Today'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'timer' = @{ Cmdlet = 'Get-LumennaTimer'; Switch = $null; Title = 'Show the Timer'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'report' = @{ Cmdlet = 'Get-LumennaTimeReport'; Switch = $null; Title = 'Show the Time Report'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'propose_day_plan' = @{ Cmdlet = 'Get-LumennaDayPlan'; Switch = $null; Title = 'Propose a Plan for a Day'; Writes = $false; Confirms = $false; Target = $null; Names = @{ 'Date' = 'date' } }
-    'add_task' = @{ Cmdlet = 'Add-LumennaTask'; Switch = $null; Title = 'Add a Task'; Writes = $true; Confirms = $false; Target = 'Text'; Names = @{ 'Text' = 'text' } }
-    'edit_task' = @{ Cmdlet = 'Set-LumennaTask'; Switch = $null; Title = 'Edit a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Title' = 'title'; 'Due' = 'due'; 'Repeat' = 'repeat'; 'Priority' = 'priority'; 'Estimate' = 'estimate'; 'Sittings' = 'sittings'; 'Start' = 'start'; 'Deadline' = 'deadline'; 'Energy' = 'energy'; 'Emoji' = 'emoji'; 'Notes' = 'notes'; 'Project' = 'project'; 'Labels' = 'labels' } }
-    'complete_task' = @{ Cmdlet = 'Complete-LumennaTask'; Switch = $null; Title = 'Complete a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'uncomplete_task' = @{ Cmdlet = 'Undo-LumennaTaskCompletion'; Switch = $null; Title = 'Mark a Task Not Done'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'trash_task' = @{ Cmdlet = 'Remove-LumennaTask'; Switch = $null; Title = 'Move a Task to the Trash'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'erase_task_permanently' = @{ Cmdlet = 'Remove-LumennaTask'; Switch = 'Permanently'; Title = 'Erase a Task Permanently'; Writes = $true; Confirms = $true; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'erase_everything_deleted' = @{ Cmdlet = 'Clear-LumennaTrash'; Switch = $null; Title = 'Erase Everything Deleted'; Writes = $true; Confirms = $true; Target = $null; Names = @{} }
-    'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id' } }
-    'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
-    'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
-    'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
-    'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
-    'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change Where a Reminder Goes Off'; Writes = $true; Confirms = $false; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'Devices' = 'devices' } }
-    'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
-    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
-    'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
-    'restore_block_day' = @{ Cmdlet = 'Restore-LumennaBlockDay'; Switch = $null; Title = 'Bring Back a Day of a Block'; Writes = $true; Confirms = $false; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
-    'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
-    'unassign' = @{ Cmdlet = 'Remove-LumennaSitting'; Switch = $null; Title = 'Take a Task out of a Block'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
-    'start_timer' = @{ Cmdlet = 'Start-LumennaTimer'; Switch = $null; Title = 'Start a Timer'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
-    'pause_timer' = @{ Cmdlet = 'Suspend-LumennaTimer'; Switch = $null; Title = 'Pause a Timer'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
-    'stop_timer' = @{ Cmdlet = 'Stop-LumennaTimer'; Switch = $null; Title = 'Stop a Timer'; Writes = $true; Confirms = $false; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment'; 'Minutes' = 'minutes' } }
-    'toggle_timer' = @{ Cmdlet = 'Switch-LumennaTimer'; Switch = $null; Title = 'Start or Stop the Timer'; Writes = $true; Confirms = $false; Target = $null; Names = @{} }
-    'start_on' = @{ Cmdlet = 'Start-LumennaChoice'; Switch = $null; Title = 'Start on a Choice'; Writes = $true; Confirms = $false; Target = 'Choice'; Names = @{ 'Choice' = 'choice' } }
-    'apply_replan' = @{ Cmdlet = 'Approve-LumennaReplan'; Switch = $null; Title = 'Apply a Replan'; Writes = $true; Confirms = $false; Target = 'Proposal'; Names = @{ 'Proposal' = 'proposal'; 'Accepted' = 'accepted' } }
-    'apply_day_plan' = @{ Cmdlet = 'Approve-LumennaDayPlan'; Switch = $null; Title = 'Apply a Day Plan'; Writes = $true; Confirms = $false; Target = 'Proposal'; Names = @{ 'Proposal' = 'proposal'; 'Accepted' = 'accepted' } }
-    'check_in_energy' = @{ Cmdlet = 'Set-LumennaEnergy'; Switch = $null; Title = 'Say How Your Energy Is Today'; Writes = $true; Confirms = $false; Target = $null; Names = @{ 'Level' = 'level' } }
-    'review' = @{ Cmdlet = 'Get-LumennaReview'; Switch = $null; Title = 'Show the Review'; Writes = $false; Confirms = $false; Target = $null; Names = @{} }
-    'mark_reviewed' = @{ Cmdlet = 'Complete-LumennaProjectReview'; Switch = $null; Title = 'Mark a Project Reviewed'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project' } }
-    'review_every' = @{ Cmdlet = 'Set-LumennaProjectReview'; Switch = $null; Title = 'Set How Often a Project Is Reviewed'; Writes = $true; Confirms = $false; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Every' = 'every' } }
-    'reconsider_task' = @{ Cmdlet = 'Resolve-LumennaTask'; Switch = $null; Title = 'Answer the Planner''s Question About a Task'; Writes = $true; Confirms = $false; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Answer' = 'answer' } }
-    'undo' = @{ Cmdlet = 'Undo-LumennaChange'; Switch = $null; Title = 'Undo'; Writes = $true; Confirms = $false; Target = $null; Names = @{} }
-    'redo' = @{ Cmdlet = 'Redo-LumennaChange'; Switch = $null; Title = 'Redo'; Writes = $true; Confirms = $false; Target = $null; Names = @{} }
+    'list_tasks' = @{ Cmdlet = 'Get-LumennaTask'; Switch = $null; Title = 'List Tasks'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Filter' = 'query' } }
+    'search_tasks' = @{ Cmdlet = 'Search-LumennaTask'; Switch = $null; Title = 'Search Tasks'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Text'; Names = @{ 'Text' = 'text' } }
+    'show_task' = @{ Cmdlet = 'Get-LumennaTaskDetail'; Switch = $null; Title = 'Show a Task'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'day' = @{ Cmdlet = 'Get-LumennaDay'; Switch = $null; Title = 'Show the Day'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Date' = 'date' } }
+    'list_upcoming' = @{ Cmdlet = 'Get-LumennaUpcoming'; Switch = $null; Title = 'Show What Is Coming Up'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_blocks' = @{ Cmdlet = 'Get-LumennaBlock'; Switch = $null; Title = 'List Blocks'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_projects' = @{ Cmdlet = 'Get-LumennaProject'; Switch = $null; Title = 'List Projects'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Project'; Names = @{ 'Project' = 'project' } }
+    'list_labels' = @{ Cmdlet = 'Get-LumennaLabel'; Switch = $null; Title = 'List Labels'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_filters' = @{ Cmdlet = 'Get-LumennaFilter'; Switch = $null; Title = 'List Saved Filters'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_reminders' = @{ Cmdlet = 'Get-LumennaReminder'; Switch = $null; Title = 'List Reminders'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block' } }
+    'what_should_i_work_on' = @{ Cmdlet = 'Get-LumennaChoice'; Switch = $null; Title = 'What Should I Work On?'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'propose_replan' = @{ Cmdlet = 'Get-LumennaReplan'; Switch = $null; Title = 'Propose a Replan of Today'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'timer' = @{ Cmdlet = 'Get-LumennaTimer'; Switch = $null; Title = 'Show the Timer'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'report' = @{ Cmdlet = 'Get-LumennaTimeReport'; Switch = $null; Title = 'Show the Time Report'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'propose_day_plan' = @{ Cmdlet = 'Get-LumennaDayPlan'; Switch = $null; Title = 'Propose a Plan for a Day'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Date' = 'date' } }
+    'add_task' = @{ Cmdlet = 'Add-LumennaTask'; Switch = $null; Title = 'Add a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Text'; Names = @{ 'Text' = 'text' } }
+    'edit_task' = @{ Cmdlet = 'Set-LumennaTask'; Switch = $null; Title = 'Edit a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Title' = 'title'; 'Due' = 'due'; 'Repeat' = 'repeat'; 'Priority' = 'priority'; 'Estimate' = 'estimate'; 'Sittings' = 'sittings'; 'Start' = 'start'; 'Deadline' = 'deadline'; 'Energy' = 'energy'; 'Emoji' = 'emoji'; 'Notes' = 'notes'; 'Project' = 'project'; 'Labels' = 'labels' } }
+    'complete_task' = @{ Cmdlet = 'Complete-LumennaTask'; Switch = $null; Title = 'Complete a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'uncomplete_task' = @{ Cmdlet = 'Undo-LumennaTaskCompletion'; Switch = $null; Title = 'Mark a Task Not Done'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'trash_task' = @{ Cmdlet = 'Remove-LumennaTask'; Switch = $null; Title = 'Move a Task to the Trash'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'erase_task_permanently' = @{ Cmdlet = 'Remove-LumennaTask'; Switch = 'Permanently'; Title = 'Erase a Task Permanently'; Writes = $true; Confirms = $true; Impact = 'High'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'erase_everything_deleted' = @{ Cmdlet = 'Clear-LumennaTrash'; Switch = $null; Title = 'Erase Everything Deleted'; Writes = $true; Confirms = $true; Impact = 'High'; Target = $null; Names = @{} }
+    'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
+    'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
+    'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
+    'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
+    'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change Where a Reminder Goes Off'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'Devices' = 'devices' } }
+    'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
+    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
+    'restore_block_day' = @{ Cmdlet = 'Restore-LumennaBlockDay'; Switch = $null; Title = 'Bring Back a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
+    'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
+    'unassign' = @{ Cmdlet = 'Remove-LumennaSitting'; Switch = $null; Title = 'Take a Task out of a Block'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
+    'start_timer' = @{ Cmdlet = 'Start-LumennaTimer'; Switch = $null; Title = 'Start a Timer'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
+    'pause_timer' = @{ Cmdlet = 'Suspend-LumennaTimer'; Switch = $null; Title = 'Pause a Timer'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment' } }
+    'stop_timer' = @{ Cmdlet = 'Stop-LumennaTimer'; Switch = $null; Title = 'Stop a Timer'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Sitting'; Names = @{ 'Sitting' = 'assignment'; 'Minutes' = 'minutes' } }
+    'toggle_timer' = @{ Cmdlet = 'Switch-LumennaTimer'; Switch = $null; Title = 'Start or Stop the Timer'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = $null; Names = @{} }
+    'start_on' = @{ Cmdlet = 'Start-LumennaChoice'; Switch = $null; Title = 'Start on a Choice'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Choice'; Names = @{ 'Choice' = 'choice' } }
+    'apply_replan' = @{ Cmdlet = 'Approve-LumennaReplan'; Switch = $null; Title = 'Apply a Replan'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Proposal'; Names = @{ 'Proposal' = 'proposal'; 'Accepted' = 'accepted' } }
+    'apply_day_plan' = @{ Cmdlet = 'Approve-LumennaDayPlan'; Switch = $null; Title = 'Apply a Day Plan'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Proposal'; Names = @{ 'Proposal' = 'proposal'; 'Accepted' = 'accepted' } }
+    'check_in_energy' = @{ Cmdlet = 'Set-LumennaEnergy'; Switch = $null; Title = 'Say How Your Energy Is Today'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = $null; Names = @{ 'Level' = 'level' } }
+    'review' = @{ Cmdlet = 'Get-LumennaReview'; Switch = $null; Title = 'Show the Review'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'mark_reviewed' = @{ Cmdlet = 'Complete-LumennaProjectReview'; Switch = $null; Title = 'Mark a Project Reviewed'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project' } }
+    'review_every' = @{ Cmdlet = 'Set-LumennaProjectReview'; Switch = $null; Title = 'Set How Often a Project Is Reviewed'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Every' = 'every' } }
+    'reconsider_task' = @{ Cmdlet = 'Resolve-LumennaTask'; Switch = $null; Title = 'Answer the Planner''s Question About a Task'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Answer' = 'answer' } }
+    'undo' = @{ Cmdlet = 'Undo-LumennaChange'; Switch = $null; Title = 'Undo'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = $null; Names = @{} }
+    'redo' = @{ Cmdlet = 'Redo-LumennaChange'; Switch = $null; Title = 'Redo'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = $null; Names = @{} }
 }
 
 # What `lum complete` completes, by cmdlet and parameter: registered by the module, whose own
@@ -873,8 +873,6 @@ function Remove-LumennaTask {
     process {
         $operation = 'trash_task'
         if ($Permanently) { $operation = 'erase_task_permanently' }
-        # Erase a Task Permanently asks first as ConfirmImpact 'High' would.
-        if ($operation -eq 'erase_task_permanently' -and $ConfirmPreference -ne 'None' -and $ConfirmPreference -le 'High') { $ConfirmPreference = 'Medium' }
         Invoke-LumennaAssist $PSCmdlet $operation $PSBoundParameters
     }
 }
