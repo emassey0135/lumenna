@@ -122,6 +122,21 @@ class ListTest(unittest.TestCase):
         self.assertFalse(self.session.find_all_in_front("tree item"))
         self.assertEqual(self.session.focus(), "[button] 'Add Reminder…'")
 
+    def test_enter_on_a_reminder_changes_when_it_goes_off(self):
+        self.open_reminders()
+        self.session.press("Return")
+        self.session.wait_for_window("New reminder for Call the bank")
+        self.session.type("at due")
+        self.session.press("Return", wait=1)
+        self.session.wait_for_window("Reminders for Call the bank")
+        self.session.press("Return")
+        self.session.wait_for_window("Change the reminder when it is due")
+        self.session.press("Control+a")
+        self.session.type("30m before")
+        self.session.press("Return", wait=1)
+        self.session.wait_for_window("Reminders for Call the bank")
+        self.assertEqual(self.session.focus(), "[tree item] '30 minutes before it is due' level 1 1 of 1", "the same one")
+
     def test_escape_closes_the_list(self):
         self.open_reminders()
         self.session.press("Escape")

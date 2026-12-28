@@ -99,9 +99,15 @@ jobs:
           all() { for group in $groups; do echo "$group=$1"; done; }
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             # A night's run that skipped everything counts as one that finished: it was the
-            # same as the one before it. With none found, or its commit gone, everything runs.
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=completed&per_page=100" --jq \
-              '[.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and (.conclusion == "success" or .conclusion == "failure"))][0].head_sha // ""')
+            # same as the one before it. One with a job cancelled does not, whatever it is said
+            # to have ended in: for want of a Mac, GitHub cancels jobs that then tested nothing.
+            # With none found, or its commit gone, everything runs.
+            last=""
+            for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=completed&per_page=100" --jq \
+              '.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and (.conclusion == "success" or .conclusion == "failure")) | "\(.id):\(.head_sha)"'); do
+              cancelled=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%%:*}/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "cancelled")] | length')
+              if [ "$cancelled" = 0 ]; then last=${run#*:}; break; fi
+            done
             echo "The last full run on master was of ${last:-nothing}"
             if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/release.yml'; then
               echo "Nothing to test has changed since"

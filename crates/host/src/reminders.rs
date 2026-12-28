@@ -22,7 +22,7 @@ use crate::words::{count_line, duration};
 use crate::{Lumenna, repaired, resolve};
 use lumenna_records::reminders::{gap, reminder_target, target_name, trigger_words};
 use lumenna_records::words::capitalised;
-pub use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView, SNOOZE_MINS, STALE_MINS};
+pub use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView, SNOOZE_MINS, STALE_MINS, trigger_phrase};
 
 
 
@@ -489,53 +489,76 @@ impl Lumenna {
         })
     }
 
-    /// As [`Self::deliver_reminder`], the devices as a person or an assistant says them: `all`,
+    /// As [`Self::change_reminder`], the devices as a person or an assistant says them: `all`,
     /// `only Kitchen iPad` or `except Kitchen iPad`, or as a reminder's list words them.
     ///
     /// # Errors
     ///
-    /// If no reminder of its own matches `id`, or `devices` does not read or names no paired
-    /// device, or two.
-    pub fn deliver_reminder_saying(&self, id: String, devices: &str) -> Result<Change> {
-        let choice = self.with(|store| delivery_choice(&repaired(store), devices))?;
-        self.deliver_reminder(id, choice)
+    /// As [`Self::change_reminder`], if `devices` does not read or names no paired device, or two,
+    /// or if neither is given.
+    pub fn change_reminder_saying(&self, id: String, when: Option<&str>, devices: Option<&str>) -> Result<Change> {
+        if when.is_none() && devices.is_none() {
+            return Err(LumennaError::new("say when it goes off, or which devices it goes off on"));
+        }
+        let choice = devices.map(|devices| self.with(|store| delivery_choice(&repaired(store), devices))).transpose()?;
+        self.change_reminder(id, when, choice)
     }
 
-    /// Sets which devices one of a task's or block's own reminders fires on: `all`,
-    /// `only:<device>` or `except:<device>`, a device by its identifier.
+    /// Sets which devices one of a task's or block's own reminders fires on, as
+    /// [`Self::change_reminder`]'s `choice`.
     ///
     /// # Errors
     ///
     /// If no reminder of its own matches `id`, or `choice` names no paired device.
     pub fn deliver_reminder(&self, id: String, choice: String) -> Result<Change> {
+        self.change_reminder(id, None, Some(choice))
+    }
+
+    /// Changes one of a task's or block's own reminders where it stands: when it goes off (`when`,
+    /// a phrase as [`Self::add_reminder_saying`] reads one), which devices it goes off on
+    /// (`choice`: `all`, `only:<device>` or `except:<device>`, a device by its identifier), or both
+    /// in one change. Set for another time, what was done with the time it was set for no longer
+    /// counts ([`edit::change_reminder`]).
+    ///
+    /// # Errors
+    ///
+    /// If no reminder of its own matches `id` (a default is changed in settings, never from one
+    /// task or block), `when` does not read, or `choice` names no paired device.
+    pub fn change_reminder(&self, id: String, when: Option<&str>, choice: Option<String>) -> Result<Change> {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
-            let id: ReminderId = id.trim().parse().map_err(|_| LumennaError::new(format!("'{id}' is not a reminder of its own")))?;
-            let reminder = snapshot.reminders.get(&id).ok_or_else(|| LumennaError::new("no such reminder"))?;
-            let device = |node: &str| -> Result<std::collections::BTreeSet<NodeId>> {
-                let node: NodeId = node.parse().map_err(|_| LumennaError::new(format!("'{node}' is not a device")))?;
-                if !snapshot.devices.contains_key(&node) {
-                    return Err(LumennaError::new("that device is not paired"));
+            let reminder = own_reminder(&snapshot, &id)?;
+            let now = ZonedDateTime::now();
+            let mut after = reminder.clone();
+            if let Some(when) = when {
+                // What the line starts from is what it is set for, though its moment has passed.
+                if !when.trim().eq_ignore_ascii_case(&trigger_phrase(&reminder.trigger)) {
+                    let block = matches!(reminder.target, ReminderTarget::Block(_));
+                    after.trigger = parse_reminder(when, block, &now, snapshot.settings.week_start)?;
                 }
-                Ok(std::collections::BTreeSet::from([node]))
-            };
-            let delivery = match choice.split_once(':') {
-                None if choice == "all" => Delivery::AllDevices,
-                Some(("only", node)) => Delivery::OnlyDevices(device(node)?),
-                Some(("except", node)) => Delivery::ExceptDevices(device(node)?),
-                _ => return Err(LumennaError::new(format!("'{choice}' is not all, only:<device> or except:<device>"))),
-            };
+            }
+            if let Some(choice) = &choice {
+                after.delivery = delivery_of(&snapshot, choice)?;
+            }
             let name = target_name(&snapshot, reminder.target);
-            let place = lumenna_records::reminders::delivery_words(&snapshot, &delivery);
-            let place = if place.is_empty() { "on every device".to_owned() } else { place };
-            let change = edit::deliver_reminder(
-                &snapshot,
-                id,
-                delivery,
-                format!("Reminding of {name} {} {place}", trigger_words(&reminder.trigger)),
-            )?;
-            crate::tasks::record_or(store, &change, "it fires there already")
+            let of = |verb: &str| {
+                // Terse leaves out the name, which the reminder list it was changed from says.
+                let terse = when.is_some() && snapshot.settings.verbosity == Verbosity::Terse;
+                let of = if terse { String::new() } else { format!(" of {name}") };
+                format!("{verb}{of} {}", trigger_words(&after.trigger))
+            };
+            let place = || {
+                let place = lumenna_records::reminders::delivery_words(&snapshot, &after.delivery);
+                if place.is_empty() { "on every device".to_owned() } else { place }
+            };
+            let (said, unchanged) = match (when, &choice) {
+                (Some(_), None) => (of("Now reminding"), "it goes off then already"),
+                (None, _) => (format!("{} {}", of("Reminding"), place()), "it fires there already"),
+                (Some(_), Some(_)) => (format!("{} {}", of("Now reminding"), place()), "it goes off then and there already"),
+            };
+            let change = edit::change_reminder(&snapshot, after, &now, said)?;
+            crate::tasks::record_or(store, &change, unchanged)
         })
     }
 
@@ -548,18 +571,14 @@ impl Lumenna {
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
-            let id: ReminderId = id
-                .trim()
-                .parse()
-                .map_err(|_| LumennaError::new(format!("'{id}' is not a reminder of its own; a default is changed in settings")))?;
-            let reminder = snapshot.reminders.get(&id).ok_or_else(|| LumennaError::new("no such reminder"))?;
+            let reminder = own_reminder(&snapshot, &id)?;
             let name = target_name(&snapshot, reminder.target);
             let said = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
                 format!("No longer reminding {}", trigger_words(&reminder.trigger))
             } else {
                 format!("No longer reminding of {name} {}", trigger_words(&reminder.trigger))
             };
-            let change = edit::trash_reminder(&snapshot, id, said)?;
+            let change = edit::trash_reminder(&snapshot, reminder.id, said)?;
             store.apply_recorded(&change)?;
             Ok(Change::of(&change))
         })
@@ -736,31 +755,40 @@ impl Lumenna {
 }
 
 
-/// A trigger as the phrase `parse_trigger` reads back: "5m before start", "at end".
-#[must_use]
-pub fn trigger_phrase(trigger: &Trigger) -> String {
-    if let ReminderAnchor::Absolute(at) = &trigger.anchor {
-        return at.strftime("on %Y-%m-%d at %H:%M").to_string();
+/// The reminder of a task's or block's own that `id` names.
+fn own_reminder<'a>(snapshot: &'a Snapshot, id: &str) -> Result<&'a Reminder> {
+    let id: ReminderId = id
+        .trim()
+        .parse()
+        .map_err(|_| LumennaError::new(format!("'{id}' is not a reminder of its own; a default is changed in settings")))?;
+    if let Some(reminder) = snapshot.reminders.get(&id) {
+        return Ok(reminder);
     }
-    let anchor = match trigger.anchor {
-        ReminderAnchor::BlockStart => "start",
-        ReminderAnchor::BlockEnd => "end",
-        ReminderAnchor::Due | ReminderAnchor::Absolute(_) => "due",
+    // A default's identifier is what it is dismissed by: no record of its own is behind it.
+    Err(LumennaError::new(match lumenna_core::remind::target_of(snapshot, id) {
+        Some(_) => lumenna_records::reminders::DEFAULT,
+        None => "no such reminder",
+    }))
+}
+
+/// The devices `choice` names: `all`, `only:<device>` or `except:<device>`, each by its identifier.
+fn delivery_of(snapshot: &Snapshot, choice: &str) -> Result<Delivery> {
+    let device = |node: &str| -> Result<std::collections::BTreeSet<NodeId>> {
+        let node: NodeId = node.parse().map_err(|_| LumennaError::new(format!("'{node}' is not a device")))?;
+        if !snapshot.devices.contains_key(&node) {
+            return Err(LumennaError::new("that device is not paired"));
+        }
+        Ok(std::collections::BTreeSet::from([node]))
     };
-    let minutes = trigger.offset_mins.unsigned_abs();
-    let span = match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m}m"),
-        (h, 0) => format!("{h}h"),
-        (h, m) => format!("{h}h{m}m"),
-    };
-    match trigger.offset_mins {
-        0 => format!("at {anchor}"),
-        n if n < 0 => format!("{span} before {anchor}"),
-        _ => format!("{span} after {anchor}"),
+    match choice.split_once(':') {
+        None if choice == "all" => Ok(Delivery::AllDevices),
+        Some(("only", node)) => Ok(Delivery::OnlyDevices(device(node)?)),
+        Some(("except", node)) => Ok(Delivery::ExceptDevices(device(node)?)),
+        _ => Err(LumennaError::new(format!("'{choice}' is not all, only:<device> or except:<device>"))),
     }
 }
 
-/// Which devices a phrase names, as [`Lumenna::deliver_reminder`] takes them: a device by its
+/// Which devices a phrase names, as [`Lumenna::change_reminder`] takes them: a device by its
 /// name, whatever its capitals, or its identifier.
 pub(crate) fn delivery_choice(snapshot: &lumenna_core::snapshot::Snapshot, phrase: &str) -> Result<String> {
     let phrase = phrase.trim();

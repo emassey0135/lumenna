@@ -42,11 +42,15 @@ impl Screen<Lumenna> for HomeScreen {
 
     fn menu(&self, lumenna: &Lumenna, in_hand: Option<&str>) -> Option<Vec<MenuItem<Lumenna>>> {
         let home = lumenna.view.home.as_ref()?;
-        let held = in_hand;
-        let place = held.and_then(|key| home.places.iter().find(|place| place.entry.key == key));
-        let on = place.map(|place| ActingOn::Held(Side::Sidebar, place.entry.key.clone()));
-        let row = place.zip(on.as_ref()).map(|(place, on)| (place.entry.title.as_str(), on, place.entry.offered.as_slice()));
-        Some(menus::menu_bar(lumenna, row))
+        let place = in_hand.and_then(|key| home.places.iter().find(|place| place.entry.key == key));
+        Some(match place {
+            Some(place) => {
+                let on = ActingOn::Held(Side::Sidebar, place.entry.key.clone());
+                menus::menu_bar(lumenna, Some((&place.entry.title, &on, &place.entry.offered)))
+            }
+            // One of Home's own actions: no row of the app's, so nothing done to one is offered.
+            None => menus::menu_bar(lumenna, Some(("", &ActingOn::ScreenAction, &[]))),
+        })
     }
 
     fn moved(&mut self, lumenna: &mut Lumenna, _ui: &mut Ctx<Lumenna>, key: Option<&str>) {

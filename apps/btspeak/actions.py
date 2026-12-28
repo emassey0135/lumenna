@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import core
 from core import native
-from session import Command, Session, choose
+from session import Command, Session, choose, place_key
 
 L = native()
 K = L.ActionKind
@@ -229,7 +229,7 @@ def run_from_bar(session: Session, command, row, place, home: bool) -> str:
         # This app's own commands open screens of their own over this one (a filtered list), never
         # moving the app on; the app's may (View's places, What should I work on?).
         view = session.view()
-        if (view.home is not None) != home or (not home and view.place != place):
+        if (view.home is not None) != home or (not home and place_key(view.place) != place_key(place)):
             session.went_on()
     return said
 
@@ -267,7 +267,9 @@ def letter(session: Session, key: str, row) -> str:
 
     proposals.pin(session)
     on_row = row is not None and getattr(row, "key", None)
-    said = [session.send(L.ShellEventLetterOn(acting_on(row), key) if on_row else L.ShellEventLetter(key))]
+    # With no row there is no task to act on, the one whose form was last open here included.
+    pressed = [L.ShellEventLetterOn(acting_on(row), key)] if on_row else [L.ShellEventDetails(L.DetailsEventClose()), L.ShellEventLetter(key)]
+    said = [session.send(*pressed)]
     said.append(follow(session, row))
     return joined(*said)
 

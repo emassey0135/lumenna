@@ -84,11 +84,16 @@ impl Firing {
 
     /// One that goes off by a time the person set and can move, counted from `anchor` on the
     /// clock of `zone`: a task's due time, a block's start or end. An overrun, a planned length
-    /// used up and the energy check-in go off when the day's own state says, and a moment of its
-    /// own never moves.
+    /// used up and the energy check-in go off when the day's own state says. A moment of its own is
+    /// the same everywhere, so it is held to one zone, UTC, whatever zone it was given in.
     fn set_for(self, anchor: civil::DateTime, zone: Option<&TzName>) -> Self {
         let clock = anchor.saturating_add(SignedDuration::from_mins(i64::from(self.trigger.offset_mins)));
         Self { set_for: Some(SetFor { clock, zone: zone.cloned() }), ..self }
+    }
+
+    /// Whether it is set for a moment of its own rather than counted from its target.
+    fn is_a_moment(&self) -> bool {
+        self.own && matches!(self.trigger.anchor, ReminderAnchor::Absolute(_))
     }
 }
 
@@ -354,11 +359,26 @@ fn days_to_look(snapshot: &Snapshot, from: Timestamp, until: Timestamp, local: &
 /// with or not.
 #[must_use]
 pub fn set_for(snapshot: &Snapshot, key: ReminderId, occurrence: civil::Date) -> Option<SetFor> {
-    // Set by a clock, it is the same in any zone; and what is on `occurrence` is asked for alone.
-    let mut set = None;
-    every_firing(snapshot, &[occurrence..=occurrence], &TimeZone::UTC, |_| true, |firing| {
-        if firing.key == key && firing.occurrence == occurrence {
-            set = firing.set_for;
+    // Set by a clock, it is the same in any zone.
+    set_moments(snapshot, key, &[occurrence], &TimeZone::UTC).remove(&occurrence).and_then(|(_, set)| set)
+}
+
+/// When `key` goes off on each of `occurrences` as it is set, before any snooze and dealt with or
+/// not, by this device's clock (`local`), with what it is set for. An occurrence it does not go off
+/// on is left out.
+#[must_use]
+pub fn set_moments(
+    snapshot: &Snapshot,
+    key: ReminderId,
+    occurrences: &[civil::Date],
+    local: &TimeZone,
+) -> BTreeMap<civil::Date, (Timestamp, Option<SetFor>)> {
+    // What is on those days is asked for alone.
+    let days: Vec<_> = occurrences.iter().map(|day| *day..=*day).collect();
+    let mut set = BTreeMap::new();
+    every_firing(snapshot, &days, local, |_| true, |firing| {
+        if firing.key == key && occurrences.contains(&firing.occurrence) {
+            set.insert(firing.occurrence, (firing.at, firing.set_for));
         }
     });
     set
@@ -437,6 +457,9 @@ fn firings_of(
                 ReminderAction::Dismissed if firing.set_for.is_none() || ack.answers(firing.at, firing.set_for.as_ref()) => return,
                 // Moved later since it was dismissed: this is another moment, not yet given.
                 ReminderAction::Dismissed => {}
+                // A moment of its own moves only when the person changes it: a snooze of the one it
+                // was, made where that was not known yet, is not of this one.
+                ReminderAction::Snoozed { .. } if firing.is_a_moment() && ack.set_for.is_some() && ack.set_for != firing.set_for => {}
                 ReminderAction::Snoozed { until: again } => {
                     firing.at = again.timestamp();
                     firing.snoozed = true;
@@ -592,10 +615,8 @@ fn every_firing(
             ReminderTarget::Day => false,
         };
         if stands {
-            consider(Firing {
-                own: true,
-                ..Firing::new(key, target, date, trigger.clone(), at)
-            });
+            let firing = Firing { own: true, ..Firing::new(key, target, date, trigger.clone(), at) };
+            consider(firing.set_for(at.to_zoned_datetime(TimeZone::UTC).datetime(), Some(&TzName::new("UTC"))));
         }
     }
 

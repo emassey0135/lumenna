@@ -234,7 +234,8 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
             if kind == "app":
                 script.steps.insert(0, ("menu", step[1]))
             selected = [i for i, it in enumerate(menu) if it.dependency is None or it.dependency()]
-            handle.selection = selected[0] if selected else 0
+            # Over the row the cursor is on, as the device has it.
+            handle.selection = selection if selection in selected else selected[0] if selected else 0
             dialog.selection = handle.selection
             dialog.on_AppMenu()
             if isinstance(dialog.message, str) and dialog.message:

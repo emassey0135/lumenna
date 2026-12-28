@@ -256,3 +256,45 @@ fn a_one_off_block_moved_to_another_year_takes_its_sittings_there_and_an_undo_br
     store.undo().unwrap();
     assert_eq!((in_year(2026), in_year(2027)), (1, 0));
 }
+
+#[test]
+fn a_reminders_time_and_its_devices_changed_on_two_devices_both_stay_changed_and_one_undo_gives_back_the_first() {
+    use lumenna_core::edit::{acknowledge, change_reminder, create_reminder};
+    use lumenna_core::id::NodeId;
+    use lumenna_core::model::{Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Trigger};
+    let (mut alice, _, work, _, _) = seeded();
+    let mut call = Task::new(work.id, "Call the bank", OrderKey::middle());
+    call.due = Some(Due::at(date(2026, 5, 6), jiff::civil::time(15, 0, 0, 0)));
+    let target = ReminderTarget::Task(call.id);
+    alice.apply(&create_task(call)).unwrap();
+    let first = Reminder::new(target, Trigger::before(ReminderAnchor::Due, 60)).unwrap();
+    alice.apply(&create_reminder(first.clone(), "Reminding".to_owned())).unwrap();
+    let dismissed = ReminderAck {
+        reminder_id: first.id,
+        occurrence_date: date(2026, 5, 6),
+        action: ReminderAction::Dismissed,
+        acked_at: now().timestamp(),
+        acked_by: NodeId::from_bytes([1; 32]),
+        target: None,
+        set_for: None,
+    };
+    alice.apply(&acknowledge(&snapshot(&alice), dismissed, "Dismissed".to_owned())).unwrap();
+    let before = snapshot(&alice);
+    let mut bob = alice.fork();
+
+    let trigger = Trigger::at(ReminderAnchor::Absolute(now().checked_add(jiff::ToSpan::hours(1)).unwrap()));
+    let later = change_reminder(&before, Reminder { trigger: trigger.clone(), ..first.clone() }, &now(), "Later".to_owned()).unwrap();
+    alice.apply(&later).unwrap();
+    assert!(snapshot(&alice).acks.is_empty());
+    alice.apply(&later.clone().inverse()).unwrap();
+    assert_eq!((&snapshot(&alice).reminders, &snapshot(&alice).acks), (&before.reminders, &before.acks));
+    alice.apply(&later).unwrap();
+
+    let delivery = Delivery::OnlyDevices([NodeId::from_bytes([7; 32])].into());
+    let here = change_reminder(&snapshot(&bob), Reminder { delivery: delivery.clone(), ..first.clone() }, &now(), "Here".to_owned()).unwrap();
+    bob.apply(&here).unwrap();
+    alice.merge(&mut bob).unwrap();
+    let merged = snapshot(&alice);
+    assert_eq!(merged.reminders[&first.id], Reminder { trigger, delivery, ..first });
+    assert!(merged.acks.is_empty());
+}

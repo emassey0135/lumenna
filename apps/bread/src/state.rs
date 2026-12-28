@@ -15,7 +15,7 @@ use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
 use lumenna_app::screen::{ScreenChange, ScreenView, said_together};
 use lumenna_app::words::{ShellWords, ThisDevice};
-use lumenna_app::{Abilities, Capitals, HeldView, Side, ViewModel};
+use lumenna_app::{Abilities, Capitals, DetailsEvent, HeldView, Side, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::proposals::TimeStyle;
 
@@ -201,6 +201,11 @@ impl Lumenna {
         self.view = turn.view;
         self.lines = turn.lines;
         self.described = turn.described;
+        if self.described.dialog.is_none() && self.view.focus.is_none() && self.view.details.is_some() {
+            // The task whose form was open last, moved out of the list since: shown nowhere on a
+            // reader, so no command of the menu's is about it.
+            self.send(ShellEvent::Details(DetailsEvent::Close));
+        }
         self.follow(ui);
         self.follow_clock();
         crate::opened::follow(self, ui);

@@ -336,12 +336,14 @@ Once something is replanned, the app dismisses the warning."
 
 (define-derived-mode lumenna-reminder-list-mode lumenna-list-mode "Lumenna Reminders"
   "A task's or block's reminders: its own, or the defaults it takes.
-a adds one, by a phrase such as \"5m before start\"; d removes one of its own.
+a adds one, by a phrase such as \"5m before start\"; RET or e changes when one
+of its own goes off, and d removes it.
 
 \\{lumenna-reminder-list-mode-map}"
   (lumenna--mode-name :reminders)
   (setq-local lumenna--held :reminders_held)
   (setq-local lumenna--draw #'lumenna-reminders--rows)
+  (setq-local lumenna--activate (lambda (_row) (lumenna-press "open")))
   (add-hook 'kill-buffer-hook #'lumenna-reminders--close nil t))
 
 (defun lumenna-reminders--list ()
@@ -410,6 +412,7 @@ One the core cannot read is asked again, with the core's sentence first."
 (lumenna-define-keys lumenna-reminder-list-mode
   (:reminders
    ("a" (kinds "new") lumenna-reminders-add)
+   ("e" (kinds "edit") lumenna-act-edit)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (provide 'lumenna-reminders)

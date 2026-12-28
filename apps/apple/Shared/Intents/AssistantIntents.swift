@@ -413,22 +413,28 @@ struct AddReminderIntent: OperationIntent {
 
 struct EditReminderIntent: OperationIntent {
     static let persistentIdentifier = "edit_reminder"
-    static let title: LocalizedStringResource = "Change Where a Reminder Goes Off"
+    static let title: LocalizedStringResource = "Change a Reminder"
     static let description: IntentDescription? = IntentDescription(
-        "Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.",
+        "Changes when one of a task's or a block's own reminders goes off, which of the person's devices it goes off on, or both: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place.",
         categoryName: "Tasks",
-        searchKeywords: ["reminder", "device", "notify", "only on"]
+        searchKeywords: ["reminder", "time", "earlier", "later", "device", "only on"]
     )
 
     @Parameter(title: "Reminder", description: "The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
     var reminder: ReminderEntity
+    @Parameter(title: "When", description: "When it goes off instead, as `add_reminder` takes it: \"1h before\", \"at end\", \"tomorrow at 9am\".")
+    var when: String?
     @Parameter(title: "Devices", description: "`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.")
-    var devices: String
+    var devices: String?
 
     @AppDependency private var store: AssistantStore
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        said(try store.assist(Self.persistentIdentifier, ["reminder": .text(reminder.id), "devices": .text(devices)]))
+        said(try store.assist(Self.persistentIdentifier, [
+            "reminder": .text(reminder.id),
+            "when": when.map(ArgumentValue.text),
+            "devices": devices.map(ArgumentValue.text),
+        ]))
     }
 }
 

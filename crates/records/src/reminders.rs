@@ -231,6 +231,28 @@ pub fn listed_words(trigger: &Trigger) -> String {
     }
 }
 
+/// A trigger as the phrase a person types for it, which is read back as the same (the host's
+/// `parse_reminder`): "5m before start", "at end", or a moment of its own by this device's clock,
+/// as every phrase is read: "on 2026-05-15 at 14:30".
+#[must_use]
+pub fn trigger_phrase(trigger: &Trigger) -> String {
+    if let ReminderAnchor::Absolute(at) = &trigger.anchor {
+        return at.with_time_zone(jiff::tz::TimeZone::system()).strftime("on %Y-%m-%d at %H:%M").to_string();
+    }
+    let anchor = anchor_word(&trigger.anchor);
+    let minutes = trigger.offset_mins.unsigned_abs();
+    let span = match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h{m}m"),
+    };
+    match trigger.offset_mins {
+        0 => format!("at {anchor}"),
+        n if n < 0 => format!("{span} before {anchor}"),
+        _ => format!("{span} after {anchor}"),
+    }
+}
+
 /// A reminder anchor as its word.
 pub fn anchor_word(anchor: &ReminderAnchor) -> &'static str {
     match anchor {
@@ -286,13 +308,26 @@ fn target_id(target: ReminderTarget) -> String {
     }
 }
 
+/// Why a default reminder is not changed or removed from the task or block that takes it.
+pub const DEFAULT: &str = "It is a default reminder, changed in Settings. A reminder of its own takes the place of the defaults.";
+
+/// Whether `target` has a time for a reminder to be counted from: a task with no due date has none.
+fn counts(snapshot: &Snapshot, target: ReminderTarget) -> bool {
+    match target {
+        ReminderTarget::Task(id) => snapshot.tasks.get(&id).is_some_and(|t| t.due.is_some()),
+        ReminderTarget::Block(_) => true,
+        ReminderTarget::Day => false,
+    }
+}
+
 /// One reminder of `target`'s as its list shows it.
 pub fn view(snapshot: &Snapshot, target: ReminderTarget, id: ReminderId, trigger: &Trigger, delivery: Option<&Delivery>) -> ReminderView {
     let words = listed_words(trigger);
     let own = delivery.is_some();
     let devices = snapshot.devices.len() > 1;
+    let hint = crate::actions::reminder_hint(matches!(target, ReminderTarget::Block(_)), counts(snapshot, target));
     ReminderView {
-        actions: if own { crate::actions::reminder(&id.to_string(), &trigger_words(trigger), devices) } else { Vec::new() },
+        actions: if own { crate::actions::reminder(&id.to_string(), trigger, hint, devices) } else { Vec::new() },
         offered: Vec::new(),
         delivery: delivery.map(|d| delivery_words(snapshot, d)).unwrap_or_default(),
         id: id.to_string(),
@@ -395,11 +430,7 @@ pub fn reminders_of(snapshot: &Snapshot, target: &str) -> Result<ReminderList> {
         .collect();
     own.sort_by_key(|r| firing_order(r));
     // A task with no due date has nothing for the defaults to count from.
-    let due = match target {
-        ReminderTarget::Task(id) => snapshot.tasks.get(&id).is_some_and(|t| t.due.is_some()),
-        ReminderTarget::Block(_) => true,
-        ReminderTarget::Day => false,
-    };
+    let due = counts(snapshot, target);
     let views: Vec<ReminderView> = if own.is_empty() {
         let none = Vec::new();
         let defaults = match target {
@@ -463,10 +494,10 @@ mod tests {
         let offers = |snapshot: &Snapshot| {
             reminders_of(snapshot, &task.id.to_string()).unwrap().reminders[0].actions.iter().map(|a| a.title.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(offers(&snapshot), ["Remove Reminder"], "one device has nowhere else to choose");
+        assert_eq!(offers(&snapshot), ["Change Time", "Remove Reminder"], "one device has nowhere else to choose");
 
         snapshot.devices.insert(NodeId::from_bytes([2; 32]), device(2, "Kitchen iPad"));
-        assert_eq!(offers(&snapshot), ["Deliver On", "Remove Reminder"]);
+        assert_eq!(offers(&snapshot), ["Change Time", "Deliver On", "Remove Reminder"]);
         let choices = delivery_choices(&snapshot, &reminder.delivery);
         let titles: Vec<&str> = choices.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Every device", "Only on Mac", "Only on Kitchen iPad", "Every device but Mac", "Every device but Kitchen iPad"]);
@@ -478,6 +509,26 @@ mod tests {
         assert_eq!(list.reminders[0].delivery, "only on Kitchen iPad");
         let choices = delivery_choices(&snapshot, &reminder.delivery);
         assert_eq!(choices.iter().find(|c| c.detail.is_some()).unwrap().title, "Only on Kitchen iPad");
+    }
+
+    #[test]
+    fn change_time_asks_the_line_add_reminder_asks_starting_from_what_it_is_set_for() {
+        use crate::actions::Question;
+        let mut snapshot = Snapshot::default();
+        let mut task = Task::new(lumenna_core::id::ProjectId::INBOX, "water the plants", lumenna_core::order::OrderKey::middle());
+        let reminder = Reminder::new(ReminderTarget::Task(task.id), Trigger::before(ReminderAnchor::Due, 65)).unwrap();
+        snapshot.reminders.insert(reminder.id, reminder);
+        for due in [None, Some(lumenna_core::model::Due::on(jiff::civil::date(2026, 5, 6)))] {
+            task.due = due;
+            snapshot.tasks.insert(task.id, task.clone());
+            let list = reminders_of(&snapshot, &task.id.to_string()).unwrap();
+            let change = &list.reminders[0].actions[0];
+            assert_eq!((change.sentence.as_str(), change.primary), ("Change time", true));
+            let Question::Text { title, label, initial, hint, yes, .. } = &change.question else { panic!("{change:?}") };
+            let Question::Text { label: adds_label, hint: adds_hint, .. } = &list.actions[0].question else { panic!() };
+            assert_eq!((label, hint), (adds_label, adds_hint));
+            assert_eq!((title.as_str(), initial.as_str(), yes.as_str()), ("Change the reminder 1 hour 5 minutes before it is due", "1h5m before due", "Save"));
+        }
     }
 
     #[test]
