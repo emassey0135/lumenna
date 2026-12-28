@@ -49,6 +49,13 @@ class SettingsTest(unittest.TestCase):
         self.session.press("Control+Page_Up")
         self.assertEqual(self.session.focus(), "[page tab] 'General' selected")
 
+    def test_the_tabs_are_the_pages_this_device_lists(self):
+        tabs = [tab.get_name() for tab in self.session.find_all("page tab")]
+        # About is the menu bar's, which this app has, so it is no page here.
+        self.assertEqual(tabs[0], "General")
+        self.assertNotIn("About", tabs)
+        self.assertIn("Energy", tabs)
+
     def test_a_check_box_is_named_without_its_mnemonic_marker(self):
         self.session.press("Tab")
         self.assertEqual(self.session.focus(), "[check box] 'Open Lumenna when you sign in, in the background'")
