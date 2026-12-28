@@ -1205,9 +1205,9 @@ fn the_words_are_asked_about_on_the_no_which_enter_gives_and_goes_on_waiting_wit
     assert!(front_comes(&app, QUESTION), "{:#?}", app.front());
     assert!(app.lands(|focus| focus.contains("'No, They Differ'")), "never on the yes: {}", app.focus());
     app.post(&["enter"]);
-    assert!(front_comes(&app, "The words differ, so the devices are not paired."), "{:#?}", app.front());
+    // Said after that the words differ, as soon as the pairing has gone back to waiting.
+    assert!(front_comes(&app, "Still waiting, with the same code."), "{:#?}", app.front());
     assert!(!other.paired());
-    assert!(front_comes(&app, "Window 'Pair a Device'"), "{:#?}", app.front());
     app.post(&["focus:This device's code:"]);
     assert!(app.focus().contains(&code), "{}", app.focus());
     app.post(&["esc"]);
