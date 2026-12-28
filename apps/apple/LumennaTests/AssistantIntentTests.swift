@@ -154,6 +154,7 @@ final class AssistantEntityTests: XCTestCase {
             ("block", BlockSeriesEntity.typeDisplayRepresentation, OpenBlockIntent.title),
             ("block_on_day", BlockEntity.typeDisplayRepresentation, nil),
             ("sitting", SittingEntity.typeDisplayRepresentation, nil),
+            ("reminder", ReminderEntity.typeDisplayRepresentation, nil),
             ("choice", ChoiceEntity.typeDisplayRepresentation, nil),
             ("replan_change", ReplanChangeEntity.typeDisplayRepresentation, nil),
             ("proposed_sitting", ProposedSittingEntity.typeDisplayRepresentation, nil),
@@ -181,17 +182,25 @@ final class AssistantEntityTests: XCTestCase {
         _ = try core.app.device.addProject(name: "Work", parent: nil)
         _ = try core.app.device.addLabel(name: "calls")
         _ = try store.assist("add_task", ["text": .text("block Deep work 9-11am")])
+        let blocks = try store.assist("list_blocks")
+        if case let .rows(blocks) = blocks, let block = blocks.rows.first {
+            _ = try store.assist("add_reminder", ["block": .text(block.id), "when": .text("5m before start")])
+        }
         guard case let .rows(projects) = try store.assist("list_projects"), let project = projects.rows.first,
               case let .rows(labels) = try store.assist("list_labels"), let label = labels.rows.first,
               case let .plan(day) = try store.assist("day"), let block = day.blocks.first,
-              let series = store.searchDocuments().first(where: { $0.kind == .block })
-        else { return XCTFail("the store handed back no project, label or block") }
+              let series = store.searchDocuments().first(where: { $0.kind == .block }),
+              let reminder = store.reminders(try store.assist("list_reminders")).first
+        else { return XCTFail("the store handed back no project, label, block or reminder") }
+        XCTAssertEqual(reminder.about, "Deep work")
+        XCTAssertEqual(reminder.when, "5 minutes before it starts")
         let made: [(String, Any)] = [
             ("task", TaskEntity(id: "0190a000-0000-7000-8000-000000000000", title: "Email the landlord")),
             ("project", ProjectEntity(project)),
             ("label", LabelEntity(label)),
             ("block", BlockSeriesEntity(series)),
             ("block_on_day", BlockEntity(block, on: day.date)),
+            ("reminder", reminder),
         ]
         for (id, instance) in made {
             let entity = try entity(id)

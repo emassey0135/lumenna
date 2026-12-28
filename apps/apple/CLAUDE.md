@@ -360,7 +360,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   (`AppDependencyManager`, since an intent may be what launched it). App Intents' metadata is
   read at build time, so titles, descriptions, categories and keywords are the table's as
   literals, and `AssistantIntentTests` compares every intent with the table at run time: a new
-  operation fails it until its intent is written. A task, project, labels, a block, a sitting or
+  operation fails it until its intent is written. A task, project, labels, a block, a sitting, a reminder or
   a choice is an entity (`AssistantEntities.swift`) built from the record the core answers with
   and given back by its identifier (a project or label by name). An erasure asks first: the
   task's own Erase Permanently question, else the core's unconfirmed refusal, then runs with

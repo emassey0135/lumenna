@@ -1,7 +1,10 @@
 //! The core's words a shell asks for itself, outside a turn: a fixed button in its capitals, a
 //! completion's line, and Go to Day's question for a date picker of its own.
 
+use std::sync::Arc;
+
 use boltffi::export;
+use lumenna_records::reminders::ReminderView;
 use lumenna_records::places::{Place, SidebarEntry, SidebarGroup, SidebarKind};
 use lumenna_app::glance::GlanceEntry;
 use lumenna_records::glance::GlanceTimer;
@@ -30,6 +33,13 @@ pub fn sentence_case(text: String) -> String {
 #[export]
 pub fn candidate_line(candidate: Candidate) -> String {
     lumenna_app::speech::candidate(&candidate)
+}
+
+/// A task's or a block's reminder as its list reads it, in this device's clock: when it goes off
+/// first, then where. For what lists reminders without the app's screens (App Intents).
+#[export]
+pub fn reminder_line(reminder: ReminderView, locale: Arc<dyn crate::Locale>) -> Line {
+    lumenna_app::speech::reminder_line(&reminder, &lumenna_app::speech::Spoken(crate::Formatted(locale)))
 }
 
 /// What identifies a sidebar row of this kind, as the app names its row in hand.

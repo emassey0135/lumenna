@@ -434,6 +434,47 @@ struct BlockSeriesQuery: EntityStringQuery {
     }
 }
 
+// MARK: - Reminders
+
+/// A reminder a task or a block has: what it is for, and when it goes off as its list says it.
+struct ReminderEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Reminder"
+    static let defaultQuery = ReminderQuery()
+
+    let id: String
+    @Property(title: "About") var about: String
+    @Property(title: "When") var when: String
+    /// Where it goes off, or that it is a default, the core's.
+    let detail: String
+
+    init(_ reminder: LumennaApp.ReminderView) {
+        let line = LumennaApp.reminderLine(reminder: reminder, locale: Writing())
+        id = reminder.id
+        detail = line.detail
+        about = reminder.about
+        when = line.title
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(about)", subtitle: "\(when)")
+    }
+}
+
+/// Offered, not searched: the core's search covers no reminder.
+struct ReminderQuery: EntityQuery {
+    @AppDependency private var store: AssistantStore
+
+    func entities(for identifiers: [ReminderEntity.ID]) async throws -> [ReminderEntity] {
+        let set = try await suggestedEntities()
+        return identifiers.compactMap { id in set.first { $0.id == id } }
+    }
+
+    /// Every reminder set on a task or a block itself: a default is changed in settings alone.
+    func suggestedEntities() async throws -> [ReminderEntity] {
+        store.reminders(try store.assist("list_reminders"))
+    }
+}
+
 // MARK: - The day
 
 /// A block on a day, as the day lists it: its identifier is `<series>@<date>`.

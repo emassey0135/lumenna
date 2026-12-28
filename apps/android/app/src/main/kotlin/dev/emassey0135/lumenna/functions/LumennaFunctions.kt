@@ -103,6 +103,16 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.savedFilters(assist("list_filters"))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself.")
+    suspend fun listReminders(
+        @AppFunctionInstruction("The task's identifier, for a task's reminders. Give this or `block`, not both.")
+        task: String? = null,
+        @AppFunctionInstruction("The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.")
+        block: String? = null,
+    ): RemindersSet =
+        Assistant.remindersSet(assist("list_reminders", Assistant.text("task", task), Assistant.text("block", block)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("What to work on now, ranked, each choice with the reason it is offered: in a block under way its own unfinished sittings, then its suggestions; in free time, what fits before the next block. Starting on one is `start_on`.")
     suspend fun whatShouldIWorkOn(): WorkChoices =
         Assistant.workChoices(assist("what_should_i_work_on"))
@@ -263,18 +273,76 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("edit_project", Assistant.text("project", project), Assistant.text("name", name), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
-    @AppFunctionInstruction("Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.")
+    @AppFunctionInstruction("Gives a task or a block a reminder of its own. The first it has replaces the defaults it took from settings.")
+    suspend fun addReminder(
+        @AppFunctionInstruction("When it goes off: counted from a task's due time (\"30m before\", \"at due\", \"1h after\") or a block's start or end (\"5m before start\", \"at end\"), or a day and a time (\"tomorrow at 9am\"), the only kind for a task with no due date.")
+        `when`: String,
+        @AppFunctionInstruction("The task's identifier, for a task's reminders. Give this or `block`, not both.")
+        task: String? = null,
+        @AppFunctionInstruction("The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.")
+        block: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("add_reminder", Assistant.text("when", `when`), Assistant.text("task", task), Assistant.text("block", block)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.")
+    suspend fun editReminder(
+        @AppFunctionInstruction("The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
+        reminder: String,
+        @AppFunctionInstruction("`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.")
+        devices: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("edit_reminder", Assistant.text("reminder", reminder), Assistant.text("devices", devices)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.")
+    suspend fun removeReminder(
+        @AppFunctionInstruction("The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
+        reminder: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("remove_reminder", Assistant.text("reminder", reminder)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.")
     suspend fun editBlock(
         @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
         block: String,
         @AppFunctionInstruction("A new title.")
         title: String? = null,
+        @AppFunctionInstruction("A new time to start, such as \"9am\" or \"14:30\".")
+        at: String? = null,
+        @AppFunctionInstruction("How long it lasts, in minutes.")
+        minutes: Int? = null,
+        @AppFunctionInstruction("For a block that repeats: the one day whose title, time or length changes, the others staying as they are.")
+        date: String? = null,
+        @AppFunctionInstruction("For a block that repeats: true to change every day it happens.")
+        every_day: Boolean? = null,
         @AppFunctionInstruction("A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
         colour: String? = null,
         @AppFunctionInstruction("One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
         emoji: String? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("at", at), Assistant.number("minutes", minutes), Assistant.text("date", date), Assistant.flag("every_day", every_day), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Cancels one day of a block that repeats, every other day staying as it is. `restore_block_day` brings it back.")
+    suspend fun cancelBlockDay(
+        @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
+        block: String,
+        @AppFunctionInstruction("The day to cancel, as a person says it (\"friday\", \"2026-11-03\").")
+        date: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("cancel_block_day", Assistant.text("block", block), Assistant.text("date", date)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Puts one day of a block that repeats back as its other days are: a day cancelled (`day` lists those), or one whose title, time or length was changed alone.")
+    suspend fun restoreBlockDay(
+        @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
+        block: String,
+        @AppFunctionInstruction("The day to bring back, as a person says it (\"friday\", \"2026-11-03\").")
+        date: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("restore_block_day", Assistant.text("block", block), Assistant.text("date", date)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Puts a task in a block, as a sitting: one session of work on it there.")

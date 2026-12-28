@@ -8,7 +8,7 @@ import LumennaApp
 // at build time, so each identifier, title, description, category and keyword is the table's
 // as a literal; `AssistantIntentTests` compares every one with the table at run time.
 //
-// A parameter taking a task, a project, labels, a block, a sitting or a choice takes the
+// A parameter taking a task, a project, labels, a block, a sitting, a reminder or a choice takes the
 // entity, and gives the operation its identifier (a project or label its name). An operation
 // that asks first (`confirms`) puts the core's question to the person and goes ahead only on
 // yes; one that applies a proposal proposes it afresh, says it, and asks before applying.
@@ -17,11 +17,12 @@ import LumennaApp
 let assistantIntents: [any OperationIntent.Type] = [
     ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self,
     ListBlocksIntent.self, ListProjectsIntent.self, ListSectionsIntent.self, ListLabelsIntent.self, ListSavedFiltersIntent.self,
-    WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
+    ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
-    MoveTaskIntent.self, AddSectionIntent.self, EditProjectIntent.self, EditBlockIntent.self, AssignIntent.self,
+    MoveTaskIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
+    RemoveReminderIntent.self, EditBlockIntent.self, CancelBlockDayIntent.self, RestoreBlockDayIntent.self, AssignIntent.self,
     UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
     ApplyReplanIntent.self, ApplyDayPlanIntent.self, CheckInEnergyIntent.self, ShowReviewIntent.self, MarkReviewedIntent.self,
@@ -359,6 +360,97 @@ struct EditProjectIntent: OperationIntent {
     }
 }
 
+// MARK: - Reminders
+
+struct ListRemindersIntent: OperationIntent {
+    static let persistentIdentifier = "list_reminders"
+    static let title: LocalizedStringResource = "List Reminders"
+    static let description: IntentDescription? = IntentDescription(
+        "The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself.",
+        categoryName: "Tasks",
+        searchKeywords: ["reminders", "alerts", "notifications"]
+    )
+
+    @Parameter(title: "Task", description: "The task's identifier, for a task's reminders. Give this or `block`, not both.")
+    var task: TaskEntity?
+    @Parameter(title: "Block", description: "The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.")
+    var block: BlockSeriesEntity?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[ReminderEntity]> & ProvidesDialog {
+        let listed = try store.assist(Self.persistentIdentifier, ["task": task.map { .text($0.id) }, "block": block.map { .text($0.series) }])
+        return .result(value: store.reminders(listed), dialog: IntentDialog(said: listed.said))
+    }
+}
+
+struct AddReminderIntent: OperationIntent {
+    static let persistentIdentifier = "add_reminder"
+    static let title: LocalizedStringResource = "Add a Reminder"
+    static let description: IntentDescription? = IntentDescription(
+        "Gives a task or a block a reminder of its own. The first it has replaces the defaults it took from settings.",
+        categoryName: "Tasks",
+        searchKeywords: ["remind", "alert", "notify", "reminder"]
+    )
+
+    @Parameter(title: "When", description: "When it goes off: counted from a task's due time (\"30m before\", \"at due\", \"1h after\") or a block's start or end (\"5m before start\", \"at end\"), or a day and a time (\"tomorrow at 9am\"), the only kind for a task with no due date.")
+    var when: String
+    @Parameter(title: "Task", description: "The task's identifier, for a task's reminders. Give this or `block`, not both.")
+    var task: TaskEntity?
+    @Parameter(title: "Block", description: "The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.")
+    var block: BlockSeriesEntity?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "when": .text(when),
+            "task": task.map { .text($0.id) },
+            "block": block.map { .text($0.series) },
+        ]))
+    }
+}
+
+struct EditReminderIntent: OperationIntent {
+    static let persistentIdentifier = "edit_reminder"
+    static let title: LocalizedStringResource = "Change Where a Reminder Goes Off"
+    static let description: IntentDescription? = IntentDescription(
+        "Chooses which of the person's devices a reminder goes off on. To change when it goes off, add the new one, then remove the old.",
+        categoryName: "Tasks",
+        searchKeywords: ["reminder", "device", "notify", "only on"]
+    )
+
+    @Parameter(title: "Reminder", description: "The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
+    var reminder: ReminderEntity
+    @Parameter(title: "Devices", description: "`all` for every device, `only` and a device's name for that one alone, or `except` and a device's name for every other.")
+    var devices: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["reminder": .text(reminder.id), "devices": .text(devices)]))
+    }
+}
+
+struct RemoveReminderIntent: OperationIntent {
+    static let persistentIdentifier = "remove_reminder"
+    static let title: LocalizedStringResource = "Remove a Reminder"
+    static let description: IntentDescription? = IntentDescription(
+        "Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.",
+        categoryName: "Tasks",
+        searchKeywords: ["reminder", "stop reminding", "delete"]
+    )
+
+    @Parameter(title: "Reminder", description: "The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.")
+    var reminder: ReminderEntity
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["reminder": .text(reminder.id)]))
+    }
+}
+
 // MARK: - The trash
 
 struct TrashTaskIntent: OperationIntent {
@@ -525,16 +617,24 @@ struct EditBlockIntent: OperationIntent {
     static let persistentIdentifier = "edit_block"
     static let title: LocalizedStringResource = "Edit a Block"
     static let description: IntentDescription? = IntentDescription(
-        "Changes a block's title, colour or emoji: only those given. A block that repeats changes on every day it happens.",
+        "Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.",
         categoryName: "The Day",
-        searchKeywords: ["rename", "colour", "color", "emoji", "block"]
+        searchKeywords: ["rename", "time", "length", "longer", "shorter", "colour", "color", "emoji", "block"]
     )
 
-    /// Any block, as the Blocks list has it, not only a day's: what changes is every day of it.
+    /// Any block, as the Blocks list has it, not only a day's: which days change is said beside it.
     @Parameter(title: "Block", description: "The block's identifier, as the day or the list of blocks names it.")
     var block: BlockSeriesEntity
     @Parameter(title: "Title", description: "A new title.")
     var title: String?
+    @Parameter(title: "Starts at", description: "A new time to start, such as \"9am\" or \"14:30\".")
+    var at: String?
+    @Parameter(title: "Length in Minutes", description: "How long it lasts, in minutes.")
+    var minutes: Int?
+    @Parameter(title: "Only on This Day", description: "For a block that repeats: the one day whose title, time or length changes, the others staying as they are.")
+    var date: String?
+    @Parameter(title: "Every Day", description: "For a block that repeats: true to change every day it happens.", default: false)
+    var every_day: Bool
     @Parameter(title: "Colour", description: "A colour of Lumenna's palette, by name (\"teal\", \"red\"), or `none` to take it away. It is drawn beside the name, never in place of it.")
     var colour: String?
     @Parameter(title: "Emoji", description: "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
@@ -546,9 +646,55 @@ struct EditBlockIntent: OperationIntent {
         said(try store.assist(Self.persistentIdentifier, [
             "block": .text(block.series),
             "title": title.map(ArgumentValue.text),
+            "at": at.map(ArgumentValue.text),
+            "minutes": minutes.map { .number(Int64($0)) },
+            "date": date.map(ArgumentValue.text),
+            "every_day": every_day ? .flag(true) : nil,
             "colour": colour.map(ArgumentValue.text),
             "emoji": emoji.map(ArgumentValue.text),
         ]))
+    }
+}
+
+struct CancelBlockDayIntent: OperationIntent {
+    static let persistentIdentifier = "cancel_block_day"
+    static let title: LocalizedStringResource = "Cancel a Day of a Block"
+    static let description: IntentDescription? = IntentDescription(
+        "Cancels one day of a block that repeats, every other day staying as it is. `restore_block_day` brings it back.",
+        categoryName: "The Day",
+        searchKeywords: ["cancel", "skip", "day off", "block"]
+    )
+
+    @Parameter(title: "Block", description: "The block's identifier, as the day or the list of blocks names it.")
+    var block: BlockSeriesEntity
+    @Parameter(title: "Day", description: "The day to cancel, as a person says it (\"friday\", \"2026-11-03\").")
+    var date: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["block": .text(block.series), "date": .text(date)]))
+    }
+}
+
+struct RestoreBlockDayIntent: OperationIntent {
+    static let persistentIdentifier = "restore_block_day"
+    static let title: LocalizedStringResource = "Bring Back a Day of a Block"
+    static let description: IntentDescription? = IntentDescription(
+        "Puts one day of a block that repeats back as its other days are: a day cancelled (`day` lists those), or one whose title, time or length was changed alone.",
+        categoryName: "The Day",
+        searchKeywords: ["restore", "uncancel", "bring back", "block"]
+    )
+
+    @Parameter(title: "Block", description: "The block's identifier, as the day or the list of blocks names it.")
+    var block: BlockSeriesEntity
+    @Parameter(title: "Day", description: "The day to bring back, as a person says it (\"friday\", \"2026-11-03\").")
+    var date: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["block": .text(block.series), "date": .text(date)]))
     }
 }
 

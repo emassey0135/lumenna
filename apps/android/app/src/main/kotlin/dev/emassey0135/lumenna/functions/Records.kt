@@ -132,6 +132,19 @@ data class DayShown(
     val summary: String,
     /** Its blocks, in time order. */
     val blocks: List<DayBlock>,
+    /** The blocks that repeat cancelled for this day alone, which Bring Back a Day of a Block puts back. */
+    val cancelled: List<DayCancelled>,
+)
+
+/** A block that repeats, cancelled for a day. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class DayCancelled(
+    /** The block's identifier. */
+    val block: String,
+    /** Its name. */
+    val title: String,
+    /** When it would start, `HH:MM`. */
+    val start: String,
 )
 
 /** A block on a day. */
@@ -202,6 +215,38 @@ data class SavedFilter(
     val name: String,
     /** Its query, in the filter language, for List Tasks. */
     val query: String,
+)
+
+/** The reminders of a task or a block, or every one set. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class RemindersSet(
+    /** What was listed, in one sentence, to say to the person. */
+    val announcement: String,
+    /** Anything else to say. */
+    val notices: List<String>,
+    /** The reminders, in the order they go off. */
+    val reminders: List<ReminderSet>,
+)
+
+/** One reminder of a task or a block. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class ReminderSet(
+    /** Its identifier: what changing or removing it takes. */
+    val id: String,
+    /** Whether it is the task's or block's own, or a default from settings, which is neither changed nor removed alone. */
+    val own: Boolean,
+    /** The identifier of the task or block it is for. */
+    val target: String,
+    /** The task's or block's title. */
+    val about: String,
+    /** When it goes off, in words, a time of its own apart: "30 minutes before it is due". */
+    val words: String,
+    /** The day it goes off, `YYYY-MM-DD`, for one at a moment of its own. */
+    val day: String?,
+    /** The time it goes off, `HH:MM`, for one at a moment of its own. */
+    val time: String?,
+    /** Which devices it goes off on, in words. */
+    val delivery: String,
 )
 
 /** What to work on now. */
