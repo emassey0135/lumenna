@@ -22,7 +22,7 @@ use std::path::Path;
 use automerge::ChangeHash;
 use lumenna_core::snapshot::Snapshot;
 
-use crate::db::Db;
+use crate::db::{Db, History};
 use crate::doc::{Doc, DocId, Documents, HydrationReport, SyncName};
 use crate::error::{Result, StoreError};
 
@@ -229,7 +229,7 @@ impl Store {
         // A fresh profile records its genesis now rather than letting the first real edit
         // carry it. Cheap, and it means "the file exists" and "the file holds a store" are
         // the same statement.
-        store.persist()
+        store.persist(None)
     }
 
     /// Reads a document out of SQLite, or mints a fresh one if the file has never held it.
@@ -400,25 +400,48 @@ impl Store {
     ///
     /// If `edit` fails, or the changes cannot be written. A failure inside `edit` still
     /// persists whatever it managed to do first — Automerge has already recorded those
-    /// operations, and leaving them only in memory would be the more surprising outcome.
+    /// operations, and leaving them only in memory would be the more surprising outcome. What
+    /// cannot be written is not left here either: it was said to have failed.
     pub fn write<R>(&mut self, edit: impl FnOnce(&mut Documents) -> Result<R>) -> Result<R> {
         let result = edit(&mut self.docs);
-        match self.persist() {
-            // Another process rebuilt the store for a real erasure: what this one holds is the
-            // history before, which nothing on disk follows on from, so it reads the new one,
-            // and the write is to be made again over it.
-            Err(StoreError::Rebuilt) => {
-                self.load()?;
-                return Err(StoreError::Rebuilt);
-            }
-            written => written?,
-        }
+        self.persist_or_read_again(None)?;
         result
     }
 
-    /// Appends every loaded document's new changes, all in one transaction, then compacts
-    /// anything that has grown enough to be worth it.
-    fn persist(&mut self) -> Result<()> {
+    /// [`persist`](Self::persist), reading the store afresh when it fails, so what was not
+    /// written does not go out with the next write. So too when another process rebuilt the
+    /// store for a real erasure ([`StoreError::Rebuilt`]): what this one holds is the history
+    /// before, which nothing on disk follows on from, so the write is to be made again over the
+    /// new one.
+    fn persist_or_read_again(&mut self, history: Option<&History>) -> Result<()> {
+        let written = self.persist(history);
+        if written.is_err() {
+            self.read_again()?;
+        }
+        written
+    }
+
+    /// Lets go of whatever is here and not on disk, for what is.
+    fn read_again(&mut self) -> Result<()> {
+        self.load()?;
+        // Another process's news may be among it.
+        self.unreported = true;
+        Ok(())
+    }
+
+    /// Applies `edit` and what it does to the undo history, all of it or nothing.
+    fn write_edit(&mut self, edit: &lumenna_core::edit::Edit, history: Option<&History>) -> Result<()> {
+        if let Err(error) = self.docs.apply(edit) {
+            self.read_again()?;
+            return Err(error);
+        }
+        self.persist_or_read_again(history)
+    }
+
+    /// Appends every loaded document's new changes and what the edit they make does to the undo
+    /// history, all in one transaction, then compacts anything that has grown enough to be
+    /// worth it.
+    fn persist(&mut self, history: Option<&History>) -> Result<()> {
         let mut appending = Vec::new();
         for doc in self.docs.iter_mut() {
             let id = doc.id();
@@ -432,22 +455,25 @@ impl Store {
             let changes = doc.changes_since(&known);
             appending.push(crate::db::Appending { doc: id, changes, heads: Some(heads) });
         }
-        if appending.is_empty() {
+        if appending.is_empty() && history.is_none() {
             // Nothing new, but a store just opened still counts its postponements once.
             self.tally();
             return Ok(());
         }
         let Self { db, docs, persisted, generation, .. } = self;
-        db.append_documents(generation.as_deref(), &appending, |id, head| docs.get_mut(id).has_change(head))?;
+        db.append_documents(generation.as_deref(), &appending, history, |id, head| docs.get_mut(id).has_change(head))?;
         let mut compact = Vec::new();
         for appended in appending {
             persisted.insert(appended.doc, appended.heads.unwrap_or_default());
-            if db.needs_compaction(appended.doc)? {
+            if db.needs_compaction(appended.doc).unwrap_or(false) {
                 compact.push(appended.doc);
             }
         }
         for id in compact {
-            self.compact(id)?;
+            // The write is made, whatever becomes of this: a snapshot needs far more room than a
+            // change, so on a full disk it fails first. The changes are still there, and the
+            // next write tries again.
+            let _ = self.compact(id);
         }
         // Deliberately does not touch `cursor` or `data_version`.
         //
@@ -495,7 +521,7 @@ impl Store {
         // Everything on disk goes into the document before it is saved over the changes:
         // another process may have written since this one last refreshed, or compacted
         // changes this one never saw into the snapshot being replaced. See `Db::compact`.
-        self.db.compact(self.generation.as_deref(), id, |snapshot, changes| {
+        let compacted = self.db.compact(self.generation.as_deref(), id, |snapshot, changes| {
             if let Some(bytes) = snapshot {
                 doc.load_incremental(&bytes)?;
             }
@@ -503,7 +529,8 @@ impl Store {
                 doc.load_incremental(change)?;
             }
             Ok((doc.heads(), doc.save()))
-        })?;
+        });
+        // Whatever it read is held, saved or not.
         let after = doc.heads();
         if after != before {
             self.unreported = true;
@@ -511,7 +538,7 @@ impl Store {
                 self.persisted.insert(id, after);
             }
         }
-        Ok(())
+        compacted
     }
 
     /// Picks up changes written by another process, returning whether anything arrived.
@@ -1224,18 +1251,22 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// If the edit cannot be applied, or the history cannot be written.
+    /// If the edit cannot be applied, or it or the history cannot be written; nothing is then.
     pub fn apply_recorded(&mut self, edit: &lumenna_core::edit::Edit) -> Result<()> {
         // What it removes outright, as it stands, before it goes: its undo writes it back.
         let removed = self.docs.removed_by(edit);
-        self.apply(edit)?;
-        if !edit.is_empty() {
-            let text = crate::undo::save(edit, &removed)
-                .map_err(|e| StoreError::Io(format!("could not save the undo history: {e}")))?;
-            let at = jiff::Timestamp::now().as_millisecond();
-            self.db.record_undo(crate::undo::FORMAT, &text, at, crate::undo::DEPTH)?;
+        if edit.is_empty() {
+            return self.apply(edit);
         }
-        Ok(())
+        let text = crate::undo::save(edit, &removed)
+            .map_err(|e| StoreError::Io(format!("could not save the undo history: {e}")))?;
+        let recorded = History::Recorded {
+            format: crate::undo::FORMAT,
+            edit: text,
+            at_ms: jiff::Timestamp::now().as_millisecond(),
+            depth: crate::undo::DEPTH,
+        };
+        self.write_edit(edit, Some(&recorded))
     }
 
     /// Undoes the newest edit on this device's history. See [`crate::undo`].
@@ -1268,31 +1299,35 @@ impl Store {
     fn take_step(&mut self, direction: crate::undo::Direction) -> Result<crate::undo::Step> {
         use crate::undo::{Direction, Step};
         let redo = direction == Direction::Redo;
-        // Rebased against everything, so a record in a year not yet opened is still found.
-        self.refresh()?;
-        self.load_all_years()?;
+        for _ in 0..REBUILD_TRIES {
+            // Rebased against everything, so a record in a year not yet opened is still found.
+            self.refresh()?;
+            self.load_all_years()?;
 
-        let Some((seq, format, text)) = self.db.claim_undo(redo)? else {
-            return Ok(Step::Nothing);
-        };
-        let Some((edit, removed)) = crate::undo::read(format, &text) else {
-            self.db.drop_undo(seq)?;
-            return Ok(Step::Unreadable);
-        };
+            let Some((seq, format, text)) = self.db.next_undo(redo)? else {
+                return Ok(Step::Nothing);
+            };
+            let Some((edit, removed)) = crate::undo::read(format, &text) else {
+                self.db.drop_undo(seq)?;
+                return Ok(Step::Unreadable);
+            };
 
-        let (snapshot, _) = self.docs.snapshot();
-        let reverted = crate::undo::rebase(&edit, direction, &snapshot);
-        // An undo that creates again what the edit removed writes it back as it stood first.
-        if !redo {
-            self.docs.revive(removed);
+            let (snapshot, _) = self.docs.snapshot();
+            let reverted = crate::undo::rebase(&edit, direction, &snapshot);
+            // An undo that creates again what the edit removed writes it back as it stood first.
+            if !redo {
+                self.docs.revive(removed);
+            }
+            let applied = self.write_edit(&reverted.applied, Some(&History::Moved { seq, redo }));
+            self.docs.forget_revived();
+            match applied {
+                Ok(()) => return Ok(Step::Done(reverted)),
+                // Another process undid that one meanwhile: the one before it is next.
+                Err(StoreError::Busy) => {}
+                Err(error) => return Err(error),
+            }
         }
-        let applied = self.apply(&reverted.applied);
-        self.docs.forget_revived();
-        if let Err(error) = applied {
-            self.db.unclaim_undo(seq, redo)?;
-            return Err(error);
-        }
-        Ok(Step::Done(reverted))
+        Err(StoreError::Busy)
     }
 
     /// Applies an [`Edit`] and persists it.

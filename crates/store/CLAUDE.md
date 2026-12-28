@@ -48,7 +48,10 @@ make running processes skip changes. `Db::compact` folds everything on disk into
 document in an immediate transaction before deleting anything, refused there when the file
 holds another generation, and `refresh` reads in one transaction and loads a snapshot whose
 heads it lacks. **One write is one transaction**: `persist` appends every document's changes
-together (`Db::append_documents`), one generation check for them all.
+together (`Db::append_documents`), one generation check for them all, and with them what the
+edit does to the undo history (`History`: its entry, or the entry it undoes moved). A write
+that fails has the store read again, so nothing said to have failed stays in memory to go out
+with the next one; a compaction that fails after it does not fail the write.
 
 **Each document's heads are kept as it is written** (`kept_heads`, local, never synced), so a
 sync says what a year holds without loading it (`Store::sync_heads`): a session or exchange

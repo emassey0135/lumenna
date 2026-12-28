@@ -41,9 +41,9 @@ pub enum StoreError {
     #[error("the store was just rebuilt, to erase what was deleted for good; try that again")]
     Rebuilt,
 
-    /// Another process went on writing while this one rebuilt the store for a real erasure,
-    /// every time it tried: nothing was rebuilt.
-    #[error("the store kept changing while deleted things were being erased for good; try that again")]
+    /// Another process went on writing while this one rebuilt the store for a real erasure, or
+    /// took each entry this one was about to undo, every time it tried: nothing was done.
+    #[error("something else kept changing the store at the same time, so nothing was done; try that again")]
     Busy,
 }
 

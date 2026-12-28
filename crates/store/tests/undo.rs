@@ -243,3 +243,95 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
         assert_eq!(store.snapshot().0, after, "redoing: {description}");
     }
 }
+
+/// Makes the file refuse something, as a full disk would, by a trigger on `event`.
+fn refuse(path: &std::path::Path, event: &str) -> impl FnOnce() {
+    let file = rusqlite::Connection::open(path).unwrap();
+    file.execute_batch(&format!("CREATE TRIGGER full BEFORE {event} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;")).unwrap();
+    move || file.execute_batch("DROP TRIGGER full;").unwrap()
+}
+
+fn titles(store: &mut Store) -> Vec<String> {
+    let mut titles: Vec<String> = store.snapshot().0.tasks.into_values().map(|t| t.title).collect();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn a_failed_undo_history_write_leaves_the_edit_uncommitted() {
+    let (_dir, path) = profile();
+    let mut store = Store::open(&path).unwrap();
+    add(&mut store, "before");
+    let allow = refuse(&path, "INSERT ON undo");
+    let task = Task::new(ProjectId::INBOX, "never made", OrderKey::middle());
+    assert!(store.apply_recorded(&create_task(task)).is_err());
+    assert_eq!(titles(&mut store), ["before"], "what failed is not here either, to go out with the next edit");
+    allow();
+    add(&mut store, "after");
+    for store in [&mut store, &mut Store::open(&path).unwrap()] {
+        assert_eq!(titles(store), ["after", "before"]);
+        assert_eq!(store.undo_depths().unwrap(), (2, 0));
+    }
+}
+
+#[test]
+fn an_undo_that_cannot_be_written_leaves_the_edit_and_its_entry_as_they_were() {
+    let (_dir, path) = profile();
+    let mut store = Store::open(&path).unwrap();
+    add(&mut store, "kept");
+    let allow = refuse(&path, "INSERT ON changes");
+    assert!(store.undo().is_err());
+    assert_eq!(titles(&mut store), ["kept"]);
+    assert_eq!(store.undo_depths().unwrap(), (1, 0));
+    allow();
+    let allow = refuse(&path, "UPDATE ON undo");
+    assert!(store.undo().is_err());
+    assert_eq!(titles(&mut store), ["kept"], "the entry not moved, so nothing undone");
+    allow();
+    done(store.undo().unwrap());
+    assert!(titles(&mut store).is_empty());
+    assert_eq!(store.undo_depths().unwrap(), (0, 1));
+}
+
+#[test]
+fn an_undo_entry_cannot_cross_a_generation_replacement() {
+    let (_dir, path) = profile();
+    let mut store = Store::open(&path).unwrap();
+    let secret = add(&mut store, "the secret");
+    let deleting = lumenna_core::edit::purge_task(&store.snapshot().0, secret.id).unwrap();
+
+    let mut other_process = Store::open(&path).unwrap();
+    other_process.erase(lumenna_store::Documents::erased_by(&deleting)).unwrap();
+    assert!(matches!(store.apply_recorded(&deleting), Err(lumenna_store::StoreError::Rebuilt)));
+    for store in [&mut store, &mut other_process] {
+        assert_eq!(store.undo_depths().unwrap(), (0, 0));
+        assert!(matches!(store.undo().unwrap(), Step::Nothing));
+        assert!(titles(store).is_empty());
+    }
+}
+
+#[test]
+fn a_failed_compaction_leaves_the_edit_saved_and_undoable() {
+    let (_dir, path) = profile();
+    let mut store = Store::open(&path).unwrap();
+    add(&mut store, "the first");
+    // As many changes as are worth compacting, less a few: the same one over again.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1990)
+             INSERT INTO changes (doc_id, hash, data)
+             SELECT doc_id, randomblob(32), data FROM changes, n
+             WHERE rowid = (SELECT min(rowid) FROM changes WHERE doc_id = 'core');",
+        )
+        .unwrap();
+    let allow = refuse(&path, "INSERT ON snapshots");
+    for n in 0..12 {
+        add(&mut store, &format!("added {n}"));
+    }
+    assert_eq!(store.undo_depths().unwrap(), (13, 0));
+    assert_eq!(titles(&mut Store::open(&path).unwrap()).len(), 13);
+    allow();
+    add(&mut store, "the last");
+    assert!(store.db().snapshot(lumenna_store::DocId::Core).unwrap().is_some(), "the next write tries again");
+}

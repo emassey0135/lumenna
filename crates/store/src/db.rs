@@ -131,12 +131,11 @@ impl Db {
                  last_error   TEXT
              );
 
-             -- This device's undo history. Local-only: sync and backups carry
-             -- Automerge documents, never this table. `undone` marks the redo side.
              -- Each document's part of the snapshot as one build materialized it, at the heads
              -- it was read at, so a process opening the store reads only what changed since
-             -- (`Store::snapshot`), and the postponements' tally (`postponed`) likewise. A rebuildable cache, never truth: used only by the build that
-             -- wrote it, and only where the document holds those heads. Local, like the rest.
+             -- (`Store::snapshot`), and the postponements' tally (`postponed`) likewise. A
+             -- rebuildable cache, never truth: used only by the build that wrote it, and only
+             -- where the document holds those heads. Local, like the rest.
              CREATE TABLE IF NOT EXISTS hydrated (
                  doc_id TEXT PRIMARY KEY,
                  build  TEXT NOT NULL,
@@ -157,6 +156,8 @@ impl Db {
                  snapshot BLOB NOT NULL
              );
 
+             -- This device's undo history. Local-only: sync and backups carry
+             -- Automerge documents, never this table. `undone` marks the redo side.
              CREATE TABLE IF NOT EXISTS undo (
                  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
                  undone      INTEGER NOT NULL DEFAULT 0,
@@ -231,24 +232,7 @@ impl Db {
         doc: DocId,
         changes: &[(ChangeHash, Vec<u8>)],
     ) -> Result<Option<i64>> {
-        self.append(None, &[Appending { doc, changes: changes.to_vec(), heads: None }], |_, _| false)
-    }
-
-    /// [`append_changes`](Self::append_changes) for a process holding `generation`'s
-    /// documents: refused, [`StoreError::Rebuilt`](crate::StoreError::Rebuilt), when another
-    /// has since rebuilt the store as a newer one, in the same transaction, so a change of the
-    /// older history never lands among the newer's.
-    ///
-    /// # Errors
-    ///
-    /// If the write fails, or the file holds another generation.
-    pub fn append_changes_of(
-        &mut self,
-        generation: Option<&str>,
-        doc: DocId,
-        changes: &[(ChangeHash, Vec<u8>)],
-    ) -> Result<Option<i64>> {
-        self.append(Some(generation), &[Appending { doc, changes: changes.to_vec(), heads: None }], |_, _| false)
+        self.append(None, &[Appending { doc, changes: changes.to_vec(), heads: None }], None, |_, _| false)
     }
 
     /// Appends every document's changes in one transaction, refused as a whole when the file
@@ -260,25 +244,30 @@ impl Db {
     /// the heads kept before are among what the writer holds (`holds`), which says nothing on
     /// disk is news to it; otherwise they are forgotten, and found again by loading it.
     ///
+    /// `history` is what the edit does to the undo history, written with it or not at all.
+    ///
     /// # Errors
     ///
-    /// If the write fails, or the file holds another generation.
+    /// If the write fails, or the file holds another generation; [`StoreError::Busy`] when
+    /// another process has already undone or redone the entry `history` moves.
     pub fn append_documents(
         &mut self,
         generation: Option<&str>,
         documents: &[Appending],
+        history: Option<&History>,
         holds: impl FnMut(DocId, &ChangeHash) -> bool,
     ) -> Result<Option<i64>> {
-        self.append(Some(generation), documents, holds)
+        self.append(Some(generation), documents, history, holds)
     }
 
     fn append(
         &mut self,
         generation: Option<Option<&str>>,
         documents: &[Appending],
+        history: Option<&History>,
         mut holds: impl FnMut(DocId, &ChangeHash) -> bool,
     ) -> Result<Option<i64>> {
-        if documents.iter().all(|d| d.changes.is_empty()) {
+        if documents.iter().all(|d| d.changes.is_empty()) && history.is_none() {
             return Ok(None);
         }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -311,6 +300,9 @@ impl Db {
                     tx.execute("DELETE FROM kept_heads WHERE doc_id = ?1", params![doc.name()])?;
                 }
             }
+        }
+        if let Some(history) = history {
+            history.write(&tx)?;
         }
         let last = tx.query_row("SELECT max(rowid) FROM changes", [], |row| row.get(0))?;
         tx.commit()?;
@@ -705,65 +697,22 @@ fn migrate_to_autoincrement(conn: &mut Connection) -> Result<()> {
 }
 
 impl Db {
-    /// Saves an edit to the undo history, clearing anything that was waiting to be redone.
-    ///
-    /// Doing something new discards the redo side: redoing into a branch a later edit has
-    /// diverged from would apply an edit computed for a state that no longer exists. The
-    /// oldest entries beyond `depth` fall off.
-    ///
-    /// # Errors
-    ///
-    /// If the write fails.
-    pub fn record_undo(&mut self, format: i64, edit: &str, at_ms: i64, depth: usize) -> Result<()> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM undo WHERE undone = 1", [])?;
-        tx.execute(
-            "INSERT INTO undo (format, recorded_at, edit) VALUES (?1, ?2, ?3)",
-            params![format, at_ms, edit],
-        )?;
-        tx.execute(
-            "DELETE FROM undo WHERE seq NOT IN (SELECT seq FROM undo ORDER BY seq DESC LIMIT ?1)",
-            params![i64::try_from(depth).unwrap_or(i64::MAX)],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// Takes the next entry to undo (`redo` false) or redo (`redo` true), marking it moved to
-    /// the other side in the same transaction — so two processes asking at once never both
-    /// get the same one.
+    /// The next entry to undo (`redo` false) or redo (`redo` true): its number, its format and
+    /// itself. It stays where it is until what it does is written ([`History::Moved`]).
     ///
     /// Undo takes the newest entry not yet undone; redo the oldest of those undone, which is
     /// the one most recently undone, since undoing always works backwards from the end.
     ///
     /// # Errors
     ///
-    /// If the read or write fails.
-    pub fn claim_undo(&mut self, redo: bool) -> Result<Option<(i64, i64, String)>> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    /// If the read fails.
+    pub fn next_undo(&self, redo: bool) -> Result<Option<(i64, i64, String)>> {
         let query = if redo {
             "SELECT seq, format, edit FROM undo WHERE undone = 1 ORDER BY seq ASC LIMIT 1"
         } else {
             "SELECT seq, format, edit FROM undo WHERE undone = 0 ORDER BY seq DESC LIMIT 1"
         };
-        let entry: Option<(i64, i64, String)> = tx
-            .query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .optional()?;
-        if let Some((seq, _, _)) = &entry {
-            tx.execute("UPDATE undo SET undone = ?1 WHERE seq = ?2", params![!redo, seq])?;
-        }
-        tx.commit()?;
-        Ok(entry)
-    }
-
-    /// Puts a claimed entry back where it was, when applying it failed.
-    ///
-    /// # Errors
-    ///
-    /// If the write fails.
-    pub fn unclaim_undo(&mut self, seq: i64, redo: bool) -> Result<()> {
-        self.conn.execute("UPDATE undo SET undone = ?1 WHERE seq = ?2", params![redo, seq])?;
-        Ok(())
+        Ok(self.conn.query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).optional()?)
     }
 
     /// Removes an entry outright — one this version cannot read.
@@ -791,6 +740,58 @@ impl Db {
             Ok(usize::try_from(n).unwrap_or(0))
         };
         Ok((count(false)?, count(true)?))
+    }
+}
+
+/// What an edit does to this device's undo history, in the transaction that writes the edit:
+/// apart, a rebuild for a real erasure could come between the two and an entry from before it be
+/// saved after, or the edit be kept and its entry lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum History {
+    /// Something a person did, to be saved as an entry, clearing anything that was waiting to be
+    /// redone: redoing into a branch a later edit has diverged from would apply an edit computed
+    /// for a state that no longer exists. The oldest entries beyond `depth` fall off.
+    Recorded {
+        /// The entry's format.
+        format: i64,
+        /// The entry.
+        edit: String,
+        /// When, in milliseconds since the epoch.
+        at_ms: i64,
+        /// How many entries are kept.
+        depth: usize,
+    },
+    /// An entry undone (`redo` false) or redone, which goes to the other side.
+    Moved {
+        /// Its number, as [`Db::next_undo`] gave it.
+        seq: i64,
+        /// Which way.
+        redo: bool,
+    },
+}
+
+impl History {
+    fn write(&self, tx: &rusqlite::Transaction<'_>) -> Result<()> {
+        match self {
+            Self::Recorded { format, edit, at_ms, depth } => {
+                tx.execute("DELETE FROM undo WHERE undone = 1", [])?;
+                tx.execute(
+                    "INSERT INTO undo (format, recorded_at, edit) VALUES (?1, ?2, ?3)",
+                    params![format, at_ms, edit],
+                )?;
+                tx.execute(
+                    "DELETE FROM undo WHERE seq NOT IN (SELECT seq FROM undo ORDER BY seq DESC LIMIT ?1)",
+                    params![i64::try_from(*depth).unwrap_or(i64::MAX)],
+                )?;
+            }
+            Self::Moved { seq, redo } => {
+                // Another process took it meanwhile: two asking at once must not both undo it.
+                if tx.execute("UPDATE undo SET undone = ?1 WHERE seq = ?2 AND undone = ?3", params![!redo, seq, redo])? != 1 {
+                    return Err(StoreError::Busy);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -837,7 +838,7 @@ impl Db {
             )
             .optional()?
             .map(|(build, heads, part)| {
-                (build, heads.as_chunks::<32>().0.iter().map(|chunk| ChangeHash(*chunk)).collect(), part)
+                (build, decode_heads(&heads), part)
             }))
     }
 
