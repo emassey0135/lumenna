@@ -4879,6 +4879,27 @@ fn a_block_or_free_time_lacks_what_a_task_has_still() {
 }
 
 #[test]
+fn a_braille_menu_bar_over_a_tasks_details_names_its_commands_for_that_task_whatever_row_is_in_hand() {
+    use lumenna_app::braille::{menu_bar, offered_in_details, offered_now};
+    let mut app = App::new();
+    app.add("Essay");
+    let done = app.items()[0].row.id.clone();
+    app.send(Event::KeyOn(ActingOn::Row(app.items()[0].key.clone()), "mark-done".to_owned()));
+    app.add("Call Sam");
+    let row = app.items().into_iter().find(|item| item.row.title == "Call Sam").unwrap().key;
+    app.send(Event::Focus(row));
+    app.send(Event::Details(DetailsEvent::Show(done.clone())));
+    let named = |bar: Vec<lumenna_app::braille::LetteredMenu>| {
+        bar.into_iter().flat_map(|menu| menu.items).find(|item| item.id == "mark-done").map(|item| item.title)
+    };
+    let bar = || menu_bar(None, false, false);
+    assert_eq!(named(offered_now(bar(), &app.view())).as_deref(), Some("Mark Done"), "the row in hand's");
+    assert_eq!(named(offered_in_details(bar(), &app.view())).as_deref(), Some("Mark Not Done"), "the task's shown");
+    app.send(Event::KeyOn(ActingOn::Details, "mark-done".to_owned()));
+    assert!(app.items().iter().any(|item| item.row.id == done), "not done again");
+}
+
+#[test]
 fn a_letter_a_sitting_lacks_is_its_tasks_but_where_the_sitting_or_the_day_has_one_of_it() {
     use lumenna_app::braille::{menu_bar, offered_now};
     use lumenna_app::key_help::{KeyDevice, key_help};

@@ -70,6 +70,9 @@ import dev.emassey0135.lumenna.app.Side
 import dev.emassey0135.lumenna.app.Typing
 import dev.emassey0135.lumenna.app.ViewModel
 import dev.emassey0135.lumenna.app.KeyDevice
+import dev.emassey0135.lumenna.app.letterEvent
+import dev.emassey0135.lumenna.isPlace
+import dev.emassey0135.lumenna.placeKey
 import dev.emassey0135.lumenna.app.Line
 import dev.emassey0135.lumenna.app.Syntax
 import dev.emassey0135.lumenna.app.detailWithState
@@ -172,8 +175,11 @@ class Shell(
     /** Home asked for and not shown yet: until it is, the app's last place is no move of its own. */
     private var awaitingHome = true
 
-    /** Which side list each frame is, for those that are one. */
-    private val sides = HashMap<String, Side>()
+    /** Which side list each frame the app holds is, null for the main one. */
+    private val sides = HashMap<String, Side?>()
+
+    /** The side list the app was last told a row of, null once it was the main list's. */
+    private var actingIn: Side? = null
 
     /** The row in hand in each list, by the frame it is in. */
     private val selected = HashMap<String, String>()
@@ -285,6 +291,7 @@ class Shell(
             follow(model)
             followRinging(model)
             if (opens(model) && ui.screens.none { it is OpenedScreen }) ui.push(OpenedScreen())
+            app.putDetailsAway(formOpen = ui.screens.any { (it as? PageScreen)?.page is Page.Task })
         }
         if (landed) ui.land() else ui.refresh()
     }
@@ -432,17 +439,26 @@ class Shell(
             else -> ""
         }
 
-        // A side list shown is what the app acts on from now: until it is told, a letter pressed
-        // here would run on the row in hand in the main list, which the person cannot see.
+        // The list shown, a side list or the main one come back to, is what the app acts on from
+        // now: until it is told, a command from the menu bar would run on the row in hand in the
+        // list before, which the person cannot see. Not beneath a question, a task's form among
+        // them, which asks of the row it was asked of.
         override fun shown(frame: Frame) {
-            if (frame is ListFrame) sides[frame.id]?.let { side -> frame.current?.let { held(it.key, side) } }
+            if (frame !is ListFrame || frame.id !in sides || view?.asking != null) return
+            // The main list is told of only as it takes over from a side list: told each time, it would
+            // be the person's own move, and what a change still on its way made would not be landed on.
+            val side = sides[frame.id]
+            if (side != null || actingIn != null) frame.current?.let { held(it, side) }
         }
 
         override fun menu(): List<MenuItem<() -> Unit>> = menuBar()
 
         override fun letter(letter: Char): Boolean {
-            if ((built as? ListFrame)?.appHeld != true) return false
-            send(ShellEvent.Letter(letter.toString()))
+            val list = (built as? ListFrame)?.takeIf { it.appHeld } ?: return false
+            // The row under the cursor, by what it is: one of Home's own actions is no place, though
+            // the app's row in hand there is one still.
+            val on = list.current?.tag as? ActingOn
+            send(if (on != null) letterEvent(KeyDevice.BRAILLE_SENSE, letter.toString(), on) else ShellEvent.Letter(letter.toString()))
             return true
         }
     }
@@ -599,10 +615,11 @@ class Shell(
         val model = view ?: return emptyList()
         val page = topPage?.page
         val place = model.place.takeIf { page == Page.Listing }
-        return app.offeredNow(brailleMenuBar(place, page == Page.Home, true)).map { menu ->
+        val on = if (page is Page.Task) ActingOn.Details else (ui.frame as? ListFrame)?.current?.tag as? ActingOn
+        return app.offeredNow(brailleMenuBar(place, page == Page.Home, true), on).map { menu ->
             MenuItem(menu.title, letter = menu.letter.singleOrNull(), children = menu.items.map { item ->
                 val letter = item.letter.singleOrNull()
-                MenuItem(item.title, letter = letter, value = { runMenuCommand(item.id) },
+                MenuItem(item.title, letter = letter, value = { runMenuCommand(item.id, on) },
                     hotKey = letter?.takeIf { item.hotKey }?.let(BrailleLetters::press), asks = item.asks)
             })
         }
@@ -610,9 +627,11 @@ class Shell(
 
     /**
      * Runs what the menu bar names: what is the shell's own (a page of its, the filter, the key
-     * help, About, the reminders due, a heading's places on Home), else the app's, as `Key(id)`.
+     * help, About, the reminders due, a heading's places on Home), else the app's, as `Key(id)`; or
+     * with what the menu was opened [on] where that is no row of a list's: the task whose form is in
+     * front, or one of Home's own actions, where no row's command is run.
      */
-    private fun runMenuCommand(id: String) {
+    private fun runMenuCommand(id: String, on: ActingOn? = null) {
         // A command that opens a settings page (Devices, Export and Import, Restore from a Backup) opens the core's page for it.
         settingsPageOf(id)?.let { page -> return openSettingsPage(page) }
         when (id) {
@@ -633,7 +652,7 @@ class Shell(
             "go-history" -> goTo(id, Place.History)
             "go-review" -> goTo(id, Place.Review)
             "go-report" -> goTo(id, Place.Report)
-            else -> send(ShellEvent.Key(id))
+            else -> send(if (on == ActingOn.Details || on == ActingOn.ScreenAction) ShellEvent.KeyOn(on, id) else ShellEvent.Key(id))
         }
     }
 
@@ -654,8 +673,11 @@ class Shell(
             MenuEntry(action.name, hotkey = letter?.let(BrailleLetters::press), letter = letter, asks = action.asks != Asks.NOTHING) { send(ShellEvent.ActOn(on, action)) }
         }
 
-    private fun held(id: String, side: Side?) {
-        send(if (side != null) ShellEvent.Hold(side, id) else ShellEvent.Focus(id))
+    /** Tells the app [row] is in hand, in [side]'s list or the main one; one of Home's own actions, or a reminder list's, is no row of the app's. */
+    private fun held(row: Row, side: Side?) {
+        if (row.tag == ActingOn.ScreenAction || row.tag == ActingOn.Reminders) return
+        actingIn = side
+        send(if (side != null) ShellEvent.Hold(side, row.key) else ShellEvent.Focus(row.key))
     }
 
     private fun list(
@@ -670,12 +692,12 @@ class Shell(
         byLetter: ((Char) -> Boolean)? = null,
         prompt: Boolean = false,
     ): ListFrame {
-        if (side != null) sides[id] = side
+        if (hold && (side != null || mainList)) sides[id] = side
         val appChoice = fallback
         val chosen = if (landedNow && appChoice != null) appChoice else selected[id] ?: appChoice
         return ListFrame(id, title, rows, chosen, empty, letters, moved = { row ->
             selected[id] = row.key
-            if (hold && row.tag !== OWN_ROW) held(row.key, side)
+            if (hold) held(row, side)
         }, openActions = { ui.menu(it.actions) },
             findInApp = if (mainList) ({ send(ShellEvent.FindLetter(it.toString())) }) else null,
             notFound = { announce(noRowStartsWith(it.toString())) },
@@ -727,11 +749,12 @@ class Shell(
                 command = { pressed -> entry.offered.none { actionLetter(it.kind)?.singleOrNull() == pressed } && homeLetter(home, pressed) },
                 collapse = folding(ActionKind.COLLAPSE),
                 expand = folding(ActionKind.EXPAND),
+                tag = on,
             )
         }
         val actions = home.actions.filter { it.enabled }.map { action ->
             Row("action:${action.id}", action.title, finding = action.title, letter = action.letter.singleOrNull(), asks = action.asks,
-                open = { runScreenAction(action) }, command = { homeLetter(home, it) }, tag = OWN_ROW)
+                open = { runScreenAction(action) }, command = { homeLetter(home, it) }, tag = ActingOn.ScreenAction)
         }
         return list("home", home.title, places + actions, model.sidebarHeld.focus, "", side = Side.SIDEBAR, byLetter = { homeLetter(home, it) })
     }
@@ -743,7 +766,7 @@ class Shell(
         val key = place?.entry?.key ?: action?.let { "action:${it.id}" } ?: return false
         if (!opensOnLetter()) {
             selected["home"] = key
-            if (place != null) held(key, Side.SIDEBAR)
+            if (place != null) send(ShellEvent.Hold(Side.SIDEBAR, key))
             ui.land()
             return true
         }
@@ -756,7 +779,7 @@ class Shell(
 
     private fun listing(model: ViewModel): Frame {
         // Until the app shows the place chosen, its view is the place left.
-        goingTo?.let { if (model.place != it) return Rendering("") else goingTo = null }
+        goingTo?.let { if (!(model.place isPlace it)) return Rendering("") else goingTo = null }
         model.day?.let { return day(model, it) }
         val list = model.list ?: return Rendering(model.title)
         val worded = lines?.list.orEmpty()
@@ -778,10 +801,11 @@ class Shell(
                 delete = { keys.key("delete") },
                 collapse = { keys.key("collapse") },
                 expand = { keys.key("expand") },
+                tag = on,
             )
         }
         val empty = (list.refusal ?: list.empty)
-        return list("list:${model.title}", model.title, rows, model.focus, empty, mainList = true)
+        return list("list:${model.place?.let(::placeKey)}", model.title, rows, model.focus, empty, mainList = true)
     }
 
     /** What the cells show of a line: as a display shows it, its folding and its level after it as in speech. */
@@ -818,6 +842,8 @@ class Shell(
                 delete = { keys.key("delete") },
                 collapse = { keys.key("collapse") },
                 expand = { keys.key("expand") },
+                // Its heading is a row too: a letter it lacks is the screen's.
+                tag = ActingOn.Row(item.key),
             )
         }
         return list("day:${day.date}", lines?.dayTitle.orEmpty(), rows, model.focus, "", mainList = true)
@@ -938,8 +964,8 @@ class Shell(
             val words = line?.text ?: reminder.words
             val on = ActingOn.Held(Side.REMINDERS, reminder.id)
             val actions = if (reminder.own) entries(on, reminder.offered) else emptyList()
-            Row(reminder.id, words, open = { app.rowKeys(reminder.id, Side.REMINDERS).key("open") }, actions = actions)
-        } + list.offered.map { action -> Row("add:${action.kind}", action.name, open = { send(ShellEvent.ActOn(ActingOn.Reminders, action)) }) }
+            Row(reminder.id, words, open = { app.rowKeys(reminder.id, Side.REMINDERS).key("open") }, actions = actions, tag = on)
+        } + list.offered.map { action -> Row("add:${action.kind}", action.name, open = { send(ShellEvent.ActOn(ActingOn.Reminders, action)) }, tag = ActingOn.Reminders) }
         val title = list.announcement.replaceFirstChar { it.uppercase() }
         return list("reminders", title, rows, model.remindersHeld.focus, "", side = Side.REMINDERS)
     }
@@ -1138,9 +1164,6 @@ class Shell(
     }
 
     private companion object {
-        /** A row's tag for one of the shell's own, which the app does not hold: Home's actions beside its places. */
-        private val OWN_ROW = Any()
-
         /** The filter's line. */
         private const val FILTER = "filter"
     }

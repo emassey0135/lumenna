@@ -60,7 +60,7 @@ class WearApplication : Application(), CoreHolder, GlanceShower, OngoingTimer {
      */
     override fun showGlances(context: Context) {
         LumennaTile.refresh(context)
-        LumennaComplication.refresh(context)
+        GlanceComplication.refresh(context)
         TimerNotification.show(context)
     }
 

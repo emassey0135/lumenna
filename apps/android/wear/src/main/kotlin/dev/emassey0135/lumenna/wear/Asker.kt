@@ -134,7 +134,8 @@ suspend fun deliver(core: Core, navigator: Navigator, to: AnswerTo, text: String
         AnswerTo.What.FIELD -> {
             app.send(ShellEvent.Details(DetailsEvent.Show(to.of)))
             app.send(ShellEvent.Details(DetailsEvent.Field(to.key, text)))
-            navigator.open(Screen.Task(to.of))
+            // Its form is there already, opened again with the rest of the screens.
+            if (navigator.current() != Screen.Task(to.of)) navigator.open(Screen.Task(to.of))
         }
         AnswerTo.What.SETTING -> {
             app.send(ShellEvent.Settings(SettingsEvent.Open))

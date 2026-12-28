@@ -662,6 +662,20 @@ class LumennaTest {
     }
 
     @Test
+    fun aBlockLongerThanADayIsRefusedInTheCoresWordsWithWhatWasTypedKept() {
+        tab("Today")
+        press("New block")
+        replace("Name", "Conference")
+        replace("Lasts, in minutes", "1500")
+        press(rule.runOnIdle { core.app.view.value!!.blockForm!!.yes })
+        val refusal = rule.runOnIdle { core.app.view.value!!.blockForm!!.refusal!! }
+        assertTrue(refusal, "24 hours" in refusal)
+        rule.onNodeWithText(refusal).assertExists()
+        assertEquals("1500", valueOf("Lasts, in minutes"))
+        assertEquals(emptyList<Any>(), core.device.plan(null).blocks)
+    }
+
+    @Test
     fun aBlocksDayAndStartAreFilledByAndroidsOwnPickersBesideTheirLines() {
         tab("Today")
         press("New block")

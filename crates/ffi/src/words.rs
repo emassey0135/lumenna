@@ -160,6 +160,13 @@ pub fn braille_menu_bar_on_row(place: Option<Place>, main: bool, sentence: bool,
     lumenna_app::braille::menu_bar_on_row(place.as_ref(), main, sentence, Some(lumenna_app::braille::RowMenu { title: &title, offered: &offered }))
 }
 
+/// `bar` over one of the screen's own actions listed among its rows (`ActingOn::ScreenAction`,
+/// Home's own), where nothing done to a row is offered (`braille::off_the_rows`).
+#[export]
+pub fn braille_menu_bar_off_rows(bar: Vec<LetteredMenu>) -> Vec<LetteredMenu> {
+    lumenna_app::braille::off_the_rows(bar)
+}
+
 /// How long, in words: "1 hour 30 minutes".
 #[export]
 pub fn duration_words(minutes: u32) -> String {

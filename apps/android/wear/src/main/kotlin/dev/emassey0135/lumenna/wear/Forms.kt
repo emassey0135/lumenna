@@ -11,6 +11,7 @@ import dev.emassey0135.lumenna.ShowingBlockForm
 import dev.emassey0135.lumenna.option
 import dev.emassey0135.lumenna.TextOffsets
 import dev.emassey0135.lumenna.app.Typing
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.FieldKind
 import dev.emassey0135.lumenna.app.DetailsEvent
@@ -114,7 +115,11 @@ fun AddTaskScreen(core: Core, navigator: Navigator) {
 fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     val app = core.app
     val view by app.view.collectAsState()
-    LaunchedEffect(screen.id) { app.send(ShellEvent.Details(DetailsEvent.Show(screen.id))) }
+    // Its task erased while the screen was beneath another, there is nothing to show.
+    LaunchedEffect(screen.id) {
+        app.send(ShellEvent.Details(DetailsEvent.Show(screen.id)))
+        if (app.isGone(Route.Task(screen.id))) navigator.back()
+    }
     val details = view?.details?.takeIf { it.task.id == screen.id }
     var shown by remember(screen.id) { mutableStateOf(false) }
     // Gone from under it — deleted here or elsewhere — the screen goes back.

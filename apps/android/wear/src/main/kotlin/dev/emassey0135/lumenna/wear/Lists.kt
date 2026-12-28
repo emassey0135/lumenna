@@ -20,6 +20,8 @@ import dev.emassey0135.lumenna.app.placeTitle
 import dev.emassey0135.lumenna.app.SidebarKind
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Place
+import dev.emassey0135.lumenna.app.Route
+import dev.emassey0135.lumenna.isPlace
 import dev.emassey0135.lumenna.app.ActionKind
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,7 +129,7 @@ fun PlacesScreen(core: Core, navigator: Navigator) {
                                 swatch = entry.swatch,
                                 emoji = entry.emoji,
                                 onClick = {
-                                    // In hand, so what the place offers is its own though another shares its name.
+                                    // In hand, as focus on it leaves it in the desktop apps' sidebars.
                                     app.send(ShellEvent.Hold(Side.SIDEBAR, entry.key))
                                     navigator.open(placeScreen(kind.field0))
                                 },
@@ -204,8 +206,12 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     val app = core.app
     val view by app.view.collectAsState()
     // Unless the app shows it already: opened again as a question's list closes over it, it closes
-    // the question asked next (how long, after which block).
-    LaunchedEffect(place) { if (app.view.value?.place != place) app.send(ShellEvent.Open(place)) }
+    // the question asked next (how long, after which block). One that went while another screen was
+    // over it, the app says so, and the screen closes.
+    LaunchedEffect(place) {
+        if (!(app.view.value?.place isPlace place)) app.send(ShellEvent.Open(place))
+        if (app.isGone(Route.Place(place))) navigator.back()
+    }
     // Where a place's action leads is the app's (merged, deleted): when the app moves on from
     // the place shown, the screen goes with it, as the phone's does. Only while this screen is
     // the one shown, so a place opened over it is not taken for a move.
@@ -214,7 +220,8 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     LaunchedEffect(appPlace) {
         val was = lastPlace
         lastPlace = appPlace
-        if (appPlace == null || was != place || appPlace == place || navigator.current() != Screen.Tasks(place)) return@LaunchedEffect
+        if (appPlace == null || !(was isPlace place) || appPlace isPlace place) return@LaunchedEffect
+        if (!((navigator.current() as? Screen.Tasks)?.place isPlace place)) return@LaunchedEffect
         // A day shown from the list (Upcoming's day or block) goes over it, so back comes back
         // to the list; any other place takes the one left, which may be gone.
         if (appPlace == Place.Today) navigator.open(placeScreen(appPlace)) else navigator.replace(placeScreen(appPlace))
@@ -222,7 +229,14 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     // Narrowing the list, as the phone's field above it does: the app's filter, and why what
     // was typed does not read yet.
     var filter by rememberSaveable(place) { mutableStateOf("") }
-    val here = view?.takeIf { it.place == place }
+    val here = view?.takeIf { it.place isPlace place }
+    // One kept while Wear OS had the app closed went with the app, so it is not shown as applied.
+    val query = here?.query
+    LaunchedEffect(query) {
+        if (query == null || filter.isEmpty() || query == filter) return@LaunchedEffect
+        app.settle()
+        if (app.still && query != filter) filter = ""
+    }
     val list = here?.list
     val worded by app.lines.collectAsState()
     val lines = worded?.takeIf { here != null }
@@ -252,7 +266,7 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
     // TalkBack goes to the row the app moved, as on the phone.
     val focus = rememberLanding(core, keys) { state.scrollToItem(it) }
     WearList(state) {
-        item { Heading(placeTitle(place)) }
+        item { Heading(here?.title ?: placeTitle(place)) }
         screenActionItems(app, actions, own)
         completions(finishing) {
             filter = it
@@ -297,9 +311,7 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
         }
         // A project's, label's or filter's actions, the app's, as buttons at the foot of its list.
         val heading = dev.emassey0135.lumenna.app.placeHeading(place, true).ifEmpty { null }
-        // Of two places of one name, the one in hand: the one it was opened from.
-        val entries = view?.sidebar.orEmpty().filter { (it.kind as? SidebarKind.Place)?.field0 == place }
-        val entry = entries.firstOrNull { it.key == view?.sidebarHeld?.focus } ?: entries.firstOrNull()
+        val entry = view?.sidebar.orEmpty().firstOrNull { (it.kind as? SidebarKind.Place)?.field0 isPlace place }
         if (heading != null && entry != null) {
             item { Heading(heading) }
             entry.offered.filter { it.kind != ActionKind.EXPAND && it.kind != ActionKind.COLLAPSE }.forEach { action ->

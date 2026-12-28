@@ -82,7 +82,7 @@ internal object Assistant {
             plan.announcement, plan.notices, plan.date, plan.summary,
             plan.blocks.map { block ->
                 DayBlock(
-                    block.id, block.title, block.start, block.end, block.durationMins.toInt(), block.kind, block.`when`,
+                    block.id, block.title, block.date, block.start, block.end, block.durationMins.toInt(), block.kind, block.`when`,
                     block.acceptsTasks,
                     block.assignments.map {
                         DaySitting(it.id, it.task, it.title, it.status, it.plannedMins?.toInt(), it.minutes.toInt(), it.running, it.details)
@@ -90,7 +90,7 @@ internal object Assistant {
                     block.details,
                 )
             },
-            plan.cancelled.map { DayCancelled(it.series, it.title, it.start) },
+            plan.cancelled.map { DayCancelled(it.series, it.title, it.date, it.start) },
         )
     }
 
