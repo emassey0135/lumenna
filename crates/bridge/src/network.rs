@@ -40,7 +40,7 @@ struct Inner {
     commands: Mutex<Option<Arc<lumenna_host::rpc::CommandServer>>>,
     /// Whether the app asked to keep in sync, which holds while it is away from the front.
     wanted: AtomicBool,
-    /// Whether the app is in front: syncing runs only then.
+    /// Whether the app is in front, or goes on syncing behind the others: syncing runs only then.
     in_front: AtomicBool,
     /// The pairing's question about the words, while it waits for the person.
     confirm: Mutex<Option<mpsc::Sender<bool>>>,
@@ -95,11 +95,18 @@ pub struct NetworkHandle(Arc<Inner>);
 
 impl NetworkHandle {
     /// The app came to the front, or left it: syncing stops while it is away, and starts again
-    /// when it comes back if the app had asked for it.
+    /// when it comes back if the app had asked for it. A shell whose app always runs, and syncs
+    /// behind the others as its person chose, says it is in front still.
     pub fn in_front(&self, in_front: bool) {
         self.0.in_front.store(in_front, Ordering::Relaxed);
         let inner = Arc::clone(&self.0);
         std::thread::spawn(move || inner.settle());
+    }
+
+    /// Whether syncing may run now, as the shell last said.
+    #[must_use]
+    pub fn may_sync(&self) -> bool {
+        self.0.in_front.load(Ordering::Relaxed)
     }
 
     /// The app has gone: syncing stops for good, and a pairing under way is given up, so nothing here

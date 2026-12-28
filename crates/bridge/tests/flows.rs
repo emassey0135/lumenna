@@ -1178,9 +1178,15 @@ fn running_in_the_background_is_offered_only_where_the_shell_says_and_its_change
     assert_eq!(setting(&app, "background").typed, "false");
 
     // Each platform words it its own way.
-    for kind in [BackgroundKind::WindowsSignIn, BackgroundKind::MacLogin, BackgroundKind::DesktopSignIn, BackgroundKind::SyncDaemon] {
+    for kind in [BackgroundKind::WindowsSignIn, BackgroundKind::MacLogin, BackgroundKind::DesktopSignIn, BackgroundKind::SyncDaemon, BackgroundKind::ReaderSync] {
         assert_ne!(background_words(kind).title, words.title);
     }
+
+    // And its page: a reader's app always runs, so what is there is syncing.
+    let general = |app: &App| app.view().settings.unwrap().pages.into_iter().find(|page| page.id == "general").expect("General").line;
+    assert!(general(&app).contains("running in the background"), "{}", general(&app));
+    app.send(Event::Background(BackgroundEvent::Offered { kind: BackgroundKind::ReaderSync, on: true }));
+    assert_eq!(general(&app), "General. On this device: syncing in the background, the clock.");
 }
 
 #[test]

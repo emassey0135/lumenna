@@ -726,6 +726,18 @@ pub struct SettingsPage {
     pub heading: String,
 }
 
+impl SettingsPage {
+    /// Says what is on it another way, its line with it.
+    pub fn describe(&mut self, description: &str) {
+        self.description = description.to_owned();
+        self.line = sentences(&[&self.title, description]);
+    }
+}
+
+/// What General holds where the background setting is a braille reader's, whose app always runs:
+/// syncing there, not running.
+pub const GENERAL_SYNCING: &str = "On this device: syncing in the background, the clock";
+
 /// Every settings page, in order. `own_clock` leaves out the `clock` setting, for a shell that
 /// follows its platform's clock; a terminal, which has none, shows it. Titles and buttons in
 /// sentence case where `sentence`.

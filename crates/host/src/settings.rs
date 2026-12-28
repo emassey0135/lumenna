@@ -310,6 +310,23 @@ impl Lumenna {
         }
     }
 
+    /// Whether an app that always runs here goes on syncing behind the others, on until it is
+    /// turned off: a braille reader's `background` setting (`BackgroundKind::ReaderSync`), which
+    /// that app offers and keeps here, since the reader has nowhere of its own for it.
+    #[must_use]
+    pub fn syncs_behind(&self) -> bool {
+        self.device_setting(lumenna_records::background::KEY).as_deref() != Some("false")
+    }
+
+    /// Keeps whether an app that always runs here goes on syncing behind the others.
+    ///
+    /// # Errors
+    ///
+    /// If it cannot be written: what was kept stands.
+    pub fn set_syncs_behind(&self, on: bool) -> Result<()> {
+        self.write_device_setting(lumenna_records::background::KEY, (!on).then_some("false"))
+    }
+
     /// The device settings' current values.
     fn device_settings(&self) -> Result<Vec<Setting>> {
         let policy = self.backup_policy()?;

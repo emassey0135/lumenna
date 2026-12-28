@@ -206,15 +206,15 @@ impl crux_core::capability::Operation for SaveFile {
 /// has (keeping Lumenna running in the background only where the shell offers it, once the store
 /// has listed them only those it lists), and a page left with no setting and no button not
 /// listed at all, so no shell filters the pages itself.
-fn pages(settings: &Settings, background: bool, abilities: Abilities, own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
+fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abilities, own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
     let listed: Option<std::collections::BTreeSet<&str>> = settings.list.as_ref().map(|list| {
-        list.iter().map(|setting| setting.key.as_str()).chain(background.then_some(BACKGROUND)).collect()
+        list.iter().map(|setting| setting.key.as_str()).chain(background.map(|_| BACKGROUND)).collect()
     });
     lumenna_records::fields::settings_pages(own_clock, sentence)
         .into_iter()
         .filter_map(|mut page| {
             page.keys.retain(|key| {
-                (key != BACKGROUND || background)
+                (key != BACKGROUND || background.is_some())
                     && (abilities.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key.as_str()))
                     && listed.as_ref().is_none_or(|listed| listed.contains(key.as_str()))
             });
@@ -225,6 +225,9 @@ fn pages(settings: &Settings, background: bool, abilities: Abilities, own_clock:
                 "restore-backup" | "import" => abilities.files,
                 _ => true,
             });
+            if background == Some(BackgroundKind::ReaderSync) && page.keys.iter().any(|key| key == BACKGROUND) {
+                page.describe(lumenna_records::fields::GENERAL_SYNCING);
+            }
             // About is a page only where the shell shows none of its own.
             if page.id == "about" && abilities.own_about {
                 return None;
@@ -279,7 +282,7 @@ pub fn view(
         exports,
         offered,
         offered_caption: lumenna_records::actions::STORE_ACTIONS.to_owned(),
-        pages: pages(settings, background.is_some(), abilities, own_clock, sentence),
+        pages: pages(settings, background.map(|(kind, _)| kind), abilities, own_clock, sentence),
         words: lumenna_records::fields::setting_words(),
     }
 }

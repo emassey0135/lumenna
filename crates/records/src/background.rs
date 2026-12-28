@@ -2,8 +2,9 @@
 //! platform's, since only the platform can make something start with it.
 //!
 //! Each platform has its own way, and so its own words: a desktop app opens at sign-in and stays
-//! resident, BTSpeak runs a service that syncs and gives reminders, and Emacs, which is not open
-//! all the time, turns `lum`'s sync daemon on. The shell says which it has and whether it is on;
+//! resident, BTSpeak runs a service that syncs and gives reminders, Emacs, which is not open
+//! all the time, turns `lum`'s sync daemon on, and a braille reader's app, which always runs, goes
+//! on syncing behind the others. The shell says which it has and whether it is on;
 //! the app offers the setting among the device's own, and hands the shell what the person chose.
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,9 @@ pub enum BackgroundKind {
     Service,
     /// A client that is not always open, Emacs: `lum`'s sync daemon keeps the device in sync.
     SyncDaemon,
+    /// A braille reader, whose app starts with it and always runs, giving its reminders: whether
+    /// it goes on syncing while another app is in front.
+    ReaderSync,
 }
 
 /// What the setting says, as the platform has it.
@@ -89,6 +93,13 @@ pub fn background_words(kind: BackgroundKind) -> BackgroundWords {
             "The sync daemon is on. It starts when you log in",
             "The sync daemon is off",
         ),
+        BackgroundKind::ReaderSync => (
+            "Sync in the background",
+            "Lumenna keeps this braille reader in sync with your other devices while you are in other apps. With \
+             this off, it syncs only while you are in Lumenna, and still gives the reminders it knows of.",
+            "Lumenna syncs in the background",
+            "Lumenna syncs only while you are in it. It still gives the reminders it knows of",
+        ),
     };
     BackgroundWords {
         title: title.to_owned(),
@@ -127,5 +138,14 @@ mod tests {
     fn background_instructions_do_not_name_an_executable() {
         let words = background_words(BackgroundKind::DesktopSignIn);
         assert!(!words.hint.contains("lumenna-"), "{}", words.hint);
+    }
+
+    #[test]
+    fn a_readers_setting_says_that_only_syncing_is_turned_off() {
+        let words = background_words(BackgroundKind::ReaderSync);
+        assert!(words.title.starts_with("Sync"), "{}", words.title);
+        for said in [&words.hint, &words.off] {
+            assert!(said.contains("syncs only while you are in") && said.contains("still gives the reminders"), "{said}");
+        }
     }
 }

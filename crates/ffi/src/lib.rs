@@ -262,6 +262,13 @@ impl Drop for App {
 }
 
 impl App {
+    /// Whether syncing may run now, as `in_front` was last told: what a shell linked as Rust is
+    /// tested by, without a network.
+    #[must_use]
+    pub fn may_sync(&self) -> bool {
+        self.network.may_sync()
+    }
+
     fn update(&self, event: lumenna_app::Event) {
         let outbox = self.outbox.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let later = outbox.clone();
@@ -306,7 +313,9 @@ impl App {
         self.lumenna.complete_text(&text, cursor, syntax)
     }
 
-    /// The app came to the front, or left it: syncing runs only while it is in front.
+    /// The app came to the front, or left it: syncing runs only while it is in front. A shell whose
+    /// app always runs, and goes on syncing behind the others (a braille reader's `background`
+    /// setting), says it is in front still.
     pub fn in_front(&self, in_front: bool) {
         self.network.in_front(in_front);
     }

@@ -99,6 +99,25 @@ struct Syncing {
     commands: Arc<lumenna_host::rpc::CommandServer>,
 }
 
+/// The braille readers' own, linked as Rust: no other platform keeps its background setting here.
+impl Device {
+    /// Whether this app goes on syncing behind the others: its `background` setting
+    /// (`BackgroundKind::ReaderSync`), on until it is turned off.
+    #[must_use]
+    pub fn syncs_behind(&self) -> bool {
+        self.lumenna.syncs_behind()
+    }
+
+    /// Keeps whether this app goes on syncing behind the others.
+    ///
+    /// # Errors
+    ///
+    /// If it cannot be written: what was kept stands.
+    pub fn set_syncs_behind(&self, on: bool) -> Result<(), LumennaError> {
+        self.lumenna.set_syncs_behind(on)
+    }
+}
+
 impl Device {
     fn opened(lumenna: Arc<Lumenna>) -> Device {
         Device {

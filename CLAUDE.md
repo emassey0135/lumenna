@@ -333,7 +333,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
   worded for its `BackgroundKind` (`background_words`), hands what the person chose to the shell
   (`Effect::Background`, a `Turn`'s `background`), and says the core's sentence once the shell
   answers `Offered`, or its `failed` and the platform's reason after `Failed`. A shell that keeps
-  nothing running (the web, the phones) never sends it, and nothing is offered.
+  nothing running (the web, the phones) never sends it, and nothing is offered. A braille
+  reader's app always runs, so its kind (`ReaderSync`) is only whether it goes on syncing behind
+  the others.
 - **What every app decided for itself is the app's now**: the row in hand after a change (the
   same row, else whatever holds its place); a place gone back to, which opens on the row in
   hand and the filter it was left with; folding, the sidebar's too (Expand and Collapse are row
