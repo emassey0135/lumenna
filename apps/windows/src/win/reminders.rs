@@ -1,6 +1,6 @@
 //! A task's or a block's reminders, drawn from the app's open reminder list
 //! (`view.reminders`): its own or the defaults it takes, with what the list offers (Add
-//! Reminder) and what the reminder chosen offers (Remove Reminder) as buttons, run as the
+//! Reminder) and what the reminder chosen offers (Deliver On, Remove Reminder) as buttons, run as the
 //! app's, the reminder held first so the change lands back on the list. Every word in it and
 //! every action it runs are the core's; what the app says while it is open goes to its own
 //! status line.
@@ -31,8 +31,10 @@ use crate::{devices, speech};
 const STATUS: u16 = 100;
 const ANNOUNCED: u16 = 101;
 const LIST: u16 = 102;
-/// The chosen reminder's own action.
+/// The chosen reminder's own actions, a button each, each with a letter clear of the list's and
+/// Add Reminder's.
 const ITS: u16 = 103;
+const ITS_BUTTONS: [(ActionKind, char); 2] = [(ActionKind::DeliverOn, 'D'), (ActionKind::Delete, 'm')];
 /// The list's actions, from here on.
 const LISTS: u16 = 110;
 
@@ -56,10 +58,9 @@ impl Reminders {
         self.shown.borrow().reminders.get(index).cloned()
     }
 
-    /// The action a chosen reminder's button stands for: the first any of them offers, since
-    /// a default offers none.
-    fn its_action(&self) -> Option<Offered> {
-        self.shown.borrow().reminders.iter().find_map(|r| r.offered.first().cloned())
+    /// The action of `kind` as any reminder here offers it: a default offers none.
+    fn offered(&self, kind: ActionKind) -> Option<Offered> {
+        self.shown.borrow().reminders.iter().find_map(|r| actions::of_kind(&r.offered, &[kind]))
     }
 
     /// Draws the app's list as it now is, or closes the dialog when the app has closed it.
@@ -109,35 +110,41 @@ impl Reminders {
         self.offer(hwnd);
     }
 
-    /// The chosen reminder's button, named by its action and enabled when it has one. The
-    /// button with focus stays as it is, since disabling it would send focus nowhere.
+    /// The chosen reminder's buttons, each named by its action, there while any reminder here offers
+    /// it and enabled while the one chosen does. The button with focus stays as it is, since
+    /// disabling it would send focus nowhere.
     fn offer(&self, hwnd: HWND) {
-        let button = dialog::item(hwnd, ITS);
-        let Some(action) = self.its_action() else {
-            if controls::focused() == button {
-                controls::focus(dialog::item(hwnd, LIST));
+        let chosen = self.chosen(hwnd).map(|r| r.offered).unwrap_or_default();
+        for (index, (kind, letter)) in ITS_BUTTONS.into_iter().enumerate() {
+            let button = dialog::item(hwnd, ITS + index as u16);
+            let Some(action) = self.offered(kind) else {
+                if controls::focused() == button {
+                    self.focus_first(hwnd);
+                }
+                controls::show(button, false);
+                continue;
+            };
+            controls::set_text(button, &devices::marked(&actions::label(&action), letter, '&'));
+            controls::show(button, true);
+            let has = actions::of_kind(&chosen, &[kind]).is_some();
+            if has || controls::focused() != button {
+                controls::enable(button, has);
             }
-            controls::show(button, false);
-            return;
-        };
-        controls::set_text(button, &devices::marked(&actions::label(&action), 'm', '&'));
-        controls::show(button, true);
-        let has = self.chosen(hwnd).is_some_and(|r| !r.offered.is_empty());
-        if has || controls::focused() != button {
-            controls::enable(button, has);
         }
     }
 
-    /// The chosen reminder's action of `kind`, as the app's, or why it has none.
+    /// Focus on the list, or with nothing in it on its Add Reminder.
+    fn focus_first(&self, hwnd: HWND) {
+        let first = if self.shown.borrow().reminders.is_empty() { LISTS } else { LIST };
+        controls::focus(dialog::item(hwnd, first));
+    }
+
+    /// Runs the chosen reminder's action of `kind`, or has the app say why it has none.
     fn act(&self, hwnd: HWND, kind: ActionKind) {
         let Some(reminder) = self.chosen(hwnd) else { return };
-        match actions::of_kind(&reminder.offered, &[kind]) {
-            Some(action) => app::send(ShellEvent::ActOn(ActingOn::Held(Side::Reminders, reminder.id), action)),
-            // Said by the app, on this dialog's status line.
-            None => {
-                app::send(ShellEvent::Hold(Side::Reminders, reminder.id));
-                app::send(ShellEvent::Run(vec![kind]));
-            }
+        let action = actions::of_kind(&reminder.offered, &[kind]).or_else(|| self.offered(kind));
+        if let Some(action) = action {
+            app::send(ShellEvent::ActOn(ActingOn::Held(Side::Reminders, reminder.id), action));
         }
     }
 }
@@ -158,8 +165,11 @@ impl Dialog for Reminders {
             template = template.item(Class::Button, &devices::marked(&actions::label(action), 'A', '&'), LISTS + index as u16, button, x, 126, 80, 14);
             x += 84;
         }
+        for index in 0..ITS_BUTTONS.len() as u16 {
+            template = template.item(Class::Button, "", ITS + index, button, x, 126, 80, 14);
+            x += 84;
+        }
         template
-            .item(Class::Button, "", ITS, button, x, 126, 80, 14)
             .item(Class::Button, &super::words().close, IDCANCEL.0 as u16, button, 203, 172, 50, 14)
     }
 
@@ -173,8 +183,7 @@ impl Dialog for Reminders {
             self.fill(hwnd, &self.first, &app.crux.lines());
         });
         // Where there is nothing to choose, the first thing to do is add one.
-        let first = if self.first.reminders.is_empty() { LISTS } else { LIST };
-        controls::focus(dialog::item(hwnd, first));
+        self.focus_first(hwnd);
         true
     }
 
@@ -193,10 +202,8 @@ impl Dialog for Reminders {
         if u32::from(code) != BN_CLICKED {
             return None;
         }
-        if id == ITS {
-            if let Some(kind) = self.its_action().map(|a| a.kind) {
-                self.act(hwnd, kind);
-            }
+        if let Some((kind, _)) = id.checked_sub(ITS).and_then(|index| ITS_BUTTONS.get(usize::from(index))) {
+            self.act(hwnd, *kind);
         } else if let Some(action) = id.checked_sub(LISTS).and_then(|i| self.shown.borrow().offered.get(usize::from(i)).cloned()) {
             // The list's own, acted on from it, so what it adds lands on the list.
             app::send(ShellEvent::ActOn(ActingOn::Reminders, action));
@@ -210,8 +217,7 @@ impl Dialog for Reminders {
             WM_VKEYTOITEM if controls::low_word(wparam.0) == VK_DELETE.0 => {
                 // What Delete runs is the core's (`keys::runs`).
                 if let Some(reminder) = self.chosen(hwnd) {
-                    app::send(ShellEvent::Hold(Side::Reminders, reminder.id));
-                    app::send(ShellEvent::Key("delete".into()));
+                    app::send(ShellEvent::KeyOn(ActingOn::Held(Side::Reminders, reminder.id), "delete".into()));
                 }
                 Some(-2)
             }

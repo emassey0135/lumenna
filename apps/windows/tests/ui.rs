@@ -2313,4 +2313,43 @@ fn every_button_of_the_toolbar_is_in_view_however_narrow_the_window() {
     }
 }
 
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
+    let app = App::launch(|lumenna| {
+        let now = lumenna_core::time::now();
+        for (byte, name) in [(3, "Phone"), (4, "Tablet")] {
+            let device = lumenna_core::model::Device {
+                node_id: lumenna_core::id::NodeId::from_bytes([byte; 32]),
+                name: name.to_owned(),
+                platform: "android".to_owned(),
+                paired_at: now,
+                last_seen: now,
+                schema: lumenna_core::model::SCHEMA_VERSION,
+            };
+            lumenna.store().write(|docs| docs.put_device(&device, None)).unwrap();
+        }
+        let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+        let series = lumenna.list_blocks().unwrap().rows[0].id.clone();
+        lumenna.add_reminder(series, "end".to_owned(), 0).unwrap();
+    });
+    app.post(&["cmd:142", "home", "context"]);
+    choose_from_menu(&app, "Reminders...");
+    let dialog = app.front();
+    for button in ["Add Reminder...", "Deliver On...", "Remove Reminder"] {
+        assert!(dialog.iter().any(|l| l.contains(&format!("Button '{button}'"))), "{button}: {dialog:#?}");
+    }
+    assert!(unnamed(&dialog).is_empty(), "{:#?}", unnamed(&dialog));
+    fits_and_nothing_overlaps(&app, "Reminders");
+    let store = app.store();
+    let series = store.list_blocks().unwrap().rows[0].id.clone();
+    app.post(&["invoke:Remove Reminder"]);
+    let removed = automation::wait(Duration::from_secs(5), || {
+        store.reminders_of(series.clone()).unwrap().reminders.iter().all(|r| !r.own).then_some(())
+    });
+    assert!(removed.is_some(), "{:?}", store.reminders_of(series).unwrap());
+    app.post(&["esc"]);
+}
+
 

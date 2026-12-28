@@ -85,6 +85,7 @@ workspace = true
 [dev-dependencies]
 # The UI tests seed and check a store of their own, as another process would.
 lumenna-host = { path = "../../crates/host", features = ["sync", "rpc"] }
+lumenna-core.workspace = true
 tempfile.workspace = true
 # The icon example compresses its PNGs.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
