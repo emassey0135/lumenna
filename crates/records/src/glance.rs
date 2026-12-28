@@ -10,11 +10,14 @@
 
 use std::collections::BTreeSet;
 
+use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime};
+use lumenna_core::model::{BlockRef, BlockSeries};
+use lumenna_core::recur::Occurrence;
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
-use crate::{PlanBlock, Result};
+use crate::Result;
 
 /// How many of the tasks due a glance names; the rest are counted.
 pub const TASKS_NAMED: usize = 3;
@@ -201,35 +204,28 @@ pub fn watch_tile() -> GlanceWidget {
 ///
 /// If a day's blocks cannot be worked out.
 pub fn timeline(snapshot: &Snapshot, now: &ZonedDateTime, until: Timestamp) -> Result<Vec<GlanceMoment>> {
-    let mut changes: BTreeSet<Timestamp> = BTreeSet::new();
+    let last = until.to_zoned_datetime(now.time_zone().clone()).date();
+    let spans = spans(snapshot, now, last)?;
+    let mut changes: BTreeSet<Timestamp> = spans.iter().flat_map(|span| [span.starts, span.ends]).collect();
     let mut day = now.date();
-    while let Ok(start) = day.to_zoned_datetime(now.time_zone().clone()) {
-        if start.timestamp() > until {
+    while let Ok(next) = day.tomorrow() {
+        let Ok(midnight) = next.to_zoned_datetime(now.time_zone().clone()) else { break };
+        if midnight.timestamp() > until {
             break;
         }
-        if start.timestamp() > now.timestamp() {
-            changes.insert(start.timestamp());
-        }
-        for block in crate::plan::plan(snapshot, day, now)?.blocks {
-            if let Some((starts, ends)) = span_of(&block, day, now) {
-                changes.extend([starts, ends]);
-            }
-        }
-        for task in snapshot.tasks.values().filter(|t| !t.is_deleted()) {
-            if let Some(due) = &task.due
-                && due.date == day
-                && let Some(time) = due.time
-            {
-                let zone = lumenna_core::remind::zone_of(due.timezone.as_ref(), now.time_zone());
-                changes.insert(lumenna_core::remind::instant(day, time, &zone));
-            }
-        }
-        let Ok(next) = day.tomorrow() else { break };
+        changes.insert(midnight.timestamp());
         day = next;
     }
-    let mut moments = vec![moment(snapshot, now)?];
+    for due in snapshot.tasks.values().filter(|t| !t.is_deleted()).filter_map(|t| t.due.as_ref()) {
+        if let Some(time) = due.time {
+            let zone = lumenna_core::remind::zone_of(due.timezone.as_ref(), now.time_zone());
+            // A task is overdue once its time has passed, not at it: the moment is the one after.
+            changes.insert(lumenna_core::remind::instant(due.date, time, &zone).saturating_add(jiff::SignedDuration::from_secs(1)).unwrap_or(until));
+        }
+    }
+    let mut moments = vec![moment(snapshot, &spans, now)?];
     for at in changes.into_iter().filter(|at| *at > now.timestamp() && *at <= until) {
-        moments.push(moment(snapshot, &at.to_zoned_datetime(now.time_zone().clone()))?);
+        moments.push(moment(snapshot, &spans, &at.to_zoned_datetime(now.time_zone().clone()))?);
     }
     Ok(moments)
 }
@@ -253,32 +249,24 @@ pub fn empty(now: &ZonedDateTime) -> GlanceMoment {
     }
 }
 
-/// The glance at `now`.
-fn moment(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<GlanceMoment> {
+/// The glance at `now`, its blocks among `spans`.
+fn moment(snapshot: &Snapshot, spans: &[Span<'_>], now: &ZonedDateTime) -> Result<GlanceMoment> {
     let today = now.date();
-    let plan = crate::plan::plan(snapshot, today, now)?;
-    let block = |b: &PlanBlock| GlanceBlock {
-        id: b.id.clone(),
-        title: b.title.clone(),
-        start: b.start.clone(),
-        end: b.end.clone(),
-        starts_at: span_of(b, today, now).map(|(starts, _)| starts.to_string()).unwrap_or_default(),
-        ends_at: span_of(b, today, now).map(|(_, ends)| ends.to_string()).unwrap_or_default(),
-        kind: b.kind.clone(),
-        colour: b.colour.clone(),
-        emoji: b.emoji.clone(),
-        tasks: b.assignments.iter().map(|a| a.title.clone()).collect(),
-    };
-    let current = plan.blocks.iter().find(|b| b.when == "now");
-    let upcoming: Vec<&PlanBlock> = plan.blocks.iter().filter(|b| b.when == "upcoming").collect();
+    let at = now.timestamp();
+    let current = spans.iter().find(|span| span.starts <= at && at < span.ends);
+    // What is still to start today, by this device's day, whatever zone a block is held to.
+    let upcoming: Vec<&Span<'_>> = spans
+        .iter()
+        .filter(|span| span.starts > at && span.starts.to_zoned_datetime(now.time_zone().clone()).date() == today)
+        .collect();
     let timer = snapshot.assignments.values().find_map(|a| {
         let since = a.running_since?;
         let counting_from = since.checked_sub(jiff::SignedDuration::from_mins(i64::from(a.accumulated_mins))).ok()?;
-        let in_block = plan.blocks.iter().find(|b| b.assignments.iter().any(|s| s.id == a.id.to_string()));
+        let in_block = spans.iter().find(|span| span.block == a.block_ref);
         Some(GlanceTimer {
             sitting: a.id.to_string(),
             task: snapshot.tasks.get(&a.task_id).map(|t| t.title.clone()).unwrap_or_default(),
-            block: in_block.map(|b| b.title.clone()).unwrap_or_default(),
+            block: in_block.map(|span| span.occurrence.title.clone()).unwrap_or_default(),
             counting_from: counting_from.to_string(),
             planned_mins: a.planned_mins,
             runs_out_at: a.runs_out_at().map(|at| at.to_string()),
@@ -312,8 +300,8 @@ fn moment(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<GlanceMoment> {
     Ok(GlanceMoment {
         at: now.timestamp().to_string(),
         date: today.to_string(),
-        current: current.map(block),
-        next: upcoming.first().map(|b| block(b)),
+        current: current.map(|span| span.shown(snapshot)),
+        next: upcoming.first().map(|span| span.shown(snapshot)),
         timer,
         due: count(tasks.len()),
         overdue: count(tasks.iter().filter(|t| t.overdue).count()),
@@ -323,19 +311,58 @@ fn moment(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<GlanceMoment> {
     })
 }
 
-/// When a block on `day` starts and ends, as instants, made as its reminders are: its start in
-/// the zone it is held to, else `now`'s, through `remind::instant`, and its end its start plus
-/// its minutes. So one that runs past midnight ends the next day, and one across a change of
-/// the clocks keeps its real length; read from its `HH:MM` end, either ended before it began.
-fn span_of(block: &PlanBlock, day: jiff::civil::Date, now: &ZonedDateTime) -> Option<(Timestamp, Timestamp)> {
-    let start: jiff::civil::Time = block.start.parse().ok()?;
-    let held = block.timezone.as_deref().map(lumenna_core::model::TzName::new);
-    let zone = lumenna_core::remind::zone_of(held.as_ref(), now.time_zone());
-    let starts = lumenna_core::remind::instant(day, start, &zone);
-    let ends = starts.checked_add(jiff::SignedDuration::from_mins(i64::from(block.duration_mins))).ok()?;
-    Some((starts, ends))
+/// A block's occurrence with when it starts and ends, as instants, made as its reminders are: its
+/// start in the zone it is held to, else `now`'s, through `remind::instant`, and its end its
+/// start plus its minutes. So one that runs past midnight ends the next day, and one across a
+/// change of the clocks keeps its real length; read from its `HH:MM` end, either ended before it
+/// began. What a glance changes at and what it says is under way are both read from this.
+struct Span<'a> {
+    series: &'a BlockSeries,
+    occurrence: Occurrence,
+    block: BlockRef,
+    starts: Timestamp,
+    ends: Timestamp,
 }
 
+/// Every block that can be under way or start from `now` to the end of `last`, as it is lived:
+/// from two days before, for one that runs past midnight in a zone behind this one, to the day
+/// after, for one held to a zone ahead.
+fn spans<'a>(snapshot: &'a Snapshot, now: &ZonedDateTime, last: Date) -> Result<Vec<Span<'a>>> {
+    let first = now.date().saturating_sub(jiff::Span::new().days(2));
+    let last = last.saturating_add(jiff::Span::new().days(1));
+    let mut spans: Vec<Span<'a>> = snapshot
+        .occurrences(&(first..=last))?
+        .into_iter()
+        .filter_map(|occurrence| {
+            let series = snapshot.series.get(&occurrence.series_id)?;
+            let zone = lumenna_core::remind::zone_of(series.timezone.as_ref(), now.time_zone());
+            let starts = lumenna_core::remind::instant(occurrence.date, occurrence.start_time, &zone);
+            let ends = starts.checked_add(jiff::SignedDuration::from_mins(i64::from(occurrence.duration_mins))).ok()?;
+            Some(Span { series, block: occurrence.block_ref(series), occurrence, starts, ends })
+        })
+        .collect();
+    // Stable, so blocks starting together keep the day's order.
+    spans.sort_by_key(|span| span.starts);
+    Ok(spans)
+}
+
+impl Span<'_> {
+    /// The block as a glance shows it.
+    fn shown(&self, snapshot: &Snapshot) -> GlanceBlock {
+        GlanceBlock {
+            id: format!("{}@{}", self.occurrence.series_id, self.occurrence.date),
+            title: self.occurrence.title.clone(),
+            start: crate::words::time_text(self.occurrence.start_time),
+            end: crate::words::time_text(self.occurrence.end_time()),
+            starts_at: self.starts.to_string(),
+            ends_at: self.ends.to_string(),
+            kind: crate::plan::kind_word(self.occurrence.kind).to_owned(),
+            colour: self.series.color.clone(),
+            emoji: lumenna_core::emoji::shown(self.series.emoji.as_deref()),
+            tasks: crate::plan::assigned_to(snapshot, self.block).into_iter().map(|a| crate::plan::task_title(snapshot, a)).collect(),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -392,6 +419,87 @@ mod tests {
         snapshot.tasks.insert(task.id, task);
         let moment = timeline(&snapshot, &now, now.timestamp()).unwrap().remove(0);
         assert_eq!((moment.due, moment.overdue), (1, 0));
+    }
+
+    #[test]
+    fn a_glance_is_not_overdue_at_the_due_instant_and_is_overdue_after_it_without_another_event() {
+        use lumenna_core::model::{Due, Project, Task};
+        let now: ZonedDateTime = "2026-10-20T08:00:00[America/New_York]".parse().unwrap();
+        let mut snapshot = Snapshot::default();
+        let inbox = Project::inbox();
+        let mut task = Task::new(inbox.id, "Call", lumenna_core::order::OrderKey::middle());
+        task.due = Some(Due::at(now.date(), jiff::civil::time(9, 0, 0, 0)));
+        snapshot.projects.insert(inbox.id, inbox);
+        snapshot.tasks.insert(task.id, task);
+        let until = now.timestamp() + jiff::SignedDuration::from_hours(6);
+        let moments = timeline(&snapshot, &now, until).unwrap();
+        let shown = |at: &str| {
+            let at: Timestamp = at.parse().unwrap();
+            moments.iter().rev().find(|m| m.at.parse::<Timestamp>().unwrap() <= at).unwrap().overdue
+        };
+        assert_eq!((shown("2026-10-20T13:00:00Z"), shown("2026-10-20T13:01:00Z"), shown("2026-10-20T14:00:00Z")), (0, 1, 1));
+    }
+
+    /// The titles of the block under way and the next at each moment from `now` for `hours`.
+    fn blocks(snapshot: &Snapshot, now: &str, hours: i64) -> Vec<(String, String, String, u32)> {
+        let now: ZonedDateTime = now.parse().unwrap();
+        let title = |block: Option<GlanceBlock>| block.map(|b| b.title).unwrap_or_default();
+        timeline(snapshot, &now, now.timestamp() + jiff::SignedDuration::from_hours(hours))
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.at, title(m.current), title(m.next), m.blocks_left))
+            .collect()
+    }
+
+    fn said(at: &str, current: &str, next: &str, left: u32) -> (String, String, String, u32) {
+        (at.to_owned(), current.to_owned(), next.to_owned(), left)
+    }
+
+    #[test]
+    fn a_block_held_to_another_zone_becomes_current_at_its_actual_start() {
+        use lumenna_core::model::{BlockKind, BlockSeries, TzName};
+        let day = jiff::civil::date(2026, 10, 20);
+        let mut call = BlockSeries::one_off("Call London", BlockKind::Event, day, jiff::civil::time(23, 30, 0, 0), 30).unwrap();
+        call.timezone = Some(TzName::new("Europe/London"));
+        let mut snapshot = Snapshot::default();
+        snapshot.series.insert(call.id, call);
+        assert_eq!(
+            blocks(&snapshot, "2026-10-20T18:00:00[America/New_York]", 2),
+            [
+                said("2026-10-20T22:00:00Z", "", "Call London", 1),
+                said("2026-10-20T22:30:00Z", "Call London", "", 1),
+                said("2026-10-20T23:00:00Z", "", "", 0),
+            ]
+        );
+        // In Sydney it is the next morning's, whatever day its own zone has.
+        assert_eq!(
+            blocks(&snapshot, "2026-10-20T23:00:00[Australia/Sydney]", 12),
+            [
+                said("2026-10-20T12:00:00Z", "", "", 0),
+                said("2026-10-20T13:00:00Z", "", "Call London", 1),
+                said("2026-10-20T22:30:00Z", "Call London", "", 1),
+                said("2026-10-20T23:00:00Z", "", "", 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_glance_keeps_an_overnight_block_current_until_its_end() {
+        use lumenna_core::model::{BlockKind, BlockSeries};
+        let day = jiff::civil::date(2026, 10, 20);
+        let mut snapshot = Snapshot::default();
+        let late = BlockSeries::one_off("Late shift", BlockKind::Work, day, jiff::civil::time(23, 0, 0, 0), 120).unwrap();
+        snapshot.series.insert(late.id, late);
+        assert_eq!(
+            blocks(&snapshot, "2026-10-20T22:00:00[UTC]", 5),
+            [
+                said("2026-10-20T22:00:00Z", "", "Late shift", 1),
+                said("2026-10-20T23:00:00Z", "Late shift", "", 1),
+                said("2026-10-21T00:00:00Z", "Late shift", "", 1),
+                said("2026-10-21T01:00:00Z", "", "", 0),
+            ]
+        );
+        assert_eq!(blocks(&snapshot, "2026-10-21T00:15:00[UTC]", 2)[1].0, "2026-10-21T01:00:00Z", "asked for after midnight, its end is still a moment");
     }
 
     #[test]
