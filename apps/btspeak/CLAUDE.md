@@ -64,7 +64,9 @@ test with a newer one (`PYTHON=…`).
   marks `shell` (the filter, Key help, About, Reminders due) and Sync now's wait, which
   `tasks.own_commands` runs. Home's letters come before a row's (`live_menu(screen_first=True)`),
   as the core's do, so a row's action whose letter Home takes says none in its context menu. The
-  day's own actions (`day.day_commands`) are its hot keys too. A key the app answers by opening
+  day's own actions (`day.day_commands`) are its hot keys too. Every other letter on a place's screen or
+  Home goes to the app as well (`keys(every=True)`), which runs it (a sitting's `c`, its task's Mark
+  Done, which the sitting does not offer itself) or says why not. A key the app answers by opening
   something (the quick-add line, settings) is followed by `actions.follow`.
 - **A row's context menu is its actions in short** (`actions.py`): the rows' actions merged into
   one list of commands that keeps each row's order, each offered where its row has it, with

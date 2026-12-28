@@ -1416,13 +1416,13 @@ class Menus(unittest.TestCase):
             self.call("project.rm", name="Garden")
             self.session.app.tick()
 
-        btspeak_stub.given.clear()
         script = self.run_script(
-            [("menu", "Garden"), ("do", deleted), ("wait",), ("back",), ("back",)], lambda: menus.home(self.session),
+            [("menu", "Garden"), ("do", btspeak_stub.given.clear), ("do", deleted), ("wait",), ("back",), ("back",)], lambda: menus.home(self.session),
         )
         # Home, the project, then the tasks, where the app goes on to: never the tasks under its name.
         self.assertTrue(script.titles[2].startswith("Tasks"), script.titles)
         self.assertEqual(len(script.menus[2]["rows"]), 1, script.menus[2]["rows"])
+        self.assertEqual([text for how, text in btspeak_stub.given if how == "say"], ["That is no longer here."])
 
     def test_a_block_over_a_day_long_is_refused_and_asked_again(self):
         script = self.run_script(
@@ -1447,6 +1447,23 @@ class Menus(unittest.TestCase):
         )
         self.assertTrue(any("Nights" in row for row in script.menus[-1]["rows"]), script.menus[-1]["rows"])
         self.assertEqual(self.call("block.list")["rows"][0]["title"], "Nights")
+
+    def test_a_sittings_letter_and_menu_reach_its_task(self):
+        self.call("task.add", text="draft")
+        self.call("block.add", title="Focus", at="11pm", minutes=60, date="today")
+        self.run_script(
+            [("key", "Focus", "i"), ("choose", "draft"), ("input", ""), ("back",)], lambda: day.day_plan(self.session),
+        )
+        script = self.run_script(
+            [
+                ("move", "draft"), ("bar",), ("tab",), ("tab",), ("tab",), ("tab",), ("back",),
+                ("key", "draft", "c"), ("back",),
+            ],
+            lambda: day.day_plan(self.session),
+        )
+        rows = [menu["rows"] for menu in script.menus]
+        self.assertTrue(any("Mark done" in row for menu in rows for row in menu), rows)
+        self.assertEqual(self.titles(), [], "done")
 
     def test_a_command_with_no_row_in_hand_does_nothing_to_a_task_shown_nowhere(self):
         self.call("project.add", name="Garden")

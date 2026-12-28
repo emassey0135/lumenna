@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import queue
+import string
 import subprocess
 import time
 from pathlib import Path
@@ -472,7 +473,7 @@ def live_menu(
             # A heading says more than a name (a list's readback after it), so the screen names
             # its menu; a title cut at its first comma broke a name like "Work, home".
             app_menu_title=app_title or native().menu_of(heading),
-            global_keys=keys(session, here, offered, screen_first),
+            global_keys=keys(session, here, offered, screen_first, every=bar is not None),
             empty_message=said_empty,
         )
         nudged = bool(moved and moved(clear=True))
@@ -607,13 +608,15 @@ def selected_row(dialog):
     return None
 
 
-def keys(session, context, app, screen_first: bool = False):
+def keys(session, context, app, screen_first: bool = False, every: bool = False):
     """The letters this screen's commands use, each pressed as the core's letter (`actions.letter`):
     the app says what it runs on the row, or why it runs nothing there, the same on every braille
     device. What this app runs itself (`Command.through` unset: a menu of its own, or one of the
     screen's own actions the core marks `shell`) runs here: a row's first, then the screen's, but
-    the row's own action of the letter comes before the screen's unless `screen_first`."""
-    letters = {command.key for command in [*context, *app] if command.key}
+    the row's own action of the letter comes before the screen's unless `screen_first`. With
+    `every` (a place's screen, Home), every letter is pressed so, the app knowing what it does there:
+    a sitting has letters from its task that no command here names (Mark Done's `c`)."""
+    letters = {command.key for command in [*context, *app] if command.key} | set(string.ascii_lowercase if every else "")
 
     def run(key, item):
         import actions  # here: actions imports this module
@@ -625,7 +628,7 @@ def keys(session, context, app, screen_first: bool = False):
         own = next((command for command in app if command.key == key and not command.through), None)
         if own is not None and (screen_first or not row_has_letter(context, row, key)):
             return own.run(None)
-        if any(command.key == key and command.through for command in [*context, *app]):
+        if every or any(command.key == key and command.through for command in [*context, *app]):
             return actions.letter(session, key, row)
         return own.run(None) if own is not None else ""
 

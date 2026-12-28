@@ -1220,6 +1220,8 @@ fn what_lumenna_says_behind_another_app_waits_until_it_is_in_front() {
 /// Two projects called Work, as two devices each making one leave them: this reader's holds one
 /// task, the other's two.
 fn twins(flow: &mut Flow) {
+    // Made first, so the name alone would mean it.
+    flow.lumenna.device.add_project("Work".to_owned(), None).expect("a project");
     let mut elsewhere = Flow::start();
     let files = tempfile::tempdir().expect("a folder of the test's own");
     let theirs = files.path().join("theirs.json");
@@ -1229,7 +1231,6 @@ fn twins(flow: &mut Flow) {
     elsewhere.settings_page("Export");
     elsewhere.enter("Export JSON");
     elsewhere.pick(&theirs);
-    flow.lumenna.device.add_project("Work".to_owned(), None).expect("a project");
     flow.seed("Mine #Work");
     let bytes = std::fs::read(&theirs).expect("the export");
     let import = lumenna_app::SettingsEvent::Import { name: "theirs.json".to_owned(), bytes };
@@ -1362,4 +1363,39 @@ fn the_menu_on_one_of_homes_own_actions_offers_nothing_of_the_place_last_in_hand
         flow.event(Event::Closed { screen: menu, timed_out: false });
         flow.settle();
     }
+}
+
+#[test]
+fn a_sittings_letter_and_menu_reach_its_task() {
+    let mut flow = Flow::start();
+    flow.seed("Draft");
+    let now = jiff::ZonedDateTime::now();
+    let block = lumenna_records::NewBlock {
+        title: "Focus".to_owned(),
+        at: "00:00".to_owned(),
+        minutes: 24 * 60,
+        date: Some(now.date().to_string()),
+        kind: "work".to_owned(),
+        accepts_tasks: Some(true),
+        ..lumenna_records::NewBlock::default()
+    };
+    flow.lumenna.device.add_block(block).expect("the block is added");
+    let listed = |rows: lumenna_records::Rows| rows.rows[0].id.clone();
+    let block = listed(flow.lumenna.device.list_blocks().expect("the blocks"));
+    let task = listed(flow.lumenna.device.list_tasks(String::new()).expect("the tasks"));
+    flow.lumenna.device.assign(task, block, None, None).expect("assigned");
+    flow.lumenna.app.tick();
+    flow.settle();
+    flow.enter("Today");
+    flow.focus("Draft");
+    let menus = flow.menu();
+    let at = menus.iter().position(|menu| menu == "Task").unwrap_or_else(|| panic!("{menus:?}"));
+    flow.answer(at);
+    assert!(flow.rows().iter().any(|row| row.starts_with("Mark done")), "{:?}", flow.rows());
+    flow.choose("Mark done");
+    let open = |flow: &Flow| flow.lumenna.device.list_tasks(String::new()).expect("the tasks").rows.len();
+    assert_eq!(open(&flow), 0, "the task itself, done");
+    flow.focus("Draft");
+    flow.key(Key::space('c'));
+    assert_eq!(open(&flow), 1, "and not done, by its letter");
 }
