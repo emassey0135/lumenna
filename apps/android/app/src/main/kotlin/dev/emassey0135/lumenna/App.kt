@@ -205,16 +205,12 @@ private fun screenOf(route: Route): Screen? = when (route) {
 /** What each tab, and a wide window's sidebar, has open: the screens over each other, the first beneath. */
 private typealias Stacks = MutableMap<String, SnapshotStateList<Screen>>
 
-/**
- * [Stacks] as Android keeps them while it has the app closed: each screen's route as text, up to the
- * first that is not kept, and opened again as the core says each is now (`App::reopened`): one
- * renamed by its new name, and what was deleted closed with whatever was opened from it.
- */
+/** [Stacks] as Android keeps them while it has the app closed ([kept]), one with nothing left to open as it starts. */
 private fun stacksSaver(app: AppModel) = Saver<Stacks, HashMap<String, ArrayList<String>>>(
-    save = { stacks -> stacks.mapValuesTo(HashMap()) { (_, stack) -> stack.map { it.route() }.takeWhile { it != null }.mapTo(ArrayList()) { routeId(it!!) } } },
-    restore = { kept ->
-        kept.mapValues { (_, routes) -> app.reopened(routes).map(::screenOf).takeWhile { it != null }.map { it!! } }
-            .filterValues { it.isNotEmpty() }.mapValuesTo(mutableMapOf()) { (_, stack) -> stack.toMutableStateList() }
+    save = { stacks -> stacks.mapValuesTo(HashMap()) { (_, stack) -> kept(stack) { it.route() } } },
+    restore = { stacks ->
+        stacks.mapValues { (_, routes) -> app.reopened(routes, ::screenOf) }.filterValues { it.isNotEmpty() }
+            .mapValuesTo(mutableMapOf()) { (_, stack) -> stack.toMutableStateList() }
     },
 )
 

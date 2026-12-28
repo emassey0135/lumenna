@@ -1,15 +1,14 @@
 package dev.emassey0135.lumenna
 
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Answer
+import dev.emassey0135.lumenna.app.NewBlock
 import dev.emassey0135.lumenna.app.Question
+import dev.emassey0135.lumenna.app.ReplanPins
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Side
-
-import androidx.compose.ui.test.IdlingResource
-import dev.emassey0135.lumenna.app.NewBlock
-import dev.emassey0135.lumenna.app.ReplanPins
 
 // What the tests seed with and wait on.
 
