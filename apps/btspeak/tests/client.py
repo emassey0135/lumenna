@@ -12,8 +12,7 @@ fallback. A client built around `Popen` could not use the socket; one built arou
 and a writer needs only a different constructor. See `connect.py`.
 
 **Replies and notifications share one pipe.** A reader thread demultiplexes: replies go to
-the call that is waiting for them, and `lumenna/changed` sets a flag. The thread must never
-touch curses, so it sets an `Event` and the menus notice — see `menus.py`.
+the call that is waiting for them, and what a pairing says is kept until it is asked for.
 """
 
 from __future__ import annotations
@@ -29,9 +28,6 @@ import threading
 #: rather than slow, and a dialog that never returns is unrecoverable on a device with no way
 #: to kill a process.
 TIMEOUT = 20.0
-
-#: The notification the server sends when another process wrote to the store.
-CHANGED = "lumenna/changed"
 
 #: What a pairing says while it runs: the code to give the other device, then the words.
 PAIRING = "lumenna/pairing"
@@ -65,8 +61,6 @@ class Client:
         self._ids = itertools.count(1)
         self._alive = True
 
-        #: Set when another process wrote to the store. Menus poll it; nothing else may.
-        self.changed = threading.Event()
         #: What a pairing under way has said, oldest first: `{"code": …}`, then `{"words": …}`.
         self.pairing: queue.Queue = queue.Queue()
 
@@ -93,17 +87,6 @@ class Client:
             self._pending[ident] = slot
         self._send({"jsonrpc": "2.0", "id": ident, "method": method, "params": params})
         return Pending(self, method, ident, slot)
-
-    def notify(self, method: str, **params) -> None:
-        """Sends a request that wants no reply."""
-        self._send({"jsonrpc": "2.0", "method": method, "params": params})
-
-    def take_changed(self) -> bool:
-        """Whether the store changed since this was last asked, clearing the flag."""
-        if self.changed.is_set():
-            self.changed.clear()
-            return True
-        return False
 
     def close(self) -> None:
         """Asks the server to stop, then lets go of it."""
@@ -153,8 +136,6 @@ class Client:
                         slot = self._pending.pop(message["id"], None)
                     if slot is not None:
                         slot.put(message)
-                elif message.get("method") == CHANGED:
-                    self.changed.set()
                 elif message.get("method") == PAIRING:
                     self.pairing.put(message.get("params") or {})
         except (OSError, ValueError):

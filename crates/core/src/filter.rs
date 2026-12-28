@@ -212,7 +212,8 @@ impl Expr {
     /// that returned every task ever finished would be useless, and one that quietly
     /// included the trash would be alarming. Asking for them explicitly — `completed`,
     /// `deleted` — opts back in, which is what makes a review view or a Trash view
-    /// expressible in the same language rather than needing a special case.
+    /// expressible in the same language rather than needing a special case. `deleted` brings
+    /// every task in the trash, finished ones too.
     ///
     /// Results come back in sibling order: position, then identifier to break
     /// ties, so two devices show the same list.
@@ -236,9 +237,14 @@ impl Expr {
             .tasks
             .values()
             .filter(|task| wants_deleted || !task.is_deleted())
-            .filter(|task| wants_completed || !cx.facts.is_completed(task))
-            .filter(|task| wants_someday || !crate::when::is_someday(task))
-            .filter(|task| wants_later || !crate::when::starts_later(task, today))
+            // One in the trash is there whatever else it is, or the trash would not show all that
+            // Erase Everything Deleted erases.
+            .filter(|task| {
+                task.is_deleted()
+                    || (wants_completed || !cx.facts.is_completed(task))
+                        && (wants_someday || !crate::when::is_someday(task))
+                        && (wants_later || !crate::when::starts_later(task, today))
+            })
             .filter(|task| self.matches(task, cx))
             .collect();
         found.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
@@ -282,49 +288,16 @@ impl Expr {
         match self {
             Self::All => {}
             Self::Predicate(Predicate::Project { name, .. }) => {
-                if snapshot.project_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .projects
-                        .values()
-                        .filter(|p| p.deleted_at.is_none())
-                        .map(|p| p.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Project,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.projects.values().filter(|p| p.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Project, name, live.map(|p| p.name.as_str())));
             }
             Self::Predicate(Predicate::Label(name)) => {
-                if snapshot.label_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .labels
-                        .values()
-                        .filter(|l| l.deleted_at.is_none())
-                        .map(|l| l.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Label,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.labels.values().filter(|l| l.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Label, name, live.map(|l| l.name.as_str())));
             }
             Self::Predicate(Predicate::Section(name)) => {
-                if snapshot.section_by_name(name).is_none() {
-                    let names: Vec<&str> = snapshot
-                        .sections
-                        .values()
-                        .filter(|s| s.deleted_at.is_none())
-                        .map(|s| s.name.as_str())
-                        .collect();
-                    out.push(Unresolved {
-                        kind: NameKind::Section,
-                        name: name.clone(),
-                        suggestion: suggest::nearest(name, names).map(ToOwned::to_owned),
-                    });
-                }
+                let live = snapshot.sections.values().filter(|s| s.deleted_at.is_none());
+                out.extend(unresolved(NameKind::Section, name, live.map(|s| s.name.as_str())));
             }
             Self::Predicate(_) => {}
             Self::Not(inner) => inner.collect_unresolved(snapshot, out),
@@ -372,6 +345,16 @@ fn join(parts: &[Expr], separator: &str) -> String {
     parts.iter().map(Expr::describe_body).collect::<Vec<_>>().join(separator)
 }
 
+/// `name`, if none of the `live` names is it, with the one nearest.
+fn unresolved<'a>(kind: NameKind, name: &str, live: impl Iterator<Item = &'a str>) -> Option<Unresolved> {
+    let live: Vec<&str> = live.collect();
+    if live.iter().any(|other| suggest::same_name(other, name)) {
+        return None;
+    }
+    let suggestion = suggest::nearest(name, live).map(ToOwned::to_owned);
+    Some(Unresolved { kind, name: name.to_owned(), suggestion })
+}
+
 impl Predicate {
     /// Whether a task satisfies this one condition.
     #[must_use]
@@ -379,21 +362,24 @@ impl Predicate {
         let snapshot = cx.snapshot;
         match self {
             Self::Project { name, include_descendants } => {
-                let Some(project) = snapshot.project_by_name(name) else {
-                    // An unknown project matches nothing. Reporting it is
-                    // `Expr::unresolved`'s job; silently matching everything would be worse
-                    // than showing an empty list.
-                    return false;
-                };
+                // Every project of the name: two devices can each make one before they sync, and
+                // a query names both. An unknown project matches nothing. Reporting it is
+                // `Expr::unresolved`'s job; silently matching everything would be worse than
+                // showing an empty list.
+                let named = |p: &crate::model::Project| p.deleted_at.is_none() && crate::suggest::same_name(&p.name, name);
                 if *include_descendants {
-                    snapshot.is_within(task.project_id, project.id)
+                    snapshot.projects.values().any(|p| named(p) && snapshot.is_within(task.project_id, p.id))
                 } else {
-                    task.project_id == project.id
+                    snapshot.projects.get(&task.project_id).is_some_and(named)
                 }
             }
-            Self::Label(name) => snapshot
-                .label_by_name(name)
-                .is_some_and(|label| task.labels.contains(&label.id)),
+            // Any label of the name, as a project's is.
+            Self::Label(name) => task.labels.iter().any(|id| {
+                snapshot
+                    .labels
+                    .get(id)
+                    .is_some_and(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
+            }),
             Self::Section(name) => snapshot
                 .section_of(task)
                 .is_some_and(|section| crate::suggest::same_name(&section.name, name)),
@@ -486,15 +472,6 @@ impl Snapshot {
         self.labels
             .values()
             .find(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
-    }
-
-    /// A section by name, case-insensitively, skipping deleted ones: the first of that name,
-    /// in whichever project.
-    #[must_use]
-    pub fn section_by_name(&self, name: &str) -> Option<&crate::model::Section> {
-        self.sections
-            .values()
-            .find(|s| s.deleted_at.is_none() && crate::suggest::same_name(&s.name, name))
     }
 
     /// Whether `project` is `ancestor` or sits anywhere beneath it.

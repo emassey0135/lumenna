@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::ZonedDateTime;
 use lumenna_core::dayplan::propose_day;
+use lumenna_core::filter::Expr;
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
@@ -46,7 +47,6 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
     }
     // A filter that no longer reads admits nothing, as Put in a Block treats it.
     let mut filters = BTreeMap::new();
-    let mut unreadable = BTreeSet::new();
     for series in snapshot.series.values() {
         match series.task_filter.as_deref().map(str::trim) {
             None | Some("") => {}
@@ -55,14 +55,13 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
                     filters.insert(series.id, expr);
                 }
                 Err(_) => {
-                    unreadable.insert(series.id);
+                    filters.insert(series.id, Expr::Not(Box::new(Expr::All)));
                 }
             },
         }
     }
-    let mut proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined)
+    let proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined)
         .map_err(|e| LumennaError::new(e.to_string()))?;
-    proposal.sittings.retain(|s| !unreadable.contains(&s.block.series_id()));
     let occurrences = snapshot.day(day)?;
     let mut sittings = Vec::new();
     for planned in &proposal.sittings {

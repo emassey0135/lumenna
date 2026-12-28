@@ -254,6 +254,14 @@ fn a_list_query_may_end_in_its_order_and_nowhere_else() {
 }
 
 #[test]
+fn a_quoted_search_or_name_keeps_its_punctuation_as_it_was_typed() {
+    let search = |text: &str| Expr::Predicate(Predicate::Search(text.to_owned()));
+    assert_eq!(parse(r#"search:"R&D""#), search("R&D"));
+    assert_eq!(parse(r#"search: "eggs, milk  (2)""#), search("eggs, milk  (2)"));
+    assert_eq!(parse(r#"(search:"a|b") & @"R&D""#), Expr::And(vec![search("a|b"), Expr::Predicate(Predicate::Label("R&D".to_owned()))]));
+}
+
+#[test]
 fn a_quoted_search_glued_to_its_key_runs_to_its_closing_quote() {
     assert_eq!(parse(r#"search:"buy milk""#), Expr::Predicate(Predicate::Search("buy milk".to_owned())));
     assert_eq!(parse(r#"search:"buy milk" & p1"#), Expr::And(vec![Expr::Predicate(Predicate::Search("buy milk".to_owned())), Expr::Predicate(Predicate::Priority(Priority::P1))]));
@@ -291,4 +299,15 @@ fn a_slash_names_a_section_in_a_filter() {
     let known = lumenna_parse::quickadd::Known { sections: vec!["Errands".to_owned()], ..Default::default() };
     let expr = lumenna_parse::filter::parse_filter("#work & /errands", &known).unwrap();
     assert_eq!(expr.describe(), "tasks in work, and in section errands");
+}
+
+#[test]
+fn a_date_glued_to_its_key_goes_on_into_the_words_after_it() {
+    assert_eq!(parse("due:next friday"), parse("due next friday"));
+    assert_eq!(parse("due:in 3 days & p1"), parse("due in 3 days & p1"));
+    assert_eq!(parse("deadline:sep 1"), parse("deadline sep 1"));
+    assert_eq!(parse("due:friday & p1"), parse("due friday & p1"));
+    assert!(fails("due:in 99999999999 days").message.contains("further off than any date"));
+    // What could not be read is named, never the word after it.
+    assert!(fails("due:purple friday").message.contains("found 'purple'"));
 }

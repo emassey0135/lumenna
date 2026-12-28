@@ -288,15 +288,14 @@ impl<'a> Facts<'a> {
 
     /// Whether a task's current occurrence is finished.
     ///
-    /// For a task with no recurrence above or on it, any completion. Otherwise, a completion
-    /// recorded against the occurrence now current — see [`Snapshot::occurrence_of`].
+    /// A completion recorded against the occurrence now current — see
+    /// [`Snapshot::occurrence_of`] — or, for a task with no recurrence above or on it, one that
+    /// names no occurrence. What such a task did while it still repeated is history, but for
+    /// the occurrence it was left at when the repetition was taken off.
     #[must_use]
     pub fn is_completed(&self, task: &Task) -> bool {
-        let completions = self.completions_of(task.id);
-        match self.snapshot.occurrence_of(task) {
-            None => !completions.is_empty(),
-            Some(date) => completions.iter().any(|c| c.occurrence_date == Some(date)),
-        }
+        let occurrence = self.snapshot.occurrence_of(task);
+        self.completions_of(task.id).iter().any(|c| self.snapshot.finishes(c, task, occurrence))
     }
 
     /// Whether anything a task depends on is still outstanding.
@@ -315,7 +314,36 @@ impl<'a> Facts<'a> {
         })
     }
 
-    /// Whether a task is placed into any block occurring on `date`.
+    /// The sittings of a task's present occurrence: for one never done, all of them, and for one
+    /// done before, a repeating one, those on days after the day it was last done, since an
+    /// earlier occurrence's work says nothing about this one's.
+    pub fn sittings_since_done(&self, task: &Task, now: &ZonedDateTime) -> impl Iterator<Item = &'a BlockAssignment> {
+        let done = self.completions_of(task.id).iter().map(|c| done_on(c, now)).max();
+        self.assignments_of(task.id)
+            .iter()
+            .copied()
+            .filter(move |a| done.is_none_or(|done| self.snapshot.assignment_date(a).is_none_or(|date| date > done)))
+    }
+
+    /// Whether a sitting was left: its day is gone and nothing was worked in it, though its task
+    /// was not done by then either. A task ticked off without its timer was not put off.
+    #[must_use]
+    pub fn was_left(&self, sitting: &BlockAssignment, now: &ZonedDateTime) -> bool {
+        let Some(day) = self.snapshot.assignment_date(sitting).filter(|day| *day < now.date()) else { return false };
+        sitting.accumulated_mins == 0
+            && !sitting.is_running()
+            && matches!(
+                sitting.status,
+                AssignmentStatus::Planned | AssignmentStatus::Skipped | AssignmentStatus::Deferred
+            )
+            && !self.completions_of(sitting.task_id).iter().any(|c| {
+                let done = done_on(c, now);
+                c.occurrence_date == Some(day) || done == day || (c.occurrence_date.is_none() && done < day)
+            })
+    }
+
+    /// Whether a task is placed into any block occurring on `date`: one still standing
+    /// ([`Snapshot::stands`]), or one worked in before it was cancelled or deleted.
     ///
     /// A one-off block's assignment names only the series, so its date comes from
     /// the series — which may live in a document that is not loaded, in which case it
@@ -324,7 +352,10 @@ impl<'a> Facts<'a> {
     pub fn is_assigned_on(&self, task: TaskId, date: civil::Date) -> bool {
         self.assignments_of(task)
             .iter()
-            .any(|assignment| self.snapshot.assignment_date(assignment) == Some(date))
+            .any(|assignment| {
+                self.snapshot.assignment_date(assignment) == Some(date)
+                    && (assignment.accumulated_mins > 0 || assignment.is_running() || self.snapshot.stands(assignment.block_ref))
+            })
     }
 
     /// Whether a task has a sitting still ahead of it: planned or under way, in a block
@@ -332,8 +363,8 @@ impl<'a> Facts<'a> {
     ///
     /// This, not "was ever assigned", is what makes a task *unassigned*. A task worked on
     /// last Tuesday and not finished needs another sitting, and a sitting planned for
-    /// yesterday that never happened was missed rather than scheduled — both are exactly
-    /// what auto-suggestion has to find. A timer still running counts whatever day
+    /// yesterday that never happened was missed rather than scheduled, as is one in a block
+    /// cancelled or deleted — all are exactly what auto-suggestion has to find. A timer still running counts whatever day
     /// its block was, and so does a sitting whose day cannot be told because its block is
     /// not loaded: wrongly calling a task unscheduled invites planning it twice.
     #[must_use]
@@ -344,7 +375,8 @@ impl<'a> Facts<'a> {
                 || (matches!(
                     assignment.status,
                     AssignmentStatus::Planned | AssignmentStatus::InProgress
-                ) && self.snapshot.assignment_date(assignment).is_none_or(|date| date >= today))
+                ) && self.snapshot.assignment_date(assignment).is_none_or(|date| date >= today)
+                    && self.snapshot.stands(assignment.block_ref))
         })
     }
 
@@ -371,10 +403,7 @@ impl<'a> Facts<'a> {
             State::Running => self.assignments_of(task.id).iter().any(|a| a.is_running()),
             State::Started => {
                 !completed()
-                    && self
-                        .assignments_of(task.id)
-                        .iter()
-                        .any(|a| a.accumulated_mins > 0 || a.is_running())
+                    && self.sittings_since_done(task, now).any(|a| a.accumulated_mins > 0 || a.is_running())
             }
             State::Unassigned => !self.has_sitting_ahead(task.id, now),
             State::NoDate => task.due.is_none(),
@@ -403,6 +432,11 @@ impl<'a> Facts<'a> {
     }
 }
 
+/// The day a completion was recorded on, by `now`'s clock.
+fn done_on(completion: &TaskCompletion, now: &ZonedDateTime) -> civil::Date {
+    completion.completed_at.to_zoned_datetime(now.time_zone().clone()).date()
+}
+
 impl Snapshot {
     /// Indexes the snapshot for asking about many tasks. See [`Facts`].
     #[must_use]
@@ -420,30 +454,53 @@ impl Snapshot {
     /// advances, the subtask is open again — which is what a checklist under a repeating
     /// task is for. A task with no recurrence on or above it is `None`: one completion
     /// finishes it.
-    ///
-    /// Walks with a visited set, so an unrepaired parent cycle ends the walk.
     #[must_use]
     pub fn occurrence_of(&self, task: &Task) -> Option<civil::Date> {
-        let mut seen = std::collections::BTreeSet::new();
-        let mut current = Some(task);
-        while let Some(t) = current {
-            if !seen.insert(t.id) {
-                return None;
-            }
-            if let Some(due) = &t.due
-                && due.recurrence.is_some()
-            {
-                return Some(due.date);
-            }
-            current = t.parent_id.and_then(|id| self.tasks.get(&id));
-        }
-        None
+        self.with_ancestors(task)
+            .filter_map(|t| t.due.as_ref())
+            .find(|due| due.recurrence.is_some())
+            .map(|due| due.date)
     }
 
     /// The day an assignment's block falls on. See [`Snapshot::block_date`].
     #[must_use]
     pub fn assignment_date(&self, assignment: &BlockAssignment) -> Option<civil::Date> {
         self.block_date(assignment.block_ref)
+    }
+
+    /// How a sitting refers to an occurrence: a day of a repeating block, or a one-off block
+    /// itself. See [`BlockSeries::reference`](crate::model::BlockSeries::reference).
+    #[must_use]
+    pub fn occurrence_ref(&self, occurrence: &crate::recur::Occurrence) -> crate::model::BlockRef {
+        self.series
+            .get(&occurrence.series_id)
+            .map_or(crate::model::BlockRef::OneOff(occurrence.series_id), |series| occurrence.block_ref(series))
+    }
+
+    /// When an occurrence starts and ends, a floating one by `local`'s clock: its real length,
+    /// across a change of the clocks too.
+    #[must_use]
+    pub fn span(&self, occurrence: &crate::recur::Occurrence, local: &jiff::tz::TimeZone) -> (jiff::Timestamp, jiff::Timestamp) {
+        let held = self.series.get(&occurrence.series_id).and_then(|series| series.timezone.as_ref());
+        let zone = crate::remind::zone_of(held, local);
+        let start = crate::remind::instant(occurrence.date, occurrence.start_time, &zone);
+        let length = jiff::SignedDuration::from_mins(i64::from(occurrence.duration_mins));
+        (start, start.saturating_add(length).unwrap_or(start))
+    }
+
+    /// Whether the block a sitting names is still there to sit in: not deleted, nor cancelled on
+    /// its day, nor changed since between repeating and happening once. One not loaded may be.
+    #[must_use]
+    pub fn stands(&self, block: crate::model::BlockRef) -> bool {
+        self.series.get(&block.series_id()).is_none_or(|series| {
+            let day = block.date().unwrap_or(series.start_date);
+            let cancelled = || {
+                self.exceptions
+                    .get(&(series.id, day))
+                    .is_some_and(|e| matches!(e.action, crate::model::ExceptionAction::Cancelled))
+            };
+            series.deleted_at.is_none() && series.reference(day) == block && !(series.is_recurring() && cancelled())
+        })
     }
 
     /// The day a block falls on: its own date for a recurring block's occurrence, the series'
@@ -458,9 +515,24 @@ impl Snapshot {
     #[must_use]
     pub fn is_completed(&self, task: &Task) -> bool {
         let occurrence = self.occurrence_of(task);
-        self.completions.values().any(|c| {
-            c.task_id == task.id && (occurrence.is_none() || c.occurrence_date == occurrence)
-        })
+        self.completions.values().any(|c| c.task_id == task.id && self.finishes(c, task, occurrence))
+    }
+
+    /// Whether `completion`, of `task`, finishes it as it is now, `occurrence` being its
+    /// [`Snapshot::occurrence_of`].
+    fn finishes(&self, completion: &TaskCompletion, task: &Task, occurrence: Option<civil::Date>) -> bool {
+        match (occurrence, completion.occurrence_date) {
+            (Some(now), done) => done == Some(now),
+            (None, None) => true,
+            (None, Some(done)) => self.with_ancestors(task).any(|t| t.due.as_ref().is_some_and(|due| due.date == done)),
+        }
+    }
+
+    /// A task, its parent, that one's parent, and so on. An unrepaired cycle ends the walk.
+    fn with_ancestors<'a>(&'a self, task: &'a Task) -> impl Iterator<Item = &'a Task> {
+        let mut seen = std::collections::BTreeSet::new();
+        std::iter::successors(Some(task), |t| t.parent_id.and_then(|id| self.tasks.get(&id)))
+            .take_while(move |t| seen.insert(t.id))
     }
 
     /// The assignments placing a task into blocks, in creation order.

@@ -1,13 +1,12 @@
 package dev.emassey0135.lumenna.wear
 
-import dev.emassey0135.lumenna.app.foldState
+import dev.emassey0135.lumenna.spoken
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.rememberLanding
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import dev.emassey0135.lumenna.name
 import dev.emassey0135.lumenna.actingOn
 import dev.emassey0135.lumenna.rowActions
-import dev.emassey0135.lumenna.LocalPlannerNow
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.placeTitle
@@ -17,18 +16,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.Text
-import dev.emassey0135.lumenna.Option
-import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
-import dev.emassey0135.lumenna.RowAction
-import java.time.LocalDate
 
 /**
  * The day as lived, the app's (`ViewModel.day`), as the phone's day lists it: its summary, each
@@ -74,7 +66,7 @@ fun DayScreen(core: Core, navigator: Navigator, block: dev.emassey0135.lumenna.B
                 RowButton(
                     title,
                     detail = line?.detail.orEmpty(),
-                    state = listOfNotNull(item.expanded?.let(::foldState), item.level).joinToString(", ").ifEmpty { null },
+                    state = spoken(line, item.expanded, item.level).ifEmpty { null },
                     actions = actions,
                     onLongClick = { navigator.actions(title, actions) },
                     key = item.key,

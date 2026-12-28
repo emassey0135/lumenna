@@ -12,7 +12,3 @@ data class RowAction(
     val primary: Boolean = false,
     val run: () -> Unit,
 )
-
-/** The first of [this] of one of [kinds]: a key's action on the row in hand. */
-fun List<RowAction>.ofKind(vararg kinds: dev.emassey0135.lumenna.app.ActionKind): RowAction? =
-    firstOrNull { it.kind != null && it.kind in kinds }

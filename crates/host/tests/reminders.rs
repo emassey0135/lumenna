@@ -99,6 +99,27 @@ fn a_dismissed_firing_is_gone_and_a_snoozed_one_comes_back_later() {
 }
 
 #[test]
+fn a_reminder_snoozed_and_dismissed_ahead_of_time_does_not_come_at_its_own_time_and_one_moved_later_does() {
+    let (_directory, lumenna) = open();
+    let id = lumenna.add_task("Call the bank").unwrap().affected.tasks[0].clone();
+    let due = |days: i64| {
+        let day = ZonedDateTime::now().date().checked_add(jiff::Span::new().days(days)).unwrap();
+        move |time: &str| lumenna_host::TaskEdit { due: Some(format!("{day} {time}")), ..Default::default() }
+    };
+    lumenna.edit_task(&id, due(1)("09:00")).unwrap();
+    lumenna.add_reminder(id.clone(), "due".to_owned(), 0).unwrap();
+    let upcoming = || lumenna.upcoming_reminders(hours(72)).unwrap().due;
+    let first = upcoming().remove(0);
+    lumenna.snooze_reminder(first.key.clone(), first.occurrence.clone(), Some(10)).unwrap();
+    lumenna.dismiss_reminder(first.key.clone(), first.occurrence.clone()).unwrap();
+    assert!(upcoming().is_empty());
+    lumenna.dismiss_reminder(first.key.clone(), first.occurrence.clone()).unwrap();
+    assert!(upcoming().is_empty(), "dismissed twice is still dismissed");
+    lumenna.edit_task(&id, due(1)("15:00")).unwrap();
+    assert_eq!(upcoming().len(), 1);
+}
+
+#[test]
 fn what_came_while_nothing_ran_is_one_summary_and_what_is_fresh_is_said_alone() {
     let (_directory, lumenna) = open();
     let task = lumenna.add_task("Call the bank").unwrap().affected.tasks[0].clone();
@@ -402,6 +423,41 @@ fn stopping_the_timer_or_saying_low_from_a_reminder_dismisses_it_in_the_same_cha
     assert!(lumenna.answer_reminder("low", &[check_in]).unwrap().announcement.starts_with("You are low today"));
     lumenna.undo().unwrap();
     assert_eq!(low(), before);
+}
+
+#[test]
+fn a_reminder_answered_ahead_of_time_with_carry_stop_or_low_does_not_come_at_its_own_time() {
+    let (_directory, lumenna) = open();
+    let given = |due: &lumenna_host::DueReminder| {
+        let at: Timestamp = due.at.parse().unwrap();
+        let around = |mins| at.checked_add(SignedDuration::from_mins(mins)).unwrap().to_string();
+        let window = lumenna.reminders_due(around(-1), Some(around(1))).unwrap();
+        window.due.iter().any(|d| (&d.key, &d.occurrence) == (&due.key, &due.occurrence))
+    };
+    let answer = |button: &str, due: &lumenna_host::DueReminder| {
+        assert!(given(due), "{button}: it comes unless it is answered");
+        lumenna.answer_reminder(button, &[due.into()]).unwrap();
+        assert!(!given(due), "{button}");
+        let mut store = lumenna.store();
+        store.load_all_years().unwrap();
+        let ack = store.snapshot().0.acks[&(due.key.parse().unwrap(), due.occurrence.parse().unwrap())].clone();
+        // What a device asks of it later: whether it was dealt with as late as it goes off.
+        assert!(ack.acked_at >= due.at.parse().unwrap(), "{button}: {} for one at {}", ack.acked_at, due.at);
+    };
+    let ahead = || lumenna.upcoming_reminders(hours(47)).unwrap().due;
+
+    answer("carry", &ending_short(&lumenna));
+
+    let series = block_in(&lumenna, "Review", -5, None);
+    let email = lumenna.add_task("Email").unwrap().affected.tasks[0].clone();
+    let day = lumenna.show_block(&series).unwrap().start_date;
+    lumenna.assign(&email, &series, Some(day.clone()), Some(25)).unwrap();
+    let plan = lumenna.plan(Some(day)).unwrap();
+    lumenna.start_timer(&plan.blocks.iter().find(|b| b.title == "Review").unwrap().assignments[0].id).unwrap();
+    answer("stop", &ahead().into_iter().find(|d| !d.stop.is_empty()).expect("its planned length runs out"));
+
+    lumenna.set_setting("energy-check-in", "09:00").unwrap();
+    answer("low", &ahead().into_iter().find(|d| !d.low.is_empty()).expect("a check-in within two days"));
 }
 
 #[test]

@@ -70,10 +70,7 @@ fn sub_daily_frequencies_are_refused() {
 }
 
 #[test]
-fn a_rule_knows_whether_it_ever_stops() {
-    assert!(!rule("FREQ=DAILY").is_bounded());
-    assert!(rule("FREQ=DAILY;COUNT=5").is_bounded());
-    assert!(rule("FREQ=DAILY;UNTIL=20261231T000000Z").is_bounded());
+fn a_rule_knows_how_many_times_it_comes() {
     assert_eq!(rule("FREQ=DAILY;COUNT=5").count(), Some(5));
     assert_eq!(rule("FREQ=DAILY").count(), None);
 }

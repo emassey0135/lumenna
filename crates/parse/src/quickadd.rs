@@ -233,10 +233,11 @@ pub fn parse_quick_add(input: &str, known: &Known) -> QuickAdd {
             continue;
         }
         // `from monday` and `by friday`: a start and a deadline, each a day alone, before the
-        // due date can take the day for itself. Either word before anything else is the title's.
+        // due date can take the day for itself. Either word before anything else is the title's,
+        // as is "from sun": it says a day in "by sun", and what to keep out of after "from".
         if word.any_of(&["from", "by"])
             && let Some((date, used)) = crate::date::parse_date(&tokens, index + 1)
-            && !is_title_word(&tokens, index + 1, used)
+            && !(word.is("from") && used == 1 && tokens[index + 1].is("sun"))
         {
             let end = tokens[index + used].end;
             let slot = if word.is("from") { &mut out.start } else { &mut out.deadline };
@@ -610,10 +611,12 @@ impl QuickAdd {
         }
 
         let mut labels = Vec::new();
-        let mut new_labels = Vec::new();
+        let mut new_labels: Vec<String> = Vec::new();
         for spanned in &self.labels {
             match snapshot.label_by_name(&spanned.value) {
                 Some(label) => labels.push(label.id),
+                // Named twice, it is still one label to make.
+                None if new_labels.iter().any(|new| suggest::same_name(new, &spanned.value)) => {}
                 None => {
                     let names: Vec<&str> = snapshot
                         .labels

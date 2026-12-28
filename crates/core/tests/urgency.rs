@@ -159,7 +159,7 @@ fn only_time_still_owed_takes_room_in_a_block() {
     let done = sit("done", AssignmentStatus::Planned, 20, 0);
     let completion = lumenna_core::model::TaskCompletion::new(done, None);
     world.snapshot.completions.insert(completion.id, completion);
-    assert_eq!(remaining(&world.snapshot, block, 120), 95, "only the 25 minutes still owed on the half-done sitting");
+    assert_eq!(remaining(&world.snapshot, block, 120, now().timestamp()), 95, "only the 25 minutes still owed on the half-done sitting");
 }
 
 #[test]
@@ -194,4 +194,57 @@ fn a_task_worked_in_the_block_and_still_open_is_suggested_again_but_one_skipped_
     let found: Vec<_> = suggest(&world.snapshot, None, block, 120, &now(), 5).into_iter().map(|s| s.task).collect();
     assert!(found.contains(&worked), "{found:?}");
     assert!(!found.contains(&skipped), "{found:?}");
+}
+
+#[test]
+fn a_repeating_task_ticked_off_each_day_without_a_timer_was_not_put_off() {
+    use lumenna_core::model::TaskCompletion;
+    let mut world = World::new();
+    let stretch = world.task("Stretch");
+    let tidy = world.task("Tidy");
+    for back in 1..=5 {
+        let day = now().date().checked_sub(jiff::Span::new().days(back)).unwrap();
+        let block = BlockSeries::one_off("Morning", BlockKind::Work, day, time(9, 0, 0, 0), 60).unwrap();
+        for task in [stretch, tidy] {
+            let sitting = BlockAssignment::new(BlockRef::OneOff(block.id), task, OrderKey::middle());
+            world.snapshot.assignments.insert(sitting.id, sitting);
+        }
+        world.snapshot.series.insert(block.id, block);
+        let mut done = TaskCompletion::new(stretch, Some(day));
+        done.completed_at = day.at(20, 0, 0, 0).in_tz("America/New_York").unwrap().timestamp();
+        world.snapshot.completions.insert(done.id, done);
+    }
+    let left = |id: TaskId| {
+        let counts = lumenna_core::review::Counts::new(&world.snapshot, &world.snapshot.facts(), &now());
+        (counts.put_off(&world.snapshot, id), history(&world.snapshot, &world.snapshot.tasks[&id], &now()).put_off)
+    };
+    assert_eq!(left(stretch), (0, 0));
+    assert_eq!(left(tidy), (5, 5));
+}
+
+#[test]
+fn a_repeating_task_is_started_only_by_work_since_it_was_last_done() {
+    use lumenna_core::State;
+    use lumenna_core::model::TaskCompletion;
+    let mut world = World::new();
+    let stretch = world.task("Stretch");
+    let yesterday = now().date().yesterday().unwrap();
+    let block = BlockSeries::one_off("Morning", BlockKind::Work, yesterday, time(9, 0, 0, 0), 60).unwrap();
+    let mut sitting = BlockAssignment::new(BlockRef::OneOff(block.id), stretch, OrderKey::middle());
+    sitting.set_logged_mins(20);
+    world.snapshot.assignments.insert(sitting.id, sitting);
+    world.snapshot.series.insert(block.id, block);
+    world.due(stretch, 0);
+    world.snapshot.tasks.get_mut(&stretch).unwrap().due.as_mut().unwrap().recurrence =
+        Some(lumenna_core::model::Recurrence { rrule: "FREQ=DAILY".to_owned(), from_completion: false });
+    let started = |world: &World| {
+        let (facts, task) = (world.snapshot.facts(), &world.snapshot.tasks[&stretch]);
+        let ranked = urgency(&world.snapshot, &facts, task, &now(), &Coefficients::default());
+        (facts.has_state(task, State::Started, &now()), ranked.terms.iter().any(|(t, _)| *t == Term::Started))
+    };
+    assert_eq!(started(&world), (true, true));
+    let mut done = TaskCompletion::new(stretch, Some(yesterday));
+    done.completed_at = now().timestamp() - jiff::SignedDuration::from_hours(24);
+    world.snapshot.completions.insert(done.id, done);
+    assert_eq!(started(&world), (false, false));
 }

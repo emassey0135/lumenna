@@ -167,7 +167,7 @@ impl FromStr for NodeId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let err = || ParseIdError { kind: "NodeId", input: s.to_owned() };
-        if s.len() != 64 {
+        if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(err());
         }
         let mut bytes = [0u8; 32];
@@ -204,5 +204,14 @@ mod tests {
         assert_eq!(id.to_string().parse::<NodeId>().unwrap(), id);
         assert!("ab".parse::<NodeId>().is_err());
         assert!("zz".repeat(32).parse::<NodeId>().is_err());
+    }
+
+    #[test]
+    fn a_64_byte_device_identifier_that_is_not_hexadecimal_is_refused_whatever_its_characters() {
+        // One character across two bytes, and a sign the number parser would let through.
+        for text in [format!("a\u{e9}{}", "0".repeat(61)), "+a".repeat(32)] {
+            assert_eq!(text.len(), 64);
+            assert!(text.parse::<NodeId>().is_err(), "{text}");
+        }
     }
 }

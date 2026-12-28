@@ -1,14 +1,15 @@
 package dev.emassey0135.lumenna.orbit
 
+import dev.emassey0135.lumenna.braille.ComingRing
+import dev.emassey0135.lumenna.deviceName
+import dev.emassey0135.lumenna.event
 import dev.emassey0135.lumenna.name
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.widget.TextView
 import dev.emassey0135.lumenna.AppModel
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.Reminded
-import dev.emassey0135.lumenna.replan
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Lines
@@ -83,6 +84,9 @@ interface AppScreen {
 
     /** Which of the app's lists this screen shows, if one: what a letter and a landing are. */
     val lands: Lands get() = Lands.NONE
+
+    /** Whether it is a page the person went to (settings, a task, the key help), which a place gone to from outside or by a command comes out from under. */
+    val page: Boolean get() = false
 }
 
 /** [offered] as the SDK's actions, in the core's words and letters, each run on [on]; none without it. */
@@ -150,8 +154,8 @@ abstract class AppList : ListScreen("", { emptyList() }, ""), AppScreen {
     /** A letter only this screen knows (Space with it); true if it took it. */
     open fun letter(letter: String): Boolean = false
 
-    /** Said once as the screen opens, when it is a question rather than a list. */
-    open fun openedAs(): Opened = Opened.List
+    /** Whether it is said as a dialog as it opens, being a question rather than a list. */
+    open val saidAsDialog: Boolean get() = false
 
     private var shownRows: Map<String, Row> = emptyMap()
 
@@ -185,7 +189,7 @@ abstract class AppList : ListScreen("", { emptyList() }, ""), AppScreen {
     override fun menuBar(): MenuBar? = if (showsScreenActions) host.menuBar(this) else null
 
     override fun tellShown() {
-        if (openedAs() != Opened.Dialog) return super.tellShown()
+        if (!saidAsDialog) return super.tellShown()
         // Orbit says the dialog; the answer in hand is then an item of its list.
         rebuild()
         reader.dialog(title, "", current?.text.orEmpty())
@@ -301,6 +305,9 @@ class Ui(
         stack.phoneKeypad = !braille.available
     }
 
+    /** What the device is called, as pairing names it. */
+    val deviceName: String = deviceName(textView.context)
+
     /** What Orbit is told through. */
     val reader: Reader get() = stack.reader
 
@@ -348,14 +355,17 @@ class Ui(
     fun reminded(reminded: Reminded) {
         when (reminded) {
             is Reminded.Task -> push(DetailsScreen(reminded.id))
-            is Reminded.Block -> {
-                reminded.on?.let { send(ShellEvent.ShowBlock(it.series, it.date)) }
-                if (stack.screens.none { it is DayScreen }) push(DayScreen())
-            }
-            is Reminded.Replan -> app.replan(reminded)
+            is Reminded.Block -> reminded.on?.let { showDay(ShellEvent.ShowBlock(it.series, it.date)) }
+            is Reminded.Replan -> showDay(reminded.event)
             // The day's energy check-in: the app's launch, which the screens follow.
             is Reminded.Launch -> send(ShellEvent.Launch(reminded.id))
         }
+    }
+
+    /** Opened from outside on the day, by [event]: it comes out from under whatever page is over it. */
+    private fun showDay(event: ShellEvent) {
+        bringing = true
+        send(event)
     }
 
     /** Back, from the activity's own back: as the keys' Back. */
@@ -430,10 +440,18 @@ class Ui(
     private var wasHome = false
     private var lastPlace: dev.emassey0135.lumenna.app.Place? = null
 
+    /** The last count of the app going to a place or a day (`ViewModel::went`) followed. */
+    private var lastWent = app.view.value?.went ?: 0u
+
+    /** The day was opened from outside, and the app has not shown it yet. */
+    private var bringing = false
+
     /**
      * Where the app went: Home left for a place (Enter, a letter, What Should I Work On?) shows that
      * place over Home, and the app moving from the place shown (a project renamed or deleted) shows
      * where it went in its stead; a day it goes to (today from anywhere, a day of Upcoming's) over it.
+     * A place a command or a way in from outside went to (`ViewModel::went`: a launch, the timer's
+     * notification, a reminder's block) comes out from under the pages over it, being what was asked for.
      */
     private fun followPlace(v: ViewModel) {
         val home = v.home != null
@@ -442,7 +460,10 @@ class Ui(
         val moved = lastPlace != null && place != lastPlace
         wasHome = home
         lastPlace = place
+        val went = v.went != lastWent || bringing
+        lastWent = v.went
         if (home || !v.ready || place == null) return
+        bringing = false
         val screens = stack.screens
         val at = screens.indexOfLast { it is ShowsPlace || it is HomeScreen }
         if (at < 0) return
@@ -455,6 +476,8 @@ class Ui(
                 stack.insert(adopt(screenFor(place)), above = showing)
             showing is ShowsPlace && moved && showing.place != place -> stack.replace(showing, adopt(screenFor(place)))
         }
+        // The lowest first, so that only the place itself comes to the top: a page closed over another would open that one again.
+        if (went) stack.screens.filter { (it as? AppScreen)?.page == true }.forEach(stack::close)
     }
 
     private fun screenFor(place: dev.emassey0135.lumenna.app.Place): Screen =
@@ -504,31 +527,15 @@ class Ui(
     /** Looks back over the last day for reminders due, so Home offers them: as Home opens, and as the app comes to the front. */
     fun lookBack() = send(ShellEvent.Due(DueEvent.LookBack))
 
-    /** A reminder that went off and brought the app to the front, until the app holds it, and when it came. */
-    private var ringing: Triple<dev.emassey0135.lumenna.Ringing, Long, Boolean>? = null
+    /** A reminder that went off and brought the app to the front, until the app holds it. */
+    private val coming = ComingRing()
 
-    /**
-     * A reminder went off and brought the app to the front: the app looks over the moments the
-     * alarm found it between, not by its own clock, which does not tick in the background and has
-     * not reached it; once the app's reminders due hold it, it is said as its dialog
-     * ([RingingScreen]), in the words its notification had. One not found within a while (dealt
-     * with on another device meanwhile) is let go, the while counted on a clock that runs on as the
-     * device sleeps, so a ring is never said when the device next wakes.
-     */
-    fun ring(firing: dev.emassey0135.lumenna.Ringing, fromBackground: Boolean = false) {
-        ringing = Triple(firing, SystemClock.elapsedRealtime(), fromBackground)
-        send(ShellEvent.Due(DueEvent.Look(firing.since, firing.now)))
-    }
+    /** A reminder went off and brought the app to the front: said as its dialog ([RingingScreen]) once the app holds it. */
+    fun ring(firing: dev.emassey0135.lumenna.Ringing, fromBackground: Boolean = false) = coming.ring(firing, fromBackground, ::send)
 
     private fun followRinging(v: ViewModel) {
-        val (firing, came, fromBackground) = ringing ?: return
-        if (SystemClock.elapsedRealtime() - came > RINGING_MS) {
-            ringing = null
-            return
-        }
-        val due = v.due.firstOrNull { due -> due.firings.any { it.key == firing.key && it.occurrence == firing.occurrence } } ?: return
-        ringing = null
-        if (stack.screens.none { it is RingingScreen && it.id == due.id }) push(RingingScreen(due.id, fromBackground))
+        val come = coming.come(v.due) ?: return
+        if (stack.screens.none { it is RingingScreen && it.id == come.id }) push(RingingScreen(come.id, come.fromBackground))
     }
 
     /** Settings were left here, and the app has not yet said they are closed. */
@@ -550,7 +557,11 @@ class Ui(
         val bar = if (row != null && offered.isNotEmpty()) brailleMenuBarOnRow(place, home, true, row.title ?: row.text, offered)
         else brailleMenuBar(place, home, true)
         val hot = mutableMapOf<Char, () -> Unit>()
-        val items = menuBarItems(bar, view, on, ::withLetter, hot) { runBarChoice(it) }
+        val items = menuBarItems(app.offeredNow(bar), ::withLetter, hot) { item ->
+            // A row's menu holds its actions, handed back as offered; any other a command.
+            val action = item.action
+            if (action != null && on != null) send(ShellEvent.ActOn(on, action)) else runMenuCommand(item.id)
+        }
         return MenuBar(items, hot)
     }
 
@@ -580,11 +591,8 @@ class Ui(
         }
     }
 
-    /** Choosing a file to import or restore, in Orbit's File Manager. */
-    fun pickImport() = chooseFile()
-
-    /** Set by the activity: opens Orbit's File Manager, then the file goes to the app. */
-    var chooseFile: () -> Unit = {}
+    /** Set by the activity: a file to import or restore, of one of the extensions given, chosen in Orbit's File Manager. */
+    var chooseFile: (List<String>) -> Unit = {}
 
     /**
      * Set by the activity: the folder setting [key], now [current], chosen in Orbit's File Manager
@@ -594,6 +602,9 @@ class Ui(
 
     /** Set by the activity: what Android allows reminders here, asked of the system each time. */
     var reminderAccess: () -> dev.emassey0135.lumenna.ReminderAccess = { dev.emassey0135.lumenna.ReminderAccess(true, true, null) }
+
+    /** Set by the activity: opens Android's page where the app's notifications are allowed. */
+    var allowNotifications: () -> Unit = { refuse() }
 
     /** Set by the activity: opens the app's own page in Android's settings, where its background use is allowed. */
     var allowBackground: () -> Unit = { refuse() }
@@ -615,6 +626,3 @@ fun Ui.withLetter(text: String, letter: String?): String {
 
 /** A menu command's name in sentence case, by its id in the core's table. */
 fun titleOf(id: String): String = appWords.commands.firstOrNull { it.id == id }?.title ?: commandTitle(id)
-
-/** How long a reminder that brought the app to the front is waited for among the reminders due. */
-private const val RINGING_MS = 15_000L

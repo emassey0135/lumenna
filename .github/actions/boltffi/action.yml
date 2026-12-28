@@ -1,0 +1,13 @@
+# BoltFFI's CLI, which generates each app's bindings, at the version of the crates in Cargo.lock:
+# the two must be one, so an update of the crates brings it with them. Rust set up first, and
+# rust-cache before this keeps what it installs.
+name: BoltFFI
+description: Installs boltffi_cli at the version Cargo.lock has of boltffi.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(grep -A1 '^name = "boltffi"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+        test -n "$version"
+        cargo install boltffi_cli --version "$version" --locked

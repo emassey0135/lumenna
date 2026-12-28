@@ -50,8 +50,14 @@ impl World {
     }
 
     fn reflow(&self, now: i64, pins: &[Pin]) -> lumenna_core::reflow::Proposal {
-        propose_reflow(&self.snapshot, date(2026, 5, 6), now, DAY_END, pins).unwrap()
+        propose_reflow(&self.snapshot, &moment(now), DAY_END, pins).unwrap()
     }
+}
+
+/// `minutes` past midnight on the day every test is on.
+fn moment(minutes: i64) -> jiff::ZonedDateTime {
+    let midnight = date(2026, 5, 6).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+    midnight.checked_add(jiff::SignedDuration::from_mins(minutes)).unwrap()
 }
 
 fn block_change(change: &Proposed) -> Option<(SeriesId, i64, u32)> {
@@ -159,7 +165,7 @@ fn a_block_pushed_past_midnight_does_not_fit_even_when_the_day_runs_late() {
     world.block("Deep work", BlockKind::Work, 22, 0, 130, false);
     let review = world.block("Review", BlockKind::Work, 23, 30, 30, false);
     // Deep work runs to 00:10, so Review, even shrunk, would start on the next day.
-    let proposal = propose_reflow(&world.snapshot, date(2026, 5, 6), at(23, 40), 26 * 60, &[]).unwrap();
+    let proposal = propose_reflow(&world.snapshot, &moment(at(23, 40)), 26 * 60, &[]).unwrap();
     assert_eq!(proposal.unplaceable, [review]);
 }
 
@@ -202,4 +208,28 @@ fn a_sitting_keeps_the_part_its_block_still_has_room_for_and_only_the_rest_moves
         .collect();
     assert_eq!(split, [("Draft".to_owned(), 20, 20)]);
     assert!(!proposal.changes.iter().any(|c| matches!(c, Proposed::MoveSitting { .. })), "nothing moves whole");
+}
+
+#[test]
+fn time_a_running_timer_has_counted_is_not_work_still_to_do() {
+    let mut world = World::new();
+    let deep = world.block("Deep work", BlockKind::Work, 9, 0, 120, false);
+    world.sitting(deep, "Essay", 60);
+    world.sitting(deep, "Email", 30);
+    let essay = world.snapshot.assignments.values_mut().find(|a| a.planned_mins == Some(60)).unwrap();
+    essay.start(moment(at(9, 30)).timestamp());
+    // Half past ten: the essay's hour is up, and the half hour left is the email's.
+    assert!(world.reflow(at(10, 30), &[]).changes.is_empty());
+}
+
+#[test]
+fn a_sitting_of_a_task_done_already_is_not_moved_and_takes_no_time() {
+    let mut world = World::new();
+    let deep = world.block("Deep work", BlockKind::Work, 9, 0, 60, false);
+    world.sitting(deep, "Email", 40);
+    world.sitting(deep, "Essay", 40);
+    let done = world.snapshot.tasks.values().find(|t| t.title == "Essay").unwrap().id;
+    let completion = lumenna_core::model::TaskCompletion::new(done, None);
+    world.snapshot.completions.insert(completion.id, completion);
+    assert!(world.reflow(at(9, 0), &[]).changes.is_empty());
 }

@@ -26,8 +26,7 @@ pub fn entry_line(entry: &lumenna_records::places::SidebarEntry) -> Line {
     Line { title: entry.title.clone(), detail: entry.detail.clone(), text: entry.text.clone(), braille: entry.text.clone(), level: entry.level.clone() }
 }
 
-/// Puts `key` in hand in the list shown and runs Enter on it, as the app has Enter.
-pub fn open(lumenna: &Lumenna, key: &str) {
-    lumenna.send(ShellEvent::Focus(key.to_owned()));
-    lumenna.send(ShellEvent::Key("open".to_owned()));
+/// Enter on the row `on` names, as the app has Enter: one gone since it was drawn says so.
+pub fn open(lumenna: &Lumenna, on: &ActingOn) {
+    lumenna.send(ShellEvent::KeyOn(on.clone(), "open".to_owned()));
 }

@@ -480,12 +480,24 @@ impl Lumenna {
 
 /// `change` with the reminders `acks` acknowledges answered beside it, so that one press of a
 /// button is one change and one undo takes all of it back. With nothing to change, the answer
-/// alone.
+/// alone. Each is recorded as dealt with at the firing's own moment where that is still to come
+/// ([`lumenna_core::remind::dealt_with_at`]), whichever button answers it, so what is answered
+/// ahead of time never goes off: `snapshot` holds every year, as the block it is for may have
+/// begun in any.
 pub(crate) fn answering(snapshot: &Snapshot, change: Edit, acks: &[ReminderAck]) -> Edit {
     let mut joined = if change.is_empty() { Edit { description: DISMISSED.to_owned(), changes: Vec::new() } } else { change };
-    joined.changes.extend(acks.iter().flat_map(|ack| edit::acknowledge(snapshot, ack.clone(), String::new()).changes));
+    let zone = jiff::tz::TimeZone::system();
+    joined.changes.extend(acks.iter().flat_map(|ack| {
+        let device = (ack.acked_by != NO_DEVICE).then_some(ack.acked_by);
+        let (id, day) = (ack.reminder_id, ack.occurrence_date);
+        let acked_at = lumenna_core::remind::dealt_with_at(snapshot, id, day, ack.acked_at, &zone, device);
+        edit::acknowledge(snapshot, ReminderAck { acked_at, ..ack.clone() }, String::new()).changes
+    }));
     joined
 }
+
+/// Who answered a reminder on a device with no key of its own.
+const NO_DEVICE: NodeId = NodeId::from_bytes([0; 32]);
 
 /// What dismissing a reminder says.
 const DISMISSED: &str = "Dismissed";
@@ -524,9 +536,9 @@ impl Lumenna {
         self.acknowledge(&acks, format!("Snoozed for {}", duration(minutes)))
     }
 
-    /// The acknowledgements that do `action` to each of `firings`, for [`answering`].
+    /// The acknowledgements that do `action` to each of `firings` now, for [`answering`].
     pub(crate) fn acknowledgements(&self, firings: &[ReminderFiring], action: &ReminderAction) -> Result<Vec<ReminderAck>> {
-        let acked_by = self.reminder_device().unwrap_or_else(|| NodeId::from_bytes([0; 32]));
+        let acked_by = self.reminder_device().unwrap_or(NO_DEVICE);
         firings
             .iter()
             .map(|ReminderFiring { key, occurrence, .. }| {
@@ -544,6 +556,8 @@ impl Lumenna {
 
     fn acknowledge(&self, acks: &[ReminderAck], said: String) -> Result<Change> {
         self.told(|store| {
+            // The block it may be for, whatever year it began.
+            store.load_all_years()?;
             let snapshot = repaired(store);
             let change = Edit { description: said, ..answering(&snapshot, Edit::nothing(), acks) };
             if change.is_empty() {

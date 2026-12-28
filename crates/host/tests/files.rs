@@ -78,6 +78,18 @@ fn a_dialog_for_a_backup_or_an_import_admits_the_files_lumenna_makes() {
 }
 
 #[test]
+fn the_clock_setting_is_none_until_it_is_set() {
+    use lumenna_records::proposals::TimeStyle;
+    let directory = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+    assert_eq!(lumenna.clock_setting(), None);
+    lumenna.set_setting("clock", "12").unwrap();
+    assert_eq!(lumenna.clock_setting(), Some(TimeStyle::TwelveHour));
+    lumenna.set_setting("clock", "24-hour").unwrap();
+    assert_eq!(lumenna.clock_setting(), Some(TimeStyle::TwentyFourHour));
+}
+
+#[test]
 fn device_settings_that_cannot_be_read_are_not_written_over() {
     let directory = tempfile::tempdir().unwrap();
     let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();

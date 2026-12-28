@@ -128,6 +128,9 @@ pub struct Screen {
     pub proposal: Option<proposal::Sheet>,
     /// The clock the shell says times in.
     pub style: Option<lumenna_records::proposals::TimeStyle>,
+    /// Whether that clock is the platform's, so that this device's own `clock` setting is not
+    /// offered: not once a shell follows the setting (`Event::ClockSetting`).
+    pub own_clock: bool,
     /// How the shell writes its buttons, headings and questions.
     pub capitals: crate::capitals::Capitals,
     /// Whether the shell's list shows each task's checkbox.
@@ -246,6 +249,7 @@ impl Screen {
             self.take(store.clone());
         }
         self.style = from.style;
+        self.own_clock = from.own_clock;
         self.capitals = from.capitals;
         self.checkboxes = from.checkboxes;
         self.pairing_as.clone_from(&from.pairing_as);

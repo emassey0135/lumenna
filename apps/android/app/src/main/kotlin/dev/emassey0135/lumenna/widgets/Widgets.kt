@@ -127,8 +127,6 @@ object Widgets {
     /** What opens the app on the day's energy check-in, Energy today's launch shortcut. */
     fun energyToday(context: Context): Intent = Launches.intent(context, Launches.ENERGY_TODAY)
 
-    /** Energy today's name, the launch shortcut's sentence. */
-    fun energyTodayWords(): String = Launches.shortcut(Launches.ENERGY_TODAY)?.sentence.orEmpty()
 }
 
 /** The widget's frame: the background, Today when tapped, and the glance said as one sentence. */
@@ -151,14 +149,18 @@ private fun Headline(entry: GlanceEntry) {
 }
 
 /**
- * A running timer, counted by the platform's chronometer from the core's `countingFrom`: the
- * chronometer's base is in elapsed real time, so the time since is taken from now.
+ * A running timer, counted by the platform's chronometer, down to where its planned length runs
+ * out or up from where it counts from (`Glances.counting`): the chronometer's base is in elapsed
+ * real time, so it is taken from now.
  */
 @Composable
 private fun Timer(context: Context, timer: GlanceTimer) {
-    val since = Glances.instant(timer.countingFrom) ?: return
-    val base = SystemClock.elapsedRealtime() - Duration.between(since, Instant.now()).toMillis()
-    val views = RemoteViews(context.packageName, R.layout.widget_timer).apply { setChronometer(R.id.timer, base, null, true) }
+    val (at, down) = Glances.counting(timer) ?: return
+    val base = SystemClock.elapsedRealtime() + Duration.between(Instant.now(), at).toMillis()
+    val views = RemoteViews(context.packageName, R.layout.widget_timer).apply {
+        setChronometer(R.id.timer, base, null, true)
+        setChronometerCountDown(R.id.timer, down)
+    }
     AndroidRemoteViews(views)
 }
 
@@ -250,7 +252,7 @@ private fun Tasks(entry: GlanceEntry) {
  */
 @Composable
 private fun Energy(context: Context, entry: GlanceEntry) {
-    val words = Widgets.energyTodayWords()
+    val words = entry.checkInSentence
     Spacer(GlanceModifier.height(8.dp))
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(entry.energy.text, style = TextStyle(color = Widgets.quiet, fontSize = 12.sp), maxLines = 1, modifier = GlanceModifier.defaultWeight())

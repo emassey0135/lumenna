@@ -43,7 +43,10 @@ def read_back_title() -> str:
 
 def toggle_read_back() -> str:
     on = not options.get(options.READ_BACK, False)
-    options.put(options.READ_BACK, on)
+    try:
+        options.put(options.READ_BACK, on)
+    except OSError as error:
+        return L.could_not_save(options.path().name, str(error.strerror or error))
     words = core.words().read_back
     return words.turned_on if on else words.turned_off
 
@@ -221,7 +224,7 @@ def change_setting(session: Session, page_id: str, key: str) -> str:
     if control.kind in (forms.T.CHOICE, forms.T.CHECK):
         # A choice's options, or a check's states in the setting's own words ("On", "Off", by ids
         # `true` and `false`), the core's.
-        now = forms.shown_value(control)
+        now = L.control_holds(control)
         chosen = choose({option.id: option.title for option in control.options}, asked, default=now)
         if chosen is None or chosen == now:
             return ""
@@ -316,9 +319,13 @@ def devices(session: Session) -> str:
 def sync_now(session: Session) -> str:
     """One round with every paired device, through whatever on this device holds the sync
     endpoint (the background service, once it is on), as the app runs Sync now
-    (`Key("sync-now")`); the app says how it went once it has, waited for here."""
-    session.send(L.ShellEventKey("sync-now"))
-    with dialogs.activity(core.words().syncing):
+    (`Key("sync-now")`); the app says how it went once it has, waited for here unless it has said
+    already: with nothing to reach it answers at once."""
+    syncing = core.words().syncing
+    said = session.send(L.ShellEventKey("sync-now"))
+    if said not in ("", syncing):
+        return said
+    with dialogs.activity(syncing):
         return session.wait_said(SYNC_FOR)
 
 
@@ -435,7 +442,7 @@ def pairing_screen(session: Session) -> str:
         if pairing.words:
             # The question about the words, the core's one line: its title, then the words.
             matched = dialogs.request_confirmation(pairing.question or "", default=False)
-            send(L.PairEventConfirm(bool(matched)))
+            said = actions.joined(said, send(L.PairEventConfirm(bool(matched))))
             continue
         if not pairing.running and not pairing.problem:
             # Nothing under way and nothing went wrong: the screen was let go of.
@@ -493,7 +500,7 @@ def restore(session: Session) -> str:
     start = setting_value(session, "backup-dir") or str(Path.home())
     if not Path(start).is_dir():
         start = str(Path.home())
-    chosen = dialogs.request_file(start, ["lumbak"], prompt=core.words().files.restore)
+    chosen = dialogs.request_file(start, list(core.words().backup_extensions), prompt=core.words().files.restore)
     if chosen is None:
         return ""
     return import_path(session, Path(chosen))
@@ -518,15 +525,16 @@ def export(session: Session, control) -> str:
         return said
     made = session.files.pop()
     try:
-        path.write_bytes(bytes(made.bytes))
-    except OSError as error:
-        return L.could_not_save(made.name, str(error.strerror or error))
+        # Whole or not at all, so a full disk leaves the file it would have replaced.
+        L.save_file(str(path), bytes(made.bytes))
+    except Exception as error:  # noqa: BLE001 - the core's sentence for why
+        return refused(error)
     return said or L.saved(str(path))
 
 
 def import_file(session: Session) -> str:
     """Reads a JSON export or a backup; the core tells them apart."""
-    chosen = dialogs.request_file(str(Path.home()), ["json", "lumbak"], prompt=core.words().files.import_)
+    chosen = dialogs.request_file(str(Path.home()), list(core.words().importable_extensions), prompt=core.words().files.import_)
     if chosen is None:
         return ""
     return import_path(session, Path(chosen))

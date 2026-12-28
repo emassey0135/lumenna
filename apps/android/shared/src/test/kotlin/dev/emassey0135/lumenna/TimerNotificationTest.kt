@@ -45,6 +45,12 @@ class TimerNotificationTest {
     }
 
     @Test
+    fun aGlanceCountsATimerDownToWhereItRunsOutElseUp() {
+        assertEquals(Instant.parse("2026-11-27T10:25:00Z") to true, Glances.counting(timer()))
+        assertEquals(Instant.parse("2026-11-27T10:00:00Z") to false, Glances.counting(timer(runsOutAt = null, planned = null)))
+    }
+
+    @Test
     fun whatTalkBackIsToldIsTheCoresLineInSentenceCase() {
         val shown = TimerNotification.shown(running(timer()), now, countdown, line)!!
         assertEquals("Stop timer|Essay|$now|true", shown.description)

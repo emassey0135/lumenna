@@ -126,12 +126,6 @@ impl Rule {
         self.parsed.get_count()
     }
 
-    /// Whether the rule ever stops on its own.
-    #[must_use]
-    pub fn is_bounded(&self) -> bool {
-        self.parsed.get_count().is_some() || self.parsed.get_until().is_some()
-    }
-
     fn anchored(&self, anchor: civil::Date) -> Result<RRuleSet, RecurError> {
         let dtstart =
             convert::to_engine(anchor).ok_or(RecurError::DateOutOfRange { date: anchor })?;
@@ -278,6 +272,21 @@ pub fn advance(
     completed_on: civil::Date,
     occurrences_completed: u32,
 ) -> Result<Advanced, RecurError> {
+    advance_past(due, completed_on, occurrences_completed, due.date)
+}
+
+/// [`advance`], to the first occurrence after `past` too: a subtask closed with its parent
+/// comes round past what the parent closed.
+///
+/// # Errors
+///
+/// If the stored rule cannot be parsed or anchored.
+pub fn advance_past(
+    due: &Due,
+    completed_on: civil::Date,
+    occurrences_completed: u32,
+    past: civil::Date,
+) -> Result<Advanced, RecurError> {
     let Some(recurrence) = &due.recurrence else {
         return Ok(Advanced::NotRecurring);
     };
@@ -293,7 +302,7 @@ pub fn advance(
     // Never on or before the occurrence just completed: finished early, `every! day` due
     // tomorrow would otherwise come back tomorrow, the occurrence the completion names, and
     // read as done for good.
-    match rule.next_after(anchor, anchor.max(due.date))? {
+    match rule.next_after(anchor, anchor.max(due.date).max(past))? {
         Some(date) => Ok(Advanced::Next(Due { date, ..due.clone() })),
         None => Ok(Advanced::Finished),
     }
@@ -328,18 +337,10 @@ pub struct Occurrence {
 }
 
 impl Occurrence {
-    /// How an assignment refers to this occurrence.
-    ///
-    /// A one-off block's assignments name the series alone, so that moving the block
-    /// carries them with it. A recurring block's occurrence has no identifier of its own
-    /// until it is excepted, so it is named by series and date.
+    /// How a sitting refers to this occurrence of `series`. See [`BlockSeries::reference`].
     #[must_use]
-    pub fn block_ref(&self, series: &BlockSeries) -> crate::model::BlockRef {
-        if series.is_recurring() {
-            crate::model::BlockRef::Occurrence(self.series_id, self.date)
-        } else {
-            crate::model::BlockRef::OneOff(self.series_id)
-        }
+    pub const fn block_ref(&self, series: &BlockSeries) -> crate::model::BlockRef {
+        series.reference(self.date)
     }
 
     /// When it ends, as a civil time. Wraps past midnight for a block that runs over.

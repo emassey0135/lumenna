@@ -138,6 +138,20 @@ class FramesTest {
         assertEquals("flag set true", sent.last())
     }
 
+    @Test fun whatALineTakesIsSaidThoughItHasAnExampleToo() {
+        val repeat = control("repeat", ControlType.LINE, "Repeats").copy(hint = "Repeats in a way the form cannot say", example = "every weekday")
+        assertEquals("Repeats: Repeats in a way the form cannot say", form(repeat).rendered.speech)
+        assertEquals("Repeats: every weekday", form(repeat.copy(hint = "")).rendered.speech)
+    }
+
+    @Test fun aLineLeftWithThePageIsTakenAsTabTakesIt() {
+        val box = TextBox("08:00", Plain, false)
+        val frame = form(control("day-starts", ControlType.LINE, "Day starts", "08:00"), boxes = mapOf("day-starts" to box))
+        box.insert("9")
+        frame.leave()
+        assertEquals("day-starts set 08:009", sent.last())
+    }
+
     @Test fun anEditBoxGivesItsLabelAndLeavesSpaceOneToNothing() {
         val frame = form(control("title", ControlType.LINE, "Title", "milk"))
         assertEquals("Title: milk", frame.rendered.speech)

@@ -122,8 +122,7 @@ pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &ZonedD
 
     // Through `facts`, never a scan of every record: this runs once for every task a list
     // sorts or a block is offered.
-    let sittings = facts.assignments_of(task.id);
-    if sittings.iter().any(|a| a.accumulated_mins > 0 || a.is_running()) {
+    if facts.sittings_since_done(task, now).any(|a| a.accumulated_mins > 0 || a.is_running()) {
         add(Term::Started, c.started);
     }
     let open = |id: &_| snapshot.tasks.get(id).is_some_and(|t: &Task| !t.is_deleted() && !facts.is_completed(t));
@@ -133,8 +132,7 @@ pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &ZonedD
     if task.depends.iter().any(open) {
         add(Term::Blocked, c.blocked);
     }
-    let today = now.date();
-    if sittings.iter().any(|a| snapshot.assignment_date(a) == Some(today)) {
+    if facts.is_assigned_on(task.id, now.date()) {
         add(Term::AssignedToday, c.assigned_today);
     }
 

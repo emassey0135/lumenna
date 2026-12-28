@@ -47,7 +47,7 @@ impl Word {
 /// Splitting them out is safe for quick add only because the title is **cut out of the
 /// original input** rather than rejoined from words; see [`crate::quickadd`]. Rejoining
 /// would turn `buy milk, eggs (not bread)` into `buy milk , eggs ( not bread )`.
-const SEPARATORS: [char; 6] = [',', '(', ')', '!', '&', '|'];
+pub(crate) const SEPARATORS: [char; 6] = [',', '(', ')', '!', '&', '|'];
 
 /// Splits input into words.
 #[must_use]
@@ -115,6 +115,20 @@ pub(crate) fn priority_of(text: &str) -> Option<lumenna_core::model::Priority> {
     }
 }
 
+/// What is quoted from the byte `open`, just after an opening quote in the word at `at`, exactly
+/// as it was typed, and how many words it took. It runs to the first quote that ends a word;
+/// one never closed runs to the end.
+pub(crate) fn quoted_from<'a>(input: &'a str, tokens: &[Word], at: usize, open: usize) -> (&'a str, usize) {
+    for (offset, word) in tokens[at..].iter().enumerate() {
+        let from = word.start.max(open);
+        if input[from..word.end].ends_with('"') {
+            return (&input[open..word.end - 1], offset + 1);
+        }
+    }
+    let end = tokens.last().map_or(open, |word| word.end);
+    (&input[open..end], tokens.len() - at)
+}
+
 /// The name after a `#`, `@` or `/` at `at` (`##` too), and how many words it took.
 ///
 /// Quoted, `#"Home Office"`, it runs to the closing quote; one never closed runs to the end,
@@ -127,20 +141,9 @@ pub(crate) fn sigil_name(input: &str, tokens: &[Word], at: usize, known: &[Strin
     // A section's sigil is one slash: `//` names the section called "/".
     let first = if first.len() == tokens[at].raw(input).len() { first.strip_prefix('/').unwrap_or(first) } else { first };
     if let Some(opened) = first.strip_prefix('"') {
-        if let Some(name) = opened.strip_suffix('"') {
-            return (name.to_owned(), 1);
-        }
-        let mut name = opened.to_owned();
-        for (offset, word) in tokens.iter().enumerate().skip(at + 1) {
-            let raw = word.raw(input);
-            name.push(' ');
-            if let Some(closed) = raw.strip_suffix('"') {
-                name.push_str(closed);
-                return (name, offset - at + 1);
-            }
-            name.push_str(raw);
-        }
-        return (name, tokens.len() - at);
+        let (name, used) = quoted_from(input, tokens, at, tokens[at].end - opened.len());
+        // A name's spaces are single, however many were typed.
+        return (name.split_whitespace().collect::<Vec<_>>().join(" "), used);
     }
     let mut best = (first.to_owned(), 1);
     let mut candidate = first.to_owned();

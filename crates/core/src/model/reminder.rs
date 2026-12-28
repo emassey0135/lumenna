@@ -188,7 +188,8 @@ pub struct ReminderAck {
     pub occurrence_date: civil::Date,
     /// What the user did.
     pub action: ReminderAction,
-    /// When.
+    /// When, or the firing's own moment where it was dealt with ahead of it
+    /// ([`crate::remind::dealt_with_at`]).
     pub acked_at: Timestamp,
     /// Which device it happened on.
     pub acked_by: NodeId,
@@ -197,6 +198,20 @@ pub struct ReminderAck {
     /// task or block for good must take its acknowledgements too. `None` from builds before it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub target: Option<ReminderTarget>,
+}
+
+/// How far behind a device's clock may be for what it dealt with to still count as after the
+/// firing it dealt with.
+const CLOCK_SLACK_MINS: i64 = 5;
+
+impl ReminderAck {
+    /// Whether this deals with the firing at `at`, for one whose moment is a time the person
+    /// set (a task's due time, a block's start or end): not one it was moved to since, later
+    /// that day, which has not been given yet.
+    #[must_use]
+    pub fn answers(&self, at: Timestamp) -> bool {
+        at.duration_since(self.acked_at) <= jiff::SignedDuration::from_mins(CLOCK_SLACK_MINS)
+    }
 }
 
 /// What the user did with a reminder.

@@ -5,7 +5,7 @@
 
 use jiff::{ZonedDateTime, civil};
 
-use crate::model::{AssignmentStatus, Task};
+use crate::model::Task;
 use crate::snapshot::Snapshot;
 
 /// A task's history, as counts.
@@ -33,7 +33,7 @@ pub struct History {
 /// `task`'s history, as of `now`.
 #[must_use]
 pub fn history(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> History {
-    let today = now.date();
+    let facts = snapshot.facts();
     let mut found = History {
         estimate_mins: task.estimate_mins,
         age_days: now.timestamp().duration_since(task.created_at).as_secs() / 86_400,
@@ -41,16 +41,14 @@ pub fn history(snapshot: &Snapshot, task: &Task, now: &ZonedDateTime) -> History
         postponed: snapshot.postponed.get(&task.id).copied().unwrap_or(0),
         ..History::default()
     };
-    for sitting in snapshot.assignments.values().filter(|a| a.task_id == task.id) {
+    for sitting in facts.assignments_of(task.id) {
         found.sittings += 1;
         found.worked_mins += sitting.accumulated_mins;
         let day = snapshot.assignment_date(sitting);
         if sitting.accumulated_mins > 0 {
             found.last_worked = found.last_worked.max(day);
         }
-        let gone = day.is_some_and(|d| d < today);
-        let left = matches!(sitting.status, AssignmentStatus::Planned | AssignmentStatus::Skipped | AssignmentStatus::Deferred);
-        if gone && left && sitting.accumulated_mins == 0 {
+        if facts.was_left(sitting, now) {
             found.put_off += 1;
         }
     }

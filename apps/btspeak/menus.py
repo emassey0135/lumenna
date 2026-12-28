@@ -44,8 +44,8 @@ import tasks
 
 def run(core: Core) -> int:
     """Waits for the store, then hands over to Home."""
-    session = Session(core)
     try:
+        session = Session(core)
         session.ready()
     except LumennaError as error:
         dialogs.show_message(error.message)
@@ -57,6 +57,10 @@ def run(core: Core) -> int:
     giving = reminders.give_in_background(reminders.Giver(open_store=lambda: core.device))
     try:
         home(session)
+    except LumennaError as error:
+        # The app stopped answering: said, since nothing reads a traceback here.
+        dialogs.show_message(error.message)
+        return 1
     finally:
         giving()
         core.app.in_front(False)
@@ -196,12 +200,7 @@ def key_help(session: Session) -> str:
 
 
 def about(session: Session) -> str:
-    """About, the shell's own: what Lumenna is, from the one source every platform says
-    (`words().metadata`), a line each to pan through."""
-    metadata = words().metadata
-    dialogs.view_lines(
-        [line for line in (metadata.name, metadata.version, metadata.description, metadata.homepage,
-                           metadata.publisher, metadata.licence) if line],
-        wrap=True,
-    )
+    """About, the shell's own: what Lumenna is, the core's lines (`ShellWords::about_lines`), to
+    pan through."""
+    dialogs.view_lines(list(words().about_lines), wrap=True)
     return ""

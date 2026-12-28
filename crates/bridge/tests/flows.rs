@@ -1897,6 +1897,29 @@ fn a_reminder_dismissed_on_another_device_leaves_the_list_when_the_store_says_so
 }
 
 #[test]
+fn a_reminder_given_again_after_its_block_moved_later_stays_listed_though_the_first_was_dismissed() {
+    let mut app = App::new();
+    block(&mut app, "Deep work", "09:00", "tomorrow", None);
+    let look = |app: &mut App, hour: i8| {
+        let day = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
+        let now = day.at(hour, 56, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
+        app.send(Event::Due(lumenna_app::DueEvent::Look { since: jiff::Timestamp::now().to_string(), now: Some(now.to_string()) }))
+    };
+    look(&mut app, 8);
+    let due = app.view().due;
+    app.send(Event::Due(lumenna_app::DueEvent::Dismiss(due[0].id.clone())));
+    assert!(app.view().due.is_empty());
+    let edit = lumenna_host::BlockEdit { at: Some("10:00".to_owned()), ..Default::default() };
+    let other = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    other.edit_block(&due[0].firings[0].target, edit, lumenna_host::BlockScope::Series).unwrap();
+    app.session.tick();
+    look(&mut app, 9);
+    assert_eq!(app.view().due.len(), 1, "said again before ten");
+    app.add("Buy milk");
+    assert_eq!(app.view().due.len(), 1, "and it stays, whatever the store says next");
+}
+
+#[test]
 fn snoozing_a_reminder_takes_it_off_the_list_and_puts_what_took_its_place_in_hand_there() {
     let mut app = App::new();
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
@@ -2185,6 +2208,29 @@ fn every_setting_is_on_exactly_one_settings_page() {
     app.send(Event::Clock(lumenna_records::proposals::TimeStyle::TwentyFourHour));
     let pages = app.view().settings.unwrap().pages;
     assert!(!pages.iter().any(|p| p.keys.contains(&"clock".to_owned())), "a shell with its own clock is not offered it");
+    app.send(Event::ClockSetting(lumenna_records::proposals::TimeStyle::TwelveHour));
+    let pages = app.view().settings.unwrap().pages;
+    assert!(pages.iter().any(|p| p.keys.contains(&"clock".to_owned())), "a shell that follows the setting keeps it");
+}
+
+#[test]
+fn a_braille_devices_menu_bar_holds_what_applies_now_under_the_name_it_has_there() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    let named = |app: &App, place: &Place, id: &str| {
+        lumenna_app::braille::offered_now(lumenna_app::braille::menu_bar(Some(place), false, false), &app.view())
+            .into_iter()
+            .flat_map(|menu| menu.items)
+            .find(|item| item.id == id)
+            .map(|item| item.title)
+    };
+    app.send(Event::Open(Place::Tasks));
+    assert_eq!(named(&app, &Place::Tasks, "mark-done").as_deref(), Some("Mark Done"));
+    app.send(Event::Key("mark-done".to_owned()));
+    assert_eq!(named(&app, &Place::Tasks, "mark-done"), None, "no row left to mark");
+    assert!(named(&app, &Place::Tasks, "undo").is_some(), "the screen's own stay");
+    app.send(Event::Open(Place::History));
+    assert_eq!(named(&app, &Place::History, "mark-done").as_deref(), Some("Mark Not Done"), "the row's own name for it");
 }
 
 #[test]

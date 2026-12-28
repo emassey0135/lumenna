@@ -80,3 +80,14 @@ fn a_priority_outside_one_to_four_is_refused_in_the_automation_s_words() {
     lumenna.edit_task(&task, edit).unwrap();
     assert_eq!(lumenna.show_task(&task).unwrap().task.priority, 2);
 }
+
+#[test]
+fn a_new_label_named_twice_in_an_edit_is_one_label() {
+    let directory = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+    let task = lumenna.add_task("Post letter").unwrap().affected.tasks[0].clone();
+    let edit = lumenna_host::TaskEdit { labels: Some(vec!["shops".to_owned(), "@Shops".to_owned()]), ..Default::default() };
+    lumenna.edit_task(&task, edit).unwrap();
+    let labels: Vec<String> = lumenna.list_labels().unwrap().rows.into_iter().map(|row| row.title).collect();
+    assert_eq!(labels, ["shops"]);
+}

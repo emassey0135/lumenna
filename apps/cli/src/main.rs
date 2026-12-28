@@ -831,7 +831,7 @@ pub(crate) enum ReminderCommand {
     Due,
     /// Dismiss one firing, on every device.
     Dismiss {
-        /// Its key, from `lum reminder due`.
+        /// Its key, from `lum reminder due` or `lum reminder upcoming`.
         key: String,
         /// The occurrence it names, as an ISO date.
         occurrence: String,
@@ -1317,7 +1317,9 @@ fn clock(profile: &Profile) -> render::Clock {
         .settings(Some("clock".to_owned()))
         .ok()
         .and_then(|list| list.settings.into_iter().next())
-        .map_or_else(render::Clock::default, |setting| render::Clock::from_setting(&setting.value))
+        .map_or_else(render::Clock::default, |setting| {
+            lumenna_app::speech::Spoken(lumenna_app::speech::English { twelve_hour: setting.value == "12-hour" })
+        })
 }
 
 /// Runs one command and returns what it produced.
@@ -1917,10 +1919,7 @@ fn chosen(actions: &[lumenna_host::Action], kind: ActionKind) -> Result<Choice> 
 
 /// The clock a proposal is said in: this device's `clock` setting.
 fn time_style(profile: &Profile) -> lumenna_host::TimeStyle {
-    match clock(profile) {
-        render::Clock::TwelveHour => lumenna_host::TimeStyle::TwelveHour,
-        render::Clock::TwentyFourHour => lumenna_host::TimeStyle::TwentyFourHour,
-    }
+    if clock(profile).0.twelve_hour { lumenna_host::TimeStyle::TwelveHour } else { lumenna_host::TimeStyle::TwentyFourHour }
 }
 
 /// The items of a proposal `--apply` names: `all`, or numbers as printed, such as 1,3.
@@ -1957,7 +1956,8 @@ fn notify(profile: &Profile, speak: bool) -> Result<Response> {
         }
         std::thread::sleep(std::time::Duration::from_secs(5));
     };
-    println!("Saying reminders as they come due. Ctrl+C stops.");
+    // Once, here, rather than an identifier read out after every reminder.
+    println!("Saying reminders as they come due. `lum reminder due` lists them with what dismissing or snoozing one takes. Ctrl+C stops.");
     // It stays running, so it keeps taking the automatic backup.
     durability::back_up_hourly(profile.shared());
     let say = |text: &str| {

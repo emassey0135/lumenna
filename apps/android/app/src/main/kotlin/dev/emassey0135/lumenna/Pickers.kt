@@ -14,13 +14,11 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 
 /*
@@ -30,9 +28,6 @@ import java.time.ZoneOffset
  * the button that opens one and the dialog's answers are the core's words (`picker_words`).
  */
 
-private val isoDay = Regex("""\d{4}-\d{2}-\d{2}""")
-private val clockTime = Regex("""(\d{1,2}):(\d{2})""")
-
 /** A button that opens a calendar on the day `line` names, if it is a date, else `from`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,9 +35,7 @@ fun ChooseDay(line: String, from: String? = null, modifier: Modifier = Modifier,
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = modifier.then(Target)) { Text(appWords.picker.day) }
     if (!open) return
-    val start = (line.trim().takeIf { isoDay.matches(it) } ?: from)
-        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        ?: LocalDate.now()
+    val start = dayOf(line, from)
     // Material's calendar counts days as UTC midnights.
     val state = rememberDatePickerState(initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     DatePickerDialog(
@@ -72,11 +65,9 @@ fun ChooseTime(line: String, modifier: Modifier = Modifier, picked: (String) -> 
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = modifier.then(Target)) { Text(appWords.picker.time) }
     if (!open) return
-    val shown = clockTime.matchEntire(line.trim())
-    val hour = shown?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..23 } ?: 9
-    val minute = shown?.groupValues?.get(2)?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
+    val start = timeOf(line)
     // The clock the person set: 13:00 or 1:00 PM.
-    val state = rememberTimePickerState(hour, minute, is24Hour = DateFormat.is24HourFormat(LocalContext.current))
+    val state = rememberTimePickerState(start.hour, start.minute, is24Hour = DateFormat.is24HourFormat(LocalContext.current))
     AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(appWords.picker.time) },
@@ -84,7 +75,7 @@ fun ChooseTime(line: String, modifier: Modifier = Modifier, picked: (String) -> 
         confirmButton = {
             TextButton(modifier = Target, onClick = {
                 open = false
-                picked("%02d:%02d".format(state.hour, state.minute))
+                picked(timeText(state.hour, state.minute))
             }) { Text(appWords.picker.choose) }
         },
         dismissButton = { TextButton(modifier = Target, onClick = { open = false }) { Text(appWords.picker.cancel) } },

@@ -76,10 +76,11 @@ fn list(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let key = row.id.to_string();
         let title = line.map_or_else(|| row.title.clone(), |line| line.title.clone());
         let detail = line.map(|line| lumenna_app::lines::detail_with_state(line, row.expanded)).unwrap_or_default();
-        let opening = key.clone();
+        let on = ActingOn::Row(key.clone());
+        let opening = on.clone();
         let offered: Vec<Offered> = item.actions.iter().filter_map(|at| list.offered.get(*at as usize).cloned()).collect();
         let shown = Item::new(key.clone(), title).detail(detail).open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(menus::with_letters(shown, Some(&ActingOn::Row(key)), &offered));
+        items.push(menus::with_letters(shown, Some(&on), &offered));
     }
     items
 }
@@ -92,10 +93,11 @@ fn day(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let heading = item.kind == DayKind::Summary;
         let offered = if heading { &day.offered } else { &item.offered };
         let text = line.map(|line| lumenna_app::lines::with_state(line, item.expanded)).unwrap_or_default();
-        let opening = item.key.clone();
+        let on = ActingOn::Row(item.key.clone());
+        let opening = on.clone();
         let shown = Item::new(item.key.clone(), text)
             .open(move |lumenna: &mut Lumenna, _| rows::open(lumenna, &opening));
-        items.push(menus::with_letters(shown, Some(&ActingOn::Row(item.key.clone())), offered));
+        items.push(menus::with_letters(shown, Some(&on), offered));
     }
     items
 }
@@ -112,7 +114,16 @@ pub fn filter(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
         if let Some(text) = text {
             // What would finish its last word first, as for any line in the filter language.
             let filter = lumenna_records::Syntax::Filter;
-            crate::complete::finished(lumenna, ui, text, Some(filter), |lumenna: &mut Lumenna, _, text| lumenna.send(ShellEvent::Filter(text)));
+            crate::complete::finished(lumenna, ui, text, Some(filter), |lumenna: &mut Lumenna, ui, text| {
+                lumenna.send(ShellEvent::Filter(text));
+                // How it was read and what it found: a list has no title on a reader to say it. One
+                // that does not read is refused, which is said as any refusal is.
+                if let lumenna_app::screen::Shown::List(shown) = lumenna.app.screen_view().shown
+                    && lumenna.app.view().list.is_some_and(|list| list.refusal.is_none())
+                {
+                    ui.message(shown.heading, Some(crate::state::MESSAGE_TIME));
+                }
+            });
         }
     });
 }

@@ -61,13 +61,20 @@ object SearchIndex {
         .addProperty(kept("launch", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         // A task's own, from `SearchTask`.
         .addProperty(kept("project", StringPropertyConfig.INDEXING_TYPE_EXACT_TERMS, StringPropertyConfig.TOKENIZER_TYPE_VERBATIM))
+        .addProperty(kept("section", StringPropertyConfig.INDEXING_TYPE_EXACT_TERMS, StringPropertyConfig.TOKENIZER_TYPE_VERBATIM))
         .addProperty(several("labels"))
         .addProperty(number("priority"))
         .addProperty(kept("dueTime", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(number("estimateMinutes"))
+        .addProperty(number("sittingMinutes"))
+        .addProperty(kept("start", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
+        .addProperty(kept("deadline", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
+        .addProperty(kept("energy", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(kept("repetition", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(kept("streak", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(several("states"))
+        // Kept to be read, not matched: the document's keywords hold their words.
+        .addProperty(kept("notes", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(kept("createdAt", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(flag("done"))
         .addProperty(flag("deleted"))
@@ -114,13 +121,19 @@ object SearchIndex {
         .apply {
             doc.task?.let { task ->
                 task.project?.let { setPropertyString("project", it) }
+                task.section?.let { setPropertyString("section", it) }
                 setPropertyString("labels", *task.labels.toTypedArray())
                 setPropertyLong("priority", task.priority.toLong())
                 task.dueTime?.let { setPropertyString("dueTime", it) }
                 task.estimateMins?.let { setPropertyLong("estimateMinutes", it.toLong()) }
+                task.sittingMins?.let { setPropertyLong("sittingMinutes", it.toLong()) }
+                task.start?.let { setPropertyString("start", it) }
+                task.deadline?.let { setPropertyString("deadline", it) }
+                task.energy?.let { setPropertyString("energy", it) }
                 task.repetition?.let { setPropertyString("repetition", it) }
                 task.streak?.let { setPropertyString("streak", it) }
                 setPropertyString("states", *task.states.toTypedArray())
+                if (task.notes.isNotEmpty()) setPropertyString("notes", task.notes)
                 setPropertyString("createdAt", task.createdAt)
                 setPropertyBoolean("done", task.done)
                 setPropertyBoolean("deleted", task.deleted)
@@ -130,7 +143,7 @@ object SearchIndex {
 
     /** What tells one version of a document from another, kept between indexings. */
     internal fun fingerprint(doc: SearchDocument): String = fingerprint(
-        listOf(doc.kind.name, doc.title, doc.line, doc.keywords.joinToString("\u001f"), doc.due.orEmpty(), doc.launch, doc.task.toString()),
+        listOf(SHAPE, doc.kind.name, doc.title, doc.line, doc.keywords.joinToString("\u001f"), doc.due.orEmpty(), doc.launch, doc.task.toString()),
     )
 
     /**
@@ -196,4 +209,7 @@ object SearchIndex {
     }
 
     private const val PREFERENCES = "search-index"
+
+    /** Raised when [document] keeps something more, so what is indexed already is written again. */
+    private const val SHAPE = "2"
 }

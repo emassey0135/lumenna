@@ -328,8 +328,8 @@ pub fn update_task(before: Task, after: Task) -> Edit {
 /// - **Subtasks cascade**, if [`Settings::cascade_complete_subtasks`] is on. Their
 ///   completions record what caused them, so uncompleting the parent later reverses only
 ///   these and not a subtask you independently finished last week.
-/// - **A recurring task advances** rather than ending. If the rule has run out, it
-///   simply stays complete.
+/// - **A recurring task advances** rather than ending, and its recurring subtasks with it. If
+///   the rule has run out, it simply stays complete.
 ///
 /// # Errors
 ///
@@ -352,36 +352,58 @@ pub fn complete_task(snapshot: &Snapshot, id: TaskId, now: &ZonedDateTime) -> Re
         ..TaskCompletion::new(id, occurrence)
     }));
 
-    if snapshot.settings.cascade_complete_subtasks {
-        for subtask in descendants(snapshot, id) {
-            if facts.is_completed(subtask) || subtask.is_deleted() {
-                continue;
-            }
+    let next = match &task.due {
+        Some(due) => match recur::advance(due, now.date(), snapshot.completion_count(id).saturating_add(1))? {
+            Advanced::Next(next) => Some((due.date, next)),
+            Advanced::NotRecurring | Advanced::Finished => None,
+        },
+        None => None,
+    };
+    // What a parent coming round again has closed: a subtask already past it was done for this
+    // round, and is left for the next.
+    let closed = next.as_ref().map(|(done, _)| (*done).max(now.date()));
+
+    for subtask in descendants(snapshot, id) {
+        if subtask.is_deleted() {
+            continue;
+        }
+        let occurrence = snapshot.occurrence_of(subtask);
+        let mut count = snapshot.completion_count(subtask.id);
+        let mut done = facts.is_completed(subtask);
+        if !done
+            && snapshot.settings.cascade_complete_subtasks
+            && closed.is_none_or(|closed| occurrence.is_none_or(|date| date <= closed))
+        {
             // The completion names the subtask's *own* occurrence — its own due date if it
             // recurs, its recurring ancestor's otherwise — since that is what `is_completed`
             // checks it against. Under a recurring parent that is the occurrence just closed,
             // so the subtask reopens when the parent comes round again.
-            //
-            // Cascaded completions never *advance* a recurring subtask, though. The cascade
-            // means "the parent is finished, so these are finished too" — moving one to next
-            // week instead would resurrect the very thing that was just closed out.
-            let occurrence = snapshot.occurrence_of(subtask);
             builder.completion(Transition::created(TaskCompletion {
                 completed_at: stamp,
                 ..TaskCompletion::cascaded(subtask.id, occurrence, id)
             }));
+            done = true;
+            count = count.saturating_add(1);
+        }
+        // A subtask that repeats itself comes round with a parent that does: nothing else
+        // would ever open it again. Under one finished for good it stays closed, since moving
+        // it on would resurrect the very thing that was just closed out. A rule that cannot be
+        // read stops its own subtask, never the parent.
+        if done
+            && let Some((parents, _)) = &next
+            && let Some(due) = &subtask.due
+            && let Ok(Advanced::Next(on)) = recur::advance_past(due, now.date(), count, *parents)
+        {
+            let mut advanced = subtask.clone();
+            advanced.due = Some(on);
+            builder.task(Transition::updated(subtask.clone(), advanced));
         }
     }
 
-    if let Some(due) = &task.due
-        && due.recurrence.is_some()
-    {
-        let completed = snapshot.completion_count(id).saturating_add(1);
-        if let Advanced::Next(next) = recur::advance(due, now.date(), completed)? {
-            let mut advanced = task.clone();
-            advanced.due = Some(next);
-            builder.task(Transition::updated(task.clone(), advanced));
-        }
+    if let Some((_, next)) = next {
+        let mut advanced = task.clone();
+        advanced.due = Some(next);
+        builder.task(Transition::updated(task.clone(), advanced));
     }
     Ok(builder.finish())
 }
@@ -397,7 +419,8 @@ const CASCADE_WINDOW_MS: i64 = 1_000;
 /// Reverses the most recent completion of a task.
 ///
 /// For a recurring task this also rolls the due date back to the occurrence that was
-/// completed, which is recoverable exactly because the completion record names it.
+/// completed, which is recoverable exactly because the completion record names it; so it does
+/// for a recurring subtask the completion closed and moved on.
 ///
 /// Only completions **caused by the completion being reversed** go with it. A subtask you
 /// finished independently last week must not be uncompleted because you changed your mind
@@ -422,6 +445,8 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
     let mut builder = Builder::new(format!("Uncompleted {}", task.title));
     builder.completion(Transition::removed(latest.clone()));
 
+    roll_back(&mut builder, task, latest);
+
     if latest.cascaded_from.is_none() {
         let at = latest.completed_at.as_millisecond();
         for completion in snapshot.completions.values() {
@@ -429,13 +454,27 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
                 && (completion.completed_at.as_millisecond() - at).abs() <= CASCADE_WINDOW_MS
             {
                 builder.completion(Transition::removed(completion.clone()));
+                // Unless it has been done again since, on its own.
+                if let Some(subtask) = snapshot.tasks.get(&completion.task_id)
+                    && !snapshot
+                        .completions
+                        .values()
+                        .any(|c| c.task_id == subtask.id && (c.completed_at, c.id) > (completion.completed_at, completion.id))
+                {
+                    roll_back(&mut builder, subtask, completion);
+                }
             }
         }
     }
+    Ok(builder.finish())
+}
 
-    // Only a task that recurs itself moves its date back. A subtask's completion can name
-    // its recurring parent's occurrence, which says nothing about the subtask's own due date.
-    if let Some(occurrence) = latest.occurrence_date
+/// Moves `task` back to the date `completion` closed, where completing it moved it on.
+///
+/// Only a task that recurs itself moves its date back. A subtask's completion can name its
+/// recurring parent's occurrence, which says nothing about the subtask's own due date.
+fn roll_back(builder: &mut Builder, task: &Task, completion: &TaskCompletion) {
+    if let Some(occurrence) = completion.occurrence_date
         && let Some(due) = &task.due
         && due.recurrence.is_some()
         && due.date != occurrence
@@ -446,7 +485,6 @@ pub fn uncomplete_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditErro
         }
         builder.task(Transition::updated(task.clone(), rolled));
     }
-    Ok(builder.finish())
 }
 
 /// Moves a task to the trash, along with everything under it.
@@ -497,6 +535,10 @@ pub fn restore_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> 
 /// Removes a task from the current state, as emptying the trash does. Its content remains in
 /// the document's history and in backups.
 ///
+/// What is under it goes with it, but emptying the trash never takes what is not in it: a
+/// subtask restored by itself, or added on another device while this one trashed its parent,
+/// moves to the top of its project, with everything under it.
+///
 /// # Errors
 ///
 /// If the task is not loaded.
@@ -504,7 +546,15 @@ pub fn purge_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> {
     let task = snapshot.tasks.get(&id).ok_or(EditError::NotFound { kind: "task" })?;
     let mut builder = Builder::new(format!("Deleted {} from the trash", task.title));
 
-    for target in std::iter::once(task).chain(descendants(snapshot, id)) {
+    let kept = |target: &Task| task.is_deleted() && !target.is_deleted();
+    for target in std::iter::once(task).chain(descendants_until(snapshot, id, kept)) {
+        if kept(target) {
+            let mut freed = target.clone();
+            freed.parent_id = None;
+            builder.task(Transition::updated(target.clone(), freed));
+            leave_occurrence(&mut builder, snapshot, target);
+            continue;
+        }
         for completion in snapshot.completions.values() {
             if completion.task_id == target.id {
                 builder.completion(Transition::removed(completion.clone()));
@@ -641,6 +691,9 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
                 builder.task(Transition::updated(target.clone(), moved));
             }
         }
+        if detach {
+            leave_occurrence(builder, snapshot, task);
+        }
     };
 
     match to {
@@ -687,6 +740,9 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
                 moved.project_id = project;
                 moved.section_id = section;
                 builder.task(Transition::updated(task.clone(), moved));
+                if parent.is_none() {
+                    leave_occurrence(&mut builder, snapshot, task);
+                }
                 for target in descendants(snapshot, id) {
                     let mut moved = target.clone();
                     moved.project_id = project;
@@ -701,11 +757,36 @@ pub fn move_task(snapshot: &Snapshot, id: TaskId, to: MoveTo) -> Result<Edit, Ed
     Ok(builder.finish())
 }
 
+/// `task` leaves its parent for none: what was done of it, and of what is under it, for a
+/// repeating parent's current occurrence now stands for good. Without this it would name an
+/// occurrence of a task it no longer belongs to, and read as not done.
+fn leave_occurrence(builder: &mut Builder, snapshot: &Snapshot, task: &Task) {
+    let repeats = |t: &Task| t.due.as_ref().is_some_and(|due| due.recurrence.is_some());
+    let Some(occurrence) = snapshot.occurrence_of(task).filter(|_| !repeats(task)) else { return };
+    // Under one that repeats itself, an occurrence is that one's.
+    let leaving: BTreeSet<TaskId> = std::iter::once(task)
+        .chain(descendants_until(snapshot, task.id, repeats))
+        .filter(|t| !repeats(t))
+        .map(|t| t.id)
+        .collect();
+    for done in snapshot.completions.values() {
+        if leaving.contains(&done.task_id) && done.occurrence_date == Some(occurrence) {
+            let kept = TaskCompletion { occurrence_date: None, ..done.clone() };
+            builder.completion(Transition::updated(done.clone(), kept));
+        }
+    }
+}
+
 /// Every task beneath `root`, at any depth.
 ///
 /// Walks with a visited set, so an unrepaired parent cycle yields a finite list
 /// rather than hanging the caller.
 fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
+    descendants_until(snapshot, root, |_| false)
+}
+
+/// Every task beneath `root`, as [`descendants`], looking no further under one that `stop`s.
+fn descendants_until(snapshot: &Snapshot, root: TaskId, stop: impl Fn(&Task) -> bool) -> Vec<&Task> {
     let mut children: BTreeMap<TaskId, Vec<&Task>> = BTreeMap::new();
     for task in snapshot.tasks.values() {
         if let Some(parent) = task.parent_id {
@@ -719,7 +800,9 @@ fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
         for child in children.get(&id).into_iter().flatten() {
             if seen.insert(child.id) {
                 out.push(*child);
-                queue.push(child.id);
+                if !stop(child) {
+                    queue.push(child.id);
+                }
             }
         }
     }
@@ -1151,7 +1234,8 @@ pub fn trash_series(snapshot: &Snapshot, id: crate::id::SeriesId) -> Result<Edit
 /// changed. A one-off block has only the one occurrence, so this is how it changes at all.
 ///
 /// Exceptions already written for single occurrences keep their overrides; only the fields
-/// they leave alone follow the series.
+/// they leave alone follow the series. A change that may turn a one-off into a repeating block,
+/// or the reverse, is [`change_series`]'s.
 #[must_use]
 pub fn update_series(before: BlockSeries, after: BlockSeries) -> Edit {
     if before == after {
@@ -1163,6 +1247,30 @@ pub fn update_series(before: BlockSeries, after: BlockSeries) -> Edit {
         description: emoji.unwrap_or_else(|| format!("Changed block {}", after.title)),
         changes: vec![Change::Series(Box::new(Transition::updated(before, after)))],
     }
+}
+
+/// [`update_series`], for a change that may make a block repeat or happen once: what was put in
+/// it on its first day stays in it. A sitting names a repeating block's day and not a one-off's
+/// ([`BlockRef`]), so without this the block would lose what was planned in it. Sittings on a
+/// repeating block's other days keep the days they name.
+#[must_use]
+pub fn change_series(snapshot: &Snapshot, before: BlockSeries, after: BlockSeries) -> Edit {
+    let (was, is) = (before.reference(before.start_date), after.reference(after.start_date));
+    let repeats = after.is_recurring();
+    let turned = before.is_recurring() != repeats;
+    // The store takes a one-off's sittings along as it moves to another year, so a sitting names
+    // no day while the block moves.
+    let year = if repeats { after.start_date.year() } else { before.start_date.year() };
+    let mut edit = update_series(before, after);
+    if turned {
+        let sittings = snapshot.assignments.values().filter(|a| a.block_ref == was).map(|a| Change::Assignment {
+            year,
+            transition: Box::new(Transition::updated(a.clone(), BlockAssignment { block_ref: is, ..a.clone() })),
+        });
+        let at = if repeats { edit.changes.len() } else { 0 };
+        edit.changes.splice(at..at, sittings);
+    }
+    edit
 }
 
 /// Changes one occurrence of a repeating block — the "this one only" answer — by writing
@@ -1331,6 +1439,25 @@ pub fn occurrence_of(snapshot: &Snapshot, block: BlockRef) -> Result<recur::Occu
     .ok_or(EditError::NoOccurrence { date })
 }
 
+/// The most a timer running in `block` may add: that day's occurrence's own length, which an
+/// exception may have changed, or its series' where the occurrence cannot be found, since a
+/// timer is still worth stopping then. `None` for a block not loaded.
+#[must_use]
+pub fn timer_cap(snapshot: &Snapshot, block: BlockRef) -> Option<u32> {
+    occurrence_of(snapshot, block)
+        .map(|occurrence| occurrence.duration_mins)
+        .ok()
+        .or_else(|| snapshot.series.get(&block.series_id()).map(|series| series.duration_mins))
+}
+
+/// What a sitting has had at `now`: the time logged, and its timer's while it runs, to at most
+/// its block's length ([`timer_cap`]).
+#[must_use]
+pub fn time_had(snapshot: &Snapshot, sitting: &BlockAssignment, now: jiff::Timestamp) -> crate::model::Elapsed {
+    let cap = if sitting.is_running() { timer_cap(snapshot, sitting.block_ref) } else { None };
+    sitting.elapsed(now, cap)
+}
+
 /// Takes a task back out of a block.
 ///
 /// # Errors
@@ -1341,10 +1468,7 @@ pub fn unassign(
     assignment_id: AssignmentId,
     year: i16,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let title = snapshot
         .tasks
         .get(&assignment.task_id)
@@ -1357,6 +1481,24 @@ pub fn unassign(
             transition: Box::new(Transition::removed(assignment.clone())),
         }],
     })
+}
+
+fn sitting(snapshot: &Snapshot, id: AssignmentId) -> Result<&crate::model::BlockAssignment, EditError> {
+    snapshot.assignments.get(&id).ok_or(EditError::NotFound { kind: "assignment" })
+}
+
+/// The edit that leaves a sitting as `after`, or nothing where that is as it was.
+fn change_sitting(
+    year: i16,
+    before: &crate::model::BlockAssignment,
+    after: crate::model::BlockAssignment,
+    description: String,
+) -> Edit {
+    if &after == before {
+        return Edit::nothing();
+    }
+    let transition = Box::new(Transition::updated(before.clone(), after));
+    Edit { description, changes: vec![Change::Assignment { year, transition }] }
 }
 
 /// Starts the timer on an assignment.
@@ -1373,22 +1515,13 @@ pub fn start_timer(
     year: i16,
     now: &ZonedDateTime,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.is_running() {
         return Ok(Edit::nothing());
     }
     let mut started = assignment.clone();
     started.start(time::truncate(now.timestamp()));
-    Ok(Edit {
-        description: "Started timer".to_owned(),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), started)),
-        }],
-    })
+    Ok(change_sitting(year, assignment, started, "Started timer".to_owned()))
 }
 
 /// Stops the timer, folding the running interval into the accumulated total.
@@ -1412,10 +1545,7 @@ pub fn stop_timer(
     cap_mins: Option<u32>,
     now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if !assignment.is_running() {
         let logged = crate::model::Elapsed { mins: assignment.accumulated_mins, capped: false };
         // A paused sitting is still in progress; stopping it is what ends it.
@@ -1425,13 +1555,7 @@ pub fn stop_timer(
         let mut ended = assignment.clone();
         ended.status = crate::model::AssignmentStatus::Worked;
         return Ok((
-            Edit {
-                description: format!("Logged {}", time::minutes_words(logged.mins)),
-                changes: vec![Change::Assignment {
-                    year,
-                    transition: Box::new(Transition::updated(assignment.clone(), ended)),
-                }],
-            },
+            change_sitting(year, assignment, ended, format!("Logged {}", time::minutes_words(logged.mins))),
             logged,
         ));
     }
@@ -1441,13 +1565,7 @@ pub fn stop_timer(
         stopped.status = crate::model::AssignmentStatus::Worked;
     }
     Ok((
-        Edit {
-            description: format!("Logged {}", time::minutes_words(elapsed.mins)),
-            changes: vec![Change::Assignment {
-                year,
-                transition: Box::new(Transition::updated(assignment.clone(), stopped)),
-            }],
-        },
+        change_sitting(year, assignment, stopped, format!("Logged {}", time::minutes_words(elapsed.mins))),
         elapsed,
     ))
 }
@@ -1468,10 +1586,7 @@ pub fn pause_timer(
     cap_mins: Option<u32>,
     now: &ZonedDateTime,
 ) -> Result<(Edit, crate::model::Elapsed), EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if !assignment.is_running() {
         let logged = crate::model::Elapsed { mins: assignment.accumulated_mins, capped: false };
         return Ok((Edit::nothing(), logged));
@@ -1479,13 +1594,7 @@ pub fn pause_timer(
     let mut paused = assignment.clone();
     let elapsed = paused.pause(time::truncate(now.timestamp()), cap_mins);
     Ok((
-        Edit {
-            description: format!("Paused timer, {} so far", time::minutes_words(elapsed.mins)),
-            changes: vec![Change::Assignment {
-                year,
-                transition: Box::new(Transition::updated(assignment.clone(), paused)),
-            }],
-        },
+        change_sitting(year, assignment, paused, format!("Paused timer, {} so far", time::minutes_words(elapsed.mins))),
         elapsed,
     ))
 }
@@ -1505,10 +1614,7 @@ pub fn log_minutes(
     year: i16,
     mins: u32,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let mut logged = assignment.clone();
     logged.set_logged_mins(mins);
     logged.running_since = None;
@@ -1520,16 +1626,7 @@ pub fn log_minutes(
     {
         logged.status = crate::model::AssignmentStatus::Worked;
     }
-    if &logged == assignment {
-        return Ok(Edit::nothing());
-    }
-    Ok(Edit {
-        description: format!("Logged {}", time::minutes_words(mins)),
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), logged)),
-        }],
-    })
+    Ok(change_sitting(year, assignment, logged, format!("Logged {}", time::minutes_words(mins))))
 }
 
 /// Sets how long a sitting is meant to take, or clears it.
@@ -1546,49 +1643,40 @@ pub fn plan_minutes(
     year: i16,
     mins: Option<u32>,
 ) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.planned_mins == mins {
         return Ok(Edit::nothing());
     }
     let mut planned = assignment.clone();
     planned.planned_mins = mins;
-    Ok(Edit {
-        description: match mins {
-            Some(mins) => format!("Planned {}", time::minutes_words(mins)),
-            None => "Cleared the planned length".to_owned(),
-        },
-        changes: vec![Change::Assignment {
-            year,
-            transition: Box::new(Transition::updated(assignment.clone(), planned)),
-        }],
-    })
+    let description = match mins {
+        Some(mins) => format!("Planned {}", time::minutes_words(mins)),
+        None => "Cleared the planned length".to_owned(),
+    };
+    Ok(change_sitting(year, assignment, planned, description))
 }
 
 /// Marks a sitting as moved on: it did not get its planned time and the rest went to another
 /// block ([`AssignmentStatus::Deferred`](crate::model::AssignmentStatus::Deferred)). What was
-/// logged stays.
+/// logged stays, and a timer running stops, its time added as [`stop_timer`] adds it.
 ///
 /// # Errors
 ///
 /// If the assignment is not loaded.
-pub fn defer_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+pub fn defer_sitting(
+    snapshot: &Snapshot,
+    assignment_id: AssignmentId,
+    year: i16,
+    now: &ZonedDateTime,
+) -> Result<Edit, EditError> {
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.status == crate::model::AssignmentStatus::Deferred {
         return Ok(Edit::nothing());
     }
     let mut deferred = assignment.clone();
+    deferred.pause(time::truncate(now.timestamp()), timer_cap(snapshot, assignment.block_ref));
     deferred.status = crate::model::AssignmentStatus::Deferred;
-    deferred.running_since = None;
-    Ok(Edit {
-        description: "Moved the rest on".to_owned(),
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), deferred)) }],
-    })
+    Ok(change_sitting(year, assignment, deferred, "Moved the rest on".to_owned()))
 }
 
 /// Skips a planned sitting, or plans a skipped one again: the person's decision that it will
@@ -1601,10 +1689,7 @@ pub fn defer_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16
 /// not planned, to skip, or [`EditError::NotSkipped`] if it is not skipped, to plan again.
 pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16, skip: bool) -> Result<Edit, EditError> {
     use crate::model::AssignmentStatus as S;
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     let (from, to) = if skip { (S::Planned, S::Skipped) } else { (S::Skipped, S::Planned) };
     if assignment.status == to {
         return Ok(Edit::nothing());
@@ -1615,10 +1700,7 @@ pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16,
     let title = snapshot.tasks.get(&assignment.task_id).map_or("the sitting", |t| t.title.as_str());
     let mut after = assignment.clone();
     after.status = to;
-    Ok(Edit {
-        description: if skip { format!("Skipped {title}") } else { format!("Planned {title} again") },
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), after)) }],
-    })
+    Ok(change_sitting(year, assignment, after, if skip { format!("Skipped {title}") } else { format!("Planned {title} again") }))
 }
 
 /// Puts a sitting at `order` among its block's sittings: moved up or down by the person.
@@ -1627,20 +1709,14 @@ pub fn skip_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16,
 ///
 /// [`EditError::NotFound`] if there is no such sitting.
 pub fn reorder_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16, order: OrderKey, up: bool) -> Result<Edit, EditError> {
-    let assignment = snapshot
-        .assignments
-        .get(&assignment_id)
-        .ok_or(EditError::NotFound { kind: "assignment" })?;
+    let assignment = sitting(snapshot, assignment_id)?;
     if assignment.order == order {
         return Ok(Edit::nothing());
     }
     let title = snapshot.tasks.get(&assignment.task_id).map_or("the sitting", |t| t.title.as_str());
     let mut after = assignment.clone();
     after.order = order;
-    Ok(Edit {
-        description: format!("Moved {title} {}", if up { "up" } else { "down" }),
-        changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), after)) }],
-    })
+    Ok(change_sitting(year, assignment, after, format!("Moved {title} {}", if up { "up" } else { "down" })))
 }
 
 // ---------------------------------------------------------------------------------------

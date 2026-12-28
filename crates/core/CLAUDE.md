@@ -19,11 +19,15 @@ writes nothing, so every rule is testable against plain structs.
 - **Operations own the multi-record rules.** Completing a task writes a completion,
   cascades to subtasks per the setting, and advances a recurring due date.
 - A cascaded completion of a **recurring** subtask must name that subtask's own occurrence,
-  or it reads as unfinished the moment it is written. Cascades never *advance* a subtask:
-  that would resurrect what was just closed out.
+  or it reads as unfinished the moment it is written. A recurring subtask *advances* only when
+  its parent comes round too, past what the parent closed, or nothing would ever open it again;
+  under a parent finished for good that would resurrect what was just closed out. One already
+  past this round is left alone.
 - **A subtask of a recurring task recurs with it.** `Snapshot::occurrence_of` gives the
   occurrence a completion is scoped to: the task's own due date if it recurs, else its
-  nearest recurring ancestor's.
+  nearest recurring ancestor's. With none, a completion naming an occurrence counts only for
+  the date the repetition was left at (its own or an ancestor's); a subtask leaving a repeating
+  parent has this occurrence's completion made to name none (`leave_occurrence`).
 - **Ask many tasks through `Facts`.** `Snapshot::has_state` and friends scan every
   completion and assignment per call; loops use `Context::new` or `Snapshot::facts()`.
 - Every operation returns `Edit::nothing()` when nothing differs, so the undo stack does not
@@ -65,8 +69,8 @@ surface's `reminders.rs` words them and answers the apps.
   target and trigger and fixed forever, so a dismissal of it syncs and holds everywhere.
 - **What fires**: an open task at its due time or, date-only, the all-day hour; each block
   occurrence at its start or end, a cancelled one never; snoozed at the snooze's end;
-  dismissed never. Windows are `(from, until]`, so checks in any steps fire each once, across
-  the spring change too. A series whose rule cannot be expanded fires nothing and is named
+  dismissed never, unless moved later since. Windows are `(from, until]`, so checks in any
+  steps fire each once, across the spring change too. A series whose rule cannot be expanded fires nothing and is named
   (`Firings::unreadable`), which the host says; every other block's reminders still fire.
 - **The text is the whole message** ("Deep work starts in 5 minutes — 3 tasks assigned, first
   is Review PR"). `missed` is the same said of the past, for the one summary of what came
@@ -96,7 +100,12 @@ surface's `reminders.rs` words them and answers the apps.
   `deliver_reminder`): every device, only one, or all but one. The delivery is one nested map,
   replaced whole, so two devices changing it at once leave one whole choice, never a mix.
 - **Dismissing and snoozing write a `ReminderAck`**, which syncs: best effort, since a sleeping
-  device may still show it. "Reminders on this device" is a device setting and never syncs.
+  device may still show it. It names the reminder and the day, so a dismissal answers only what
+  had gone off by its `acked_at` (`ReminderAck::answers`, a few minutes over for a clock
+  behind; the firing's own moment when dealt with ahead, `dealt_with_at`): a task or block moved
+  later that day is said again. An overrun, a length used up and the check-in, whose moments
+  move by themselves, are dismissed for the day; a snooze stands. "Reminders on this device" is
+  a device setting and never syncs.
 
 ## The planner's rules
 
@@ -151,7 +160,8 @@ move made by the change that completed a repeating task is not counted).
   change. Its button runs
   `carry_rest_forward(<series>@<date>)`: every short sitting to its next block in one change,
   which dismisses the reminder too (`Lumenna::answer_reminder`), or its own at the end, still
-  true of the day, would come again.
+  true of the day, would come again. A sitting whose timer still runs is carried less what it
+  ran (`edit::time_had`), its timer stopped in the same change.
 - **What Should I Work On?** (`whatnow.rs`, `lum next`) is a Pick whose answer starts at once,
   timer running, in the block under way or a block of its own in free time: one change.
 - **Re-flow moves the work first** (`core::reflow`, `records::replan`, the surface's
@@ -180,11 +190,12 @@ move made by the change that completed a repeating task is not counted).
   running, work and time shrink together, so it outruns from the timer's start or never.
 - **The whole-day plan is greedy** (`core::dayplan`, the surface's `dayplan.rs`): each work
   block still to come takes the tasks its suggestions rank first until the estimates fill it;
-  none with a sitting still to come that day, none blocked. A task worked earlier and still
+  none with a sitting still to come that day (one missed, cancelled or deleted is no longer:
+  `Snapshot::stands`), none blocked. A task worked earlier and still
   open is planned again, for what is left of its estimate (`spent_mins`: a repeating task's
   since it was last done); one without an estimate, or past it, counted as 30 minutes and said
   so. **A task is never given up for being big**: one bigger than every block's free time takes
-  all the room there is where no later block has more, the rest left for another sitting.
+  all the room there is where no later block that takes it has more, the rest left for another sitting.
   **A task with a sitting length** (`Task::sitting_mins`, quick add's `in 45m sittings`, the
   form's own field) is planned a sitting of that length at a time, even where more would fit.
   Either way one sitting a day, unless its due date leaves too few days for one a day
@@ -232,7 +243,7 @@ move made by the change that completed a repeating task is not counted).
   on a block, shows it on its day in hand (`ActionKind::ShowDay`).
 - **The planner asks, never acts** (`core::review`, `records::review`): a task among the five
   most urgent with nothing done on it for three weeks is stale; one put off five times (its date
-  moved later by hand, or planned and left) since last answered is asked about, a repeating one
+  moved later by hand, or planned and left undone, `Facts::was_left`) since last answered is asked about, a repeating one
   offered half as often (`less_often`). A project comes up for review at its interval
   (`review_every_days`, a week unless set, `Some(0)` never) after it was last reviewed or made,
   its making read from its UUIDv7. Every answer is an ordinary change that settles the

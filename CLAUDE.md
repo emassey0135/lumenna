@@ -522,7 +522,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **A shell follows the app's own moves between places**: when the app goes on from the place
   shown (a rename, a merge, a delete), the screen showing it goes too.
 - **A shell's clock is the shell's** (`Event::Clock`), for the sentences the core composes
-  whole, and when to look for reminders. A shell whose clock is pinned for tests says the
+  whole, and when to look for reminders. Where the platform has no clock setting to follow (a
+  braille reader), it is the device's own `clock` setting (`Device::clock_setting`,
+  `Event::ClockSetting`, sent again as it changes), which then stays among the settings. A shell whose clock is pinned for tests says the
   moment proposals are made against (`Event::PlanFrom`).
 - **So are its capitals** (`Event::Capitals`): a shell that writes sentence case says so and
   the view comes cased (`capitals.rs`).

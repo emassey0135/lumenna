@@ -102,6 +102,8 @@ class Script:
         #: What each line asked for started with.
         self.defaults: list[str] = []
         self.forms: list[list] = []
+        #: When a `("wait", condition)` step gives up, once it has begun.
+        self.waiting_until: float | None = None
         #: Each confirmation asked, with the answer Enter gives.
         self.confirmations: list[tuple[str, bool]] = []
 
@@ -240,12 +242,19 @@ def dynamic_menu(menu, title=None, exit_condition=None, refresh_interval=0, defa
             (DynamicMenuDialog.current or DynamicMenuDialog(menu, title)).on_TitleRead()
             continue
         if kind == "wait":
-            script.steps.pop(0)
+            # With a condition, the menu is waited on however often it is drawn again before that
+            # holds: a tick's turn redraws it with nothing new.
+            until = script.steps[0][1] if len(script.steps[0]) > 1 else None
             deadline = time.monotonic() + 60
+            if until is not None:
+                deadline = script.waiting_until = script.waiting_until or deadline
             while not (exit_condition and exit_condition()):
                 if time.monotonic() > deadline:
-                    raise ScriptError(f"the menu {title!r} never moved on")
+                    raise ScriptError(f"the menu {title!r} never moved on: {[item.get_title() for item in menu]}")
                 time.sleep(0.05)
+            if until is None or until():
+                script.steps.pop(0)
+                script.waiting_until = None
             return Choice(selection, "")
         visible = [i for i, it in enumerate(menu) if it.dependency is None or it.dependency()]
 

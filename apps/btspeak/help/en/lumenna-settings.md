@@ -24,7 +24,7 @@ Your paired devices and how syncing with each last went. Enter renames one. Its 
 
 Its menu, M-Chord, has Sync now, s, and Pair a device, p. On Home, Sync now is n. To pair, start pairing on both devices. Choose Wait for the other device on both: on the same network they find each other. Otherwise choose Pair using this code on one, and type or paste the code the other shows. While waiting, Copy code puts this device's code on the clipboard, to paste on the other device, and Pair using this code gives up the wait and joins with a code instead. Both show three words: say yes only if they match.
 
-To keep in sync while Lumenna is not open, run "lum daemon install" once from a shell.
+To keep in sync while Lumenna is not open, turn on Background reminders and sync, on the General page.
 
 ## Backups
 

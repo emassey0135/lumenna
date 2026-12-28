@@ -107,7 +107,7 @@ jobs:
           retention-days: 30
       - name: BoltFFI, which the BTSpeak app's build-core.sh builds its core with
         if: matrix.btspeak
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: The BTSpeak app's core
         if: matrix.btspeak
         run: apps/btspeak/build-core.sh
@@ -340,7 +340,7 @@ jobs:
           targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -413,13 +413,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: NDK, platform and BoltFFI
+      - name: NDK and platform
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null
           yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.2" > /dev/null
-          cargo install boltffi_cli --version 0.32.1 --locked
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: BoltFFI, for the core and its Kotlin (crates/ffi)
+        uses: ./.github/actions/boltffi
       - name: Build
         # The App Bundles the stores take, and the APKs to install by hand. Unsigned: Play App
         # Signing and the upload key come with publishing.
@@ -570,7 +571,7 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.127
       - name: BoltFFI
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - uses: actions/setup-node@v7
         with:
           node-version: 24

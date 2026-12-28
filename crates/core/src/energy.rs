@@ -254,6 +254,8 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date) -> u32 {
             let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted())?;
             let minutes = match a.status {
                 AssignmentStatus::Worked => a.accumulated_mins,
+                // Nothing is spent in a block cancelled or deleted, beyond what was worked there.
+                AssignmentStatus::Planned | AssignmentStatus::InProgress if !snapshot.stands(a.block_ref) => a.accumulated_mins,
                 AssignmentStatus::Planned | AssignmentStatus::InProgress => a
                     .planned_mins
                     .or(task.estimate_mins)

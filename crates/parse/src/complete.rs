@@ -21,7 +21,7 @@ use lumenna_core::state::State;
 
 use crate::filter::{Expected, parse_filter};
 use crate::quickadd::Known;
-use crate::words::{Word, word_at, words};
+use crate::words::{word_at, words};
 
 /// Which language the field is in.
 ///
@@ -156,12 +156,12 @@ fn labels(known: &Known, prefix: &str) -> Vec<Candidate> {
 }
 
 /// A name as the grammar takes it after a sigil: `#Work`, or `#"Home Office"` when it has a
-/// space in it — the escape hatch the grammar offers. Completion inserts names this
+/// space in it, or punctuation that ends a word (`@"R&D"`) — the escape hatch the grammar offers. Completion inserts names this
 /// way, since an unquoted one would re-open the ambiguity completion just resolved, and every
 /// client building a query or a quick-add prefix from a name does the same.
 #[must_use]
 pub fn quoted(sigil: &str, name: &str) -> String {
-    if name.contains(char::is_whitespace) {
+    if name.contains(|c: char| c.is_whitespace() || crate::words::SEPARATORS.contains(&c)) {
         format!("{sigil}\"{name}\"")
     } else {
         format!("{sigil}{name}")
@@ -286,12 +286,4 @@ fn announce(candidates: &[Candidate]) -> String {
         1 => format!("1 completion, {}", candidates[0].label),
         n => format!("{n} completions"),
     }
-}
-
-/// The word the cursor is in, if any. Re-exported for callers that want to reason about the
-/// same token this module does.
-#[must_use]
-pub fn token_at(text: &str, cursor: usize) -> Option<Word> {
-    let tokens = words(text);
-    word_at(&tokens, cursor.min(text.len())).map(|(_, word)| word.clone())
 }

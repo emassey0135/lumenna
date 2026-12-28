@@ -5,8 +5,6 @@
 use bread_ui::{Ctx, Item, MenuItem, Screen, View};
 use lumenna_app::{ActingOn, Side};
 use lumenna_ffi::ShellEvent;
-use lumenna_records::ActionKind;
-use lumenna_records::places::{SidebarEntry, SidebarGroup, SidebarKind};
 
 use crate::menus;
 use crate::rows;
@@ -69,18 +67,16 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
         let entry = &place.entry;
         let key = entry.key.clone();
         let on = ActingOn::Held(Side::Sidebar, key.clone());
-        let opening = key.clone();
+        let opening = on.clone();
         let mut item = Item::new(key.clone(), entry.title.clone())
             .detail(lumenna_app::lines::detail_with_state(&rows::entry_line(entry), entry.expanded))
             .open(move |lumenna: &mut Lumenna, _| {
-                lumenna.send(ShellEvent::Hold(Side::Sidebar, opening.clone()));
-                lumenna.send(ShellEvent::Key("open".to_owned()));
+                rows::open(lumenna, &opening);
             });
         if let Some(expanded) = entry.expanded {
-            let folding = key.clone();
+            let folding = on.clone();
             item = item.fold(expanded, move |lumenna: &mut Lumenna, _, _| {
-                lumenna.send(ShellEvent::Hold(Side::Sidebar, folding.clone()));
-                lumenna.send(ShellEvent::Key("open".to_owned()));
+                rows::open(lumenna, &folding);
             });
         }
         items.push(menus::with_letters(item, Some(&on), &entry.offered));
@@ -107,21 +103,5 @@ pub fn go_home(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
             lumenna.awaiting_home = true;
             lumenna.send(ShellEvent::Home);
         }
-    }
-}
-
-/// A heading's places, from anywhere: Home, on the heading, unfolded.
-pub fn open_group(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
-    let group = match id {
-        "projects" => SidebarGroup::Projects,
-        "labels" => SidebarGroup::Labels,
-        _ => SidebarGroup::Filters,
-    };
-    go_home(lumenna, ui);
-    let key = SidebarEntry::key_of(&SidebarKind::Group(group));
-    lumenna.send(ShellEvent::Hold(Side::Sidebar, key.clone()));
-    let expand = lumenna.view.sidebar.iter().find(|entry| entry.key == key).and_then(|entry| entry.offered.iter().find(|o| o.kind == ActionKind::Expand)).cloned();
-    if let Some(expand) = expand {
-        lumenna.send(ShellEvent::ActOn(ActingOn::Held(Side::Sidebar, key), expand));
     }
 }

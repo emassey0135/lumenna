@@ -30,20 +30,34 @@ is the SDK's to reach.
   as the person left it; the form's own line is one line. A dialog's other buttons (neither its
   default nor its cancel) are action rows too. Settings pages are rows committing as they
   change.
-- **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first. Letters are
-  pressed as `key_help::letter_press(KeyDevice::Reader, …)` says and run through `Event::Letter` on every
-  row. Key help is the core's (`key_help`), worded for a reader.
+- **The menu key is the core's `menu_bar_on_row`**, the row in hand's actions first, holding what
+  applies now (`braille::offered_now`). Letters are pressed as
+  `key_help::letter_press(KeyDevice::Reader, …)` says and run on the row they were pressed on
+  (`ShellEvent::LetterOn`, `KeyOn` for Enter and Space with D), on every list: a row gone since it was
+  drawn says so, never acting on the next. Settings' pages and buttons have theirs too. Key help is
+  the core's (`key_help`), worded for a reader.
+- **A form's field says its hint on the menu key** (`LiveForm::actions`), the reader's form having
+  nowhere else for one; a line asked alone has it in its label.
+- **The clock is Lumenna's own `clock` setting**: the SDK gives an app the reader's language but no
+  clock setting. One never set is set to 12-hour at the first start (`clock.rs`); times and dates
+  are the core's English (`speech::English`).
 - **A line cannot complete as it is typed** (the firmware's text field hands over only the confirmed
   line), so a quick-add or filter line that ends in a name begun is offered what would finish it
-  once entered (`complete.rs`, the core's `typing::ends_unfinished`), as BTSpeak's last pass does.
+  once entered (`complete.rs`, the core's `typing::ends_unfinished`), as BTSpeak's last pass does; so
+  is a block's task filter on its form.
   No editor of our own.
 - **What the app says after the person's own action is a timed message on the display**; a
   reminder due is the notification centre's question with its alert (first answer opens Lumenna at
   it, Exit dismisses); one offering nothing but Dismiss (a summary of missed reminders) is a toast, told by
   the core's buttons and never by a missing Snooze, since a timer run out has none but its Stop Timer;
-  a sync says nothing.
+  a sync says nothing. The app says each reminder due as well and leaves a `Notice` for it, which are
+  both left out here (`state.rs`): the question or the toast has said it. A list has no title on a
+  reader, so what a filter found is a message; pairing's words are asked with `confirm` as they come.
 - **It is a daemon**: started at boot, looking for reminders every half minute whether in front or
-  not, taking the hourly automatic backup. It never wakes a sleeping reader.
+  not, first back over the last day for what came due while it was off, and at the first look and
+  hourly for an automatic backup. It never wakes a sleeping reader.
+- **No search, controls, launch shortcuts, widgets or assistants**: the firmware has no search across
+  apps, no controls or shortcuts outside an app, and no assistant to give them to.
 - **The store is `/opt/var/lib/lumenna/profile`** (Entware's tree, on the user partition), which
   removing the package leaves; `LUMENNA_PROFILE` names another.
 - **The program is `lumenna-bread`**, since the Windows app's is `lumenna` in this workspace;
@@ -77,4 +91,4 @@ D-Bus name (`BREAD_ACTIVITY`, `BREAD_APP_NAME`, `BREAD_SERVICE`), which `Options
 Its version is the workspace's with the package's own release after it (`0.1.0-7`), raised for every
 package built from a change, so opkg upgrades it; `records`' metadata test holds the rest of it to
 the workspace's. Install with `opkg install`; the menu row appears after a reboot. The app's log is
-`/tmp/lumenna.log`.
+`/tmp/lumenna-shell.log`.

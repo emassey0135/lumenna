@@ -38,6 +38,8 @@ changes on one parent would share a sequence number). Clients never create an In
 `edit::adopt_inbox` folds a pre-existing one into the shared one.
 
 **A series lives in its start year's document, and recurs into later ones.**
+A sitting lives in the year of the day it names, and one in a one-off block, which names none,
+in the year the block starts: `put_series` takes those along when that year changes.
 `series_years` records which years hold recurring series, and `Store::load_year` loads
 those too. Without it a routine vanishes on 1 January.
 

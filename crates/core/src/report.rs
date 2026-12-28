@@ -103,7 +103,7 @@ pub fn report(snapshot: &Snapshot, today: Date, weeks: u32, now: Timestamp) -> R
         if day < first || day > today {
             continue;
         }
-        let cap = snapshot.series.get(&sitting.block_ref.series_id()).map(|s| s.duration_mins);
+        let cap = if sitting.is_running() { crate::edit::timer_cap(snapshot, sitting.block_ref) } else { None };
         let secs = sitting.elapsed_secs(now, cap);
         if secs == 0 {
             continue;

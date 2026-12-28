@@ -27,7 +27,7 @@ use lumenna_core::time::DateSpec;
 
 use crate::date::parse_date;
 use crate::quickadd::Known;
-use crate::words::{Word, position, priority_of, sigil_name, words};
+use crate::words::{Word, position, priority_of, quoted_from, sigil_name, words};
 
 /// What could have appeared at the position where parsing stopped.
 ///
@@ -426,10 +426,23 @@ impl<'a> Cursor<'a> {
     /// it.
     fn date_argument(&mut self, glued: &str, keyword: &str) -> Result<DateSpec, ParseError> {
         if !glued.is_empty() {
-            // A date glued on is one word, which no offset is, so every one is reachable.
-            if let Some(spec) = date_from_fragment(glued) {
+            // The date begun there goes on into the words after it: `due:next friday`.
+            let mut tokens = words(glued);
+            let begun = tokens.len();
+            tokens.extend_from_slice(&self.tokens[self.at..]);
+            // The word the key is in, which the date takes along with those it reads on into.
+            let key = self.tokens[self.at - 1].clone();
+            if let Some((spec, used)) = parse_date(&tokens, 0).filter(|(_, used)| *used >= begun) {
+                self.at -= 1;
+                self.reachable(&spec, used - begun + 1)?;
+                self.at += used - begun + 1;
                 return Ok(spec);
             }
+            let message = format!(
+                "expected a date after '{keyword}' at position {}, found '{glued}'",
+                position(self.input, key.start)
+            );
+            return Err(self.error(&key, message, vec![Expected::Date]));
         } else if let Some((spec, used)) = parse_date(self.tokens, self.at) {
             self.reachable(&spec, used)?;
             self.at += used;
@@ -464,22 +477,12 @@ impl<'a> Cursor<'a> {
         } else {
             inline.to_owned()
         };
-        if let Some(open) = raw.strip_prefix('"') {
-            let mut text = open.to_owned();
-            if raw.len() > 1 && raw.ends_with('"') {
-                return Ok(text[..text.len() - 1].to_owned());
-            }
-            while let Some(next) = self.peek() {
-                let piece = next.raw(self.input).to_owned();
-                self.at += 1;
-                text.push(' ');
-                if let Some(closed) = piece.strip_suffix('"') {
-                    text.push_str(closed);
-                    return Ok(text);
-                }
-                text.push_str(&piece);
-            }
-            return Ok(text);
+        if let Some(opened) = raw.strip_prefix('"') {
+            // The word it opens in is taken already.
+            let at = self.at - 1;
+            let (text, used) = quoted_from(self.input, self.tokens, at, self.tokens[at].end - opened.len());
+            self.at = at + used;
+            return Ok(text.to_owned());
         }
         Ok(raw)
     }
@@ -491,12 +494,4 @@ impl<'a> Cursor<'a> {
 fn keyed<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let rest = text.get(..key.len()).filter(|start| start.eq_ignore_ascii_case(key)).map(|_| &text[key.len()..])?;
     if rest.is_empty() { Some(rest) } else { rest.strip_prefix(':') }
-}
-
-/// Parses a date out of a fragment that was glued onto a keyword, such as the `friday` in
-/// `due:friday`. The whole fragment has to be the date, or it is not one.
-fn date_from_fragment(fragment: &str) -> Option<DateSpec> {
-    let tokens = words(fragment);
-    let (spec, used) = parse_date(&tokens, 0)?;
-    (used == tokens.len()).then_some(spec)
 }

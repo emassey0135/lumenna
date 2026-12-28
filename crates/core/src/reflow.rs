@@ -119,19 +119,22 @@ struct Slot {
     fixed: bool,
 }
 
-/// A re-flow of `day` from `now` (minutes from midnight) to `end` (the day window's end),
-/// keeping to `pins`.
+/// A re-flow of the day it is, from `moment` to `end` (the day window's end, in minutes from
+/// midnight), keeping to `pins`.
 ///
 /// # Errors
 ///
 /// If a block's rule cannot be expanded.
 pub fn propose_reflow(
     snapshot: &Snapshot,
-    day: jiff::civil::Date,
-    now: i64,
+    moment: &jiff::ZonedDateTime,
     end: i64,
     pins: &[Pin],
 ) -> Result<Proposal, crate::recur::RecurError> {
+    let (day, now) = (moment.date(), minutes(moment.time()));
+    let open = |a: &crate::model::BlockAssignment| {
+        snapshot.tasks.get(&a.task_id).is_some_and(|t| !t.is_deleted() && !snapshot.is_completed(t))
+    };
     let kept: BTreeSet<SeriesId> = pins.iter().filter_map(|p| if let Pin::Keep(s) = p { Some(*s) } else { None }).collect();
     let skipped: BTreeSet<SeriesId> = pins.iter().filter_map(|p| if let Pin::Skip(s) = p { Some(*s) } else { None }).collect();
     let floors: BTreeMap<SeriesId, u32> =
@@ -140,10 +143,6 @@ pub fn propose_reflow(
         pins.iter().filter_map(|p| if let Pin::KeepSitting(a) = p { Some(*a) } else { None }).collect();
     let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
     occurrences.sort_by_key(|o| (o.start_time, o.series_id));
-    let reference = |o: &Occurrence| match snapshot.series.get(&o.series_id) {
-        Some(series) if series.is_recurring() => BlockRef::Occurrence(o.series_id, o.date),
-        _ => BlockRef::OneOff(o.series_id),
-    };
 
     // The block under way, if any: started, not yet over.
     let current = occurrences
@@ -153,7 +152,7 @@ pub fn propose_reflow(
 
     // A low day is lightened first: what leaves it frees its block's time too.
     let mut lightened: BTreeSet<AssignmentId> = BTreeSet::new();
-    let work: u32 = occurrences.iter().filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins).sum();
+    let work = crate::energy::work_mins(snapshot, day)?;
     if let Some(capacity) = crate::energy::capacity(&snapshot.settings, day, work)
         .filter(|c| c.level == Some(crate::energy::Energy::Low))
     {
@@ -162,7 +161,7 @@ pub fn propose_reflow(
         let to_come: BTreeMap<BlockRef, (i64, SeriesId)> = occurrences
             .iter()
             .filter(|o| minutes(o.start_time) + i64::from(o.duration_mins) > now)
-            .map(|o| (reference(o), (minutes(o.start_time), o.series_id)))
+            .map(|o| (snapshot.occurrence_ref(o), (minutes(o.start_time), o.series_id)))
             .collect();
         // Sittings not begun, in blocks not over: the most demanding first, then the latest.
         let mut candidates: Vec<(&crate::model::BlockAssignment, &crate::model::Task, i64, SeriesId)> = snapshot
@@ -203,19 +202,22 @@ pub fn propose_reflow(
             continue;
         }
         let available = finish - start.max(now);
-        let block = reference(occurrence);
+        let block = snapshot.occurrence_ref(occurrence);
         let mut sittings: Vec<_> = snapshot
             .assignments
             .values()
             .filter(|a| a.block_ref == block && a.status == AssignmentStatus::Planned && a.accumulated_mins == 0)
-            .filter(|a| !lightened.contains(&a.id))
+            .filter(|a| !lightened.contains(&a.id) && open(a))
             .collect();
         sittings.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
         let started_work: i64 = snapshot
             .assignments
             .values()
-            .filter(|a| a.block_ref == block && a.status == AssignmentStatus::InProgress)
-            .map(|a| i64::from(a.planned_mins.unwrap_or(0).saturating_sub(a.accumulated_mins)))
+            .filter(|a| a.block_ref == block && a.status == AssignmentStatus::InProgress && open(a))
+            .map(|a| {
+                let had = crate::edit::time_had(snapshot, a, moment.timestamp()).mins;
+                i64::from(a.planned_mins.unwrap_or(0).saturating_sub(had))
+            })
             .sum();
         let length = |a: &&crate::model::BlockAssignment| {
             i64::from(a.planned_mins.or_else(|| snapshot.tasks.get(&a.task_id).and_then(|t| t.estimate_mins)).unwrap_or(0))

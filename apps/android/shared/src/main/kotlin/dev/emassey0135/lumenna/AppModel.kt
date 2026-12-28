@@ -105,8 +105,11 @@ class AppModel(
     /** [device]'s key help over what is shown (`App::key_help_on`), in sentence case where [sentence]. */
     fun keyHelp(device: dev.emassey0135.lumenna.app.KeyDevice, sentence: Boolean): dev.emassey0135.lumenna.app.KeyHelp = app.keyHelpOn(0u, device, sentence)
 
+    /** A braille menu bar holding only what applies now, by the names it has now (`braille::offered_now`). */
+    fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>): List<dev.emassey0135.lumenna.app.LetteredMenu> = app.brailleOfferedNow(0u, bar)
+
     private val quiet = MutableStateFlow(0u)
-    private var opening = false
+    private val opening = Opening()
 
     /**
      * The last landing that needs no move: going to a place puts its first row in hand, and on a
@@ -116,9 +119,18 @@ class AppModel(
 
     /** Sends what the person did. */
     fun send(event: ShellEvent) {
-        if (event is ShellEvent.Open) opening = true
+        if (event is ShellEvent.Open) opening.of(event.field0)
         app.send(event)
     }
+
+    /** The last [ViewModel.went] a list has answered. */
+    private var arrived = shown.value?.went ?: 0u
+
+    /**
+     * Whether a command that went to a place or a day ([went], the view's count) is still for a
+     * list to answer with focus: once, by the list of the place it went to.
+     */
+    fun arrive(went: UInt): Boolean = (went > arrived).also { if (it) arrived = went }
 
     /** What could go at [cursor] (UTF-8 bytes) in a line of [syntax] outside the app's quick add: a filter. */
     fun complete(text: String, cursor: UInt, syntax: dev.emassey0135.lumenna.app.Syntax) = app.complete(text, cursor, syntax)
@@ -173,10 +185,8 @@ class AppModel(
         seq = turn.seq
         val was = shown.value
         val before = was?.landing
-        if (opening && before != null && turn.view.landing > before) {
-            opening = false
-            quiet.value = turn.view.landing
-        }
+        val opened = opening.turned(turn.view.place.takeIf { turn.view.sidebar.isNotEmpty() })
+        if (opened && before != null && turn.view.landing > before) quiet.value = turn.view.landing
         shown.value = turn.view
         worded.value = turn.lines
         // What follows the store — reminders' alarms, the widgets — looks again if the store moved.
@@ -197,5 +207,28 @@ class AppModel(
         turn.said.forEach(core::report)
         described?.invoke(turn.described)
         drawn.value += 1
+    }
+}
+
+/**
+ * The place a screen asked the app to open, until a turn shows it with the store read (before,
+ * there are no places to list, and no row to land on): the landing that comes with it
+ * is the place's own first row, which needs no move, and the next one is a change's. Waiting for a
+ * landing instead, one empty place opened from another, which lands nowhere, took the first task
+ * added there for its own.
+ */
+class Opening {
+    private var place: dev.emassey0135.lumenna.app.Place? = null
+
+    /** A screen opens [place]. */
+    fun of(place: dev.emassey0135.lumenna.app.Place) {
+        this.place = place
+    }
+
+    /** A turn showing [shown], null while the store is unread: whether it is the one the place opened came with. */
+    fun turned(shown: dev.emassey0135.lumenna.app.Place?): Boolean {
+        val opened = place != null && place == shown
+        if (opened) place = null
+        return opened
     }
 }

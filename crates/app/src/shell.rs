@@ -85,6 +85,10 @@ pub enum ShellEvent {
     Background(BackgroundEvent),
     /// The clock this shell says times in.
     Clock(TimeStyle),
+    /// The clock this device's own `clock` setting says (`Device::clock_setting`), for a shell whose
+    /// platform has none to follow: the setting stays among the settings, and this is sent again
+    /// once it changes.
+    ClockSetting(TimeStyle),
     /// How this shell writes its buttons, headings and questions.
     Capitals(Capitals),
     /// Whether this shell's list shows each task's checkbox, which says whether it is done.
@@ -142,6 +146,7 @@ impl From<ShellEvent> for Event {
             ShellEvent::Due(event) => Event::Due(event),
             ShellEvent::Background(event) => Event::Background(event),
             ShellEvent::Clock(style) => Event::Clock(style),
+            ShellEvent::ClockSetting(style) => Event::ClockSetting(style),
             ShellEvent::Capitals(capitals) => Event::Capitals(capitals),
             ShellEvent::Checkboxes(shown) => Event::Checkboxes(shown),
             ShellEvent::Abilities(abilities) => Event::Abilities(abilities),
@@ -188,6 +193,7 @@ impl TryFrom<Event> for ShellEvent {
             Event::Due(event) => ShellEvent::Due(event),
             Event::Background(event) => ShellEvent::Background(event),
             Event::Clock(style) => ShellEvent::Clock(style),
+            Event::ClockSetting(style) => ShellEvent::ClockSetting(style),
             Event::Capitals(capitals) => ShellEvent::Capitals(capitals),
             Event::Checkboxes(shown) => ShellEvent::Checkboxes(shown),
             Event::Abilities(abilities) => ShellEvent::Abilities(abilities),

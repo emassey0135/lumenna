@@ -1,5 +1,12 @@
 package dev.emassey0135.lumenna
 
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import dev.emassey0135.lumenna.app.Choice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +48,8 @@ import androidx.compose.ui.unit.dp
  * One question with a line for the answer: a name, a query, a number of minutes.
  *
  * [hint] is shown beneath the field, where TalkBack reads it with the field and a sighted
- * person sees it too. The field takes focus when the dialog opens, so typing can start at once.
+ * person sees it too; and why the last answer was refused, which the field says as its error. The
+ * field takes focus when the dialog opens, so typing can start at once.
  */
 @Composable
 fun AskText(
@@ -58,6 +66,9 @@ fun AskText(
     time: Boolean = false,
     /** When the answer is in the filter language, the core that completes it. */
     completing: Pair<Core, dev.emassey0135.lumenna.app.Syntax>? = null,
+    /** Why the last answer was refused, and how many refusals there have been, so each is said. */
+    refusal: String? = null,
+    refusals: UInt = 1u,
     dismiss: () -> Unit,
     done: (String) -> Unit,
 ) {
@@ -79,6 +90,7 @@ fun AskText(
                     onSubmit = { done(text.text) },
                     focus = focus,
                     hint = hint,
+                    refusal = refusal,
                 )
             } else OutlinedTextField(
                 value = text,
@@ -86,13 +98,15 @@ fun AskText(
                 label = { Text(label) },
                 placeholder = { if (example.isNotEmpty()) Text(example) },
                 supportingText = hint?.let { { Text(it) } },
+                isError = refusal != null,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = if (number) KeyboardType.Number else KeyboardType.Text,
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = { done(text.text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).refused(refusal),
             )
+            refusal?.let { Refusal(it, refusals) }
             // A question that asks for a day or a time has a calendar or a clock beside its line,
             // filling it.
             val fill = { picked: String -> text = TextFieldValue(picked, TextRange(picked.length)) }
@@ -106,6 +120,47 @@ fun AskText(
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
+
+/** A field whose line was refused for [reason], which TalkBack says as its error. */
+fun Modifier.refused(reason: String?): Modifier = if (reason == null) this else semantics { error(reason) }
+
+/**
+ * Why what was typed was refused, said politely as it appears, and again each time it is refused
+ * again ([count], the view's `refusals`): TalkBack says a live region only when its words change,
+ * so every other refusal ends in a character that says nothing.
+ */
+@Composable
+fun Refusal(reason: String, count: UInt, modifier: Modifier = Modifier) {
+    Text(
+        if (count % 2u == 0u) "$reason\u200B" else reason,
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/**
+ * A choice among a few, the one chosen selected: a row each, one TalkBack stop saying "radio
+ * button" and whether it is chosen. A colour's is marked with its [Swatch], which its name says.
+ */
+@Composable
+fun RadioChoices(options: List<Choice>, chosen: String, choose: (String) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        options.forEach { option ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .selectable(chosen == option.id, role = Role.RadioButton) { choose(option.id) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = chosen == option.id, onClick = null)
+                option.swatch?.let { SwatchDot(it, Modifier.padding(start = 12.dp)) }
+                Text(option.title, Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
 
 /**
  * Choosing one of many, narrowed by typing: a task to wait for or to go under, a block to put
@@ -199,28 +254,4 @@ fun Confirm(
         },
         dismissButton = { TextButton(modifier = Target, onClick = dismiss) { Text(appWords.quickAdd.cancel) } },
     )
-}
-
-/** The one question a screen is asking, if any. */
-class Prompter {
-    var current by mutableStateOf<(@Composable () -> Unit)?>(null)
-        private set
-
-    /** Asks [question]; it closes itself with [close]. */
-    fun show(question: @Composable () -> Unit) {
-        current = question
-    }
-
-    fun close() {
-        current = null
-    }
-}
-
-@Composable
-fun rememberPrompter(): Prompter = remember { Prompter() }
-
-/** Shows whatever is being asked. */
-@Composable
-fun Prompter.Host() {
-    current?.invoke()
 }

@@ -56,6 +56,11 @@ pub struct Reader {
     pub toggles: HashMap<(u32, u32), bool>,
     pub value: String,
     pub keys: HashMap<u32, Vec<u32>>,
+    /// The file picker's last opening: the extensions it shows, or the name it saves as.
+    pub filter: Option<Vec<String>>,
+    pub saving: Option<String>,
+    /// What the person picks there.
+    pub pick: Option<std::path::PathBuf>,
     next_system: u32,
 }
 
@@ -258,13 +263,14 @@ impl Native for Reader {
         self.open(screen, Kind::Document, text);
         Ok(())
     }
-    // The reader's file picker: no test opens it yet.
-    fn pick_file(&mut self, screen: ScreenId, _pick: &Pick) -> Result<()> {
+    fn pick_file(&mut self, screen: ScreenId, pick: &Pick) -> Result<()> {
+        self.filter = pick.filter.map(|shown| shown.iter().map(|e| (*e).to_owned()).collect());
+        self.saving = pick.name.map(str::to_owned);
         self.open(screen, Kind::Document, "file picker");
         Ok(())
     }
     fn picked(&self, _screen: ScreenId) -> Result<Picked> {
-        Ok(Picked::default())
+        Ok(Picked { path: self.pick.clone(), ..Picked::default() })
     }
     fn file_change(&self, _screen: ScreenId) -> Result<Option<FileChange>> {
         Ok(None)

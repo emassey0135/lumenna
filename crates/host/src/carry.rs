@@ -12,7 +12,7 @@ use lumenna_core::model::{AssignmentStatus, BlockRef, ReminderAck};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
-use crate::types::Change;
+use crate::types::{Announced, Change};
 use crate::words::{duration, listed};
 use crate::{Lumenna, repaired, resolve};
 
@@ -26,24 +26,17 @@ pub(crate) struct Offer {
     pub task: lumenna_core::id::TaskId,
     pub title: String,
     pub worked: u32,
+    /// Whether that is a timer's that ran past its block, held to the block's length.
+    pub capped: bool,
     pub planned: u32,
     /// The block, its day and title, and by how much the rest would overfill it.
     pub to: Option<(BlockRef, i16, jiff::civil::Date, String, u32)>,
 }
 
-fn reference(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date) -> Option<(BlockRef, i16)> {
-    let block = snapshot.series.get(&series)?;
-    Some(if block.is_recurring() {
-        (BlockRef::Occurrence(series, date), date.year())
-    } else {
-        (BlockRef::OneOff(series), block.start_date.year())
-    })
-}
-
 /// The sittings of `series` on `date` left short with their tasks open, each with the first
 /// later block within a week whose filter admits its task.
 pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date, now: &ZonedDateTime) -> Vec<Offer> {
-    let Some((block, year)) = reference(snapshot, series, date) else { return Vec::new() };
+    let Some((block, year)) = snapshot.series.get(&series).map(|s| s.place(date)) else { return Vec::new() };
     let facts = snapshot.facts();
     let cx = Context::new(snapshot, now);
     let ends = snapshot
@@ -69,18 +62,19 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
         .filter(|a| {
             a.block_ref == block
                 && matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress | AssignmentStatus::Worked)
-                && a.planned_mins.is_some_and(|planned| a.accumulated_mins < planned)
         })
+        .map(|a| (a, edit::time_had(snapshot, a, now.timestamp())))
+        .filter(|(a, had)| a.planned_mins.is_some_and(|planned| had.mins < planned))
         .collect();
-    sittings.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
+    sittings.sort_by(|(a, _), (b, _)| a.order.cmp_with(&a.id, &b.order, &b.id));
     let mut offered = Vec::new();
-    for sitting in sittings {
+    for (sitting, had) in sittings {
         let Some(task) = snapshot.tasks.get(&sitting.task_id) else { continue };
         if task.is_deleted() || facts.is_completed(task) {
             continue;
         }
         let planned = sitting.planned_mins.unwrap_or(0);
-        let left = planned - sitting.accumulated_mins;
+        let left = planned - had.mins;
         let to = later
             .iter()
             .find(|o| {
@@ -90,8 +84,8 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
                 })
             })
             .and_then(|o| {
-                let (target, year) = reference(snapshot, o.series_id, o.date)?;
-                let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins);
+                let (target, year) = snapshot.series.get(&o.series_id)?.place(o.date);
+                let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins, now.timestamp());
                 let title = snapshot.series.get(&o.series_id).map(|s| s.title.clone()).unwrap_or_default();
                 Some((target, year, o.date, title, left.saturating_sub(room)))
             });
@@ -100,7 +94,8 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
             year,
             task: task.id,
             title: task.title.clone(),
-            worked: sitting.accumulated_mins,
+            worked: had.mins,
+            capped: had.capped,
             planned,
             to,
         });
@@ -175,16 +170,15 @@ impl Lumenna {
             let date: jiff::civil::Date = date.parse().map_err(|_| LumennaError::new(format!("'{date}' is not a day")))?;
             let mut edits = Vec::new();
             let mut moved = Vec::new();
+            let mut capped = Vec::new();
             for offer in offers(&snapshot, series, date, &now) {
                 let Some((target, year, _, title, _)) = offer.to else { continue };
-                let mut assign = edit::assign_task(&snapshot, offer.task, target, year)?;
-                if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                    && let Some(new) = transition.after.as_mut()
-                {
-                    new.planned_mins = Some(offer.planned - offer.worked);
+                let rest = Some(offer.planned - offer.worked);
+                edits.push(edit::assign_task_with(&snapshot, offer.task, target, year, |new| new.planned_mins = rest)?);
+                edits.push(edit::defer_sitting(&snapshot, offer.assignment, offer.year, &now)?);
+                if offer.capped {
+                    capped.push(crate::planning::capped_words(offer.worked));
                 }
-                edits.push(assign);
-                edits.push(edit::defer_sitting(&snapshot, offer.assignment, offer.year)?);
                 moved.push(format!("{} to {title}", offer.title));
             }
             if moved.is_empty() {
@@ -196,7 +190,7 @@ impl Lumenna {
             };
             let change = crate::reminders::answering(&snapshot, change, acks);
             store.apply_recorded(&change)?;
-            Ok(Change::of(&change))
+            Ok(capped.into_iter().fold(Change::of(&change), Change::note))
         })
     }
 }

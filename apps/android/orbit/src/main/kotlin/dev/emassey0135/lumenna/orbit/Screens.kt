@@ -1,11 +1,11 @@
 package dev.emassey0135.lumenna.orbit
 
+import dev.emassey0135.lumenna.rowKeys
 import dev.emassey0135.lumenna.name
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.actionLetter
 import dev.emassey0135.lumenna.app.commandLetter
-import dev.emassey0135.lumenna.app.dueLetter
 import dev.emassey0135.lumenna.app.ListShown
 import dev.emassey0135.lumenna.app.Asking
 import dev.emassey0135.lumenna.app.DueEvent
@@ -81,10 +81,7 @@ class HomeScreen : AppList() {
             Row(
                 entry.key,
                 lineWithState(line, entry.expanded),
-                open = {
-                    host.send(ShellEvent.Hold(Side.SIDEBAR, entry.key))
-                    host.send(ShellEvent.Key("open"))
-                },
+                open = { host.app.rowKeys(entry.key, Side.SIDEBAR).key("open") },
                 offered = entry.offered,
                 on = ActingOn.Held(Side.SIDEBAR, entry.key),
                 expanded = entry.expanded,
@@ -132,10 +129,7 @@ class PlaceScreen(override val place: Place, private val name: String) : AppList
             Row(
                 key,
                 line?.let { lineWithState(it, item.row.expanded) } ?: item.row.title,
-                open = {
-                    host.send(ShellEvent.Focus(key))
-                    host.send(ShellEvent.Key("open"))
-                },
+                open = { host.app.rowKeys(key).key("open") },
                 offered = list.offeredOf(item),
                 on = ActingOn.Row(key),
                 expanded = item.row.expanded,
@@ -202,10 +196,7 @@ class DayScreen : AppList(), ShowsPlace {
             Row(
                 key,
                 line?.let { lineWithState(it, item.expanded) }.orEmpty(),
-                open = {
-                    host.send(ShellEvent.Focus(key))
-                    host.send(ShellEvent.Key("open"))
-                },
+                open = { host.app.rowKeys(key).key("open") },
                 offered = item.offered,
                 on = ActingOn.Row(key),
                 expanded = item.expanded,
@@ -342,6 +333,8 @@ class RemindersScreen : AppList() {
 class DueScreen : AppList() {
     override val lands: Lands get() = Lands.SIDE
 
+    override val page: Boolean get() = true
+
     override val title: String get() = appWords.remindersDue
 
     override fun resumed() = host.send(ShellEvent.Due(DueEvent.LookBack))
@@ -359,9 +352,13 @@ class DueScreen : AppList() {
         })
     }
 
-    /** A button's letter presses it on the reminder in hand, as in its menu. */
+    /** A button's letter presses it on the reminder in hand, as in its menu; D, the delete key's, dismisses it. */
     override fun letter(letter: String): Boolean {
         val row = currentRow ?: return false
+        if (letter == "d") {
+            host.send(ShellEvent.Due(DueEvent.Dismiss(row.key)))
+            return true
+        }
         val command = buttonCommands(row.key).firstOrNull { it.letter == letter } ?: return false
         command.run()
         return true
@@ -371,7 +368,7 @@ class DueScreen : AppList() {
     private fun buttonCommands(id: String): List<Command> {
         val due = host.view.due.firstOrNull { it.id == id } ?: return emptyList()
         return due.buttons.map { button ->
-            val letter = dueLetter(button.id)
+            val letter = button.letter.ifEmpty { null }
             Command(host.withLetter(button.title, letter), letter) { host.send(ShellEvent.Due(DueEvent.Press(id, button.id))) }
         }
     }
@@ -387,6 +384,8 @@ class DueScreen : AppList() {
  * (`App::key_help_on`), over what the screen beneath it shows, its headings and keys a line each.
  */
 class KeyHelpScreen : AppList() {
+    override val page: Boolean get() = true
+
     override val title: String get() = help().title
 
     override fun rows(): List<Row> = help().lines.mapIndexed { index, text -> Row(index.toString(), text) }
@@ -396,6 +395,8 @@ class KeyHelpScreen : AppList() {
 
 /** About: the core's lines (`ShellWords::about_lines`), a line each, as Key Help is a list. */
 class AboutScreen : AppList() {
+    override val page: Boolean get() = true
+
     override val title: String get() = titleOf("about")
 
     override fun rows(): List<Row> = appWords.aboutLines.mapIndexed { index, text -> Row(index.toString(), text) }
@@ -405,7 +406,10 @@ class AboutScreen : AppList() {
 class ProposalScreen : AppList() {
     override val title: String get() = host.view.proposal?.words?.title.orEmpty()
 
-    override fun openedAs(): Opened = Opened.Dialog
+    override val saidAsDialog: Boolean get() = true
+
+    // Until the changes have come there is nothing to say of them.
+    override fun loaded(view: ViewModel): Boolean = view.proposal?.ready == true
 
     override fun stands(view: ViewModel): Boolean = view.proposal != null
 

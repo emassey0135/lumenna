@@ -250,14 +250,10 @@ impl std::fmt::Display for DateSpec {
     /// resolution is the part worth confirming — so a caller says both: *"next friday, that
     /// is the fifteenth of May"*.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const MONTHS: [&str; 12] = [
-            "January", "February", "March", "April", "May", "June", "July", "August",
-            "September", "October", "November", "December",
-        ];
         match self {
             Self::On(date) => write!(f, "{date}"),
             Self::MonthDay { month, day } => {
-                match MONTHS.get((*month as usize).wrapping_sub(1)) {
+                match super::month_name(*month) {
                     Some(name) => write!(f, "{name} {day}"),
                     None => write!(f, "{month}/{day}"),
                 }

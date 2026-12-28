@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
+use lumenna_app::speech::{self, Formats as _};
 use lumenna_host::Lumenna;
 use lumenna_host::rpc::{AppSession, Notify};
 use lumenna_records::{LumennaError, Syntax};
@@ -139,32 +140,25 @@ impl Shell for Notifying {
     }
 }
 
-/// Times and dates in English, as `lum` writes them: "2:30 PM" or "14:30", "Tuesday 20
-/// October".
+/// The client's locale: the core's own English, in the clock it last asked for.
 #[derive(Default)]
 struct English {
     twenty_four: AtomicBool,
 }
 
-const MONTHS: [&str; 12] =
-    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+impl English {
+    fn formats(&self) -> speech::English {
+        speech::English { twelve_hour: !self.twenty_four.load(Ordering::Relaxed) }
+    }
+}
 
 impl Locale for English {
     fn time(&self, hour: i8, minute: i8) -> String {
-        if self.twenty_four.load(Ordering::Relaxed) {
-            return format!("{hour:02}:{minute:02}");
-        }
-        let twelve = match hour % 12 {
-            0 => 12,
-            h => h,
-        };
-        format!("{twelve}:{minute:02} {}", if hour < 12 { "AM" } else { "PM" })
+        self.formats().time(hour, minute)
     }
 
     fn date(&self, year: i16, month: i8, day: i8, with_year: bool) -> String {
-        let weekday = jiff::civil::Date::new(year, month, day).map(|d| format!("{:?} ", d.weekday())).unwrap_or_default();
-        let name = usize::try_from(month - 1).ok().and_then(|m| MONTHS.get(m)).copied().unwrap_or_default();
-        if with_year { format!("{weekday}{day} {name} {year}") } else { format!("{weekday}{day} {name}") }
+        self.formats().date(year, month, day, with_year)
     }
 }
 

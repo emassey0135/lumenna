@@ -18,9 +18,6 @@ import proposals  # noqa: F401 - Replan from now's and Plan the day's screen
 import tasks
 
 
-#: A block form's yes-or-no fields, as a choice.
-
-
 # ---------------------------------------------------------------------------------------
 # The planner
 # ---------------------------------------------------------------------------------------
@@ -138,7 +135,7 @@ def blocks(session: Session) -> str:
             context=lambda rows: actions.commands(session, rows),
             app=lambda: tasks.place_commands(session),
             bar=(L.PlaceBlocks(), False),
-            empty=empty_then(lambda: tasks.readback(session), L.press_to_add(L.command_letter("new-block"))),
+            empty=empty_then(session, lambda: tasks.readback(session), "new-block"),
             app_title=L.menu_of(L.place_title(L.PlaceBlocks())),
             focus=lambda: session.view().focus,
         )

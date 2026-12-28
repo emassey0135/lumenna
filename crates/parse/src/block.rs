@@ -44,30 +44,36 @@ pub fn parse_block_line(text: &str) -> Option<Result<BlockLine, String>> {
     if !is_block_line(text) {
         return None;
     }
-    let tokens = words(text);
-    Some(read(text, &tokens))
+    Some(read(text, words(text)))
 }
 
-fn read(text: &str, tokens: &[Word]) -> Result<BlockLine, String> {
+fn read(text: &str, mut tokens: Vec<Word>) -> Result<BlockLine, String> {
     // The name: quoted, or the words before the first that says when.
     let (title, mut index) = match text[tokens[1].start..].strip_prefix('"') {
         Some(rest) => {
             let close = rest.find('"').ok_or("the block's name has no closing quote")?;
             let end = tokens[1].start + 1 + close;
-            let next = tokens.iter().position(|w| w.start > end).unwrap_or(tokens.len());
-            (text[tokens[1].start + 1..end].trim().to_owned(), next)
+            let title = text[tokens[1].start + 1..end].trim().to_owned();
+            // Split again from the quote, so a word attached to it is read as one.
+            tokens = words(&text[end + 1..]);
+            for word in &mut tokens {
+                word.start += end + 1;
+                word.end += end + 1;
+            }
+            (title, 0)
         }
         None => {
             // At least its first word, so "Weekly review" is a name, not a repetition; a line
             // whose first word says when has no name.
-            if starts_a_part(tokens, 1) && range(tokens, 1).is_some() {
+            if starts_a_part(&tokens, 1) && range(&tokens, 1).is_some() {
                 return Err("a block needs a name, such as block Deep work 9-11am".to_owned());
             }
-            let first = (2..tokens.len()).find(|&i| starts_a_part(tokens, i)).unwrap_or(tokens.len());
+            let first = (2..tokens.len()).find(|&i| starts_a_part(&tokens, i)).unwrap_or(tokens.len());
             let title = text[tokens[1].start..tokens[first - 1].end].trim().to_owned();
             (title, first)
         }
     };
+    let tokens = tokens.as_slice();
     if title.is_empty() {
         return Err("a block needs a name, such as block Deep work 9-11am".to_owned());
     }
@@ -145,9 +151,11 @@ fn meridiem(text: &str) -> Option<&'static str> {
     }
 }
 
-/// Minutes from `start` to `end` the same day; none if it does not come after.
+/// Minutes from `start` to `end` the same day, midnight being its end; none if it does not come
+/// after.
 fn length(start: civil::Time, end: civil::Time) -> Option<u32> {
-    let minutes = lumenna_core::time::minutes_of_day(end) - lumenna_core::time::minutes_of_day(start);
+    let end = if end == civil::Time::midnight() { 24 * 60 } else { lumenna_core::time::minutes_of_day(end) };
+    let minutes = end - lumenna_core::time::minutes_of_day(start);
     u32::try_from(minutes).ok().filter(|m| *m > 0)
 }
 
@@ -176,6 +184,22 @@ mod tests {
         assert_eq!(read("block Standup 9 to 9:15am").minutes, 15);
         assert_eq!(read("block Reading 8pm for 45minutes").minutes, 45, "a length reads as a task's estimate does");
         assert_eq!(read("block Walk 7am for 1hour").minutes, 60);
+    }
+
+    #[test]
+    fn a_word_attached_to_the_names_closing_quote_is_read_and_never_dropped() {
+        let focus = read(r#"block "Focus"tomorrow 9-11am"#);
+        assert_eq!((focus.title.as_str(), focus.date.as_deref(), focus.minutes), ("Focus", Some("tomorrow"), 120));
+        let refused = parse_block_line(r#"block "Focus"purple 9-11am"#).unwrap().unwrap_err();
+        assert!(refused.contains("'purple 9-11am'"), "{refused}");
+    }
+
+    #[test]
+    fn a_block_may_run_until_midnight() {
+        for line in ["block Reading 10pm-12am", "block Reading 10pm to midnight", "block Reading 22:00-00:00"] {
+            let reading = read(line);
+            assert_eq!((reading.start, reading.minutes), (civil::time(22, 0, 0, 0), 120), "{line}");
+        }
     }
 
     #[test]

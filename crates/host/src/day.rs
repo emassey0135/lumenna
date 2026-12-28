@@ -10,7 +10,7 @@ use lumenna_core::model::ExceptionAction;
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
-use crate::types::Change;
+use crate::types::{Announced, Change};
 use crate::words::count_line;
 use crate::{Lumenna, repaired, resolve};
 
@@ -177,12 +177,14 @@ impl Lumenna {
     ///
     /// If either cannot be found, or nothing is left to carry.
     pub fn carry_forward(&self, assignment: &str, block: &str) -> Result<Change> {
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let id = resolve::assignment_id(&snapshot, assignment)?;
             let sitting = snapshot.assignments.get(&id).ok_or_else(|| LumennaError::new("that sitting is not here"))?.clone();
-            let left = sitting.planned_mins.unwrap_or(0).saturating_sub(sitting.accumulated_mins);
+            let had = edit::time_had(&snapshot, &sitting, now.timestamp());
+            let left = sitting.planned_mins.unwrap_or(0).saturating_sub(had.mins);
             if left == 0 {
                 return Err(LumennaError::new("nothing is left of it to carry"));
             }
@@ -194,17 +196,8 @@ impl Lumenna {
                 .split_once('@')
                 .and_then(|(_, d)| d.parse().ok())
                 .unwrap_or(series.start_date);
-            let (target, target_year) = if series.is_recurring() {
-                (lumenna_core::model::BlockRef::Occurrence(series_id, day), day.year())
-            } else {
-                (lumenna_core::model::BlockRef::OneOff(series_id), series.start_date.year())
-            };
-            let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
-            if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
-                && let Some(new) = transition.after.as_mut()
-            {
-                new.planned_mins = Some(left);
-            }
+            let (target, target_year) = series.place(day);
+            let assign = edit::assign_task_with(&snapshot, sitting.task_id, target, target_year, |new| new.planned_mins = Some(left))?;
             let title = snapshot.tasks.get(&sitting.task_id).map(|t| t.title.clone()).unwrap_or_default();
             // Terse leaves out how long is left, which the carry offer said already.
             let said = if snapshot.settings.verbosity == lumenna_core::model::Verbosity::Terse {
@@ -214,10 +207,11 @@ impl Lumenna {
             };
             let change = merged(
                 said,
-                vec![assign, edit::defer_sitting(&snapshot, id, year)?],
+                vec![assign, edit::defer_sitting(&snapshot, id, year, &now)?],
             );
             store.apply_recorded(&change)?;
-            Ok(Change::of(&change))
+            let carried = Change::of(&change);
+            Ok(if had.capped { carried.note(crate::planning::capped_words(had.mins)) } else { carried })
         })
     }
 }
