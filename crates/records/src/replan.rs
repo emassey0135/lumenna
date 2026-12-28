@@ -308,11 +308,7 @@ fn other_options(
             continue;
         }
         let name = title(snapshot, occurrence.series_id);
-        let block = snapshot.series.get(&occurrence.series_id);
-        let reference = match block {
-            Some(series) if series.is_recurring() => lumenna_core::model::BlockRef::Occurrence(occurrence.series_id, occurrence.date),
-            _ => lumenna_core::model::BlockRef::OneOff(occurrence.series_id),
-        };
+        let reference = snapshot.occurrence_ref(occurrence);
         let planned = snapshot
             .assignments
             .values()

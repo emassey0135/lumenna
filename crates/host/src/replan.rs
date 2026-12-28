@@ -10,7 +10,7 @@
 
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
-use lumenna_core::model::{BlockRef, ExceptionAction};
+use lumenna_core::model::ExceptionAction;
 
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -162,11 +162,7 @@ impl Lumenna {
                             let series_id = resolve::series_id(&snapshot, series)?;
                             let block = snapshot.series.get(&series_id).ok_or_else(stale)?;
                             let date: jiff::civil::Date = date.parse().map_err(|_| stale())?;
-                            let (target, target_year) = if block.is_recurring() {
-                                (BlockRef::Occurrence(series_id, date), date.year())
-                            } else {
-                                (BlockRef::OneOff(series_id), block.start_date.year())
-                            };
+                            let (target, target_year) = block.place(date);
                             let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
                             if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
                                 && let Some(new) = transition.after.as_mut()
@@ -194,11 +190,7 @@ impl Lumenna {
                             let series_id = resolve::series_id(&snapshot, series)?;
                             let block = snapshot.series.get(&series_id).ok_or_else(stale)?;
                             let date: jiff::civil::Date = date.parse().map_err(|_| stale())?;
-                            let (target, target_year) = if block.is_recurring() {
-                                (BlockRef::Occurrence(series_id, date), date.year())
-                            } else {
-                                (BlockRef::OneOff(series_id), block.start_date.year())
-                            };
+                            let (target, target_year) = block.place(date);
                             let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
                             if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
                                 && let Some(new) = transition.after.as_mut()

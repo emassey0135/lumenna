@@ -140,10 +140,6 @@ pub fn propose_reflow(
         pins.iter().filter_map(|p| if let Pin::KeepSitting(a) = p { Some(*a) } else { None }).collect();
     let mut occurrences: Vec<Occurrence> = snapshot.day(day)?;
     occurrences.sort_by_key(|o| (o.start_time, o.series_id));
-    let reference = |o: &Occurrence| match snapshot.series.get(&o.series_id) {
-        Some(series) if series.is_recurring() => BlockRef::Occurrence(o.series_id, o.date),
-        _ => BlockRef::OneOff(o.series_id),
-    };
 
     // The block under way, if any: started, not yet over.
     let current = occurrences
@@ -162,7 +158,7 @@ pub fn propose_reflow(
         let to_come: BTreeMap<BlockRef, (i64, SeriesId)> = occurrences
             .iter()
             .filter(|o| minutes(o.start_time) + i64::from(o.duration_mins) > now)
-            .map(|o| (reference(o), (minutes(o.start_time), o.series_id)))
+            .map(|o| (snapshot.occurrence_ref(o), (minutes(o.start_time), o.series_id)))
             .collect();
         // Sittings not begun, in blocks not over: the most demanding first, then the latest.
         let mut candidates: Vec<(&crate::model::BlockAssignment, &crate::model::Task, i64, SeriesId)> = snapshot
@@ -203,7 +199,7 @@ pub fn propose_reflow(
             continue;
         }
         let available = finish - start.max(now);
-        let block = reference(occurrence);
+        let block = snapshot.occurrence_ref(occurrence);
         let mut sittings: Vec<_> = snapshot
             .assignments
             .values()

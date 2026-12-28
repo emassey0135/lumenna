@@ -33,19 +33,10 @@ pub(crate) struct Offer {
     pub to: Option<(BlockRef, i16, jiff::civil::Date, String, u32)>,
 }
 
-fn reference(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date) -> Option<(BlockRef, i16)> {
-    let block = snapshot.series.get(&series)?;
-    Some(if block.is_recurring() {
-        (BlockRef::Occurrence(series, date), date.year())
-    } else {
-        (BlockRef::OneOff(series), block.start_date.year())
-    })
-}
-
 /// The sittings of `series` on `date` left short with their tasks open, each with the first
 /// later block within a week whose filter admits its task.
 pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::Date, now: &ZonedDateTime) -> Vec<Offer> {
-    let Some((block, year)) = reference(snapshot, series, date) else { return Vec::new() };
+    let Some((block, year)) = snapshot.series.get(&series).map(|s| s.place(date)) else { return Vec::new() };
     let facts = snapshot.facts();
     let cx = Context::new(snapshot, now);
     let ends = snapshot
@@ -93,7 +84,7 @@ pub(crate) fn offers(snapshot: &Snapshot, series: SeriesId, date: jiff::civil::D
                 })
             })
             .and_then(|o| {
-                let (target, year) = reference(snapshot, o.series_id, o.date)?;
+                let (target, year) = snapshot.series.get(&o.series_id)?.place(o.date);
                 let room = lumenna_core::suggestions::remaining(snapshot, target, o.duration_mins);
                 let title = snapshot.series.get(&o.series_id).map(|s| s.title.clone()).unwrap_or_default();
                 Some((target, year, o.date, title, left.saturating_sub(room)))

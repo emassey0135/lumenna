@@ -125,10 +125,7 @@ pub fn propose_day(
         } else {
             occurrence.duration_mins
         };
-        let block = match snapshot.series.get(&occurrence.series_id) {
-            Some(series) if series.is_recurring() => BlockRef::Occurrence(occurrence.series_id, occurrence.date),
-            _ => BlockRef::OneOff(occurrence.series_id),
-        };
+        let block = snapshot.occurrence_ref(occurrence);
         let already = occurrence.duration_mins - remaining(snapshot, block, occurrence.duration_mins);
         let left = usable.saturating_sub(already);
         if left >= SHORTEST_SITTING {

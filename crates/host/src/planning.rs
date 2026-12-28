@@ -3,7 +3,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
-use lumenna_core::model::{AssignmentStatus, BlockKind, BlockRef, BlockSeries, ExceptionAction};
+use lumenna_core::model::{AssignmentStatus, BlockKind, BlockSeries, ExceptionAction};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
@@ -437,14 +437,8 @@ impl Lumenna {
             let series =
                 snapshot.series.get(&series_id).ok_or(EditError::NotFound { kind: "block" })?;
 
-            // A one-off block's assignments name only the series, so that moving the block
-            // carries them with it. A repeating block's name the day, and are sharded
-            // by it; a one-off's follow the series' year.
-            let (block_ref, year, day) = if series.is_recurring() {
-                (BlockRef::Occurrence(series_id, day), day.year(), day)
-            } else {
-                (BlockRef::OneOff(series_id), series.start_date.year(), series.start_date)
-            };
+            let (block_ref, year) = series.place(day);
+            let day = block_ref.date().unwrap_or(series.start_date);
 
             let mut change = edit::assign_task(&snapshot, task_id, block_ref, year)?;
             if let Some(minutes) = minutes

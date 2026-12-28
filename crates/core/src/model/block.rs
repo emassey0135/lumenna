@@ -144,6 +144,13 @@ impl BlockSeries {
     pub const fn reference(&self, date: civil::Date) -> BlockRef {
         if self.is_recurring() { BlockRef::Occurrence(self.id, date) } else { BlockRef::OneOff(self.id) }
     }
+
+    /// [`reference`](Self::reference), and the year whose document such a sitting lives in: its
+    /// day's for a repeating block, the block's own for a one-off.
+    #[must_use]
+    pub fn place(&self, date: civil::Date) -> (BlockRef, i16) {
+        (self.reference(date), if self.is_recurring() { date.year() } else { self.start_date.year() })
+    }
 }
 
 /// A preset that seeds [`BlockFlags`].

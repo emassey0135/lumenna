@@ -464,11 +464,7 @@ pub fn firings(
         // Work left short is offered on at the end: with the first reminder at or after the
         // end, or, without one, by a firing of its own then. A scheduling device arms it from
         // the sittings as they stand, and re-arms as they change.
-        let reference = if series.is_recurring() {
-            crate::model::BlockRef::Occurrence(occurrence.series_id, occurrence.date)
-        } else {
-            crate::model::BlockRef::OneOff(occurrence.series_id)
-        };
+        let reference = occurrence.block_ref(series);
         let mut carry = series.flags.accepts_tasks && falls_short(snapshot, &facts, reference, end);
         // The earliest reminder at or after the end carries it, whatever order they were made
         // in: "at end" before "10m after end", never the other way round.

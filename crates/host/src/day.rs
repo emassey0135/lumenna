@@ -183,11 +183,7 @@ impl Lumenna {
                 .split_once('@')
                 .and_then(|(_, d)| d.parse().ok())
                 .unwrap_or(series.start_date);
-            let (target, target_year) = if series.is_recurring() {
-                (lumenna_core::model::BlockRef::Occurrence(series_id, day), day.year())
-            } else {
-                (lumenna_core::model::BlockRef::OneOff(series_id), series.start_date.year())
-            };
+            let (target, target_year) = series.place(day);
             let mut assign = edit::assign_task(&snapshot, sitting.task_id, target, target_year)?;
             if let Some(edit::Change::Assignment { transition, .. }) = assign.changes.first_mut()
                 && let Some(new) = transition.after.as_mut()

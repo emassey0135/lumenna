@@ -433,6 +433,15 @@ impl Snapshot {
         self.block_date(assignment.block_ref)
     }
 
+    /// How a sitting refers to an occurrence: a day of a repeating block, or a one-off block
+    /// itself. See [`BlockSeries::reference`](crate::model::BlockSeries::reference).
+    #[must_use]
+    pub fn occurrence_ref(&self, occurrence: &crate::recur::Occurrence) -> crate::model::BlockRef {
+        self.series
+            .get(&occurrence.series_id)
+            .map_or(crate::model::BlockRef::OneOff(occurrence.series_id), |series| occurrence.block_ref(series))
+    }
+
     /// The day a block falls on: its own date for a recurring block's occurrence, the series'
     /// for a one-off — unknown if that series is not loaded. The one place a sitting's day is
     /// worked out.

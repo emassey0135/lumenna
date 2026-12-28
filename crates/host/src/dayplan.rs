@@ -3,7 +3,7 @@
 
 
 use lumenna_core::edit::{self, Edit};
-use lumenna_core::model::{AssignmentStatus, BlockRef};
+use lumenna_core::model::AssignmentStatus;
 
 use crate::error::{LumennaError, Result};
 use crate::replan::{TimeStyle, now_or};
@@ -82,11 +82,7 @@ impl Lumenna {
                 let block = snapshot.series.get(&series_id).ok_or_else(|| stale("a block is gone"))?;
                 let day: jiff::civil::Date =
                     day.parse().map_err(|_| LumennaError::new(format!("'{day}' is not a day")))?;
-                let (target, year) = if block.is_recurring() {
-                    (BlockRef::Occurrence(series_id, day), day.year())
-                } else {
-                    (BlockRef::OneOff(series_id), block.start_date.year())
-                };
+                let (target, year) = block.place(day);
                 // A sitting already worked there is no obstacle: a task takes as many as it needs.
                 if snapshot
                     .assignments

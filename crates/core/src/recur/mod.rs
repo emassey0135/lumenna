@@ -343,18 +343,10 @@ pub struct Occurrence {
 }
 
 impl Occurrence {
-    /// How an assignment refers to this occurrence.
-    ///
-    /// A one-off block's assignments name the series alone, so that moving the block
-    /// carries them with it. A recurring block's occurrence has no identifier of its own
-    /// until it is excepted, so it is named by series and date.
+    /// How a sitting refers to this occurrence of `series`. See [`BlockSeries::reference`].
     #[must_use]
-    pub fn block_ref(&self, series: &BlockSeries) -> crate::model::BlockRef {
-        if series.is_recurring() {
-            crate::model::BlockRef::Occurrence(self.series_id, self.date)
-        } else {
-            crate::model::BlockRef::OneOff(self.series_id)
-        }
+    pub const fn block_ref(&self, series: &BlockSeries) -> crate::model::BlockRef {
+        series.reference(self.date)
     }
 
     /// When it ends, as a civil time. Wraps past midnight for a block that runs over.
