@@ -20,6 +20,8 @@ struct Flow {
     lumenna: Lumenna,
     /// The row in hand on the reader: its screen, id and index.
     focused: Option<(ScreenId, u32, usize)>,
+    /// How many turns a test has made up, each later than any of the app's.
+    turns: u32,
     _dir: tempfile::TempDir,
 }
 
@@ -46,7 +48,7 @@ impl Flow {
         reader.behind = behind;
         let mut ui = Ui::new();
         ui.start(&mut reader, &mut lumenna, HomeScreen::default()).expect("the screens start");
-        let mut flow = Self { reader, ui, lumenna, focused: None, _dir: dir };
+        let mut flow = Self { reader, ui, lumenna, focused: None, turns: 0, _dir: dir };
         flow.settle();
         flow
     }
@@ -249,6 +251,7 @@ impl Flow {
     /// The app's next turn as it would come, but with `change` made to its view: what only another
     /// device, or a sync, would bring.
     fn turn(&mut self, change: impl FnOnce(&mut lumenna_app::ViewModel)) {
+        self.turns += 1;
         let mut view = self.lumenna.app.view();
         change(&mut view);
         let (lines, described) = (self.lumenna.app.lines(), self.lumenna.app.screen_view());
@@ -261,7 +264,7 @@ impl Flow {
             files: Vec::new(),
             notices: Vec::new(),
             background: None,
-            seq: u32::MAX / 2,
+            seq: u32::MAX / 2 + self.turns,
         };
         self.ui.sender().send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui));
         self.settle();
@@ -695,6 +698,7 @@ fn a_device_can_be_paired_after_another_without_leaving_the_devices() {
     flow.settle();
     assert!(flow.lumenna.view.devices.as_ref().is_some_and(|d| d.pairing.is_none()));
     let label = flow.lumenna.view.devices.as_ref().expect("the devices").words.their_code.clone();
+    assert!(flow.reader.uncontracted.iter().any(|line| line.starts_with(&label)), "a code is typed a letter at a time");
     let code = flow.top().controls.iter().map(|c| (c.id, c.label.clone())).chain(flow.top().rows.clone()).find(|(_, row)| row.starts_with(&label)).expect("the code's field");
     let screen = flow.top().id;
     flow.reader.texts.insert((screen.0, code.0), "ab12".to_owned());
@@ -1400,4 +1404,84 @@ fn a_sittings_letter_and_menu_reach_its_task() {
     flow.focus("Draft");
     flow.key(Key::space('c'));
     assert_eq!(open(&flow), 1, "and not done, by its letter");
+}
+
+/// The devices screen, a pairing on it as `change` leaves it: no test looks on the network, where it
+/// could meet a person's own.
+fn pairing_as(flow: &mut Flow, change: impl Fn(&mut lumenna_app::network::PairingView)) {
+    flow.turn(|view| {
+        let devices = view.devices.as_mut().expect("the devices are shown");
+        let pairing = devices.pairing.as_mut().expect("a pairing is open");
+        (pairing.running, pairing.waiting) = (true, true);
+        change(pairing);
+        devices.pairing_status.clone_from(&pairing.status);
+    });
+}
+
+#[test]
+fn a_device_is_found_or_waited_for_and_one_way_goes_over_to_the_other() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    let at = |flow: &Flow, row: &str| flow.rows().iter().position(|r| r.starts_with(row));
+    let (find, wait) = ("Find a device on this network", "Wait with a code");
+    assert!(at(&flow, find).expect("Find") < at(&flow, wait).expect("Wait"), "{:?}", flow.rows());
+    pairing_as(&mut flow, |pairing| {
+        pairing.finding = true;
+        pairing.status = "Looking for a device on this network.".to_owned();
+    });
+    assert!(at(&flow, find).is_none() && at(&flow, wait).is_some() && at(&flow, "Looking for").is_some(), "{:?}", flow.rows());
+    let code = "bcdf-gjkm-npqr-tvwx-yzbc-dfgj";
+    pairing_as(&mut flow, |pairing| {
+        pairing.mine = Some(code.to_owned());
+        pairing.mine_line = Some(format!("This device's code: {code}"));
+    });
+    assert!(at(&flow, find).is_some() && at(&flow, wait).is_none(), "{:?}", flow.rows());
+    // The code alone, to read a letter at a time.
+    flow.enter("This device's code");
+    assert_eq!((flow.top().kind, flow.top().title.as_str()), (Kind::Document, code));
+}
+
+#[test]
+fn words_that_come_again_are_asked_again_and_an_answer_goes_only_to_its_own() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    let ask = |flow: &mut Flow, words: &str| {
+        pairing_as(flow, |pairing| {
+            pairing.words = Some(words.split(' ').map(str::to_owned).collect());
+            pairing.question = Some(words.to_owned());
+        });
+    };
+    let asked = |flow: &Flow| flow.reader.stack.iter().filter(|screen| screen.kind == Kind::Ask).map(|screen| screen.title.clone()).collect::<Vec<_>>();
+    ask(&mut flow, "apple river stone");
+    ask(&mut flow, "apple river stone");
+    assert_eq!(asked(&flow), ["apple river stone"], "once, however often it is drawn");
+    ask(&mut flow, "cloud lamp tiger");
+    assert_eq!(asked(&flow), ["apple river stone", "cloud lamp tiger"]);
+    // The first, answered late: nothing is said of the second.
+    let first = flow.reader.stack.iter().find(|screen| screen.kind == Kind::Ask).expect("the first").id;
+    flow.reader.stack.retain(|screen| screen.id != first);
+    let agreed = |flow: &Flow| {
+        let devices = flow.lumenna.app.view().devices.expect("the devices");
+        devices.pairing.expect("a pairing").status == devices.words.finishing
+    };
+    flow.event(Event::Answered { screen: first, id: 0, value: 1 });
+    flow.settle();
+    assert!(!agreed(&flow));
+    flow.confirm();
+    assert!(agreed(&flow), "the second, answered");
+}
+
+#[test]
+fn a_letter_of_the_devices_screens_buttons_presses_it_from_any_row() {
+    let mut flow = Flow::start();
+    flow.enter("Settings");
+    flow.enter("Devices");
+    // Sync Now's, with nothing paired: pairing's own would look on the network the test is on.
+    flow.reader.said.clear();
+    flow.focus("Pair a device");
+    flow.key(Key::space('n'));
+    flow.settle();
+    assert!(flow.reader.said.iter().any(|said| said.starts_with("Syncing")), "{:?}", flow.reader.said);
 }

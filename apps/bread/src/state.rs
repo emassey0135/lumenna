@@ -85,8 +85,8 @@ pub struct Lumenna {
     /// Whether the proposal and a reminder list are shown.
     pub proposal_shown: bool,
     pub reminders_shown: bool,
-    /// Whether pairing's words have been asked about, until they are answered.
-    pub words_asked: bool,
+    /// The words pairing last asked about: others, after a no here or there, are asked again.
+    pub words_asked: Option<Vec<String>>,
     /// Reminders due already shown, by id.
     pub notified: Vec<String>,
     /// The questions a reminder due asked that are not answered yet.
@@ -151,7 +151,7 @@ impl Lumenna {
             settings_open: 0,
             proposal_shown: false,
             reminders_shown: false,
-            words_asked: false,
+            words_asked: None,
             notified: Vec::new(),
             questions: Vec::new(),
             questions_asked: 0,

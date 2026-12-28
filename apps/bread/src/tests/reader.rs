@@ -52,6 +52,8 @@ pub struct Reader {
     pub system: Vec<SystemDialog>,
     /// What the person typed or chose in a form's controls and in a line, by control.
     pub texts: HashMap<(u32, u32), String>,
+    /// The lines typed a letter at a time whatever braille the person types, by label.
+    pub uncontracted: Vec<String>,
     pub choices: HashMap<(u32, u32), usize>,
     pub toggles: HashMap<(u32, u32), bool>,
     pub value: String,
@@ -178,7 +180,10 @@ impl Native for Reader {
     fn toggle(&self, screen: ScreenId, id: u32) -> Result<bool> {
         Ok(self.toggles.get(&(screen.0, id)).copied().unwrap_or(false))
     }
-    fn add_text(&mut self, screen: ScreenId, id: u32, label: &str, value: &str, _flags: TextFlags) -> Result<()> {
+    fn add_text(&mut self, screen: ScreenId, id: u32, label: &str, value: &str, flags: TextFlags) -> Result<()> {
+        if flags.uncontracted {
+            self.uncontracted.push(label.to_owned());
+        }
         self.texts.insert((screen.0, id), value.to_owned());
         self.control(screen, id, "line", label);
         Ok(())
