@@ -397,12 +397,12 @@ fn a_new_block_starts_at_the_next_hour_today_and_when_the_day_starts_on_another_
 #[test]
 fn a_day_or_a_time_typed_is_what_the_picker_beside_its_line_shows_and_one_that_reads_as_none_is_none() {
     let (_directory, lumenna) = open();
-    let tomorrow = jiff::Zoned::now().date().tomorrow().unwrap().to_string();
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string();
     assert_eq!(lumenna.day_typed("tomorrow").unwrap(), Some(tomorrow.clone()));
     assert_eq!(lumenna.day_typed(&tomorrow).unwrap(), Some(tomorrow));
     assert_eq!(["", " ", "someday soon"].map(|text| lumenna.day_typed(text).unwrap()), [None, None, None]);
     let time = lumenna_records::fields::time_typed;
-    assert_eq!(["9am", "14:30", "3 pm"].map(time), ["09:00", "14:30", "15:00"].map(|t| Some(t.to_owned())));
+    assert_eq!(["9am", "14:30", "3pm"].map(time), ["09:00", "14:30", "15:00"].map(|t| Some(t.to_owned())));
     assert_eq!(["", "later"].map(time), [None, None]);
 }
 

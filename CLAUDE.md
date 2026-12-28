@@ -134,8 +134,8 @@ crosses the FFI.
   `length_question` what the apps' own commands ask. A field marked `one_day` is what one day of
   a repeating block can change. A new block starts at `new_block_start(date)`. A day or a time a
   client offers its own picker for (`FieldKind::Date`/`Time`, a time setting, a question whose
-  `Asking::day` is set) keeps the line first, the picker beside it filling it (ISO, `HH:MM`);
-  what the picker says where the platform's control does not is `picker_words()`. A pick and a
+  `Asking::day` is set) keeps the line first, the picker beside it filling it (ISO, `HH:MM`)
+  and showing what is typed in the line, read by `Device::day_typed` and `time_typed`; what the picker says where the platform's control does not is `picker_words()`. A pick and a
   text question name their button (`yes`); "OK" is never the answer. A mnemonic or access key is
   the platform's to add; the words are not.
 - **Each action has a `sentence` and a `primary`.** Capitals follow the platform: Title
