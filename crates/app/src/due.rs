@@ -11,7 +11,7 @@ use lumenna_records::{ActionKind, LumennaError};
 use lumenna_records::reminders::{DueReminder, DueReminders, ReminderFiring};
 use serde::{Deserialize, Serialize};
 
-use crate::host::HostRequest;
+use crate::host::{For, HostRequest};
 use crate::model::Screen;
 use crate::{Effect, Event, Lumenna, host, proposal, refused, say, write};
 
@@ -135,6 +135,10 @@ pub struct DueButton {
     pub id: String,
     /// Its name, the core's, in the shell's capitals.
     pub title: String,
+    /// Its letter on a braille device (`braille::due_letter`); empty for Dismiss, which is the
+    /// delete keys'.
+    #[serde(default)]
+    pub letter: String,
     /// What a notification's own button says once done, where the app is not there to say the
     /// write's own sentence: empty for Replan, which opens a screen.
     pub said: String,
@@ -149,7 +153,12 @@ fn buttons(
     dismiss: &str,
     snooze: Option<&String>,
 ) -> Vec<DueButton> {
-    let button = |id: &str, title: &str, said: String| DueButton { id: id.to_owned(), title: title.to_owned(), said };
+    let button = |id: &str, title: &str, said: String| DueButton {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        letter: crate::braille::due_letter(id).unwrap_or_default().to_owned(),
+        said,
+    };
     let snoozed = format!("Snoozed for {}", lumenna_records::words::duration(lumenna_records::reminders::SNOOZE_MINS));
     carry
         .map(|title| button("carry", title, String::new()))
@@ -289,13 +298,11 @@ impl Lumenna {
     /// not. A second press meanwhile does nothing.
     fn deal(&self, id: &str, button: &str, model: &mut Screen) -> Command<Effect, Event> {
         let Some(item) = model.due.iter().find(|d| d.id == id).cloned() else { return Command::done() };
-        if model.dealing.iter().any(|(_, dealing)| dealing == id) {
+        if model.sending(|what| matches!(what, For::Due(dealing) if dealing == id)) {
             return Command::done();
         }
         let firings = item.firings.iter().map(Into::into).collect();
-        let (number, sent) = write(model, HostRequest::AnswerReminder { button: button.to_owned(), firings }, None);
-        model.dealing.push((number, item.id));
-        sent
+        write(model, HostRequest::AnswerReminder { button: button.to_owned(), firings }, For::Due(item.id)).1
     }
 
     pub(crate) fn due(&self, event: DueEvent, model: &mut Screen) -> Command<Effect, Event> {
@@ -369,7 +376,7 @@ impl Lumenna {
     ) -> Command<Effect, Event> {
         model.looking = false;
         if let Some(store) = store {
-            model.store = Some(store);
+            model.take(store);
             model.drop_acknowledged();
             model.settle();
         }

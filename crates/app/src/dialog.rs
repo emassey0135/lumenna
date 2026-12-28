@@ -228,6 +228,34 @@ pub fn control_event(sends: &ControlSends, value: &str, how: ControlMove) -> Vec
     }
 }
 
+/// What `control` holds as it is shown, as [`control_event`] is given it: a line's text, a choice's or
+/// a list's option by its id, a check's `true` or `false`; empty for a button and a line to read.
+#[must_use]
+pub fn holds(control: &ControlShown) -> String {
+    match control.kind {
+        ControlType::Line | ControlType::Lines => control.value.clone(),
+        ControlType::Choice | ControlType::List => {
+            let chosen = control.selected.and_then(|at| control.options.get(at as usize));
+            chosen.map(|option| option.id.clone()).unwrap_or_default()
+        }
+        ControlType::Check => control.checked.to_string(),
+        ControlType::Button | ControlType::Text => String::new(),
+    }
+}
+
+/// The control whose value the button `key` of `dialog` sends, by its key: a question's line for
+/// its button, a pick's list for its own, quick add's line for Add. None for a button sending
+/// nothing but itself, which is pressed with no value.
+#[must_use]
+pub fn takes(dialog: &DialogShown, key: &str) -> Option<String> {
+    let button = dialog.controls.iter().find(|control| control.key == key && control.kind == ControlType::Button)?;
+    if !matches!(button.sends, ControlSends::Answer | ControlSends::Pick | ControlSends::QuickAdd) {
+        return None;
+    }
+    let held = dialog.controls.iter().find(|control| control.kind != ControlType::Button && control.sends == button.sends)?;
+    Some(held.key.clone())
+}
+
 /// The first control that takes anything: where a dialog opens.
 fn first_taking(controls: &[ControlShown]) -> u32 {
     let at = controls.iter().position(|control| control.kind != ControlType::Text).unwrap_or(0);
@@ -456,31 +484,13 @@ pub fn task_form(view: &ViewModel, lines: &Lines) -> Option<DialogShown> {
 #[must_use]
 pub fn block_form(view: &ViewModel) -> Option<DialogShown> {
     let form = view.block_form.as_ref()?;
-    let values = &form.values;
     let mut controls = Vec::new();
     if let Some(refusal) = &form.refusal {
         controls.push(ControlShown::text("refusal", refusal.clone()));
     }
     for field in &form.fields {
-        let (value, checked) = match field.key.as_str() {
-            "title" => (values.title.clone(), false),
-            "start" => (values.start.clone(), false),
-            "minutes" => (values.minutes.clone(), false),
-            "kind" => (values.kind.clone(), false),
-            "repeat" => (values.repeat.clone(), false),
-            "until" => (values.until.clone(), false),
-            "min_minutes" => (values.min_minutes.clone(), false),
-            "task_filter" => (values.task_filter.clone(), false),
-            "colour" => (values.colour.clone(), false),
-            "hours" => (values.hours.clone(), false),
-            "emoji" => (values.emoji.clone(), false),
-            "notes" => (values.notes.clone(), false),
-            "date" => (form.date.clone(), false),
-            "accepts_tasks" => (String::new(), values.accepts_tasks),
-            "counts_capacity" => (String::new(), values.counts_capacity),
-            "anchored" => (String::new(), values.anchored),
-            _ => (String::new(), false),
-        };
+        let value = form.value(&field.key);
+        let checked = field.kind == FieldKind::Toggle && value == "true";
         controls.push(field_control(field, value, &field.options, checked, ControlSends::BlockField(field.key.clone())));
     }
     controls.push(ControlShown::press("save", form.yes.clone(), vec![ShellEvent::Block(BlockEvent::Save)]).default());

@@ -26,6 +26,9 @@ struct Inner {
     reach: Reach,
     /// What this device says it runs, in pairing.
     platform: String,
+    /// Held while the sync service, or the command surface over it, is started or stopped: one at a
+    /// time.
+    settling: Mutex<()>,
     /// The sync service while it runs.
     service: Mutex<Option<Arc<SyncService>>>,
     /// What this process says it is, when it serves the command surface while it holds the
@@ -54,6 +57,7 @@ impl Network {
             store,
             reach,
             platform,
+            settling: Mutex::new(()),
             service: Mutex::new(None),
             #[cfg(feature = "rpc")]
             serving: Mutex::new(None),
@@ -95,15 +99,16 @@ impl NetworkHandle {
     pub fn in_front(&self, in_front: bool) {
         self.0.in_front.store(in_front, Ordering::Relaxed);
         let inner = Arc::clone(&self.0);
-        std::thread::spawn(move || {
-            if in_front {
-                if inner.wanted.load(Ordering::Relaxed) {
-                    let _ = inner.start();
-                }
-            } else {
-                inner.stop();
-            }
-        });
+        std::thread::spawn(move || inner.settle());
+    }
+
+    /// The app has gone: syncing stops for good, and a pairing under way is given up, so nothing here
+    /// keeps the store open.
+    pub fn close(&self) {
+        self.0.wanted.store(false, Ordering::Relaxed);
+        self.0.give_up_pairing();
+        let inner = Arc::clone(&self.0);
+        std::thread::spawn(move || inner.settle());
     }
 
     /// Serves the command surface at the profile's address whenever the sync service runs, as
@@ -112,7 +117,10 @@ impl NetworkHandle {
     pub fn serve(&self, serving: Serving) {
         *self.0.serving.lock().unwrap_or_else(PoisonError::into_inner) = Some(serving);
         let inner = Arc::clone(&self.0);
-        std::thread::spawn(move || inner.serve());
+        std::thread::spawn(move || {
+            let _settling = inner.settling.lock().unwrap_or_else(PoisonError::into_inner);
+            inner.serve();
+        });
     }
 }
 
@@ -162,11 +170,25 @@ impl Inner {
         self.service.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts the sync service, unless it runs already or the app is away from the front.
-    fn start(&self) -> Result<(), String> {
-        if !self.in_front.load(Ordering::Relaxed) || self.lock_service().is_some() {
-            return Ok(());
+    /// Starts the sync service or stops it, as the app now wants it: running while it is in front
+    /// and has asked for it. Each request does this on a thread of its own, one at a time, and what
+    /// is wanted is looked at again after each start or stop, so the last said holds whichever
+    /// thread comes to it first.
+    fn settle(&self) -> Result<(), String> {
+        let _settling = self.settling.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            let wanted = self.in_front.load(Ordering::Relaxed) && self.wanted.load(Ordering::Relaxed);
+            let running = self.lock_service().is_some();
+            match (wanted, running) {
+                (true, false) => self.start()?,
+                (false, true) => self.stop(),
+                _ => return Ok(()),
+            }
         }
+    }
+
+    /// Starts the sync service. Only [`settle`](Self::settle)'s to call.
+    fn start(&self) -> Result<(), String> {
         let service = self
             .lumenna
             .start_sync(self.reach, Arc::new(Arrivals(self.store.clone())))
@@ -177,7 +199,8 @@ impl Inner {
         Ok(())
     }
 
-    /// Stops the sync service, after the command surface it was serving.
+    /// Stops the sync service, after the command surface it was serving. Only
+    /// [`settle`](Self::settle)'s to call.
     fn stop(&self) {
         #[cfg(feature = "rpc")]
         if let Some(commands) = self.commands.lock().unwrap_or_else(PoisonError::into_inner).take() {
@@ -200,11 +223,19 @@ impl Inner {
         }
     }
 
+    /// Gives up the pairing under way, one waiting on the words too.
+    fn give_up_pairing(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+        if let Some(answer) = self.confirm.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            let _ = answer.send(false);
+        }
+    }
+
     fn answer(self: Arc<Self>, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>) {
         let answer = match request {
             NetworkRequest::StartSync => {
                 self.wanted.store(true, Ordering::Relaxed);
-                match self.start() {
+                match self.settle() {
                     Ok(()) => NetworkAnswer::Done,
                     Err(why) => NetworkAnswer::Said(why),
                 }
@@ -216,14 +247,7 @@ impl Inner {
                     None => self.lumenna.sync_now(self.reach),
                 };
                 match report {
-                    Ok(report) => {
-                        let failures: Vec<String> = report
-                            .peers
-                            .iter()
-                            .filter_map(|peer| peer.error.as_ref().map(|error| format!("{}: {error}", peer.name)))
-                            .collect();
-                        NetworkAnswer::Said(spoken(&report.announcement, &failures))
-                    }
+                    Ok(report) => NetworkAnswer::Said(report.spoken()),
                     Err(error) => NetworkAnswer::Said(error.message().to_owned()),
                 }
             }
@@ -251,14 +275,49 @@ impl Inner {
                 NetworkAnswer::Done
             }
             NetworkRequest::CancelPairing => {
-                self.cancelled.store(true, Ordering::Relaxed);
-                // A pairing waiting on the words gives up too.
-                if let Some(answer) = self.confirm.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                    let _ = answer.send(false);
-                }
+                self.give_up_pairing();
                 NetworkAnswer::Done
             }
         };
         resolver.resolve(answer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Waits for `done`, for as long as an endpoint could take to open or close.
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn syncing_runs_or_not_as_the_app_was_last_said_to_be_however_quickly_that_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+        let (store, _worker) = Store::new(Arc::clone(&lumenna));
+        let network = Network::new(lumenna, store, Reach::LocalOnly, "test".to_owned());
+        let handle = network.handle();
+        let inner = Arc::clone(&network.0);
+        inner.wanted.store(true, Ordering::Relaxed);
+        let running = || inner.lock_service().is_some();
+        // Each round leaves while the start of the one before is under way, or comes back while a
+        // stop is.
+        for last in [false, true, false, true, false] {
+            for step in [Duration::ZERO, Duration::from_millis(2)] {
+                handle.in_front(!last);
+                std::thread::sleep(step);
+                handle.in_front(last);
+            }
+            until("its threads end", || Arc::strong_count(&inner) == 3);
+            assert_eq!(running(), last, "in front: {last}");
+        }
     }
 }

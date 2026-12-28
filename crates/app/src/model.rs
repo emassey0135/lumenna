@@ -6,15 +6,37 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crux_core::Command;
 use crux_core::render::render;
 use jiff::civil::Date;
+use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
 use lumenna_records::places::Place;
 
 use crate::asking::Open;
-use crate::host::Arrival;
+use crate::host::{Arrival, For, Writing};
 use crate::{Announce, DayView, Effect, Event, Item, blockform, day, details, due, list, network, proposal, settings, typing, view};
 
 /// A screen's identifier: the window, buffer or tab showing it. Screen 0 is every shell's first.
 pub type ScreenId = u32;
+
+/// Where `place` is in the store `new`, having been named by the store `old`: a project, label or
+/// saved filter is held by its name (a filter by its query too), and this is what its record has
+/// now, whoever changed it. None once its record is gone and nothing else took the name.
+fn followed(place: &Place, old: &Snapshot, new: &Snapshot) -> Option<Place> {
+    /// The record called `name`: its own, whatever it is called now, else one that has the name.
+    fn record<'a, K: Ord, R>(name: &str, old: &BTreeMap<K, R>, new: &'a BTreeMap<K, R>, called: impl Fn(&R) -> Option<&str>) -> Option<&'a R> {
+        old.iter()
+            .find(|(_, record)| called(record) == Some(name))
+            .and_then(|(id, _)| new.get(id))
+            .filter(|record| called(record).is_some())
+            .or_else(|| new.values().find(|record| called(record) == Some(name)))
+    }
+    match place {
+        Place::Project(name) => record(name, &old.projects, &new.projects, |p| p.deleted_at.is_none().then_some(p.name.as_str())).map(|p| Place::Project(p.name.clone())),
+        Place::Label(name) => record(name, &old.labels, &new.labels, |l| l.deleted_at.is_none().then_some(l.name.as_str())).map(|l| Place::Label(l.name.clone())),
+        Place::Filter { name, .. } => record(name, &old.saved_filters, &new.saved_filters, |f| f.deleted_at.is_none().then_some(f.name.as_str()))
+            .map(|f| Place::Filter { name: f.name.clone(), query: f.query.clone() }),
+        other => Some(other.clone()),
+    }
+}
 
 /// Everything the app holds: its screens, each over what the device holds alike.
 #[derive(Debug)]
@@ -80,14 +102,14 @@ pub struct Screen {
     pub filter: Option<String>,
     /// The last filter typed that read, whose rows stay shown while one being typed does not.
     pub read: Option<String>,
-    /// A quick-add line on its way to the host, by the write it went out as.
+    /// The write the quick-add line open went out as, while the line is as it was sent: its
+    /// answer closes that line, and never one opened or typed since.
     pub adding: Option<u64>,
     /// How many writes this screen has sent: each is numbered, so its answer goes only to what
     /// waits on it.
     pub writes: u64,
-    /// Reminders due being dealt with, by the write that deals with each: one leaves the list
-    /// once that write is answered, and stays if it failed.
-    pub dealing: Vec<(u64, String)>,
+    /// The writes sent and not yet answered, each with what it is for.
+    pub under_way: Vec<Writing>,
     /// Why the last quick-add line was refused: the line stays, to be put right.
     pub add_refused: Option<String>,
     /// What each place left held, put back when it opens again (`Screen::go`).
@@ -146,6 +168,11 @@ pub struct Screen {
     pub replanning: Vec<lumenna_records::reminders::ReminderFiring>,
     /// Counted: each time the app moves focus itself, which is when a shell moves it.
     pub landing: u32,
+    /// Counted: each time a command of the person's went to a place or a day (`ViewModel::went`).
+    pub went: u32,
+    /// Counted: each time something the person sent was refused where it was asked
+    /// (`ViewModel::refusals`).
+    pub refusals: u32,
     /// How many times the person has moved the row in hand themselves (`Event::Focus`).
     pub moves: u64,
     /// How many times they had moved it when they last did something: a write answered after
@@ -213,7 +240,11 @@ impl Screen {
     /// shell's clock and capitals, what it keeps running in the background, the moment proposals
     /// are made against, reminders due and the look for them, and syncing.
     fn share(&mut self, from: &Screen) {
-        self.store.clone_from(&from.store);
+        if self.store != from.store
+            && let Some(store) = &from.store
+        {
+            self.take(store.clone());
+        }
         self.style = from.style;
         self.capitals = from.capitals;
         self.checkboxes = from.checkboxes;
@@ -233,6 +264,16 @@ impl Screen {
     pub(crate) fn pairing_words(&self) -> lumenna_records::PairingWords {
         let (called, nearby) = self.pairing_as.clone().unwrap_or_else(|| ("this device".to_owned(), true));
         lumenna_records::pairing_words(called, nearby)
+    }
+
+    /// Whether a write `wanted` takes is on its way.
+    pub(crate) fn sending(&self, wanted: impl Fn(&For) -> bool) -> bool {
+        self.under_way.iter().any(|writing| wanted(&writing.what))
+    }
+
+    /// The write `number` answered: under way no more, and what it was for.
+    pub(crate) fn answered(&mut self, number: u64) -> For {
+        self.under_way.iter().position(|writing| writing.number == number).map_or(For::Nothing, |at| self.under_way.remove(at).what)
     }
 
     pub(crate) fn place(&self) -> Place {
@@ -339,18 +380,56 @@ impl Screen {
         }
     }
 
+    /// Takes the store as it now is. The place shown, and each left to be gone back to, is
+    /// followed to where its record now is ([`followed`]): renamed here or on another device,
+    /// or put back by Undo, its row in hand and its filter stay; one deleted leaves the tasks.
+    pub(crate) fn take(&mut self, store: Arrival) {
+        let Some(old) = self.store.replace(store.clone()) else { return };
+        let (old, new) = (&old.snapshot, &store.snapshot);
+        if Arc::ptr_eq(old, new) {
+            return;
+        }
+        self.left = std::mem::take(&mut self.left).into_iter().filter_map(|(place, left)| Some((followed(&place, old, new)?, left))).collect();
+        let Some(shown) = self.place.clone() else { return };
+        match followed(&shown, old, new) {
+            Some(place) => self.place = Some(place),
+            None => {
+                self.follow(Place::Tasks);
+                self.left.remove(&shown);
+            }
+        }
+    }
+
+    /// Goes to `place` as what was done to it leads there, the person staying where they act: in
+    /// the sidebar, or on Home, which stays shown over it.
+    pub(crate) fn follow(&mut self, place: Place) {
+        let (home, acting) = (self.home, self.acting);
+        self.go(place);
+        self.home = home;
+        self.acting = acting;
+    }
+
+    /// Leaves the place shown for another, or for a day: its row in hand and its filter kept for
+    /// when it opens again, Home closed, the details following the row in hand again, and the
+    /// next key the main list's, whatever side list was acted from.
+    fn leave(&mut self) {
+        if let Some(from) = self.place.clone() {
+            let left = Left { focus: self.focus.take(), position: self.position, filter: self.filter.take(), read: self.read.take() };
+            self.left.insert(from, left);
+        }
+        self.home = false;
+        self.details.shown = None;
+        self.acting = None;
+    }
+
     /// Goes to `place`. One left before opens again as it was left, its row in hand and its
     /// filter put back, so going to Today and back to a project returns to the same task;
     /// otherwise its rows from the top. Today opens on now the first time, after that on the row
     /// it was left on, or its summary, as any day, and always on today. Going to the place
     /// shown keeps its row in hand and its filter.
     pub(crate) fn go(&mut self, place: Place) {
-        if let Some(from) = self.place.clone() {
-            let left = Left { focus: self.focus.clone(), position: self.position, filter: self.filter.clone(), read: self.read.clone() };
-            self.left.insert(from, left);
-        }
+        self.leave();
         let kept = self.left.remove(&place).unwrap_or_default();
-        self.home = false;
         let first_today = place == Place::Today && !self.day_opened;
         self.place = Some(place);
         self.filter = kept.filter;
@@ -358,7 +437,6 @@ impl Screen {
         self.focus = kept.focus;
         self.position = kept.position;
         self.day = None;
-        self.details.shown = None;
         if first_today && let Some(view) = self.day_view() {
             self.day_opened = true;
             if let Some(key) = day::opening(&view) {
@@ -379,6 +457,35 @@ impl Screen {
             }
             None => false,
         }
+    }
+
+    /// Puts the task `id` in hand where it is listed: among the tasks, else in its project (one
+    /// not started yet), the history (one done) or the trash. What hides it there, a filter kept
+    /// or a task folded over it, is taken away. False where none lists it, or no such task is.
+    pub(crate) fn reveal(&mut self, id: &str) -> bool {
+        let Some(snapshot) = self.store.as_ref().map(|store| Arc::clone(&store.snapshot)) else { return false };
+        let Some(task) = lumenna_records::resolve::task_id(&snapshot, id).ok().and_then(|id| snapshot.tasks.get(&id)) else { return false };
+        let project = snapshot.projects.get(&task.project_id).map(|project| Place::Project(project.name.clone()));
+        let key = task.id.to_string();
+        let mut over = task.parent_id;
+        for _ in 0..snapshot.tasks.len() {
+            let Some(parent) = over else { break };
+            self.folded.remove(&parent.to_string());
+            over = snapshot.tasks.get(&parent).and_then(|task| task.parent_id);
+        }
+        for place in [Some(Place::Tasks), project, Some(Place::History), Some(Place::Trash)].into_iter().flatten() {
+            self.go(place);
+            if self.hold(&key) {
+                return true;
+            }
+            let hiding = (self.filter.take(), self.read.take());
+            if self.hold(&key) {
+                return true;
+            }
+            (self.filter, self.read) = hiding;
+        }
+        self.go(Place::Tasks);
+        false
     }
 
     /// The task the details show: one asked for, else the task in hand — a list's row, or on
@@ -442,19 +549,16 @@ impl Screen {
     /// Shows a day: Today shows today, and a new day opens on its summary, which it says.
     pub(crate) fn show_day(&mut self, day: Option<Date>) -> Command<Effect, Event> {
         let changed = self.place() != Place::Today || self.day != day || self.home;
+        let focus = self.focus.clone();
         // A place left for a day (Upcoming's Show the Day) keeps its row in hand, as `go` keeps it.
-        if let Some(from) = self.place.clone().filter(|from| *from != Place::Today) {
-            let left = Left { focus: self.focus.clone(), position: self.position, filter: self.filter.clone(), read: self.read.clone() };
-            self.left.insert(from, left);
-        }
-        self.home = false;
+        self.leave();
         self.place = Some(Place::Today);
         self.day = day;
         self.open = None;
         if !changed {
+            self.focus = focus;
             return render();
         }
-        self.focus = None;
         self.position = 0;
         self.settle();
         let summary = self.day_view().map(|view| view.summary).unwrap_or_default();

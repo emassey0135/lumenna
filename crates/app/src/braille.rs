@@ -522,11 +522,12 @@ pub fn first_letter(lines: &[String], hidden: &[bool], from: usize, letter: &str
 impl Lumenna {
     /// What `letter` runs on the row in hand: the row's first action of that letter (the shared
     /// table's command where it names one; a row with several of the kind asks which); else what
-    /// the reminder list, the day or the place shown offers; else why it runs nothing here.
-    pub(crate) fn letter(&self, letter: &str, model: &mut Screen) -> Command<Effect, Event> {
+    /// the reminder list, the day or the place shown offers; else why it runs nothing here. With the
+    /// row it was pressed on `gone`, no row's: only what the screen offers of its own runs.
+    pub(crate) fn letter(&self, letter: &str, gone: bool, model: &mut Screen) -> Command<Effect, Event> {
         let letter = letter.trim().to_lowercase();
         if model.acting == Some(Side::Due) {
-            return self.due_letter(&letter, model);
+            return self.due_letter(&letter, gone, model);
         }
         // On Home a letter is its places' and its own actions' first, as in a device's menu.
         if model.home
@@ -536,6 +537,7 @@ impl Lumenna {
             return ran;
         }
         let row = match model.acting {
+            _ if gone => None,
             Some(side) => model.side_actions(side),
             None => model.actions_in_hand(),
         }
@@ -550,7 +552,7 @@ impl Lumenna {
             let first = first.clone();
             return match command_for(first.kind) {
                 Some(id) => self.command(id, model),
-                None => self.perform(first, model),
+                None => self.on_row(first, model),
             };
         }
         // What the list open offers of its own: Add Reminder.
@@ -578,6 +580,9 @@ impl Lumenna {
         }
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter.as_str())) {
             return self.command(id, model);
+        }
+        if gone {
+            return refused(lumenna_records::no_longer_here());
         }
         self.refuse_letter(&letter, &row, model)
     }
@@ -608,7 +613,7 @@ impl Lumenna {
     /// Why `letter` runs nothing on the row in hand: in the words for the first of its kinds a
     /// row of this list offers (a side list's, not the main one's), so a task's words on a list
     /// of tasks, else the first the table has.
-    fn refuse_letter(&self, letter: &str, row: &[Action], model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn refuse_letter(&self, letter: &str, row: &[Action], model: &mut Screen) -> Command<Effect, Event> {
         let shown: Vec<ActionKind> = match model.acting {
             Some(side) => model.side_kinds(side),
             None => model.rows().map(|rows| rows.shown.into_iter().flat_map(|(_, actions)| actions).map(|action| action.kind).collect()).unwrap_or_default(),
@@ -628,8 +633,8 @@ impl Lumenna {
 
     /// A reminder's letter: its button by that letter, sent as the button pressed, which refuses
     /// one it lacks in the core's words; else undo and redo.
-    fn due_letter(&self, letter: &str, model: &mut Screen) -> Command<Effect, Event> {
-        if let Some(id) = model.due_held.key.clone() {
+    fn due_letter(&self, letter: &str, gone: bool, model: &mut Screen) -> Command<Effect, Event> {
+        if let Some(id) = model.due_held.key.clone().filter(|_| !gone) {
             let which = DUE_LETTERS.iter().find(|(_, lettered)| *lettered == letter).map(|(which, _)| *which);
             if let Some(event) = which.and_then(|button| DueEvent::pressed(&id, button)) {
                 return self.due(event, model);
@@ -638,7 +643,7 @@ impl Lumenna {
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter)) {
             return self.command(id, model);
         }
-        refused(lumenna_records::words::nothing_on_letter(letter))
+        refused(if gone { lumenna_records::no_longer_here() } else { lumenna_records::words::nothing_on_letter(letter) })
     }
 
     /// Moves the main list's row in hand to the next row, in the order shown and wrapping round,

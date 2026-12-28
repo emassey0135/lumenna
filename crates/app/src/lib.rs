@@ -71,7 +71,7 @@ pub use shell::ShellEvent;
 pub use day::{DayItem, DayKind, DayView};
 pub use details::{DetailsEvent, DetailsView};
 pub use typing::{LineView, Typing};
-pub use host::{Arrival, HostAnswer, HostRequest, Watch};
+pub use host::{Arrival, For, HostAnswer, HostRequest, Watch, Writing};
 pub use list::{Asks, Item, Offered};
 pub use proposal::{ProposalEvent, ProposalView};
 pub use settings::{Abilities, Background, BackgroundEvent, SaveFile, SettingsEvent, SettingsView};
@@ -206,6 +206,12 @@ pub enum Event {
     /// hand (as `Focus` or `Hold` would) and its action found again there, whole, as the app has
     /// it now. One the row no longer offers says why, and a row gone says so.
     ActOn(ActingOn, list::Offered),
+    /// [`Key`](Self::Key) pressed on the row it names: put in hand first, and refused where the row has
+    /// gone since it was drawn, rather than run on the row that took its place. What a shell sends
+    /// wherever it knows the row a key was pressed on, so it need not say first which is in hand.
+    KeyOn(ActingOn, String),
+    /// [`Letter`](Self::Letter) pressed on the row it names, as `KeyOn` a key.
+    LetterOn(ActingOn, String),
     /// Run the first of these kinds the row in hand offers, for a key that means one thing on
     /// every row: Space is Mark Done, Mark Not Done or Restore. One it offers none of says why,
     /// in the words for the first.
@@ -309,9 +315,9 @@ pub enum Event {
     /// due, a file, an import, a proposal applied.
     #[serde(skip)]
     Answered(HostAnswer),
-    /// What a write did, and what it was for.
+    /// What a write did, by its number among the screen's (`Screen::under_way` has what it was for).
     #[serde(skip)]
-    Wrote(Box<host::Writing>, HostAnswer),
+    Wrote(u64, HostAnswer),
 }
 
 /// The app.
@@ -340,13 +346,13 @@ pub(crate) fn host(request: HostRequest) -> Command<Effect, Event> {
     Command::request_from_shell(request).then_send(Event::Answered)
 }
 
-/// A write, numbered among the screen's so that its answer goes to what waits on it alone:
-/// `asked` is the question it answers, or the action it runs unasked.
-pub(crate) fn write(model: &mut Screen, request: HostRequest, asked: Option<Open>) -> (u64, Command<Effect, Event>) {
+/// A write, numbered among the screen's so that its answer goes to what waits on it alone, and
+/// kept under way until then with what it is for.
+pub(crate) fn write(model: &mut Screen, request: HostRequest, what: For) -> (u64, Command<Effect, Event>) {
     model.writes += 1;
-    let writing = host::Writing { number: model.writes, asked };
-    let number = writing.number;
-    (number, Command::request_from_shell(request).then_send(move |answer| Event::Wrote(Box::new(writing), answer)))
+    let number = model.writes;
+    model.under_way.push(Writing { number, what });
+    (number, Command::request_from_shell(request).then_send(move |answer| Event::Wrote(number, answer)))
 }
 
 /// A request of the network, its answer sent as `then`.
@@ -365,6 +371,14 @@ pub(crate) fn spoken(change: &Change) -> String {
 }
 
 impl Event {
+    /// The row or list it names as what it is done to.
+    fn on(&self) -> Option<&ActingOn> {
+        match self {
+            Event::ActOn(on, _) | Event::KeyOn(on, _) | Event::LetterOn(on, _) => Some(on),
+            _ => None,
+        }
+    }
+
     /// The screen it is for, and the event itself.
     fn addressed(self) -> (ScreenId, Event) {
         match self {
@@ -481,6 +495,7 @@ impl Lumenna {
     /// this build does not know does nothing.
     fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
         model.open = None;
+        model.went += 1;
         match id {
             "new-task" => {
                 model.go(Place::Tasks);
@@ -504,8 +519,9 @@ impl Lumenna {
             // A search result chosen (`lumenna_records::search`): what it names, opened.
             other => match other.split_once(':') {
                 Some(("task", id)) => {
-                    model.go(Place::Tasks);
-                    model.hold(id);
+                    if !model.reveal(id) {
+                        return render().and(refused(lumenna_records::no_longer_here()));
+                    }
                     render().and(self.details(DetailsEvent::Show(id.to_owned()), model))
                 }
                 Some(("project", name)) => {
@@ -552,6 +568,9 @@ impl Lumenna {
                 };
             }
             "home" => return self.home(model),
+            "projects" => return self.home_group(SidebarGroup::Projects, model),
+            "labels" => return self.home_group(SidebarGroup::Labels, model),
+            "filters" => return self.home_group(SidebarGroup::Filters, model),
             "new-project-inside" => {
                 return model.new_inside_shown().map_or_else(
                     || refused(lumenna_records::not_offered(ActionKind::NewInside, lumenna_records::Subject::Project, false)),
@@ -578,19 +597,33 @@ impl Lumenna {
             keys::Runs::Shell => Command::done(),
             keys::Runs::App => match id {
                 "new-task" => self.typing(Typing::Open, model),
-                "new-block" => self.block(BlockEvent::New { start: None, minutes: None }, model),
+                // On the day shown, or into the Blocks list; from anywhere else, on today, which
+                // it goes to.
+                "new-block" => {
+                    if model.home || !matches!(model.place(), Place::Today | Place::Blocks) {
+                        model.go(Place::Today);
+                        model.went += 1;
+                    }
+                    self.block(BlockEvent::New { start: None, minutes: None }, model)
+                }
                 "new-project" => new_in(SidebarGroup::Projects).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-label" => new_in(SidebarGroup::Labels).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-filter" => new_in(SidebarGroup::Filters).map_or_else(Command::done, |action| self.perform(action, model)),
                 "sync-now" => self.devices(DevicesEvent::SyncNow, model),
                 "settings" => self.settings(SettingsEvent::Open, model),
                 "back-up" => self.settings(SettingsEvent::Backup, model),
-                "undo" => write(model, HostRequest::Undo, None).1,
-                "redo" => write(model, HostRequest::Redo, None).1,
+                "undo" => write(model, HostRequest::Undo, For::Nothing).1,
+                "redo" => write(model, HostRequest::Redo, For::Nothing).1,
                 "save-task" => self.details(DetailsEvent::Save, model),
-                "previous-day" => self.day_move(DayMove::Previous, model),
-                "next-day" => self.day_move(DayMove::Next, model),
-                "go-to-now" => self.day_move(DayMove::Now, model),
+                "previous-day" | "next-day" | "go-to-now" => {
+                    model.went += 1;
+                    let step = match id {
+                        "previous-day" => DayMove::Previous,
+                        "next-day" => DayMove::Next,
+                        _ => DayMove::Now,
+                    };
+                    self.day_move(step, model)
+                }
                 "go-to-day" => self.day_move(DayMove::Ask, model),
                 go => {
                     let place = match go {
@@ -606,10 +639,21 @@ impl Lumenna {
                     };
                     model.open = None;
                     model.go(place);
+                    model.went += 1;
                     render()
                 }
             },
         }
+    }
+
+    /// Home with the heading `group` in hand and unfolded: how a device without a sidebar reaches
+    /// the projects, the labels and the saved filters from anywhere.
+    fn home_group(&self, group: lumenna_records::places::SidebarGroup, model: &mut Screen) -> Command<Effect, Event> {
+        let key = lumenna_records::places::SidebarEntry::key_of(&lumenna_records::places::SidebarKind::Group(group));
+        model.sidebar_folded.remove(&key);
+        let keys = model.side_keys(Side::Sidebar);
+        model.sidebar_held.hold(&key, &keys);
+        self.home(model)
     }
 
     /// Home, its places' row in hand the sidebar's.
@@ -641,7 +685,6 @@ impl Lumenna {
         match place {
             Some(SidebarKind::Place(place)) => {
                 model.open = None;
-                model.acting = None;
                 model.go(place);
                 render()
             }
@@ -662,10 +705,11 @@ impl Lumenna {
 
     /// `event` on one screen.
     fn turn(&self, event: Event, model: &mut Screen) -> Command<Effect, Event> {
-        // An action on a row puts the row in hand first, as the person moving there would.
-        let first = match &event {
-            Event::ActOn(ActingOn::Row(key), _) => self.turn(Event::Focus(key.clone()), model),
-            Event::ActOn(ActingOn::Held(side, key), _) => self.turn(Event::Hold(*side, key.clone()), model),
+        // What is done to a row it names puts the row in hand first, as the person moving there would.
+        let on = event.on().cloned();
+        let first = match &on {
+            Some(ActingOn::Row(key)) => self.turn(Event::Focus(key.clone()), model),
+            Some(ActingOn::Held(side, key)) => self.turn(Event::Hold(*side, key.clone()), model),
             _ => Command::done(),
         };
         // Where focus goes is the app's to say; the shell moves it only when this moves. Not when
@@ -674,10 +718,7 @@ impl Lumenna {
         let before = model.focus.clone();
         let place = model.place.clone();
         let reported = matches!(event, Event::Focus(_));
-        let wrote = matches!(
-            event,
-            Event::Wrote(..) | Event::Answered(HostAnswer::Applied(..) | HostAnswer::Imported(..))
-        );
+        let wrote = matches!(event, Event::Wrote(..) | Event::Answered(HostAnswer::Imported(..)));
         // The store answers off the shell's thread, so the person can move on before a write's
         // answer comes back: then the row they moved to stays in hand, not the one the write
         // would have put there.
@@ -686,15 +727,18 @@ impl Lumenna {
         // action, the question it asks, its answer — and anything else they do hands landing
         // back to the main list.
         match &event {
-            Event::Hold(side, _) | Event::ActOn(ActingOn::Held(side, _), _) => model.acting = Some(*side),
-            Event::ActOn(ActingOn::Reminders, _) => model.acting = Some(Side::Reminders),
+            _ if matches!(on, Some(ActingOn::Row(_))) => {}
+            _ if matches!(on, Some(ActingOn::Reminders)) => model.acting = Some(Side::Reminders),
+            _ if let Some(ActingOn::Held(side, _)) = &on => model.acting = Some(*side),
+            Event::Hold(side, _) => model.acting = Some(*side),
             // A reminder's button acts from the reminders due: what takes its place lands there.
             Event::Due(DueEvent::Dismiss(id) | DueEvent::Snooze(id) | DueEvent::Carry(id) | DueEvent::Press { id, .. }) => {
                 model.acting = Some(Side::Due);
                 let keys = model.side_keys(Side::Due);
                 model.due_held.hold(id, &keys);
             }
-            Event::ActOn(ActingOn::Row(_), _) => {}
+            // With a reminder list open, its keys stay its own.
+            Event::Undo | Event::Redo if model.reminders.is_some() => {}
             Event::Perform(_) | Event::Answer(_) | Event::Cancel | Event::Run(_) | Event::Key(_) | Event::Letter(_) => {}
             other if other.is_the_persons() => model.acting = None,
             _ => {}
@@ -764,9 +808,11 @@ impl Lumenna {
             Event::Perform(action) => self.perform(action, model),
             Event::Run(kinds) => self.run(kinds, model),
             Event::Key(id) => self.command(&id, model),
-            Event::Letter(letter) => self.letter(&letter, model),
+            Event::Letter(letter) => self.letter(&letter, false, model),
             Event::FindLetter(letter) => self.find_letter(&letter, model),
-            Event::ActOn(on, offered) => self.act_on(on, &offered, model),
+            Event::ActOn(on, offered) => self.act_on(&on, &offered, model),
+            Event::KeyOn(on, id) => self.key_on(&on, &id, model),
+            Event::LetterOn(on, letter) => self.letter_on(&on, &letter, model),
             Event::Answer(answer) => self.answer(answer, model),
             Event::Cancel => {
                 model.open = None;
@@ -794,7 +840,6 @@ impl Lumenna {
             Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
             Event::Answered(HostAnswer::Saved(result)) => self.saved(*result),
             Event::Answered(HostAnswer::Imported(result, store)) => self.imported(*result, store, model),
-            Event::Answered(HostAnswer::Applied(result, store)) => self.applied(*result, store, model),
             Event::CloseReminders => {
                 model.reminders = None;
                 render()
@@ -825,17 +870,23 @@ impl Lumenna {
                 render()
             }
             Event::QuickAdd(text) => {
+                // Add pressed twice adds one task: the line is on its way already.
+                if model.sending(|what| *what == For::QuickAdd(text.clone())) {
+                    return Command::done();
+                }
                 model.add_refused = None;
-                let (number, sent) = write(model, HostRequest::AddTask { text }, None);
+                let (number, sent) = write(model, HostRequest::AddTask { text: text.clone() }, For::QuickAdd(text));
                 model.adding = Some(number);
                 sent
             }
-            Event::Undo => write(model, HostRequest::Undo, None).1,
-            Event::Redo => write(model, HostRequest::Redo, None).1,
-            Event::Wrote(writing, HostAnswer::Wrote(result, store)) => self.wrote(&writing, *result, store, model),
-            // Every write goes out with `write`, so its answer is `Wrote`; anything else is a read's.
+            Event::Undo => write(model, HostRequest::Undo, For::Nothing).1,
+            Event::Redo => write(model, HostRequest::Redo, For::Nothing).1,
+            Event::Wrote(number, HostAnswer::Wrote(result, store)) => self.wrote(number, *result, store, model),
+            Event::Wrote(number, HostAnswer::Applied(result, store)) => self.applied(number, *result, store, model),
+            // Every write goes out with `write`, so its answer is one of those; anything else is a read's.
             Event::Wrote(_, answer) => self.dispatch(Event::Answered(answer), model),
-            Event::Answered(HostAnswer::Wrote(result, store)) => self.wrote(&host::Writing::default(), *result, store, model),
+            // None is asked for as a read.
+            Event::Answered(HostAnswer::Wrote(..) | HostAnswer::Applied(..)) => Command::done(),
         }
     }
 }

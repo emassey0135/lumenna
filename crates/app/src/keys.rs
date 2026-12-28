@@ -163,7 +163,10 @@ pub fn what_runs(id: &str) -> Runs {
         | "go-today" | "go-upcoming" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report"
         | "save-task"
         | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "back-up" | "home" | "new-project-inside"
-        | "new-section" => Runs::App,
+        | "new-section"
+        | "projects"
+        | "labels"
+        | "filters" => Runs::App,
         _ => Runs::Shell,
     }
 }

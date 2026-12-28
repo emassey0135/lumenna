@@ -161,7 +161,7 @@ mod tests {
             low: None,
             block: None,
             firings: Vec::new(),
-            buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), said: String::new() }).collect(),
+            buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), letter: String::new(), said: String::new() }).collect(),
         }
     }
 

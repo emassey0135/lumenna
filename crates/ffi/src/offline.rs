@@ -35,6 +35,9 @@ pub struct NetworkHandle;
 impl NetworkHandle {
     /// Nothing runs, in front or away.
     pub fn in_front(&self, _in_front: bool) {}
+
+    /// Nothing runs, so nothing stops.
+    pub fn close(&self) {}
 }
 
 impl EffectMiddleware for Network {

@@ -152,15 +152,7 @@ pub fn lines(view: &ViewModel, clock: &dyn Clock) -> Lines {
             .map(|list| {
                 list.reminders
                     .iter()
-                    .map(|reminder| {
-                        // A moment of its own is said in this device's clock.
-                        let words = match (&reminder.day, &reminder.time) {
-                            (Some(day), Some(time)) => format!("{} at {}", clock.day(day), clock.time(time)),
-                            _ => speech::sentence(&reminder.words),
-                        };
-                        let rest = if reminder.own { vec![reminder.delivery.clone()] } else { vec![lumenna_records::words::default_reminder()] };
-                        Line::of(words, rest.into_iter().filter(|part| !part.is_empty()).collect())
-                    })
+                    .map(|reminder| speech::reminder_line(reminder, clock))
                     .collect()
             })
             .unwrap_or_default(),

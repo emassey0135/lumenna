@@ -32,26 +32,37 @@ contract with every shell; this is how the app keeps it.
   (`Screen::moves`, `acted_at`), rather than pulling them to the row the write would have put
   there.
 - **A write's answer goes only to what waits on it**: every write goes out with `write`, numbered
-  among the screen's (`Screen::writes`), and comes back as `Event::Wrote(Writing, answer)`. The
-  question it answered (`Open::writing`), the quick-add line (`adding`), the details' save, the
-  setting, the block form and the reminder being dealt with (`dealing`) each hold the number they
-  wait on, and only that answer closes, clears or refuses them; where a place renamed, made or
-  deleted now is comes from the question the write answered (`Writing::asked`), never from
-  whatever question is open when it comes back. `host` is for reads alone.
+  among the screen's (`Screen::writes`), is kept with what it is for until it is answered
+  (`Screen::under_way`, each a `Writing` with its `For`), and comes back as
+  `Event::Wrote(number, answer)`. Only what was sent with it is closed, cleared or refused: the
+  question (`Open::writing`), the quick-add line (`adding`), the block form (`Form::saving`), the
+  proposal's screen (`Sheet::applying`), the task's details, the setting, the reminder. What was
+  typed since is kept, over what was sent: a details draft becomes the task as it now is with only
+  those fields changed, a new block's form the form of the block made. The same Save or Add
+  pressed twice sends once. `host` is for reads alone.
+- **A place shown follows its record** (`Screen::take`, which every new store goes through): a
+  place is held by its name, so when the store moves, one renamed, or a filter given another
+  query, here, on another device or by Undo, is shown by what it is called now with its row and
+  its filter kept, and one deleted goes to the tasks. Only what a person goes on to (a place
+  renamed or made from the sidebar) is `after_place`'s.
 - **What a turn reads again is read once per store** (`Screen::worked`): the listing of the
   place shown and the day's plan, kept with the store they were read from until it, the place or
   the query moves. `Views::one` builds one screen's view alone, for a shell drawing one of
   several. When the store moves, every other screen settles its rows in hand (`Model::share`).
 - **A side list acted from holds what a write made there** (`settle_sides`), else the row in
   hand, else its first; while the person acts from one, a key is that list's and never falls back
-  to the main list's row.
+  to the main list's row, an empty list's too. Going to a place or a day hands acting back to the
+  main list (`Screen::leave`).
+- **A key or a letter names its row** (`Event::KeyOn`, `LetterOn`; `asking::key_on`): `turn` puts
+  the row in hand first, as for `ActOn`, and one gone is refused (`no_longer_here`) rather than
+  run on the row now in its place. A command that is no row's runs all the same.
 - **A new effect or shell event reaches every shell's code at once**: `bridge::Shell`, the
   ffi's `Turn` and `deliver`, the RPC turn notification (`crates/ffi/src/rpc.rs`), the web's
   core (`apps/web/core/src/app.rs`) and the flow tests all match on them. BoltFFI cannot leave a
   variant out, so the shell's events are `ShellEvent` (`shell.rs`), the app's `Event` less what
   its own effects answer, converted each way by exhaustive matches.
-- **In a view no row carries its actions whole**: `view::offer` takes them, and the app finds
-  them again in `view::whole` when a shell's `ActOn` names the row. The exceptions are the
+- **In a view no row carries its actions whole**: `view::offer` takes them, and the app works out
+  the row's own again (`asking::actions_on`) when a shell's `ActOn` names it. The exceptions are the
   reminder list's own Add Reminder, whose question's words a shell draws as its field, and
   `asking.action`. `Run` works on a side list's row while the person acts from it, so a key a
   row does not offer is refused in the core's words on every list.
@@ -80,8 +91,8 @@ contract with every shell; this is how the app keeps it.
   reachable without one.
 - **A dialog's controls are `dialog.rs`**, built from the view and its lines like the rest of the
   screen's description, one builder per form (`question`, `task_form`, `block_form`,
-  `quick_add`, `settings_page`). A field added to `TaskFields` or `BlockFields` needs its value
-  read in `task_form` or `block_form` by its key, as `details::set` and `Form::set` write it; a
+  `quick_add`, `settings_page`). A field added to `TaskFields` or `BlockFields` is read by its key
+  in `details::get` or `blockform::get`, as `details::set` and `Form::set` write it; a
   new way a control sends needs its arm in `control_event`, which every shell goes through.
   BoltFFI scans field types by their imported names: a field's type written as a path
   (`crate::dialog::DialogShown`) fails its scan.

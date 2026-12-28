@@ -6,7 +6,7 @@ use crux_core::render::render;
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered};
 
-use crate::host::{Arrival, HostRequest, Writing};
+use crate::host::{Arrival, For, HostRequest};
 use crate::model::Screen;
 use crate::network::NetworkRequest;
 use crate::{BlockEvent, Effect, Event, Lumenna, blockform, host, network_request, proposal, refused, say, spoken, write};
@@ -103,21 +103,10 @@ impl Open {
 }
 
 
-/// Whether `place` is a project, label or saved filter the store no longer has.
-fn gone(place: &Place, store: &Arrival) -> bool {
-    let snapshot = &store.snapshot;
-    match place {
-        Place::Project(name) => !snapshot.projects.values().any(|p| p.deleted_at.is_none() && &p.name == name),
-        Place::Label(name) => !snapshot.labels.values().any(|l| l.deleted_at.is_none() && &l.name == name),
-        Place::Filter { name, .. } => !snapshot.saved_filters.values().any(|f| f.deleted_at.is_none() && &f.name == name),
-        _ => false,
-    }
-}
-
-/// Where a place renamed, made or removed is now, from the question that did it, or the
-/// action that did it unasked; `shown` is the place shown. A place deleted goes to the tasks
-/// only when it was the one shown, or one the place shown was inside.
-fn after_place(open: &Open, store: &Arrival, shown: &Place) -> Option<Place> {
+/// Where a place made, renamed or changed is now, from the question that did it, or the action
+/// that did it unasked: what the person goes on to, whichever place was shown. The place shown
+/// follows its own record by itself (`Screen::take`), a deleted one to the tasks.
+fn after_place(open: &Open, store: &Arrival) -> Option<Place> {
     let answered = open.answered.clone();
     let filter_named = |name: &str| {
         store.snapshot.saved_filters.values().find(|f| f.deleted_at.is_none() && f.name == name).map(|f| f.query.clone())
@@ -125,7 +114,6 @@ fn after_place(open: &Open, store: &Arrival, shown: &Place) -> Option<Place> {
     match &open.purpose {
         Purpose::NewFilter(Some(name)) => Some(Place::Filter { name: name.clone(), query: answered? }),
         Purpose::Action(action) => match (action.subject, action.kind) {
-            (Subject::Project | Subject::Label | Subject::Filter, ActionKind::Delete) => gone(shown, store).then_some(Place::Tasks),
             (Subject::Project, ActionKind::New | ActionKind::NewInside | ActionKind::Rename) => Some(Place::Project(answered?)),
             (Subject::Label, ActionKind::New | ActionKind::Rename) => Some(Place::Label(answered?)),
             // A pick answers with the label's identifier; the place is named by its name.
@@ -213,6 +201,8 @@ impl Lumenna {
                 (_, ActionKind::Reminders) => {
                     model.reminders = Some(action.target.clone());
                     model.reminders_held = crate::held::Held::default();
+                    // A key pressed there is the list's from the start, an empty one's too.
+                    model.acting = Some(crate::Side::Reminders);
                     // Its name is the list's own; what else it says (a task with no due date
                     // takes a moment of its own) is said as it opens.
                     let notices = model
@@ -239,7 +229,7 @@ impl Lumenna {
         match &action.question {
             Question::Immediate => {
                 let unasked = Open::new(Purpose::Action(action.clone()));
-                write(model, HostRequest::Act { action, answer: Answer::Yes }, Some(unasked)).1
+                write(model, HostRequest::Act { action, answer: Answer::Yes }, For::Act(unasked)).1
             }
             Question::Pick { .. } => {
                 let Some(store) = &model.store else { return Command::done() };
@@ -291,6 +281,7 @@ impl Lumenna {
             // A day that does not read stays a question, with why.
             Err(error) => {
                 open.refusal = Some(error.message().to_owned());
+                model.refusals += 1;
                 render()
             }
         }
@@ -311,10 +302,12 @@ impl Lumenna {
                 match lumenna_records::resolve::date(Some(&text), &store.now, store.snapshot.settings.week_start) {
                     Ok(date) => {
                         let today = date == store.now.date();
+                        model.went += 1;
                         model.show_day((!today).then_some(date))
                     }
                     Err(error) => {
                         open.refusal = Some(error.message().to_owned());
+                        model.refusals += 1;
                         render()
                     }
                 }
@@ -323,6 +316,7 @@ impl Lumenna {
                 let Answer::Text { text } = answer else { return Command::done() };
                 if text.trim().is_empty() {
                     open.refusal = Some(lumenna_records::words::filter_needs_name());
+                    model.refusals += 1;
                     return render();
                 }
                 *open = Open::new(Purpose::NewFilter(Some(text.trim().to_owned())));
@@ -332,7 +326,7 @@ impl Lumenna {
                 let Answer::Text { text } = answer else { return Command::done() };
                 open.answered = Some(text.clone());
                 let asked = open.clone();
-                let (number, sent) = write(model, HostRequest::AddFilter { name, query: text }, Some(asked));
+                let (number, sent) = write(model, HostRequest::AddFilter { name, query: text }, For::Act(asked));
                 if let Some(open) = &mut model.open {
                     open.writing = Some(number);
                 }
@@ -396,7 +390,7 @@ impl Lumenna {
                     (_, answer) => answer,
                 };
                 let asked = open.clone();
-                let (number, sent) = write(model, HostRequest::Act { action, answer }, Some(asked));
+                let (number, sent) = write(model, HostRequest::Act { action, answer }, For::Act(asked));
                 if let Some(open) = &mut model.open {
                     open.writing = Some(number);
                 }
@@ -405,128 +399,101 @@ impl Lumenna {
         }
     }
 
-    /// What the write `writing` did. Only what waits on that write takes its answer: the
-    /// question it answered, the quick-add line, the details' save, the setting, the block form,
-    /// the reminder dealt with. Whatever was opened or typed since stays as it is.
-    pub(crate) fn wrote(&self, writing: &Writing, result: Result<Change, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
+    /// What the write `number` did. Only what was sent with it takes its answer: the question it
+    /// answered, the quick-add line, the details' save, the setting, the block form, the reminder
+    /// dealt with. Whatever was opened or typed since stays as it is.
+    pub(crate) fn wrote(&self, number: u64, result: Result<Change, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
-            model.store = Some(store);
+            model.take(store);
         }
-        // Writes are numbered from one: an answer numbered none is nobody's.
-        let number = writing.number;
-        let mine = |waiting: Option<u64>| number != 0 && waiting == Some(number);
-        let adding = mine(model.adding);
-        if adding {
-            model.adding = None;
-        }
-        let saving = model.details.saving.take_if(|saving| mine(Some(saving.number)));
-        let setting = model.settings.as_mut().and_then(|s| s.setting.take_if(|(_, n)| mine(Some(*n)))).map(|(key, _)| key);
-        let block_saving = model.block_form.as_mut().is_some_and(|form| form.saving.take_if(|n| mine(Some(*n))).is_some());
-        let question = model.open.as_ref().is_some_and(|open| mine(open.writing));
-        let dealt = model.dealing.iter().position(|(n, _)| mine(Some(*n))).map(|at| model.dealing.remove(at).1);
+        let what = model.answered(number);
         match result {
-            Ok(change) => {
-                if question {
+            Ok(change) => self.made(number, what, &change, model),
+            Err(error) => {
+                model.settle();
+                failed(number, &what, error.message(), model)
+            }
+        }
+    }
+
+    /// The write `number` made `change`: what was sent with it is closed, and what it made is in
+    /// hand and said.
+    fn made(&self, number: u64, what: For, change: &Change, model: &mut Screen) -> Command<Effect, Event> {
+        let said = say(spoken(change));
+        // The devices are the host's to list, not the store's: whatever changed may be one.
+        let devices = if change.changed && model.devices.is_some() { host(HostRequest::Devices) } else { Command::done() };
+        // Saying one is low offers a lighter rest of the day.
+        let mut low = false;
+        match what {
+            For::Act(open) => {
+                if model.open.as_ref().is_some_and(|shown| shown.writing == Some(number)) {
                     model.open = None;
                 }
-                // Dealt with: off the list now, and not before, so a failure leaves it there.
-                if let Some(id) = dealt {
-                    model.due.retain(|due| due.id != id);
-                }
-                // A place renamed, made or removed: go to where it now is.
-                let deleted = writing.asked.as_ref().and_then(Open::action).is_some_and(|action| action.kind == ActionKind::Delete);
-                let shown = model.place();
-                let after = writing.asked.as_ref().and_then(|open| after_place(open, model.store.as_ref()?, &shown));
-                if change.changed && let Some(place) = after {
+                if change.changed && let Some(place) = model.store.as_ref().and_then(|store| after_place(&open, store)) {
                     // From the sidebar, its row in hand follows the place it acted on to where it
-                    // now is; a place deleted leaves the row now in its place in hand instead.
-                    if model.acting == Some(crate::Side::Sidebar) && !deleted {
+                    // now is.
+                    if model.acting == Some(crate::Side::Sidebar) {
                         let key = lumenna_records::places::SidebarEntry::key_of(&lumenna_records::places::SidebarKind::Place(place.clone()));
                         let keys = model.side_keys(crate::Side::Sidebar);
                         model.sidebar_held.hold(&key, &keys);
                     }
                     // On Home the place goes on beneath it: acting on a place there (renaming,
-                    // making, recolouring) is not opening it, and Home stays shown.
-                    let home = model.home;
-                    model.go(place);
-                    model.home = home;
+                    // making, recolouring) is not opening it.
+                    model.follow(place);
                 }
-                if let Some(saving) = saving {
-                    // The task's form a question asked for is answered once its save is made.
-                    close_form_for(model, &saving.task);
-                    model.saved_details(saving);
+                low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);
+            }
+            // Dealt with: off the list now, and not before, so a failure leaves it there.
+            For::Due(id) => model.due.retain(|due| due.id != id),
+            For::Details { task, fields } => {
+                // The task's form a question asked for is answered once its save is made.
+                close_form_for(model, &task);
+                model.saved_details(&task, &fields);
+            }
+            For::Setting { key, value } => {
+                if let Some(settings) = &mut model.settings {
+                    settings.problems.remove(&key);
+                    // A line typed on since is still being typed.
+                    if settings.typed.get(&key) == Some(&value) {
+                        settings.typed.remove(&key);
+                    }
+                    return render().and(said).and(host(HostRequest::Settings)).and(devices);
                 }
-                if let (Some(key), Some(settings)) = (&setting, &mut model.settings) {
-                    settings.problems.remove(key);
-                    settings.typed.remove(key);
-                    return render().and(say(spoken(&change))).and(host(HostRequest::Settings));
-                }
-                if adding {
+            }
+            For::QuickAdd(_) => {
+                if model.adding.take_if(|adding| *adding == number).is_some() {
                     model.line = None;
                 }
-                if block_saving {
-                    model.block_form = None;
-                    // What it made, or changed, is in hand: a new series under its first day.
-                    if let Some(series) = change.affected.blocks.first() {
-                        let key = model.rows().and_then(|rows| {
-                            rows.shown.into_iter().map(|(key, _)| key).find(|key| {
-                                key.strip_prefix("block:").unwrap_or(key).split('@').next() == Some(series.as_str())
-                            })
-                        });
-                        if let Some(key) = key {
-                            model.hold(&key);
-                        }
-                    }
-                }
-                // What it made is what the person works on next.
-                if let Some(task) = &change.task {
-                    model.hold(&task.id);
-                }
-                model.settle();
-                // Saying one is low offers a lighter rest of the day: Replan from Now, open over
-                // today, where it has something to take out.
-                let low = writing
-                    .asked
-                    .as_ref()
-                    .filter(|open| open.answered.as_deref() == Some("low"))
-                    .and_then(Open::action)
-                    .is_some_and(|action| action.kind == ActionKind::CheckIn);
-                if low && model.store.as_ref().is_some_and(|store| lumenna_records::energy::lightens(&store.snapshot, &store.now)) {
-                    return render().and(say(spoken(&change))).and(self.propose(proposal::Kind::Replan, model));
-                }
-                render().and(say(spoken(&change)))
             }
-            Err(error) => {
-                model.settle();
-                if adding {
-                    model.add_refused = Some(error.message().to_owned());
+            For::Block => {
+                let made = change.affected.blocks.first();
+                if model.block_form.as_ref().is_some_and(|form| form.is_saving(number)) {
+                    model.saved_block(made);
                 }
-                // A line refused stays as typed, beside what was wrong with it.
-                if let (Some(key), Some(settings)) = (&setting, &mut model.settings) {
-                    settings.problems.insert(key.clone(), error.message().to_owned());
-                    return render().and(say(error.message()));
-                }
-                if block_saving && let Some(form) = &mut model.block_form {
-                    form.refusal = Some(error.message().to_owned());
-                    return render();
-                }
-                // A refused answer stays in its question, with the reason: a task's form asked for
-                // by one too, refused as it saves.
-                let form_asked = saving.as_ref().is_some_and(|saving| {
-                    model.open.as_ref().and_then(Open::action).is_some_and(|action| action.question == Question::Form && action.target == saving.task)
+                // What it made, or changed, is in hand: a new series under its first day.
+                let key = made.and_then(|series| {
+                    model.rows()?.shown.into_iter().map(|(key, _)| key).find(|key| key.strip_prefix("block:").unwrap_or(key).split('@').next() == Some(series.as_str()))
                 });
-                if (question || form_asked) && let Some(open) = &mut model.open {
-                    open.refusal = Some(error.message().to_owned());
-                    open.writing = None;
-                    return render();
+                if let Some(key) = key {
+                    model.hold(&key);
                 }
-                render().and(say(error.message()))
             }
+            For::Nothing | For::Proposal => {}
         }
+        // What it made is what the person works on next.
+        if let Some(task) = &change.task {
+            model.hold(&task.id);
+        }
+        model.settle();
+        // Replan from Now, open over today, where it has something to take out.
+        if low && model.store.as_ref().is_some_and(|store| lumenna_records::energy::lightens(&store.snapshot, &store.now)) {
+            return render().and(said).and(self.propose(proposal::Kind::Replan, model));
+        }
+        render().and(said).and(devices)
     }
 
     pub(crate) fn arrived(&self, store: Arrival, model: &mut Screen) -> Command<Effect, Event> {
-        model.store = Some(store);
+        model.take(store);
         // Dismissed or snoozed elsewhere — another device, a notification's own button — is
         // dealt with here too.
         model.drop_acknowledged();
@@ -567,26 +534,53 @@ impl Lumenna {
     /// Runs the action `offered` names in short on the row `on` names, which `turn` has put in
     /// hand: found again there, whole. A row gone since says so; one that no longer offers it is
     /// refused as a key it lacks would be.
-    pub(crate) fn act_on(&self, on: crate::ActingOn, offered: &Offered, model: &mut Screen) -> Command<Effect, Event> {
-        use crate::ActingOn;
-        let actions = match &on {
-            ActingOn::Row(key) => model.actions_in_hand().filter(|_| model.focus.as_ref() == Some(key)),
-            ActingOn::Held(side, key) => {
-                if model.side_keys(*side).contains(key) { model.side_actions(*side) } else { None }
-            }
-            ActingOn::Day => model.day_view().map(|day| day.actions),
-            ActingOn::Details => model.details_shown().map(|task| task.actions),
-            ActingOn::Reminders => model.store.as_ref().zip(model.reminders.as_ref()).and_then(|(store, target)| {
-                lumenna_records::reminders::reminders_of(&store.snapshot, target).ok()
-            }).map(|list| list.actions),
-            ActingOn::Settings => model.settings.as_ref().map(|_| lumenna_records::actions::store_actions()),
-        };
-        let Some(actions) = actions else { return refused(lumenna_records::no_longer_here()) };
+    pub(crate) fn act_on(&self, on: &crate::ActingOn, offered: &Offered, model: &mut Screen) -> Command<Effect, Event> {
+        let Some(actions) = actions_on(on, model) else { return refused(lumenna_records::no_longer_here()) };
         match actions.iter().find(|action| offered.is(action)) {
             Some(action) => self.perform(action.clone(), model),
             None if actions.is_empty() => refused(not_offered(offered.kind, offered.subject, false)),
             None => refuse(offered.kind, &actions, model),
         }
+    }
+
+    /// Runs the command `id` on what `on` names, which `turn` has put in hand where it is a row: a
+    /// row's command is refused on a row gone since it was drawn, and one of the day's own, the
+    /// details' or a list's own is among what that offers.
+    pub(crate) fn key_on(&self, on: &crate::ActingOn, id: &str, model: &mut Screen) -> Command<Effect, Event> {
+        let crate::keys::Runs::Row(kinds) = crate::keys::what_runs(id) else { return self.command(id, model) };
+        match (here(on, model), subject_of(on)) {
+            (false, _) => refused(lumenna_records::no_longer_here()),
+            // A reminder due has no row action: the key that deletes a row dismisses it.
+            (true, None) if id == "delete" && let crate::ActingOn::Held(crate::Side::Due, due) = on => self.due(crate::DueEvent::Dismiss(due.clone()), model),
+            (true, None) => self.command(id, model),
+            (true, Some(subject)) => self.run_among(&actions_on(on, model).unwrap_or_default(), kinds, subject, model),
+        }
+    }
+
+    /// Runs `letter` on what `on` names, as [`key_on`](Self::key_on) a command: what the letter
+    /// runs of the screen's own runs all the same with the row gone.
+    pub(crate) fn letter_on(&self, on: &crate::ActingOn, letter: &str, model: &mut Screen) -> Command<Effect, Event> {
+        match (here(on, model), subject_of(on)) {
+            (here, None) => self.letter(letter, !here, model),
+            (false, Some(_)) => refused(lumenna_records::no_longer_here()),
+            (true, Some(_)) => {
+                let actions = actions_on(on, model).unwrap_or_default();
+                let letter = letter.trim().to_lowercase();
+                match actions.iter().find(|action| crate::braille::action_letter(action.kind) == Some(letter.as_str())) {
+                    Some(action) => self.perform(action.clone(), model),
+                    None => self.refuse_letter(&letter, &actions, model),
+                }
+            }
+        }
+    }
+
+    /// Runs `action` of the row in hand, wherever the person acts from. On the main list the
+    /// details follow the row in hand from here on, not a task they were asked to show before.
+    pub(crate) fn on_row(&self, action: Action, model: &mut Screen) -> Command<Effect, Event> {
+        if model.acting.is_none() {
+            model.details.shown = None;
+        }
+        self.perform(action, model)
     }
 
     pub(crate) fn run(&self, kinds: Vec<ActionKind>, model: &mut Screen) -> Command<Effect, Event> {
@@ -596,10 +590,12 @@ impl Lumenna {
             Some(side) => model.side_actions(side),
             None => model.actions_in_hand(),
         };
+        // A side list with no row in hand refuses a key as its rows would.
+        let actions = actions.or_else(|| model.acting.map(|_| Vec::new()));
         let Some(actions) = actions else { return Command::done() };
         let found = kinds.iter().find_map(|kind| actions.iter().find(|a| a.kind == *kind));
         match (found, kinds.first()) {
-            (Some(action), _) => self.perform(action.clone(), model),
+            (Some(action), _) => self.on_row(action.clone(), model),
             (None, Some(kind)) => refuse(*kind, &actions, model),
             (None, None) => Command::done(),
         }
@@ -610,7 +606,15 @@ impl Lumenna {
 pub(crate) fn refuse(kind: ActionKind, actions: &[Action], model: &Screen) -> Command<Effect, Event> {
     // The day's heading offers the day's own actions, and says the day of one it lacks.
     let heading = model.place() == Place::Today && model.focus.as_deref() == Some("summary");
-    let subject = actions.first().map_or(if heading { Subject::Day } else { Subject::Task }, |a| a.subject);
+    let subject = actions.first().map_or(
+        match model.acting {
+            Some(crate::Side::Reminders | crate::Side::Due) => Subject::Reminder,
+            Some(crate::Side::Devices) => Subject::Device,
+            Some(crate::Side::Sidebar) | None if heading => Subject::Day,
+            Some(crate::Side::Sidebar) | None => Subject::Task,
+        },
+        |a| a.subject,
+    );
     let this_device = model.acting == Some(crate::Side::Devices) && model.holds_this_device();
     refused(not_offered(kind, subject, this_device))
 }
@@ -622,4 +626,84 @@ pub(crate) fn close_form_for(model: &mut Screen, task: &str) {
     if asked {
         model.open = None;
     }
+}
+
+/// Whether what `on` names is still there: a row, among those shown; what is no row, while it is
+/// shown.
+fn here(on: &crate::ActingOn, model: &Screen) -> bool {
+    match on {
+        crate::ActingOn::Held(side, key) => model.side_keys(*side).contains(key),
+        on => actions_on(on, model).is_some(),
+    }
+}
+
+/// What the actions of `on` are of, where it is no row: a row's say so themselves.
+fn subject_of(on: &crate::ActingOn) -> Option<Subject> {
+    use crate::ActingOn;
+    match on {
+        ActingOn::Row(_) | ActingOn::Held(..) => None,
+        ActingOn::Day => Some(Subject::Day),
+        ActingOn::Details => Some(Subject::Task),
+        ActingOn::Reminders => Some(Subject::Reminder),
+        ActingOn::Settings => Some(Subject::Store),
+    }
+}
+
+/// The actions of what `on` names, whole, as the app has them now: none where it has gone.
+fn actions_on(on: &crate::ActingOn, model: &Screen) -> Option<Vec<Action>> {
+    use crate::ActingOn;
+    match on {
+        ActingOn::Row(key) => model.actions_in_hand().filter(|_| model.focus.as_ref() == Some(key)),
+        ActingOn::Held(side, key) => {
+            if model.side_keys(*side).contains(key) { model.side_actions(*side) } else { None }
+        }
+        ActingOn::Day => model.day_view().map(|day| day.actions),
+        ActingOn::Details => model.details_shown().map(|task| task.actions),
+        ActingOn::Reminders => {
+            let (store, target) = model.store.as_ref().zip(model.reminders.as_ref())?;
+            lumenna_records::reminders::reminders_of(&store.snapshot, target).ok().map(|list| list.actions)
+        }
+        ActingOn::Settings => model.settings.as_ref().map(|_| lumenna_records::actions::store_actions()),
+    }
+}
+
+/// The write `number` was refused, for `reason`: kept where it was asked, else said.
+fn failed(number: u64, what: &For, reason: &str, model: &mut Screen) -> Command<Effect, Event> {
+    match what {
+        For::QuickAdd(_) if model.adding == Some(number) => {
+            model.adding = None;
+            model.add_refused = Some(reason.to_owned());
+            model.refusals += 1;
+        }
+        // A line refused stays as typed, beside what was wrong with it.
+        For::Setting { key, .. } => {
+            if let Some(settings) = &mut model.settings {
+                settings.problems.insert(key.clone(), reason.to_owned());
+            }
+        }
+        For::Block => {
+            if let Some(form) = model.block_form.as_mut().filter(|form| form.is_saving(number)) {
+                form.saving = None;
+                form.refusal = Some(reason.to_owned());
+                model.refusals += 1;
+                return render();
+            }
+        }
+        // A refused answer stays in its question, with the reason: a task's form asked for by one
+        // too, refused as it saves.
+        For::Act(_) | For::Details { .. } => {
+            let asked = model.open.as_mut().filter(|open| match what {
+                For::Details { task, .. } => open.action().is_some_and(|action| action.question == Question::Form && &action.target == task),
+                _ => open.writing == Some(number),
+            });
+            if let Some(open) = asked {
+                open.refusal = Some(reason.to_owned());
+                open.writing = None;
+                model.refusals += 1;
+                return render();
+            }
+        }
+        _ => {}
+    }
+    render().and(say(reason))
 }

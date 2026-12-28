@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use lumenna_records::{Action, ActionKind, Question, RowView, Rows};
+use lumenna_records::{Action, ActionKind, Question, Subject, RowView, Rows};
 pub use lumenna_records::{Asks, Offered};
 use serde::{Deserialize, Serialize};
 
@@ -71,7 +71,8 @@ pub fn items(rows: &Rows, folded: &BTreeSet<String>) -> Vec<Item> {
         let mut row = row.clone();
         if parent {
             row.expanded = Some(!collapsed);
-            row.actions.push(fold_action(&row, collapsed));
+            let subject = row.actions.first().map_or(Subject::Task, |a| a.subject);
+            row.actions.push(fold_action(subject, &row.id, collapsed));
         }
         let level = (!hidden && row.depth != previous).then(|| lumenna_records::words::level(row.depth));
         if !hidden {
@@ -89,33 +90,13 @@ pub fn is_heading(role: &str) -> bool {
     role == lumenna_records::types::role_name(lumenna_core::row::Role::Section) || role == lumenna_records::types::role_name(lumenna_core::row::Role::Group)
 }
 
-/// Expand or Collapse, for a row with something under it.
-fn fold_action(row: &RowView, collapsed: bool) -> Action {
-    let subject = row.actions.first().map_or(lumenna_records::Subject::Task, |a| a.subject);
+/// Expand or Collapse, for a row with something under it: what it is done to is the row `target`
+/// names, a `subject`'s. The list's, the sidebar's and the day's rows fold alike.
+pub(crate) fn fold_action(subject: Subject, target: &str, collapsed: bool) -> Action {
     let (kind, title) = if collapsed { (ActionKind::Expand, "Expand") } else { (ActionKind::Collapse, "Collapse") };
-    let mut action = Action::new(kind, subject, title, row.id.clone());
+    let mut action = Action::new(kind, subject, title, target.to_owned());
     action.question = Question::Immediate;
     action
-}
-
-/// The row to hold after the list changed: the same one if it is still shown, else whichever
-/// now holds its place among the rows shown, else nothing. Positions count shown rows only.
-#[must_use]
-pub fn settle(items: &[Item], focus: Option<&str>, position: usize) -> Option<(String, usize)> {
-    let shown: Vec<&Item> = items.iter().filter(|item| !item.hidden).collect();
-    if let Some(id) = focus
-        && let Some(at) = shown.iter().position(|item| item.row.id == id)
-    {
-        return Some((id.to_owned(), at));
-    }
-    let at = position.min(shown.len().checked_sub(1)?);
-    Some((shown[at].row.id.clone(), at))
-}
-
-/// Where `id` is among the rows shown.
-#[must_use]
-pub fn position(items: &[Item], id: &str) -> Option<usize> {
-    items.iter().filter(|item| !item.hidden).position(|item| item.row.id == id)
 }
 
 #[cfg(test)]
@@ -162,14 +143,5 @@ mod tests {
         assert_eq!(shown[0].row.expanded, Some(true));
         assert_eq!(shown[0].row.actions.last().map(|a| a.kind), Some(ActionKind::Collapse));
         assert_eq!(shown[1].row.expanded, None);
-    }
-
-    #[test]
-    fn focus_stays_on_its_row_or_goes_to_whatever_holds_its_place() {
-        let items = items(&rows(&[("a", 0), ("c", 0)]), &BTreeSet::new());
-        assert_eq!(settle(&items, Some("c"), 0), Some(("c".to_owned(), 1)));
-        assert_eq!(settle(&items, Some("b"), 1), Some(("c".to_owned(), 1)));
-        assert_eq!(settle(&items, Some("z"), 5), Some(("c".to_owned(), 1)));
-        assert_eq!(settle(&[], Some("a"), 0), None);
     }
 }

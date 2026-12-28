@@ -440,7 +440,7 @@ pub fn screen_view(before: Option<&ViewModel>, view: &ViewModel, lines: &Lines, 
         changes.push(ScreenChange::Refused { reason: reason.clone(), said: true });
     }
     if let Some(reason) = view.asking.as_ref().and_then(|asking| asking.refusal.clone())
-        && before.and_then(|before| before.asking.as_ref()).and_then(|asking| asking.refusal.as_ref()) != Some(&reason)
+        && before.is_none_or(|before| before.refusals != view.refusals || before.asking.as_ref().and_then(|asking| asking.refusal.as_ref()) != Some(&reason))
     {
         changes.push(ScreenChange::Refused { reason, said: false });
     }

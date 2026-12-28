@@ -8,6 +8,7 @@
 use anstream::{eprintln, print, println};
 use serde::Serialize;
 
+use lumenna_app::speech::{self, Clock as _};
 use lumenna_host::{Plan, PlanItem, Rows, TaskDetail};
 
 use crate::api::{Outcome, Response};
@@ -29,42 +30,9 @@ impl Format {
     }
 }
 
-/// How a time of day is printed: this device's `clock` setting, since a terminal has no
-/// clock setting of its own to follow. JSON keeps `HH:MM` whatever it says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Clock {
-    /// `15:00`.
-    #[default]
-    TwentyFourHour,
-    /// `3:00 PM`.
-    TwelveHour,
-}
-
-impl Clock {
-    /// Reads the setting's value; anything else is the 24-hour clock.
-    #[must_use]
-    pub fn from_setting(value: &str) -> Self {
-        if value == "12-hour" { Self::TwelveHour } else { Self::TwentyFourHour }
-    }
-
-    /// An `HH:MM` time from the surface, in this clock. Anything unreadable is printed as
-    /// it came rather than lost.
-    #[must_use]
-    pub fn time(self, hhmm: &str) -> String {
-        let parsed = hhmm.split_once(':').and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m)));
-        match (self, parsed) {
-            (Self::TwelveHour, Some((hour, minute))) if hour < 24 => {
-                let meridiem = if hour < 12 { "AM" } else { "PM" };
-                let display = match hour % 12 {
-                    0 => 12,
-                    h => h,
-                };
-                format!("{display}:{minute} {meridiem}")
-            }
-            _ => hhmm.to_owned(),
-        }
-    }
-}
+/// How a time of day and a date are printed: in this device's `clock` setting, since a terminal
+/// has no clock setting of its own to follow. JSON keeps `HH:MM` whatever it says.
+pub type Clock = speech::Spoken<speech::English>;
 
 fn replan_changes(proposal: &lumenna_host::Replan) {
     for (n, change) in proposal.changes.iter().enumerate() {
@@ -168,7 +136,7 @@ fn text(response: &Response, clock: Clock) {
             println!("{}", response.announcement());
             for reminder in &list.reminders {
                 let id = if reminder.own { format!("  ({})", reminder.id) } else { String::new() };
-                println!("  {}{id}", reminder.words);
+                println!("  {}{id}", speech::reminder_line(reminder, &clock).text);
             }
         }
         Outcome::DueReminders(found) => {
@@ -178,12 +146,6 @@ fn text(response: &Response, clock: Clock) {
             }
             for (notification, text) in found.missed.iter().map(|n| (n, &n.missed)).chain(found.due.iter().map(|n| (n, &n.text))) {
                 let at = notification.at.parse::<jiff::Timestamp>();
-                // What one that has come due is dismissed or snoozed by.
-                let named = if at.as_ref().is_ok_and(|at| *at <= jiff::Timestamp::now()) {
-                    format!("  ({} {})", notification.key, notification.occurrence)
-                } else {
-                    String::new()
-                };
                 let at = at.map_or_else(
                     |_| notification.at.clone(),
                     |at| {
@@ -191,7 +153,8 @@ fn text(response: &Response, clock: Clock) {
                         format!("{} {}", local.date(), clock.time(&format!("{:02}:{:02}", local.hour(), local.minute())))
                     },
                 );
-                println!("  {at}  {text}{named}");
+                // With what it is dismissed or snoozed by.
+                println!("  {at}  {text}  ({} {})", notification.key, notification.occurrence);
             }
         }
         Outcome::Synced(report) => {
@@ -255,6 +218,9 @@ fn text(response: &Response, clock: Clock) {
             if let Some(colour) = &block.colour {
                 fields.push(("colour", colour.clone()));
             }
+            if let Some(hours) = block.hours.as_deref().and_then(|h| h.parse().ok()) {
+                fields.push(("energy then", lumenna_records::energy::hours_phrase(hours).to_owned()));
+            }
             if !block.notes.is_empty() {
                 fields.push(("notes", block.notes.clone()));
             }
@@ -274,7 +240,8 @@ fn text(response: &Response, clock: Clock) {
         Outcome::Filters(filters) => {
             println!("{}", response.announcement());
             for filter in &filters.filters {
-                println!("{}  {}  {}", filter.row, filter.name, filter.query);
+                let colour = filter.colour.as_ref().map(|colour| format!("  {colour}")).unwrap_or_default();
+                println!("{}  {}  {}{colour}", filter.row, filter.name, filter.query);
             }
         }
         Outcome::Settings(settings) => match settings.settings.as_slice() {
@@ -366,6 +333,9 @@ fn detail(task: &TaskDetail, clock: Clock) {
     if let Some(project) = &task.project {
         fields.push(("project", project.clone()));
     }
+    if let Some(section) = &task.section {
+        fields.push(("section", section.clone()));
+    }
     if task.has_priority() {
         fields.push(("priority", format!("p{}", task.priority)));
     }
@@ -405,6 +375,13 @@ fn detail(task: &TaskDetail, clock: Clock) {
     }
     if !task.state.is_empty() {
         fields.push(("state", task.state.join(", ")));
+    }
+    if let Some(streak) = &task.streak {
+        fields.push(("streak", streak.clone()));
+    }
+    // The planner's question, which `lum task reconsider` answers.
+    if let Some(asking) = &task.asking {
+        fields.push(("asks", asking.clone()));
     }
     if !task.notes.is_empty() {
         fields.push(("notes", task.notes.clone()));
