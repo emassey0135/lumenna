@@ -170,6 +170,7 @@ pub fn receive(event: Event) {
         Event::Command(id) if id == "new-task" => app.quick_add(true),
         Event::Command(id) => app.command(&id),
         Event::ToggleTimer => crate::tray::toggle_timer(&app),
+        Event::PauseTimer => crate::tray::pause_timer(&app),
     }
 }
 

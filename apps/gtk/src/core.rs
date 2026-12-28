@@ -9,6 +9,8 @@ pub enum Event {
     Command(String),
     /// The timer's control pressed.
     ToggleTimer,
+    /// Pause Timer pressed.
+    PauseTimer,
 }
 
 /// Hands an event to the main thread, which gives it to the window.
