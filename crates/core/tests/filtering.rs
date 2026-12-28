@@ -513,3 +513,24 @@ fn a_deadline_passed_is_overdue_and_counts_toward_urgency() {
     let score = |id| lumenna_core::urgency::urgency(&world.snapshot, &facts, &world.snapshot.tasks[&id], &now, &world.snapshot.settings.urgency).score;
     assert!(score(id) > score(plain));
 }
+
+#[test]
+fn a_name_two_devices_each_made_matches_what_either_holds() {
+    let mut world = World::new();
+    let mut tasks = Vec::new();
+    for title in ["one", "two"] {
+        let label = lumenna_core::model::Label::new("shopping", OrderKey::middle());
+        let project = Project::new("House", OrderKey::middle());
+        let task = world.add(project.id, title);
+        world.snapshot.tasks.get_mut(&task).unwrap().labels.insert(label.id);
+        world.snapshot.labels.insert(label.id, label);
+        world.snapshot.projects.insert(project.id, project);
+        tasks.push(task);
+    }
+    for expr in [label("Shopping"), project("house"), under("House")] {
+        assert_eq!(world.titles(&expr), expect(&["one", "two"]), "{expr:?}");
+    }
+    let worn = *world.snapshot.tasks[&tasks[1]].labels.first().unwrap();
+    world.snapshot.labels.get_mut(&worn).unwrap().deleted_at = Some(now().timestamp());
+    assert_eq!(world.titles(&label("shopping")), expect(&["one"]), "a deleted one is no label");
+}

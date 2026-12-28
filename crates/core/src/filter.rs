@@ -385,21 +385,24 @@ impl Predicate {
         let snapshot = cx.snapshot;
         match self {
             Self::Project { name, include_descendants } => {
-                let Some(project) = snapshot.project_by_name(name) else {
-                    // An unknown project matches nothing. Reporting it is
-                    // `Expr::unresolved`'s job; silently matching everything would be worse
-                    // than showing an empty list.
-                    return false;
-                };
+                // Every project of the name: two devices can each make one before they sync, and
+                // a query names both. An unknown project matches nothing. Reporting it is
+                // `Expr::unresolved`'s job; silently matching everything would be worse than
+                // showing an empty list.
+                let named = |p: &crate::model::Project| p.deleted_at.is_none() && crate::suggest::same_name(&p.name, name);
                 if *include_descendants {
-                    snapshot.is_within(task.project_id, project.id)
+                    snapshot.projects.values().any(|p| named(p) && snapshot.is_within(task.project_id, p.id))
                 } else {
-                    task.project_id == project.id
+                    snapshot.projects.get(&task.project_id).is_some_and(named)
                 }
             }
-            Self::Label(name) => snapshot
-                .label_by_name(name)
-                .is_some_and(|label| task.labels.contains(&label.id)),
+            // Any label of the name, as a project's is.
+            Self::Label(name) => task.labels.iter().any(|id| {
+                snapshot
+                    .labels
+                    .get(id)
+                    .is_some_and(|l| l.deleted_at.is_none() && crate::suggest::same_name(&l.name, name))
+            }),
             Self::Section(name) => snapshot
                 .section_of(task)
                 .is_some_and(|section| crate::suggest::same_name(&section.name, name)),

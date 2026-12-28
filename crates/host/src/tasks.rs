@@ -408,10 +408,13 @@ impl Lumenna {
             if let Some(names) = &edit.labels {
                 let mut order = order_after(snapshot.labels.values().map(|l| l.order.clone()));
                 let mut wearing = BTreeSet::new();
+                // Named twice, a new one is still one label.
+                let mut made: Vec<&str> = Vec::new();
                 for name in names.iter().map(|n| n.trim().trim_start_matches('@')).filter(|n| !n.is_empty()) {
                     if let Some(label) = snapshot.label_by_name(name) {
                         wearing.insert(label.id);
-                    } else {
+                    } else if !made.iter().any(|made| lumenna_core::suggest::same_name(made, name)) {
+                        made.push(name);
                         let label = Label::new(name, order.clone());
                         order = OrderKey::after(&order);
                         wearing.insert(label.id);
