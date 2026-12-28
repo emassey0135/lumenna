@@ -12,10 +12,9 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use lumenna_app::{ActingOn, Item as Row, Offered};
+use lumenna_app::{Item as Row, Offered};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::places::Place;
-use lumenna_records::{ActionKind, RowView};
 
 use crate::actions;
 use crate::prompts::within;
@@ -116,64 +115,15 @@ impl TaskList {
         });
         self.filter.add_controller(escape);
 
-        // The person's moves are the app's to know, so the row in hand follows them.
         let weak = Rc::downgrade(self);
-        self.tree.connect_selected(move |index| {
-            let (Some(list), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-            let Some(key) = index.and_then(|index| list.tree.key(index)) else { return };
-            if app.model.view().focus.as_deref() != Some(key.as_str()) {
-                app.model.send(ShellEvent::Focus(key));
-            }
-        });
-        // What each key does to the row is the core's (`keys::runs`), on the row it was pressed on.
-        let weak = Rc::downgrade(self);
-        let press = move |index: usize, id: &str| {
-            let (Some(list), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-            if let Some(key) = list.tree.key(index) {
-                app.model.send(ShellEvent::KeyOn(ActingOn::Row(key), id.to_owned()));
-            }
-        };
-        let open = press.clone();
-        self.tree.connect_activate(move |index| open(index, "open"));
-        self.tree.connect_key(move |key, modifiers, index| {
-            if modifiers.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
-                return glib::Propagation::Proceed;
-            }
-            match key {
-                gdk::Key::space | gdk::Key::KP_Space => press(index, "toggle"),
-                gdk::Key::Delete | gdk::Key::KP_Delete => press(index, "delete"),
-                _ => return glib::Propagation::Proceed,
-            }
-            glib::Propagation::Stop
-        });
-        let weak = Rc::downgrade(self);
-        self.tree.connect_menu(move |index, point| {
-            let (Some(list), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-            let Some((row, offered)) = list.offered(index) else { return };
-            let (menu, group) = actions::menu(&offered, &ActingOn::Row(row.id.clone()));
-            app.popup(&menu, list.tree.view.upcast_ref(), point, Some(&group));
-        });
-        // Folding is the app's: Left and Right run the row's Collapse or Expand.
-        let weak = Rc::downgrade(self);
-        self.tree.connect_fold(move |index, expand| {
-            let (Some(list), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-            let Some((row, offered)) = list.offered(index) else { return };
-            let kind = if expand { ActionKind::Expand } else { ActionKind::Collapse };
-            if let Some(action) = offered.into_iter().find(|action| action.kind == kind) {
-                // The tree reports the row's new state itself, so the app's word for it would
-                // say it twice.
-                crate::window::QUIET_FOLD.set(true);
-                app.model.act_on(ActingOn::Row(row.id), action);
-            }
-        });
+        actions::connect(&self.tree, move |index| weak.upgrade().map(|list| list.offered(index)).unwrap_or_default());
     }
 
-    /// The row at `index` and what it offers, in short, as the list gives them.
-    fn offered(&self, index: usize) -> Option<(RowView, Vec<Offered>)> {
-        let row = self.rows.borrow().get(index)?.clone();
+    /// What the row at `index` offers, in short, as the list gives it.
+    fn offered(&self, index: usize) -> Vec<Offered> {
         let offered = self.offered.borrow();
-        let actions = row.actions.iter().filter_map(|at| offered.get(*at as usize).cloned()).collect();
-        Some((row.row, actions))
+        let rows = self.rows.borrow();
+        rows.get(index).map(|row| row.actions.iter().filter_map(|at| offered.get(*at as usize).cloned()).collect()).unwrap_or_default()
     }
 
     /// Draws what the app last left, if it is this place's list. Focus goes to the row in hand
@@ -201,7 +151,7 @@ impl TaskList {
             .iter()
             .enumerate()
             .map(|(at, row)| Item {
-                key: row.row.id.clone(),
+                key: row.key.clone(),
                 // Orca does not read a tree item's checked state, so "completed" is said in
                 // words; the level is the tree's to report.
                 text: lines.list.get(at).map_or_else(|| row.row.title.clone(), |line| line.text.clone()),

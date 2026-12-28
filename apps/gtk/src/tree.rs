@@ -271,22 +271,51 @@ thread_local! {
 /// lands on rather than being cut off by it: Orca reads an announcement as a message, and a
 /// focus change after it would interrupt it.
 pub fn when_settled(action: impl FnOnce() + 'static) {
-    if PENDING.with(Cell::get) == 0 {
+    if PENDING.with(Cell::get) == 0 && SETTLED.with(|settled| settled.borrow().is_empty()) {
         action();
     } else {
         SETTLED.with(|settled| settled.borrow_mut().push(Box::new(action)));
     }
 }
 
+/// A move of focus waiting for its row's widget: counted while it is held, and no longer once it
+/// is let go, however that comes about. GTK lets go of the frame callback holding it when the
+/// list is destroyed before focus could land in it: a place left at once, a picker closed.
+struct Moving {
+    /// Where the move was going, forgotten with it.
+    target: Rc<Cell<Option<u32>>>,
+}
+
+impl Moving {
+    fn new(target: &Rc<Cell<Option<u32>>>) -> Self {
+        PENDING.with(|pending| pending.set(pending.get() + 1));
+        Self { target: Rc::clone(target) }
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        self.target.set(None);
+        settle();
+    }
+}
+
+/// One move fewer to wait for. What waited runs once GTK is done with what let the move go, which
+/// may be a list half destroyed.
 fn settle() {
     let left = PENDING.with(|pending| {
         pending.set(pending.get().saturating_sub(1));
         pending.get()
     });
-    if left == 0 {
-        for action in SETTLED.with(|settled| settled.take()) {
-            action();
-        }
+    if left == 0 && SETTLED.with(|settled| !settled.borrow().is_empty()) {
+        glib::idle_add_local_once(|| {
+            // Focus set off again meanwhile: they wait for that too.
+            if PENDING.with(Cell::get) == 0 {
+                for action in SETTLED.with(|settled| settled.take()) {
+                    action();
+                }
+            }
+        });
     }
 }
 
@@ -684,18 +713,12 @@ impl Tree {
             self.target.set(None);
             return;
         }
-        PENDING.with(|pending| pending.set(pending.get() + 1));
+        let moving = Moving::new(&self.target);
         let frames = Cell::new(0);
-        let target = Rc::clone(&self.target);
         self.view.add_tick_callback(move |view, _| {
             frames.set(frames.get() + 1);
-            let landed = target.get().is_none_or(|position| land(view, position));
-            if landed || frames.get() >= 30 {
-                target.set(None);
-                settle();
-                return glib::ControlFlow::Break;
-            }
-            glib::ControlFlow::Continue
+            let landed = moving.target.get().is_none_or(|position| land(view, position));
+            if landed || frames.get() >= 30 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
         });
     }
 

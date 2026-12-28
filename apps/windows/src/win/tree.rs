@@ -10,20 +10,21 @@ use std::rc::Rc;
 
 use lumenna_records::Swatch;
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient};
 use windows::Win32::UI::Controls::{
-    HTREEITEM, SetWindowTheme, TVE_COLLAPSE, TVE_EXPAND, TVGN_CARET, TVHITTESTINFO,
+    HIMAGELIST, HTREEITEM, ImageList_Destroy, SetWindowTheme, TVE_COLLAPSE, TVE_EXPAND, TVGN_CARET, TVHITTESTINFO,
     TVI_LAST, TVM_HITTEST,
     TVI_ROOT, TVIF_PARAM, TVIF_STATE, TVIF_TEXT, TVINSERTSTRUCTW, TVINSERTSTRUCTW_0,
     TVIF_IMAGE, TVIF_SELECTEDIMAGE, TVIS_STATEIMAGEMASK, TVITEMEXW, TVM_DELETEITEM, TVM_ENSUREVISIBLE, TVM_EXPAND,
     TVM_GETITEMRECT, TVM_GETITEMW, TVM_GETNEXTITEM, TVM_INSERTITEMW, TVM_MAPHTREEITEMTOACCID,
-    TVM_SELECTITEM, TVM_SETEXTENDEDSTYLE, TVM_SETITEMW, TVS_CHECKBOXES, TVS_DISABLEDRAGDROP,
+    TVM_SELECTITEM, TVM_SETEXTENDEDSTYLE, TVM_SETIMAGELIST, TVM_SETITEMW, TVS_CHECKBOXES, TVS_DISABLEDRAGDROP, TVSIL_STATE,
     TVS_EX_DOUBLEBUFFER, TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_NOHSCROLL, TVS_SHOWSELALWAYS,
     WC_TREEVIEWW,
 };
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongPtrW, SetWindowLongPtrW, WM_SETREDRAW, WS_EX_CLIENTEDGE, WS_TABSTOP,
+    GWL_STYLE, GetWindowLongPtrW, SetWindowLongPtrW, WM_DESTROY, WM_NCDESTROY, WM_SETREDRAW, WS_EX_CLIENTEDGE, WS_TABSTOP,
 };
 use windows::core::{PWSTR, w};
 
@@ -84,6 +85,7 @@ impl Tree {
                 // items, or the state images are not made.
                 let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
                 SetWindowLongPtrW(hwnd, GWL_STYLE, style | TVS_CHECKBOXES as isize);
+                let _ = SetWindowSubclass(hwnd, Some(takes_its_state_images), 1, 0);
             }
         }
         controls::send(hwnd, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER as usize, TVS_EX_DOUBLEBUFFER as isize);
@@ -328,4 +330,52 @@ fn state_image(checked: Option<bool>) -> u32 {
 
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// A tree with checkboxes, as it is destroyed: Windows makes the images they are drawn from and
+/// leaves them to the program, so they are destroyed with it.
+unsafe extern "system" fn takes_its_state_images(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _data: usize,
+) -> LRESULT {
+    unsafe {
+        match message {
+            WM_DESTROY => {
+                // The list it had comes back from being given none.
+                let images = HIMAGELIST(controls::send(hwnd, TVM_SETIMAGELIST, TVSIL_STATE as usize, 0));
+                if !images.is_invalid() {
+                    let _ = ImageList_Destroy(Some(images));
+                }
+            }
+            WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(hwnd, Some(takes_its_state_images), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, message, wparam, lparam)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::UI::Controls::{ImageList_GetImageCount, TVM_GETIMAGELIST, WC_STATICW};
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP};
+
+    use super::*;
+
+    #[test]
+    fn a_checkbox_trees_state_images_go_when_it_does() {
+        unsafe {
+            let parent = CreateWindowExW(WINDOW_EX_STYLE(0), WC_STATICW, None, WS_POPUP, 0, 0, 200, 200, None, None, None, None).unwrap();
+            let tree = Tree::create(parent, 1, "Tasks", true);
+            let images = HIMAGELIST(controls::send(tree.hwnd, TVM_GETIMAGELIST, TVSIL_STATE as usize, 0));
+            assert!(ImageList_GetImageCount(images) > 0, "its checkboxes are drawn from them");
+            DestroyWindow(parent).unwrap();
+            assert_eq!(ImageList_GetImageCount(images), 0, "destroyed with it");
+        }
+    }
 }

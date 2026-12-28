@@ -393,6 +393,29 @@ fn opening_at_sign_in_is_the_cores_setting_and_toggling_it_writes_the_run_key_an
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn going_back_to_a_place_or_a_row_at_once_shows_it_again() {
+    let app = App::launch(|lumenna| {
+        add(lumenna, "Buy milk");
+        add(lumenna, "Call Sam");
+    });
+    // Today, Upcoming, Tasks.
+    app.post(&["f6", "home", "down", "down"]);
+    assert!(app.focus().contains("TreeItem 'Tasks"), "{}", app.focus());
+    app.automation.post_together(app.window, &["up", "down"]);
+    assert!(app.lands(|focus| focus.contains("TreeItem 'Tasks")), "{}", app.focus());
+    let listed = automation::wait(Duration::from_secs(5), || {
+        app.automation.dump(app.window, 10).iter().any(|line| line.trim_start().starts_with("Tree 'Tasks'")).then_some(())
+    });
+    assert!(listed.is_some(), "its list is shown: {:#?}", app.automation.dump(app.window, 10));
+    // And the row a command is for is the one with focus.
+    app.post(&["f6", "home"]);
+    app.automation.post_together(app.window, &["down", "up"]);
+    app.post(&["cmd:160"]);
+    assert!(app.says(|said| said.starts_with("Completed Buy milk")), "{}", app.status());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn delete_in_the_sidebar_asks_before_deleting_a_project() {
     let app = App::launch(|lumenna| {
         lumenna.add_project("Garden", None).unwrap();
@@ -562,6 +585,33 @@ fn a_jump_lists_new_task_started_again_opens_quick_add_in_the_copy_already_runni
     app.post(&["text:Call Sam", "enter"]);
     assert!(app.says(|s| s.contains("Call Sam")), "{}", app.status());
     assert!(app.store().list_tasks("").unwrap().rows.iter().any(|t| t.title == "Call Sam"));
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch() {
+    let app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+    });
+    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "delete"]);
+    let asks = |question: &str| app.front().iter().any(|line| line.contains(question));
+    assert!(asks("Delete Garden?"), "{:#?}", app.front());
+    // Energy Today, chosen from the Jump List meanwhile.
+    let status = Command::new(env!("CARGO_BIN_EXE_lumenna"))
+        .arg("--profile")
+        .arg(app.profile.path())
+        .arg("--no-shortcuts")
+        .args(["--launch", "energy-today"])
+        .status()
+        .expect("the second copy starts");
+    assert!(status.success(), "the second copy hands over and leaves");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(asks("Delete Garden?"), "the question asked is answered first: {:#?}", app.front());
+    app.post(&["esc"]);
+    let asked = automation::wait(Duration::from_secs(5), || asks("How Is Your Energy Today?").then_some(()));
+    assert!(asked.is_some(), "the new question is then asked: {:#?}", app.front());
+    assert!(app.store().list_projects().unwrap().rows.iter().any(|p| p.title == "Garden"), "nothing was deleted");
 }
 
 #[test]
@@ -2198,6 +2248,40 @@ fn upcoming_lists_the_tasks_due_and_starting_each_day_with_no_filter() {
     assert!(rows.iter().filter(|row| row.contains("Pay rent") || row.contains("Draft the essay")).all(|row| !row.contains(" heading ")), "{rows:#?}");
 }
 
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_task_on_two_days_of_upcoming_is_two_rows_and_each_can_be_in_hand() {
+    let app = App::launch(|lumenna| {
+        for title in ["Essay in 3 days", "Call Sam", "Email in 3 days", "Water plants in 3 days"] {
+            add(lumenna, title);
+        }
+        for row in lumenna.list_tasks("").unwrap().rows.iter().filter(|row| ["Essay", "Call Sam"].contains(&row.title.as_str())) {
+            let starting = lumenna_host::TaskEdit { start: Some("tomorrow".to_owned()), ..Default::default() };
+            lumenna.edit_task(&row.id, starting).unwrap();
+        }
+    });
+    app.post(&[GO_UPCOMING]);
+    let rows = rows_of(&app, "Upcoming");
+    let essays: Vec<usize> = (0..rows.len()).filter(|at| rows[*at].contains("TreeItem 'Essay")).collect();
+    let [first, second] = essays[..] else { panic!("both its days list it: {rows:#?}") };
+    let selected = |at: usize| automation::wait(Duration::from_secs(5), || rows_of(&app, "Upcoming").get(at).is_some_and(|row| row.contains("selected")).then_some(()));
+    app.post(&["home"]);
+    app.post(&vec!["down"; second]);
+    assert!(selected(second).is_some(), "{:#?}", rows_of(&app, "Upcoming"));
+    // Changed elsewhere, the list drawn again leaves it in hand.
+    app.store().add_task("Buy milk in 3 days").unwrap();
+    let listed = automation::wait(Duration::from_secs(5), || rows_of(&app, "Upcoming").iter().any(|row| row.contains("Buy milk")).then_some(()));
+    assert!(listed.is_some(), "Buy milk is listed");
+    let essays: Vec<String> = rows_of(&app, "Upcoming").into_iter().filter(|row| row.contains("TreeItem 'Essay")).collect();
+    assert!(essays.len() == 2 && !essays[0].contains("selected") && essays[1].contains("selected"), "the second, not row {first}: {essays:#?}");
+    // Done, it leaves both days, and focus lands where the row acted on was, not where the
+    // task's first row was.
+    app.post(&["space"]);
+    assert!(app.says(|said| said.starts_with("Completed Essay")), "{}", app.status());
+    let later = |focus: &str| ["Email", "Water plants", "Buy milk"].iter().any(|title| focus.contains(&format!("TreeItem '{title}")));
+    assert!(app.lands(later), "{}", app.focus());
+}
+
 /// The rows of the tree called `name` in the main window, once it is shown.
 fn rows_of(app: &App, name: &str) -> Vec<String> {
     let tree = format!("Tree '{name}'");
@@ -2242,8 +2326,21 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     let roses = rows.iter().find(|row| row.contains("TreeItem 'Prune roses")).unwrap_or_else(|| panic!("{rows:#?}"));
     assert!(!roses.contains(" heading "), "its task is not: {roses}");
 
+    // Enter on it folds what is under it, and again shows it; only an empty one is renamed.
+    app.post(&["f6", "home", "enter"]);
+    let listed = |there: bool| {
+        let shown = || rows_of(&app, "Garden").iter().any(|row| row.contains("TreeItem 'Prune roses")) == there;
+        automation::wait(Duration::from_secs(5), || shown().then_some(())).is_some()
+    };
+    assert!(listed(false), "folded: {:#?}", app.front());
+    app.post(&["enter"]);
+    assert!(listed(true), "shown again: {:#?}", app.front());
+    app.post(&["end", "enter"]);
+    assert!(app.focus().starts_with("Edit ") && app.focus().contains("Autumn"), "its new name is asked: {}", app.focus());
+    app.post(&["esc"]);
+
     // Its task's details offer the project's sections, its own chosen.
-    app.post(&["f6", "home", "down"]);
+    app.post(&["home", "down"]);
     assert!(app.focus().contains("TreeItem 'Prune roses"), "{}", app.focus());
     app.post(&["f6"]);
     let shown = automation::wait(Duration::from_secs(5), || section(&app.automation.dump(app.window, 10)));

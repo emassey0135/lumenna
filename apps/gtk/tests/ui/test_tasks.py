@@ -1,10 +1,12 @@
 """The task list and its tree, as a screen reader is given them."""
 
 import json
+import os
+import signal
 import subprocess
 import unittest
 
-from harness import Atspi, Session
+from harness import Atspi, Session, pump
 
 SEED = [
     # The tree as added: these tests are about nesting and focus, not urgency.
@@ -166,6 +168,25 @@ class TaskListTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[tree item] 'Buy milk' level 1 1 of 2")
         self.session.press("Shift+Tab")
         self.assertEqual(self.session.focus(), "[text] 'Filter'")
+
+    def test_a_line_typed_quickly_in_quick_add_keeps_every_key(self):
+        self.session.press("Control+n")
+        self.session.wait_for_window("New Task")
+        line = "phone the plumber about the kitchen sink and the bathroom tap"
+        self.session.type(line, wait=1)
+        self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), line)
+        self.session.press("Return", wait=1)
+        self.assertIn(line, self.session.lum("task", "list"))
+
+    def test_going_back_to_a_row_at_once_puts_it_in_hand_again(self):
+        # Both keys wait for the app together, so the second is taken before the first is drawn.
+        os.kill(self.session.process.pid, signal.SIGSTOP)
+        self.session.press("Down", "Up", wait=0)
+        os.kill(self.session.process.pid, signal.SIGCONT)
+        pump(1)
+        self.assertIn("Buy milk", self.session.focus())
+        self.session.press("Control+k", wait=1)
+        self.assertEqual(self.session.said(), ["Completed Buy milk"], "the command is the row focus is on's")
 
     def test_a_chooser_is_a_list_tab_leaves(self):
         self.session.press("Control+Shift+m")
@@ -346,6 +367,47 @@ class SectionsTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[text] 'Title'")
         self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), "Prune roses")
         self.assertIsNotNone(self.session.find("combo box", "Section"), "Garden has sections")
+
+
+class UpcomingTest(unittest.TestCase):
+    def test_a_task_on_two_days_of_upcoming_is_two_rows_and_each_can_be_in_hand(self):
+        def starting(session):
+            for title in ("Essay", "Call Sam"):
+                row = next(row for row in json.loads(session.lum("task", "list", "--json"))["rows"] if row["title"] == title)
+                session.lum("task", "edit", row["id"], "--start", "tomorrow")
+
+        self.session = Session([
+            ("task", "add", "Essay in 3 days"),
+            ("task", "add", "Call Sam"),
+            ("task", "add", "Email in 3 days"),
+            ("task", "add", "Water plants in 3 days"),
+            starting,
+        ])
+        self.addCleanup(self.session.close)
+        self.session.press("Control+8", wait=1.5)
+        self.session.press("Home", wait=0.5)
+        # Every row, going down the list: where it is and what it says.
+        rows = [self.session.focus()]
+        while True:
+            self.session.press("Down", wait=0.3)
+            if self.session.focus() == rows[-1]:
+                break
+            rows.append(self.session.focus())
+        essays = [at for at, row in enumerate(rows) if "'Essay" in row]
+        self.assertEqual(len(essays), 2, rows)
+        self.session.press(*["Up"] * (len(rows) - 1 - essays[1]))
+        self.assertEqual(self.session.focus(), rows[essays[1]])
+        # The list drawn again leaves it in hand.
+        self.session.lum("task", "add", "Buy milk in 3 days")
+        pump(2)
+        self.assertEqual(self.session.focus().split(" level ")[0], rows[essays[1]].split(" level ")[0])
+        # Done, it leaves both days, and focus lands where the row acted on was, not where the
+        # task's first row was.
+        self.session.said()
+        self.session.press("space", wait=1)
+        self.assertEqual(self.session.said(), ["Completed Essay"])
+        self.assertNotIn("Call Sam", self.session.focus())
+        self.assertRegex(self.session.focus(), "Email|Water plants|Buy milk")
 
 
 class ClockTest(unittest.TestCase):

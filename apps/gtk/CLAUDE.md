@@ -18,9 +18,11 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   Blocks list (`tasks.rs`, one list for every listing), the sidebar (`sidebar.rs`), the day
   (`day.rs`), the details (`detail.rs`), the block form (`block_form.rs`), the proposals
   (`proposal.rs`), Settings with the Devices page and pairing (`settings.rs`, `pairing.rs`), a
-  reminder list (`reminders.rs`) and quick add (`quick_add.rs`). In a list a move sends
-  `Focus`; Space, Delete and Enter send `KeyOn` with the row's key; its menu and Left and Right (the
-  row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
+  reminder list (`reminders.rs`) and quick add (`quick_add.rs`). In a list and
+  the day alike (`actions::connect`) a move sends `Focus`, every one, since the last turn drawn may
+  be from before the move ahead of it; Space, Delete and Enter send `KeyOn` with the row's key
+  (`Item::key`, never the task's `row.id`: Upcoming can hold a task twice); its menu and Left and
+  Right (the row's Collapse and Expand, `Tree::connect_fold`, `Item::expanded`) run the row's action. The
   app's "Expanded" or "Collapsed" after a fold the tree asked for is not said (`QUIET_FOLD`):
   the tree item reports its state. The one form the app hands back is a task's details.
 - **The sidebar is the app's places** (`view.sidebar`, `sidebar_held`): a move holds the row
@@ -62,7 +64,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   the core's form has for its purpose is made once, and shown or hidden as the app lists them
   (Until while it repeats). A refusal is told once, and again when `view.refusals` goes up.
 - **A field being typed in is written only once the app is still** (`fields.rs`, the details' and
-  the block form's alike): before then a turn can come from typing a moment old. Until then it is
+  the block form's alike, and quick add's line): before then a turn can come from typing a moment old. Until then it is
   left and looked at again every 50 ms (`App::draw_forms`), then takes what the app holds, a
   change made elsewhere among it. Another task's fields are all written at once, focus in them or
   not. A field's value is `DetailsView::value` and `BlockFormView::value`, by its key.
@@ -86,7 +88,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   `Asking::number`): one answered here and still open waits until the app is still (polled
   every 50 ms), since it stays open while the write is under way; refused, the refusal is said
   and it is asked again, a line starting from `Asking::typed`. A pick with nothing to offer says
-  `nothing_to_choose`. A key a row
+  `nothing_to_choose`. An answer to a question the app has closed since (a launch from outside
+  goes elsewhere, perhaps to a question of its own) is dropped and what is open now asked. A key a row
   lacks is the app's to refuse; nothing here words a refusal.
 - **The clock setting reaches the app's thread as a number** (`clock::Locale::twelve`, kept
   from GSettings' change signal): the app's `Locale` (`clock::Formats`) is called off the main
@@ -113,7 +116,7 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`Hold(Side::Devices, …)`). Pairing is a dialog over `view.devices.pairing`: the words are
   asked once each time they come, and Cancel while a pairing runs gives it up and then closes.
   An export's file is chosen first, then the app's `SaveFile` written there, whole or not at all
-  (`lumenna_ffi::save_file`), Settings closed since or not; Back Up Now is
+  (`lumenna_ffi::save_file`), Settings closed since or not, each format to its own; Back Up Now is
   the device's. What the store as a whole offers (`SettingsView::offered`: Erase Everything
   Deleted) is a button each after Import or Restore, in its `title`, libadwaita's
   `destructive-action` where destructive, handed back with `ActOn(ActingOn::Settings, …)`; its
@@ -252,7 +255,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   does not move focus into a list from outside it, so `land` grabs it too; and a rebuild
   takes focus out of the list for a moment, so a tree that had focus before one still
   counts as having it. `App::say` waits behind it (`tree::when_settled`): Orca reads an
-  announcement as a message, and a later focus change cuts it off.
+  announcement as a message, and a later focus change cuts it off. A list destroyed before it
+  landed lets go of the wait (`tree::Moving`), or nothing would be said again.
 - **Announcements are `gtk_accessible_announce` from the window**, not from a label: one
   from a label in Settings never arrives.
 - **GTK's accessible names need help**: a mnemonic check box keeps the underscore in its

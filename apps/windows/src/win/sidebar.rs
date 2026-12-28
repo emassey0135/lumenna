@@ -77,7 +77,9 @@ impl Sidebar {
             .collect();
         *self.entries.borrow_mut() = view.sidebar.clone();
         let rebuilt = self.tree.set(items);
-        let place = view.place.as_ref().map(place_key).unwrap_or_default();
+        // What the window shows, which has followed the app: this turn may be from before the
+        // person last went somewhere.
+        let place = app.place_shown().as_ref().map(place_key).unwrap_or_default();
         let opened = *self.shown.borrow() != place;
         *self.shown.borrow_mut() = place.clone();
         let held = &view.sidebar_held;
@@ -113,7 +115,7 @@ impl Sidebar {
                 if let Some(entry) = self.selected() {
                     app.crux.send(ShellEvent::Hold(Side::Sidebar, entry.key()));
                     if let SidebarKind::Place(place) = entry.kind
-                        && *self.shown.borrow() != place_key(&place)
+                        && app.place_shown().as_ref() != Some(&place)
                     {
                         app.show_place(place);
                     }

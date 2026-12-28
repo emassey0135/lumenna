@@ -144,14 +144,17 @@ fn asking(app: &Rc<App>, run: impl AsyncFnOnce(Rc<App>) + 'static) {
     spawn(async move { run(app).await });
 }
 
-/// Hands the answer to question `number` back, or that it was left.
-fn answer(app: &App, number: u32, given: Option<Answer>) {
+/// Hands the answer to question `number` back, or that it was left. One the app has closed
+/// since, going where a launch from outside sent it, takes no answer: the question it has open
+/// now, if any, is asked instead.
+fn answer(app: &Rc<App>, number: u32, given: Option<Answer>) {
     ASKING.set(false);
     ANSWERED.set(number);
+    if app.model.current().0.asking.is_none_or(|open| open.number != number) {
+        return update(app);
+    }
     app.model.send(match given {
         Some(answer) => ShellEvent::Answer(answer),
         None => ShellEvent::Cancel,
     });
 }
-
-

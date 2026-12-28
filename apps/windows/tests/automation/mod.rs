@@ -256,6 +256,18 @@ impl Automation {
         Ok(())
     }
 
+    /// Posts keys one straight after another, so the last is waiting before the first is taken.
+    pub fn post_together(&self, app: HWND, keys: &[&str]) {
+        let focus = thread_focus(app);
+        for name in keys {
+            let vk = key(name).unwrap_or_else(|| panic!("no key called {name}"));
+            let scan = unsafe { MapVirtualKeyW(u32::from(vk.0), MAPVK_VK_TO_VSC) } as isize;
+            post(focus, WM_KEYDOWN, usize::from(vk.0), 1 | (scan << 16));
+            post(focus, WM_KEYUP, usize::from(vk.0), 1 | (scan << 16) | (1 << 30) | (1 << 31));
+        }
+        std::thread::sleep(SETTLE);
+    }
+
     /// Brings `window` to the front. Joining the foreground thread's input lets a background
     /// process do that without pressing anything; Alt+Tab's own call when that fails.
     pub fn activate(&self, window: HWND) {

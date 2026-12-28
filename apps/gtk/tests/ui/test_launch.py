@@ -1,6 +1,7 @@
 """The desktop entry's actions: `--launch <id>`, the core's launch shortcuts, done by the app as it
 starts, or by the copy already running when it is started again."""
 
+import json
 import unittest
 
 from harness import Session, pump
@@ -32,6 +33,22 @@ class LaunchTest(unittest.TestCase):
         started = self.session.start_again("--launch", "today")
         self.assertEqual(started.returncode, 0, started.stderr)
         self.session.wait_for_window("Today – Lumenna")
+
+    def test_cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch(self):
+        self.session = Session([("task", "add", "Buy milk"), ("task", "add", "Call Sam")])
+        for row in json.loads(self.session.lum("task", "list", "--json"))["rows"]:
+            self.session.lum("task", "rm", row["id"])
+        self.session.press("Control+4", wait=1.5)
+        self.session.press("Delete")
+        old = self.session.wait_for_alert()
+        started = self.session.start_again("--launch", "energy-today")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        pump(1)
+        self.assertEqual(self.session.active_window(), old, "the question asked is answered first")
+        self.session.press("Escape", wait=1)
+        self.session.wait_for_window("How Is Your Energy Today?")
+        self.session.press("Escape", wait=1)
+        self.assertTrue(self.session.active_window().startswith("Today"), self.session.active_window())
 
 
 if __name__ == "__main__":

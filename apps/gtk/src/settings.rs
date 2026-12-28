@@ -152,9 +152,9 @@ struct Window {
 
 thread_local! {
     static OPEN: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) };
-    /// A file chosen to save the next one the app makes into, an export: kept though Settings
-    /// closes before it is made.
-    static SAVING: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// Where each export the app is making goes, by its format, named by its file's extension:
+    /// kept though Settings closes before it is made, or another is asked for.
+    static SAVING: RefCell<Vec<(&'static str, PathBuf)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn open() -> Option<Rc<Window>> {
@@ -182,9 +182,15 @@ pub fn say(text: &str) -> bool {
     true
 }
 
+/// Takes the place chosen for the file called `name` out of `saving`: that of its own format.
+fn destination(saving: &mut Vec<(&'static str, PathBuf)>, name: &str) -> Option<PathBuf> {
+    let at = saving.iter().position(|(extension, _)| name.rsplit('.').next() == Some(*extension))?;
+    Some(saving.remove(at).1)
+}
+
 /// A file the app made for the person to keep: an export, saved where they chose.
 pub fn save(app: &App, file: &lumenna_app::SaveFile) {
-    let Some(path) = SAVING.take() else { return };
+    let Some(path) = SAVING.with_borrow_mut(|saving| destination(saving, &file.name)) else { return };
     if let Err(error) = lumenna_ffi::save_file(path.display().to_string(), file.bytes.clone()) {
         prompts::fail(&app.window, error.message());
     }
@@ -961,6 +967,24 @@ async fn export_to(window: &gtk::Window, format: ExportFormat) {
     let dialog = gtk::FileDialog::builder().title(crate::words().files.export.as_str()).initial_name(&name).modal(true).build();
     // The dialog already asked about replacing a file that was there.
     let Some(path) = dialog.save_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
-    SAVING.set(Some(path));
+    let extension = lumenna_records::exports::EXPORTS.iter().find(|export| export.format == format).map_or("", |export| export.extension);
+    SAVING.with_borrow_mut(|saving| {
+        // One of this format that could not be made is asked for again, and left nothing.
+        saving.retain(|(kept, _)| *kept != extension);
+        saving.push((extension, path));
+    });
     send(ShellEvent::Settings(SettingsEvent::Export(format)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_exports_asked_for_before_either_is_made_each_go_where_they_were_sent() {
+        let mut saving = vec![("json", PathBuf::from("/a")), ("md", PathBuf::from("/b"))];
+        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.md"), Some(PathBuf::from("/b")));
+        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.json"), Some(PathBuf::from("/a")));
+        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.json"), None, "nothing else was asked for");
+    }
 }

@@ -674,6 +674,10 @@ impl App {
             self.asking.set(true);
             asking::ask(self);
             self.asking.set(false);
+            // Another opened while that one was up: no turn may be coming to ask it.
+            if self.to_ask(&self.crux.view()) {
+                self.defer(App::ask);
+            }
         } else if let Some(form) = now.block_form.filter(|_| self.block_form.borrow().is_none()) {
             block_form::run(self, form);
         } else if let Some(screen) = now.proposal.filter(|_| self.proposal.borrow().is_none()) {
@@ -868,7 +872,7 @@ impl App {
     }
 
     /// The place the middle pane shows.
-    fn place_shown(&self) -> Option<Place> {
+    pub fn place_shown(&self) -> Option<Place> {
         Some(match self.content()? {
             Content::Tasks(list) => list.place.clone(),
             Content::Day(_) => Place::Today,

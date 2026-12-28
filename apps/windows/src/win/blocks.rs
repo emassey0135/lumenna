@@ -50,7 +50,7 @@ impl BlockList {
             .zip(&lines.list)
             .map(|(item, line)| Shown {
                 item: Item {
-                    key: item.row.id.clone(),
+                    key: item.key.clone(),
                     text: line.text.clone(),
                     depth: item.row.depth,
                     checked: None,

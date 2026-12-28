@@ -66,7 +66,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   (`proposal.rs`), a reminder list (`reminders.rs`). A question is asked by its number
   (`Asking::number`): a new number is a new question, and the one last answered is asked again
   only once refused, starting from what was typed (`Asking::typed`), so a turn made while its
-  answer is written never asks it twice. Only a question counts as asking, since a dialog of
+  answer is written never asks it twice. An answer to one the app has closed since (a launch from
+  outside goes elsewhere, perhaps to a question of its own) is dropped, and what is open now asked.
+  Only a question counts as asking, since a dialog of
   the app's asks questions of its own. Each dialog draws from the app's current view and closes
   when the app's screen does; a refusal is said once, each time `view.refusals` goes up. Put in a Block's pick ends in the app's own
   Another Day, which the app follows with Go to Day's question and that day's blocks.
@@ -200,7 +202,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   out. Dialogs are in-memory templates run by the dialog manager. A row the app marks `heading`
   (a section, a day of Upcoming) keeps the tree item's role and is given UI Automation's
   `HeadingLevel` by Dynamic Annotation (`Tree::mark_headings`), which Narrator reads; MSAA has no
-  heading beside a role.
+  heading beside a role. A tree is keyed by `Item::key`, never the task's `row.id`: Upcoming can
+  hold a task twice. The state images of `TVS_CHECKBOXES` are the program's to destroy
+  (`takes_its_state_images`).
 - **Names and the live region go through Dynamic Annotation** (`IAccPropServices`), never a
   provider of our own. The status line is a polite live region; a dialog in front hides it,
   so each settings page and the pairing dialog has its own.

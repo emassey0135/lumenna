@@ -36,15 +36,11 @@ impl Sidebar {
         sidebar.tree.connect_selected(move |index| {
             let (Some(sidebar), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
             let Some(entry) = index.and_then(|index| sidebar.entries.borrow().get(index).cloned()) else { return };
-            let (held, place) = {
-                let view = app.model.view();
-                (view.sidebar_held.focus.clone(), view.place.clone())
-            };
-            if held.as_deref() != Some(entry.key.as_str()) {
-                app.model.send(ShellEvent::Hold(Side::Sidebar, entry.key.clone()));
-            }
+            // By what the window shows and not the last turn drawn, which may be from before the
+            // move ahead of this one.
+            app.model.send(ShellEvent::Hold(Side::Sidebar, entry.key.clone()));
             if let SidebarKind::Place(chosen) = entry.kind
-                && place.as_ref() != Some(&chosen)
+                && app.content_place().as_ref() != Some(&chosen)
             {
                 app.show_place(chosen);
             }
