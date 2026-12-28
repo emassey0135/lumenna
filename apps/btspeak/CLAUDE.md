@@ -111,7 +111,10 @@ test with a newer one (`PYTHON=…`).
   A refusal is the dialog's `refusal` line, said before it is asked again. The
   prompt is the refusal, the question's title and message, then a line's hint and label, joined by the
   core (`prompt_of`); a pairing
-  code is sent as typed, spaces and all. A project choice's options carry their level where it
+  code is sent as typed, spaces and all, and this device's is opened alone by Enter, to read a letter
+  at a time. Pairing's three words can come more than once in one pairing, so `pairing_screen` asks each time they
+  do, and sends an answer (its one `Confirm`) only while the words it was given to are still those
+  asked about. A project choice's options carry their level where it
   changes (`lines::with_level`), so they are drawn as they come. A settings page's heading is
   `SettingsPage.heading` and each setting's row its control's `line` (a check by its state's word,
   the setting's own "On" or "Off"). A check setting is changed as a choice is, from its control's

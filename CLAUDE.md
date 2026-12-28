@@ -470,7 +470,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   kept with the notification), for every button but Replan. A list of reminders due opening looks back over the last day by
   the app's own clock (`DueEvent::LookBack`), never by the shell's arithmetic.
 - **A braille device's letters are the core's** (`lumenna_app::braille`): a letter per kind of
-  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`, `button_letter`), per
+  action (`action_letter`; a row offering two of one letter, a project to merge, asks which), per settings page and button (`page_letter`,
+  `button_letter`, which has pairing's two ways too, `find` and `wait`), per
   reminder's button (`due_letter`), per screen's own action and Home's place (`ScreenAction::letter`,
   `HomePlace::letter`, `command_letter`), each asked for over the FFI by what a shell already
   holds: a shell shows it beside the thing, and presses it with `Event::Letter`, which runs the
@@ -516,7 +517,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   row's name the others leave free; on a place an item of another menu whose letter the row's
   action takes is no hot key (but the shared command that is that action), and on Home a row's
   action of one of Home's letters is none. The screen's own menu follows it. Over one of Home's own
-  actions, listed among its rows, nothing done to a row is offered (`braille::off_the_rows`). The bar holds
+  actions, listed among its rows, nothing done to a row is offered (`braille::off_the_rows`,
+  `braille_off_the_rows` over the FFI), and what is picked is sent with `ActingOn::ScreenAction`. The bar holds
   every one of the screen's own actions (Home's on Home), each with its letter as a real hot key,
   and everything the menu bar offers but a window's or a pane's own is reachable without it: on
   Home, among a place's actions, as a row's or the day's, on a heading, or as a settings page or
