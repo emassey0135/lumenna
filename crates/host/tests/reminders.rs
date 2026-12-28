@@ -371,6 +371,32 @@ fn a_summarys_dismiss_and_a_snooze_are_each_one_change_whatever_they_answer() {
 }
 
 #[test]
+fn a_reminder_shown_is_to_be_taken_away_once_it_is_dealt_with_anywhere() {
+    let (_directory, lumenna) = open();
+    let now = ZonedDateTime::now();
+    let task = |title: &str, minutes: i64| {
+        let due = now.checked_sub(SignedDuration::from_mins(minutes)).unwrap();
+        let id = lumenna.add_task(&format!("{title} {} at {}", due.date(), due.strftime("%H:%M"))).unwrap().affected.tasks[0].clone();
+        lumenna.add_reminder(id.clone(), "due".to_owned(), 0).unwrap();
+        id
+    };
+    task("Call the bank", 3);
+    let done = task("Pay rent", 2);
+    task("Post the letter", 1);
+    let since = now.timestamp().checked_sub(SignedDuration::from_mins(30)).unwrap().to_string();
+    let shown: Vec<lumenna_host::ReminderFiring> = lumenna.reminders_due(since, None).unwrap().due.iter().map(Into::into).collect();
+    assert_eq!(shown.len(), 3);
+    let gone = || lumenna.reminders_dealt_with(shown.clone(), None).unwrap();
+    assert_eq!(gone(), [], "each is still due");
+    lumenna.snooze_reminder(shown[0].key.clone(), shown[0].occurrence.clone(), None).unwrap();
+    assert_eq!(gone(), [shown[0].clone()], "snoozed: it comes again");
+    lumenna.complete_task(&done).unwrap();
+    assert_eq!(gone(), shown[..2]);
+    lumenna.dismiss_reminder(shown[2].key.clone(), shown[2].occurrence.clone()).unwrap();
+    assert_eq!(gone(), shown);
+}
+
+#[test]
 fn stopping_the_timer_or_saying_low_from_a_reminder_dismisses_it_in_the_same_change() {
     let (_directory, lumenna) = open();
     let series = block_in(&lumenna, "Deep work", -10, None);

@@ -140,6 +140,12 @@ impl Device {
         self.lumenna.reminders_due(since, now)
     }
 
+    /// Of the firings a platform still shows, those to take away: dealt with on another device,
+    /// their task done, their timer stopped, or more than a day old.
+    pub fn reminders_dealt_with(&self, shown: Vec<ReminderFiring>, now: Option<String>) -> Result<Vec<ReminderFiring>, LumennaError> {
+        self.lumenna.reminders_dealt_with(shown, now)
+    }
+
     /// What came due since this device last gave reminders, for a process that gives them as
     /// they come (BTSpeak's service): it takes the right to give them, one process at a time,
     /// and keeps it until [`Device::let_go_of_reminders`]. While another process has it,
