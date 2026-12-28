@@ -313,10 +313,14 @@ function BackupFolder() {
   // again, and the button that allows it. The core's words, which name the folder.
   const [shown, setShown] = useState<{ name: string; allowed: boolean; state: string; allow: string } | undefined>();
   const [about, setAbout] = useState("");
-  // What is said of each folder that may still hold what was erased.
-  const [erased, setErased] = useState<string[]>([]);
+  // What is said of each folder that may still hold what was erased, and the button that forgets it.
+  const [erased, setErased] = useState<{ name: string; said: string; button: string; forget?: () => Promise<void> }[]>([]);
   const folder = words().folder;
-  const lookForErased = () => void folders.holdingErased().then((names) => Promise.all(names.map((name) => core.erasedMayBeIn(name)))).then(setErased, () => undefined);
+  const lookForErased = () =>
+    void folders
+      .holdingErased()
+      .then((found) => Promise.all(found.map(async (one) => ({ ...one, said: await core.erasedMayBeIn(one.name), button: await core.forgetFolder(one.name) }))))
+      .then(setErased, () => undefined);
   const look = () =>
     void folders.folder().then(
       async (found) =>
@@ -345,8 +349,15 @@ function BackupFolder() {
   return (
     <section aria-label={folder.section}>
       <p>{about}</p>
-      {erased.map((said) => (
-        <p key={said}>{said}</p>
+      {erased.map(({ name, said, button, forget }, at) => (
+        <div key={at}>
+          <p>{said}</p>
+          {forget && (
+            <div className="buttons">
+              <Button onPress={() => void forget().then(async () => done(await core.forgotFolder(name)))}>{button}</Button>
+            </div>
+          )}
+        </div>
       ))}
       {shown ? (
         <>

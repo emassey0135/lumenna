@@ -1970,18 +1970,101 @@ Its id."
       (sleep-for 0.05)
       (should (equal asked '("the words"))))))
 
+;; Nothing here looks for a device or waits for one: `lum rpc' looks under the
+;; one service name every Lumenna does, so a test that looked could meet another
+;; test, or a person pairing.  What the app would say of a pairing is given instead.
+
+(defmacro lumenna-test--with-pairing (&rest body)
+  "Run BODY in the Devices buffer with a pairing open, SENT what is sent of it.
+\(told PLIST) has the app say PLIST of the pairing."
+  (declare (indent 0))
+  `(lumenna-test--with-store
+     (lumenna-devices)
+     (lumenna--pair (list :Open "here"))
+     (let ((sent nil) (lumenna--words-asked nil) (lumenna--code-shown nil)
+           (send (symbol-function 'lumenna-send)))
+       (cl-letf (((symbol-function 'lumenna-send)
+                  (lambda (event &optional screen)
+                    (let ((of (plist-get (plist-get event :Devices) :Pair)))
+                      (if of (push of sent) (funcall send event screen)))))
+                 ((symbol-function 'told)
+                  (lambda (pairing)
+                    (let* ((view (copy-sequence lumenna--view))
+                           (devices (copy-sequence (plist-get view :devices))))
+                      (setq devices (plist-put devices :pairing pairing))
+                      (lumenna--turned (list :screen lumenna--screen :lines lumenna--lines
+                                             :view (plist-put view :devices devices)))))))
+         ,@body))))
+
+(defun lumenna-test--asked (number &rest words)
+  "A pairing asking question NUMBER about WORDS."
+  (list :running t :waiting :json-false :number number :words (vconcat words)
+        :matching (format "Compare them: %s." (string-join words ", "))))
+
+(ert-deftest lumenna-pairing-looks-on-this-network-waits-with-a-code-or-takes-one ()
+  (lumenna-test--with-pairing
+    (call-interactively #'lumenna-pair)
+    (should (equal sent '("Find")))
+    (setq sent nil)
+    (call-interactively #'lumenna-pair-wait)
+    (should (equal sent '("Wait")))
+    (setq sent nil)
+    (lumenna-pair "bcdf-ghjk")
+    (should (equal sent '("Join" (:Code "bcdf-ghjk"))))))
+
+(ert-deftest lumenna-an-answer-about-the-words-names-its-question-and-each-is-asked-once ()
+  (lumenna-test--with-pairing
+    (let ((asked 0) (answers '(nil t)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) (setq asked (1+ asked)) (pop answers))))
+        (told (lumenna-test--asked 4 "aardvark" "bison" "cobra"))
+        (told (lumenna-test--asked 4 "aardvark" "bison" "cobra"))
+        (sleep-for 0.05)
+        (should (equal sent '((:Answer (:number 4 :matched :json-false)))))
+        ;; The same words again are another question.
+        (told (lumenna-test--asked 5 "aardvark" "bison" "cobra"))
+        (sleep-for 0.05)
+        (should (= asked 2))
+        (should (equal (car sent) '(:Answer (:number 5 :matched t))))))))
+
+(ert-deftest lumenna-a-question-taken-back-closes-and-answers-nothing ()
+  (lumenna-test--with-pairing
+    (let ((outcome 'unasked) (buffer (current-buffer)))
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (_)
+                   (setq outcome 'open)
+                   (with-current-buffer buffer
+                     (told (list :running t :waiting t :mine "bcdf-ghjk" :number 1)))
+                   (sleep-for 0.2)
+                   (setq outcome 'answered)
+                   t)))
+        (told (lumenna-test--asked 1 "aardvark" "bison" "cobra"))
+        (sleep-for 0.3)
+        (should (eq outcome 'open))
+        (should-not sent)
+        ;; One taken back before it could be asked is not asked at all.
+        (setq outcome 'unasked)
+        (told (lumenna-test--asked 2 "aardvark" "bison" "cobra"))
+        (told (list :running t :waiting t :mine "bcdf-ghjk" :number 2))
+        (sleep-for 0.05)
+        (should (eq outcome 'unasked))
+        (should-not sent)))))
+
 (ert-deftest lumenna-quitting-the-words-question-gives-up-the-pairing ()
-  (let (sent)
-    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (signal 'quit nil)))
-              ((symbol-function 'lumenna--pairing-words-now) (lambda (_) '("a" "b" "c")))
-              ((symbol-function 'lumenna-send) (lambda (event &optional screen) (push (list event screen) sent))))
-      (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?")
-      (should (equal sent '(((:Devices (:Pair "Cancel")) 3))))
-      ;; Asked for a pairing that has gone since, it asks nothing.
-      (setq sent nil)
-      (cl-letf (((symbol-function 'lumenna--pairing-words-now) (lambda (_) nil)))
-        (lumenna--ask-words 3 '("a" "b" "c") "Do the words match?"))
-      (should-not sent))))
+  (lumenna-test--with-pairing
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) (signal 'quit nil))))
+      (told (lumenna-test--asked 1 "aardvark" "bison" "cobra"))
+      (sleep-for 0.05)
+      (should (equal sent '("Cancel"))))))
+
+(ert-deftest lumenna-killing-the-devices-buffer-closes-its-screen-and-the-pairing-with-it ()
+  (lumenna-test--with-pairing
+    (let ((screen lumenna--screen) (notify (symbol-function 'jsonrpc-notify)) closed)
+      (cl-letf (((symbol-function 'jsonrpc-notify)
+                 (lambda (connection method params)
+                   (when (eq method 'app.close) (push (plist-get params :screen) closed))
+                   (funcall notify connection method params))))
+        (kill-buffer))
+      (should (equal closed (list screen))))))
 
 ;;;; A connection made again
 

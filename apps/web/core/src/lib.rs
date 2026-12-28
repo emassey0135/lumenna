@@ -92,6 +92,18 @@ pub fn erased_may_be_in(folder: String) -> String {
     lumenna_records::fields::erased_may_be_in(lumenna_app::words::ThisDevice::Browser.itself(), &folder)
 }
 
+/// The button that stops saying so of `folder`, in sentence case.
+#[export]
+pub fn forget_folder(folder: String) -> String {
+    lumenna_records::fields::forget_folder(&folder, true)
+}
+
+/// Said once `folder` is forgotten.
+#[export]
+pub fn forgot_folder(folder: String) -> String {
+    lumenna_records::fields::forgot_folder(&folder)
+}
+
 /// The button that allows backups into `folder` again, in sentence case.
 #[export]
 pub fn allow_backups_to(folder: String) -> String {

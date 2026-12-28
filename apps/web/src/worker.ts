@@ -19,6 +19,8 @@ import init, {
   backingUpToFolder,
   needsAskingAgain,
   erasedMayBeIn,
+  forgetFolder,
+  forgotFolder,
   allowBackupsTo,
   backingUpTo,
   remindersOnHere,
@@ -417,6 +419,10 @@ const api = {
 
   /** The folder `folder`, whose backups of what was erased could not be removed. */
   erasedMayBeIn: (folder: string): string => erasedMayBeIn(folder),
+
+  /** The button that stops saying so of `folder`, and what is said once it does. */
+  forgetFolder: (folder: string): string => forgetFolder(folder),
+  forgotFolder: (folder: string): string => forgotFolder(folder),
 
   /** The button that allows backups into `folder` again. */
   allowBackupsTo: (folder: string): string => allowBackupsTo(folder),

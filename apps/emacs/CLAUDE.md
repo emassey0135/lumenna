@@ -154,7 +154,10 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   one being typed in is gone back to, never filled again.
 - **A question that comes by itself waits for the minibuffer** (`lumenna--when-minibuffer-free`):
   whether pairing's words match, and where to save a file. C-g on the words gives the pairing up,
-  so the other device is told.
+  so the other device is told. The answer names its question's number, and a question the other
+  device takes back closes unanswered (`lumenna--close-words`).
+- **Tests never have the app look for a device**: `lum rpc` looks under the one service name, where
+  another test or a person may be looking. What it would say is given (`lumenna-test--with-pairing`).
 - **C-c C-r reads a filter on a screen of its own** (`lumenna--filter-readback`), closed again, so
   the list behind is not filtered by a line only read back.
 - **The review's screen stays the review**: the core's `open` on a project goes to it on that

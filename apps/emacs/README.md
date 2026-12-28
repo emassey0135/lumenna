@@ -104,6 +104,13 @@ folding it. Settings, devices and
 pairing are in `lumenna-settings` and `lumenna-devices`; Settings' last line, Erase Everything
 Deleted, empties the trash and every deleted thing's history on every device, asking first.
 
+To pair with another device on the same network, press `P` in `lumenna-devices`
+(`lumenna-pair`) and choose Find a Device on This Network on the other: they find each other. On
+different networks, press `W` (`lumenna-pair-wait`) and enter the code it shows on the other
+device (`w` copies it), or `C-u P` to enter the code the other device shows. Both then ask
+whether the same three words show on the other. `c` gives a pairing up, and so does killing the
+buffer.
+
 ## Reminders
 
 While Emacs runs, `lumenna-reminders-mode` gives this device's reminders: every twenty

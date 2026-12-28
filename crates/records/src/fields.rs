@@ -1245,6 +1245,19 @@ pub fn erased_may_be_in(this_device: &str, folder: &str) -> String {
     format!("The folder {folder} may still hold backups of what was erased, which {this_device} could not remove. Choose that folder again, or delete them yourself.")
 }
 
+/// The button that stops saying so of a folder no longer backed up to, which may be gone for good:
+/// "Forget the Folder Documents".
+#[must_use]
+pub fn forget_folder(folder: &str, sentence: bool) -> String {
+    format!("{} {folder}", cased("Forget the Folder", sentence))
+}
+
+/// Said once a folder is forgotten: nothing there is removed, now or later.
+#[must_use]
+pub fn forgot_folder(folder: &str) -> String {
+    format!("Forgot the folder {folder}. Delete any backups left in it yourself.")
+}
+
 /// The button that allows backups into a folder again: "Allow Backups to Documents".
 #[must_use]
 pub fn allow_backups_to(folder: &str, sentence: bool) -> String {

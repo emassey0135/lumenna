@@ -383,3 +383,34 @@ test("a folder left before an erasure could be followed there is still said to h
   await expect(shownFor(page, "picked")).toBeHidden({ timeout: 20_000 });
   expect((await backupsIn(page, "picked")).filter((name) => before.includes(name))).toEqual([]);
 });
+
+test("a folder left with what was erased can be forgotten, its files left alone", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", onlyChromium);
+  await record(page);
+  await refusing(page);
+  await pickFolders(page, ["picked"], [OLD[0]]);
+  await open(page);
+  await trashed(page, "Bank details");
+  await backups(page);
+  await chooseFolder(page, "picked");
+  await expect.poll(() => backupsIn(page, "picked")).toHaveLength(2);
+  await refuse(page, "picked");
+  await eraseEverything(page);
+  await expect(shownFor(page, "picked")).toBeVisible({ timeout: 20_000 });
+  // The folder still backed up to is stopped first.
+  const forget = page.getByRole("button", { name: "Forget the folder picked" });
+  await expect(forget).toBeHidden();
+  const before = await backupsIn(page, "picked");
+  await page.getByRole("button", { name: "Stop backing up to a folder" }).click();
+  await forget.click();
+  await expect(shownFor(page, "picked")).toBeHidden();
+  await expect.poll(() => announced(page)).toContain("Forgot the folder picked. Delete any backups left in it yourself.");
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  await backups(page);
+  await expect(page.getByRole("button", { name: "Choose a folder for backups" })).toBeVisible();
+  await page.waitForTimeout(6_000);
+  await expect(shownFor(page, "picked")).toBeHidden();
+  expect(await backupsIn(page, "picked")).toEqual(before);
+});
