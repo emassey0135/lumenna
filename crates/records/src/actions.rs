@@ -32,7 +32,7 @@ pub enum ActionKind {
     MarkDone,
     /// Take a completion back.
     MarkNotDone,
-    /// Open the form: a task's, a block's.
+    /// Open the form: a task's, a block's. Of a reminder, which has the one field, ask when it goes off.
     Edit,
     /// Open the form of the task a sitting is for.
     EditTask,
@@ -520,6 +520,7 @@ const fn is_primary(kind: ActionKind, subject: Subject) -> bool {
         | K::PauseTimer | K::ResumeTimer | K::StopTimer | K::AddBlock | K::RestoreDay | K::Unpair | K::ShowDay => true,
         // A project's New Section is a menu away; a heading's New, and a section's New Task, show.
         K::New => !matches!(subject, Subject::Section),
+        K::Edit => matches!(subject, Subject::Reminder),
         K::Rename => matches!(subject, Subject::Project | Subject::Label | Subject::Filter | Subject::Device | Subject::Section),
         _ => false,
     }
@@ -1009,14 +1010,19 @@ pub fn length_question() -> Question {
     Question::Text { title, label, initial, hint, optional, yes: "Save".to_owned(), sentence }
 }
 
-/// A reminder of a target's own: removing it, which undo brings back.
+/// A reminder of a target's own: when it goes off, asked as a new one's is with what it is set for
+/// now to start from; where, once there is more than one device for it to choose between
+/// (`devices`); and removing it, which undo brings back.
 #[must_use]
-pub fn reminder(id: &str, words: &str, devices: bool) -> Vec<Action> {
-    let mut remove = action(ActionKind::Delete, Subject::Reminder, "Remove", id);
-    remove.title = "Remove Reminder".to_owned();
-    remove.sentence = crate::fields::sentence_case(remove.title.clone());
-    let mut actions = Vec::new();
-    // Where it fires, once there is more than one device for it to choose between.
+pub fn reminder(id: &str, trigger: &lumenna_core::model::Trigger, hint: &str, devices: bool) -> Vec<Action> {
+    let words = crate::reminders::trigger_words(trigger);
+    let mut actions = vec![action(ActionKind::Edit, Subject::Reminder, "Change Time", id).asking(text(
+        format!("Change the reminder {words}"),
+        "When",
+        &crate::reminders::trigger_phrase(trigger),
+        hint,
+        false,
+    ))];
     if devices {
         actions.push(action(ActionKind::DeliverOn, Subject::Reminder, "Deliver On", id).asking(Question::Pick {
             title: format!("Where to remind {words}"),
@@ -1024,21 +1030,35 @@ pub fn reminder(id: &str, words: &str, devices: bool) -> Vec<Action> {
             yes: "Deliver Here".to_owned(),
         }));
     }
-    actions.push(remove);
+    actions.push(remove_reminder(id));
     actions
+}
+
+/// Removing a reminder of a target's own.
+#[must_use]
+pub fn remove_reminder(id: &str) -> Action {
+    let mut remove = action(ActionKind::Delete, Subject::Reminder, "Remove", id);
+    remove.title = "Remove Reminder".to_owned();
+    remove.sentence = crate::fields::sentence_case(remove.title.clone());
+    remove
+}
+
+/// What a reminder's line says to type, by what there is to count from: a block's start and end, a
+/// task's due time (`due`), or nothing.
+pub(crate) const fn reminder_hint(block: bool, due: bool) -> &'static str {
+    match (block, due) {
+        (true, _) => "Such as 5m before start, at end, 10m after end, or tomorrow at 9am.",
+        (false, true) => "Such as 30m before, at due, 1h after, or tomorrow at 9am.",
+        // Nothing to count from: a moment of its own.
+        (false, false) => "A day and a time, such as tomorrow at 9am.",
+    }
 }
 
 /// A target's list of reminders: adding one, by a phrase the core reads.
 #[must_use]
 pub fn add_reminder(target: &str, name: &str, block: bool, due: bool) -> Vec<Action> {
-    let hint = match (block, due) {
-        (true, _) => "Such as 5m before start, at end, 10m after end, or tomorrow at 9am.",
-        (false, true) => "Such as 30m before, at due, 1h after, or tomorrow at 9am.",
-        // Nothing to count from: a moment of its own.
-        (false, false) => "A day and a time, such as tomorrow at 9am.",
-    };
     vec![action(ActionKind::New, Subject::Reminder, "Add Reminder", target)
-        .asking(text(format!("New reminder for {name}"), "When", "", hint, false))]
+        .asking(text(format!("New reminder for {name}"), "When", "", reminder_hint(block, due), false))]
 }
 
 /// "10 Minutes" from "10 minutes": a fixed phrase in Title Case, for a button.

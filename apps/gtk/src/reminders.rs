@@ -364,7 +364,7 @@ fn build(app: &App) -> Rc<List> {
     // Titled as the core titles them as the list is drawn (`List::show`); Remove Reminder
     // before any reminder offers it, so the button never goes nameless.
     let add = gtk::Button::new();
-    let remove_title = lumenna_records::actions::reminder("", "", false).pop().map(|remove| remove.title).unwrap_or_default();
+    let remove_title = lumenna_records::actions::remove_reminder("").title;
     let remove = gtk::Button::with_label(&remove_title);
     let close = gtk::Button::with_label(&crate::words().close);
     let buttons = gtk::Box::builder().spacing(8).margin_top(12).build();

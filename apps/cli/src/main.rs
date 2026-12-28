@@ -819,6 +819,13 @@ pub(crate) enum ReminderCommand {
         #[arg(long)]
         after: Option<String>,
     },
+    /// Change when one of a task's or block's own reminders goes off.
+    Edit {
+        /// Its identifier, from `lum reminder list`.
+        id: String,
+        /// When instead: "10m before start", "at due", or a moment such as "tomorrow at 9am".
+        when: String,
+    },
     /// Remove one of a task's or block's own reminders.
     Rm {
         /// Its identifier, from `lum reminder list`.
@@ -1628,6 +1635,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     Response::new(profile.add_reminder(target, at.clone(), offset)?)
                 }
             }
+            ReminderCommand::Edit { id, when } => Response::new(profile.change_reminder(id.clone(), Some(when), None)?),
             ReminderCommand::Rm { id } => Response::new(profile.remove_reminder(id.clone())?),
             ReminderCommand::Deliver { id, on } => Response::new(profile.deliver_reminder(id.clone(), on.clone())?),
             ReminderCommand::Upcoming { hours } => {

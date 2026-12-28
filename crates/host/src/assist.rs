@@ -233,7 +233,8 @@ impl Lumenna {
             }
             "edit_reminder" => {
                 let reminder = given.required("reminder")?;
-                Assisted::Change(self.deliver_reminder_saying(reminder, &given.required("devices")?)?)
+                let (when, devices) = (given.said("when")?, given.said("devices")?);
+                Assisted::Change(self.change_reminder_saying(reminder, when.as_deref(), devices.as_deref())?)
             }
             "remove_reminder" => Assisted::Change(self.remove_reminder(given.required("reminder")?)?),
             "assign" => {
