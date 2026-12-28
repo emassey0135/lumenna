@@ -21,3 +21,13 @@ fun pairing(open: PairingView?, name: String, vararg events: PairEvent): Array<S
     val first = if (open == null) listOf(PairEvent.Open(name)) else emptyList()
     return (first + events).map { ShellEvent.Devices(DevicesEvent.Pair(it)) }.toTypedArray()
 }
+
+/**
+ * Whether looking on this network ([finding]) or waiting with a code may be chosen now: the way
+ * under way is not offered again, the other is gone over to, and neither while the words are asked
+ * about or agreed to.
+ */
+fun PairingView?.offers(finding: Boolean): Boolean = this == null || !running || (waiting && this.finding != finding)
+
+/** Whether the other device's code may be entered now: also while this one looks or waits, which it takes the place of. */
+val PairingView?.takesCode: Boolean get() = this == null || !running || waiting

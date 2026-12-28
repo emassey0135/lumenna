@@ -18,6 +18,8 @@ import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Side
 import dev.emassey0135.lumenna.app.DevicesEvent
 import dev.emassey0135.lumenna.app.PairEvent
+import dev.emassey0135.lumenna.app.PairingView
+import dev.emassey0135.lumenna.app.PairingWords
 import dev.emassey0135.lumenna.app.Setting
 import dev.emassey0135.lumenna.app.SettingKind
 import dev.emassey0135.lumenna.app.SettingView
@@ -497,9 +499,9 @@ fun DevicesScreen(core: Core, navigator: Navigator) {
 
 /**
  * Pairing this phone with another of the person's devices, as the app runs it. On one network
- * the two find each other; anywhere else, one shows a code and the other enters it. Either way
- * both show the same three words, and nothing is paired unless the person says they match on
- * both. Every sentence and button is the core's (`pairingWords`), the buttons in sentence case.
+ * both look and find each other; anywhere else, one waits with a code and the other enters it.
+ * Either way both show the same three words, and nothing is paired unless the person says they
+ * match on both. Every sentence and button is the core's (`pairingWords`), the buttons in sentence case.
  */
 @Composable
 fun PairingScreen(core: Core, navigator: Navigator) {
@@ -507,11 +509,19 @@ fun PairingScreen(core: Core, navigator: Navigator) {
     val context = LocalContext.current
     val view by app.view.collectAsState()
     val name = remember { deviceName(context) }
+    var begun by rememberSaveable { mutableStateOf(false) }
+    var entered by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
         // What pairing's sentences call this phone ("this phone"), which finds others on its network.
         app.send(ShellEvent.PairingAs(appWords.thisDevice, true))
         app.send(ShellEvent.Devices(DevicesEvent.Show))
-        if (app.view.value?.devices?.pairing == null) app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(name))))
+        // Opened anew, it starts afresh, whatever is left of one given up; only laid out elsewhere,
+        // it goes on with the one it has.
+        if (!begun || app.view.value?.devices?.pairing == null) {
+            app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Open(name))))
+            if (entered.isNotEmpty()) app.send(ShellEvent.Devices(DevicesEvent.Pair(PairEvent.Code(entered))))
+        }
+        begun = true
     }
     val pairing = view?.devices?.pairing
     var opened by remember { mutableStateOf(false) }
@@ -523,13 +533,13 @@ fun PairingScreen(core: Core, navigator: Navigator) {
     val pair = { event: PairEvent -> app.send(ShellEvent.Devices(DevicesEvent.Pair(event))) }
     // Pairing's words come with the Devices page, in this phone's capitals.
     val words = view?.devices?.words ?: return
-    var entered by remember { mutableStateOf(view?.devices?.pairing?.theirs.orEmpty()) }
 
     ScreenFrame(words.title, core, navigator) {
         if (pairing == null) return@ScreenFrame
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(pairing.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Button(modifier = Target, onClick = { pair(PairEvent.Wait) }, enabled = !pairing.running) { Text(words.wait) }
+            words.find?.let { find -> Button(modifier = Target, onClick = { pair(PairEvent.Find) }, enabled = pairing.offers(finding = true)) { Text(find) } }
+            Button(modifier = Target, onClick = { pair(PairEvent.Wait) }, enabled = pairing.offers(finding = false)) { Text(words.wait) }
             pairing.mine?.let { code ->
                 // The core's line for it: "This device's code: 1234-5678".
                 Text(pairing.mineLine ?: code, fontFamily = FontFamily.Monospace)
@@ -552,20 +562,33 @@ fun PairingScreen(core: Core, navigator: Navigator) {
                     entered = it
                     pair(PairEvent.Code(it))
                 },
+                enabled = pairing.takesCode,
                 label = { Text(words.theirCode) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(modifier = Target, onClick = { pair(PairEvent.Join) }) { Text(words.join) }
+            Button(modifier = Target, onClick = { pair(PairEvent.Join) }, enabled = pairing.takesCode) { Text(words.join) }
         }
-        pairing.matching?.let { matching ->
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text(words.matchTitle) },
-                text = { Text(matching) },
-                confirmButton = { TextButton(modifier = Target, onClick = { pair(PairEvent.Confirm(true)) }) { Text(words.matchYes) } },
-                dismissButton = { TextButton(modifier = Target, onClick = { pair(PairEvent.Confirm(false)) }) { Text(words.matchNo) } },
-            )
-        }
+        PairingQuestion(words, pairing) { number, matched -> pair(PairEvent.Answer(number, matched)) }
+    }
+}
+
+/**
+ * Whether the words both devices show match, asked for as long as the app asks it, once for each
+ * [PairingView.number]: an answer is to the question it was pressed on, whatever is asked by then,
+ * and one closed by the app, the other device having said no or gone, answers nothing.
+ */
+@Composable
+internal fun PairingQuestion(words: PairingWords, pairing: PairingView, answer: (UInt, Boolean) -> Unit) {
+    val matching = pairing.matching ?: return
+    val number = pairing.number
+    key(number) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(words.matchTitle) },
+            text = { Text(matching) },
+            confirmButton = { TextButton(modifier = Target, onClick = { answer(number, true) }) { Text(words.matchYes) } },
+            dismissButton = { TextButton(modifier = Target, onClick = { answer(number, false) }) { Text(words.matchNo) } },
+        )
     }
 }
