@@ -47,8 +47,8 @@ pub struct ViewModel {
     /// Counted: when this moves, the shell puts focus on `focus` — if focus is in that list, or
     /// lost, or coming back to it from a dialog. It does not move for the person's own moves.
     pub landing: u32,
-    /// Counted: each time a command of the person's (a go-to, a day's move, a day answered, a way
-    /// in from outside) went to a place or a day, the one shown already included. When it moves
+    /// Counted: each time a command of the person's (a go-to, a day's move, a day answered, a
+    /// reminder's block shown, a way in from outside) went to a place or a day, the one shown already included. When it moves
     /// the shell puts focus in that place's list wherever focus is, though `landing` stayed.
     #[serde(default)]
     pub went: u32,

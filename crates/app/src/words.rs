@@ -291,6 +291,8 @@ pub struct ShellWords {
     pub no_key_for_them: String,
     /// When the core's process stopped answering.
     pub stopped_responding: String,
+    /// The button that starts it afresh then: "Start Again".
+    pub start_again: String,
     /// When there is nowhere to keep the store.
     pub no_data_folder: String,
     /// Why Windows would not start Lumenna at sign-in: turned off in Startup apps.
@@ -985,6 +987,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         shortcut_off: crate::hotkeys::off(),
         no_key_for_them: "This keyboard has no key for them.".to_owned(),
         stopped_responding: "Lumenna stopped responding".to_owned(),
+        start_again: c("Start Again"),
         no_data_folder: "Lumenna cannot find a folder for its data. Set LUMENNA_PROFILE to one.".to_owned(),
         startup_apps_off: "it is turned off in Startup apps, in Settings or Task Manager, which is where it is turned back on"
             .to_owned(),
