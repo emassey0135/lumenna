@@ -212,7 +212,8 @@ impl Expr {
     /// that returned every task ever finished would be useless, and one that quietly
     /// included the trash would be alarming. Asking for them explicitly — `completed`,
     /// `deleted` — opts back in, which is what makes a review view or a Trash view
-    /// expressible in the same language rather than needing a special case.
+    /// expressible in the same language rather than needing a special case. `deleted` brings
+    /// every task in the trash, finished ones too.
     ///
     /// Results come back in sibling order: position, then identifier to break
     /// ties, so two devices show the same list.
@@ -236,9 +237,14 @@ impl Expr {
             .tasks
             .values()
             .filter(|task| wants_deleted || !task.is_deleted())
-            .filter(|task| wants_completed || !cx.facts.is_completed(task))
-            .filter(|task| wants_someday || !crate::when::is_someday(task))
-            .filter(|task| wants_later || !crate::when::starts_later(task, today))
+            // One in the trash is there whatever else it is, or the trash would not show all that
+            // Erase Everything Deleted erases.
+            .filter(|task| {
+                task.is_deleted()
+                    || (wants_completed || !cx.facts.is_completed(task))
+                        && (wants_someday || !crate::when::is_someday(task))
+                        && (wants_later || !crate::when::starts_later(task, today))
+            })
             .filter(|task| self.matches(task, cx))
             .collect();
         found.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));

@@ -145,6 +145,25 @@ fn erasing_everything_deleted_keeps_a_subtask_restored_from_under_its_trashed_pa
 }
 
 #[test]
+fn the_trash_lists_every_deleted_task_that_erasing_everything_deleted_will_erase() {
+    let opened = open();
+    let done = add(&opened.lumenna, "a done task");
+    let later = add(&opened.lumenna, "a later task from tomorrow");
+    let someday = add(&opened.lumenna, "an idle task someday");
+    opened.lumenna.complete_task(&done).unwrap();
+    for id in [&done, &later, &someday] {
+        opened.lumenna.trash_task(id).unwrap();
+    }
+    let mut listed = titles(&opened.lumenna, "deleted");
+    listed.sort();
+    assert_eq!(listed, ["a done task", "a later task", "an idle task"]);
+    assert_eq!(opened.lumenna.list_tasks("deleted & someday").unwrap().rows.len(), 1);
+    assert!(titles(&opened.lumenna, "!deleted").is_empty());
+    let erased = opened.lumenna.erase_everything_deleted().unwrap();
+    assert_eq!(erased.announcement, "Erased 3 tasks and the history of everything deleted");
+}
+
+#[test]
 fn a_process_sharing_the_profile_deletes_nothing_twice() {
     let opened = open();
     let other = Lumenna::open(opened.lumenna.path().to_str().unwrap()).unwrap();
