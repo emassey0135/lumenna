@@ -32,7 +32,7 @@ use lumenna_host::rpc::api::{Outcome, Response};
 use lumenna_host::Lumenna;
 use lumenna_records::assistant::AssistantOperation;
 
-use lumenna_host::rpc::assist::arguments_of;
+use lumenna_host::rpc::assist::{arguments_of, untaken};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListToolsResult, Tool, ToolAnnotations, ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
     ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource, ResourceContents,
@@ -438,7 +438,13 @@ impl ServerHandler for Server {
         let Some(op) = lumenna_records::assistant::operation(&request.name).filter(|op| self.writes || !op.writes) else {
             return Err(ErrorData::invalid_params(format!("there is no tool called {}", request.name), None));
         };
-        let arguments = match arguments_of(&op, request.arguments.unwrap_or_default()) {
+        let given = request.arguments.unwrap_or_default();
+        // Reading, what a model adds is passed over; writing, a name mistaken would act on
+        // something else, as stopping a timer with no sitting named stops the one running.
+        if op.writes && let Some(refused) = untaken(&op, &given) {
+            return Ok(CallToolResult::error(vec![ContentBlock::text(refused.message().to_owned())]).into());
+        }
+        let arguments = match arguments_of(&op, given) {
             Ok(arguments) => arguments,
             Err(why) => return Ok(CallToolResult::error(vec![ContentBlock::text(why)]).into()),
         };
