@@ -115,7 +115,8 @@ impl Lumenna {
     }
 
     /// Folds one project into another: its tasks, sections and subprojects move there, and it goes
-    /// to the trash. For two of one name, as two devices each make one.
+    /// to the trash. For two of one name, as two devices each make one: of those the older is kept,
+    /// looking as `into` did, so devices that merge them each way agree.
     ///
     /// # Errors
     ///
@@ -237,7 +238,8 @@ impl Lumenna {
         })
     }
 
-    /// Folds one label into another, for when a typo made a near-duplicate.
+    /// Folds one label into another, for when a typo made a near-duplicate. Of two of one name the
+    /// older is kept, as [`merge_projects`](Self::merge_projects) keeps it.
     ///
     /// # Errors
     ///
