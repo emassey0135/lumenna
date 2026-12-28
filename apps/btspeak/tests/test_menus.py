@@ -1328,9 +1328,140 @@ class Menus(unittest.TestCase):
         self.call("filter.add", name="Urgent", query="p1")
         self.store.caught_up()
         script = self.run_script(
-            [("back",)], lambda: tasks.task_list(self.session, L.PlaceFilter("Urgent", "p1")),
+            [("back",)], lambda: tasks.task_list(self.session, self.place("Urgent")),
         )
         self.assertEqual(len(script.menus[0]["rows"]), 1, script.menus[0]["rows"])
+
+    # -- places by identifier, blocks where they are lived --------------------------------
+
+    def place(self, title, at=0):
+        """The place on Home called `title`, the second of its name where `at` is 1."""
+        entries = [entry for entry in self.session.view().sidebar if entry.title == title]
+        return entries[at].kind.field_0
+
+    def twins(self):
+        """Two projects called Work, as two devices each making one leave them: this one's holds
+        one task, the other's two."""
+        self.call("project.add", name="Work")
+        self.call("task.add", text="mine #Work")
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, ignore_errors=True)
+        other = connect(elsewhere / "profile")
+        try:
+            other.call("project.add", name="Work")
+            other.call("task.add", text="theirs #Work")
+            other.call("task.add", text="theirs too #Work")
+            other.call("export", format="json", output=str(elsewhere / "theirs.json"))
+        finally:
+            other.close()
+        self.call("import", file=str(elsewhere / "theirs.json"))
+        self.store.caught_up()
+
+    def test_two_projects_of_one_name_each_show_and_act_on_their_own(self):
+        self.twins()
+        shown = {}
+        for at in (0, 1):
+            script = self.run_script([("back",)], lambda: tasks.task_list(self.session, self.place("Work", at)))
+            shown[at] = script.menus[0]["rows"]
+        self.assertEqual(sorted(len(rows) for rows in shown.values()), [1, 2], shown)
+        two = next(at for at, rows in shown.items() if len(rows) == 2)
+        # A task added in it lands there, though the other of its name was made first.
+        self.run_script(
+            [("app", "New task"), ("input", "#Work a third"), ("back",)],
+            lambda: tasks.task_list(self.session, self.place("Work", two)),
+        )
+        script = self.run_script([("back",)], lambda: tasks.task_list(self.session, self.place("Work", two)))
+        self.assertEqual(len(script.menus[0]["rows"]), 3, script.menus[0]["rows"])
+        # From Home, Enter opens the one it is on.
+        script = self.run_script([("menu", "Work, 3"), ("back",), ("back",)], lambda: menus.home(self.session))
+        self.assertEqual(len(script.menus[1]["rows"]), 3, script.menus[1]["rows"])
+
+    def test_m_on_a_project_that_can_be_merged_asks_whether_to_move_or_merge_it(self):
+        self.twins()
+        script = self.run_script(
+            [("key", "Work, 2", "m"), ("choose", "Merge into"), ("choose", "Work"), ("back",)],
+            lambda: menus.home(self.session),
+        )
+        self.assertEqual(len(script.offered[0]), 2, script.offered)
+        self.assertEqual([entry.title for entry in self.session.view().sidebar].count("Work"), 1, script.said)
+        self.assertEqual(len(self.titles("#Work")), 3)
+
+    def test_a_project_renamed_elsewhere_while_shown_is_shown_under_its_new_name(self):
+        self.call("project.add", name="Garden")
+        self.call("task.add", text="weed #Garden")
+        self.store.caught_up()
+
+        def renamed():
+            self.call("project.rename", name="Garden", to="Allotment")
+            self.session.app.tick()
+
+        script = self.run_script(
+            [
+                ("do", renamed), ("wait", lambda: any(entry.title == "Allotment" for entry in self.session.view().sidebar)),
+                ("menu", "weed"), ("form", {"field:title": "weed twice"}), ("back",),
+            ],
+            lambda: tasks.task_list(self.session, self.place("Garden")),
+        )
+        self.assertFalse(self.session.moved_on, "Enter on a task stays in its list")
+        self.assertTrue(script.titles[-1].startswith("Allotment"), script.titles)
+        self.assertEqual(self.titles(), ["weed twice"])
+
+    def test_a_project_deleted_elsewhere_while_shown_closes_its_list(self):
+        self.call("project.add", name="Garden")
+        self.call("task.add", text="weed #Garden")
+        self.call("task.add", text="buy milk")
+        self.store.caught_up()
+
+        def deleted():
+            self.call("project.rm", name="Garden")
+            self.session.app.tick()
+
+        btspeak_stub.given.clear()
+        script = self.run_script(
+            [("menu", "Garden"), ("do", deleted), ("wait",), ("back",), ("back",)], lambda: menus.home(self.session),
+        )
+        # Home, the project, then the tasks, where the app goes on to: never the tasks under its name.
+        self.assertTrue(script.titles[2].startswith("Tasks"), script.titles)
+        self.assertEqual(len(script.menus[2]["rows"]), 1, script.menus[2]["rows"])
+
+    def test_a_block_over_a_day_long_is_refused_and_asked_again(self):
+        script = self.run_script(
+            [
+                ("app", "New block"),
+                ("form", {"field:title": "Retreat", "field:date": "tomorrow", "field:minutes": "2160"}),
+                ("form", {"field:minutes": "480"}),
+                ("back",),
+            ],
+            lambda: day.day_plan(self.session),
+        )
+        self.assertTrue(any("24 hours" in what for what in [*script.said, *map(str, script.shown), *script.prompts]),
+                        (script.said, script.shown, script.prompts))
+        self.assertEqual(self.call("block.list")["rows"][0]["title"], "Retreat")
+
+    def test_last_nights_block_is_on_today_and_enter_edits_it(self):
+        yesterday = datetime.date.today() - datetime.timedelta(days=1)
+        self.call("block.add", title="Night shift", at="11pm", minutes=24 * 60 - 30, date=yesterday.isoformat())
+        script = self.run_script(
+            [("menu", "Night shift"), ("form", {"field:title": "Nights"}), ("back",)],
+            lambda: day.day_plan(self.session),
+        )
+        self.assertTrue(any("Nights" in row for row in script.menus[-1]["rows"]), script.menus[-1]["rows"])
+        self.assertEqual(self.call("block.list")["rows"][0]["title"], "Nights")
+
+    def test_a_command_with_no_row_in_hand_does_nothing_to_a_task_shown_nowhere(self):
+        self.call("project.add", name="Garden")
+        self.call("project.add", name="Work")
+        self.call("task.add", text="weed #Garden")
+        script = self.run_script(
+            [
+                ("menu", "weed"), ("form", {"field:project": "Work"}),
+                ("bar",), ("tab",), ("tab",), ("tab",), ("tab",), ("back",),
+                ("back",),
+            ],
+            lambda: tasks.task_list(self.session, self.place("Garden")),
+        )
+        offered = [row for menu in script.menus if str(menu.get("rows")) for row in menu["rows"]]
+        self.assertFalse(any("Mark done" in row or "Move to trash" in row for row in offered), offered)
 
     def test_a_key_or_a_letter_on_a_task_gone_since_it_was_drawn_leaves_the_next_alone(self):
         self.call("task.add", text="buy milk")

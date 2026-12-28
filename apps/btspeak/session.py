@@ -193,6 +193,24 @@ class Session:
         self.app.tick()
         return self.send()
 
+    def open(self, place, query: str | None = None) -> str | None:
+        """Makes `place` the one the app shows, with `query` typed over it, unless it is; what the
+        app says where its record has gone, None once it is shown."""
+        wanted = (place_key(place), query)
+        view = self.view()
+        # Home leaves the place under it as it was, shown again only once opened.
+        if self._shown == wanted and place_key(view.place) == wanted[0] and view.home is None:
+            return None
+        said = self.send(self.lumenna.ShellEventOpen(place))
+        view = self.view()
+        if place_key(view.place) != wanted[0] or view.home is not None:
+            return said
+        # A filter is always said, none being none: the app opens a place with the filter it was
+        # left with, and here one is a list of its own, left with it.
+        self.send(self.lumenna.ShellEventFilter(query or ""))
+        self._shown = wanted
+        return None
+
     def went_on(self) -> None:
         """The app went on to another place, or Home, itself (a place from the menu bar, a day
         shown from Upcoming): every screen closes for Home to show where it is now, and the
@@ -201,17 +219,19 @@ class Session:
         self.moved_on = True
         view = self.view()
         if view.home is None and view.place is not None:
-            self._shown = (view.place, None)
+            self._shown = (place_key(view.place), None)
 
-    def show(self, place, query: str | None = None) -> None:
-        """Makes `place` the one the app shows, with `query` typed over it: a screen opening, or
-        coming back from one opened from it. A filter is always said, none being none: the app opens
-        a place with the filter it was left with, and here one is a list of its own, left with it."""
-        wanted = (place, query)
-        # Home leaves the place under it as it was, shown again only once opened.
-        if self._shown != wanted or self.view().place != place or self.view().home is not None:
-            self.send(self.lumenna.ShellEventOpen(place), self.lumenna.ShellEventFilter(query or ""))
-            self._shown = wanted
+    def show(self, place, query: str | None = None) -> bool:
+        """`open`, for a screen of `place`'s opening, or coming back from one opened from it;
+        whether it is shown. One deleted meanwhile, here or on another device, is not: the app has
+        gone on from it, so its screens close for Home to show where the app is now, and it is said
+        to have gone."""
+        gone = self.open(place, query)
+        if gone is None:
+            return True
+        self._unsaid.append(gone)
+        self.went_on()
+        return False
 
     def sentence(self, text: str) -> str:
         """Fixed text — a button, an answer — in sentence case, as the core writes it."""
@@ -255,6 +275,12 @@ class Session:
         for text in self._unsaid:
             announce(text)
         self._unsaid.clear()
+
+
+def place_key(place) -> str:
+    """What `place` is known by, whatever its record is called now (`sidebar_key`): two places are
+    compared by it, never whole, since a place holds its name too."""
+    return native().sidebar_key(native().SidebarKindPlace(place)) if place is not None else ""
 
 
 def announce(text: str) -> None:
@@ -473,6 +499,8 @@ def bar_run(session, bar, row) -> str:
     place, home = bar() if callable(bar) else bar
     if row is not None and getattr(row, "key", None):
         session.send(actions.held(row))
+    else:
+        session.send(native().ShellEventDetails(native().DetailsEventClose()))
     return actions.run_from_bar(session, menu_bar(session.app.braille_menu_bar_on(0, True)), row, place, home)
 
 

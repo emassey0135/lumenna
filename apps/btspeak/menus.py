@@ -182,7 +182,9 @@ def add_in(session: Session, row) -> str:
     """Adds a task in the place on Home's `row`, starting the line as the app says a task added
     there does, then shows Home again."""
     place = row.record.entry.kind.field_0
-    session.show(place)
+    gone = session.open(place)
+    if gone is not None:
+        return gone
     try:
         return tasks.add_task(session)
     finally:
