@@ -29,7 +29,11 @@ def get(key: str, default=None):
 
 
 def put(key: str, value) -> None:
+    """Keeps `value`, written beside the file and moved into its place, so a full disk leaves what
+    was there; an `OSError` if it cannot be."""
     values = load()
     values[key] = value
     path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(json.dumps(values, indent=2) + "\n")
+    beside = path().with_suffix(".new")
+    beside.write_text(json.dumps(values, indent=2) + "\n")
+    os.replace(beside, path())

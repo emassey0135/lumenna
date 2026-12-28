@@ -10,8 +10,8 @@
 
 use std::collections::HashMap;
 
-use bread_ui::{Ctx, Field, FormChange, LiveForm};
-use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, ControlType, DialogShown, control_event};
+use bread_ui::{Action, Ctx, Field, FormChange, LiveForm};
+use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, ControlType, DialogShown, control_event, holds, takes};
 use lumenna_ffi::ShellEvent;
 
 use crate::state::Lumenna;
@@ -52,7 +52,9 @@ pub fn ask(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
         }
         // One line, answered by its button: the reader's line, labelled by the question.
         ([line], _) if matches!(line.kind, ControlType::Line | ControlType::Lines) => {
-            let label = lumenna_app::screen::prompt(&[prompt.as_str(), line.label.as_str()]);
+            // Quick add's hint names a key no reader has (Down arrow).
+            let hint = if line.sends == ControlSends::QuickAdd { "" } else { line.hint.as_str() };
+            let label = lumenna_app::screen::prompt(&[prompt.as_str(), hint, line.label.as_str()]);
             let (line, dialog) = ((*line).clone(), dialog.clone());
             ui.ask_line(label, line.value.clone(), line.kind == ControlType::Lines, move |lumenna: &mut Lumenna, ui, text| match text {
                 // A line written in the quick-add or filter language is offered what would finish its
@@ -109,7 +111,21 @@ fn form(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
         let id = id.clone();
         move |lumenna: &mut Lumenna, ui, change| match change {
             FormChange::Pressed { key } => pressed(lumenna, ui, &id, &key),
+            // What would finish a line's last word first, as for a line asked alone.
+            FormChange::Line { key, value } => {
+                let syntax = shown(lumenna, &id).and_then(|dialog| dialog.controls.iter().find(|c| c.key == key)).and_then(|c| c.syntax);
+                let id = id.clone();
+                crate::complete::finished(lumenna, ui, value, syntax, move |lumenna: &mut Lumenna, _, value| changed(lumenna, &id, FormChange::Line { key, value }));
+            }
             change => changed(lumenna, &id, change),
+        }
+    })
+    // The reader's form has nowhere for a hint but the menu key on its field.
+    .actions({
+        let id = id.clone();
+        move |lumenna: &Lumenna, key| {
+            let control = shown(lumenna, &id).and_then(|dialog| dialog.controls.iter().find(|c| c.key == key && !c.hint.is_empty()));
+            control.map(|control| Action::new(control.hint.clone(), |_: &mut Lumenna, _| {})).into_iter().collect()
         }
     })
     .on_confirm({
@@ -140,27 +156,27 @@ fn form(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: DialogShown) {
 fn fields(dialog: &DialogShown, held: &HashMap<String, (String, String)>) -> Vec<Field> {
     dialog.controls.iter().filter_map(|control| {
         // Held until the core has it; a value the core changed underneath wins.
-        let holds = held.get(&control.key).filter(|(from, _)| *from == value(control)).map(|(_, now)| now.as_str());
-        field(control, holds)
+        let now = held.get(&control.key).filter(|(from, _)| *from == holds(control)).map(|(_, now)| now.as_str());
+        field(control, now)
     }).collect()
 }
 
-/// A control as the reader's form holds it, holding `holds` (as `control_event` is sent it) when
+/// A control as the reader's form holds it, holding `now` (as `control_event` is sent it) when
 /// given: a line, a choice or a check; text to read.
-fn field(control: &ControlShown, holds: Option<&str>) -> Option<Field> {
+fn field(control: &ControlShown, now: Option<&str>) -> Option<Field> {
     let key = control.key.as_str();
     Some(match control.kind {
-        ControlType::Line => Field::line(key, &control.label, holds.unwrap_or(&control.value)),
+        ControlType::Line => Field::line(key, &control.label, now.unwrap_or(&control.value)),
         // The form's own line keeps one line: lines (a task's notes) are a row that reads them, and
         // Enter on it writes them in the firmware's editor over the form (`pressed`).
-        ControlType::Lines => Field::button(key, &lines_row(&control.label, holds.unwrap_or(&control.value))),
+        ControlType::Lines => Field::button(key, &lines_row(&control.label, now.unwrap_or(&control.value))),
         ControlType::Choice | ControlType::List => {
             let titles: Vec<String> = control.options.iter().map(|option| option.title.clone()).collect();
-            let held = holds.and_then(|id| control.options.iter().position(|option| option.id == id));
+            let held = now.and_then(|id| control.options.iter().position(|option| option.id == id));
             let selected = held.or(control.selected.map(|at| at as usize)).unwrap_or(0);
             Field::Choice { key: key.to_owned(), label: control.label.clone(), options: titles, selected }
         }
-        ControlType::Check => Field::check(key, &control.label, holds.map_or(control.checked, |on| on == "true")),
+        ControlType::Check => Field::check(key, &control.label, now.map_or(control.checked, |on| on == "true")),
         ControlType::Text if control.value.is_empty() => return None,
         ControlType::Text => Field::text(key, &control.value),
         // The default and cancel buttons are the confirm and cancel rows; any other is a row.
@@ -195,19 +211,6 @@ fn pressed(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str, key: &str) {
     }
 }
 
-/// What `control` holds as the core describes it, as `control_event` is sent it: a line's text,
-/// an option's id, a check's `true` or `false`.
-fn value(control: &ControlShown) -> String {
-    match control.kind {
-        ControlType::Line | ControlType::Lines => control.value.clone(),
-        ControlType::Choice | ControlType::List => {
-            control.selected.and_then(|at| control.options.get(at as usize)).map(|option| option.id.clone()).unwrap_or_default()
-        }
-        ControlType::Check => control.checked.to_string(),
-        ControlType::Text | ControlType::Button => String::new(),
-    }
-}
-
 /// What the person did on the form, sent as they did it: a line confirmed, an option chosen, a
 /// check flipped. It is held until the core describes it.
 fn changed(lumenna: &mut Lumenna, id: &str, change: FormChange) {
@@ -224,7 +227,7 @@ fn changed(lumenna: &mut Lumenna, id: &str, change: FormChange) {
         FormChange::Focus { .. } | FormChange::Pressed { .. } => return,
     };
     let Some(control) = dialog.controls.iter().find(|c| c.key == key) else { return };
-    let from = lumenna.held.get(&key).map_or_else(|| value(control), |(from, _)| from.clone());
+    let from = lumenna.held.get(&key).map_or_else(|| holds(control), |(from, _)| from.clone());
     let events = control_event(&control.sends, &now, ControlMove::Set);
     lumenna.held.insert(key, (from, now));
     send_all(lumenna, events);
@@ -236,10 +239,10 @@ fn submit(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, dialog: &DialogShown, so
     let button = dialog
         .controls
         .iter()
-        .find(|c| c.kind == ControlType::Button && same_sends(&c.sends, &source.sends))
+        .find(|c| takes(dialog, &c.key).as_ref() == Some(&source.key))
         .or_else(|| dialog.controls.iter().find(|c| c.default));
     match button {
-        Some(button) if same_sends(&button.sends, &source.sends) => send_all(lumenna, control_event(&button.sends, value, ControlMove::Pressed)),
+        Some(button) if takes(dialog, &button.key).is_some() => send_all(lumenna, control_event(&button.sends, value, ControlMove::Pressed)),
         Some(button) => {
             send_all(lumenna, control_event(&source.sends, value, ControlMove::Set));
             press(lumenna, ui, dialog, button);
@@ -268,8 +271,4 @@ fn send_all(lumenna: &Lumenna, events: Vec<ShellEvent>) {
     for event in events {
         lumenna.send(event);
     }
-}
-
-fn same_sends(a: &ControlSends, b: &ControlSends) -> bool {
-    std::mem::discriminant(a) == std::mem::discriminant(b) && matches!(a, ControlSends::Answer | ControlSends::Pick | ControlSends::QuickAdd)
 }

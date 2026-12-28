@@ -72,6 +72,7 @@ jobs:
       rust: ${{ steps.groups.outputs.rust }}
       core: ${{ steps.groups.outputs.core }}
       rust_apps: ${{ steps.groups.outputs.rust_apps }}
+      apps: ${{ steps.groups.outputs.apps }}
       android: ${{ steps.groups.outputs.android }}
       windows: ${{ steps.groups.outputs.windows }}
       gtk: ${{ steps.groups.outputs.gtk }}
@@ -87,7 +88,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          groups="core rust_apps android windows gtk web cli clients powershell"
+          groups="core rust_apps apps android windows gtk web cli clients powershell"
           # Where the Rust workspace's tests run, macOS in the full run alone.
           rust='{ "name": "Linux x86_64", "os": "ubuntu-24.04", "exclude": "" },
             { "name": "Linux arm64", "os": "ubuntu-24.04-arm", "exclude": "" },
@@ -123,8 +124,9 @@ jobs:
           echo "$changed"
           has() { if echo "$changed" | grep -qE "$1"; then echo true; else echo false; fi; }
           {
-            echo "core=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)')"
+            echo "core=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/(workflows/ci\.yml$|actions/))')"
             echo "rust_apps=$(has '^apps/(windows|gtk|cli|web/core|bread)/')"
+            echo "apps=$(has '^apps/')"
             echo "android=$(has '^apps/android/')"
             echo "windows=$(has '^apps/windows/')"
             echo "gtk=$(has '^apps/gtk/')"
@@ -167,6 +169,20 @@ jobs:
         run: cargo clippy --workspace ${{ matrix.exclude }} --all-targets
       - name: Tests
         run: cargo test --workspace ${{ matrix.exclude }}
+
+  # What the apps' own files say ahead of the core (their version and name, their widgets, controls
+  # and launch shortcuts) is checked by `records`' tests, which a branch changing an app written in
+  # another language would run nowhere else before master.
+  app-files:
+    name: The apps' files against the core
+    needs: changes
+    if: needs.changes.outputs.apps == 'true' && needs.changes.outputs.core != 'true' && needs.changes.outputs.rust_apps != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p lumenna-records
 
   gtk-ui:
     name: GTK UI tests
@@ -219,7 +235,7 @@ jobs:
       - name: Build lum
         run: cargo build -p lumenna-cli
       - name: BoltFFI
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: The BTSpeak app's core, as a Python extension
         working-directory: apps/btspeak
         run: ./build-core.sh --debug
@@ -300,10 +316,9 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.127
-      # The core's TypeScript bindings and its package (apps/web/scripts/build-core.mjs), at the
-      # version the crates use.
+      # For the core's TypeScript bindings and its package (apps/web/scripts/build-core.mjs).
       - name: BoltFFI
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -389,7 +404,7 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -430,7 +445,7 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -463,7 +478,7 @@ jobs:
           targets: aarch64-apple-watchos-sim
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -536,7 +551,7 @@ jobs:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-watchos-sim
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
-        run: cargo install boltffi_cli --version 0.32.1 --locked
+        uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -676,15 +691,15 @@ jobs:
           java-version: 21
       # The runner has the Android SDK already; android-actions/setup-android fails asking for
       # the long-gone "tools" package.
-      - name: NDK, platform and BoltFFI
+      - name: NDK and platform
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           # The platform's licence is asked for even when the others are accepted.
           yes | sdkmanager --licenses > /dev/null
           yes | sdkmanager "ndk;30.0.16248370" "platforms;android-37.2" > /dev/null
-          # The core and its Kotlin (crates/ffi), at the version the crates use.
-          cargo install boltffi_cli --version 0.32.1 --locked
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: BoltFFI, for the core and its Kotlin (crates/ffi)
+        uses: ./.github/actions/boltffi
       - name: Build
         working-directory: apps/android
         # The core optimized: a debug one is about 160 MB an ABI, and the emulators took that

@@ -502,6 +502,12 @@ impl Device {
         self.lumenna.settings(key)
     }
 
+    /// The clock this device's own `clock` setting says, for a shell whose platform has none to
+    /// follow (`ShellEvent::ClockSetting`); none while it was never set.
+    pub fn clock_setting(&self) -> Option<TimeStyle> {
+        self.lumenna.clock_setting()
+    }
+
     /// Changes a setting.
     pub fn set_setting(&self, key: String, value: String) -> Result<Change, LumennaError> {
         self.lumenna.set_setting(&key, &value)

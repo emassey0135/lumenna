@@ -16,10 +16,8 @@ Every question and form is drawn from the app's description of it (`forms.py`).
 
 from __future__ import annotations
 
-from BTSpeak import dialogs
-
 import core
-from core import native, refused
+from core import native
 from session import Command, Session, choose
 
 L = native()
@@ -47,8 +45,8 @@ def joined(*said: str) -> str:
 
 
 def held(row):
-    """The event putting `row` in hand before its action runs: the main list's `Focus`, or a
-    side list's `Hold`, so a change made there lands back there."""
+    """The event putting `row` in hand, for what is asked of the app about it (the menu bar): the
+    main list's `Focus`, or a side list's `Hold`."""
     side = getattr(row, "side", None)
     if side is not None:
         return L.ShellEventHold(side, row.key)
@@ -123,8 +121,7 @@ def ask(session: Session, asking, row=None) -> str:
     if dialog is None or not dialog.id.startswith("question:"):
         session.send(L.ShellEventCancel())
         return L.cannot_ask_here(named(asking.action)) if asking.action else ""
-    # What is asked, its parts joined as the core joins them (`QuestionShown::prompt`).
-    return forms.ask(session, dialog, session.prompt() or (named(asking.action) if asking.action else ""))
+    return forms.ask(session, dialog)
 
 
 def of_kind(row, *kinds) -> list:
@@ -152,12 +149,12 @@ def fold(session: Session, row, open_: bool) -> str:
 
 def press(session: Session, key: str, row) -> str:
     """A command of the shared table run on `row` (`"delete"`, `"open"`, `"mark-done"`): the
-    app puts the row in hand and runs what that command runs there, or says why it does nothing;
-    then whatever it opens is answered."""
+    app puts the row in hand and runs what that command runs there, or says why it does nothing or
+    that the row is gone (`Event::KeyOn`); then whatever it opens is answered."""
     import proposals  # here: proposals imports this module
 
     proposals.pin(session)
-    said = [session.send(held(row), L.ShellEventKey(key))]
+    said = [session.send(L.ShellEventKeyOn(acting_on(row), key))]
     said.append(follow(session, row))
     return joined(*said)
 
@@ -182,7 +179,7 @@ def leave(session: Session) -> str:
 def bar_commands(session: Session) -> dict:
     """What this app runs itself of the menu bar's commands, by id: those the core marks the
     shell's among a screen's own actions (`tasks.own_commands`), and of the shared menus' what the
-    core leaves to a platform (`keys::Runs::Shell`): a backup's file picked, leaving the app. A
+    core leaves to a platform (`keys::Runs::Shell`): a backup taken, one's file picked, leaving the app. A
     settings page the command opens is the core's (`settings_page_of`, `bar_command`). Every other
     command runs as the app runs it (`Event::Key`)."""
     import preferences  # here: preferences imports this module
@@ -190,7 +187,9 @@ def bar_commands(session: Session) -> dict:
 
     return {
         **tasks.own_commands(session),
-        # The Backups page's own button, run straight: the file to restore is picked at once.
+        # The Backups page's own buttons, run straight: a backup is taken where the automatic ones
+        # are, and the file to restore is picked at once.
+        "back-up": preferences.back_up,
         "restore-backup": preferences.restore,
         "close-window": leave,
         "quit": leave,
@@ -211,27 +210,17 @@ def bar_command(session: Session, command: str):
     return None
 
 
-#: The menu bar's commands that open a heading of Home's (`HomePlace::letter`): Home is shown and
-#: the heading's letter pressed there, as Home's own letters are.
-HEADINGS = ("projects", "labels", "filters")
-
-
-def run_from_bar(session: Session, picked, row, place, home: bool) -> str:
-    """What the menu bar picked (`picked`, its id and letter), run on `row`, the row under the
+def run_from_bar(session: Session, command, row, place, home: bool) -> str:
+    """What the menu bar picked (`command`, its id), run on `row`, the row under the
     cursor of the screen showing `place` (or Home, `home`): the app's own command as the app runs
-    it, with the row in hand (`Event::Key`); a heading of Home's by its letter there; what the
-    app leaves to this one, here. Where it took the app to another place, or Home, every screen
+    it, on that row (`Event::KeyOn`); what the app leaves to this one, here. Where it took the app
+    to another place, or Home (Projects opens Home at that heading), every screen
     closes for Home to show it (`session.moved_on`). What was said."""
-    if picked is None:
+    if command is None:
         return ""
-    command, letter_of = picked
     own = bar_command(session, command)
     if own is not None:
         said = own(session)
-    elif command in HEADINGS:
-        if not home:
-            session.send(L.ShellEventHome())
-        said = letter(session, letter_of, None)
     elif row is not None and getattr(row, "key", None):
         said = press(session, command, row)
     else:
@@ -272,13 +261,13 @@ def screen_commands(session: Session, own: dict, skip=()) -> list[Command]:
 
 def letter(session: Session, key: str, row) -> str:
     """A letter pressed on `row`, or on an empty list: the app puts the row in hand and runs what
-    that letter runs there (`Event::Letter`), or says why it runs nothing, then whatever it opens
-    is answered."""
+    that letter runs there (`Event::LetterOn`, `Event::Letter`), or says why it runs nothing or
+    that the row is gone, then whatever it opens is answered."""
     import proposals  # here: proposals imports this module
 
     proposals.pin(session)
-    moved = [held(row)] if row is not None and getattr(row, "key", None) else []
-    said = [session.send(*moved, L.ShellEventLetter(key))]
+    on_row = row is not None and getattr(row, "key", None)
+    said = [session.send(L.ShellEventLetterOn(acting_on(row), key) if on_row else L.ShellEventLetter(key))]
     said.append(follow(session, row))
     return joined(*said)
 

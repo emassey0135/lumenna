@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from BTSpeak import dialogs
 
+import actions
 import core
 from core import native
 from session import Session, choose, confirm
@@ -57,12 +58,6 @@ def buttons(dialog) -> list:
     return [control for control in dialog.controls if control.kind == T.BUTTON and not control.cancel]
 
 
-def prompt(*parts: str) -> str:
-    """A refusal before what is asked, each sentence ended once, as the core joins them
-    (`prompt_of`)."""
-    return L.prompt_of([part for part in parts if part])
-
-
 def is_form(dialog) -> bool:
     """Whether `dialog` is a form of several fields (the task form, the block form) rather than a
     question asked in one line or one choice."""
@@ -75,13 +70,13 @@ def is_form(dialog) -> bool:
 # ---------------------------------------------------------------------------------------
 
 
-def ask(session: Session, dialog, asked: str) -> str:
+def ask(session: Session, dialog) -> str:
     """A question the app has open, asked as the device asks one: a line to type, a choice from
-    a list, a yes or no, or one of several answers. `asked` is what is asked, its parts joined
-    (`QuestionShown::prompt`); a refusal goes in front of it. What the app said."""
+    a list, a yes or no, or one of several answers. A dialog here asks with one prompt: a refusal,
+    then the question's title and message (and a line's hint and name). What the app said."""
     if is_form(dialog):
         return form(session, dialog)
-    wrong = text_of(dialog, "refusal")
+    asked = (text_of(dialog, "refusal"), dialog.title, text_of(dialog, "message"))
     listed = of_kind(dialog, T.LIST)
     lines = of_kind(dialog, T.LINE, T.LINES)
     pressing = buttons(dialog)
@@ -89,7 +84,7 @@ def ask(session: Session, dialog, asked: str) -> str:
         options = listed[0]
         picked = choose(
             {option.id: option.title for option in options.options},
-            prompt(wrong, asked or options.label),
+            actions.prompt(*asked),
             hints={option.id: option.reason for option in options.options},
         )
         if picked is None:
@@ -97,7 +92,7 @@ def ask(session: Session, dialog, asked: str) -> str:
         return send(session, options, picked)
     if lines:
         line = lines[0]
-        said = prompt(wrong, asked)
+        said = actions.prompt(*asked, line.hint, line.label)
         if line.syntax is not None:
             import tasks  # here: tasks imports this module
 
@@ -110,11 +105,11 @@ def ask(session: Session, dialog, asked: str) -> str:
         return send(session, button, typed)
     if len(pressing) == 1:
         # A yes or no whose default is no: Cancel, for anything that cannot be taken back lightly.
-        if not confirm(prompt(wrong, asked)):
+        if not confirm(actions.prompt(*asked)):
             return cancel(session, dialog)
         return send(session, pressing[0])
     if pressing:
-        picked = choose({control.key: control.label for control in pressing}, prompt(wrong, asked))
+        picked = choose({control.key: control.label for control in pressing}, actions.prompt(*asked))
         if picked is None:
             return cancel(session, dialog)
         return send(session, next(control for control in pressing if control.key == picked))
@@ -142,28 +137,11 @@ def _field(control) -> dialogs.InputField:
         # changes, so that a choice is still found by its first letter (`lines::with_level`).
         offered = {option.id: option.title for option in control.options}
         return dialogs.InputField(key=key, prompt=control.label, field_type="choice", choices=offered,
-                                  default_text=selected_id(control))
+                                  default_text=L.control_holds(control), format_hint=control.hint or None)
     return dialogs.InputField(
         key=key, prompt=control.label, default_text=control.value, format_hint=control.hint or None,
         field_type="multiline" if control.kind == T.LINES else "text",
     )
-
-
-def selected_id(control) -> str:
-    """The id of the option a choice holds, or what it holds where none is selected."""
-    if control.selected is not None and control.selected < len(control.options):
-        return control.options[control.selected].id
-    return control.value
-
-
-def shown_value(control) -> str:
-    """What a control holds, as it would be sent: a choice's option's id, a check's `true` or
-    `false`, a line's text."""
-    if control.kind == T.CHECK:
-        return "true" if control.checked else "false"
-    if control.kind == T.CHOICE:
-        return selected_id(control)
-    return control.value
 
 
 def form(session: Session, dialog) -> str:
@@ -185,7 +163,13 @@ def form(session: Session, dialog) -> str:
             continue
         if control.kind == T.CHECK:
             typed = "true" if typed == "yes" else "false"
-        if typed != shown_value(control):
+        if typed != L.control_holds(control):
+            if control.syntax is not None:
+                import tasks  # here: tasks imports this module
+
+                # The device's form completes nothing as it is typed: a line written in a syntax
+                # (a block's Tasks from, a filter) is offered what would finish it now.
+                typed = tasks.finished(session, str(typed), control.syntax)
             send(session, control, str(typed), L.ControlMoveSet())
     button = default_button(dialog)
     return send(session, button) if button is not None else ""

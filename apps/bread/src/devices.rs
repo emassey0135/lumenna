@@ -7,14 +7,36 @@ use lumenna_app::words::ThisDevice;
 use lumenna_app::{ActingOn, DevicesEvent, PairEvent, Side};
 use lumenna_ffi::ShellEvent;
 
-use crate::rows;
+use crate::{menus, rows};
 use crate::state::Lumenna;
 
 /// The devices, from anywhere: pairing opened as this reader calls itself.
 pub fn open(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.send(ShellEvent::Devices(DevicesEvent::Show));
-    lumenna.send(ShellEvent::Devices(DevicesEvent::Pair(PairEvent::Open(device_name()))));
+    lumenna.send(pair(PairEvent::Open(device_name())));
     lumenna.push(ui, DevicesScreen);
+}
+
+/// `event` of a pairing, one begun first where none is open: the last ended as it paired.
+fn pairing(lumenna: &Lumenna, event: PairEvent) {
+    if lumenna.view.devices.as_ref().is_none_or(|devices| devices.pairing.is_none()) {
+        lumenna.send(pair(PairEvent::Open(device_name())));
+    }
+    lumenna.send(pair(event));
+}
+
+/// The words the two devices show, asked about over whatever is shown as they come: the other
+/// device waits for the answer.
+pub fn ask_words(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    let question = lumenna.view.devices.as_ref().and_then(|devices| devices.pairing.as_ref()).and_then(|pairing| pairing.question.clone());
+    let Some(question) = question else {
+        lumenna.words_asked = false;
+        return;
+    };
+    if !lumenna.words_asked {
+        lumenna.words_asked = true;
+        ui.confirm(question, |lumenna: &mut Lumenna, _, matched| lumenna.send(pair(PairEvent::Confirm(matched))));
+    }
 }
 
 /// What another device calls this reader: its host name, else the core's word for a reader.
@@ -62,32 +84,31 @@ fn items(lumenna: &Lumenna) -> Vec<Item<Lumenna>> {
     for (index, device) in devices.list.iter().flat_map(|list| list.devices.iter()).enumerate() {
         let said = lumenna.lines.devices.get(index).map_or_else(|| device.name.clone(), |line| line.text.clone());
         let on = ActingOn::Held(Side::Devices, device.node_id.clone());
-        let opening = device.node_id.clone();
+        let opening = on.clone();
         let item = Item::new(format!("device:{}", device.node_id), said).open(move |lumenna: &mut Lumenna, _| {
-            lumenna.send(ShellEvent::Hold(Side::Devices, opening.clone()));
-            lumenna.send(ShellEvent::Key("open".to_owned()));
+            rows::open(lumenna, &opening);
         });
-        items.push(rows::with_actions(item, &on, &device.offered));
+        items.push(menus::with_letters(rows::with_actions(item, &on, &device.offered), Some(&on), &device.offered));
     }
-    let pairing = devices.pairing.as_ref();
+    let shown = devices.pairing.as_ref();
     items.push(Item::new("pairing", words.title.clone()));
     let status = devices.pairing_status.clone();
     items.push(Item::new("pairing-status", status));
-    if let Some(mine) = pairing.and_then(|p| p.mine_line.clone()) {
+    if let Some(mine) = shown.and_then(|p| p.mine_line.clone()) {
         items.push(Item::new("mine", mine));
     }
-    let running = pairing.is_some_and(|p| p.running);
+    let running = shown.is_some_and(|p| p.running);
     if !running {
-        items.push(Item::new("wait", words.wait.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(pair(PairEvent::Wait))));
+        items.push(Item::new("wait", words.wait.clone()).open(|lumenna: &mut Lumenna, _| pairing(lumenna, PairEvent::Wait)));
     }
-    if !running || pairing.is_some_and(|p| p.waiting) {
-        let theirs = pairing.map(|p| p.theirs.clone()).unwrap_or_default();
+    if !running || shown.is_some_and(|p| p.waiting) {
+        let theirs = shown.map(|p| p.theirs.clone()).unwrap_or_default();
         items.push(Item::new("code", words.their_code.clone()).field(theirs, bread_app::TextFlags::default(), |lumenna: &mut Lumenna, _, code| {
-            lumenna.send(pair(PairEvent::Code(code)));
-            lumenna.send(pair(PairEvent::Join));
+            pairing(lumenna, PairEvent::Code(code));
+            pairing(lumenna, PairEvent::Join);
         }));
     }
-    if let Some(question) = pairing.and_then(|p| p.question.clone()) {
+    if let Some(question) = shown.and_then(|p| p.question.clone()) {
         items.push(Item::new("match", question));
         items.push(Item::new("match-yes", words.match_yes.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(pair(PairEvent::Confirm(true)))));
         items.push(Item::new("match-no", words.match_no.clone()).open(|lumenna: &mut Lumenna, _| lumenna.send(pair(PairEvent::Confirm(false)))));

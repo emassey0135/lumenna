@@ -43,18 +43,11 @@ def _over_socket(profile: Path) -> Client | None:
 
 
 def find_lum() -> str | None:
-    """The `lum` to run: the one on PATH, or else the one built in the checkout this app is
-    running from — release first — so that a menu item starting the app from a git clone
-    needs no PATH of its own."""
-    found = shutil.which("lum")
-    if found:
-        return found
-    checkout = Path(__file__).resolve().parents[3]
-    for build in ("release", "debug"):
-        candidate = checkout / "target" / build / "lum"
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
+    """The `lum` the tests run: the one built last in this checkout, whose protocol is this
+    core's, or else the one on PATH. An installed one may be older or newer than the app."""
+    target = Path(__file__).resolve().parents[3] / "target"
+    built = [path for path in (target / "release" / "lum", target / "debug" / "lum") if path.is_file() and os.access(path, os.X_OK)]
+    return str(max(built, key=lambda path: path.stat().st_mtime)) if built else shutil.which("lum")
 
 
 def _over_stdio(profile: Path) -> Client:

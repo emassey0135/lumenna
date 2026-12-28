@@ -278,6 +278,9 @@ pub enum Event {
     Background(settings::BackgroundEvent),
     /// The clock this shell says times in, for the sentences the core composes whole.
     Clock(lumenna_records::proposals::TimeStyle),
+    /// The same, for a shell whose platform has no clock setting to follow, as this device's own
+    /// `clock` setting says it (`Lumenna::clock_setting`): the setting stays among the settings.
+    ClockSetting(lumenna_records::proposals::TimeStyle),
     /// How this shell writes its buttons, headings and questions.
     Capitals(capitals::Capitals),
     /// Whether this shell's list shows each task's checkbox, which says whether it is done: then
@@ -392,7 +395,7 @@ impl Event {
     fn is_everyones(&self) -> bool {
         matches!(
             self,
-            Event::Arrived(_) | Event::Clock(_) | Event::Capitals(_) | Event::Checkboxes(_) | Event::PairingAs { .. } | Event::PlanFrom(_) | Event::Abilities(_)
+            Event::Arrived(_) | Event::Clock(_) | Event::ClockSetting(_) | Event::Capitals(_) | Event::Checkboxes(_) | Event::PairingAs { .. } | Event::PlanFrom(_) | Event::Abilities(_)
         )
     }
 
@@ -410,6 +413,7 @@ impl Event {
                 | Event::Pairing(_)
                 | Event::Background(_)
                 | Event::Clock(_)
+                | Event::ClockSetting(_)
                 | Event::Capitals(_)
                 | Event::Checkboxes(_)
                 | Event::Abilities(_)
@@ -851,7 +855,14 @@ impl Lumenna {
             Event::Background(event) => self.background(event, model),
             Event::Clock(style) => {
                 model.style = Some(style);
+                model.own_clock = true;
                 Command::done()
+            }
+            Event::ClockSetting(style) => {
+                model.style = Some(style);
+                model.own_clock = false;
+                // The lines and what is composed whole are drawn again in it.
+                render()
             }
             Event::Checkboxes(shown) => {
                 model.checkboxes = shown;

@@ -7,7 +7,7 @@ name = "lumenna-btspeak"
 version = "0.1.0"
 description = "Lumenna on BTSpeak and BTBraille: tasks, and the blocks they are worked in."
 authors = [{ name = "Elijah Massey" }]
-# Nothing. The JSON-RPC client is one stdlib file, and `dialogs` comes from the device.
+# Nothing. The core is built beside the app (`build-core.sh`), and `dialogs` comes from the device.
 dependencies = []
 classifiers = ["Topic :: Other"]
 

@@ -49,7 +49,7 @@ class Session:
         #: What the app last asked the background service to be, until it is done.
         self._background = None
         self._lines = None
-        #: What the app says is on the screen (`Turn::described`): a question's prompt, worded whole.
+        #: What the app says is on the screen (`Turn::described`): the dialog it has open.
         self._described = None
         #: Files the app made for the person to keep — an export — not yet saved.
         self.files: list = []
@@ -175,11 +175,6 @@ class Session:
         self.view()
         return self._described
 
-    def prompt(self) -> str:
-        """The open question's prompt, its parts joined as the core joins them."""
-        shown = getattr(self.described(), "shown", None)
-        return shown.field_0.prompt if isinstance(shown, self.lumenna.ShownQuestion) else ""
-
     def ready(self) -> None:
         """Waits for the store to arrive: there is nothing to show until it has."""
         deadline = time.monotonic() + 30
@@ -206,12 +201,11 @@ class Session:
 
     def show(self, place, query: str | None = None) -> None:
         """Makes `place` the one the app shows, with `query` typed over it: a screen opening, or
-        coming back from one opened from it."""
+        coming back from one opened from it. A filter is always said, none being none: the app opens
+        a place with the filter it was left with, and here one is a list of its own, left with it."""
         wanted = (place, query)
         if self._shown != wanted or self.view().place != place:
-            self.send(self.lumenna.ShellEventOpen(place))
-            if query is not None:
-                self.send(self.lumenna.ShellEventFilter(query))
+            self.send(self.lumenna.ShellEventOpen(place), self.lumenna.ShellEventFilter(query or ""))
             self._shown = wanted
 
     def sentence(self, text: str) -> str:
@@ -333,18 +327,17 @@ class _RingMenu(dialogs.DynamicMenuDialog):
         return self._move(-1)
 
 
-def menu_bar(menus) -> tuple[str, str] | None:
+def menu_bar(menus) -> str | None:
     """The menu bar, as the device's editor has one: opened on its first menu, each a menu of its
     own said by its name as it opens, Tab and M-Chord on to the next and Shift-Tab back, round from
     either end; within one, a letter runs its item. `menus` are the core's (`LetteredMenu`). What
-    was picked, as its id and letter; None when the bar was left."""
-    menus = [menu for menu in menus if menu.items]
+    was picked, as its id; None when the bar was left."""
     at = 0
     while menus:
         picked: list = []
 
         def pick(menu, lettered) -> None:
-            picked.append((lettered.id, lettered.letter))
+            picked.append(lettered.id)
             menu.close()
 
         # Not called `item`: the device hands a menu's action the row it is on by that name.
@@ -439,11 +432,15 @@ def live_menu(
 
 
 def bar_run(session, bar, row) -> str:
-    """M-Chord on a place's screen or Home: the menu bar, and what was picked run there."""
+    """M-Chord on a place's screen or Home: the menu bar, holding what applies now to the row under
+    the cursor under the names it has there (`App::braille_menu_bar_on`), and what was picked run
+    there."""
     import actions  # here: actions imports this module
 
     place, home = bar() if callable(bar) else bar
-    return actions.run_from_bar(session, menu_bar(native().braille_menu_bar(place, home, True)), row, place, home)
+    if row is not None and getattr(row, "key", None):
+        session.send(actions.held(row))
+    return actions.run_from_bar(session, menu_bar(session.app.braille_menu_bar_on(0, True)), row, place, home)
 
 
 def wire(items, main, context, app) -> None:
@@ -642,8 +639,13 @@ def heading(title: str, readback: str, shown: bool) -> str:
     return native().list_heading(title, readback)
 
 
-def empty_then(said, then: str = ""):
-    """What an empty list says: the list's own words (`said()`, the core's readback), then
-    what this screen adds, such as the key that adds one, joined as the core joins parts of a
-    prompt (`prompt_of`)."""
-    return lambda: native().prompt_of([part for part in (said(), then) if part])
+def empty_then(session: Session, said, adds: str):
+    """What an empty list says: the list's own words (`said()`, the core's readback), then the key
+    of the screen's own action `adds` (`new-task`, `new-block`) where the place offers it now, joined
+    as the core joins parts of a prompt (`prompt_of`)."""
+
+    def empty() -> str:
+        adding = next((action for action in session.view().screen_actions if action.id == adds and action.enabled), None)
+        return native().prompt_of([part for part in (said(), native().press_to_add(adding.letter) if adding else "") if part])
+
+    return empty
