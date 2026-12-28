@@ -1,25 +1,27 @@
 //! Asking: a line of text, one of a list, yes or no, which of several actions.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::ptr;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, S_OK, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, DT_END_ELLIPSIS, DT_NOPREFIX,
     DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawFocusRect, DrawTextW, FillRect, GetDC, GetSysColor, GetTextMetricsW,
     HGDIOBJ, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
-    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TD_WARNING_ICON, TDCBF_CANCEL_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
+    TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TASKDIALOGCONFIG, TD_WARNING_ICON, TDCBF_CANCEL_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
+    TDM_CLICK_BUTTON, TDN_CREATED, TDN_DESTROYED,
     DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL,
     LB_SETCURSEL, LB_SETITEMHEIGHT, LBN_DBLCLK, LBS_HASSTRINGS, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_OWNERDRAWFIXED,
-    MB_ICONWARNING, MB_OK, MessageBoxW, WM_DRAWITEM, WM_GETFONT,
+    MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, WM_DRAWITEM, WM_GETFONT,
     WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HRESULT, HSTRING, PCWSTR};
 
 use lumenna_records::{Swatch, Syntax};
 
@@ -255,6 +257,11 @@ pub fn pick(owner: HWND, title: &str, label: &str, items: &[String], reasons: &[
 /// A task dialog's buttons say what each does — "Delete and Keep Its Tasks" — so the choice
 /// is read as a sentence rather than as Yes or No to a question.
 pub fn choose(owner: HWND, title: &str, message: &str, actions: &[&str], warning: bool) -> Option<usize> {
+    choose_while(owner, title, message, actions, warning, &Cell::new(HWND::default()))
+}
+
+/// [`choose`], its dialog kept in `open` while it is, for [`close`] to close if it is asked no more.
+pub fn choose_while(owner: HWND, title: &str, message: &str, actions: &[&str], warning: bool, open: &Cell<HWND>) -> Option<usize> {
     // The question is the main instruction; the title bar names the app, as Windows' own
     // task dialogs do, so a screen reader does not read the question twice.
     let caption = HSTRING::from(&super::words().metadata.name);
@@ -277,6 +284,9 @@ pub fn choose(owner: HWND, title: &str, message: &str, actions: &[&str], warning
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),
         nDefaultButton: IDCANCEL.0,
+        // Called only while `TaskDialogIndirect` runs, and `open` outlives that.
+        pfCallback: Some(opened),
+        lpCallbackData: ptr::from_ref(open) as isize,
         ..Default::default()
     };
     if warning {
@@ -285,6 +295,28 @@ pub fn choose(owner: HWND, title: &str, message: &str, actions: &[&str], warning
     let mut pressed = 0;
     unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, None).ok()? };
     usize::try_from(pressed - 1000).ok().filter(|index| *index < actions.len())
+}
+
+/// Keeps a task dialog's window where `choose_while` was told to, for as long as there is one.
+unsafe extern "system" fn opened(hwnd: HWND, message: u32, _: WPARAM, _: LPARAM, open: isize) -> HRESULT {
+    let open = unsafe { &*(open as *const Cell<HWND>) };
+    match TASKDIALOG_NOTIFICATIONS(message as i32) {
+        TDN_CREATED => open.set(hwnd),
+        TDN_DESTROYED => open.set(HWND::default()),
+        _ => {}
+    }
+    S_OK
+}
+
+/// Closes the dialog `choose_while` has open there, if it has one, as its Cancel does. Its caller
+/// knows it asks no more, so what it returns is no answer.
+pub fn close(open: &Cell<HWND>) {
+    let hwnd = open.get();
+    if !hwnd.is_invalid() {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), TDM_CLICK_BUTTON.0 as u32, WPARAM(IDCANCEL.0 as usize), LPARAM(0));
+        }
+    }
 }
 
 /// Asks before something that cannot be taken back. Cancel is the default, so Enter alone

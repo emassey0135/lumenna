@@ -1097,6 +1097,120 @@ fn the_pairing_dialog_asks_for_a_code_when_the_field_is_empty() {
     app.post(&["esc"]);
 }
 
+/// Another device, with a store of its own, pairing by the code the app shows: `lum pair` at a pipe,
+/// which takes its answer as a line. Only by code, on which it meets no other device: nothing here
+/// may look on the network, where it would meet another test's or a person's.
+struct AnotherDevice {
+    pairing: std::process::Child,
+    _profile: tempfile::TempDir,
+}
+
+impl AnotherDevice {
+    fn pairing(code: &str) -> Self {
+        let profile = tempfile::tempdir().unwrap();
+        let pairing = Command::new(lum())
+            .args(["pair", "--local-only", code])
+            .env("LUMENNA_PROFILE", profile.path().join("profile"))
+            .env("LUMENNA_BACKUP_DIR", profile.path().join("backups"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("lum runs");
+        Self { pairing, _profile: profile }
+    }
+
+    fn answers(&mut self, answer: &str) {
+        use std::io::Write;
+        writeln!(self.pairing.stdin.as_mut().unwrap(), "{answer}").unwrap();
+    }
+
+    /// Whether it ends having paired.
+    fn paired(&mut self) -> bool {
+        automation::wait(Duration::from_secs(30), || self.pairing.try_wait().unwrap()).expect("it ends").success()
+    }
+}
+
+impl Drop for AnotherDevice {
+    fn drop(&mut self) {
+        let _ = self.pairing.kill();
+        let _ = self.pairing.wait();
+    }
+}
+
+/// Whether the window in front comes to hold a line that has `words`, on this device or another's
+/// word: a pairing goes by the network.
+fn front_comes(app: &App, words: &str) -> bool {
+    automation::wait(Duration::from_secs(45), || app.front().iter().any(|line| line.contains(words)).then_some(())).is_some()
+}
+
+/// Opens pairing and has it wait, focus left in the field for another device's code: this one's.
+fn wait_with_a_code(app: &App) -> String {
+    app.post(&[SETTINGS, "select:Devices and Sync", "invoke:Pair a Device...", "invoke:Wait with a Code"]);
+    let code = automation::wait(Duration::from_secs(20), || {
+        let focus = app.focus();
+        focus.contains("This device's code").then(|| focus.split("value='").nth(1)?.split('\'').next().map(ToOwned::to_owned)).flatten()
+    });
+    let code = code.unwrap_or_else(|| panic!("no code: {} in {:#?}", app.focus(), app.front()));
+    app.post(&["focus:Code from the other device:"]);
+    code
+}
+
+const QUESTION: &str = "Do These Words Match?";
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn pairing_opens_on_finding_a_device_then_waiting_with_a_code() {
+    // Find is not pressed: it would look on the network itself, and meet whoever looks there.
+    let app = App::launch(|_| {});
+    app.post(&[SETTINGS, "select:Devices and Sync", "invoke:Pair a Device..."]);
+    assert!(app.focus().contains("'Find a Device on This Network'"), "{}", app.focus());
+    app.post(&["tab"]);
+    assert!(app.focus().contains("'Wait with a Code'"), "{}", app.focus());
+    app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn words_the_other_device_takes_back_close_their_question_and_answer_nothing() {
+    let app = App::launch(|_| {});
+    let code = wait_with_a_code(&app);
+    let field = app.focus();
+    let mut first = AnotherDevice::pairing(&code);
+    assert!(front_comes(&app, QUESTION), "{:#?}", app.front());
+    first.answers("no");
+    assert!(front_comes(&app, "The other device said the words did not match"), "{:#?}", app.front());
+    assert!(app.lands(|focus| focus == field), "focus is back where it was: {}", app.focus());
+    let dialog = app.front();
+    assert!(dialog.iter().any(|line| line.contains("Still waiting, with the same code.")), "{dialog:#?}");
+
+    // The next device's words are asked about, and answered.
+    let mut second = AnotherDevice::pairing(&code);
+    assert!(front_comes(&app, QUESTION), "{:#?}", app.front());
+    app.post(&["invoke:Yes, They Match"]);
+    assert!(front_comes(&app, "The words match. Waiting for the same answer on the other device."), "{:#?}", app.front());
+    assert!(app.lands(|focus| focus.contains("'Cancel'")), "nothing else to do but wait or give up: {}", app.focus());
+    second.answers("yes");
+    assert!(second.paired());
+    let paired = || app.front().iter().any(|line| line.contains("Window 'Settings'")).then_some(());
+    assert!(automation::wait(Duration::from_secs(20), paired).is_some(), "{:#?}", app.front());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn no_to_the_words_goes_on_waiting_with_the_same_code() {
+    let app = App::launch(|_| {});
+    let code = wait_with_a_code(&app);
+    let mut other = AnotherDevice::pairing(&code);
+    assert!(front_comes(&app, QUESTION), "{:#?}", app.front());
+    app.post(&["esc"]);
+    assert!(!other.paired());
+    assert!(front_comes(&app, "Window 'Pair a Device'"), "{:#?}", app.front());
+    app.post(&["focus:This device's code:"]);
+    assert!(app.focus().contains(&code), "{}", app.focus());
+    app.post(&["esc"]);
+}
+
 /// `lum`, built beside the app: `cargo build -p lumenna-cli` with the same target directory.
 fn lum() -> std::path::PathBuf {
     let lum = std::path::Path::new(env!("CARGO_BIN_EXE_lumenna")).with_file_name("lum.exe");

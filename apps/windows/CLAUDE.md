@@ -43,7 +43,7 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   the app draws is `super::words()`, the core's `ShellWords` taken once (`win/mod.rs`). A command is run as its id (`App::run_command`): the
   window's own, else `Key(id)`, a row command with what it is for (`KeyOn`) while focus is in the
   details or the places. As a menu opens its items take the app's names and states (`ViewModel::commands`, the
-  details' own `commands` while focus is there: Mark Not Done), grey only where they act on what the app judged, and are enabled again as it closes,
+  details' own `commands` while focus is there: Mark Not Done, Delete), grey only where they act on what the app judged, and are enabled again as it closes,
   since an accelerator does nothing while its item is grey. The tray adds the timer's control
   (`Device::timer_control`, `toggle_timer`) before Exit, named as the core reads it at the
   moment the menu opens (`glance::control_line`: "Stop Timer, Essay, 12 minutes left"),
@@ -119,7 +119,12 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   The store's own actions (`SettingsView::offered`, Erase Everything Deleted) are buttons on
   Export and Import after the rest, taken as the sheet opens, handed back with
   `ActOn(ActingOn::Settings, …)`, `offered_caption` under them and as each one's description;
-  their questions open over the sheet. Pairing (`pairing.rs`) is a dialog over `view.devices.pairing`, on the app's network. The
+  their questions open over the sheet. Pairing (`pairing.rs`) is a dialog over `view.devices.pairing`, on the app's network:
+  Find a Device and Wait with a Code are on while the view's `waiting` allows. The words are asked
+  about once for each `number`, the answer naming it (`PairEvent::Answer`); when they go by
+  themselves the question is closed (`prompts::choose_while`, `close`) and answers nothing, focus
+  going back where it was, so what is under it is left as it is meanwhile. Its tests pair with
+  `lum pair` by code and never press Find, which would look on the network. The
   shortcuts from anywhere, this PC's alone, stay the window's.
 - **Opening at sign-in is the app's background setting** (`background`, `WindowsSignIn`): the
   General page's box and the hint under it are the row's words, its toggle `SettingsEvent::Set`;
