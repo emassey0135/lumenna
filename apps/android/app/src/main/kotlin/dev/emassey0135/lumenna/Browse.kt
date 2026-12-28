@@ -144,9 +144,9 @@ fun BlocksScreen(core: Core, navigator: Navigator) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        AppTaskRows(core, shownRows(list?.items.orEmpty(), lines?.list.orEmpty()), list, open = { row ->
+        AppTaskRows(core, shownRows(list?.items.orEmpty(), lines?.list.orEmpty()), list, open = { item ->
             // A block's own screen is its form, for every occurrence: its Edit, on the row in hand.
-            app.rowKeys(row.id).key("open")
+            app.rowKeys(item.key).key("open")
         }, openLabel = appWords.editEveryOccurrence)
     }
 }

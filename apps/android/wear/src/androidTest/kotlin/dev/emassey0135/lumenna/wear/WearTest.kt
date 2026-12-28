@@ -128,6 +128,22 @@ class WearTest {
     }
 
     @Test
+    fun aTaskOnTwoDaysOfUpcomingIsARowOnEachAndTheOneOpenedIsTheOneInHand() {
+        core.device.addTask("Essay in 3 days")
+        val id = core.device.listTasks("").rows.single().id
+        core.device.editTask(id, dev.emassey0135.lumenna.app.TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null))
+        rule.runOnIdle { core.changed() }
+        rule.waitForIdle()
+        press("Upcoming", substring = true)
+        val keys = rule.runOnIdle { core.app.view.value!!.list!!.items.filter { it.row.title == "Essay" }.map { it.key } }
+        assertEquals(2, keys.size)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(SemanticsMatcher.expectValue(dev.emassey0135.lumenna.RowKey, keys[1]))
+        rule.onNode(SemanticsMatcher.expectValue(dev.emassey0135.lumenna.RowKey, keys[1])).performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(keys[1], core.app.view.value!!.focus) }
+    }
+
+    @Test
     fun thePlacesAreTheCoresWithTheirHeadingsAndAProject() {
         shown("Today").assertExists()
         shown("Tasks").assertExists()

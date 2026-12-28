@@ -763,10 +763,10 @@ class Shell(
         val rows = shownRows(list.items, worded).map { (item, line) ->
             val task = item.row
             val offered = list.offeredOf(item)
-            val on = ActingOn.Row(task.id)
-            val keys = app.rowKeys(task.id)
+            val on = ActingOn.Row(item.key)
+            val keys = app.rowKeys(item.key)
             Row(
-                task.id,
+                item.key,
                 line?.let { lineWithState(it, item.row.expanded) } ?: task.title,
                 braille = line?.let { cells(it, item.row.expanded) } ?: task.title,
                 finding = task.title,

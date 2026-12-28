@@ -125,7 +125,7 @@ class PlaceScreen(override val place: Place, private val name: String) : AppList
         return list.items.mapIndexedNotNull { index, item ->
             if (item.hidden) return@mapIndexedNotNull null
             val line = lines.getOrNull(index)
-            val key = item.row.id
+            val key = item.key
             Row(
                 key,
                 line?.let { lineWithState(it, item.row.expanded) } ?: item.row.title,

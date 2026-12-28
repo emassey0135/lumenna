@@ -215,18 +215,24 @@ class AppModel(
  * there are no places to list, and no row to land on): the landing that comes with it
  * is the place's own first row, which needs no move, and the next one is a change's. Waiting for a
  * landing instead, one empty place opened from another, which lands nowhere, took the first task
- * added there for its own.
+ * added there for its own. The place already shown opened again, as a list is on coming back from
+ * a task's details, changes nothing and makes no turn, so the next is a change's: waiting for one
+ * left focus behind on the first row done after coming back.
  */
 class Opening {
     private var place: dev.emassey0135.lumenna.app.Place? = null
 
+    /** The place the last turn showed, the store read. */
+    private var last: dev.emassey0135.lumenna.app.Place? = null
+
     /** A screen opens [place]. */
     fun of(place: dev.emassey0135.lumenna.app.Place) {
-        this.place = place
+        if (this.place != null || place != last) this.place = place
     }
 
     /** A turn showing [shown], null while the store is unread: whether it is the one the place opened came with. */
     fun turned(shown: dev.emassey0135.lumenna.app.Place?): Boolean {
+        if (shown != null) last = shown
         val opened = place != null && place == shown
         if (opened) place = null
         return opened

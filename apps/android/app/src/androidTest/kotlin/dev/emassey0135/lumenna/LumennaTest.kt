@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -183,6 +184,35 @@ class LumennaTest {
         seed { it.addTask("call the bank tomorrow at 3pm p1") }
         tab("Tasks")
         says("call the bank", "due tomorrow at ${Clock.time("15:00")}, priority 1")
+    }
+
+    @Test
+    fun aTaskOnTwoDaysOfUpcomingIsARowOnEachAndTheOneActedOnIsTheOneInHand() {
+        seed { device ->
+            device.addTask("Essay in 3 days")
+            device.addTask("Email in 3 days")
+            val essay = device.listTasks("").rows.first { it.title == "Essay" }.id
+            device.editTask(essay, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null))
+        }
+        tab("Browse")
+        row("Upcoming").performClick()
+        rule.waitForIdle()
+        val essays = rule.onAllNodes(titled("Essay"))
+        essays.assertCountEquals(2)
+        val keys = rule.runOnIdle { core.app.view.value!!.list!!.items.filter { it.row.title == "Essay" }.map { it.key } }
+        // Opened from its due day, that row is the one in hand, and still is on coming back.
+        essays[1].performClick()
+        rule.waitForIdle()
+        field("Title").assertExists()
+        rule.runOnIdle { assertEquals(keys[1], core.app.view.value!!.focus) }
+        press("Back")
+        essays[1].performCustomAccessibilityActionWithLabel("Mark done")
+        rule.waitForIdle()
+        gone("Essay")
+        // Focus is where the app landed, which is no longer the task's.
+        val landed = rule.runOnIdle { core.app.view.value!!.focus!! }
+        assertTrue("$landed is another row's", landed !in keys)
+        rule.onNode(SemanticsMatcher.expectValue(RowKey, landed)).assertIsFocused()
     }
 
     @Test
