@@ -19,13 +19,19 @@
 //!   between — can choose its contribution after seeing the other's, so each meeting is one try at
 //!   a 1 in 16,777,216 chance.
 //!
-//! **A try need not be seen.** The dialler knows the words before it reveals its nonce, and either
-//! can go the moment they show, so a stranger who wants the words another device shows could try
-//! meeting after meeting. What holds that down is the session ([`crate::invite`]): one meeting at a
-//! time, and a wait after each that ends with nobody here having answered, up to eight seconds. That
-//! leaves some 160 tries in the ten minutes a device looks, dialling and dialled, and as many on the
-//! person's other one: about 1 in 50,000 that any has the words wanted. Only a device that looks is
-//! open to it: one that waits with a code meets nobody without that code.
+//! **A try need not be seen.** The dialler knows the words before it reveals its nonce, and the
+//! answerer once that comes; either can then go, so a stranger who wants the words another device
+//! shows could try meeting after meeting. What holds that down is the session ([`crate::invite`]): one
+//! meeting at a time, dialled or answered, each counted before any of this side's nonce is sent, and up
+//! to eight seconds from one to the next unless the person here answered it. That leaves some 80 tries in
+//! the ten minutes a device looks, and as many on the person's other one: about 1 in 100,000 that any
+//! has the words wanted. Only a device that looks is open to it: one that waits with a code meets nobody
+//! without that code.
+//!
+//! An answerer that takes only part of the dialler's nonce, a byte short, say, can work out 256 sets
+//! of words of which one would be shown. That is counted as the whole of it is, and is worth less: the
+//! words a meeting comes to are one set whatever is known of them first, as likely to be the one
+//! wanted as any other's.
 //!
 //! # What goes across, in order
 //!
@@ -238,10 +244,13 @@ pub struct Identity {
 /// `channel_secret` must be the same on both sides of one connection and different on any
 /// other — the TLS exporter output of the connection.
 ///
+/// `revealing` is called before any of this side's nonce is sent. From then on the answerer may know the
+/// words, or all but a few bits of them if it takes only part, whether or not this ever returns.
+///
 /// # Errors
 ///
 /// If the stream fails.
-pub async fn dial<R, W>(reader: &mut R, writer: &mut W, channel_secret: &[u8; 32]) -> Result<Vec<String>>
+pub async fn dial<R, W>(reader: &mut R, writer: &mut W, channel_secret: &[u8; 32], revealing: impl FnOnce()) -> Result<Vec<String>>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -249,6 +258,7 @@ where
     let mine = nonce()?;
     write_frame(writer, commitment(&mine).as_bytes()).await?;
     let theirs = read_nonce(reader).await?;
+    revealing();
     write_frame(writer, &mine).await?;
     Ok(words(channel_secret, &mine, &theirs))
 }
@@ -389,7 +399,7 @@ mod tests {
         let (a, b) = both(
             async move {
                 let (mut r, mut w) = tokio::io::split(left);
-                dial(&mut r, &mut w, &secret).await.unwrap()
+                dial(&mut r, &mut w, &secret, || ()).await.unwrap()
             },
             async move {
                 let (mut r, mut w) = tokio::io::split(right);
@@ -409,7 +419,7 @@ mod tests {
         let (a, b) = both(
             async move {
                 let (mut r, mut w) = tokio::io::split(left);
-                dial(&mut r, &mut w, &[1u8; 32]).await.unwrap()
+                dial(&mut r, &mut w, &[1u8; 32], || ()).await.unwrap()
             },
             async move {
                 let (mut r, mut w) = tokio::io::split(right);

@@ -236,6 +236,13 @@ impl LocalLookup {
         let heard = self.shared.heard.lock().unwrap_or_else(PoisonError::into_inner);
         heard.values().find(|found| found.id == id).map(|found| found.addrs.clone())
     }
+
+    /// Takes `found` for heard, with nothing on the network having said so.
+    #[cfg(test)]
+    pub(crate) fn pretend(&self, found: Found) {
+        let Found { id, addrs, pairing } = found;
+        self.shared.hear(Heard::Found(id.to_string(), Announcement { id, addrs, pairing }));
+    }
 }
 
 impl Shared {
