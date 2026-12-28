@@ -55,7 +55,9 @@ pairing with `lum`.
   `Key("delete")`), sent as `KeyOn` naming the row they were pressed on (`keyOn` in `actions.ts`),
   never as a move there and then a key, so what they run is `keys::runs`, never a list of kinds
   here. What the tasks', the day's and the blocks' trees do with their rows is one hook
-  (`useRows`, `rows.ts`). A Mac's Delete key is
+  (`useRows`, `rows.ts`). A row is known by `Item::key`, never `row.id`: a task is on two days of
+  Upcoming, and two rows of one key are an error React Aria throws, which takes the whole page
+  away, leaving it blank. A Mac's Delete key is
   Backspace to a browser: on a row there, it and Command+Backspace are the delete key too
   (`isDelete`). Enter and the Task menu's commands are the table's too: `Key("open")` on a row,
   `Key("mark-done")` and the rest on the row in hand, `Details(Key(id))` on the details' task, so

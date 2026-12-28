@@ -19,8 +19,8 @@ export function Blocks(props: { screen: Screen }) {
   const list = props.screen.list;
   const items = useMemo(() => list?.items ?? [], [list]);
   const tree = useRef<HTMLDivElement>(null);
-  const rows = useRows(props.screen.focus, (id) => items.some((item) => item.row.id === id));
-  const inHand = items.find((item) => item.row.id === props.screen.focus);
+  const rows = useRows(props.screen.focus, (id) => items.some((item) => item.key === id));
+  const inHand = items.find((item) => item.key === props.screen.focus);
 
   const add = () => void send({ tag: "Block", value0: { tag: "New", start: null, minutes: null } });
   useCommand("new-block", add);
@@ -36,14 +36,14 @@ export function Blocks(props: { screen: Screen }) {
       </p>
       <div className="buttons">
         <ScreenActions actions={props.screen.screenActions} />
-        <RowMenu actions={shortActions(list, inHand)} onAction={(action) => inHand && act(actOn(rowShown(inHand.row.id), action))} isOpen={rows.menu} onOpenChange={rows.setMenu} />
+        <RowMenu actions={shortActions(list, inHand)} onAction={(action) => inHand && act(actOn(rowShown(inHand.key), action))} isOpen={rows.menu} onOpenChange={rows.setMenu} />
       </div>
       <div {...rows.around}>
         <Tree
           ref={tree}
           aria-label={props.screen.title}
           aria-describedby="blocks-readback"
-          items={items.map((item) => ({ id: item.row.id, item }))}
+          items={items.map((item) => ({ id: item.key, item }))}
           {...rows.tree}
           renderEmptyState={() => <p className="quiet">{list?.empty}</p>}
         >

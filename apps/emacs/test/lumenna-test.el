@@ -1997,6 +1997,29 @@ Its id."
     (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
       (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
 
+;;;; Rows of one record
+
+(ert-deftest lumenna-a-task-on-two-days-of-upcoming-is-two-rows-each-its-own ()
+  (lumenna-test--with-store
+    (let ((id (plist-get (plist-get (lumenna-test--seed "task.add" :text "Essay in 3 days") :task) :id)))
+      (lumenna-test--seed "task.edit" :id id :start "tomorrow")
+      (lumenna-open-place "Upcoming")
+      (goto-char (point-min))
+      (search-forward "Essay")
+      (search-forward "Essay")
+      (beginning-of-line)
+      (let ((second (line-number-at-pos)))
+        ;; Read past by a redraw nobody asked for, point stays on the later row.
+        (lumenna-test--seed "task.add" :text "buy milk")
+        (should (= (line-number-at-pos) second))
+        ;; A change made from it lands on it.
+        (lumenna-test--answering ("High") (lumenna-test--act-named "Energy"))
+        (should (string-match-p "Essay" (lumenna-test--line)))
+        (should (= (line-number-at-pos) second))
+        ;; Done from it, the task leaves both days.
+        (lumenna-press "toggle")
+        (should-not (save-excursion (goto-char (point-min)) (search-forward "Essay" nil t)))))))
+
 (provide 'lumenna-test)
 
 ;;; lumenna-test.el ends here

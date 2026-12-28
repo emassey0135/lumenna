@@ -261,3 +261,40 @@ test("a sidebar heading folds with Left and opens with Right, through the app", 
   await page.keyboard.press("ArrowRight");
   await expect(places.getByRole("row", { name: /^Inbox/ })).toBeVisible();
 });
+
+test("a task on two days of Upcoming is two rows, each its own to put in hand and act on", async ({ page }) => {
+  const complaints: string[] = [];
+  page.on("console", (message) => ["error", "warning"].includes(message.type()) && complaints.push(message.text()));
+  page.on("pageerror", (error) => complaints.push(error.message));
+  await open(page);
+  await add(page, "Essay in 3 days");
+  await add(page, "Email in 3 days");
+  const main = page.getByRole("main");
+  await main.getByRole("row", { name: /^Essay/ }).click();
+  const starts = page.getByRole("complementary", { name: "Task details" }).getByRole("textbox", { name: "Starts" });
+  await starts.fill("tomorrow");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Upcoming/ }).click();
+  const essays = main.getByRole("row", { name: /^Essay/ });
+  await expect(essays).toHaveCount(2);
+  const second = essays.nth(1);
+  await second.click();
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(essays.first()).toHaveAttribute("aria-selected", "false");
+  // Its own menu, and a change made from it lands on it, not on the task's earlier row.
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: /^Energy/ }).click();
+  const asked = page.getByRole("alertdialog", { name: "How much energy does Essay take?" });
+  await asked.getByRole("button", { name: "High" }).click();
+  await expect(asked).toBeHidden();
+  await expect(second).toBeFocused();
+  // Done from its later row, it leaves both days, and focus is on the row the app has in hand.
+  await page.keyboard.press("Space");
+  await expect(essays).toHaveCount(0);
+  const inHand = main.locator('[role="row"][aria-selected="true"]');
+  await expect(inHand).toHaveCount(1);
+  await expect(inHand).toBeFocused();
+  expect(complaints).toEqual([]);
+});

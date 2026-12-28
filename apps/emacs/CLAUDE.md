@@ -18,6 +18,9 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   lines the app words, point kept on its row, and moved to the row in hand only when the
   view's `landing` or `went` went up (`lumenna--landing`, `lumenna--redraw`). What a turn says goes to
   `lumenna-announce-function`, `lumenna-changed-functions` first with the action that led to it.
+- **A list's row is known by the app's key** (`Item::key`, the row's `:key`), never its `:id`: a
+  task is on two days of Upcoming, and by its `:id` a redraw took point from the later to the
+  earlier.
 - **A command waits for the app and answers what it opens** (`lumenna--follow`): it sends its
   events (`lumenna-send`), waits until the app is still (`app.still`), then asks each question
   the screen has open in the minibuffer, a refusal asking again with why (the same one twice is
