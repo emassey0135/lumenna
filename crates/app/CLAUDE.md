@@ -54,8 +54,8 @@ contract with every shell; this is how the app keeps it.
   side list's): the place is just after the nearest row that was above it and is still shown,
   never an index, so rows that went or came above it in the same change do not move it. Something
   new put right there has it; with none left above it is the first row, with nothing after it the
-  last. A filter typed is another listing, not a change to this one: there the row as far down is
-  in hand (`Screen::settle_filtered`).
+  last. A filter typed that hides the row in hand is no different: the next match after it is in
+  hand, else the last before.
 - **A side list acted from holds what a write made there** (`settle_sides`), else the row in
   hand, else its first; while the person acts from one, a key is that list's and never falls back
   to the main list's row, an empty list's too. Going to a place or a day hands acting back to the

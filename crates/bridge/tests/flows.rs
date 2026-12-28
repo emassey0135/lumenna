@@ -4613,7 +4613,7 @@ fn a_sidebar_row_gone_with_others_above_it_leaves_the_one_after_it_in_hand() {
 }
 
 #[test]
-fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand() {
+fn a_filter_typed_that_hides_the_row_in_hand_puts_the_next_match_after_it_in_hand_else_the_last_before() {
     let mut app = App::new();
     for line in ["One", "Two @home", "Three", "Four @home", "Five @home"] {
         app.add(line);
@@ -4621,7 +4621,19 @@ fn a_filter_typed_that_hides_the_row_in_hand_leaves_the_one_as_far_down_in_hand(
     app.send(Event::Focus(app.id_of("Three")));
     app.send(Event::Filter("@home".to_owned()));
     assert_eq!(app.titles(), ["Two", "Four", "Five"]);
-    assert_eq!(app.view().focus, Some(app.id_of("Five")), "third, as Three was");
+    assert_eq!(app.view().focus, Some(app.id_of("Four")), "the next match after Three");
+    app.send(Event::Filter(String::new()));
+    app.send(Event::Focus(app.id_of("Five")));
+    app.send(Event::Filter("search: t".to_owned()));
+    assert_eq!(app.titles(), ["Two", "Three"]);
+    assert_eq!(app.view().focus, Some(app.id_of("Three")), "none after Five: the last before it");
+    // A filter with no match yet, on the way to one that has some, loses no place.
+    app.send(Event::Filter(String::new()));
+    app.send(Event::Focus(app.id_of("Three")));
+    app.send(Event::Filter("@hom".to_owned()));
+    assert!(app.titles().is_empty());
+    app.send(Event::Filter("@home".to_owned()));
+    assert_eq!(app.view().focus, Some(app.id_of("Four")));
 }
 
 /// Two blocks of today as long as a length can be, one of them every day, a task as big worked

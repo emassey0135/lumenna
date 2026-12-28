@@ -59,11 +59,6 @@ impl Spot {
         let after = self.0.iter().rev().find_map(|above| at.get(above)).map_or(0, |above| above + 1);
         Some(after.min(keys.len().checked_sub(1)?))
     }
-
-    /// The place as far down `keys`, another listing than the one it was kept in.
-    pub(crate) fn as_far_down(&self, keys: &[String]) -> Self {
-        Self::of(keys, self.0.len().min(keys.len()))
-    }
 }
 
 /// One side list's row in hand, as the model keeps it.

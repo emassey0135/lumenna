@@ -427,17 +427,6 @@ impl Screen {
         self.settle();
     }
 
-    /// Keeps the row in hand as the place is filtered: the same row, else the one as far down, since
-    /// a filter typed lists other rows rather than changing these.
-    pub(crate) fn settle_filtered(&mut self) {
-        let keys: Vec<String> = self.rows().map(|rows| rows.shown.into_iter().map(|(key, _)| key).collect()).unwrap_or_default();
-        // With nothing listed the place is kept, for the filter as it is typed on.
-        if !keys.is_empty() {
-            self.spot = self.spot.as_far_down(&keys);
-        }
-        self.settle();
-    }
-
     /// Puts `key` in hand, if it is shown.
     pub(crate) fn hold(&mut self, key: &str) -> bool {
         let Some(rows) = self.rows() else { return false };

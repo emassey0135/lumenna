@@ -510,7 +510,7 @@ impl Lumenna {
         if reads {
             model.read = model.filter.clone();
         }
-        model.settle_filtered();
+        model.settle();
         render()
     }
 
