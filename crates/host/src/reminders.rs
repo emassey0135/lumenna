@@ -243,13 +243,14 @@ impl Lumenna {
         if until <= since {
             return Ok(empty());
         }
-        let armed = self.device_setting("reminders-armed-until").and_then(|t| t.parse::<Timestamp>().ok());
+        let armed = self.device_setting(ARMED_UNTIL).and_then(|t| t.parse::<Timestamp>().ok());
+        let left = self.left_out();
         let mut found = self.notifications(since, until, now)?;
         caught_up(until)?;
         let given = |n: &DueReminder| {
             let at = n.at.parse::<Timestamp>().ok();
             shown.iter().any(|s| *s == format!("{}@{}", n.key, n.occurrence))
-                || (kept && matches!((at, armed), (Some(at), Some(armed)) if at <= armed))
+                || (kept && matches!((at, armed), (Some(at), Some(armed)) if at <= armed) && !left.contains(&LeftOut::of(n)))
         };
         found.due.retain(|n| !given(n));
         found.missed.retain(|n| !given(n));
@@ -265,8 +266,66 @@ impl Lumenna {
         found.announcement = count_line(found.due.len() + found.missed.len(), "reminder");
         Ok(found)
     }
+
+    /// The firings within the window handed over that the system does not hold.
+    fn left_out(&self) -> Vec<LeftOut> {
+        self.device_setting(LEFT_OUT).unwrap_or_default().split(' ').filter_map(LeftOut::read).collect()
+    }
+
+    /// [`Lumenna::reminders_handed_over`] at a given moment, for tests.
+    #[doc(hidden)]
+    pub fn handed_over_at(&self, until: &str, left: &[DueReminder], now: Timestamp) -> Result<()> {
+        let until = timestamp(until)?;
+        // Those already past stay left out until they are too old to be looked for: a window
+        // handed over since says nothing of them.
+        let since = now.checked_sub(SignedDuration::from_hours(24)).unwrap_or(now);
+        let mut out: Vec<LeftOut> = self.left_out().into_iter().filter(|l| l.at > since && l.at <= now).collect();
+        // The window before had run out: nothing was armed for what fired between.
+        let before = self.device_setting(ARMED_UNTIL).and_then(|t| t.parse::<Timestamp>().ok());
+        if let Some(before) = before.filter(|before| *before < now) {
+            let found = self.notifications(before.max(since), now, now)?;
+            out.extend(found.due.iter().chain(&found.missed).map(LeftOut::of));
+        }
+        out.extend(left.iter().map(LeftOut::of));
+        out.sort_unstable_by(|a, b| (a.at, &a.firing).cmp(&(b.at, &b.firing)));
+        out.dedup();
+        let out: Vec<String> = out.iter().map(LeftOut::write).collect();
+        self.write_device_setting(LEFT_OUT, (!out.is_empty()).then(|| out.join(" ")).as_deref())?;
+        self.write_device_setting(ARMED_UNTIL, Some(&until.to_string()))
+    }
 }
 
+/// The device setting of how far ahead the system was last handed reminders.
+const ARMED_UNTIL: &str = "reminders-armed-until";
+/// The device setting of the firings in that window it does not hold ([`LeftOut`]).
+const LEFT_OUT: &str = "reminders-left-out";
+
+/// A firing the system was not handed, or would not take: with its moment, since one snoozed or
+/// moved since is another.
+#[derive(PartialEq, Eq)]
+struct LeftOut {
+    /// `<key>@<occurrence>`.
+    firing: String,
+    at: Timestamp,
+}
+
+impl LeftOut {
+    fn of(reminder: &DueReminder) -> Self {
+        Self {
+            firing: format!("{}@{}", reminder.key, reminder.occurrence),
+            at: reminder.at.parse().unwrap_or(Timestamp::UNIX_EPOCH),
+        }
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let (firing, at) = text.rsplit_once('=')?;
+        Some(Self { firing: firing.to_owned(), at: at.parse().ok()? })
+    }
+
+    fn write(&self) -> String {
+        format!("{}={}", self.firing, self.at)
+    }
+}
 
 impl Lumenna {
     /// The reminders that came due after `since` (RFC 3339) up to `now` (now when absent):
@@ -301,7 +360,9 @@ impl Lumenna {
     }
 
     /// Every reminder from now until `until` (RFC 3339): what a system that schedules
-    /// notifications itself is handed, and asks again when the store changes.
+    /// notifications itself is handed, and asks again when the store changes. Asking hands
+    /// nothing over: one whose system keeps what it was given says what it handed with
+    /// [`Lumenna::reminders_handed_over`].
     ///
     /// # Errors
     ///
@@ -312,12 +373,20 @@ impl Lumenna {
         let from = now.checked_sub(SignedDuration::from_secs(1)).unwrap_or(now);
         let until = timestamp(&until)?;
         let mut found = self.notifications(from, until, from)?;
-        // How far ahead the system was given reminders, for `reminders_missed` to know what
-        // it may have missed.
-        self.write_device_setting("reminders-armed-until", Some(&until.to_string()))?;
         found.due.append(&mut found.missed);
         found.missed_summary.clear();
         Ok(found)
+    }
+
+    /// The system now holds every reminder until `until` (RFC 3339) but those `left` out: past
+    /// the most it takes, or refused by it. What is left out counts as missed once it has fired
+    /// ([`Lumenna::reminders_missed`] with `kept`), and what is held as given.
+    ///
+    /// # Errors
+    ///
+    /// If `until` cannot be read, or the store or this device's settings cannot.
+    pub fn reminders_handed_over(&self, until: String, left: Vec<DueReminder>) -> Result<()> {
+        self.handed_over_at(&until, &left, Timestamp::now())
     }
 
     /// What a system that schedules notifications itself missed since this was last asked,
@@ -326,7 +395,7 @@ impl Lumenna {
     /// `due`, older ones as one summary; the first time, nothing.
     ///
     /// `kept` says the system shows what it was handed even after a restart (iOS, watchOS), so
-    /// anything within the window last handed over counts as given. Otherwise (Android, Wear
+    /// anything it was handed counts as given ([`Lumenna::reminders_handed_over`]). Otherwise (Android, Wear
     /// OS, whose alarms a restart clears) `shown` names what the app did show, each as
     /// `<key>@<occurrence>`, and every other firing since counts as missed. A firing in the
     /// last minute is left to the system, which may be showing it now.

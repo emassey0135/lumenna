@@ -141,8 +141,13 @@ enum Reminders {
     }
 
     /// Hands `centre` what fires next, replacing what it held of ours and cancelling what no
-    /// longer fires; `done` hears whether anything is to fire.
-    static func arm(_ upcoming: LumennaApp.DueReminders, now: Date, centre: NotificationCentre, then done: @escaping (Bool) -> Void) {
+    /// longer fires. `done` hears whether anything is to fire, and what of it the system does not
+    /// hold: past `most`, or refused, as everything is before the person allows notifications. The
+    /// core is told (`Device.remindersHandedOver`), or it would count them as given.
+    static func arm(
+        _ upcoming: LumennaApp.DueReminders, now: Date, centre: NotificationCentre,
+        then done: @escaping (_ any: Bool, _ left: [LumennaApp.DueReminder]) -> Void
+    ) {
         let requests = requests(upcoming.due, after: now)
         let wanted = Set(requests.map(\.identifier))
         giveCategories(for: upcoming.due, to: centre) {
@@ -150,7 +155,13 @@ enum Reminders {
                 let stale = pending.filter { $0.hasPrefix(prefix) && !wanted.contains($0) }
                 if !stale.isEmpty { centre.cancel(stale) }
                 // The same identifier replaces what was pending, so a snooze or an edit moves it.
-                centre.schedule(requests) { done(!requests.isEmpty) }
+                centre.schedule(requests) { refused in
+                    let held = wanted.subtracting(refused)
+                    let left = upcoming.due.filter { due in
+                        !held.contains(identifier(due)) && Instant.parse(due.at).map { $0 > now } ?? false
+                    }
+                    done(!requests.isEmpty, left)
+                }
             }
         }
     }
@@ -159,11 +170,13 @@ enum Reminders {
     /// What a process with no `ReminderSchedule` of its own hands over once it has changed the
     /// store: the Timer control's press in the widget extension (the iPhone's, the watch's), the
     /// app perhaps not running, so a sitting's time running out is armed, or no longer, as the
-    /// press left the timer.
+    /// press left the timer. Returns what the system does not hold, for the core to be told.
     @MainActor
-    static func arm(_ upcoming: LumennaApp.DueReminders, now: Date = Date(), centre: NotificationCentre = UNUserNotificationCenter.current()) async {
+    static func arm(
+        _ upcoming: LumennaApp.DueReminders, now: Date = Date(), centre: NotificationCentre = UNUserNotificationCenter.current()
+    ) async -> [LumennaApp.DueReminder] {
         await withCheckedContinuation { done in
-            arm(upcoming, now: now, centre: centre) { _ in done.resume() }
+            arm(upcoming, now: now, centre: centre) { _, left in done.resume(returning: left) }
         }
     }
     #endif
@@ -181,9 +194,16 @@ enum Reminders {
         guard mayAsk else { return done() }
         centre.authorization { status in
             guard status == .notDetermined else { return done() }
-            centre.ask { _ in done() }
+            centre.ask { granted in
+                if granted { NotificationCenter.default.post(name: allowed, object: nil) }
+                done()
+            }
         }
     }
+
+    /// Posted once the person allows notifications: the system refused all it was handed before,
+    /// so it is handed over again.
+    static let allowed = Notification.Name("LumennaRemindersAllowed")
 
     /// Whether a change notice is the person's own edit here, rather than a sync bringing
     /// something in or the app coming back to the front: only their own asks for permission.
@@ -196,8 +216,9 @@ enum Reminders {
 /// handed over. Callbacks come on the main thread.
 protocol NotificationCentre: AnyObject {
     func pendingIdentifiers(_ done: @escaping ([String]) -> Void)
-    /// `done` once the system has them all: a process about to be suspended waits for it.
-    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void)
+    /// `done` once the system has answered for them all, with the identifiers of those it refused:
+    /// a process about to be suspended waits for it.
+    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping (_ refused: [String]) -> Void)
     func cancel(_ identifiers: [String])
     /// What is still showing: each notification's identifier and what it was sent with.
     func showing(_ done: @escaping ([(identifier: String, info: [AnyHashable: Any])]) -> Void)
@@ -216,13 +237,21 @@ extension UNUserNotificationCenter: NotificationCentre {
         }
     }
 
-    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping () -> Void) {
+    func schedule(_ requests: [UNNotificationRequest], _ done: @escaping (_ refused: [String]) -> Void) {
         let adding = DispatchGroup()
+        // Touched on the main thread alone, wherever the system answers.
+        var refused: [String] = []
         for request in requests {
             adding.enter()
-            add(request) { _ in adding.leave() }
+            add(request) { error in
+                let failed = error != nil
+                DispatchQueue.main.async {
+                    if failed { refused.append(request.identifier) }
+                    adding.leave()
+                }
+            }
         }
-        adding.notify(queue: .main, execute: done)
+        adding.notify(queue: .main) { done(refused) }
     }
 
     func cancel(_ identifiers: [String]) {
@@ -298,7 +327,7 @@ final class ReminderSchedule {
     private let centre: NotificationCentre
     private let now: () -> Date
     private var queued = false
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     /// How many times it has re-armed: a test holds it to one per change, since a re-arm that
     /// caused another would keep the app from ever going idle.
     private(set) var rearms = 0
@@ -310,11 +339,16 @@ final class ReminderSchedule {
     }
 
     /// Re-arms after every change to the store, whoever made it, and asks for permission
-    /// after the person's own edit left something to remind them of.
+    /// after the person's own edit left something to remind them of; and once they allow it.
     func follow() {
-        observer = NotificationCenter.default.addObserver(forName: Core.changed, object: nil, queue: .main) { [weak self] note in
-            self?.soon(asking: Reminders.isOwnEdit(note))
-        }
+        observers = [
+            NotificationCenter.default.addObserver(forName: Core.changed, object: nil, queue: .main) { [weak self] note in
+                self?.soon(asking: Reminders.isOwnEdit(note))
+            },
+            NotificationCenter.default.addObserver(forName: Reminders.allowed, object: nil, queue: .main) { [weak self] _ in
+                self?.soon()
+            },
+        ]
     }
 
     /// Re-arms a moment from now, once for any number of changes in between: a sync brings
@@ -331,7 +365,8 @@ final class ReminderSchedule {
 
     /// Shows what fired while nothing was armed for it: past the window last handed over, as
     /// when the app went unopened for two days. The system keeps what it was handed, so the
-    /// core counts everything within that window as given (`kept`). Recent ones are shown as
+    /// core counts all it was handed as given (`kept`), and only that: what was past the most it
+    /// takes, or refused, is missed too. Recent ones are shown as
     /// they are, at once, with their buttons; older ones as one summary. Returns what it
     /// handed over. Asked just before re-arming, which moves the window on.
     @discardableResult
@@ -349,7 +384,7 @@ final class ReminderSchedule {
     private func show(_ found: LumennaApp.DueReminders?) -> [UNNotificationRequest] {
         guard let found else { return [] }
         let requests = ReminderDelivery.requests(found)
-        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) {} }
+        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) { _ in } }
         return requests
     }
 
@@ -375,20 +410,20 @@ final class ReminderSchedule {
                 guard let self else { return done() }
                 self.show(missed)
                 guard let upcoming else { return done() }
-                self.arm(upcoming, now: now, asking: asking) { [centre = self.centre, work = self.work] in
-                    Reminders.takeAwayDealtWith(device, centre: centre, on: work, then: done)
+                let centre = self.centre, work = self.work
+                Reminders.arm(upcoming, now: now, centre: centre) { any, left in
+                    work.async {
+                        try? device.remindersHandedOver(until: until, left: left)
+                        DispatchQueue.main.async {
+                            let finish = { Reminders.takeAwayDealtWith(device, centre: centre, on: work, then: done) }
+                            if asking, any {
+                                Reminders.askIfUndecided(centre, then: finish)
+                            } else {
+                                finish()
+                            }
+                        }
+                    }
                 }
-            }
-        }
-    }
-
-    private func arm(_ upcoming: LumennaApp.DueReminders, now: Date, asking: Bool, then done: @escaping () -> Void) {
-        let centre = centre
-        Reminders.arm(upcoming, now: now, centre: centre) { any in
-            if asking, any {
-                Reminders.askIfUndecided(centre, then: done)
-            } else {
-                done()
             }
         }
     }
@@ -500,7 +535,7 @@ final class ReminderDelivery {
         guard holding else { return [] }
         last = Date()
         let requests = Self.requests(found)
-        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) {} }
+        Reminders.giveCategories(for: found.due, to: centre) { [centre] in centre.schedule(requests) { _ in } }
         return requests
     }
 

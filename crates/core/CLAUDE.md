@@ -87,8 +87,10 @@ surface's `reminders.rs` words them and answers the apps.
   (`parse_trigger`). A task with no due date takes no defaults: a reminder for it is a moment.
 - **A system that schedules ahead also asks what it missed** (`reminders_missed`), on launch,
   on returning to the front and after a restart: iOS and watchOS keep what they were handed,
-  so only what came past the window last handed over (`upcoming_reminders` records it) was
-  missed (`kept`); Android and Wear OS lose their alarms on a restart, so they pass what they
+  so only what they were never handed was missed (`kept`): what came past the window last handed
+  over, or was left out of it, past the most the system takes or refused by it. A shell says so
+  once it has handed them (`reminders_handed_over(until, left)`); asking `upcoming_reminders`
+  records nothing; Android and Wear OS lose their alarms on a restart, so they pass what they
   showed (`<key>@<occurrence>`) and the rest since the last ask was missed.
 - **Who delivers, per client**: the resident desktop apps through `deliver_reminders`; iOS,
   watchOS, Android and Wear OS by scheduling `upcoming_reminders`; `lum notify` on a console;

@@ -208,10 +208,14 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **Reminders are scheduled, not delivered** (`Shared/Reminders.swift`): `ReminderSchedule`
   hands `UNUserNotificationCenter` what `upcoming_reminders` says fires in the next 48 hours,
   the earliest 60 (iOS keeps 64), identified `reminder <key> <occurrence>` so re-arming
-  replaces and what is no longer listed is cancelled. It re-arms at launch, on every
+  replaces and what is no longer listed is cancelled. Only what the system took counts as handed
+  over: what was past the 60, or refused (all of it, until the person allows notifications), is
+  told to the core (`Device.remindersHandedOver(until:left:)`, the Timer control's press too), which
+  then has it missed once it has fired; and once they are allowed all is handed over again
+  (`Reminders.allowed`). It re-arms at launch, on every
   `Core.changed` (the foreground's included), and in `BackgroundSync`'s leaving round and
   refresh, before the task ends. On launch, the foreground and a refresh it first catches up
-  (`reminders_missed`, `kept: true`): what fired past the last window is shown at once, the
+  (`reminders_missed`, `kept: true`): what fired without the system holding it is shown at once, the
   older as one summary. After it, what is showing and dealt with elsewhere (dismissed or snoozed on
   another device, its task done, its timer stopped) is taken away (`Reminders.takeAwayDealtWith`,
   over `Device.remindersDealtWith`), as the Mac does at each look. A reminder's buttons are the core's, named by its ids (`DueButton::id`) in
