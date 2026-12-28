@@ -33,6 +33,7 @@ import dev.emassey0135.lumenna.braille.ComingRing
 import dev.emassey0135.lumenna.braille.HeldBack
 import dev.emassey0135.lumenna.braille.OwnButtons
 import dev.emassey0135.lumenna.braille.heldBackDialog
+import dev.emassey0135.lumenna.pairing
 import dev.emassey0135.lumenna.braille.ownControl
 import dev.emassey0135.lumenna.braille.ownText
 import dev.emassey0135.lumenna.braille.reminderControls
@@ -1085,7 +1086,7 @@ class Shell(
         // Where pairing stands is the core's, what it says before one starts included.
         controls += ownText("pairing-status", devices.pairingStatus)
         pairing?.mineLine?.let { controls += ownText("mine", it) }
-        if (pairing?.running != true) controls += pressing("wait", words.wait, pair(PairEvent.Wait))
+        if (pairing?.running != true) controls += pressing("wait", words.wait, *pairing(pairing, host.deviceName(), PairEvent.Wait))
         if (pairing?.running != true || pairing.waiting) {
             controls += ownControl("code", ControlType.LINE, words.theirCode, pairing?.theirs.orEmpty())
             controls += ownControl("join", ControlType.BUTTON, words.join, default = true)
@@ -1104,8 +1105,7 @@ class Shell(
             // The code typed is joined with as it stands: the core takes it as typed (`PairEvent::Code`).
             if (what == "join") {
                 val code = on.controller?.run { controls.firstOrNull { it.key == "code" }?.let(::text) }.orEmpty()
-                send(pair(PairEvent.Code(code)))
-                send(pair(PairEvent.Join))
+                pairing(view?.devices?.pairing, host.deviceName(), PairEvent.Code(code), PairEvent.Join).forEach(::send)
             }
         }
     }
