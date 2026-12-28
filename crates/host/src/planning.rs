@@ -578,11 +578,7 @@ impl Lumenna {
             let snapshot = repaired(store);
             let id = resolve::assignment_id(&snapshot, assignment)?;
             let year = assignment_year(&snapshot, id)?;
-            let sitting = &snapshot.assignments[&id];
-            let cap = edit::occurrence_of(&snapshot, sitting.block_ref)
-                .map(|occurrence| occurrence.duration_mins)
-                .ok()
-                .or_else(|| snapshot.series.get(&sitting.block_ref.series_id()).map(|s| s.duration_mins));
+            let cap = edit::timer_cap(&snapshot, snapshot.assignments[&id].block_ref);
             let (change, elapsed) = edit::pause_timer(&snapshot, id, year, cap, &now)?;
             let timer = Timer {
                 announcement: change.description.clone(),
@@ -607,11 +603,7 @@ impl Lumenna {
             }
             store.apply_recorded(&change)?;
             Ok(if elapsed.capped {
-                timer.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} minutes; if \
-                     that is wrong, log the real figure in its place",
-                    elapsed.mins
-                ))
+                timer.note(capped_words(elapsed.mins))
             } else {
                 timer
             })
@@ -662,16 +654,7 @@ impl Lumenna {
                 return Ok(timer(change.description, true, minutes, false));
             }
 
-            // The cap is the occurrence's own length — an exception may have changed this
-            // day's block — falling back to the series' when the occurrence cannot be found,
-            // since a timer is still worth stopping then.
-            let sitting = &snapshot.assignments[&id];
-            let cap = edit::occurrence_of(&snapshot, sitting.block_ref)
-                .map(|occurrence| occurrence.duration_mins)
-                .ok()
-                .or_else(|| {
-                    snapshot.series.get(&sitting.block_ref.series_id()).map(|s| s.duration_mins)
-                });
+            let cap = edit::timer_cap(&snapshot, snapshot.assignments[&id].block_ref);
 
             let (change, elapsed) = edit::stop_timer(&snapshot, id, year, cap, &now)?;
             if change.is_empty() {
@@ -692,11 +675,7 @@ impl Lumenna {
             Ok(if elapsed.capped {
                 // Recorded so the sitting is not lost, and said so that it can be replaced
                 // with the real figure.
-                stopped.note(format!(
-                    "that timer ran past the end of its block, so it was capped at {} \
-                     minutes; if that is wrong, log the real figure in its place",
-                    elapsed.mins
-                ))
+                stopped.note(capped_words(elapsed.mins))
             } else {
                 stopped
             })
@@ -807,6 +786,11 @@ fn repetition(phrase: &str) -> Result<String> {
 
 
 
+
+/// Said with a figure held to its block's length, which is not a fact.
+pub(crate) fn capped_words(mins: u32) -> String {
+    format!("that timer ran past the end of its block, so it was capped at {mins} minutes; if that is wrong, log the real figure in its place")
+}
 
 /// Which `blocks-<year>` document an assignment lives in.
 ///

@@ -1355,6 +1355,25 @@ pub fn occurrence_of(snapshot: &Snapshot, block: BlockRef) -> Result<recur::Occu
     .ok_or(EditError::NoOccurrence { date })
 }
 
+/// The most a timer running in `block` may add: that day's occurrence's own length, which an
+/// exception may have changed, or its series' where the occurrence cannot be found, since a
+/// timer is still worth stopping then. `None` for a block not loaded.
+#[must_use]
+pub fn timer_cap(snapshot: &Snapshot, block: BlockRef) -> Option<u32> {
+    occurrence_of(snapshot, block)
+        .map(|occurrence| occurrence.duration_mins)
+        .ok()
+        .or_else(|| snapshot.series.get(&block.series_id()).map(|series| series.duration_mins))
+}
+
+/// What a sitting has had at `now`: the time logged, and its timer's while it runs, to at most
+/// its block's length ([`timer_cap`]).
+#[must_use]
+pub fn time_had(snapshot: &Snapshot, sitting: &BlockAssignment, now: jiff::Timestamp) -> crate::model::Elapsed {
+    let cap = if sitting.is_running() { timer_cap(snapshot, sitting.block_ref) } else { None };
+    sitting.elapsed(now, cap)
+}
+
 /// Takes a task back out of a block.
 ///
 /// # Errors
@@ -1593,12 +1612,17 @@ pub fn plan_minutes(
 
 /// Marks a sitting as moved on: it did not get its planned time and the rest went to another
 /// block ([`AssignmentStatus::Deferred`](crate::model::AssignmentStatus::Deferred)). What was
-/// logged stays.
+/// logged stays, and a timer running stops, its time added as [`stop_timer`] adds it.
 ///
 /// # Errors
 ///
 /// If the assignment is not loaded.
-pub fn defer_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16) -> Result<Edit, EditError> {
+pub fn defer_sitting(
+    snapshot: &Snapshot,
+    assignment_id: AssignmentId,
+    year: i16,
+    now: &ZonedDateTime,
+) -> Result<Edit, EditError> {
     let assignment = snapshot
         .assignments
         .get(&assignment_id)
@@ -1607,8 +1631,8 @@ pub fn defer_sitting(snapshot: &Snapshot, assignment_id: AssignmentId, year: i16
         return Ok(Edit::nothing());
     }
     let mut deferred = assignment.clone();
+    deferred.pause(time::truncate(now.timestamp()), timer_cap(snapshot, assignment.block_ref));
     deferred.status = crate::model::AssignmentStatus::Deferred;
-    deferred.running_since = None;
     Ok(Edit {
         description: "Moved the rest on".to_owned(),
         changes: vec![Change::Assignment { year, transition: Box::new(Transition::updated(assignment.clone(), deferred)) }],

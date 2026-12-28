@@ -272,14 +272,15 @@ pub fn overrun_at(
     Some((at, overrun))
 }
 
-/// Whether `block`'s sittings include one left short of its planned time, its task still open.
+/// Whether `block`'s sittings include one left short of its planned time at `end`, its task
+/// still open; a timer running until then counts.
 #[must_use]
-pub fn falls_short(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, block: crate::model::BlockRef) -> bool {
+pub fn falls_short(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, block: crate::model::BlockRef, end: Timestamp) -> bool {
     use crate::model::AssignmentStatus as S;
     snapshot.assignments.values().any(|a| {
         a.block_ref == block
             && matches!(a.status, S::Planned | S::InProgress | S::Worked)
-            && a.planned_mins.is_some_and(|planned| a.accumulated_mins < planned)
+            && a.planned_mins.is_some_and(|planned| crate::edit::time_had(snapshot, a, end).mins < planned)
             && snapshot.tasks.get(&a.task_id).is_some_and(|t| !t.is_deleted() && !facts.is_completed(t))
     })
 }
@@ -468,7 +469,7 @@ pub fn firings(
         } else {
             crate::model::BlockRef::OneOff(occurrence.series_id)
         };
-        let mut carry = series.flags.accepts_tasks && falls_short(snapshot, &facts, reference);
+        let mut carry = series.flags.accepts_tasks && falls_short(snapshot, &facts, reference, end);
         // The earliest reminder at or after the end carries it, whatever order they were made
         // in: "at end" before "10m after end", never the other way round.
         let mut triggers = triggers(target, &snapshot.settings.default_block_reminders);

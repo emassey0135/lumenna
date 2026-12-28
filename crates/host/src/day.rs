@@ -10,7 +10,7 @@ use lumenna_core::model::ExceptionAction;
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
-use crate::types::Change;
+use crate::types::{Announced, Change};
 use crate::words::count_line;
 use crate::{Lumenna, repaired, resolve};
 
@@ -164,12 +164,14 @@ impl Lumenna {
     ///
     /// If either cannot be found, or nothing is left to carry.
     pub fn carry_forward(&self, assignment: &str, block: &str) -> Result<Change> {
+        let now = ZonedDateTime::now();
         self.told(|store| {
             store.load_all_years()?;
             let snapshot = repaired(store);
             let id = resolve::assignment_id(&snapshot, assignment)?;
             let sitting = snapshot.assignments.get(&id).ok_or_else(|| LumennaError::new("that sitting is not here"))?.clone();
-            let left = sitting.planned_mins.unwrap_or(0).saturating_sub(sitting.accumulated_mins);
+            let had = edit::time_had(&snapshot, &sitting, now.timestamp());
+            let left = sitting.planned_mins.unwrap_or(0).saturating_sub(had.mins);
             if left == 0 {
                 return Err(LumennaError::new("nothing is left of it to carry"));
             }
@@ -201,10 +203,11 @@ impl Lumenna {
             };
             let change = merged(
                 said,
-                vec![assign, edit::defer_sitting(&snapshot, id, year)?],
+                vec![assign, edit::defer_sitting(&snapshot, id, year, &now)?],
             );
             store.apply_recorded(&change)?;
-            Ok(Change::of(&change))
+            let carried = Change::of(&change);
+            Ok(if had.capped { carried.note(crate::planning::capped_words(had.mins)) } else { carried })
         })
     }
 }

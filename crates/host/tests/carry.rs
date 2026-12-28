@@ -67,3 +67,50 @@ fn a_block_whose_work_is_done_offers_nothing_at_its_end() {
     let due = lumenna.reminders_due(at("2026-05-06T09:59"), Some(at("2026-05-06T10:01"))).unwrap();
     assert!(due.due.is_empty());
 }
+
+/// Essay, 90 minutes of it put in Deep work on the sixth of May, its timer running since 9:40;
+/// Admin the day after. The sitting's identifier and Deep work's and Admin's.
+fn a_running_sitting(lumenna: &Lumenna) -> (String, String, String) {
+    lumenna.set_setting("default-block-reminders", "").unwrap();
+    let deep = block(lumenna, "Deep work", "2026-05-06", "09:00");
+    let admin = block(lumenna, "Admin", "2026-05-07", "09:00");
+    let essay = lumenna.add_task("Essay").unwrap().task.unwrap().id;
+    lumenna.assign(&essay, &deep, Some("2026-05-06".to_owned()), Some(90)).unwrap();
+    let sitting = lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks[0].assignments[0].id.clone();
+    let mut store = lumenna.store();
+    store.load_all_years().unwrap();
+    let before = store.snapshot().0.assignments[&sitting.parse().unwrap()].clone();
+    let mut running = before.clone();
+    running.start(at("2026-05-06T09:40").parse().unwrap());
+    store.write(|docs| docs.put_assignment(2026, &running, Some(&before))).unwrap();
+    drop(store);
+    (sitting, deep, admin)
+}
+
+#[test]
+fn carrying_a_sitting_whose_timer_is_running_keeps_the_time_it_ran_and_carries_only_the_rest() {
+    let (_directory, lumenna) = open();
+    let (_, deep, _) = a_running_sitting(&lumenna);
+    let due = lumenna.reminders_due(at("2026-05-06T09:59"), Some(at("2026-05-06T10:01"))).unwrap();
+    assert_eq!(
+        due.due[0].text,
+        "Deep work is ending. Essay: 20 minutes of 1 hour 30 minutes. Carry the remaining 1 hour 10 minutes to Admin tomorrow, which puts it 10 minutes over?"
+    );
+    // Carried long after, so the timer counts as much as its block is long, and that is said.
+    let carried = lumenna.carry_rest_forward(&deep).unwrap();
+    assert!(carried.notices[0].contains("capped at 60 minutes"), "{:?}", carried.notices);
+    let sitting = |day: &str| lumenna.plan(Some(day.to_owned())).unwrap().blocks[0].assignments[0].clone();
+    assert_eq!((sitting("2026-05-06").minutes, sitting("2026-05-06").running), (60, false));
+    assert_eq!(sitting("2026-05-07").planned_mins, Some(30));
+    lumenna.undo().unwrap();
+    assert_eq!((sitting("2026-05-06").minutes, sitting("2026-05-06").running), (60, true));
+}
+
+#[test]
+fn putting_the_rest_of_a_running_sitting_elsewhere_keeps_the_time_it_ran() {
+    let (_directory, lumenna) = open();
+    let (sitting, _, admin) = a_running_sitting(&lumenna);
+    let carried = lumenna.carry_forward(&sitting, &admin).unwrap();
+    assert_eq!(carried.announcement, "Carried the remaining 30 minutes of Essay to Admin");
+    assert_eq!(lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks[0].assignments[0].minutes, 60);
+}

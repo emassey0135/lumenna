@@ -63,3 +63,27 @@ fn every_sitting_in_the_weeks_is_summed_by_week_project_and_label_with_each_task
     assert_eq!(report.labels.iter().map(|(id, t)| (*id, t.logged_secs / 60)).collect::<Vec<_>>(), [(calls.id, 90)]);
     assert_eq!((report.total.logged_secs / 60, report.total.tasks, report.total.estimate_mins), (105, 2, 120));
 }
+
+#[test]
+fn a_timer_running_in_a_block_made_longer_that_day_counts_as_much_as_it_will_when_it_stops() {
+    use lumenna_core::model::{BlockException, ExceptionAction};
+    let mut snapshot = Snapshot::default();
+    let inbox = Project::inbox();
+    let task = Task::new(inbox.id, "Essay", OrderKey::middle());
+    let day = date(2026, 11, 27);
+    let mut block = BlockSeries::one_off("Work", BlockKind::Work, day, time(9, 0, 0, 0), 30).unwrap();
+    block.rrule = Some("FREQ=DAILY".to_owned());
+    block.end_date = None;
+    let longer = ExceptionAction::Modified { start_time: None, duration_mins: Some(60), title: None, kind: None, flags: None };
+    snapshot.exceptions.insert((block.id, day), BlockException { series_id: block.id, original_date: day, action: longer });
+    let mut sitting = BlockAssignment::new(BlockRef::Occurrence(block.id, day), task.id, OrderKey::middle());
+    sitting.start(now() - jiff::SignedDuration::from_mins(45));
+    let id = sitting.id;
+    snapshot.projects.insert(inbox.id, inbox);
+    snapshot.series.insert(block.id, block);
+    snapshot.tasks.insert(task.id, task);
+    snapshot.assignments.insert(id, sitting);
+    assert_eq!(report(&snapshot, day, 1, now()).total.logged_secs, 45 * 60);
+    snapshot.assignments.get_mut(&id).unwrap().pause(now(), Some(60));
+    assert_eq!(report(&snapshot, day, 1, now()).total.logged_secs, 45 * 60);
+}
