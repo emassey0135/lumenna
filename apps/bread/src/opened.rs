@@ -5,7 +5,7 @@ use bread_ui::{Ctx, Item, Screen, View};
 use lumenna_app::{ActingOn, ProposalEvent, Side};
 use lumenna_ffi::ShellEvent;
 
-use crate::rows;
+use crate::{menus, rows};
 use crate::state::Lumenna;
 
 /// What the app has open now, shown over the screens if it is not already.
@@ -44,6 +44,9 @@ impl Screen<Lumenna> for ProposalScreen {
         }
         for (index, line) in proposal.unfit_lines.iter().enumerate() {
             items.push(Item::new(format!("unfit{index}"), line.clone()));
+        }
+        if !proposal.others.is_empty() {
+            items.push(Item::new("others", words.others.clone()));
         }
         for (index, other) in proposal.others.iter().enumerate() {
             let at = u32::try_from(index).unwrap_or(u32::MAX);
@@ -85,19 +88,18 @@ impl Screen<Lumenna> for RemindersScreen {
         for (index, reminder) in list.reminders.iter().enumerate() {
             let words = lumenna.lines.reminders.get(index).map_or_else(|| reminder.words.clone(), |line| line.text.clone());
             let on = ActingOn::Held(Side::Reminders, reminder.id.clone());
-            let opening = reminder.id.clone();
+            let opening = on.clone();
             let item = Item::new(reminder.id.clone(), words).open(move |lumenna: &mut Lumenna, _| {
-                lumenna.send(ShellEvent::Hold(Side::Reminders, opening.clone()));
-                lumenna.send(ShellEvent::Key("open".to_owned()));
+                rows::open(lumenna, &opening);
             });
-            let offered = if reminder.own { reminder.offered.clone() } else { Vec::new() };
-            items.push(rows::with_actions(item, &on, &offered));
+            items.push(menus::with_letters(rows::with_actions(item, &on, &reminder.offered), Some(&on), &reminder.offered));
         }
         for offered in &list.offered {
             let action = offered.clone();
-            items.push(Item::new(format!("add:{:?}", offered.kind), offered.sentence.clone()).open(move |lumenna: &mut Lumenna, _| {
+            let item = Item::new(format!("add:{:?}", offered.kind), offered.sentence.clone()).open(move |lumenna: &mut Lumenna, _| {
                 lumenna.send(ShellEvent::ActOn(ActingOn::Reminders, action.clone()));
-            }));
+            });
+            items.push(menus::with_letters(item, Some(&ActingOn::Reminders), &list.offered));
         }
         View::List { items, empty: String::new() }
     }

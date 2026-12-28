@@ -11,19 +11,22 @@
 use std::time::Duration;
 
 use bread_ui::{Ctx, Feedback, Item, Notice, Screen, View};
-use lumenna_app::{DueEvent, Side};
+use lumenna_app::{ActingOn, DueEvent, Side};
 use lumenna_ffi::ShellEvent;
 
+use crate::menus;
 use crate::state::Lumenna;
 
 /// How often to look for what came due.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 
-/// How many looks between asking whether an automatic backup is due: hourly.
+/// How many looks between asking whether an automatic backup is due: at the first, then hourly.
 const BACKUP_EVERY: u32 = 120;
 
-/// Starts looking, from the moment the screens are up.
+/// Starts looking, from the moment the screens are up: first back over the last day, for what came
+/// due while the reader was off.
 pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
+    lumenna.send(ShellEvent::Due(DueEvent::LookBack));
     lumenna.looked = jiff::Timestamp::now();
     ui.after(LOOK_EVERY, look);
 }
@@ -31,10 +34,10 @@ pub fn start(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
 /// What changed elsewhere taken in, and what came due since the last look asked for.
 fn look(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
     lumenna.app.tick();
-    lumenna.looks += 1;
     if lumenna.looks.is_multiple_of(BACKUP_EVERY) {
         back_up_if_due(lumenna, ui);
     }
+    lumenna.looks = lumenna.looks.wrapping_add(1);
     let since = lumenna.looked.to_string();
     lumenna.looked = jiff::Timestamp::now();
     lumenna.send(ShellEvent::Due(DueEvent::Look { since, now: None }));
@@ -60,7 +63,8 @@ pub fn notify(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>) {
             ui.toast(Notice::new(due.text.clone()).sound(Feedback::Code(3)).log());
             continue;
         }
-        let notice = Notice::new(due.text.clone()).answers(lumenna.words.braille.open_reminder.clone(), due.dismiss.clone()).sound(Feedback::Alert).log();
+        let dismiss = due.buttons.iter().find(|button| button.id == "dismiss").map(|button| button.title.clone()).unwrap_or_default();
+        let notice = Notice::new(due.text.clone()).answers(lumenna.words.braille.open_reminder.clone(), dismiss).sound(Feedback::Alert).log();
         let id = due.id.clone();
         ui.system_question(notice, move |lumenna: &mut Lumenna, ui, answer| match answer {
             Some(true) => {
@@ -121,7 +125,8 @@ impl Screen<Lumenna> for DueScreen {
                     let id = due.id.clone();
                     item = item.action(title, move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() })));
                 }
-                item
+                // Its buttons' letters, the core's; Space with D dismisses it, as it deletes a row.
+                menus::with_letters(item, Some(&ActingOn::Held(Side::Due, due.id.clone())), &[])
             })
             .collect();
         View::List { items, empty: lumenna.words.braille.nothing_due.clone() }
