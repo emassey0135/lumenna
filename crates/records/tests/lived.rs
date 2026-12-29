@@ -308,6 +308,12 @@ fn it_is_time_to_leave_tonight_for_a_block_early_tomorrow() {
     let mut walk = Snapshot::default();
     add(&mut walk, "Walk", date(2026, 10, 21), time(0, 15, 0, 0), 60, None);
     assert!(matches!(where_now(&walk, &leaving), Now::Free(30, false)));
+    // The way there goes through the hour the clocks skip.
+    let mut spring = Snapshot::default();
+    let mut airport = add(&mut spring, "Airport", date(2026, 3, 8), time(3, 30, 0, 0), 60, None);
+    airport.travel_mins = Some(180);
+    spring.series.insert(airport.id, airport);
+    assert!(matches!(where_now(&spring, &at("2026-03-07T23:00:00[America/New_York]")), Now::Free(30, true)));
 }
 
 #[test]

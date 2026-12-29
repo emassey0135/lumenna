@@ -426,11 +426,13 @@ pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Now {
         let left = next.starts.duration_since(now.timestamp()).as_mins().max(1);
         return Now::Leaving(next.occurrence.clone(), u32::try_from(left).unwrap_or(u32::MAX));
     }
-    let next = next.map(|span| span.minutes(now.date(), now.time_zone()).0 - i64::from(span.occurrence.travel_mins.unwrap_or(0)));
+    // As it goes by, which the clock does not where it is put forward or back on the way.
+    let until = next.map(|span| (span.leaves().unwrap_or(span.starts).duration_since(now.timestamp()).as_secs() + 59) / 60);
     // With nothing after, free time runs to the day's end, or past it to midnight.
     let window = minutes_of(snapshot.settings.day_window.1);
-    let end = next.unwrap_or(if at < window { window } else { 24 * 60 });
-    Now::Free(u32::try_from(end - at).unwrap_or(0), next.is_some())
+    let day_end = if at < window { window } else { 24 * 60 };
+    let left = until.unwrap_or(day_end - at);
+    Now::Free(u32::try_from(left).unwrap_or(0), until.is_some())
 }
 
 /// Whether today offers the question now: not inside a block that takes no tasks.
