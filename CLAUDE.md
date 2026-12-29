@@ -691,8 +691,9 @@ macOS**, since they are the longest and wait for one of five runners: the Apple 
 tests, the smoke set's included, WebKit, Rust on macOS and Android's full suites are the full
 run's alone (`full`), each night on master if anything but notes changed since the last, on a
 pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`; ask for one before a
-release). **So a change that can break the Apple apps is built and tested on the Mac before it is
-merged**: nothing on the push says it is broken. **A branch runs only what its changes can break**
+release); one with a job no Mac took is tried again for some hours by `retry.yml`. **So a change
+that can break the Apple apps is built and tested on the Mac before it is merged**: nothing on the
+push says it is broken. **A branch runs only what its changes can break**
 (the `changes` job: a change to `crates/`, `Cargo.*` or `ci.yml` runs every job a push runs, one
 to an app its own, and the Rust workspace's for an app written in Rust); master runs every job a
 push runs. A new app's jobs join a group there.
@@ -720,7 +721,7 @@ its watch app for devices, the Mac app for both architectures, `lum` inside it, 
 Android's App Bundles and APKs, the braille readers' package (an `.ipk` for Entware's opkg, built by breadpkg and
 cargo-bread), and the web client. Each is checked as a person would get it
 (installed, unpacked or started) before it is kept. A job GitHub found no machine
-for (it is short of Macs) is tried again for some hours the same night by `release-retry.yml`. A new platform's build goes there too.
+for (it is short of Macs) is tried again for some hours the same night by `retry.yml`. A new platform's build goes there too.
 
 `[profile.dev]` sets `debug = "line-tables-only"` and `incremental = false` for the BTSpeak's
 small disk. There, `cargo clippy --all-targets` and `cargo test` do not share artifacts, so

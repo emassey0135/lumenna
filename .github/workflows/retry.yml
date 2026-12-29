@@ -1,19 +1,20 @@
-# Tries again the release builds GitHub found no machine for. It is short of Macs: a job that waits
-# fifteen minutes for one is cancelled having run nothing, and its run ends as failed.
+# Tries again the release builds, and CI's full runs, that GitHub found no machine for. It is short of
+# Macs: a job that waits fifteen minutes or more for one is cancelled having run nothing, and its run
+# ends as failed. A push's CI run needs no Mac, so it is left as it ended.
 #
 # A workflow of its own, since a run cannot be run again until it has ended. One job stays for all the
 # tries rather than one per try, so nothing depends on whether a try made by a workflow starts another.
-name: Release builds, tried again
+name: Tried again for a machine
 
 on:
   workflow_run:
-    workflows: [Release builds]
+    workflows: [Release builds, CI]
     types: [completed]
   # By hand, for a run named by its number.
   workflow_dispatch:
     inputs:
       run:
-        description: "The release builds' run to try again"
+        description: "The run to try again, of the release builds or of CI"
         type: string
         required: true
 
@@ -24,7 +25,10 @@ jobs:
   retry:
     name: Try again for a machine
     # The first ending alone: this job goes on through the tries it makes.
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.name != 'CI' || contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event.workflow_run.event)))
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -42,12 +46,17 @@ jobs:
             waiting=$(ask "$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0) | .name')
             if [ -z "$waiting" ]; then echo "No job went without a machine"; exit 0; fi
             [ "$try" = 1 ] || sleep 1800
-            # Tried again, an older run would cancel a newer one, which builds what it would and more.
-            newest=$(ask "$run" --jq '"branch=\(.head_branch)&event=\(.event)"')
-            newest=$(ask "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?$newest&per_page=1" --jq '.workflow_runs[0].id')
+            # Tried again, an older run would cancel a newer one, which does what it would and more. A
+            # newer one is of the same event, or for CI any full run, the night's or one asked for.
+            read -r workflow branch event < <(ask "$run" --jq '"\(.path | sub(".*/"; "") | sub("@.*"; "")) \(.head_branch) \(.event)"')
+            events=$event
+            if [ "$workflow" = ci.yml ]; then events="schedule workflow_dispatch"; fi
+            newest=$(for event in $events; do
+              ask "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=$branch&event=$event&per_page=1" --jq '.workflow_runs[].id'
+            done | sort -n | tail -1)
             if [ "$newest" != "$RUN" ]; then echo "A newer run, $newest, has taken its place"; exit 0; fi
-            # Late enough that a build begun now would outlast this job.
-            if [ "$SECONDS" -gt 16200 ]; then break; fi
+            # Late enough that a run begun now could outlast this job: CI's Apple tests take two hours.
+            if [ "$SECONDS" -gt 14400 ]; then break; fi
             printf 'Try %s, for:\n%s\n' "$try" "$waiting"
             # Every job that did not succeed, so one that failed for itself is tried once more too.
             gh api --method POST "$run/rerun-failed-jobs" > /dev/null

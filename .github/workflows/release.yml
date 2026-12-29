@@ -37,7 +37,7 @@ jobs:
   # What this run builds: `all`, `none`, or the platforms asked for. The night's builds nothing
   # when only notes or CI changed since the last night's that succeeded, whose artifacts stand.
   # One that failed is tried again, since a runner fails a build where nothing is wrong (hdiutil's
-  # "Resource busy"); one with a job no machine took is tried again the same night (release-retry.yml).
+  # "Resource busy"); one with a job no machine took is tried again the same night (retry.yml).
   changes:
     name: What to build
     runs-on: ubuntu-24.04
@@ -59,7 +59,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
             echo "The last night's build that succeeded was of ${last:-nothing}"
-            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/ci.yml' ':(exclude).github/workflows/release-retry.yml'; then
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/ci.yml' ':(exclude).github/workflows/retry.yml'; then
               platforms=none
             fi
           fi
