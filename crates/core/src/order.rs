@@ -92,6 +92,18 @@ impl OrderKey {
         Self::between(Some(last), None).expect("one is above every valid key")
     }
 
+    /// `count` keys in order, each after `last`, for many put at the end at once: all of one length,
+    /// where [`after`](Self::after) asked of each in turn grows without end.
+    pub fn run(last: Option<&Self>, count: usize) -> impl Iterator<Item = Self> {
+        let from = Self::between(last, None).expect("one is above every valid key").0;
+        let width = (1..).find(|width| BASE.checked_pow(*width).is_none_or(|room| room >= count)).unwrap_or(1);
+        (0..count).map(move |at| {
+            let digits = (0..width).rev().map(|place| char::from(ALPHABET[at / BASE.pow(place) % BASE]));
+            // The last is never the lowest digit, which no key ends in.
+            Self(from.chars().chain(digits).chain(['V']).collect())
+        })
+    }
+
     /// The key as stored.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -204,6 +216,16 @@ mod tests {
             let mid = OrderKey::between(Some(&lo), Some(&hi)).unwrap();
             assert!(lo < mid && mid < hi, "{lo} < {mid} < {hi}");
             lo = mid;
+        }
+    }
+
+    #[test]
+    fn a_run_of_keys_is_in_order_after_the_last_and_short() {
+        for (last, count) in [(None, 1), (Some(key("z")), 62), (Some(key("V")), 5000)] {
+            let keys: Vec<OrderKey> = OrderKey::run(last.as_ref(), count).collect();
+            assert_eq!(keys.len(), count);
+            assert!(last.iter().chain(&keys).zip(last.iter().chain(&keys).skip(1)).all(|(a, b)| a < b));
+            assert!(keys.iter().all(|key| key.0.len() < 8 && key.0.parse::<OrderKey>().is_ok()));
         }
     }
 

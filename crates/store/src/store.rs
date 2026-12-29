@@ -817,6 +817,13 @@ impl Store {
         Ok(restored)
     }
 
+    /// Every record erased from this store for good, as "tasks/<identifier>", for an import to
+    /// say which it leaves out.
+    #[must_use]
+    pub fn erased(&self) -> std::collections::BTreeSet<String> {
+        crate::generation::erased(&self.docs)
+    }
+
     /// Writes an export's records into the store (see [`crate::export`]).
     ///
     /// Identifiers are kept, so importing the same file twice changes nothing the second

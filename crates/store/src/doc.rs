@@ -555,6 +555,35 @@ impl Doc {
         Ok(None)
     }
 
+    /// [`make_alike`](Self::make_alike) for every record of `new` from somewhere else not here yet,
+    /// taken in together: one at a time, each with the fields written after it, an import of
+    /// thousands takes longer for each it already has.
+    fn make_all_alike(&mut self, new: &[MadeNew<'_>]) -> Result<()> {
+        let mut bytes = Vec::new();
+        for (collection, key, text) in new.iter().filter(|(_, key, _)| is_from_elsewhere(key)) {
+            let here = self.collection_for_read(collection).is_some_and(|at| matches!(self.doc.get(&at, key.as_str()), Ok(Some(_))));
+            // One written back as it stood is begun by what writes it.
+            if here || self.revive.contains_key(&((*collection).to_owned(), key.clone())) {
+                continue;
+            }
+            for nth in 0.. {
+                let Some(mut made) = Alike::new(self.id, collection, key, nth)? else { break };
+                if self.has_change(&made.hash) {
+                    continue;
+                }
+                bytes.append(&mut made.bytes);
+                if let Some((field, says)) = text {
+                    bytes.append(&mut begin_text(&mut made.state, &made.name, &made.map, field, says, self.by_word)?.1);
+                }
+                break;
+            }
+        }
+        if !bytes.is_empty() {
+            self.doc.load_incremental(&bytes)?;
+        }
+        Ok(())
+    }
+
     /// Where `field` of `map`, the record from somewhere else at `key`, is one value, as only its
     /// source set it, makes it the text it is from now on, with what it says: by a change every device
     /// makes alike, or two that each edit it apart would each make one, and one edit would go.
@@ -1500,6 +1529,7 @@ impl Documents {
     ///
     /// If any record does not belong in its document, or Automerge refuses a write.
     pub fn apply(&mut self, edit: &Edit) -> Result<()> {
+        self.core.make_all_alike(&made_new(edit))?;
         for change in &edit.changes {
             self.apply_change(change)?;
         }
@@ -1659,13 +1689,12 @@ impl Doc {
     /// The maps of records from somewhere else are made first, as every device makes them, so that
     /// what is written is one change on them all.
     pub(crate) fn copy_into(&mut self, to: &mut Self, keep: Keep<'_>) -> Result<()> {
+        let mut from_elsewhere = Vec::new();
         for collection in FROM_ELSEWHERE.iter().chain(&[BlockSeries::COLLECTION]) {
-            for (key, raw) in self.entries(collection).unwrap_or_default() {
-                if is_from_elsewhere(&key) && keep(collection, &key, &raw) {
-                    to.make_alike(collection, &key, None)?;
-                }
-            }
+            let entries = self.entries(collection).unwrap_or_default().into_iter();
+            from_elsewhere.extend(entries.filter(|(key, raw)| is_from_elsewhere(key) && keep(collection, key, raw)).map(|(key, _)| (*collection, key, None)));
         }
+        to.make_all_alike(&from_elsewhere)?;
         to.take_gone(self.gone())?;
         for root in self.doc.keys(ROOT) {
             if GENERATION_KEYS.contains(&root.as_str()) {
@@ -1792,7 +1821,30 @@ impl Doc {
 }
 
 /// The collections of the core document that hold records from somewhere else.
-const FROM_ELSEWHERE: &[&str] = &["tasks", "projects", SECTIONS];
+const FROM_ELSEWHERE: &[&str] = &["tasks", "projects", SECTIONS, "labels", "completions"];
+
+/// A record from somewhere else to be made: its collection, its key, and the field that is a text with
+/// what it begins with.
+type MadeNew<'a> = (&'static str, String, Option<(&'a str, &'a str)>);
+
+/// The records of the core document that `edit` makes, each as its collection, its key and its text.
+fn made_new(edit: &Edit) -> Vec<MadeNew<'_>> {
+    fn made<R: Record>(t: &Transition<R>) -> Option<MadeNew<'_>> {
+        let record = t.after.as_ref().filter(|_| t.before.is_none())?;
+        Some((R::COLLECTION, R::key_string(&record.key()), record.text()))
+    }
+    edit.changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Task(t) => made(t),
+            Change::Project(t) => made(t),
+            Change::Section(t) => made(t),
+            Change::Label(t) => made(t),
+            Change::Completion(t) => made(t),
+            _ => None,
+        })
+        .collect()
+}
 
 /// Whether `key` names a record that came from somewhere else.
 pub(crate) fn is_from_elsewhere(key: &str) -> bool {

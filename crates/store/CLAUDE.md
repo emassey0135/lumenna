@@ -52,6 +52,10 @@ once here (`Documents::once_had`), so a rebuild makes such maps the same way, an
 never had one gone takes it in as gone (`Doc::take_gone`). What was erased permanently is named. `tests/external.rs` holds the random test of it (`PROPTEST_CASES=20000` when any
 of this changes).
 
+A file's records (`external::file_id`, `crates/import`) are made the same way, labels and
+completions among them, but all in one change taken in together (`Doc::make_all_alike`): one at a
+time, ten thousand tasks take minutes.
+
 **A record keyed by something two devices can produce on their own is inline.** Exceptions
 (series and date) and reminder acks (reminder and date) store each field as its own key,
 `<record>/<field>`, so nothing is created for merge to choose between. Set `Record::INLINE`

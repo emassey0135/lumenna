@@ -82,6 +82,16 @@ fn derived(kind: &str, provider: ExternalProvider, external_id: &str) -> Uuid {
     Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0{kind}\0{space}\0{external_id}").as_bytes())
 }
 
+/// The identifier of the `kind` ("task", "project") that a file `system` exported calls `key`: its own
+/// identifier there, or, where the file gives none, where it stands and what it is called. The same on
+/// every device and at every import of the file, and for ever, so that a file read again makes nothing
+/// twice. Unlike what a source fetched makes, the record is the person's from then on, with no
+/// [`ExternalRef`].
+#[must_use]
+pub fn file_id(kind: &str, system: &str, key: &str) -> Uuid {
+    Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0{kind}\0file:{system}\0{key}").as_bytes())
+}
+
 /// The task `external_id` of `provider` is.
 #[must_use]
 pub fn task_id(provider: ExternalProvider, external_id: &str) -> TaskId {
@@ -711,6 +721,7 @@ mod tests {
     #[test]
     fn identifiers_and_what_was_said_are_worked_out_as_they_always_were() {
         assert_eq!(task_id(ExternalProvider::IcsUrl, "a").to_string(), "316fc23d-dbb4-5b63-90c9-aad242ca68e2");
+        assert_eq!(file_id("task", "todotxt", "a").to_string(), "39452839-203f-51c6-94f7-312cc21aa2d0");
         assert_eq!(series_id(ExternalProvider::IcsUrl, "a").to_string(), "0ee45e3f-5408-5c5c-b60f-03b0216ddfbf");
         assert_eq!(series_id(ExternalProvider::EventKit, "a"), series_id(ExternalProvider::CalDav, "a"), "a meeting is one in any calendar");
         assert_eq!(hashed(""), "cbf29ce484222325");

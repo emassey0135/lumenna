@@ -702,3 +702,55 @@ proptest! {
         prop_assert!(erased > 0 || held.notes.matches("calculator").count() == 1, "{:?}", held.notes);
     }
 }
+
+/// What an import of a file makes of a label, a task under it and its completion, each named from
+/// what the file calls it.
+fn imported() -> lumenna_store::export::Imported {
+    use lumenna_core::model::{Label, TaskCompletion};
+    let mut label = Label::new("errand", OrderKey::middle());
+    label.id = lumenna_core::LabelId::from_uuid(external::file_id("label", "names", "errand"));
+    let mut task = Task { notes: "Two pints.".to_owned(), ..Task::new(ProjectId::INBOX, "Buy milk", OrderKey::middle()) };
+    task.id = lumenna_core::TaskId::from_uuid(external::file_id("task", "todotxt", "Buy milk"));
+    task.labels.insert(label.id);
+    task.created_at = at(0);
+    let mut done = TaskCompletion::new(task.id, None);
+    done.id = lumenna_core::CompletionId::from_uuid(external::file_id("completion", "todotxt", "Buy milk"));
+    done.completed_at = at(1);
+    let mut imported = lumenna_store::export::Imported::default();
+    imported.labels.push(label);
+    imported.tasks.push(task);
+    imported.completions.push(done);
+    imported
+}
+
+#[test]
+fn a_file_imported_on_two_devices_apart_is_one_of_everything_and_what_each_did_since_stands() {
+    let (mut one, mut two) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    one.import(&imported(), "Imported a file").unwrap();
+    two.import(&imported(), "Imported a file").unwrap();
+    let label = one.snapshot().0.labels.into_values().next().unwrap();
+    let renamed = lumenna_core::model::Label { name: "shops".to_owned(), ..label.clone() };
+    one.apply_recorded(&Edit { description: "Renamed".to_owned(), changes: vec![Change::Label(Box::new(Transition { before: Some(label), after: Some(renamed) }))] }).unwrap();
+    let task = only_task(&mut two);
+    two.apply_recorded(&update_task(task.clone(), Task { notes: "Two pints. Oat.".to_owned(), ..task })).unwrap();
+    sync(&mut one, &mut two);
+    for store in [&mut one, &mut two] {
+        assert_eq!(only_task(store).notes, "Two pints. Oat.");
+        let (snapshot, _) = store.snapshot();
+        assert_eq!(snapshot.labels.into_values().map(|label| label.name).collect::<Vec<_>>(), ["shops"]);
+        assert_eq!(snapshot.completions.len(), 1);
+    }
+}
+
+#[test]
+fn an_import_undone_can_be_made_again() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.import(&imported(), "Imported a file").unwrap();
+    store.undo().unwrap();
+    assert!(store.snapshot().0.tasks.is_empty());
+    store.import(&imported(), "Imported a file").unwrap();
+    assert_eq!(only_task(&mut store).notes, "Two pints.");
+    store.undo().unwrap();
+    store.redo().unwrap();
+    assert_eq!(only_task(&mut store).notes, "Two pints.");
+}
