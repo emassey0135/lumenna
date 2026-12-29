@@ -341,8 +341,10 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   phone's. What the pages depend on is said once as `AppModel` starts, beside the clock, the
   capitals and `pairingAs` (`ShellEvent.abilities`): the iPhone and iPad save and pick files and
   keep scheduled backups in a folder (`Abilities(files: true, backupFolder: true, ownAbout:
-  false)`), the watch neither (`false, false, false`), and the Mac says nothing, so it has all of
-  it and no About page, its About box being its own. **About is a page where the device has no
+  false, maps: .apple)`), the watch neither, and the Mac all of
+  it with no About page, its About box being its own. Each opens a block's place in Apple's Maps, and
+  its meeting in whatever takes the address (`Outside`): the watch, which has no browser, leaves a web
+  address for the iPhone by Handoff and says so. **About is a page where the device has no
   About of its own** (the iPhone, iPad and watch): `SettingsPageForm` draws its `lines` after the
   settings and buttons, a line each, read as written, one holding an address a `Link` to it (found
   by its `https://`, not by the words before it) but on the watch, which shows text. The Mac's

@@ -50,6 +50,19 @@ days, so what lasts longer is a daily block of 24 hours. `BlockSeries::length` i
 length is set (`one_off`, the host's `set_length`) and nowhere else, so a longer one stored, by an
 older build or an import, loads, shows and has everything but its length changed.
 
+**A block with no time of day** (`BlockSeries::days`, asked through `all_day()`: 1 for an all-day
+one, more for one over several days) takes no time on the timeline and stands before the day's timed
+blocks. Its start time and length stay stored and say nothing: they are what it goes back to, and
+what a build from before the field shows. So nothing reads `start_time` or `duration_mins` without
+asking `all_day()` first, and an occurrence's times are optional on every record. It holds sittings as
+any block does; Plan the Day gives it `day_mins` of each of its days, or whatever is free.
+
+**The way to a block is time it takes** (`travel_mins`, always the person's, never worked out): kept
+free before it by free time, Replan and Plan the Day, a block of last night's tomorrow included
+(`lived.rs` keeps a span whose leaving time falls in the days asked for), and what its reminder to
+leave counts back by. A place, a way and a link are fields of one day too (`DayChange`), where an
+empty one means none that day.
+
 ## Recurrence
 
 Recurring **tasks** are one task whose due date advances: no generated series. Recurring

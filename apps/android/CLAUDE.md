@@ -98,14 +98,20 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   opens on a thread of its own as the process starts; arming reminders, an alarm going off and a
   notification's buttons run on reminders' own thread, a receiver holding its broadcast open
   (`goAsync`); a backup, an export and an import are off it too.
+- **A block's meeting and place are opened by the activity in front** (`AppModel.openings`,
+  `Outside.open`): a plain view intent, so a meeting's own app, the browser or the maps the person
+  chose takes it, on the Orbit devices and the BrailleSense as on a phone; none that does is found by
+  trying, since asking which there are needs a `queries` list that could never be complete. A watch
+  hands a web address to its phone (`openFromWatch`, `RemoteActivityHelper`).
 - **What decides nothing about Android is tested on the JVM** (`src/test` in `shared` and
   `app`: `./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest`), with the core's records
   built by hand: there is no native library there, so nothing a test calls may reach it.
 - **Settings are the core's pages** (`SettingsPages`, `settings_pages`): each page's title,
   description, settings in order, caption, buttons and lines to read. Which pages are listed is
   the app's (`SettingsView.pages`, only those with something on them here), drawn whole, from
-  what each app says it can do as it starts (`ShellEvent.Abilities`, sent from `LumennaApp`'s
-  and `WearApp`'s root beside `PlanFrom`): the phone saves and picks files, keeps backups on a
+  what each app says it can do as it starts (`AppModel.able`, called from `LumennaApp`'s
+  and `WearApp`'s root beside `PlanFrom`; a braille device keeps `AppModel`'s own first word, which
+  has everything): the phone saves and picks files, keeps backups on a
   schedule in its own storage (`backUpIfDue`) and has no About of its own; the watch the same
   but no files, so the core lists it no Export and Import and no Restore. Neither has an About of
   its own, so **About is a settings page**, drawn from the page's `lines` (`SettingsPage::lines`,

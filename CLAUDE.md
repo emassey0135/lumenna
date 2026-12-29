@@ -162,7 +162,7 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder }`; a shell
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, maps }`; a shell
   that never says can do both): one that saves and picks no files (a watch) lists no exports,
   imports or restores, one with no folder of backups (a browser) none of the backup schedule and
   folder settings. **About is the last page where a device has no About of its own**
@@ -221,6 +221,17 @@ crosses the FFI.
   `typing::ends_unfinished` (and `put_in` the completion chosen). A shell drawing a dialog's
   controls (`lumenna_app::dialog`) takes them apart instead: a label and a value, a refusal as a
   line of its own.
+- **What a block opens outside Lumenna is the core's, and the shell only opens it**
+  (`Turn::opening`, each an `Opening`): Join Meeting (a web address, or a `tel:` number, which reads
+  Call to Join) and Open in Maps are row actions like any other, and their answer is addresses, the
+  best first, of the maps the shell said it has (`Abilities::maps`). A shell opens the first its
+  platform has something for, by the platform's own way (its browser, a meeting's app, its dialler;
+  a watch, which has no browser, on its phone, saying so), else says `unopened`. Nothing else is
+  ever opened: a link comes from other people's invitations, so `core::outside` admits `https`,
+  `http` and `tel` alone.
+- **Which fields a form shows can change as it is filled** (`FormField::shown_while`: a repeating
+  block's, a timed one's, one with no time of day's): the app's form lists those shown now, so a
+  shell draws what the view holds each turn, keeps focus where it was, and decides none.
 - **What Lumenna is is said once** (`[workspace.metadata.lumenna]` in the workspace's
   `Cargo.toml`: name, description, version, homepage, issues, publisher, the identifier `id` in
   freedesktop's and Windows' capitals and `package_id` lowercase for Apple's bundles and Android's

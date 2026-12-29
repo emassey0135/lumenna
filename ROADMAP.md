@@ -36,22 +36,6 @@ the Apple apps meanwhile.
 
 ## 1. Foundations
 
-- **What a calendar has that blocks lack**, none of it needing a server. First, since builds of
-  different versions sync for good, and one from before these cannot show them as they are:
-  - All-day blocks, and blocks over several days: a day or days with no start or end, taking
-    no time on the timeline, listed before the day's timed blocks as calendars show all-day
-    events. One can hold sittings as any block does, which is "today, any time" (what a list
-    of the day's own, such as To Do's My Day, would be), so a task is never given a day of its
-    own beside its start date, due date and sittings. Plan the Day weighs one against the
-    day's free time outside its timed blocks, or a length the person gives it.
-  - A location, opened in the platform's maps.
-  - Travel time before a block, kept free as a buffer the planner respects, with a reminder to
-    leave at the block's start less its travel time. Always entered by the person, never worked
-    out from a route: it varies too widely with how they go (driving, walking, a bus, a ride
-    they book) and how well they know the way, and a route planner's walking time is often too
-    short for someone walking with a cane, so for a blind person a guess is worse than none.
-    The form may offer the times entered before for the same place.
-  - A meeting link, opened rather than hosted.
 - **Custom fields** on tasks, blocks and projects (decided 2026-12-28): a name and a line of text,
   as many as a person wants (a client, an invoice number), for what Lumenna only keeps, shows and
   filters by: text alone, with no kinds, sums or rules, so that they never grow into a database.
