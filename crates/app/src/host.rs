@@ -102,6 +102,13 @@ pub enum HostRequest {
     Backup,
     /// What is there now, in a format, as a file to save.
     Export(lumenna_records::types::ExportFormat),
+    /// An event as a calendar file for somebody else (`ActionKind::Share`).
+    ShareBlock {
+        /// The block, or a day of it (`<series>@<date>`).
+        block: String,
+        /// Whether its notes go with it.
+        notes: bool,
+    },
     /// Read a JSON export or a backup.
     Import {
         /// The file's name.

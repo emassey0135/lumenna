@@ -229,6 +229,39 @@ test("a block with no time of day asks how many days, and one of its own opens i
   }
 });
 
+test("an event is given to the share sheet, and downloads where the browser has none", async ({ page }) => {
+  // The system's own sheet is outside the page: this stands in for it, keeping what it was given.
+  await page.addInitScript(() => {
+    const given = window as unknown as { shared: string[] };
+    given.shared = [];
+    navigator.canShare = () => true;
+    navigator.share = async ({ files } = {}) => {
+      for (const file of files ?? []) given.shared.push(file.name, file.type, await file.text());
+    };
+  });
+  await open(page);
+  await place(page, /^Today/);
+  const form = await newBlock(page);
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Dinner");
+  await form.getByRole("button", { name: /Kind/ }).click();
+  await page.getByRole("option", { name: "Event" }).click();
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form).toBeHidden();
+  const row = page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: /Dinner/ });
+  const share = async () => {
+    await row.focus();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Share event" }).click();
+  };
+  await share();
+  const shared = () => page.evaluate(() => (window as unknown as { shared: string[] }).shared);
+  await expect.poll(shared).toEqual(["Dinner.ics", "text/calendar", expect.stringContaining("SUMMARY:Dinner")]);
+  await page.evaluate(() => (navigator.canShare = () => false));
+  const downloading = page.waitForEvent("download");
+  await share();
+  expect((await downloading).suggestedFilename()).toBe("Dinner.ics");
+});
+
 test("a repeating block asks which occurrences a change is for", async ({ page }) => {
   await open(page);
   await place(page, /^Today/);

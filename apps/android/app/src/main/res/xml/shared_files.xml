@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where Files.stage keeps what the app made until it has gone where the person chose. -->
+<paths>
+    <files-path name="made" path="../no_backup/to-save/" />
+</paths>

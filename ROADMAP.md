@@ -82,11 +82,8 @@ the Apple apps meanwhile.
     Microsoft's sign-in (6).
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
-- **One event block shared** as an `.ics` file, through the platform's share sheet or email:
-  every calendar (Google's, Outlook's, Apple's, Fantastical) adds it, and sent again after a
-  change, the same UID updates it there rather than adding another. An `.ics` file opened in
-  Lumenna (an invitation's attachment, any calendar file) is made an event block keyed by its
-  UID, which a later file with that UID updates.
+- **An `.ics` file opened in Lumenna** (an invitation's attachment, any calendar file) is made an
+  event block keyed by its UID, which a later file with that UID updates.
 - **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
   "duplicate this subtree" first, which may be all that tasks need.
 - **The 32-bit Apple Watches** (Series 6 to 8, the second SE, the first Ultra), which watchOS 27
@@ -777,7 +774,7 @@ Not built for the beta, and not holding it up.
   reached through the employer's tool (6).
 - **Calendar export** (decided 2026-10-25): every block mirrored onto a calendar would bury the
   meetings there, and reminders already do the alerting. Calendar import, for the planner to
-  know real meetings, stays (3), as do sharing one meeting as `.ics` and two-way
+  know real meetings, stays (3), as do opening one meeting's `.ics` and two-way
   sync of the person's events.
 - **Contexts** (decided 2026-10-25), Taskwarrior's or OmniFocus' focus: one filter applied
   everywhere until switched off. Saved filters are views a person chooses, and a block's task

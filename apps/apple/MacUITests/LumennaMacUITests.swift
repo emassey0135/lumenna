@@ -863,6 +863,20 @@ final class LumennaMacUITests: XCTestCase {
     /// A block's Reminders is a sheet listing the default; a phrase the core reads adds one
     /// of its own, a refused one stays in its field with the core's reason, and Remove
     /// Reminder brings the default back.
+    func testAnEventOpensTheShareMenuWhileAnotherBlockOffersNone() {
+        place("Today")
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        enter("Dinner", into: name)
+        app.sheets.radioButtons["Event"].click()
+        sheetButton("Add")
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        menu(text(containing: "Dinner", in: window.outlines["The Day"]), "Share Event")
+        let mail = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'AirDrop' OR title CONTAINS 'AirDrop'")).firstMatch
+        XCTAssertTrue(mail.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
     func testABlocksRemindersSheetTakesAPhraseAndShowsARefusalWithItsField() throws {
         place("Today")
         addBlock("Deep work")

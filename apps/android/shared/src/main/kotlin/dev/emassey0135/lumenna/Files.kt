@@ -91,6 +91,9 @@ object Files {
 
     private fun staging(context: Context) = File(context.noBackupFilesDir, "to-save")
 
+    /** The file kept as [kept], to give to another app. */
+    fun stagedFile(context: Context, kept: String): File? = staged(context, kept)
+
     private fun staged(context: Context, kept: String): File? = File(staging(context), kept).listFiles()?.firstOrNull()
 
     /** Hands the app what [read] gives of the file [name], to import or restore, saying why if it fails. */

@@ -369,6 +369,24 @@ fun BackupsScreen(core: Core, navigator: Navigator) {
 val LocalImport = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
+ * Gives the file kept as [kept] to somebody else through Android's own share sheet: an event, which
+ * an email or a message carries and every calendar opens. It is kept until the next day, since the app
+ * chosen reads it once it likes.
+ */
+private fun shareFile(context: android.content.Context, core: Core, kept: String, kind: String) {
+    val file = Files.stagedFile(context, kept) ?: return
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType(kind.substringBefore(';'))
+        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .putExtra(android.content.Intent.EXTRA_SUBJECT, file.nameWithoutExtension)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // Named, so that the sheet shows it, and may read it.
+    send.clipData = android.content.ClipData.newUri(context.contentResolver, file.name, uri)
+    context.startActivity(android.content.Intent.createChooser(send, null))
+}
+
+/**
  * Android's own file picker, for what the app makes and what is read in, so either can be in Drive
  * or anywhere else a provider offers. Asked for from the root, around every screen ([content]):
  * the system may close the app while its picker is in front, and only what is there again at once
@@ -387,7 +405,9 @@ fun FilePicking(core: Core, content: @Composable () -> Unit) {
     // Each file the app makes is saved where the person chooses.
     LaunchedEffect(core) {
         core.app.files.collect { file ->
-            saving = Files.stage(context, core, file) ?: return@collect
+            val kept = Files.stage(context, core, file) ?: return@collect
+            if (file.share) return@collect shareFile(context, core, kept, file.kind)
+            saving = kept
             save.launch(file.name)
         }
     }

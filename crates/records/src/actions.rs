@@ -168,6 +168,9 @@ pub enum ActionKind {
     OpenPlace,
     /// Open the link that joins a block ([`Action::other`]): the app's, as `OpenPlace` is.
     Join,
+    /// Give an event to somebody else as a calendar file: the app's, which hands the shell the file
+    /// and changes nothing stored.
+    Share,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -714,6 +717,11 @@ pub fn block(snapshot: &Snapshot, block: &PlanBlock) -> Vec<Action> {
             actions.push(a(K::Extend, &format!("Add {} Minutes", crate::day::EXTEND_MINS)));
         }
     }
+    let series = block.series.parse().ok().and_then(|id| snapshot.series.get(&id));
+    if block.kind == crate::plan::kind_word(lumenna_core::model::BlockKind::Event) {
+        let title = if block.repeats { "Share This Day" } else { "Share Event" };
+        actions.push(sharing(Subject::Block, title, &block.id, &block.title, series.is_some_and(|series| !series.notes.is_empty())));
+    }
     if block.repeats {
         actions.push(a(K::CancelDay, "Cancel This Day"));
     }
@@ -723,7 +731,7 @@ pub fn block(snapshot: &Snapshot, block: &PlanBlock) -> Vec<Action> {
     actions.push(action(K::Reminders, Subject::Series, "Reminders", block.series.clone()));
     actions.push(time_zone(Subject::Series, &block.series, &block.title, block.timezone.as_deref()));
     actions.push(a(K::Delete, "Delete Block").asking(deleting_block(&block.title, block.repeats)));
-    left_to_source(&mut actions, block.series.parse().ok().and_then(|id| snapshot.series.get(&id)));
+    left_to_source(&mut actions, series);
     actions
 }
 
@@ -782,6 +790,24 @@ pub fn sitting(sitting: &PlanAssignment, position: usize, count: usize) -> Vec<A
     actions
 }
 
+/// The answer to Share that sends an event's notes with it.
+pub const WITH_NOTES: &str = "notes";
+
+/// What gives an event to somebody else. Notes may hold what the person wrote for nobody else, so an
+/// event with any asks whether they go.
+fn sharing(subject: Subject, name: &str, target: &str, title: &str, notes: bool) -> Action {
+    let share = action(ActionKind::Share, subject, name, target);
+    if !notes {
+        return share;
+    }
+    let answer = |id: &str, title: &str| Choice { id: id.to_owned(), title: title.to_owned(), ..Choice::default() };
+    share.asking(Question::Choose {
+        title: format!("Share {title}?"),
+        message: "It has notes, which whoever you share it with would read.".to_owned(),
+        answers: vec![answer("without", "Share Without Its Notes"), answer(WITH_NOTES, "Share with Its Notes")],
+    })
+}
+
 /// What opens a block's link and its place, where it has them.
 fn opening(subject: Subject, target: &str, location: Option<&str>, link: Option<&str>) -> Vec<Action> {
     let join = link.and_then(lumenna_core::outside::address).map(|link| {
@@ -814,6 +840,9 @@ pub fn series(series: &BlockSeries) -> Vec<Action> {
     let id = series.id.to_string();
     let mut actions = vec![action(ActionKind::Edit, Subject::Series, "Edit Block", id.clone())];
     actions.extend(opening(Subject::Series, &id, series.location.as_deref(), series.link.as_deref()));
+    if series.kind == lumenna_core::model::BlockKind::Event {
+        actions.push(sharing(Subject::Series, "Share Event", &id, &series.title, !series.notes.is_empty()));
+    }
     actions.extend([
         action(ActionKind::Reminders, Subject::Series, "Reminders", id.clone()),
         time_zone(Subject::Series, &id, &series.title, series.timezone.as_ref().map(lumenna_core::model::TzName::as_str)),

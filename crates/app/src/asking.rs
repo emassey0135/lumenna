@@ -140,6 +140,12 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
     }
 }
 
+/// Asks the store for the event `block` as a file to share, its question closed.
+fn share(block: String, notes: bool, model: &mut Screen) -> Command<Effect, Event> {
+    model.open = None;
+    render().and(host(HostRequest::ShareBlock { block, notes }))
+}
+
 impl Lumenna {
     pub(crate) fn perform(&self, action: Action, model: &mut Screen) -> Command<Effect, Event> {
         match action.kind {
@@ -182,6 +188,8 @@ impl Lumenna {
                 let open: Command<Effect, Event> = Command::notify_shell(opening).into();
                 return render().and(open);
             }
+            // Shared, it is a file the store makes and the shell hands over: nothing is written.
+            ActionKind::Share if action.question == Question::Immediate => return share(action.target, false, model),
             // Folding is the app's: nothing stored changes.
             ActionKind::Expand | ActionKind::Collapse => {
                 let expand = action.kind == ActionKind::Expand;
@@ -389,6 +397,10 @@ impl Lumenna {
                 open.number = 0;
                 open.typed = None;
                 render()
+            }
+            Purpose::Action(action) if action.kind == ActionKind::Share => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                share(action.target, id == lumenna_records::actions::WITH_NOTES, model)
             }
             Purpose::Action(action) => {
                 // A pick that asks how long: the length is asked once one is picked, and both

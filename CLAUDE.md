@@ -239,6 +239,13 @@ crosses the FFI.
   a watch, which has no browser, on its phone, saying so), else says `unopened`. Nothing else is
   ever opened: a link comes from other people's invitations, so `core::outside` admits `https`,
   `http` and `tel` alone.
+- **An event block is shared as an `.ics` file, the core's** (`store::export::ics::ics_event`,
+  `ActionKind::Share`, letter s, events alone; Share This Day on a day of a repeating one): keyed by
+  its own identifier, or what it came with, so one sent again updates itself; its times in the
+  person's zone, travel and reminders left out, its notes only where the person says so. It
+  arrives as a turn's file marked `SaveFile::share`, which a shell gives to its platform's share
+  sheet; where there is none (GTK, Emacs, the braille devices) it is saved like an export. Not
+  offered where a shell keeps no files (`Abilities::files`).
 - **Which fields a form shows can change as it is filled** (`FormField::shown_while`: a repeating
   block's, a timed one's, one with no time of day's): the app's form lists those shown now, so a
   shell draws what the view holds each turn, keeps focus where it was, and decides none.

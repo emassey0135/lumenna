@@ -48,6 +48,10 @@ features = [
     "Foundation",
     "Foundation_Collections",
     "UI_Notifications",
+    # A file given to the Share sheet.
+    "Storage",
+    "Storage_Search",
+    "Storage_Streams",
     # The Jump List: a package's own, and the shell's for an ordinary install.
     "UI_StartScreen",
     "Win32_Storage_EnhancedStorage",

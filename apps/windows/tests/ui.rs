@@ -1007,6 +1007,29 @@ fn an_hour_on(time: &str) -> String {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn an_event_is_given_to_the_share_sheet_as_a_file() {
+    let app = App::launch(|lumenna| {
+        let block = NewBlock { title: "Dinner".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "event".to_owned(), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    let made = || -> Vec<std::path::PathBuf> {
+        let folders = std::fs::read_dir(std::env::temp_dir().join("Lumenna")).into_iter().flatten().flatten();
+        folders.map(|folder| folder.path().join("Dinner.ics")).filter(|file| file.exists()).collect()
+    };
+    let before = made();
+    app.post(&["cmd:142", "home", "context"]);
+    choose_from_menu(&app, "Share Event");
+    let shared = automation::wait(Duration::from_secs(10), || made().into_iter().find(|file| !before.contains(file)));
+    let file = shared.unwrap_or_else(|| panic!("no file was made to share: {:#?}", app.front()));
+    assert!(std::fs::read_to_string(&file).unwrap().contains("SUMMARY:Dinner"));
+    // The sheet is Windows' own window. Where it could not be shown, the app would have asked where to
+    // save the file instead.
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!app.front().iter().any(|line| line.contains("File name:")), "{:#?}", app.front());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_blocks_reminders_are_listed_added_and_removed_as_the_core_offers_them() {
     let app = App::launch(|lumenna| {
         let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };

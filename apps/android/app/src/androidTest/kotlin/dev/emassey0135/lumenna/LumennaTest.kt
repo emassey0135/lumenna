@@ -732,6 +732,34 @@ class LumennaTest {
     }
 
     @Test
+    fun anEventIsGivenToTheShareSheetAsAFileOtherAppsCanRead() {
+        seed { it.addBlock(newBlock(title = "Dinner", at = "00:00", minutes = 1440u, date = "today", kind = "event", repeat = null)) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val asked = java.util.Collections.synchronizedList(mutableListOf<android.content.Intent>())
+        // The sheet itself is Android's: what it is given is read here as the app chosen would.
+        val monitor = object : android.app.Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: android.content.Intent): android.app.Instrumentation.ActivityResult? {
+                if (intent.action != android.content.Intent.ACTION_CHOOSER) return null
+                asked += intent
+                return android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            tab("Today")
+            act("Dinner", "Share event", substring = true)
+            rule.waitUntil(5_000) { asked.size == 1 }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        val send = requireNotNull(asked.single().getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java))
+        assertEquals("text/calendar", send.type)
+        val file = requireNotNull(send.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java))
+        val text = instrumentation.targetContext.contentResolver.openInputStream(file)!!.use { it.readBytes().decodeToString() }
+        assertTrue(text, "SUMMARY:Dinner" in text)
+    }
+
+    @Test
     fun aNewBlockWithNoTimeOfDayAsksHowManyDays() {
         tab("Today")
         press("New block")

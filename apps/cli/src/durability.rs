@@ -55,9 +55,13 @@ pub(crate) fn export(
     output: Option<&Path>,
     force: bool,
 ) -> Result<Response> {
-    let path = output.map(|p| p.display().to_string());
-    match profile.export(format, path, force) {
-        Ok(exported) => Ok(Response::new(exported)),
+    replacing(profile.export(format, output.map(|p| p.display().to_string()), force)).map(Response::new)
+}
+
+/// What came of writing a file for the person, a refusal to replace one saying how it is asked.
+pub(crate) fn replacing<T>(result: lumenna_host::Result<T>) -> Result<T> {
+    match result {
+        Ok(done) => Ok(done),
         // The surface refuses; the terminal says how it is asked.
         Err(refused) if refused.message().ends_with(lumenna_host::NOT_ASKED_TO_REPLACE) => {
             Err(CliError::Message(format!("{}; pass --force to replace it", refused.message())))

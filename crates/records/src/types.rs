@@ -64,7 +64,7 @@ macro_rules! announced {
 
 announced!(
     Change, Rows, TaskShown, Plan, Filters, SettingList, Timer, Completions, Preview,
-    BackupDone, BackupFile, RestoreDone, Exported, ImportDone, PairedWith, SyncReport, SyncStatus,
+    BackupDone, BackupFile, RestoreDone, Exported, SharedEvent, ImportDone, PairedWith, SyncReport, SyncStatus,
     DeviceList, BlockShown, WorkBlocks, LinkSynced,
 );
 
@@ -1459,6 +1459,24 @@ pub struct Exported {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// The export itself, when no file was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+/// An event as a calendar file for somebody else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedEvent {
+    /// What was made, in a sentence.
+    pub announcement: String,
+    /// Anything else worth saying.
+    #[serde(default, skip_serializing_if = "none")]
+    pub notices: Vec<String>,
+    /// What to call the file.
+    pub name: String,
+    /// The file written, when one was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// What it holds, when no file was asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
 }

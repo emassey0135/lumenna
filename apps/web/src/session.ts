@@ -78,6 +78,22 @@ function download(name: string, data: BlobPart, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** Gives a file to somebody else through the system's own share sheet, where the browser has one and
+ * lets such a file through; else it is downloaded, to be sent as the person likes. */
+async function share(name: string, data: BlobPart, type: string) {
+  // The bare type: a browser that allows one by its type knows it without its parameters.
+  const files = [new File([data], name, { type: type.split(";")[0] })];
+  if (navigator.canShare?.({ files })) {
+    try {
+      return await navigator.share({ files });
+    } catch (error) {
+      // Closed with nothing chosen: done with.
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+  download(name, data, type);
+}
+
 /** A reminder due's own buttons: not its text, a button before them that opens what it is about. */
 const DUE_BUTTON = "[data-button]";
 
@@ -298,7 +314,11 @@ function openOutside(address: string): boolean {
 function apply(turn: Said, early = false): Promise<void> {
   const drawn = show(turn.screen, turn.seq);
   if (!drawn && !early) return Promise.resolve();
-  for (const file of turn.files) download(file.name, file.bytes as Uint8Array<ArrayBuffer>, file.kind);
+  for (const file of turn.files) {
+    const bytes = file.bytes as Uint8Array<ArrayBuffer>;
+    if (file.share) void share(file.name, bytes, file.kind);
+    else download(file.name, bytes, file.kind);
+  }
   for (const notice of turn.notices) notify(notice);
   const s = turn.screen;
   const said = [...turn.said];

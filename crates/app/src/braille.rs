@@ -87,6 +87,8 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     // A block's: its place, viewed on a map, and its meeting.
     (K::OpenPlace, "v"),
     (K::Join, "j"),
+    // An event's, given to somebody else.
+    (K::Share, "s"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind

@@ -798,6 +798,20 @@ class Menus(unittest.TestCase):
         self.assertTrue(opened[1].startswith("https://www.google.com/maps/") and opened[1].endswith("Smith%20Hall"), opened)
         self.assertTrue(any("can open tel:+15551234567" in said for said in script.said), script.said)
 
+    def test_sharing_an_event_asks_about_its_notes_and_where_its_file_goes(self):
+        now = {"at": "00:00", "minutes": 1440, "date": "today", "kind": "event"}
+        self.call("block.add", title="Dinner", notes="A surprise", **now)
+        with tempfile.TemporaryDirectory() as folder:
+            script = self.run_script(
+                [("key", "Dinner", "s"), ("choose", "Share without its notes"), ("directory", folder), ("back",)],
+                lambda: day.day_plan(self.session),
+            )
+            made = Path(folder) / "Dinner.ics"
+            self.assertIn("SUMMARY:Dinner", made.read_text())
+            self.assertNotIn("surprise", made.read_text())
+            self.assertIn(L.saved(str(made)), script.said)
+            self.assertEqual(self.session.files, [])
+
     def test_an_empty_list_leaves_its_count_out_of_its_heading(self):
         script = self.run_script([("back",)], lambda: preferences.devices(self.session))
         self.assertEqual(script.menus[0]["empty"], "Press p to pair one.")

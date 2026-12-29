@@ -14,7 +14,7 @@ use lumenna_store::{Store, backup};
 
 use crate::error::{LumennaError, Result};
 use crate::types::{
-    Announced, BackupDone, BackupFile, ExportFormat, Exported, ImportDone, Imported, RestoreDone,
+    Announced, BackupDone, BackupFile, ExportFormat, Exported, ImportDone, Imported, RestoreDone, SharedEvent,
 };
 use crate::words::{count_line, to_u32};
 use crate::{Lumenna, repaired};
@@ -217,6 +217,18 @@ impl Lumenna {
             });
         };
         let file = Path::new(&path);
+        self.write_out(file, &content, replace)?;
+        Ok(Exported {
+            announcement: format!("Exported as {word} to {}", file.display()),
+            notices: Vec::new(),
+            format: word.to_owned(),
+            path: Some(file.display().to_string()),
+            content: None,
+        })
+    }
+
+    /// Writes `content` to `file` for the person, outside the profile.
+    fn write_out(&self, file: &Path, content: &str, replace: bool) -> Result<()> {
         // Written over the store itself, or anything beside it, the export would take what it
         // was made from with it.
         if inside(&self.directory, file) {
@@ -230,13 +242,40 @@ impl Lumenna {
             return Err(LumennaError::new(format!("{} already exists, and {NOT_ASKED_TO_REPLACE}", file.display())));
         }
         write_whole(file, content.as_bytes())?;
-        Ok(Exported {
-            announcement: format!("Exported as {word} to {}", file.display()),
-            notices: Vec::new(),
-            format: word.to_owned(),
-            path: Some(file.display().to_string()),
-            content: None,
-        })
+        Ok(())
+    }
+
+    /// An event as a calendar file for somebody else: the block `target` names, or one day of a
+    /// repeating one (`<series>@<date>`), its notes with it only where asked. Sent again after a
+    /// change, it updates the one they have. Written to `path`, or returned as
+    /// [`SharedEvent::content`] when there is none.
+    ///
+    /// # Errors
+    ///
+    /// If there is no such block or it does not happen that day, or the file cannot be written.
+    pub fn share_block(&self, target: &str, with_notes: bool, path: Option<String>, replace: bool) -> Result<SharedEvent> {
+        let now = ZonedDateTime::now();
+        let home = now.time_zone().iana_name().map(lumenna_core::model::TzName::new);
+        let (name, title, content) = self.with(|store| {
+            store.load_all_years()?;
+            let snapshot = repaired(store);
+            let (block, day) = match lumenna_records::resolve::split_day(target) {
+                Ok((block, day)) => (block, Some(lumenna_records::resolve::date(Some(day), &now, snapshot.settings.week_start)?)),
+                Err(_) => (target, None),
+            };
+            let id = lumenna_records::resolve::series_id(&snapshot, block)?;
+            let content = export::ics_event(&snapshot, id, day, with_notes, home.as_ref(), now.timestamp())
+                .ok_or_else(|| LumennaError::new("that block does not happen that day"))?;
+            let title = snapshot.series[&id].title.clone();
+            Ok((lumenna_records::exports::event_name(&title), title, content))
+        })?;
+        let Some(path) = path else {
+            return Ok(SharedEvent { announcement: format!("Made a calendar file of {title}"), notices: Vec::new(), name, path: None, content: Some(content) });
+        };
+        let file = Path::new(&path);
+        self.write_out(file, &content, replace)?;
+        let path = file.display().to_string();
+        Ok(SharedEvent { announcement: format!("Made a calendar file of {title}, {path}"), notices: Vec::new(), name, path: Some(path), content: None })
     }
 
     /// Reads a JSON export, or a backup, into the store — whichever the file is.

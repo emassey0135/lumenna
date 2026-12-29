@@ -1203,6 +1203,26 @@ pub(crate) enum BlockCommand {
         #[arg(long)]
         date: String,
     },
+    /// Make an event a calendar file, to send to somebody else.
+    ///
+    /// Any calendar adds it, and one sent again after a change updates the event there. Its times are
+    /// in your time zone, and how long you take to get there is left out.
+    Share {
+        /// A row number or identifier.
+        id: String,
+        /// Only this day of a repeating one, as an event of its own.
+        #[arg(long, value_name = "DAY")]
+        date: Option<String>,
+        /// Send its notes with it.
+        #[arg(long)]
+        notes: bool,
+        /// Write to this file instead of standard output.
+        #[arg(long, short, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace the file if it exists.
+        #[arg(long)]
+        force: bool,
+    },
     /// Hold a block to one place's time zone, or let it float with this device's (`none`).
     Zone {
         /// A row number or identifier.
@@ -1564,6 +1584,14 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             }
             BlockCommand::Restore { id, date } => {
                 Response::new(profile.restore_occurrence(&profile.row(id, "block")?, date)?)
+            }
+            BlockCommand::Share { id, date, notes, output, force } => {
+                // A row is a day of the block, and the whole of it is meant unless a day is named.
+                let row = profile.row(id, "block")?;
+                let block = row.split('@').next().unwrap_or(&row);
+                let target = date.as_ref().map_or_else(|| block.to_owned(), |date| format!("{block}@{date}"));
+                let path = output.as_ref().map(|path| path.display().to_string());
+                Response::new(durability::replacing(profile.share_block(&target, *notes, path, *force))?)
             }
             BlockCommand::Zone { id, zone } => Response::new(profile.set_block_zone(&profile.row(id, "block")?, Some(zone.clone()))?),
             BlockCommand::Rm { id, yes } => {
@@ -1965,6 +1993,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Backup(_)
         | Outcome::Restore(_)
         | Outcome::Export(_)
+        | Outcome::Shared(_)
         | Outcome::Import(_)
         | Outcome::Paired(_)
         | Outcome::Synced(_)

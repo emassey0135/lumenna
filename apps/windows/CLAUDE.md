@@ -126,6 +126,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   and answers nothing, focus going back where it was, so what is under it is left as it is
   meanwhile. Its tests pair with `lum pair` by code and never press Find, which would look on the network. The
   shortcuts from anywhere, this PC's alone, stay the window's.
+- **An event shared goes to Windows' Share sheet** (`sharing.rs`), through the interface an ordinary
+  window has it by, packaged or not; where that fails it is saved as an export is.
 - **Opening at sign-in is the app's background setting** (`background`, `WindowsSignIn`): the
   General page's box and the hint under it are the row's words, its toggle `SettingsEvent::Set`;
   a turn's `background` is carried out on the current user's Run key (`settings::keep_running`)

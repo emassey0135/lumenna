@@ -83,6 +83,7 @@ pub use lumenna_records::{
     task_form,
 };
 pub use lumenna_records::{TaskHistory, UrgencyTerm};
+#[cfg(feature = "link")]
 pub use devices::SyncStands;
 pub use links::Followed;
 pub use dayplan::{DayPins, DayPlan, DayPlanned, ProposedSitting};
@@ -223,7 +224,8 @@ impl Lumenna {
         let adopt = edit::adopt_inbox(&repaired(&mut store));
         // One session alone has a browser's store open, so what the last left is over: a tab closed
         // had no chance to take it away, and there is no endpoint's lock to tell by.
-        if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+        #[cfg(all(feature = "link", target_family = "wasm", target_os = "unknown"))]
+        {
             store.remove_local_value(devices::CONNECTED)?;
         }
         if !adopt.is_empty() {

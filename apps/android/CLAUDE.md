@@ -105,6 +105,9 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   chose takes it, on the Orbit devices and the BrailleSense as on a phone; none that does is found by
   trying, since asking which there are needs a `queries` list that could never be complete. A watch
   hands a web address to its phone (`openFromWatch`, `RemoteActivityHelper`).
+- **An event shared is given by the phone's `FileProvider`** (`shareFile`, `res/xml/shared_files.xml`),
+  over the one folder `Files.stage` keeps files in and nothing else of the app's. The Orbit devices and
+  the BrailleSense, with no share sheet of their own, save it as they do an export.
 - **What decides nothing about Android is tested on the JVM** (`src/test` in `shared` and
   `app`: `./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest`), with the core's records
   built by hand: there is no native library there, so nothing a test calls may reach it.

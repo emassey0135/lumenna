@@ -157,6 +157,11 @@ const BACKUP_FOLDER_SETTINGS: &[&str] = &["backup-every", "backup-keep", "backup
 const LINK_SETTINGS: &[&str] = &["links", "link-token"];
 
 impl Abilities {
+    /// Whether an action of `kind` can be carried out here: an event is shared as a file.
+    pub(crate) fn offers(self, kind: lumenna_records::ActionKind) -> bool {
+        self.files || kind != lumenna_records::ActionKind::Share
+    }
+
     /// Whether a shell that can do this has a use for the setting `key`.
     fn uses(self, key: &str) -> bool {
         (self.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key)) && (self.links || !LINK_SETTINGS.contains(&key))
@@ -228,7 +233,7 @@ pub struct SettingsView {
     pub words: SettingWords,
 }
 
-/// A file for the shell to save: a backup or an export.
+/// A file for the shell to save, a backup or an export, or to share, an event.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -239,6 +244,9 @@ pub struct SaveFile {
     pub bytes: Vec<u8>,
     /// Its media type.
     pub kind: String,
+    /// Whether it is for somebody else: handed to the platform's own share sheet, where it has one,
+    /// and saved as any file where it has none.
+    pub share: bool,
     /// The screen that asked for it.
     pub screen: u32,
 }
@@ -415,9 +423,14 @@ impl Lumenna {
 
     pub(crate) fn saved(&self, result: Result<(SaveFile, String), LumennaError>) -> Command<Effect, Event> {
         match result {
-        Ok((file, said)) => { let save: Command<Effect, Event> = Command::notify_shell(file).into(); save.and(say(said)) }
-        Err(error) => say(error.message()),
-    }
+            // A share sheet says itself that it opened.
+            Ok((file, _)) if file.share => Command::notify_shell(file).into(),
+            Ok((file, said)) => {
+                let save: Command<Effect, Event> = Command::notify_shell(file).into();
+                save.and(say(said))
+            }
+            Err(error) => say(error.message()),
+        }
     }
 
     /// Takes in the store as an import or a link left it, and says what that did.

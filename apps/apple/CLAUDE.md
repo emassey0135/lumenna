@@ -787,6 +787,9 @@ each embedded in its app.
 - **On the Mac it shows nothing**: it opens the app on the link, whose own quick add it is, in both
   editions, and holds no App Group.
 
+What Lumenna gives another app, an event as a calendar file, goes the other way (`Shared/Sharing.swift`):
+the share sheet on the iPhone and iPad, the share menu by the row on the Mac.
+
 ## The controls
 
 Control Center's (`Widgets/ControlWidgets.swift`, `ControlModel.swift`), in each app's widget

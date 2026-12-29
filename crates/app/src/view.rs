@@ -228,7 +228,7 @@ pub(crate) fn folded_sidebar(mut entries: Vec<SidebarEntry>, folded: &std::colle
 
 pub fn view(model: &Screen) -> ViewModel {
     let mut view = whole(model);
-    offer(&mut view);
+    offer(&mut view, model.abilities);
     view
 }
 
@@ -263,8 +263,10 @@ impl ViewModel {
 /// name theirs by place in the list (`ListView::offered`, made with the list). The reminder list's own Add
 /// Reminder stays whole beside its short form, its question's words being the field a shell
 /// draws for it.
-fn offer(view: &mut ViewModel) {
-    let short = |actions: &mut Vec<lumenna_records::Action>| std::mem::take(actions).iter().map(Offered::of).collect::<Vec<_>>();
+fn offer(view: &mut ViewModel, abilities: crate::Abilities) {
+    let short = |actions: &mut Vec<lumenna_records::Action>| {
+        std::mem::take(actions).iter().filter(|action| abilities.offers(action.kind)).map(Offered::of).collect::<Vec<_>>()
+    };
     for entry in &mut view.sidebar {
         entry.offered = short(&mut entry.actions);
     }
@@ -313,6 +315,9 @@ fn shown(model: &Screen) -> ViewModel {
     let list = model.listing().map(|found| match found {
         Ok(rows) => {
             let mut items = list::items(&rows, &model.folded);
+            for item in &mut items {
+                item.row.actions.retain(|action| model.abilities.offers(action.kind));
+            }
             let offered = list::offer(&mut items);
             // Named in short, each once: the rows carry none whole, which the app finds again
             // when `Event::ActOn` names the row (a list of 2,000 tasks carried 15,372).

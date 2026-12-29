@@ -1598,6 +1598,7 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::ChangeQuery => &[&["filter", "edit", "Calls", "--query", "@calls & p1"]],
         K::Emoji => &[&["project", "emoji", "Work", "💼"], &["project", "emoji", "Work", "none"]],
         K::Join => &[&["block", "join", "{now}", "--print"]],
+        K::Share => &[&["block", "share", "{now}", "--notes"]],
         K::OpenPlace => &[&["block", "map", "{now}", "--print"]],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],

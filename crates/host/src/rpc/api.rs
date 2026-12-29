@@ -11,7 +11,7 @@
 
 use crate::{
     Announced, BackupDone, Choices, BlockShown, Change, Completions, DeviceList, Exported, Filters, ImportDone,
-    Imported, PairedWith, Plan, RestoreDone, Rows, SettingList, SyncReport, SyncStatus,
+    Imported, PairedWith, Plan, RestoreDone, SharedEvent, Rows, SettingList, SyncReport, SyncStatus,
     TaskShown, Timer, announced,
 };
 use serde::Serialize;
@@ -126,6 +126,8 @@ pub enum Outcome {
     Restore(RestoreDone),
     /// The current state was exported.
     Export(Exported),
+    /// An event was made a calendar file.
+    Shared(SharedEvent),
     /// An export was read in.
     Import(ImportDone),
     /// A pairing finished.
@@ -199,6 +201,7 @@ outcomes!(
     Backup(BackupDone),
     Restore(RestoreDone),
     Export(Exported),
+    Shared(SharedEvent),
     Import(ImportDone),
     Paired(PairedWith),
     Synced(SyncReport),

@@ -134,6 +134,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("block.restore", &["id", "date"]),
     ("block.rm", &["id"]),
     ("block.zone", &["id", "zone"]),
+    ("block.share", &["id", "notes", "output", "force"]),
     ("end", &["block"]),
     ("extend", &["block", "minutes"]),
     ("end_day", &[]),
@@ -796,6 +797,8 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "block.restore" => Response::new(l.restore_occurrence(&id()?, &text_of(params, "date")?)?),
         "block.rm" => Response::new(l.delete_block(&id()?)?),
         "block.zone" => Response::new(l.set_block_zone(&id()?, maybe_text(params, "zone")?)?),
+        // Without `output` the file comes back in the reply, as `content`.
+        "block.share" => Response::new(forcing(l.share_block(&id()?, flag(params, "notes")?, maybe_path(params, "output")?, flag(params, "force")?))?),
         // The day's own: the block under way ended now or given longer, the rest of today
         // cleared, with or without the block under way.
         "end" => Response::new(l.end_block_now(&text_of(params, "block")?)?),
@@ -898,13 +901,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 Some(word) => crate::ExportFormat::from_word(&word)
                     .ok_or_else(|| invalid(format!("'{word}' is not a format; use json, markdown, org or ics")))?,
             };
-            match l.export(format, maybe_path(params, "output")?, flag(params, "force")?) {
-                Ok(exported) => Response::new(exported),
-                Err(refused) if refused.message().ends_with(crate::NOT_ASKED_TO_REPLACE) => {
-                    return Err(failed(format!("{}; pass \"force\": true to replace it", refused.message())));
-                }
-                Err(refused) => return Err(refused.into()),
-            }
+            Response::new(forcing(l.export(format, maybe_path(params, "output")?, flag(params, "force")?))?)
         }
         "import" => Response::new(l.import(&path(params, "file")?)?),
 
@@ -1079,6 +1076,17 @@ fn maybe_text(params: &Value, key: &str) -> std::result::Result<Option<String>, 
 /// A yes-or-no parameter that is no where it is left out.
 fn flag(params: &Value, key: &str) -> std::result::Result<bool, RpcError> {
     Ok(maybe_bool(params, key)?.unwrap_or(false))
+}
+
+/// What was refused for a file already there says how to ask for it to be replaced.
+fn forcing<T>(result: crate::Result<T>) -> std::result::Result<T, RpcError> {
+    result.map_err(|refused| {
+        if refused.message().ends_with(crate::NOT_ASKED_TO_REPLACE) {
+            failed(format!("{}; pass \"force\": true to replace it", refused.message()))
+        } else {
+            refused.into()
+        }
+    })
 }
 
 fn reach(params: &Value) -> std::result::Result<Reach, RpcError> {

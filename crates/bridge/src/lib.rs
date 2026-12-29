@@ -136,13 +136,17 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         HostRequest::SetSetting { key, value } => wrote(lumenna.set_setting(&key, &value)),
         HostRequest::Backup => HostAnswer::Saved(Box::new(lumenna.backup_file().map(|file| {
             let said = spoken(&file.announcement, &file.notices);
-            (lumenna_app::SaveFile { name: file.name, bytes: file.bytes, kind: "application/octet-stream".to_owned(), screen: 0 }, said)
+            (lumenna_app::SaveFile { name: file.name, bytes: file.bytes, kind: "application/octet-stream".to_owned(), share: false, screen: 0 }, said)
         }))),
         HostRequest::Export(format) => HostAnswer::Saved(Box::new(lumenna.export(format, None, false).map(|exported| {
             let name = lumenna_records::exports::export_name(format, ZonedDateTime::now().date());
             let said = format!("Exported as {name}");
             let bytes = exported.content.unwrap_or_default().into_bytes();
-            (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), screen: 0 }, said)
+            (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), share: false, screen: 0 }, said)
+        }))),
+        HostRequest::ShareBlock { block, notes } => HostAnswer::Saved(Box::new(lumenna.share_block(&block, notes, None, false).map(|event| {
+            let bytes = event.content.unwrap_or_default().into_bytes();
+            (lumenna_app::SaveFile { name: event.name, bytes, kind: "text/calendar;charset=utf-8".to_owned(), share: true, screen: 0 }, event.announcement)
         }))),
         HostRequest::Import { name, bytes } => {
             let done = lumenna.import_bytes(&name, bytes).map(|imported| match imported {

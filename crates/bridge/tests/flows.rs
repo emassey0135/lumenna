@@ -1219,6 +1219,53 @@ fn a_backup_and_an_export_are_files_to_save_and_an_export_imports_into_another_s
     assert_eq!(other.titles(), ["Write report"]);
 }
 
+#[test]
+fn an_event_is_shared_as_a_file_and_one_with_notes_asks_whether_they_go() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let event = |title: &str, notes: Option<&str>| lumenna_records::NewBlock {
+        title: title.to_owned(),
+        at: "15:00".to_owned(),
+        minutes: 60,
+        kind: "event".to_owned(),
+        notes: notes.map(str::to_owned),
+        ..Default::default()
+    };
+    store.add_block(event("Dentist", None)).unwrap();
+    store.add_block(event("Review", Some("ask for a rise"))).unwrap();
+    app.send(Event::Open(Place::Blocks));
+    app.add("A task, so that the app reads the store again");
+    let share = |app: &App, title: &str| {
+        let list = app.view().list.unwrap();
+        let item = list.items.iter().find(|item| item.row.title == title).unwrap().clone();
+        let offered = item.actions.iter().map(|at| list.offered[*at as usize].clone()).find(|o| o.kind == ActionKind::Share);
+        (ActingOn::Row(item.key), offered)
+    };
+    let file = |shell: &[Shell]| shell.iter().find_map(|s| match s {
+        Shell::Save(file) => Some(file.clone()),
+        _ => None,
+    });
+
+    let (row, offered) = share(&app, "Dentist");
+    let shell = app.send(Event::ActOn(row, offered.unwrap()));
+    let shared = file(&shell).expect("a file");
+    assert!(shared.share && shared.name == "Dentist.ics", "{shared:?}");
+    assert!(said(&shell).is_empty(), "the share sheet says itself");
+
+    let (row, offered) = share(&app, "Review");
+    let shell = app.send(Event::ActOn(row, offered.unwrap()));
+    assert!(file(&shell).is_none(), "asked first");
+    let Question::Choose { title, answers, .. } = app.view().asking.unwrap().question else { panic!("a choice") };
+    assert_eq!(title, "Share Review?");
+    let shell = app.send(Event::Answer(Answer::Picked { id: answers[0].id.clone(), length: None }));
+    assert!(!String::from_utf8(file(&shell).unwrap().bytes).unwrap().contains("rise"));
+    assert!(app.view().asking.is_none(), "answered, it closes");
+
+    // A watch has no file to hand to anyone.
+    app.send(Event::Abilities(lumenna_app::Abilities { files: false, ..Default::default() }));
+    assert!(share(&app, "Dentist").1.is_none());
+}
+
 fn pair(app: &mut App, event: lumenna_app::PairEvent) -> Vec<Shell> {
     app.send(Event::Devices(lumenna_app::DevicesEvent::Pair(event)))
 }

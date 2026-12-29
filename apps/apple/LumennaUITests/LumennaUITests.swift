@@ -637,6 +637,26 @@ final class LumennaUITests: XCTestCase {
         try audit()
     }
 
+    func testAnEventIsSharedAsAFileThroughTheShareSheet() {
+        tab("Today")
+        app.buttons["Next Day"].tap()
+        app.buttons["New Block"].tap()
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Dinner\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard went")
+        app.buttons["Event"].tap()
+        app.buttons["Add"].tap()
+        let block = cell(containing: "Dinner")
+        XCTAssertTrue(block.waitForExistence(timeout: 5))
+        reveal(actionsOf: block)
+        app.buttons["Share Event"].tap()
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(sheet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Dinner'")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testABreakCanTakeTasksAndATimerPausesResumesAndStops() {
         add("read the paper")
         tab("Today")

@@ -82,6 +82,11 @@ def follow(session: Session, row=None) -> str:
         view = session.view()
         if session.opening:
             said.append(session.open_outside())
+        elif session.files:
+            import preferences  # here: preferences imports this module
+
+            # An event to give somebody: kept where the person says, to send from there.
+            said.append(preferences.keep_file(session.files.pop(0)))
         elif view.asking is not None:
             said.append(ask(session, view.asking, row))
         elif view.block_form is not None:

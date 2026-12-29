@@ -407,6 +407,8 @@ targets:
         group: Shared
       - path: Shared/Outside.swift
         group: Shared
+      - path: Shared/Sharing.swift
+        group: Shared
       - path: Shared/AppQuestions.swift
         group: Shared
       # The open store, as the phone and the Mac hold it, with the watch's link to its phone;

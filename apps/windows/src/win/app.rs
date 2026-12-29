@@ -57,7 +57,7 @@ use super::prompts;
 use super::quick_add;
 use super::sidebar::Sidebar;
 use super::tasks::TaskList;
-use super::settings;
+use super::{settings, sharing};
 use super::shortcuts;
 use lumenna_app::hotkeys::{self, HotKind};
 use super::tray::{self, WM_SHOW_RUNNING, WM_TRAY};
@@ -611,9 +611,14 @@ impl App {
                 }
             });
         }
-        // An export the app made, saved where the person chooses, once this turn is drawn.
+        // An export the app made, saved where the person chooses, and an event for somebody else
+        // given to the Share sheet, once this turn is drawn.
         for file in turn.files {
-            self.defer(move |app| settings::save(app.owner(), &file));
+            self.defer(move |app| {
+                if !file.share || sharing::share(app.owner(), &file).is_err() {
+                    settings::save(app.owner(), &file);
+                }
+            });
         }
         let opens = (turn.view.block_form.is_some() && form.is_none())
             || (turn.view.proposal.is_some() && screen.is_none())

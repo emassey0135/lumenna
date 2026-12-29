@@ -196,3 +196,54 @@ fn a_block_line_makes_a_block_of_days() {
     let shown = lumenna.show_block(&id_of(&lumenna, "Conference")).unwrap();
     assert_eq!((shown.days, shown.start_date.as_str()), (Some(3), "2026-05-05"));
 }
+
+/// What the shared file says of each `line`'s name, its folding undone.
+fn said_in(file: &str, name: &str) -> Vec<String> {
+    let whole = file.replace("\r\n ", "");
+    whole.lines().filter(|line| line.starts_with(name)).map(str::to_owned).collect()
+}
+
+#[test]
+fn an_event_shared_says_when_and_where_in_a_time_zone_and_keeps_what_is_only_the_persons() {
+    let (_directory, lumenna) = open();
+    lumenna.add_block(NewBlock { notes: Some("ask about the bill".to_owned()), ..meeting() }).unwrap();
+    let id = id_of(&lumenna, "Dentist").split('@').next().unwrap().to_owned();
+    let shared = lumenna.share_block(&id, false, None, false).unwrap();
+    assert_eq!((shared.name.as_str(), shared.announcement.as_str()), ("Dentist.ics", "Made a calendar file of Dentist"));
+    let file = shared.content.unwrap();
+    let zone = jiff::tz::TimeZone::system().iana_name().map(str::to_owned);
+    let start = zone.as_ref().map_or("DTSTART:20260506T150000".to_owned(), |zone| format!("DTSTART;TZID={zone}:20260506T150000"));
+    assert_eq!(said_in(&file, "DTSTART").last(), Some(&start), "{file}");
+    assert_eq!(said_in(&file, "UID"), [format!("UID:{id}@lumenna")], "the same each time, so a change updates it");
+    assert_eq!(said_in(&file, "SEQUENCE").len(), 1);
+    assert_eq!(said_in(&file, "LOCATION"), ["LOCATION:Smith Hall"]);
+    assert!(!file.contains("the bill") && !file.contains("TRAVEL"), "{file}");
+    assert!(lumenna.share_block(&id, true, None, false).unwrap().content.unwrap().contains("DESCRIPTION:ask about the bill"));
+}
+
+#[test]
+fn one_day_of_a_repeating_event_is_shared_as_that_day_has_it() {
+    let (directory, lumenna) = open();
+    lumenna.add_block(NewBlock { repeat: Some("every wednesday".to_owned()), ..meeting() }).unwrap();
+    let id = id_of(&lumenna, "Dentist").split('@').next().unwrap().to_owned();
+    let later = BlockEdit { at: Some("16:00".to_owned()), ..BlockEdit::default() };
+    lumenna.edit_block(&id, later, BlockScope::Occurrence { date: "2026-05-13".to_owned() }).unwrap();
+    lumenna.cancel_occurrence(&id, "2026-05-20").unwrap();
+
+    let day = lumenna.share_block(&format!("{id}@2026-05-13"), false, None, false).unwrap().content.unwrap();
+    assert!(said_in(&day, "DTSTART").last().unwrap().ends_with("20260513T160000"), "{day}");
+    assert!(said_in(&day, "UID")[0].starts_with("UID:20260513-"), "an event of its own");
+    assert_eq!(said_in(&day, "BEGIN:VEVENT").len(), 1);
+    assert!(lumenna.share_block(&format!("{id}@2026-05-20"), false, None, false).is_err(), "cancelled");
+    assert!(lumenna.share_block(&format!("{id}@2026-05-14"), false, None, false).is_err(), "a day it is not on");
+
+    let whole = lumenna.share_block(&id, false, None, false).unwrap().content.unwrap();
+    assert_eq!((said_in(&whole, "RECURRENCE-ID").len(), said_in(&whole, "EXDATE").len()), (1, 1));
+
+    let outside = tempfile::tempdir().unwrap();
+    let path = Some(outside.path().join("Dentist.ics").display().to_string());
+    assert!(lumenna.share_block(&id, false, Some(directory.path().join("Dentist.ics").display().to_string()), false).is_err());
+    lumenna.share_block(&id, false, path.clone(), false).unwrap();
+    assert!(lumenna.share_block(&id, false, path.clone(), false).is_err(), "never over a file unasked");
+    lumenna.share_block(&id, false, path, true).unwrap();
+}

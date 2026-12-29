@@ -596,23 +596,39 @@ def export(session: Session, control) -> str:
     picked = next((made for made in (view.exports if view is not None else []) if made.label == control.label), None)
     if picked is None:
         return core.words().nothing_to_choose
-    folder = dialogs.request_directory(str(Path.home()), prompt=core.words().files.save_in)
-    if folder is None:
-        return ""
-    path = Path(folder) / picked.name
-    if path.exists() and not confirm(L.already_there(picked.name)):
+    path = place_for(picked.name)
+    if path is None:
         return ""
     session.files.clear()
     said = forms.send(session, control)
     if not session.files:
         return said
-    made = session.files.pop()
+    return write(session.files.pop(), path) or said or L.saved(str(path))
+
+
+def place_for(name: str) -> Path | None:
+    """Where the person says a file called `name` is to go, a folder first; none if they say none."""
+    folder = dialogs.request_directory(str(Path.home()), prompt=core.words().files.save_in)
+    if folder is None:
+        return None
+    path = Path(folder) / name
+    return None if path.exists() and not confirm(L.already_there(name)) else path
+
+
+def write(made, path: Path) -> str:
+    """Writes what the app made at `path`, whole or not at all, so a full disk leaves the file it would
+    have replaced; why not, where it could not."""
     try:
-        # Whole or not at all, so a full disk leaves the file it would have replaced.
         L.save_file(str(path), bytes(made.bytes))
     except Exception as error:  # noqa: BLE001 - the core's sentence for why
         return refused(error)
-    return said or L.saved(str(path))
+    return ""
+
+
+def keep_file(made) -> str:
+    """Saves a file the app made where the person says; what to say."""
+    path = place_for(made.name)
+    return "" if path is None else write(made, path) or L.saved(str(path))
 
 
 def import_file(session: Session) -> str:

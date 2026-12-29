@@ -183,6 +183,10 @@ fn text(response: &Response, clock: Clock) {
         }
         // An export to standard output is the payload itself, exactly, so it can be piped
         // or redirected into a file that is nothing but the export.
+        Outcome::Shared(event) => match &event.content {
+            Some(content) => print!("{content}"),
+            None => println!("{}", response.announcement()),
+        },
         Outcome::Export(exported) => match &exported.content {
             Some(content) => print!("{content}"),
             None => println!("{}", response.announcement()),
