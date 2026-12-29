@@ -67,20 +67,28 @@ the Apple apps meanwhile.
     Custom Tab and an intent on Android, a loopback address on the desktops and the BTSpeak, the
     page itself on the web; a code typed on another device (`WithCode`) on a watch and the braille
     readers.
-  - **Todoist** first, through its public API and a personal API token the person copies from
-    Todoist's settings, so nothing needs registering (check the current API version when
-    building; its priority 4 is P1); its CSV backups (a ZIP of a CSV per project, completed
-    tasks left out) for someone without a token.
+  In this order (decided 2026-12-29), what most people come from first:
+  - **Todoist**, through its public API (v1, the one that is left) and a personal API token the
+    person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1); its
+    CSV backups (a ZIP of a CSV per project, completed tasks left out) for someone without a token.
+  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields. An app whose
+    export is known by its header has its columns matched already, and what only it does read
+    rightly; each is checked against a file the app made:
+    - **OmniFocus**: defer dates to the start date, contexts and tags to labels, projects with their
+      folders. Its CSV alone, not its plain text (TaskPaper-style) too.
+    - **TickTick**'s backup, which its web app makes.
+    - **VantagePM** (no import of its own, decided 2026-12-29): to do, in progress and done, High to
+      Low, a project and a due date.
+  - **Google Tasks**, from the JSON Google Takeout gives: lists to projects, notes, due dates,
+    subtasks and what is done. It leaves out how a task repeats, which the import says. Not its API,
+    whose sign-in Google would have to verify.
   - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
     annotations into notes, its user-defined attributes to custom fields.
-  - **OmniFocus**, from its CSV or its plain-text (TaskPaper-style) export: defer dates to the
-    start date, contexts and tags to labels, projects with their folders.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
     and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` to
     custom fields), and export one, so Lumenna's tasks reach any plain-text tool and back.
-  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields. VantagePM's
-    export (no import of its own, decided 2026-12-29) is one to try it with: to do, in progress and
-    done, High to Low, a project and a due date.
+  - **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with
+    Microsoft's sign-in (6).
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
 - **One event block shared** as an `.ics` file, through the platform's share sheet or email:
@@ -121,6 +129,11 @@ the Apple apps meanwhile.
     and which needs no API.
   - Subscribed calendars, by their address (holidays, a team's published calendar).
   - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
+  - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit
+    hands over reminders too, with a permission of their own: lists to projects, notes, priority,
+    due dates, how they repeat and what is done. An import, not a sync: the person's tasks are
+    copied once and are Lumenna's from then on, on every device. Expect no subtasks, sections or
+    tags, which EventKit is not known to give; check when building, and say what is left out.
   - What a source sets is refused when changed and offered by no action (`core::external`), but
     the forms still show it as theirs to change: the task and block forms leave out what
     `external::holds`, the block form says where the block comes from, and what only a source
@@ -498,6 +511,9 @@ the encrypted store's public address for being told of changes (5).
     any.
   - Undo of a synced change writes the other side back to the server like any edit; erasing
     permanently erases Lumenna's copy and offers to delete the server's.
+- **Microsoft To Do imported** (decided 2026-12-29), through Microsoft Graph with the sign-in the
+  calendars use, since it has no export of its own: lists to projects, notes, importance, due dates,
+  how they repeat, steps to subtasks and what is done. Copied once, as every import is.
 - **Tasks from the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
   which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
   chose, and its accessibility is the trouble, so this reaches more people than any team tool
