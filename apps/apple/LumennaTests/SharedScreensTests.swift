@@ -322,6 +322,27 @@ final class SharedScreensTests: XCTestCase {
         XCTAssertEqual(try core.app.device.plan(date: "tomorrow").blocks.map(\.durationMins), [1440])
     }
 
+    func testABlockWithNoTimeOfDayAsksHowManyDaysAndKeepsItsPlaceAndItsLink() throws {
+        let model = blockForm()
+        XCTAssertTrue(model.shows("start") && model.shows("travel_minutes") && !model.shows("days"))
+        model.fields.allDay = true
+        settle { model.shows("days") }
+        XCTAssertFalse(model.shows("start") || model.shows("minutes") || model.shows("travel_minutes"))
+        model.fields.title = "Conference"
+        model.fields.days = "3"
+        model.fields.location = "Smith Hall"
+        model.fields.link = "https://example.com/join"
+        model.save()
+        settle { core.app.view.blockForm == nil }
+        let block = try XCTUnwrap(core.app.device.plan(date: nil).blocks.first)
+        XCTAssertEqual([block.title, block.location, block.link, block.start], ["Conference", "Smith Hall", "https://example.com/join", nil])
+        XCTAssertEqual(block.days, 3)
+        let entity = BlockEntity(block)
+        XCTAssertEqual(entity.times, "All day")
+        XCTAssertEqual(entity.start.map(Clock.isoDay), block.date)
+        XCTAssertEqual(entity.end, entity.start.flatMap { Calendar.current.date(byAdding: .day, value: 3, to: $0) })
+    }
+
     func testATimeSettingIsALineTheCoreReadsBack() throws {
         let model = SettingsModel(core: core)
         settle { !model.settings.isEmpty }

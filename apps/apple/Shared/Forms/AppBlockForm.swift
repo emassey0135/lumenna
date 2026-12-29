@@ -45,8 +45,8 @@ final class AppBlockFormModel: ObservableObject {
         refusals = core.app.view.refusals
         let form = core.app.view.blockForm
         let values = form?.values ?? LumennaApp.BlockFields(
-            title: "", start: "09:00", minutes: "60", kind: "work", acceptsTasks: true, countsCapacity: true,
-            anchored: false, repeat: "", until: "", minMinutes: "", taskFilter: "", colour: "", hours: "", emoji: "", notes: ""
+            title: "", start: "09:00", minutes: "60", allDay: false, days: "", dayMinutes: "", kind: "work", acceptsTasks: true,
+            countsCapacity: true, anchored: false, location: "", travelMinutes: "", link: "", repeat: "", until: "", minMinutes: "", taskFilter: "", colour: "", hours: "", emoji: "", notes: ""
         )
         fields = values
         start = values.start
@@ -149,16 +149,21 @@ struct AppBlockForm: View {
                     namedField(date, text: $model.day).modifier(Lowercase())
                     LinePicker(.day, line: date.label, text: $model.day, device: model.core.app.device)
                 }
+                toggle("all_day", $model.fields.allDay)
                 if let start = model.field("start") {
                     namedField(start, text: $model.start).modifier(Lowercase())
                     LinePicker(.time, line: start.label, text: $model.start, device: model.core.app.device)
                 }
                 if model.shows("minutes") { lasts }
+                text("days", $model.fields.days).modifier(Numeric())
+                text("day_minutes", $model.fields.dayMinutes).modifier(Numeric())
             } header: {
                 #if os(macOS)
                 // A sheet has no title bar to say what it is for.
                 FormParts.heading(model.heading)
                 #endif
+            } footer: {
+                hints(["day_minutes"])
             }
             if let kind = model.field("kind") {
                 ChoiceSection(
@@ -167,6 +172,22 @@ struct AppBlockForm: View {
                     choices: kind.options.map { ($0.title, $0.id) },
                     footer: kind.hint
                 )
+            }
+            Section {
+                toggle("accepts_tasks", $model.fields.acceptsTasks)
+                toggle("counts_capacity", $model.fields.countsCapacity)
+                toggle("anchored", $model.fields.anchored)
+            }
+            if outside.contains(where: model.shows) {
+                Section {
+                    text("location", $model.fields.location).modifier(Address())
+                    text("travel_minutes", $model.fields.travelMinutes).modifier(Numeric())
+                    text("link", $model.fields.link).modifier(WebAddress())
+                } footer: {
+                    // Seen as well as heard: how long another block at the place said it takes too.
+                    hints(outside)
+                }
+                .autocorrectionDisabled()
             }
             if let repetition = model.field("repeat") {
                 Section {
@@ -178,11 +199,6 @@ struct AppBlockForm: View {
                     // The core's hint, with the rule the words cannot say where there is one.
                     FormParts.caption(repetition.hint)
                 }
-            }
-            Section {
-                toggle("accepts_tasks", $model.fields.acceptsTasks)
-                toggle("counts_capacity", $model.fields.countsCapacity)
-                toggle("anchored", $model.fields.anchored)
             }
             if more.contains(where: model.shows) {
                 Section {
@@ -212,9 +228,7 @@ struct AppBlockForm: View {
                 } footer: {
                     // What the fields take, seen as well as heard: the core's sentences, in
                     // the fields' order.
-                    FormParts.caption(
-                        ["until", "min_minutes", "task_filter"].compactMap { model.field($0)?.hint }.joined(separator: " ")
-                    )
+                    hints(["until", "min_minutes", "task_filter"])
                 }
                 .autocorrectionDisabled()
             }
@@ -239,6 +253,15 @@ struct AppBlockForm: View {
         .frame(width: 480, height: 640)
         #endif
         .modifier(FailureAlert(failure: $model.failure))
+    }
+
+    /// Where it is, the way there, and what joins it.
+    private let outside = ["location", "travel_minutes", "link"]
+
+    /// What `keys`' fields take, those shown, in the core's sentences.
+    @ViewBuilder private func hints(_ keys: [String]) -> some View {
+        let said = keys.compactMap { model.field($0)?.hint }.filter { !$0.isEmpty }.joined(separator: " ")
+        if !said.isEmpty { FormParts.caption(said) }
     }
 
     /// The fields under More.
@@ -313,6 +336,41 @@ struct AppBlockForm: View {
                 }
             }
         }
+        #endif
+    }
+}
+
+/// A line that holds a whole number, with the phone's number pad.
+private struct Numeric: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.keyboardType(.numberPad)
+        #else
+        content
+        #endif
+    }
+}
+
+/// A line that holds a place, which the phone offers addresses for.
+private struct Address: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.textContentType(.fullStreetAddress)
+        #else
+        content
+        #endif
+    }
+}
+
+/// A line that holds a web address, never given a capital.
+private struct WebAddress: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never)
+        #elseif os(watchOS)
+        content.textInputAutocapitalization(.never)
+        #else
+        content
         #endif
     }
 }

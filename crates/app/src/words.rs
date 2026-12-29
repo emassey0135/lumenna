@@ -426,6 +426,11 @@ pub struct ShellWords {
     pub taken_by_vocr_scanning: String,
     /// What a watch calls its phone in a sentence: "the iPhone".
     pub the_phone: String,
+    /// Said by a watch that opened a meeting or a map on the phone it is paired with, having no
+    /// browser of its own.
+    pub on_the_phone: String,
+    /// Said by an Apple Watch that left one for its iPhone, where the app switcher offers it.
+    pub on_the_iphone: String,
     /// What a watch calls its phone as a heading, over syncing with it: "iPhone".
     pub phone: String,
     /// The devices page, where a short title is wanted (a bar's one line, which the page's
@@ -1059,6 +1064,8 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         taken_by_vocr: "VOCR uses this.".to_owned(),
         taken_by_vocr_scanning: "VOCR uses this while you move through a scan, and not otherwise.".to_owned(),
         the_phone: "the iPhone".to_owned(),
+        on_the_phone: "Opened on your phone.".to_owned(),
+        on_the_iphone: "Ready on your iPhone. Open the app switcher there to go to it.".to_owned(),
         phone: "iPhone".to_owned(),
         devices: c("Devices"),
     }

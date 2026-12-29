@@ -156,7 +156,7 @@ final class WidgetTests: XCTestCase {
         var entry = LumennaApp.glanceEmpty(locale: Writing())
         entry.moment.current = LumennaApp.GlanceBlock(
             id: "b@2026-10-25", title: "Deep work", start: "09:00", end: "11:00",
-            startsAt: "2026-10-25T09:00:00Z", endsAt: "2026-10-25T11:00:00Z", kind: "work", colour: nil, emoji: nil, tasks: []
+            startsAt: "2026-10-25T09:00:00Z", endsAt: "2026-10-25T11:00:00Z", leave: nil, leaveAt: nil, kind: "work", colour: nil, emoji: nil, tasks: []
         )
         let block = GlanceTimelineEntry(date: Date(), glance: entry)
         XCTAssertEqual(block.relevance?.score, 1)

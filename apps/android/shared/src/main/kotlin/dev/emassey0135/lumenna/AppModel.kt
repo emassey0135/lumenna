@@ -4,7 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.App
+import dev.emassey0135.lumenna.app.Abilities
 import dev.emassey0135.lumenna.app.Capitals
+import dev.emassey0135.lumenna.app.Maps
 import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.Lines
 import dev.emassey0135.lumenna.app.Route
@@ -71,7 +73,17 @@ class AppModel(
         worded.value = app.lines()
         app.send(ShellEvent.Clock(clock))
         app.send(ShellEvent.Capitals(Capitals.SENTENCE))
+        able(files = true, ownAbout = true)
     }
+
+    /**
+     * Tells the app what this device can do that the core cannot know: whether it saves and picks
+     * [files], and whether it shows an About of its own ([ownAbout]), else About is a settings
+     * page. Every Android device keeps backups on a schedule, and opens a place in the maps the
+     * person chose (`geo:`).
+     */
+    fun able(files: Boolean, ownAbout: Boolean) =
+        send(ShellEvent.Abilities(Abilities(files = files, backupFolder = true, ownAbout = ownAbout, maps = Maps.ANDROID)))
 
     // The app's minutes, what is now and what is due, and what another process wrote: only
     // while the app is in front, where they are shown. Away, a tick each minute made a turn
@@ -90,6 +102,11 @@ class AppModel(
      * saves them where they choose, each once. One made while Android has the screens closed waits.
      */
     val files: Flow<SaveFile> = saving.receiveAsFlow()
+
+    private val asked = Channel<dev.emassey0135.lumenna.app.Opening>(Channel.UNLIMITED)
+
+    /** Meetings and places the person asked to open, for the activity in front (`Outside`), each once. */
+    val openings: Flow<dev.emassey0135.lumenna.app.Opening> = asked.receiveAsFlow()
 
     /** What to draw: the view model as the app last left it. */
     val view: StateFlow<ViewModel?> = shown.asStateFlow()
@@ -246,6 +263,7 @@ class AppModel(
             main.postDelayed({ core.release() }, 1500)
         }
         turn.files.forEach { saving.trySend(it) }
+        turn.opening.forEach { asked.trySend(it) }
         turn.said.forEach(core::report)
         described?.invoke(turn.described)
         drawn.value += 1

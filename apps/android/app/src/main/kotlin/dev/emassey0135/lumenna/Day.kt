@@ -228,9 +228,10 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                     FieldKind.TOGGLE -> Flag(field.label, form.value(field.key) == "true") { set(field.key, it.toString()) }
                     else -> {
                         val minutes = field.kind == FieldKind.MINUTES
+                        val number = minutes || field.kind == FieldKind.NUMBER
                         val value = typed[field.key] ?: form.value(field.key)
-                        // The length is read back as it is typed.
-                        val help = if (field.key == "minutes") {
+                        // A length is read back as it is typed.
+                        val help = if (minutes) {
                             value.trim().toUIntOrNull()?.let { durationWords(it).replaceFirstChar(Char::uppercase) } ?: field.hint.ifEmpty { null }
                         } else {
                             field.hint.ifEmpty { null }
@@ -254,7 +255,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                             help?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
                         } else BlockField(
                             field.label, value, field.example, help,
-                            number = minutes,
+                            number = number,
                             prose = isProse(field.key),
                             lines = if (field.kind == FieldKind.LINES) 3 else 1,
                             changed = change,

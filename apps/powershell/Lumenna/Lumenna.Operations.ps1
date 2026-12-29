@@ -35,7 +35,7 @@ $script:Operations = [ordered]@{
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
     'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'When' = 'when'; 'Devices' = 'devices' } }
     'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
-    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Days' = 'days'; 'Location' = 'location'; 'TravelMinutes' = 'travel_minutes'; 'Link' = 'link'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
     'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
     'restore_block_day' = @{ Cmdlet = 'Restore-LumennaBlockDay'; Switch = $null; Title = 'Bring Back a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
     'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
@@ -1251,7 +1251,7 @@ function Set-LumennaBlock {
     Edit a Block
 
     .DESCRIPTION
-    Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.
+    Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.
 
     .PARAMETER Block
     The block's identifier, as the day or the list of blocks names it.
@@ -1265,8 +1265,20 @@ function Set-LumennaBlock {
     .PARAMETER Minutes
     How long it lasts, in minutes.
 
+    .PARAMETER Days
+    For a block with no time of day: how many days it lasts, 1 for an all-day block. 0 gives it back its time of day, as a new time to start does.
+
+    .PARAMETER Location
+    Where it is: a room, an address. `none` for nowhere.
+
+    .PARAMETER TravelMinutes
+    How long it takes to get there, as the person says: kept free before it, with a reminder when to leave. 0 for none.
+
+    .PARAMETER Link
+    The web address that joins a meeting, or a number to call (`tel:+15551234567`). `none` to take it off.
+
     .PARAMETER Date
-    For a block that repeats: the one day whose title, time or length changes, the others staying as they are.
+    For a block that repeats: the one day that changes, the others staying as they are.
 
     .PARAMETER EveryDay
     For a block that repeats: true to change every day it happens.
@@ -1281,7 +1293,7 @@ function Set-LumennaBlock {
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
 
     .NOTES
-    Set-LumennaBlock is the assistant operation edit_block (lum assist edit_block), also found by: rename, time, length, longer, shorter, colour, color, emoji, block.
+    Set-LumennaBlock is the assistant operation edit_block (lum assist edit_block), also found by: rename, time, length, longer, shorter, all day, place, location, travel, link, meeting, colour, color, emoji, block.
 
     .LINK
     Get-LumennaOperation
@@ -1304,6 +1316,22 @@ function Set-LumennaBlock {
         [Parameter()]
         [ValidateRange(0, 2147483647)] [int]
         $Minutes,
+
+        [Parameter()]
+        [string]
+        $Days,
+
+        [Parameter()]
+        [string]
+        $Location,
+
+        [Parameter()]
+        [ValidateRange(0, 2147483647)] [int]
+        $TravelMinutes,
+
+        [Parameter()]
+        [string]
+        $Link,
 
         [Parameter()]
         [string]

@@ -219,9 +219,9 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                 else -> {
                     val value = form.value(field.key)
                     item {
-                        // The length is said in words beside it.
-                        val shown = value.trim().takeIf { field.key == "minutes" }?.toUIntOrNull()?.let { "$value, ${durationWords(it)}" } ?: value
-                        TextFieldButton(field.label, shown, field.example, emoji = field.key == "emoji") { set(field.key, if (field.key == "minutes") it.trim() else it) }
+                        // A length is said in words beside it.
+                        val shown = value.trim().takeIf { field.kind == FieldKind.MINUTES }?.toUIntOrNull()?.let { "$value, ${durationWords(it)}" } ?: value
+                        TextFieldButton(field.label, shown, field.example, emoji = field.key == "emoji") { set(field.key, if (field.kind == FieldKind.MINUTES || field.kind == FieldKind.NUMBER) it.trim() else it) }
                     }
                     // A day or a time has the watch's own picker beside its line, filling it.
                     when (field.kind) {

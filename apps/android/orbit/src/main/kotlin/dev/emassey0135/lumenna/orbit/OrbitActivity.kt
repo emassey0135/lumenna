@@ -105,6 +105,7 @@ class OrbitActivity : ComponentActivity() {
         app.described = ui::turned
         lifecycleScope.launch { core.announcements.collect { ui.announce(it) } }
         lifecycleScope.launch { app.files.collect { saveFile(it) } }
+        lifecycleScope.launch { app.openings.collect { dev.emassey0135.lumenna.Outside.open(this@OrbitActivity, core, it) } }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

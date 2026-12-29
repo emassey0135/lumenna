@@ -623,9 +623,9 @@ struct EditBlockIntent: OperationIntent {
     static let persistentIdentifier = "edit_block"
     static let title: LocalizedStringResource = "Edit a Block"
     static let description: IntentDescription? = IntentDescription(
-        "Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.",
+        "Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.",
         categoryName: "The Day",
-        searchKeywords: ["rename", "time", "length", "longer", "shorter", "colour", "color", "emoji", "block"]
+        searchKeywords: ["rename", "time", "length", "longer", "shorter", "all day", "place", "location", "travel", "link", "meeting", "colour", "color", "emoji", "block"]
     )
 
     /// Any block, as the Blocks list has it, not only a day's: which days change is said beside it.
@@ -637,7 +637,15 @@ struct EditBlockIntent: OperationIntent {
     var at: String?
     @Parameter(title: "Length in Minutes", description: "How long it lasts, in minutes.")
     var minutes: Int?
-    @Parameter(title: "Only on This Day", description: "For a block that repeats: the one day whose title, time or length changes, the others staying as they are.")
+    @Parameter(title: "Lasts, in Days", description: "For a block with no time of day: how many days it lasts, 1 for an all-day block. 0 gives it back its time of day, as a new time to start does.")
+    var days: Int?
+    @Parameter(title: "Place", description: "Where it is: a room, an address. `none` for nowhere.")
+    var location: String?
+    @Parameter(title: "Time to Get There, in Minutes", description: "How long it takes to get there, as the person says: kept free before it, with a reminder when to leave. 0 for none.")
+    var travel_minutes: Int?
+    @Parameter(title: "Link to Join", description: "The web address that joins a meeting, or a number to call (`tel:+15551234567`). `none` to take it off.")
+    var link: String?
+    @Parameter(title: "Only on This Day", description: "For a block that repeats: the one day that changes, the others staying as they are.")
     var date: String?
     @Parameter(title: "Every Day", description: "For a block that repeats: true to change every day it happens.", default: false)
     var every_day: Bool
@@ -654,6 +662,10 @@ struct EditBlockIntent: OperationIntent {
             "title": title.map(ArgumentValue.text),
             "at": at.map(ArgumentValue.text),
             "minutes": minutes.map { .number(Int64($0)) },
+            "days": days.map { .number(Int64($0)) },
+            "location": location.map(ArgumentValue.text),
+            "travel_minutes": travel_minutes.map { .number(Int64($0)) },
+            "link": link.map(ArgumentValue.text),
             "date": date.map(ArgumentValue.text),
             "every_day": every_day ? .flag(true) : nil,
             "colour": colour.map(ArgumentValue.text),

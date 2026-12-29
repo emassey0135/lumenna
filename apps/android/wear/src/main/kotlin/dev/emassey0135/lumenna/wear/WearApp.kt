@@ -287,8 +287,10 @@ fun WearApp(
     // Import; backups kept on a schedule in its own storage (`backUpIfDue`), with Back up now; and
     // no About of its own, so About is a settings page.
     LaunchedEffect(core) {
-        core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Abilities(dev.emassey0135.lumenna.app.Abilities(files = false, backupFolder = true, ownAbout = false)))
+        core.app.able(files = false, ownAbout = false)
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(core) { core.app.openings.collect { openFromWatch(context, core, it) } }
     // What changes say, one at a time and in turn, each held long enough to be heard: set as
     // they came, each overwrote the one before before TalkBack had said it.
     var said by remember { mutableStateOf<Said?>(null) }

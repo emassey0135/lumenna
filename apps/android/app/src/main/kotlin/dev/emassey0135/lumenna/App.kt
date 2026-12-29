@@ -288,8 +288,10 @@ fun LumennaApp(
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     LaunchedEffect(core) {
-        core.app.send(ShellEvent.Abilities(dev.emassey0135.lumenna.app.Abilities(files = true, backupFolder = true, ownAbout = false)))
+        core.app.able(files = true, ownAbout = false)
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
 
     // The core's sentence for each change, said politely: a snackbar is a live region, and
     // Material gives it the time the person's accessibility settings ask for. A newer one takes

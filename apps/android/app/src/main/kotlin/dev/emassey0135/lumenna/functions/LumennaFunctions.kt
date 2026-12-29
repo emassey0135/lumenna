@@ -305,7 +305,7 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("remove_reminder", Assistant.text("reminder", reminder)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
-    @AppFunctionInstruction("Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's.")
+    @AppFunctionInstruction("Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.")
     suspend fun editBlock(
         @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
         block: String,
@@ -315,7 +315,15 @@ abstract class LumennaFunctions : AppFunctionService() {
         at: String? = null,
         @AppFunctionInstruction("How long it lasts, in minutes.")
         minutes: Int? = null,
-        @AppFunctionInstruction("For a block that repeats: the one day whose title, time or length changes, the others staying as they are.")
+        @AppFunctionInstruction("For a block with no time of day: how many days it lasts, 1 for an all-day block. 0 gives it back its time of day, as a new time to start does.")
+        days: Int? = null,
+        @AppFunctionInstruction("Where it is: a room, an address. `none` for nowhere.")
+        location: String? = null,
+        @AppFunctionInstruction("How long it takes to get there, as the person says: kept free before it, with a reminder when to leave. 0 for none.")
+        travel_minutes: Int? = null,
+        @AppFunctionInstruction("The web address that joins a meeting, or a number to call (`tel:+15551234567`). `none` to take it off.")
+        link: String? = null,
+        @AppFunctionInstruction("For a block that repeats: the one day that changes, the others staying as they are.")
         date: String? = null,
         @AppFunctionInstruction("For a block that repeats: true to change every day it happens.")
         every_day: Boolean? = null,
@@ -324,7 +332,7 @@ abstract class LumennaFunctions : AppFunctionService() {
         @AppFunctionInstruction("One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
         emoji: String? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("at", at), Assistant.number("minutes", minutes), Assistant.text("date", date), Assistant.flag("every_day", every_day), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("at", at), Assistant.number("minutes", minutes), Assistant.number("days", days), Assistant.text("location", location), Assistant.number("travel_minutes", travel_minutes), Assistant.text("link", link), Assistant.text("date", date), Assistant.flag("every_day", every_day), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Cancels one day of a block that repeats, every other day staying as it is. `restore_block_day` brings it back.")

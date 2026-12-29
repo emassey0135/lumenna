@@ -46,12 +46,14 @@ final class AppModel {
         app.send(event: .pairingAs(called: AppModel.thisDevice, nearby: true))
         // What settings depend on here: the iPhone and iPad save and pick files and keep their
         // scheduled backups in a folder beside the profile; the watch does neither. Neither has
-        // an About of its own, so About is a settings page. The Mac says nothing: it does all of
-        // it, and has its About box.
-        #if os(iOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false)))
-        #elseif os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false)))
+        // an About of its own, so About is a settings page. The Mac does all of
+        // it, and has its About box. Each opens a block's place in Apple's Maps.
+        #if os(watchOS)
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, maps: .apple)))
+        #elseif os(macOS)
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, maps: .apple)))
+        #else
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, maps: .apple)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {
@@ -181,6 +183,7 @@ final class AppModel {
         // Said after the screens have drawn and moved focus, queued behind what VoiceOver is
         // saying, so neither cuts the other off.
         for said in turn.said { Announcer.say(said) }
+        for opening in turn.opening { Outside.open(opening) }
         #if os(macOS)
         // What the person chose for opening at login: the system's to do, and the app told how
         // it went, which it says.

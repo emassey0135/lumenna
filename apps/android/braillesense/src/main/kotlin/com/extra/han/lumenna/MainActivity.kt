@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity(), Host {
         shown.drawn = { screen.text = it }
         lifecycleScope.launch { opened.announcements.collect { shown.announce(it) } }
         lifecycleScope.launch { opened.app.files.collect(::saveFile) }
+        lifecycleScope.launch { opened.app.openings.collect { dev.emassey0135.lumenna.Outside.open(this@MainActivity, opened, it) } }
         handle(Launching.unanswered(intent, savedInstanceState))
     }
 

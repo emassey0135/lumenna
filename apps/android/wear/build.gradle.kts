@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.wear.complications.data.source)
     // A running timer as an Ongoing Activity over its notification (`WearApplication.ongoing`).
     implementation(libs.wear.ongoing)
+    // A meeting or a map opened on the phone, a watch having no browser (`Outside.kt`).
+    implementation(libs.wear.remote.interactions)
     implementation(libs.androidx.core)
 
     androidTestImplementation(bom)

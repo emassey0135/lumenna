@@ -14,7 +14,12 @@ import dev.emassey0135.lumenna.app.Side
 
 /** A block as the tests add one, the rest as a new block's form leaves it: BoltFFI's records have no defaults. */
 fun newBlock(title: String, at: String, minutes: UInt, date: String?, kind: String, repeat: String?) =
-    NewBlock(title, at, minutes, date, kind, repeat, null, null, null, null, null, null, null, null, null, null)
+    NewBlock(
+        title = title, at = at, minutes = minutes, date = date, kind = kind, repeat = repeat,
+        days = null, dayMinutes = null, location = null, travelMinutes = null, link = null,
+        notes = null, acceptsTasks = null, countsCapacity = null, anchored = null, minMinutes = null,
+        taskFilter = null, until = null, colour = null, hours = null, emoji = null,
+    )
 
 /** No pins: the day proposed as it stands. */
 val noPins = ReplanPins(emptyList(), emptyList(), emptyList(), emptyList())

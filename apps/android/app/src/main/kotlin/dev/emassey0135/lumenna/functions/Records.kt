@@ -145,8 +145,8 @@ data class DayCancelled(
     val title: String,
     /** The day of it that was cancelled, as an ISO date: what Bring Back a Day of a Block takes. */
     val date: String,
-    /** When it would start, `HH:MM`. */
-    val start: String,
+    /** When it would start, `HH:MM`; none for one with no time of day. */
+    val start: String?,
 )
 
 /** A block on a day. */
@@ -156,12 +156,20 @@ data class DayBlock(
     val id: String,
     /** Its name. */
     val title: String,
-    /** The day it starts on, as an ISO date: the day shown, but for one of last night's still under way today. */
+    /** The day it starts on, as an ISO date: the day shown, but for one of last night's still under way today, or one of several days begun before it. */
     val date: String,
-    /** When it starts, `HH:MM`. */
-    val start: String,
-    /** When it ends, `HH:MM`. */
-    val end: String,
+    /** When it starts, `HH:MM`; none for one with no time of day. */
+    val start: String?,
+    /** When it ends, `HH:MM`; none for one with no time of day. */
+    val end: String?,
+    /** How many days one with no time of day lasts; none for one with a time. */
+    val days: Int?,
+    /** Where it is, when it says. */
+    val location: String?,
+    /** How long it takes to get there, in minutes, when it says. */
+    val travelMinutes: Int?,
+    /** What joins it, a web address or a number to call, when it has one. */
+    val link: String?,
     /** How long it is, in minutes. */
     val minutes: Int,
     /** `work`, `break` or `event`. */

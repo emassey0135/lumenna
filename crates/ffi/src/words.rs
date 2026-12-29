@@ -42,6 +42,13 @@ pub fn reminder_line(reminder: ReminderView, locale: Arc<dyn crate::Locale>) -> 
     lumenna_app::speech::reminder_line(&reminder, &lumenna_app::speech::Spoken(crate::Formatted(locale)))
 }
 
+/// When a block runs, in this device's clock: "9:00 AM to 11:00 AM", or "All day" for one with no
+/// time of day. For what shows a block without the app's screens (App Intents).
+#[export]
+pub fn block_span(start: Option<String>, end: Option<String>, locale: Arc<dyn crate::Locale>) -> String {
+    lumenna_app::speech::span(start.as_deref(), end.as_deref(), &lumenna_app::speech::Spoken(crate::Formatted(locale)))
+}
+
 /// What identifies a sidebar row of this kind, as the app names its row in hand.
 #[export]
 pub fn sidebar_key(kind: SidebarKind) -> String {

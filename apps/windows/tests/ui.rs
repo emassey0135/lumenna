@@ -803,8 +803,8 @@ fn a_new_block_with_no_time_of_day_asks_how_many_days() {
     assert!(app.says(|s| s.starts_with("Added")), "{}", app.status());
     let day = app.store().plan(None).unwrap();
     assert_eq!((day.blocks[0].days, day.blocks[0].location.as_deref()), (Some(3), Some("Smith Hall")));
-    app.post(&["cmd:142", "home", "down"]);
-    assert!(app.focus().contains("All day, Conference, day 1 of 3"), "{}", app.focus());
+    app.post(&["cmd:142", "home"]);
+    assert!(app.focus().contains("Conference, today, 3 days, at Smith Hall"), "{}", app.focus());
 }
 
 #[test]

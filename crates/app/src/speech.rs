@@ -230,7 +230,7 @@ pub fn task_state(task: &TaskDetail) -> String {
 
 /// When a block runs, as a line starts with it: "9:00 AM to 11:00 AM", or "All day" for one with
 /// no time of day.
-fn span(start: Option<&str>, end: Option<&str>, clock: &dyn Clock) -> String {
+pub fn span(start: Option<&str>, end: Option<&str>, clock: &dyn Clock) -> String {
     match (start, end) {
         (Some(start), Some(end)) => format!("{} to {}", clock.time(start), clock.time(end)),
         _ => sentence(lumenna_records::words::all_day()),

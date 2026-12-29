@@ -515,26 +515,29 @@ struct BlockEntity: AppEntity {
     @Property(title: "Ends") var end: Date?
     /// Its times as the core sends them, and the core's details: its length, its kind, now,
     /// the tasks in it.
-    let times: (start: String, end: String)
+    let times: String
     let details: [String]
 
     init(_ block: LumennaApp.PlanBlock) {
         id = block.id
         series = block.series
-        times = (block.start, block.end)
+        times = LumennaApp.blockSpan(start: block.start, end: block.end, locale: Writing())
         details = block.details
         title = block.title
         // The day it starts here, which is not the one shown for one of last night's, nor always
         // the one its identifier names, the series' own by the clock it is held to.
-        let start = moment(block.date, block.start)
+        let start = moment(block.date, block.start ?? "00:00")
         self.start = start
-        // Its end is its start plus its minutes, across a change of clocks too.
-        end = start.map { $0.addingTimeInterval(TimeInterval(block.durationMins) * 60) }
+        // Its end is its start plus its minutes, across a change of clocks too; one with no time of
+        // day ends with its last day.
+        end = start.flatMap { start in
+            guard let days = block.days else { return start.addingTimeInterval(TimeInterval(block.durationMins) * 60) }
+            return Calendar.current.date(byAdding: .day, value: Int(days), to: start)
+        }
     }
 
     var displayRepresentation: DisplayRepresentation {
-        let when = "\(Clock.time(times.start)) – \(Clock.time(times.end))"
-        return DisplayRepresentation(title: "\(title)", subtitle: "\(([when] + details).joined(separator: ", "))")
+        DisplayRepresentation(title: "\(title)", subtitle: "\(([times] + details).joined(separator: ", "))")
     }
 }
 
