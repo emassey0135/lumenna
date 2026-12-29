@@ -2799,8 +2799,8 @@ fn a_letter_for_a_place_runs_the_places_own_command_and_says_what_it_does() {
 fn a_letter_that_runs_nothing_here_says_so() {
     let mut app = App::new();
     app.add("Buy milk");
-    let shell = app.send(Event::Letter("k".to_owned()));
-    assert_eq!(said(&shell), ["Nothing here runs on k."]);
+    let shell = app.send(Event::Letter("d".to_owned()));
+    assert_eq!(said(&shell), ["Nothing here runs on d."]);
 }
 
 #[test]
@@ -5855,4 +5855,38 @@ fn a_link_runs_a_command_only_with_this_devices_token() {
     assert_eq!(title_of(&app).len(), 2, "the old one is out");
     lumenna.set_setting("links", "off").unwrap();
     assert!(token(&lumenna).is_err());
+}
+
+#[test]
+fn a_copy_is_in_hand_once_made_whatever_it_is_of() {
+    let mut app = App::new();
+    app.add("Pack for a trip");
+    let original = app.id_of("Pack for a trip");
+    let shell = app.send(Event::Key("duplicate".to_owned()));
+    assert_eq!(said(&shell), ["Duplicated Pack for a trip"]);
+    assert_eq!(app.titles(), ["Pack for a trip", "Pack for a trip"]);
+    assert_eq!(app.items().iter().position(|item| Some(&item.key) == app.view().focus.as_ref()), Some(1), "right after the original");
+    assert_ne!(app.view().focus, Some(original));
+
+    // A block, on its day: the copy that follows it.
+    block(&mut app, "Focus", "9am", "tomorrow", Some("every day"));
+    app.send(Event::Open(Place::Today));
+    app.send(Event::Day(lumenna_app::DayMove::Next));
+    let focus = day_keys(&app).into_iter().find(|key| key.starts_with("block:")).unwrap();
+    app.send(Event::Focus(focus.clone()));
+    let shell = app.send(Event::Letter("k".to_owned()));
+    assert_eq!(said(&shell), ["Duplicated block Focus"]);
+    let held = app.view().focus.unwrap();
+    assert!(held.starts_with("block:") && held != focus, "{held}");
+
+    // A project, from the sidebar: on to the copy, in hand there.
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().add_project("Trip", None).unwrap();
+    app.session.tick();
+    let key = sidebar_key(&app, "Trip");
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, key.clone()));
+    app.send(Event::Key("duplicate".to_owned()));
+    assert_eq!(app.view().sidebar.iter().filter(|entry| entry.title == "Trip").count(), 2);
+    let held = app.view().sidebar_held.focus.unwrap();
+    assert_ne!(held, key);
+    assert!(app.view().sidebar.iter().any(|entry| entry.key == held && entry.title == "Trip"));
 }

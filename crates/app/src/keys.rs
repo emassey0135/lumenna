@@ -143,6 +143,7 @@ pub fn what_runs(id: &str) -> Runs {
         "move-to-top" => Runs::Row(&[K::MoveToTopLevel]),
         "wait-for" => Runs::Row(&[K::WaitFor]),
         "stop-waiting" => Runs::Row(&[K::StopWaiting]),
+        "duplicate" => Runs::Row(&[K::Duplicate]),
         "reconsider" => Runs::Row(&[K::Reconsider]),
         "mark-reviewed" => Runs::Row(&[K::MarkReviewed]),
         "trash-task" => Runs::Row(&[K::Delete]),
@@ -252,6 +253,7 @@ pub const COMMANDS: &[Command] = &[
     command("move-to-top", "Move to Top Level", false),
     command("wait-for", "Wait For", true),
     command("stop-waiting", "Stop Waiting", false),
+    command("duplicate", "Duplicate", false),
     command("reconsider", "Reconsider", true),
     command("mark-reviewed", "Mark Reviewed", false),
     command("trash-task", "Move to Trash", false),
@@ -324,7 +326,7 @@ pub const MENUS: &[Menu] = &[
         group: Group::Task,
         items: &[
             "mark-done", "open-task", "save-task", SEPARATOR, "put-in-block", "move-to-project", "move-to-section", "make-subtask", "move-to-top",
-            "wait-for", SEPARATOR, "reconsider", "mark-reviewed", SEPARATOR, "trash-task", "restore-task", "erase-task", "erase-permanently",
+            "wait-for", SEPARATOR, "duplicate", SEPARATOR, "reconsider", "mark-reviewed", SEPARATOR, "trash-task", "restore-task", "erase-task", "erase-permanently",
         ],
     },
     Menu {

@@ -251,6 +251,20 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("move_task", Assistant.text("id", id), Assistant.text("parent", parent), Assistant.text("project", project), Assistant.flag("top", top), Assistant.text("section", section)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on.")
+    suspend fun duplicate(
+        @AppFunctionInstruction("A task, by identifier. Give one of a task, a project and a block.")
+        task: String? = null,
+        @AppFunctionInstruction("A project, by name. Give one of a task, a project and a block.")
+        project: String? = null,
+        @AppFunctionInstruction("A block, by identifier. Give one of a task, a project and a block.")
+        block: String? = null,
+        @AppFunctionInstruction("Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out.")
+        date: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("duplicate", Assistant.text("task", task), Assistant.text("project", project), Assistant.text("block", block), Assistant.text("date", date)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Adds a section to a project, after its others: a heading its tasks can sit under.")
     suspend fun addSection(
         @AppFunctionInstruction("The project, by name.")

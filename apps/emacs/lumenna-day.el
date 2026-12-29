@@ -338,6 +338,7 @@ Refused, the core's reason is said and a field asked for again."
    ("N" (kinds "end_now") lumenna-act-end-now)
    ("+" (kinds "extend") lumenna-act-extend)
    ("f" (kinds "carry_forward" "carry_rest") lumenna-act-carry)
+   ("D" (command "duplicate") lumenna-act-duplicate)
    ("d" (kinds "delete" "unassign") lumenna-act-delete))
   (:a_task_in_a_block
    ("RET" :the_task_itself lumenna-activate)
@@ -353,6 +354,7 @@ Refused, the core's reason is said and a field asked for again."
   (:block_at_point
    ("e" (kinds "edit") lumenna-act-edit)
    ("R" (kinds "reminders") lumenna-act-reminders)
+   ("D" (command "duplicate") lumenna-act-duplicate)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (provide 'lumenna-day)

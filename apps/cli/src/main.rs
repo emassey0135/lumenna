@@ -681,6 +681,12 @@ pub(crate) enum TaskCommand {
         yes: bool,
     },
 
+    /// Copy a task with its subtasks, right after it, nothing in the copy done or worked on.
+    Duplicate {
+        /// A row number from the last listing, or an identifier.
+        id: String,
+    },
+
     /// Move a task to another project, parent, or the top level.
     Move {
         /// A row number from the last listing, or an identifier.
@@ -769,6 +775,12 @@ pub(crate) enum ProjectCommand {
         /// Trash its tasks with it without asking.
         #[arg(long, conflicts_with = "keep_tasks")]
         yes: bool,
+    },
+    /// Copy a project with its sections, its tasks and the projects inside it.
+    Duplicate {
+        /// The project to copy.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        name: String,
     },
     /// Fold one project into another, for two of one name made on two devices.
     ///
@@ -1164,6 +1176,15 @@ pub(crate) enum BlockCommand {
     },
     /// List block series.
     List,
+    /// Copy a block: every day of it still to come, or, of a day `lum plan` lists or --date names,
+    /// that day alone, once. The copy starts as the original ends.
+    Duplicate {
+        /// A row number from `lum block list` or `lum plan`, or an identifier.
+        id: String,
+        /// Copy only the occurrence on this day.
+        #[arg(long)]
+        date: Option<String>,
+    },
     /// Show one block series: when, how long, what kind, and how it repeats.
     Show {
         /// A row number from `lum block list` or `lum plan`, or an identifier.
@@ -1628,6 +1649,9 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 let path = output.as_ref().map(|path| path.display().to_string());
                 Response::new(durability::replacing(profile.share_block(&target, *notes, path, *force))?)
             }
+            BlockCommand::Duplicate { id, date } => {
+                Response::new(profile.duplicate_block(&profile.row(id, "block")?, date.clone())?)
+            }
             BlockCommand::Zone { id, zone } => Response::new(profile.set_block_zone(&profile.row(id, "block")?, Some(zone.clone()))?),
             BlockCommand::Rm { id, yes } => {
                 let id = profile.row(id, "block")?;
@@ -1895,6 +1919,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         TaskCommand::History { id: input } => Response::new(profile.task_history(&id(input)?)?),
         TaskCommand::Reconsider { id: input, answer } => Response::new(profile.reconsider(&id(input)?, answer)?),
         TaskCommand::Restore { id: input } => Response::new(profile.restore_task(&id(input)?)?),
+        TaskCommand::Duplicate { id: input } => Response::new(profile.duplicate_task(&id(input)?)?),
         TaskCommand::Zone { id: input, zone } => Response::new(profile.set_task_zone(&id(input)?, Some(zone.clone()))?),
         TaskCommand::Erase { id: input, permanently: false, yes } => {
             let id = id(input)?;
@@ -1951,6 +1976,7 @@ fn project(profile: &Profile, command: &ProjectCommand) -> Result<Response> {
             }
             profile.move_project(name, parent.clone())?
         }
+        ProjectCommand::Duplicate { name } => profile.duplicate_project(name)?,
         ProjectCommand::Merge { from, into } => profile.merge_projects(from, into)?,
         ProjectCommand::Order { name, direction } => {
             profile.reorder_project(name, (*direction).into())?

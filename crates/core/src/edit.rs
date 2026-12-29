@@ -99,6 +99,10 @@ pub enum EditError {
     #[error("that task is in the trash")]
     Trashed,
 
+    /// The Inbox was to be copied, and there is one.
+    #[error("there is one Inbox, and no copy of it can be made")]
+    OneInbox,
+
     /// Only a sitting not yet started can be skipped: one worked on happened.
     #[error("only a sitting not yet started can be skipped")]
     NotSkippable,
@@ -186,7 +190,7 @@ pub struct Transition<T> {
 }
 
 impl<T> Transition<T> {
-    fn created(after: T) -> Self {
+    pub(crate) fn created(after: T) -> Self {
         Self { before: None, after: Some(after) }
     }
 
@@ -799,7 +803,7 @@ fn leave_occurrence(builder: &mut Builder, snapshot: &Snapshot, task: &Task) {
 ///
 /// Walks with a visited set, so an unrepaired parent cycle yields a finite list
 /// rather than hanging the caller.
-fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
+pub(crate) fn descendants(snapshot: &Snapshot, root: TaskId) -> Vec<&Task> {
     descendants_until(snapshot, root, |_| false)
 }
 

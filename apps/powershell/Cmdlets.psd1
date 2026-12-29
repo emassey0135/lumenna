@@ -33,6 +33,7 @@
     erase_everything_deleted = @{ Cmdlet = 'Clear-LumennaTrash' }
     restore_task             = @{ Cmdlet = 'Restore-LumennaTask' }
     move_task                = @{ Cmdlet = 'Move-LumennaTask' }
+    duplicate                = @{ Cmdlet = 'Copy-LumennaItem' }
     add_section              = @{ Cmdlet = 'Add-LumennaSection' }
     edit_project             = @{ Cmdlet = 'Set-LumennaProject' }
     add_reminder             = @{ Cmdlet = 'Add-LumennaReminder' }

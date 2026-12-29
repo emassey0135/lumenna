@@ -35,6 +35,10 @@ writes nothing, so every rule is testable against plain structs.
 - Every operation returns `Edit::nothing()` when nothing differs, so the undo stack does not
   fill with entries that appear to do nothing.
 
+- **What a copy leaves behind is one list** (`core::copy`, `Contents::gathered`): what became of a
+  record (completions, sittings, when it was reviewed or kept) and where it came from. A field added
+  to the model that says such a thing is cleared there; one that is part of how it is set up is not.
+
 ## Records from somewhere else
 
 `core::external` takes in what a calendar, a feed or an employer's tool holds, and is the one way

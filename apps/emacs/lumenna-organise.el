@@ -184,6 +184,7 @@ A filter is kept as typed, so \"today\" means today whenever it is opened.
    ("C" (kinds "colour") lumenna-act-colour)
    ("E" (kinds "emoji") lumenna-act-emoji)
    ("F" (kinds "fields") lumenna-act-fields)
+   ("D" (command "duplicate") lumenna-act-duplicate)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (lumenna-define-keys lumenna-labels-mode

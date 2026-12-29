@@ -290,6 +290,9 @@ const REMINDED_TASK: Param = Param("task", "Task", K::Task, true, "The task's id
 const REMINDED_BLOCK: Param = Param("block", "Block", K::Series, true, "The block's identifier, for a block's reminders, which are every day's. Give this or `task`, not both.");
 const REMINDER: Param = Param("reminder", "Reminder", K::Reminder, false, "The identifier of a task's or a block's own reminder, whole, as `list_reminders` gives it.");
 const BLOCK: Param = Param("block", "Block", K::Series, false, "The block's identifier, as the day or the list of blocks names it.");
+const COPIED_TASK: Param = Param("task", "Task", K::Task, true, "A task, by identifier. Give one of a task, a project and a block.");
+const COPIED_PROJECT: Param = Param("project", "Project", K::Project, true, "A project, by name. Give one of a task, a project and a block.");
+const COPIED_BLOCK: Param = Param("block", "Block", K::Series, true, "A block, by identifier. Give one of a task, a project and a block.");
 const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only once the person has said yes to the question this asks without it.");
 
 const OPERATIONS: &[Op] = &[
@@ -365,6 +368,12 @@ const OPERATIONS: &[Op] = &[
         Param("top", "A Task of Its Own", K::Flag, true, "True to make it a task of its own again, under no other."),
         Param("section", "Section", K::Text, true, "A section of its project to put it under, by name (Project/Section for another project's), or `none` to take it out of the one it is under."),
     ], "Makes a task a subtask of another, moves it to a project or under a section of one, or makes it a task of its own."),
+    write("duplicate", "Duplicate a Task, Project or Block", C::Tasks, &["copy", "duplicate", "again"], &[
+        COPIED_TASK,
+        COPIED_PROJECT,
+        COPIED_BLOCK,
+        Param("date", "Day", K::Date, true, "Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out."),
+    ], "Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on."),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),

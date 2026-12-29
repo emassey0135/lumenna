@@ -450,6 +450,32 @@ impl Lumenna {
         })
     }
 
+    /// Copies a block, the copy starting as the original ends. Named by its series it is copied
+    /// with every day still to come; of `date`, or named by one day (`<series>@<date>`), only that
+    /// day, as a block of its own that happens once.
+    ///
+    /// # Errors
+    ///
+    /// If no block matches `id`, or it does not happen that day.
+    pub fn duplicate_block(&self, id: &str, date: Option<String>) -> Result<Change> {
+        let now = ZonedDateTime::now();
+        let date = date.or_else(|| id.split_once('@').map(|(_, day)| day.to_owned()));
+        self.told(|store| {
+            store.load_all_years()?;
+            let snapshot = repaired(store);
+            let series = resolve::series_id(&snapshot, id)?;
+            let change = match &date {
+                Some(date) => {
+                    let day = resolve::date(Some(date), &now, snapshot.settings.week_start)?;
+                    let of = snapshot.series.get(&series).ok_or(EditError::NotFound { kind: "block" })?;
+                    lumenna_core::copy::duplicate_day(&snapshot, of.reference(day), &now)?
+                }
+                None => lumenna_core::copy::duplicate_block(&snapshot, series, &now)?,
+            };
+            record(store, &change)
+        })
+    }
+
     /// Puts a task into a block for one sitting. `date` picks the day of a repeating
     /// block, today when absent; `minutes` is how long the sitting is meant to take.
     ///

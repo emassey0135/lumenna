@@ -329,6 +329,7 @@ test("a task row's menu offers the core's actions, in order, and runs them after
     "Wait for",
     "Energy",
     "Reminders",
+    "Duplicate",
     "Move to trash",
   ]);
   await axe(page);

@@ -60,6 +60,7 @@ const MNEMONICS: &[(&str, char)] = &[
     ("make-subtask", 'u'),
     ("move-to-top", 'T'),
     ("wait-for", 'W'),
+    ("duplicate", 'l'),
     ("reconsider", 'c'),
     ("mark-reviewed", 'v'),
     ("trash-task", 'r'),

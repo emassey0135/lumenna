@@ -166,6 +166,10 @@ A buffer that shows it already is shown again."
 (lumenna-define-command lumenna-act-wait-for "wait-for"
   "Say the task at point cannot start until another is done.")
 ;; One Stop Waiting per task waited for: the row's own, so the person chooses.
+(lumenna-define-command lumenna-act-duplicate "duplicate"
+  "Copy the row at point right after it, nothing in the copy done or worked on.
+A task with its subtasks, a project with everything in it, a block: of a day,
+that day's alone.")
 (lumenna-define-action lumenna-act-stop-waiting ("stop_waiting")
   "Stop the task at point waiting for one it waits for.")
 
@@ -564,6 +568,7 @@ Each heading folds its totals (TAB); a total has no actions.
    ("w" (command "wait-for") lumenna-act-wait-for)
    ("W" (command "stop-waiting") lumenna-act-stop-waiting)
    ("R" (kinds "reminders") lumenna-act-reminders)
+   ("D" (command "duplicate") lumenna-act-duplicate)
    ("d" (command "trash-task") lumenna-act-delete))
   (:this_list
    ("a" :add_task lumenna-add)
@@ -581,6 +586,7 @@ Each heading folds its totals (TAB); a total has no actions.
    ("w" (command "wait-for") lumenna-act-wait-for)
    ("W" (command "stop-waiting") lumenna-act-stop-waiting)
    ("R" (kinds "reminders") lumenna-act-reminders)
+   ("D" (command "duplicate") lumenna-act-duplicate)
    ("d" (kinds "delete" "delete_for_good") lumenna-task-delete)))
 
 (lumenna-define-keys lumenna-upcoming-mode

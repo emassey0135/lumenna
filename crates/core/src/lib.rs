@@ -10,6 +10,7 @@
 //! Where a decision looks arbitrary, the reasoning is recorded next to the code.
 
 pub mod colour;
+pub mod copy;
 pub mod custom;
 pub mod edit;
 pub mod energy;

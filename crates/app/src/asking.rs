@@ -126,7 +126,7 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
     match &open.purpose {
         Purpose::NewFilter(Some(_)) => named(filter, change.affected.filters.first()?),
         Purpose::Action(action) => match (action.subject, action.kind) {
-            (Subject::Project, ActionKind::New | ActionKind::NewInside) => named(project, change.affected.projects.first()?),
+            (Subject::Project, ActionKind::New | ActionKind::NewInside | ActionKind::Duplicate) => named(project, change.affected.projects.first()?),
             (Subject::Label, ActionKind::New) => named(label, change.affected.labels.first()?),
             (Subject::Project, ActionKind::Rename) => named(project, &action.target),
             (Subject::Label, ActionKind::Rename) => named(label, &action.target),
@@ -486,6 +486,10 @@ impl Lumenna {
                     // making, recolouring) is not opening it.
                     model.follow(place);
                 }
+                // A copy of a block is what is worked on next, as a block made in its form is.
+                if open.action().is_some_and(|action| action.kind == ActionKind::Duplicate) {
+                    model.hold_block(change);
+                }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);
             }
             // Dealt with: off the list now, and not before, so a failure leaves it there.
@@ -511,17 +515,10 @@ impl Lumenna {
                 }
             }
             For::Block => {
-                let made = change.affected.blocks.first();
                 if model.block_form.as_ref().is_some_and(|form| form.is_saving(number)) {
-                    model.saved_block(made);
+                    model.saved_block(change.affected.blocks.first());
                 }
-                // What it made, or changed, is in hand: a new series under its first day.
-                let key = made.and_then(|series| {
-                    model.rows()?.shown.into_iter().map(|(key, _)| key).find(|key| key.strip_prefix("block:").unwrap_or(key).split('@').next() == Some(series.as_str()))
-                });
-                if let Some(key) = key {
-                    model.hold(&key);
-                }
+                model.hold_block(change);
             }
             For::Nothing | For::Proposal => {}
         }

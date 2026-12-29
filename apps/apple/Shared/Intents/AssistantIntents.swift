@@ -21,7 +21,7 @@ let assistantIntents: [any OperationIntent.Type] = [
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
-    MoveTaskIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
+    MoveTaskIntent.self, DuplicateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
     RemoveReminderIntent.self, EditBlockIntent.self, CancelBlockDayIntent.self, RestoreBlockDayIntent.self, AssignIntent.self,
     UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
@@ -309,6 +309,36 @@ struct MoveTaskIntent: OperationIntent {
             "section": section.map { .text($0) },
         ])
         return .result(value: store.entity(changed.task), dialog: IntentDialog(said: changed.said))
+    }
+}
+
+struct DuplicateIntent: OperationIntent {
+    static let persistentIdentifier = "duplicate"
+    static let title: LocalizedStringResource = "Duplicate a Task, Project or Block"
+    static let description: IntentDescription? = IntentDescription(
+        "Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on.",
+        categoryName: "Tasks",
+        searchKeywords: ["copy", "duplicate", "again"]
+    )
+
+    @Parameter(title: "Task", description: "A task, by identifier. Give one of a task, a project and a block.")
+    var task: TaskEntity?
+    @Parameter(title: "Project", description: "A project, by name. Give one of a task, a project and a block.")
+    var project: ProjectEntity?
+    @Parameter(title: "Block", description: "A block, by identifier. Give one of a task, a project and a block.")
+    var block: BlockSeriesEntity?
+    @Parameter(title: "Day", description: "Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out.")
+    var date: String?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "task": task.map { .text($0.id) },
+            "project": project.map { .text($0.name) },
+            "block": block.map { .text($0.series) },
+            "date": date.map(ArgumentValue.text),
+        ]))
     }
 }
 

@@ -437,6 +437,17 @@ impl Screen {
         true
     }
 
+    /// Puts the block `change` made, or changed, in hand where it is shown: a new series under its
+    /// first day.
+    pub(crate) fn hold_block(&mut self, change: &lumenna_records::Change) {
+        let key = change.affected.blocks.first().and_then(|series| {
+            self.rows()?.shown.into_iter().map(|(key, _)| key).find(|key| key.strip_prefix("block:").unwrap_or(key).split('@').next() == Some(series.as_str()))
+        });
+        if let Some(key) = key {
+            self.hold(&key);
+        }
+    }
+
     /// Puts the task `id` in hand where it is listed: among the tasks, else in its project (one
     /// not started yet), the history (one done) or the trash. What hides it there, a filter kept
     /// or a task folded over it, is taken away. False where none lists it, or no such task is.

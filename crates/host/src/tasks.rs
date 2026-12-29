@@ -562,6 +562,24 @@ impl Lumenna {
         })
     }
 
+    /// Copies a task with its subtasks, right after it, nothing in the copy done or worked on.
+    ///
+    /// # Errors
+    ///
+    /// If no task matches `id`, or it is in the trash.
+    pub fn duplicate_task(&self, id: &str) -> Result<Change> {
+        let now = ZonedDateTime::now();
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let change = lumenna_core::copy::duplicate_task(&snapshot, resolve::task_id(&snapshot, id)?, &now)?;
+            let mut made = record(store, &change)?;
+            let after = repaired(store);
+            let copy = made.affected.tasks.first().and_then(|id| after.tasks.get(&id.parse().ok()?));
+            made.task = copy.map(|task| TaskDetail::of(task, &after, &now));
+            Ok(made)
+        })
+    }
+
     /// Takes a task back out of the trash.
     ///
     /// # Errors

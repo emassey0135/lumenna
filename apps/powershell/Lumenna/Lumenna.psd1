@@ -36,6 +36,7 @@
         'Clear-LumennaTrash'
         'Restore-LumennaTask'
         'Move-LumennaTask'
+        'Copy-LumennaItem'
         'Add-LumennaSection'
         'Set-LumennaProject'
         'Add-LumennaReminder'

@@ -4,7 +4,7 @@
 
 use lumenna_records::assistant::{Argument, ArgumentValue, Assisted, ParameterKind, operation};
 use lumenna_records::automation::{self, Automated, AutomationChoice, AutomationGiven};
-use lumenna_records::{ActionKind, BlockEdit, BlockScope, LumennaError, MoveTarget, Question, Result, TaskEdit};
+use lumenna_records::{ActionKind, BlockEdit, BlockScope, LumennaError, MoveTarget, Question, Result, Subject, TaskEdit};
 
 use crate::Lumenna;
 
@@ -45,6 +45,16 @@ impl Given {
         match (self.said("task")?, self.said("block")?) {
             (Some(_), Some(_)) => Err(LumennaError::new("say a task or a block, not both")),
             (task, block) => Ok(task.or(block)),
+        }
+    }
+
+    /// What is to be copied: a task, a project or a block, the one given.
+    fn copied(&mut self) -> Result<(Subject, String)> {
+        let given = [(Subject::Task, self.said("task")?), (Subject::Project, self.said("project")?), (Subject::Series, self.said("block")?)];
+        let mut given = given.into_iter().filter_map(|(subject, id)| Some((subject, id?)));
+        match (given.next(), given.next()) {
+            (Some(one), None) => Ok(one),
+            _ => Err(LumennaError::new("say one task, project or block")),
         }
     }
 
@@ -244,6 +254,12 @@ impl Lumenna {
                 let block = given.required("block")?;
                 Assisted::Change(self.restore_occurrence(&block, &given.required("date")?)?)
             }
+            "duplicate" => Assisted::Change(match (given.copied()?, given.said("date")?) {
+                ((Subject::Series, block), date) => self.duplicate_block(&block, date)?,
+                (_, Some(_)) => return Err(LumennaError::new("only a block is copied for one day")),
+                ((Subject::Project, project), None) => self.duplicate_project(&project)?,
+                ((_, task), None) => self.duplicate_task(&task)?,
+            }),
             "add_reminder" => {
                 let when = given.required("when")?;
                 let target = given.reminded()?.ok_or_else(|| LumennaError::new("say which task or block to remind of"))?;

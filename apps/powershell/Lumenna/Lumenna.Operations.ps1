@@ -30,6 +30,7 @@ $script:Operations = [ordered]@{
     'erase_everything_deleted' = @{ Cmdlet = 'Clear-LumennaTrash'; Switch = $null; Title = 'Erase Everything Deleted'; Writes = $true; Confirms = $true; Impact = 'High'; Target = $null; Names = @{} }
     'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
+    'duplicate' = @{ Cmdlet = 'Copy-LumennaItem'; Switch = $null; Title = 'Duplicate a Task, Project or Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
@@ -65,6 +66,7 @@ $script:Completed = [ordered]@{
     'Set-LumennaTask/Project' = 'project'
     'Set-LumennaTask/Labels' = 'label'
     'Move-LumennaTask/Project' = 'project'
+    'Copy-LumennaItem/Project' = 'project'
     'Add-LumennaSection/Project' = 'project'
     'Set-LumennaProject/Project' = 'project'
     'Complete-LumennaProjectReview/Project' = 'project'
@@ -1010,6 +1012,64 @@ function Move-LumennaTask {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'move_task' $PSBoundParameters
+    }
+}
+
+function Copy-LumennaItem {
+    <#
+    .SYNOPSIS
+    Duplicate a Task, Project or Block
+
+    .DESCRIPTION
+    Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on.
+
+    .PARAMETER Task
+    A task, by identifier. Give one of a task, a project and a block.
+
+    .PARAMETER Project
+    A project, by name. Give one of a task, a project and a block.
+
+    .PARAMETER Block
+    A block, by identifier. Give one of a task, a project and a block.
+
+    .PARAMETER Date
+    Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Copy-LumennaItem is the assistant operation duplicate (lum assist duplicate), also found by: copy, duplicate, again.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Task,
+
+        [Parameter()]
+        [string]
+        $Project,
+
+        [Parameter()]
+        [string]
+        $Block,
+
+        [Parameter()]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'duplicate' $PSBoundParameters
     }
 }
 

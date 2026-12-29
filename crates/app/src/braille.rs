@@ -89,6 +89,8 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::Join, "j"),
     // An event's, given to somebody else.
     (K::Share, "s"),
+    // A copy, on a task, a project and a block.
+    (K::Duplicate, "k"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind
@@ -109,6 +111,7 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
     (K::Rename, "rename"),
     (K::MarkReviewed, "mark-reviewed"),
     (K::Reconsider, "reconsider"),
+    (K::Duplicate, "duplicate"),
 ];
 
 /// The letter of each settings page, by `SettingsPage::id`.

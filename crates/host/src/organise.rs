@@ -1,6 +1,7 @@
 //! Projects, labels, and saved filters.
 
 
+use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError, ProjectDeletion};
 use lumenna_core::id::FilterId;
 use lumenna_core::model::{Label, Project, SavedFilter};
@@ -111,6 +112,21 @@ impl Lumenna {
             };
             let change = edit::trash_project(&snapshot, target.id, disposition)?;
             record(store, &change)
+        })
+    }
+
+    /// Copies a project with its sections, its tasks and the projects inside it, right after it.
+    /// The copy has its name, so it is named by identifier from then on.
+    ///
+    /// # Errors
+    ///
+    /// If there is no project by that name, or it is the Inbox.
+    pub fn duplicate_project(&self, name: &str) -> Result<Change> {
+        let now = ZonedDateTime::now();
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let id = resolve::project(&snapshot, name)?.id;
+            record(store, &lumenna_core::copy::duplicate_project(&snapshot, id, &now)?)
         })
     }
 

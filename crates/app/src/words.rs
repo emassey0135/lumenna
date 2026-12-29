@@ -752,6 +752,7 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::OpenPlace => "Open in Maps",
         K::Join => "Join Meeting",
         K::Share => "Share Event",
+        K::Duplicate => "Duplicate",
     };
     title.to_owned()
 }
@@ -769,7 +770,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone, K::ErasePermanently,
         K::EraseEverythingDeleted, K::ShowDay, K::MarkReviewed, K::ReviewEvery, K::Reconsider, K::OpenProject,
         K::Energy, K::CheckIn,
-        K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share,
+        K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate,
     ]
 };
 

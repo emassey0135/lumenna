@@ -171,6 +171,9 @@ pub enum ActionKind {
     /// Give an event to somebody else as a calendar file: the app's, which hands the shell the file
     /// and changes nothing stored.
     Share,
+    /// Make a copy of a task with its subtasks, a project with what is in it, or a block, right
+    /// after it (`lumenna_core::copy`): of a block on its day, that day's alone.
+    Duplicate,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -660,6 +663,7 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
     if !done || task.due.is_some() {
         actions.push(a(K::Reminders, "Reminders"));
     }
+    actions.push(a(K::Duplicate, "Duplicate"));
     actions.push(a(K::Delete, "Move to Trash"));
     actions.retain(|action| !changes(action.kind).is_some_and(|field| external::holds(task.external.as_ref(), field)));
     actions
@@ -730,6 +734,7 @@ pub fn block(snapshot: &Snapshot, block: &PlanBlock) -> Vec<Action> {
     }
     actions.push(action(K::Reminders, Subject::Series, "Reminders", block.series.clone()));
     actions.push(time_zone(Subject::Series, &block.series, &block.title, block.timezone.as_deref()));
+    actions.push(a(K::Duplicate, "Duplicate"));
     actions.push(a(K::Delete, "Delete Block").asking(deleting_block(&block.title, block.repeats)));
     left_to_source(&mut actions, series);
     actions
@@ -846,6 +851,7 @@ pub fn series(series: &BlockSeries) -> Vec<Action> {
     actions.extend([
         action(ActionKind::Reminders, Subject::Series, "Reminders", id.clone()),
         time_zone(Subject::Series, &id, &series.title, series.timezone.as_ref().map(lumenna_core::model::TzName::as_str)),
+        action(ActionKind::Duplicate, Subject::Series, "Duplicate", id.clone()),
         action(ActionKind::Delete, Subject::Series, "Delete Block", id)
             .asking(deleting_block(&series.title, series.is_recurring())),
     ]);
@@ -931,6 +937,7 @@ pub fn project(snapshot: &Snapshot, project: &Project) -> Vec<Action> {
     }));
     actions.push(crate::review::mark_reviewed_action(project));
     actions.push(crate::review::review_every_action(project));
+    actions.push(a(K::Duplicate, "Duplicate"));
     actions.push(if project.archived { a(K::Unarchive, "Unarchive") } else { a(K::Archive, "Archive") });
     actions.push(a(K::Delete, "Delete").asking(Question::Choose {
         title: format!("Delete {name}?"),
@@ -1203,6 +1210,7 @@ pub fn not_offered(kind: ActionKind, subject: Subject, this_device: bool) -> Str
         (Subject::Project, ActionKind::MarkReviewed | ActionKind::ReviewEvery) => {
             "The Inbox is emptied rather than reviewed.".to_owned()
         }
+        (Subject::Project, ActionKind::Duplicate) => "There is one Inbox, and no copy of it can be made.".to_owned(),
         (Subject::Task, ActionKind::Reconsider) => "The planner has no question about this task.".to_owned(),
         (Subject::Project | Subject::Label | Subject::Filter | Subject::Sitting | Subject::Section, ActionKind::MoveUp) => "It is already first.".to_owned(),
         (Subject::Project | Subject::Label | Subject::Filter | Subject::Sitting | Subject::Section, ActionKind::MoveDown) => "It is already last.".to_owned(),

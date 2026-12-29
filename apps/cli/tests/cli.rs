@@ -1604,6 +1604,12 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::Join => &[&["block", "join", "{now}", "--print"]],
         K::Share => &[&["block", "share", "{now}", "--notes"]],
         K::OpenPlace => &[&["block", "map", "{now}", "--print"]],
+        K::Duplicate => &[
+            &["task", "duplicate", "{essay}"],
+            &["project", "duplicate", "Home"],
+            &["block", "duplicate", "{now}"],
+            &["block", "duplicate", "{daily}", "--date", "tomorrow"],
+        ],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],
         K::DeliverOn => &[&["reminder", "deliver", "{reminder}", "all"]],
@@ -1729,7 +1735,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Weight, K::Archive, K::Unarchive, K::MergeInto, K::Colour, K::ChangeQuery, K::New, K::Unpair,
         K::Reminders, K::EndNow, K::Extend, K::EndDay, K::ClearDay, K::CarryForward, K::WhatNow, K::CarryRest,
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
-        K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace,
+        K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace, K::Duplicate,
     ];
     let seeded = Seeded::new();
     for kind in kinds {
