@@ -73,7 +73,7 @@ pub use shell::ShellEvent;
 pub use day::{DayItem, DayKind, DayView};
 pub use details::{DetailsEvent, DetailsView};
 pub use typing::{LineView, Typing};
-pub use host::{Arrival, For, HostAnswer, HostRequest, Watch, Writing};
+pub use host::{Arrival, For, HostAnswer, HostRequest, Importing, Took, Watch, Writing};
 pub use list::{Asks, Item, Offered};
 pub use proposal::{ProposalEvent, ProposalView};
 use settings::open_back;
@@ -895,7 +895,7 @@ impl Lumenna {
             Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
             Event::Answered(HostAnswer::Saved(result)) => self.saved(*result),
             Event::Answered(HostAnswer::Imported(result, store)) => self.imported(*result, store, model),
-            Event::Answered(HostAnswer::Followed(result, back, store)) => self.imported(*result, store, model).and(open_back(back)),
+            Event::Answered(HostAnswer::Followed(result, back, store)) => self.imported(result.map(crate::host::Took::Said), store, model).and(open_back(back)),
             Event::CloseReminders => {
                 model.reminders = None;
                 render()

@@ -8,6 +8,7 @@
 use lumenna_core::model::Priority;
 
 use crate::found::{Found, FoundTask, Odd, System};
+use crate::stem;
 use crate::table::Table;
 use crate::values::{Clock, length_of};
 
@@ -19,8 +20,7 @@ pub(crate) fn is_header(row: &[String]) -> bool {
 /// The project a file is of: its name less its extension, and less the identifier a backup puts after
 /// it ("Work [2203306141].csv").
 fn project_name(path: &str) -> &str {
-    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let name = file.rsplit_once('.').map_or(file, |(name, _)| name).trim();
+    let name = stem(path);
     match name.strip_suffix(']').and_then(|rest| rest.rsplit_once('[')) {
         Some((before, id)) if !before.trim().is_empty() && id.len() >= 6 && id.chars().all(|c| c.is_ascii_alphanumeric()) => before.trim(),
         _ => name,

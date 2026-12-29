@@ -11,7 +11,7 @@ use super::*;
 use crate::values::tests::clock;
 
 fn found(name: &str, bytes: &[u8]) -> Found {
-    match read(name, bytes, &clock()).unwrap() {
+    match read(name, bytes, &clock(), &[]).unwrap() {
         Read::Found(found) => *found,
         other => panic!("{name}: {other:?}"),
     }
@@ -179,13 +179,13 @@ fn two_tasks_of_one_name_are_two() {
 
 #[test]
 fn a_file_of_nothing_known_or_far_too_big_is_not_read() {
-    assert!(matches!(read("a.csv", b"\x89PNG\0\0\0\x0d", &clock()), Ok(Read::Unknown)));
-    assert!(matches!(read("a.zip", &zip::tests::zipped(&[("a.txt", b"x")]), &clock()), Ok(Read::Unknown)));
+    assert!(matches!(read("a.csv", b"\x89PNG\0\0\0\x0d", &clock(), &[]), Ok(Read::Unknown)));
+    assert!(matches!(read("a.zip", &zip::tests::zipped(&[("a.txt", b"x")]), &clock(), &[]), Ok(Read::Unknown)));
     let mut big = TODOIST.as_bytes().to_vec();
     big.resize(LARGEST + 1, b' ');
-    assert_eq!(read("a.csv", &big, &clock()).unwrap_err(), too_big());
+    assert_eq!(read("a.csv", &big, &clock(), &[]).unwrap_err(), too_big());
     let many = format!("TYPE,CONTENT,INDENT\n{}", "task,x,1\n".repeat(MOST_TASKS + 1));
-    assert!(read("a.csv", many.as_bytes(), &clock()).unwrap_err().to_string().contains("20001 tasks"));
+    assert!(read("a.csv", many.as_bytes(), &clock(), &[]).unwrap_err().to_string().contains("20001 tasks"));
 }
 
 #[test]
@@ -194,4 +194,153 @@ fn an_import_of_the_most_tasks_there_can_be_does_not_take_long() {
     let at = std::time::Instant::now();
     assert_eq!(placed(&found("a.csv", many.as_bytes()), &empty()).tasks.len(), MOST_TASKS);
     assert!(at.elapsed().as_secs() < 20, "{:?}", at.elapsed());
+}
+
+/// As TickTick's backups begin.
+const TICKTICK: &str = "\u{feff}\"Date: 2026-12-29+0000\"\n\"Version: 7.1\"\n\"Status: \n0 Normal\n1 Completed\n2 Archived\"\n\
+\"Folder Name\",\"List Name\",\"Title\",\"Kind\",\"Tags\",\"Content\",\"Is Check list\",\"Start Date\",\"Due Date\",\"Reminder\",\"Repeat\",\"Priority\",\"Status\",\"Created Time\",\"Completed Time\",\"Order\",\"Timezone\",\"Is All Day\",\"Is Floating\",\"Column Name\",\"Column Order\",\"View Mode\",\"taskId\",\"parentId\"\n\
+\"\",\"Inbox\",\"Second\",\"TEXT\",\"\",\"\",\"N\",\"\",\"\",\"\",\"\",\"0\",\"0\",\"2026-12-01T10:00:00+0000\",\"\",\"2\",\"America/New_York\",,\"false\",,,\"list\",\"1\",\"\"\n\
+\"\",\"Inbox\",\"First\",\"TEXT\",\"home, Deep Work\",\"Line\nanother\",\"N\",\"2027-01-14T05:00:00+0000\",\"2027-01-14T05:00:00+0000\",\"-PT15M\",\"RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH\",\"5\",\"0\",\"2026-12-01T10:00:01+0000\",\"\",\"-1099511627776\",\"America/New_York\",\"true\",\"false\",,,\"list\",\"2\",\"\"\n\
+\"Areas\",\"House\",\"Pack\",\"CHECKLIST\",\"\",\"For the trip\n\u{25ab}Passport\n\u{25aa}Tickets\",\"Y\",\"2027-01-14T19:00:00+0000\",\"2027-01-14T20:30:00+0000\",\"\",\"\",\"3\",\"0\",\"2026-12-01T10:00:02+0000\",\"\",\"3\",\"America/New_York\",\"false\",\"false\",\"Doing\",\"0\",\"kanban\",\"3\",\"\"\n\
+\"Areas\",\"House\",\"Child\",\"TEXT\",\"\",\"\",\"N\",\"2027-01-01T05:00:00+0000\",\"2027-01-04T05:00:00+0000\",\"\",\"ERULE:NAME=CUSTOM;BYDATE=20270101\",\"1\",\"0\",\"2026-12-01T10:00:03+0000\",\"\",\"4\",\"America/New_York\",\"true\",\"false\",\"Doing\",\"0\",\"kanban\",\"4\",\"3\"\n\
+\"\",\"Work\",\"Old\",\"TEXT\",\"\",\"\",\"N\",\"\",\"\",\"\",\"\",\"0\",\"-1\",\"2026-12-01T10:00:04+0000\",\"2026-12-02T10:00:00+0000\",\"5\",\"America/New_York\",,\"false\",,,\"list\",\"5\",\"\"\n\
+\"\",\"Work\",\"Ideas\",\"NOTE\",\"\",\"\",\"N\",\"\",\"\",\"\",\"\",\"0\",\"0\",\"2026-12-01T10:00:05+0000\",\"\",\"6\",\"America/New_York\",,\"false\",,,\"list\",\"6\",\"\"\n";
+
+#[test]
+fn ticktick_s_backup_has_its_lists_folders_checklists_and_repeats() {
+    let found = found("TickTick-backup.csv", TICKTICK.as_bytes());
+    assert_eq!(found.system, System::TickTick);
+    assert_eq!(
+        lines(&with(empty(), &placed(&found, &empty()))),
+        [
+            "Inbox: First | p1 | @home | @Deep Work | due 2027-01-14 FREQ=WEEKLY;BYDAY=TH | notes \"Line\\nanother\"",
+            "Inbox: Second",
+            "Areas/House/Doing: Pack | p2 | due 2027-01-14 14:00 | 90m | notes \"For the trip\"",
+            "Areas/House/Pack: Passport",
+            "Areas/House/Pack: Tickets | done",
+            "Areas/House/Pack: Child | p3 | from 2027-01-01 | due 2027-01-03 | notes \"Repeats: ERULE:NAME=CUSTOM;BYDATE=20270101\"",
+            "Work: Old | Status=Won't Do | done",
+            "Work: Ideas | from someday",
+        ]
+    );
+    assert_eq!(found.odd, BTreeMap::from([(Odd::Repeat, 1), (Odd::Reminder, 1), (Odd::Note, 1)]));
+}
+
+const OMNIFOCUS: &str = "Task ID,Type,Name,Status,Project,Context,Start Date,Due Date,Completion Date,Duration,Flagged,Notes,Tags\r\n\
+1,Inbox,Call the bank,active,,,,2027-01-14 22:00:00 +0000,,30m,1,Ask about fees,\r\n\
+2,Folder,Home,active,,,,,,,,,\r\n\
+2.1,Project,Paint,active,,,2027-01-01 05:00:00 +0000,,,,0,Blue or green,\r\n\
+2.1.1,Action,Buy paint,active,Paint,Errands,2027-01-02 13:00:00 +0000,,,,0,,\"Shop, Car\"\r\n\
+2.1.1.1,Action,Measure,completed,Paint,,,,2026-12-20 15:00:00 +0000,,0,,\r\n\
+2.2,Project,Old plan,dropped,,,,,,,0,,\r\n";
+
+#[test]
+fn omnifocus_folders_projects_and_actions_are_nested_by_their_numbers() {
+    let wide: Vec<u8> = [0xfeff_u16].into_iter().chain(OMNIFOCUS.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    let found = found("OmniFocus.csv", &wide);
+    assert_eq!(found.system, System::OmniFocus);
+    let store = with(empty(), &placed(&found, &empty()));
+    assert_eq!(
+        lines(&store),
+        [
+            "Inbox: Call the bank | p1 | due 2027-01-14 17:00 | 30m | notes \"Ask about fees\"",
+            "Home/Paint: Buy paint | @Errands | @Shop | @Car | from 2027-01-02",
+            "Home/Paint/Buy paint: Measure | done",
+        ]
+    );
+    let old = store.projects.values().find(|project| project.name == "Old plan").unwrap();
+    assert!(old.archived);
+    let paint = store.projects.values().find(|project| project.name == "Paint").unwrap();
+    assert_eq!(paint.custom.iter().map(|field| (field.name.as_str(), field.text.as_str())).collect::<Vec<_>>(), [("Notes", "Blue or green"), ("Start Date", "2027-01-01")]);
+    assert_eq!(found.odd, BTreeMap::from([(Odd::StartTime, 1)]));
+}
+
+fn asks(name: &str, csv: &str, answers: &[&str]) -> Asks {
+    match read(name, csv.as_bytes(), &clock(), &answers.iter().map(|&answer| answer.to_owned()).collect::<Vec<_>>()).unwrap() {
+        Read::Asks(asks) => asks,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn answered(name: &str, csv: &str, answers: &[&str]) -> Vec<String> {
+    match read(name, csv.as_bytes(), &clock(), &answers.iter().map(|&answer| answer.to_owned()).collect::<Vec<_>>()).unwrap() {
+        Read::Found(found) => lines(&with(empty(), &placed(&found, &empty()))),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_csv_whose_columns_have_the_usual_names_asks_nothing() {
+    let csv = "ID;Title;Details;Project;Priority;Status;Due Date;Due Time;Estimate;Repeats;Parent;Tags\n\
+        2;Call;;Work;High;In Progress;14/01/2027;9:00;1:30;weekly;1;phone\n\
+        1;Plan;Notes here;Work;Urgent;To Do;05/01/2027;;;;;\n\
+        3;Read;;Home;Low;Done;;;;;;\n\
+        4;Think;;;Purple;;soon;;;;Nobody;\n";
+    assert_eq!(
+        answered("tasks.csv", csv, &[]),
+        [
+            "Work: Plan | p1 | due 2027-01-05 | notes \"Notes here\"",
+            "Work/Plan: Call | p2 | @phone | due 2027-01-14 09:00 FREQ=WEEKLY | 90m | Status=In Progress",
+            "Home: Read | done",
+            "Inbox: Think | Parent=Nobody | Priority=Purple | notes \"Due: soon\"",
+        ]
+    );
+}
+
+#[test]
+fn a_csv_with_no_projects_is_one_named_as_the_file() {
+    assert_eq!(answered("/x/Garden plan (2).csv", "Task,Done\nDig,yes\nSow,no\n", &[]), ["Garden plan: Dig | done", "Garden plan: Sow"]);
+}
+
+#[test]
+fn a_column_of_an_unknown_name_is_asked_about_the_likeliest_answer_first() {
+    let csv = "Task,Client,When,Empty,Weight\nCall,Acme,2027-01-14,,high\nWrite,,2027-02-01,,low\n";
+    let first = asks("a.csv", csv, &[]);
+    let Asks::Column { name, example, fields, rest } = first else { panic!("{first:?}") };
+    assert_eq!((name.as_str(), example.as_str(), fields[0]), ("Client", "Acme", Field::Own));
+    assert_eq!(rest, [("When".to_owned(), "2027-01-14".to_owned()), ("Weight".to_owned(), "high".to_owned())]);
+    assert_eq!(fields.last(), Some(&Field::Leave));
+    assert!(!fields.contains(&Field::Title));
+    let Asks::Column { name, fields, .. } = asks("a.csv", csv, &["Client=own"]) else { panic!() };
+    assert_eq!((name.as_str(), fields[0], fields[1]), ("When", Field::Due, Field::Own));
+    let Asks::Column { name, fields, rest, .. } = asks("a.csv", csv, &["Client=own", "When=due"]) else { panic!() };
+    assert_eq!((name.as_str(), fields[0], rest.len()), ("Weight", Field::Priority, 0));
+    assert!(!fields.contains(&Field::Due), "one column is that already");
+    let all = ["a: Call | p1 | due 2027-01-14 | Client=Acme", "a: Write | p3 | due 2027-02-01"];
+    assert_eq!(answered("a.csv", csv, &["Client=own", "when=due", "Weight=priority"]), all);
+    assert_eq!(answered("a.csv", csv, &["*=leave"]), ["a: Call", "a: Write"]);
+}
+
+#[test]
+fn a_csv_that_does_not_say_what_a_task_is_asks_which_column_does() {
+    let csv = "Number,What\n7,Call the bank\n8,Buy some milk\n";
+    assert_eq!(asks("a.csv", csv, &[]), Asks::Title(vec![("What".to_owned(), "Call the bank".to_owned()), ("Number".to_owned(), "7".to_owned())]));
+    assert_eq!(answered("a.csv", csv, &["What=title", "Number=leave"]), ["a: Call the bank", "a: Buy some milk"]);
+    assert_eq!(answered("a.csv", "Description,Project\nDig,Garden\n", &[]), ["Garden: Dig"]);
+}
+
+#[test]
+fn a_date_that_could_be_two_is_asked_about_only_where_no_other_says() {
+    let csv = |other: &str| format!("Task,Due\nCall,3/4/2027\nWrite,{other}\n");
+    assert_eq!(asks("a.csv", &csv("5/6/2027"), &[]), Asks::Order { example: "3/4/2027".to_owned(), day_first: jiff::civil::date(2027, 4, 3), month_first: jiff::civil::date(2027, 3, 4) });
+    assert_eq!(answered("a.csv", &csv("5/6/2027"), &[DAY_FIRST]), ["a: Call | due 2027-04-03", "a: Write | due 2027-06-05"]);
+    assert_eq!(answered("a.csv", &csv("5/6/2027"), &[MONTH_FIRST]), ["a: Call | due 2027-03-04", "a: Write | due 2027-05-06"]);
+    assert_eq!(answered("a.csv", &csv("31/6/2027"), &[]), ["a: Call | due 2027-04-03", "a: Write | notes \"Due: 31/6/2027\""]);
+    assert_eq!(answered("a.csv", &csv("6/30/2027"), &[]), ["a: Call | due 2027-03-04", "a: Write | due 2027-06-30"]);
+}
+
+#[test]
+fn an_answer_naming_no_column_or_nothing_a_column_can_be_is_refused() {
+    let refused = |answer: &str| read("a.csv", b"Task,Client\nCall,Acme\n", &clock(), &[answer.to_owned()]).unwrap_err().to_string();
+    assert_eq!(refused("Customer=own"), "it has no column called 'Customer': it has Task, Client");
+    assert!(refused("Client=colour").contains("one of title, notes, project"));
+    assert!(refused("Client").contains("does not say"));
+}
+
+#[test]
+fn a_file_no_app_is_known_to_write_is_no_table_unless_it_is_called_one() {
+    for (name, text) in [("notes.md", "Some, text \"here"), ("a.json", "{\"Title\": 1, \"Due\": 2}"), ("a", "x")] {
+        assert!(matches!(read(name, text.as_bytes(), &clock(), &[]), Ok(Read::Unknown)), "{name}");
+    }
+    assert!(matches!(read("download", b"Title,Due Date\nCall,\n", &clock(), &[]), Ok(Read::Found(_))));
 }

@@ -48,6 +48,7 @@ const APP_METHODS: &[&str] = &[
     "app.in_front",
     "app.clock",
     "app.complete",
+    "app.import",
 ];
 
 /// What a block's add and edit take beyond their own.
@@ -175,7 +176,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("backup", &["to"]),
     ("restore", &["file"]),
     ("export", &["format", "output", "force"]),
-    ("import", &["file"]),
+    ("import", &["file", "columns"]),
     ("reminder.give", &["now"]),
     ("reminder.deliver", &["id", "on", "now"]),
     ("reminder.due", &["since", "now"]),
@@ -903,7 +904,13 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             };
             Response::new(forcing(l.export(format, maybe_path(params, "output")?, flag(params, "force")?))?)
         }
-        "import" => Response::new(l.import(&path(params, "file")?)?),
+        // `columns` says what a CSV's columns are, where their names do not: "<column>=<field>" each.
+        "import" => match l.import(&path(params, "file")?, &maybe_texts(params, "columns", "columns")?.unwrap_or_default())? {
+            crate::Imported::Asks { question } => {
+                return Err(invalid(format!("{}; say with \"columns\", such as [{}]", question.unsaid, question.choices.choices.iter().take(1).map(|choice| format!("{:?}", choice.id)).collect::<String>())));
+            }
+            imported => Response::new(imported),
+        },
 
         // What a block's end offers: its short work carried to the next blocks that take it.
         "carry_rest" => Response::new(l.carry_rest_forward(&text_of(params, "block")?)?),

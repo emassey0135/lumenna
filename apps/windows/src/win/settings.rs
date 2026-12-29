@@ -157,8 +157,7 @@ pub fn show(app: &App, id: &str) {
     }
 }
 
-/// Asks the app to read in a file — a JSON export or a backup, the core tells which — and
-/// say what it did.
+/// Asks the app to read in a file, whichever kind the core finds it is, and say what it did.
 pub fn import(owner: HWND, title: &str, types: &[(&str, String)]) {
     let types: Vec<(&str, &str)> = types.iter().map(|(kind, pattern)| (*kind, pattern.as_str())).collect();
     let Some(path) = system::open_file(owner, title, &types) else { return };

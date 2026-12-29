@@ -1845,6 +1845,16 @@ Its id."
         (insert-file-contents file)
         (should (search-forward "exported" nil t))))))
 
+(ert-deftest lumenna-a-csv-of-an-unknown-column-is-asked-about-as-it-is-imported ()
+  (lumenna-test--with-store
+    (lumenna-settings)
+    (let ((file (expand-file-name "Work.csv" lumenna-profile)))
+      (with-temp-file file (insert "Task,Client\nCall the bank,Acme\n"))
+      (lumenna-test--answering ("A field of its own, called Client")
+        (lumenna-import file))
+      (should (equal (plist-get (aref (plist-get (lumenna-call "task.list" :query "Client=Acme") :rows) 0) :title)
+                     "Call the bank")))))
+
 (ert-deftest lumenna-a-task-put-off-five-times-is-asked-about-in-the-review-and-answered-there ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "call the dentist tomorrow")

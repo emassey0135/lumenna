@@ -7,7 +7,7 @@ use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered};
 
 use crate::braille::RowPressed;
-use crate::host::{Arrival, For, HostRequest};
+use crate::host::{Arrival, For, HostRequest, Importing};
 use crate::model::Screen;
 use crate::network::NetworkRequest;
 use crate::{BlockEvent, Effect, Event, Lumenna, Opening, blockform, host, network_request, proposal, refused, say, spoken, write};
@@ -31,6 +31,9 @@ pub enum Purpose {
     /// Which of a row's actions of one kind a braille letter runs: Stop Waiting, on a task waiting
     /// on several.
     Which(Vec<Action>),
+    /// What a column of a file being imported is, or which way round its dates are: the file, with
+    /// the answers so far, and the question. Nothing is written until the last is answered.
+    Import(Importing, String),
 }
 
 /// What a pick's Another Day is picked by: Put in a Block's, offering a further day's blocks.
@@ -71,7 +74,7 @@ impl Open {
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
             Purpose::Action(action) | Purpose::PickDay(action) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) => None,
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) => None,
         }
     }
 
@@ -93,6 +96,7 @@ impl Open {
                 if name.is_some() { steps.swap_remove(1) } else { steps.swap_remove(0) }
             }
             Purpose::EditWhich(block, day) => lumenna_records::fields::edit_which_question(&block.title, day, sentence),
+            Purpose::Import(_, title) => Question::Pick { title: title.clone(), length: None, yes: lumenna_records::words::go_on() },
             Purpose::Which(actions) => Question::Choose {
                 title: lumenna_records::words::which(),
                 message: String::new(),
@@ -385,6 +389,12 @@ impl Lumenna {
                 let Some(action) = id.parse::<usize>().ok().and_then(|at| actions.get(at)).cloned() else { return Command::done() };
                 model.open = None;
                 self.perform(action, model)
+            }
+            Purpose::Import(mut file, _) => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                model.open = None;
+                file.answers.push(id);
+                render().and(host(HostRequest::Import(file)))
             }
             // Another day, as a phrase: the pick offers that day's blocks.
             Purpose::PickDay(_) => {

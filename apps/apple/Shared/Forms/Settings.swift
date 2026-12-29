@@ -125,7 +125,7 @@ final class SettingsModel: NSObject, ObservableObject {
         core.app.file(from: .settings(.export(format)), then: saved)
     }
 
-    /// Reads a JSON export or a backup the person chose; the app tells them apart by its name,
+    /// Reads in a file the person chose; the app tells what it is, asks what has to be said of it,
     /// and says what it added.
     func importFile(at url: URL) {
         do {

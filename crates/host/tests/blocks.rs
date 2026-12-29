@@ -405,7 +405,7 @@ fn a_longer_block_already_stored_shows_and_everything_but_its_length_can_be_chan
     let path = directory.path().join("lumenna.json").to_str().unwrap().to_owned();
     lumenna.export(lumenna_host::ExportFormat::Json, Some(path.clone()), true).unwrap();
     let (_other, elsewhere) = open();
-    elsewhere.import(&path).unwrap();
+    elsewhere.import(&path, &[]).unwrap();
     assert_eq!(elsewhere.show_block(&id).unwrap().minutes, 7 * 24 * 60);
 }
 

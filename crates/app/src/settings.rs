@@ -3,6 +3,7 @@
 //! makes the file, and the shell saves or picks it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crux_core::Command;
 use crux_core::render::render;
@@ -13,7 +14,8 @@ use lumenna_records::maps::Maps;
 use lumenna_records::fields::{SettingWords, SettingsPage};
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Arrival, For, HostRequest};
+use crate::asking::{Open, Purpose};
+use crate::host::{Arrival, For, HostRequest, Importing, Took};
 use crate::model::Screen;
 use crate::{Effect, Event, Lumenna, host, say, write};
 
@@ -385,7 +387,7 @@ impl Lumenna {
             }
             SettingsEvent::Backup => host(HostRequest::Backup),
             SettingsEvent::Export(format) => host(HostRequest::Export(format)),
-            SettingsEvent::Import { name, bytes } => host(HostRequest::Import { name, bytes }),
+            SettingsEvent::Import { name, bytes } => host(HostRequest::Import(Importing { name, bytes: Arc::new(bytes), answers: Vec::new() })),
         }
     }
 
@@ -439,14 +441,21 @@ impl Lumenna {
         }
     }
 
-    /// Takes in the store as an import or a link left it, and says what that did.
-    pub(crate) fn imported(&self, result: Result<String, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
+    /// Takes in the store as an import or a link left it, and says what that did or has to ask.
+    pub(crate) fn imported(&self, result: Result<Took, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
             model.take(store);
             model.settle();
         }
         match result {
-            Ok(said) => render().and(say(said)),
+            Ok(Took::Said(said)) => render().and(say(said)),
+            Ok(Took::Asks(file, question)) => {
+                let said = question.choices.announcement.clone();
+                let mut open = Open::new(Purpose::Import(file, question.title));
+                open.choices = Some(question.choices);
+                model.open = Some(open);
+                render().and(say(said))
+            }
             Err(error) => render().and(say(error.message())),
         }
     }

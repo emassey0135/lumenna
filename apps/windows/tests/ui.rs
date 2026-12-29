@@ -3027,7 +3027,7 @@ fn two_works(lumenna: &Lumenna) {
     add(&other, "Theirs #Work");
     let file = elsewhere.path().join("other.json").to_str().unwrap().to_owned();
     other.export(lumenna_host::ExportFormat::Json, Some(file.clone()), false).unwrap();
-    lumenna.import(&file).unwrap();
+    lumenna.import(&file, &[]).unwrap();
 }
 
 /// Which of Mine and Theirs the list of a project called `name` shows.

@@ -603,7 +603,7 @@ fn a_moment_already_past_still_reads_back_as_itself() {
     let then = soon.with().year(year_before).build().unwrap();
     let past = exported.replace(&soon.strftime("%Y-%m-%dT%H:%M").to_string(), &then.strftime("%Y-%m-%dT%H:%M").to_string());
     let (_elsewhere, other) = open();
-    other.import_bytes("past.json", past.into_bytes()).unwrap();
+    other.import_bytes("past.json", past.as_bytes(), &[]).unwrap();
     let there = only(&other, &task);
     let (action, starts) = changing(&there);
     assert_eq!((there.id, starts.as_str()), (reminder.id, then.strftime("on %Y-%m-%d at %H:%M").to_string().as_str()));

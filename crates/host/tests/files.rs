@@ -16,7 +16,7 @@ fn a_backup_taken_as_bytes_restores_into_another_store_through_import_bytes() {
     assert!(file.name.starts_with("lumenna-") && file.name.ends_with(".lumbak"), "{}", file.name);
 
     let (_two, there) = open();
-    let imported = there.import_bytes(&file.name, file.bytes).unwrap();
+    let imported = there.import_bytes(&file.name, &file.bytes, &[]).unwrap();
     assert!(matches!(imported, Imported::Backup { .. }), "{imported:?}");
     let titles: Vec<String> = there.list_tasks("").unwrap().rows.into_iter().map(|row| row.title).collect();
     assert_eq!(titles, ["Write report"]);
@@ -25,13 +25,13 @@ fn a_backup_taken_as_bytes_restores_into_another_store_through_import_bytes() {
 #[test]
 fn contents_that_are_neither_an_export_nor_a_backup_are_refused() {
     let (_directory, lumenna) = open();
-    let refused = lumenna.import_bytes("notes.txt", b"not lumenna".to_vec()).unwrap_err();
+    let refused = lumenna.import_bytes("notes.md", b"not lumenna", &[]).unwrap_err();
     assert!(refused.message().contains("not a Lumenna export"), "{}", refused.message());
 }
 
 /// What an import says it did, and its notices.
 fn imported(lumenna: &Lumenna, name: &str, bytes: &[u8]) -> (String, Vec<String>) {
-    match lumenna.import_bytes(name, bytes.to_vec()).unwrap() {
+    match lumenna.import_bytes(name, bytes, &[]).unwrap() {
         Imported::Export { done } => (done.announcement, done.notices),
         other => panic!("{other:?}"),
     }
@@ -70,7 +70,7 @@ fn another_apps_file_is_imported_once_and_undone_as_one_change() {
 #[test]
 fn another_apps_file_that_cannot_be_read_is_refused_by_its_name() {
     let (_directory, lumenna) = open();
-    let refused = lumenna.import_bytes("Work.csv", b"TYPE,CONTENT,INDENT\ntask,\"Oh,1\n".to_vec()).unwrap_err();
+    let refused = lumenna.import_bytes("Work.csv", b"TYPE,CONTENT,INDENT\ntask,\"Oh,1\n", &[]).unwrap_err();
     assert!(refused.message().starts_with("cannot import Work.csv: line 2 opens a quotation mark"), "{}", refused.message());
 }
 

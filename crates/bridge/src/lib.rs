@@ -27,7 +27,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
-use lumenna_app::{Arrival, Effect, HostAnswer, HostRequest, NetworkRequest, Watch};
+use lumenna_app::{Arrival, Effect, HostAnswer, HostRequest, NetworkRequest, Took, Watch};
 use lumenna_host::{Lumenna, SyncStands};
 use lumenna_records::words::spoken;
 use lumenna_store::ChangeHash;
@@ -148,10 +148,12 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
             let bytes = event.content.unwrap_or_default().into_bytes();
             (lumenna_app::SaveFile { name: event.name, bytes, kind: "text/calendar;charset=utf-8".to_owned(), share: true, screen: 0 }, event.announcement)
         }))),
-        HostRequest::Import { name, bytes } => {
-            let done = lumenna.import_bytes(&name, bytes).map(|imported| match imported {
-                lumenna_records::types::Imported::Export { done } => spoken(&done.announcement, &done.notices),
-                lumenna_records::types::Imported::Backup { done } => spoken(&done.announcement, &done.notices),
+        HostRequest::Import(file) => {
+            use lumenna_records::types::Imported;
+            let done = lumenna.import_bytes(&file.name, &file.bytes, &file.answers).map(|imported| match imported {
+                Imported::Export { done } => Took::Said(spoken(&done.announcement, &done.notices)),
+                Imported::Backup { done } => Took::Said(spoken(&done.announcement, &done.notices)),
+                Imported::Asks { question } => Took::Asks(file, question),
             });
             HostAnswer::Imported(Box::new(done), after())
         }

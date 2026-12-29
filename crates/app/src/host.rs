@@ -109,13 +109,8 @@ pub enum HostRequest {
         /// Whether its notes go with it.
         notes: bool,
     },
-    /// Read a JSON export or a backup.
-    Import {
-        /// The file's name.
-        name: String,
-        /// Its contents.
-        bytes: Vec<u8>,
-    },
+    /// Read a file in, whichever kind it is.
+    Import(Importing),
     /// Do what a link into Lumenna asks of the store.
     Follow(lumenna_records::links::Link),
     /// The paired devices, this one first.
@@ -141,6 +136,26 @@ pub enum HostRequest {
     Redo,
 }
 
+/// A file being imported, and what the person has said of it so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Importing {
+    /// Its name.
+    pub name: String,
+    /// Its contents, held while it is asked about.
+    pub bytes: Arc<Vec<u8>>,
+    /// Each answer picked, in order (`lumenna_records::types::ImportQuestion`).
+    pub answers: Vec<String>,
+}
+
+/// What came of an import.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Took {
+    /// It is done, and this is said.
+    Said(String),
+    /// Nothing yet: this has to be answered first.
+    Asks(Importing, lumenna_records::types::ImportQuestion),
+}
+
 /// What the host answered.
 #[derive(Debug, Clone)]
 pub enum HostAnswer {
@@ -155,8 +170,8 @@ pub enum HostAnswer {
     Listed(Result<lumenna_records::types::SettingList, LumennaError>),
     /// A file to save, and what to say about it.
     Saved(Box<Result<(crate::SaveFile, String), LumennaError>>),
-    /// What an import did, as said, and the store just after it.
-    Imported(Box<Result<String, LumennaError>>, Option<Arrival>),
+    /// What an import did, or has to ask first, and the store just after it.
+    Imported(Box<Result<Took, LumennaError>>, Option<Arrival>),
     /// What came of a link followed, as said; the address its app asked to have opened then; and the
     /// store just after it.
     Followed(Box<Result<String, LumennaError>>, Option<String>, Option<Arrival>),

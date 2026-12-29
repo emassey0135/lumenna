@@ -1939,3 +1939,20 @@ fn a_block_shown_says_its_energy_and_a_filter_listed_its_colour() {
     let listed = lum.ok(&["filter", "list"]);
     assert!(listed.contains("p1  teal"), "{listed}");
 }
+
+#[test]
+fn a_csv_of_unknown_columns_says_which_they_are_and_takes_what_each_is() {
+    let lum = Lum::new();
+    let file = lum.path().join("Work.csv");
+    std::fs::write(&file, "Task,Client,Due,Sprint\nCall,Acme,3/4/2027,Seven\n").unwrap();
+    let file = file.to_str().unwrap();
+    let refused = lum.fails(&["import", file]);
+    assert!(refused.contains("columns Lumenna does not know: Client (such as Acme), Sprint (such as Seven)"), "{refused}");
+    assert!(refused.contains("--column 'Client=own'"), "{refused}");
+    let columns = ["import", file, "--column", "Client=own", "--column", "*=leave"];
+    let refused = lum.fails(&columns);
+    assert!(refused.contains("--day-first or --month-first"), "{refused}");
+    let said = lum.ok(&[&columns[..], &["--day-first"]].concat());
+    assert!(said.contains("Imported Work.csv: 1 project, 1 task"), "{said}");
+    assert!(lum.ok(&["task", "list", "Client=Acme"]).contains("Call"));
+}

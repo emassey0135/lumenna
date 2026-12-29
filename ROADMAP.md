@@ -63,14 +63,11 @@ the Apple apps meanwhile.
     person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1). Its
     CSV backups are read; check one the service itself made (its files' names, and what a phrase
     of a repeat looks like in it).
-  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields. An app whose
-    export is known by its header has its columns matched already, and what only it does read
-    rightly; each is checked against a file the app made:
-    - **OmniFocus**: defer dates to the start date, contexts and tags to labels, projects with their
-      folders. Its CSV alone, not its plain text (TaskPaper-style) too.
-    - **TickTick**'s backup, which its web app makes.
-    - **VantagePM** (no import of its own, decided 2026-12-29): to do, in progress and done, High to
-      Low, a project and a due date.
+  - **Files the apps themselves made, to check the readers against** (`crates/import`), which were
+    written from what is published of each: Todoist's backup above; OmniFocus' CSV (what its rows call a folder,
+    a project's status, a repeat); TickTick's (a checklist's marks, the last day of several); and
+    VantagePM's, whose header nobody has published: its columns match only where they have a usual
+    name, and are asked about otherwise.
   - **Google Tasks**, from the JSON Google Takeout gives: lists to projects, notes, due dates,
     subtasks and what is done. It leaves out how a task repeats, which the import says. Not its API,
     whose sign-in Google would have to verify.

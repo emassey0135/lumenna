@@ -36,7 +36,7 @@ How often a backup is taken, how many are kept, and where they go: Enter on Back
 
 ## Export and import
 
-An export is what you have now, with nothing from the trash: one item for each kind, JSON to import again, a Markdown checklist, an org outline, or a calendar file of your blocks. Enter on one asks for a folder to save it in. Import or restore, i, reads a JSON export or a backup.
+An export is what you have now, with nothing from the trash: one item for each kind, JSON to import again, a Markdown checklist, an org outline, or a calendar file of your blocks. Enter on one asks for a folder to save it in. Import or restore, i, reads a JSON export, a backup, or a file another task manager exported, and asks what each column of a CSV is where its name does not say.
 
 ## Erase everything deleted
 

@@ -125,6 +125,9 @@ crosses the FFI.
   person's own from then on, and a file imported again adds what is not here and changes nothing
   that is. So each has an identifier worked out from the file's (`external::file_id`, **frozen**, as
   each reader's keys are), and what cannot be read is kept in the notes or a field, and counted.
+  What has to be said of a file first (a column of a CSV no name tells, which way round its dates
+  are) is the app's question, a pick (`Purpose::Import`, `ImportQuestion`): each choice's id is the
+  answer `lum import --column` and RPC's `columns` take, and nothing is written before the last.
 - **What a device signs in with is kept in one place** (`lumenna_host::accounts`), sealed under a key
   the platform's keychain holds: never in a document, whose history is for good, nor in an export or
   a backup. Another of the person's devices has one only by being handed it, device to device, where

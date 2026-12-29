@@ -893,8 +893,7 @@ fn backups(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage) -> Built
     built
 }
 
-/// Reads a file in — a JSON export or a backup, the app tells which by its name — and the app
-/// says what it did.
+/// Reads a file in, whichever kind it is, and the app says what it did.
 pub async fn import(window: &gtk::Window, title: &str, (kind, extensions): (&str, &[String])) {
     let filter = gtk::FileFilter::new();
     filter.set_name(Some(kind));
@@ -923,7 +922,7 @@ pub fn backup_files() -> (&'static str, &'static [String]) {
     (&crate::words().backups, &crate::words().backup_extensions)
 }
 
-/// The kinds an import opens: exports and backups.
+/// The kinds an import opens.
 fn importable_files() -> (&'static str, &'static [String]) {
     (&crate::words().importable, &crate::words().importable_extensions)
 }

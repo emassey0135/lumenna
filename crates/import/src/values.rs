@@ -1,8 +1,10 @@
-//! What other apps write in a field, read: days and times in whatever order, lengths, repeats.
+//! What other apps write in a field, read: days and times in whatever order, lengths, repeats, yes
+//! and no, lists of labels.
 
 use jiff::civil::{Date, Time, Weekday};
-use jiff::{Timestamp, ZonedDateTime};
-use lumenna_core::model::Due;
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
+use lumenna_core::model::{Due, Priority, Recurrence};
+use lumenna_core::recur::Rule;
 use lumenna_core::time::DateSpec;
 use lumenna_parse::date::{When, parse_when};
 use lumenna_parse::words::{minutes_of, words};
@@ -56,6 +58,16 @@ impl Clock {
             return (utc.date(), None);
         }
         moment(here.date(), here.time())
+    }
+
+    /// The moment `text` names on the person's clock, for when something was done or made.
+    pub(crate) fn instant(&self, text: &str) -> Option<Timestamp> {
+        if let Some(timestamp) = timestamp(text) {
+            return Some(timestamp);
+        }
+        let (date, time) = self.day(text)?;
+        let time = time.unwrap_or_else(|| Time::constant(12, 0, 0, 0));
+        Some(date.to_datetime(time).to_zoned_datetime(self.now.time_zone().clone()).ok()?.timestamp())
     }
 
     /// The day `text` names, and its time if it says one: in ISO, in numbers, or in English words.
@@ -188,6 +200,50 @@ pub(crate) fn order_of(text: &str) -> Option<Order> {
     }
 }
 
+/// A rule in iCalendar's words, "RRULE:FREQ=WEEKLY;BYDAY=MO", as this app keeps one: none where it is
+/// not one a task here repeats by, or says something of the other app's own.
+pub(crate) fn rule_of(text: &str) -> Option<Recurrence> {
+    let rule = text.trim().trim_start_matches("RRULE:").trim_matches(';').to_uppercase();
+    // Some write an interval of one, which says nothing, and TickTick its days to skip, empty.
+    let rule: Vec<&str> = rule.split(';').filter(|part| *part != "INTERVAL=1" && !part.is_empty() && *part != "TT_SKIP=").collect();
+    let rule = rule.join(";");
+    if !rule.starts_with("FREQ=") {
+        return None;
+    }
+    Rule::parse(&rule).ok()?;
+    Some(Recurrence { rrule: rule, from_completion: false })
+}
+
+/// A repeat in English ("every weekday", "weekly") or as a rule.
+pub(crate) fn repeat_of(text: &str) -> Option<Recurrence> {
+    if let Some(rule) = rule_of(text) {
+        return Some(rule);
+    }
+    let text = text.trim().to_lowercase();
+    let phrase = match text.as_str() {
+        "day" | "week" | "month" | "year" | "weekday" | "weekdays" => format!("every {text}"),
+        "annual" => "yearly".to_owned(),
+        "biweekly" | "fortnightly" => "every 2 weeks".to_owned(),
+        "quarterly" => "every 3 months".to_owned(),
+        _ => text,
+    };
+    let spec = whole(&phrase)?.spec;
+    let recurrence = spec.recurrence.filter(|_| spec.date.is_none() && spec.time.is_none())?;
+    Some(Recurrence { rrule: recurrence.to_rrule(), from_completion: spec.from_completion })
+}
+
+/// A due date that repeats by `rule`: from `date` where there is one, else the first it falls on from
+/// today.
+pub(crate) fn repeating(clock: &Clock, due: Option<Due>, rule: Recurrence) -> Option<Due> {
+    match due {
+        Some(due) => Some(Due { recurrence: Some(rule), ..due }),
+        None => {
+            let date = Rule::parse(&rule.rrule).ok()?.first_from(clock.now.date()).ok()??;
+            Some(Due { recurrence: Some(rule), ..Due::on(date) })
+        }
+    }
+}
+
 /// A length in minutes: "45m", "1h 30m", "1.5 hours", "1:30", or a bare number, which is minutes, or
 /// hours where the column says so.
 pub(crate) fn length_of(text: &str, in_hours: bool) -> Option<u32> {
@@ -208,6 +264,53 @@ pub(crate) fn length_of(text: &str, in_hours: bool) -> Option<u32> {
         return of_hours(hours.parse().ok()?);
     }
     minutes_of(&one).filter(|minutes| *minutes > 0)
+}
+
+/// Whether `text` says yes, or no: none where it says neither.
+pub(crate) fn yes(text: &str) -> Option<bool> {
+    match text.trim().to_lowercase().as_str() {
+        "yes" | "y" | "true" | "1" | "x" | "✓" | "✔" | "☑" => Some(true),
+        "" | "no" | "n" | "false" | "0" | "☐" => Some(false),
+        _ => None,
+    }
+}
+
+/// The labels in a list of them, whatever separates them, without the mark some write before each.
+pub(crate) fn labels_of(text: &str) -> Vec<String> {
+    let marked = text.trim_start().starts_with(['#', '@']);
+    text.split(|c: char| matches!(c, ',' | ';' | '|' | '\n') || (marked && c.is_whitespace()))
+        .map(|name| name.trim().trim_start_matches(['#', '@']).trim())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A priority by the name an app gives it, where it is one of the usual three or four. With one above
+/// High in the file (`four`), High is the second.
+pub(crate) fn priority_of(text: &str, four: bool) -> Option<Priority> {
+    let text = text.trim().to_lowercase();
+    let text = text.strip_suffix(" priority").unwrap_or(&text);
+    Some(match text {
+        "p1" | "highest" | "urgent" | "critical" | "very high" => Priority::P1,
+        "high" | "h" | "important" if four => Priority::P2,
+        "high" | "h" | "important" => Priority::P1,
+        "medium" | "med" | "m" | "normal" | "moderate" if four => Priority::P3,
+        "p2" | "medium" | "med" | "m" | "normal" | "moderate" => Priority::P2,
+        "low" | "l" | "lowest" | "very low" if four => Priority::P4,
+        "p3" | "low" | "l" | "lowest" | "very low" => Priority::P3,
+        "p4" | "none" | "" | "no" | "0" | "-" => Priority::P4,
+        _ => return None,
+    })
+}
+
+/// Whether `text` names a priority above High.
+pub(crate) fn above_high(text: &str) -> bool {
+    matches!(text.trim().to_lowercase().as_str(), "highest" | "urgent" | "critical" | "very high")
+}
+
+/// `date` a number of days on.
+pub(crate) fn days_after(date: Date, days: i64) -> Date {
+    date.saturating_add(days.days())
 }
 
 #[cfg(test)]
@@ -262,6 +365,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_repeat_is_read_as_a_rule_or_in_words() {
+        for (text, rule) in [
+            ("RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO"),
+            ("FREQ=DAILY", "FREQ=DAILY"),
+            ("every 2 weeks", "FREQ=WEEKLY;INTERVAL=2"),
+            ("Weekly", "FREQ=WEEKLY"),
+            ("quarterly", "FREQ=MONTHLY;INTERVAL=3"),
+        ] {
+            assert_eq!(repeat_of(text).map(|r| r.rrule).as_deref(), Some(rule), "{text}");
+        }
+        for text in ["ERULE:NAME=CUSTOM;BYDATE=20270101", "RRULE:FREQ=HOURLY", "when it rains", ""] {
+            assert_eq!(repeat_of(text), None, "{text}");
+        }
+    }
+
+    #[test]
     fn a_length_is_read_in_minutes() {
         for (text, minutes) in [("45", 45), ("45m", 45), ("1h 30m", 90), ("1.5 hours", 90), ("1:30", 90), ("2 hours", 120), ("0:45:00", 45)] {
             assert_eq!(length_of(text, false), Some(minutes), "{text}");
@@ -270,5 +389,12 @@ pub(crate) mod tests {
         for text in ["", "0", "-5", "a while"] {
             assert_eq!(length_of(text, false), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_list_of_labels_is_taken_apart() {
+        assert_eq!(labels_of("home, Office Work ;x"), ["home", "Office Work", "x"]);
+        assert_eq!(labels_of("#home #office"), ["home", "office"]);
+        assert!(labels_of("  ").is_empty());
     }
 }

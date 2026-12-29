@@ -1266,6 +1266,45 @@ fn an_event_is_shared_as_a_file_and_one_with_notes_asks_whether_they_go() {
     assert!(share(&app, "Dentist").1.is_none());
 }
 
+#[test]
+fn a_csv_of_unknown_columns_is_asked_about_one_at_a_time_and_writes_nothing_before_the_last() {
+    let import = || {
+        let csv = b"Task,Client,Due,Sprint\nCall,Acme,3/4/2027,Seven\n".to_vec();
+        Event::Settings(SettingsEvent::Import { name: "Work.csv".to_owned(), bytes: csv })
+    };
+    let pick = |id: &str| Event::Answer(Answer::Picked { id: id.to_owned(), length: None });
+    let title = |app: &App| match app.view().asking.map(|asking| (asking.question, asking.number)) {
+        Some((Question::Pick { title, .. }, number)) => (title, number),
+        other => panic!("{other:?}"),
+    };
+    let mut app = App::new();
+    app.send(Event::Settings(SettingsEvent::Open));
+    app.send(import());
+    let (first, number) = title(&app);
+    assert_eq!(first, "What is the column Client, such as Acme?");
+    let choices = app.view().asking.unwrap().choices.unwrap().choices;
+    assert_eq!((choices[0].id.as_str(), choices[0].title.as_str()), ("Client=own", "A field of its own, called Client"));
+
+    // Escape gives it up, with nothing written.
+    app.send(Event::Cancel);
+    assert!(app.view().asking.is_none() && app.titles().is_empty());
+
+    app.send(import());
+    app.send(pick("Client=own"));
+    let (second, next) = title(&app);
+    assert_eq!(second, "What is the column Sprint, such as Seven?");
+    assert!(next > number, "a question of its own");
+    app.send(pick("Sprint=leave"));
+    assert_eq!(title(&app).0, "Which day is 3/4/2027?");
+    let days: Vec<String> = app.view().asking.unwrap().choices.unwrap().choices.into_iter().map(|choice| choice.title).collect();
+    assert_eq!(days, ["Saturday 3 April 2027", "Thursday 4 March 2027"]);
+    assert!(app.titles().is_empty());
+    let shell = app.send(pick("month-first"));
+    assert_eq!(said(&shell), ["Imported Work.csv: 1 project, 1 task"]);
+    assert!(app.view().asking.is_none());
+    assert_eq!(app.titles(), ["Call"]);
+}
+
 fn pair(app: &mut App, event: lumenna_app::PairEvent) -> Vec<Shell> {
     app.send(Event::Devices(lumenna_app::DevicesEvent::Pair(event)))
 }

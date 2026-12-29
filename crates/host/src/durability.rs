@@ -287,11 +287,14 @@ impl Lumenna {
     /// Records keep their identifiers, so importing the same file twice changes nothing the
     /// second time. Nothing missing from the file is removed.
     ///
+    /// A file that cannot be read until something is said of it comes back as a question
+    /// ([`Imported::Asks`]), nothing written; `answers` are what was picked so far.
+    ///
     /// # Errors
     ///
     /// If the file cannot be read, or is of no kind that can be imported.
-    pub fn import(&self, path: &str) -> Result<Imported> {
-        self.import_bytes(path, read(Path::new(path))?)
+    pub fn import(&self, path: &str, answers: &[String]) -> Result<Imported> {
+        self.import_bytes(path, &read(Path::new(path))?, answers)
     }
 
     /// [`import`](Self::import), from a file's contents rather than its path: what a client
@@ -301,23 +304,23 @@ impl Lumenna {
     /// # Errors
     ///
     /// If the contents are of no kind that can be imported.
-    pub fn import_bytes(&self, name: &str, bytes: Vec<u8>) -> Result<Imported> {
+    pub fn import_bytes(&self, name: &str, bytes: &[u8], answers: &[String]) -> Result<Imported> {
         let file = Path::new(name);
-        if backup::is_backup(&bytes) {
+        if backup::is_backup(bytes) {
             return self
                 .told(|store| {
                     self.merged();
-                    restore_bytes(store, file, &bytes)
+                    restore_bytes(store, file, bytes)
                 })
                 .map(|done| Imported::Backup { done });
         }
-        if let Some(done) = self.import_theirs(name, &bytes)? {
-            return Ok(Imported::Export { done });
+        if let Some(imported) = self.import_theirs(name, bytes, answers)? {
+            return Ok(imported);
         }
-        let text = String::from_utf8(bytes)
+        let text = std::str::from_utf8(bytes)
             .map_err(|_| LumennaError::new(format!("{} is not a Lumenna export or backup, {NOR_ANOTHERS}", file.display())))?;
         let imported: ExportFile =
-            export::parse_json(&text).map_err(|error| LumennaError::new(format!("{error}, {NOR_ANOTHERS}")))?;
+            export::parse_json(text).map_err(|error| LumennaError::new(format!("{error}, {NOR_ANOTHERS}")))?;
         // Told, so a repair the import made necessary is said on its own answer.
         self.told(|store| {
             self.merged();

@@ -126,6 +126,15 @@ impl AppSession for Session {
                 let completions = self.app.complete(text, cursor, syntax).map_err(|e: LumennaError| e.message().to_owned())?;
                 serde_json::to_value(completions).map_err(|e| e.to_string())?
             }
+            // A file to read in, by its path: what comes of it, a question among it, is the app's, as
+            // when a shell hands it the file.
+            "import" => {
+                let file = params.get("file").and_then(Value::as_str).ok_or("no file")?;
+                let bytes = std::fs::read(file).map_err(|error| lumenna_app::words::could_not_read(file, &error.to_string()))?;
+                let name = std::path::Path::new(file).file_name().map_or_else(|| file.to_owned(), |name| name.to_string_lossy().into_owned());
+                self.app.send_on(screen()?, ShellEvent::Settings(lumenna_app::SettingsEvent::Import { name, bytes }));
+                Value::Null
+            }
             other => return Err(format!("no app method called '{other}'")),
         })
     }

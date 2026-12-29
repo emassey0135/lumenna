@@ -92,7 +92,7 @@ extension SettingsModel: UIDocumentPickerDelegate {
         }
     }
 
-    /// Picks a JSON export or a backup to read in; the core tells them apart.
+    /// Picks a file to read in, of any kind: the core tells what it is.
     func importFile() {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data, .item], asCopy: true)
         picker.delegate = self

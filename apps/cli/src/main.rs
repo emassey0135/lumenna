@@ -404,13 +404,24 @@ pub(crate) enum Command {
         yes: bool,
     },
 
-    /// Read a JSON export, or a backup, into the store.
+    /// Read a file into the store: a JSON export, a backup, or what another task manager exported.
     ///
-    /// Records keep their identifiers, so importing the same file twice changes nothing the
-    /// second time. Nothing missing from the file is removed.
+    /// Which it is is told from what it holds: Todoist's CSV or the ZIP its backups are,
+    /// OmniFocus' CSV, TickTick's backup, or any other CSV. Importing the same file twice adds
+    /// nothing the second time, and nothing missing from the file is removed.
     Import {
         /// The file.
         file: PathBuf,
+        /// What a column of a CSV is, where its name does not say: 'Client=own' for a field of its
+        /// own, 'When=due', 'Colour=leave' to leave it out, '*=leave' for every one left.
+        #[arg(long = "column", value_name = "COLUMN=FIELD")]
+        columns: Vec<String>,
+        /// Read dates such as 3/4/2027 with the day first.
+        #[arg(long, conflicts_with = "month_first")]
+        day_first: bool,
+        /// Read them with the month first.
+        #[arg(long)]
+        month_first: bool,
     },
 
     /// Serve the command surface over JSON-RPC on stdin and stdout.
@@ -1817,7 +1828,15 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Export { format, output, force } => {
             return durability::export(profile, (*format).into(), output.as_deref(), *force);
         }
-        Command::Import { file } => Response::new(profile.import(&file.display().to_string())?),
+        Command::Import { file, columns, day_first, month_first } => {
+            let mut answers = columns.clone();
+            answers.extend(day_first.then(|| "day-first".to_owned()));
+            answers.extend(month_first.then(|| "month-first".to_owned()));
+            match profile.import(&file.display().to_string(), &answers)? {
+                lumenna_host::Imported::Asks { question } => return Err(durability::unsaid(&question)),
+                imported => Response::new(imported),
+            }
+        }
         Command::EraseDeleted { yes } => {
             let actions = lumenna_host::actions::store_actions();
             if !confirmed(&actions, ActionKind::EraseEverythingDeleted, *yes, true)? {

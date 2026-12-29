@@ -244,6 +244,7 @@ impl From<Imported> for Outcome {
         match imported {
             Imported::Export { done } => Self::Import(done),
             Imported::Backup { done } => Self::Restore(done),
+            Imported::Asks { question } => Self::Choices(question.choices),
         }
     }
 }

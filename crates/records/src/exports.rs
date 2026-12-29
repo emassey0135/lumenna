@@ -33,7 +33,7 @@ pub const BACKUP: &str = "lumbak";
 
 /// The extensions of what can be read in: a complete export, a backup, and what other task managers
 /// write (a CSV, or a ZIP of them). What a file is is told from what it holds, never from these.
-pub const IMPORTABLE: [&str; 4] = ["json", BACKUP, "csv", "zip"];
+pub const IMPORTABLE: [&str; 5] = ["json", BACKUP, "csv", "tsv", "zip"];
 
 /// The name of the file an event is shared as: its title, without what some system's file names cannot
 /// hold and no longer than one likes.

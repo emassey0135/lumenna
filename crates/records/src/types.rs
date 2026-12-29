@@ -1499,10 +1499,10 @@ pub struct ImportDone {
     pub skipped: u32,
 }
 
-/// What reading a file in did: it was an export, or it was a backup.
+/// What reading a file in did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Imported {
-    /// A JSON export, imported record by record.
+    /// A JSON export, or another app's file, imported record by record.
     Export {
         /// What it did.
         done: ImportDone,
@@ -1512,6 +1512,24 @@ pub enum Imported {
         /// What it did.
         done: RestoreDone,
     },
+    /// Nothing yet: something has to be said of the file first.
+    Asks {
+        /// What.
+        question: ImportQuestion,
+    },
+}
+
+/// What has to be said of a file before it can be imported: what a column of a CSV is, or which way
+/// round its dates are. The import is asked for again with the answers so far and the one picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportQuestion {
+    /// The question: "What is the column Client, such as Acme?"
+    pub title: String,
+    /// What to pick from, the likeliest first, each by the answer it gives.
+    pub choices: crate::Choices,
+    /// Everything the file leaves to be said, in a sentence, for a client that asks nothing: "Work.csv
+    /// has columns Lumenna does not know: Client (such as Acme)".
+    pub unsaid: String,
 }
 
 // ---------------------------------------------------------------------------------------

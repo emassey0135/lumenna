@@ -1703,6 +1703,15 @@ class Menus(unittest.TestCase):
         self.assertTrue(preferences.import_file(self.session))
         self.assertTrue(said.finished())
 
+    def test_a_csv_of_an_unknown_column_is_asked_about_as_it_is_imported(self):
+        file = self.profile / "Work.csv"
+        file.write_text("Task,Client\nCall the bank,Acme\n")
+        script = self.run_script(
+            [("file", str(file)), ("choose", "A field of its own, called Client")], lambda: preferences.import_file(self.session)
+        )
+        rows = self.call("task.list", query="Client=Acme")["rows"]
+        self.assertEqual([row["title"] for row in rows], ["Call the bank"], script)
+
     def test_the_pairing_code_is_copied_only_when_asked(self):
         btspeak_stub._clipboard[0] = "the person's own"
         # Waiting shows the code, and leaves the clipboard alone.

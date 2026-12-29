@@ -632,7 +632,7 @@ def keep_file(made) -> str:
 
 
 def import_file(session: Session) -> str:
-    """Reads a JSON export or a backup; the core tells them apart."""
+    """Reads a file in; the core tells what it is."""
     chosen = dialogs.request_file(str(Path.home()), list(core.words().importable_extensions), prompt=core.words().files.import_)
     if chosen is None:
         return ""
@@ -640,10 +640,13 @@ def import_file(session: Session) -> str:
 
 
 def import_path(session: Session, path: Path) -> str:
-    """Reads `path` into the store: the app tells an export from a backup by its name."""
+    """Reads `path` into the store, asking first what has to be said of it (a CSV's columns)."""
     try:
         contents = path.read_bytes()
     except OSError as error:
         return L.could_not_read(path.name, str(error.strerror or error))
     with opened(session):
-        return session.send(L.ShellEventSettings(L.SettingsEventImport(path.name, contents)))
+        said = [session.send(L.ShellEventSettings(L.SettingsEventImport(path.name, contents)))]
+        while (asking := session.view().asking) is not None:
+            said.append(actions.ask(session, asking))
+        return actions.joined(*said)

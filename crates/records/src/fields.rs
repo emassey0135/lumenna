@@ -969,7 +969,8 @@ fn sentences(parts: &[&str]) -> String {
 pub fn export_caption() -> String {
     "An export is what you have now, with nothing from the trash. Importing a JSON export changes what differs here to match \
      it, your settings too. Restoring a backup adds what this device lacks. \
-     Importing what another app exported (Todoist's backups and CSV files) adds the tasks not here yet. None of them removes anything."
+     Importing what another app exported (Todoist's or TickTick's backup, OmniFocus' CSV, or any CSV of tasks) \
+     adds the tasks not here yet. None of them removes anything."
         .to_owned()
 }
 

@@ -171,7 +171,7 @@ extension SettingsModel {
         }
     }
 
-    /// Reads a JSON export or a backup in; the core tells them apart.
+    /// Reads a file in; the core tells what it is.
     func importFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Wording.importableExtensions.map { UTType(filenameExtension: $0) ?? .data }

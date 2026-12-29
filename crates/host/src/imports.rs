@@ -4,24 +4,26 @@
 use std::path::Path;
 
 use jiff::ZonedDateTime;
-use lumenna_import::{Clock, Found, Placed, Read, place, read};
+use lumenna_core::time::long_date;
+use lumenna_import::{Asks, Clock, DAY_FIRST, Field, Found, MONTH_FIRST, Placed, Read, THE_REST, place, read};
 use lumenna_store::export::Imported as Records;
 
 use crate::error::{LumennaError, Result};
-use crate::types::{Announced, ImportDone};
+use crate::types::{Announced, ImportDone, ImportQuestion, Imported};
 use crate::words::{count_line, to_u32};
-use crate::{Lumenna, repaired};
+use crate::{Choice, Choices, Lumenna, repaired};
 
 impl Lumenna {
-    /// Takes in the file `name`, holding `bytes`, where another task manager wrote it; none where it
-    /// is of no kind known.
-    pub(crate) fn import_theirs(&self, name: &str, bytes: &[u8]) -> Result<Option<ImportDone>> {
+    /// Takes in the file `name`, holding `bytes`, where another task manager wrote it, or says what has
+    /// to be asked first; none where it is of no kind known.
+    pub(crate) fn import_theirs(&self, name: &str, bytes: &[u8], answers: &[String]) -> Result<Option<Imported>> {
         let called = Path::new(name).file_name().map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());
         let now = ZonedDateTime::now();
         let week_start = self.with(|store| Ok(repaired(store).settings.week_start))?;
         let clock = Clock { now: now.clone(), week_start, day_first: None };
-        let found = match read(&called, bytes, &clock).map_err(|why| LumennaError::new(format!("cannot import {called}: {why}")))? {
+        let found = match read(&called, bytes, &clock, answers).map_err(|why| LumennaError::new(format!("cannot import {called}: {why}")))? {
             Read::Found(found) => found,
+            Read::Asks(asks) => return Ok(Some(Imported::Asks { question: question(&called, &asks) })),
             Read::Unknown => return Ok(None),
         };
         self.told(|store| {
@@ -40,7 +42,7 @@ impl Lumenna {
             }
             Ok(done(&called, &found, &placed, records.len()))
         })
-        .map(Some)
+        .map(|done| Some(Imported::Export { done }))
     }
 }
 
@@ -85,4 +87,70 @@ fn done(called: &str, found: &Found, placed: &Placed, created: usize) -> ImportD
         done = done.note(notice);
     }
     done
+}
+
+/// `text`, short enough to be said in a question.
+fn short(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 40 { line } else { format!("{}…", line.chars().take(39).collect::<String>().trim_end()) }
+}
+
+/// What `asks` puts to the person of the file `called`.
+fn question(called: &str, asks: &Asks) -> ImportQuestion {
+    let named = |columns: &mut dyn Iterator<Item = (&String, &String)>| columns.map(|(name, example)| format!("{name} (such as {})", short(example))).collect::<Vec<_>>().join(", ");
+    let choice = |id: String, title: String| Choice { id, title, ..Choice::default() };
+    let (title, unsaid, choices) = match asks {
+        Asks::Title(columns) => (
+            format!("Which column of {called} says what each task is?"),
+            format!("{called} has no column Lumenna knows for a task's title: it has {}", named(&mut columns.iter().map(|(name, example)| (name, example)))),
+            columns.iter().map(|(name, example)| Choice { detail: Some(format!("such as {}", short(example))), ..choice(format!("{name}={}", Field::Title.word()), name.clone()) }).collect(),
+        ),
+        Asks::Column { name, example, fields, rest } => {
+            let mut choices: Vec<Choice> = fields.iter().map(|field| choice(format!("{name}={}", field.word()), field_title(*field, name))).collect();
+            if !rest.is_empty() {
+                choices.push(choice(format!("{THE_REST}={}", Field::Own.word()), "This and the columns after it, each as a field of its own".to_owned()));
+                choices.push(choice(format!("{THE_REST}={}", Field::Leave.word()), "Leave out this and the columns after it".to_owned()));
+            }
+            (
+                format!("What is the column {name}, such as {}?", short(example)),
+                format!("{called} has columns Lumenna does not know: {}", named(&mut std::iter::once((name, example)).chain(rest.iter().map(|(name, example)| (name, example))))),
+                choices,
+            )
+        }
+        Asks::Order { example, day_first, month_first } => (
+            format!("Which day is {example}?"),
+            format!("the dates in {called}, such as {example}, could have the day or the month first"),
+            vec![choice(DAY_FIRST.to_owned(), long_date(*day_first)), choice(MONTH_FIRST.to_owned(), long_date(*month_first))],
+        ),
+    };
+    ImportQuestion { title, choices: Choices { announcement: count_line(choices.len(), "choice"), notices: Vec::new(), choices }, unsaid }
+}
+
+/// What `field` is called where the column `name` is to be one.
+fn field_title(field: Field, name: &str) -> String {
+    match field {
+        Field::Title => "The task's title",
+        Field::Notes => "Notes",
+        Field::Project => "Project",
+        Field::Folder => "The project its project is inside",
+        Field::Section => "Section",
+        Field::Labels => "Labels",
+        Field::Priority => "Priority",
+        Field::Flagged => "Whether it is flagged",
+        Field::Start => "Start date",
+        Field::Due => "Due date",
+        Field::Time => "The time it is due",
+        Field::Deadline => "Deadline",
+        Field::Repeat => "How it repeats",
+        Field::Length => "How long it takes, in minutes",
+        Field::Hours => "How long it takes, in hours",
+        Field::Status => "Whether it is done",
+        Field::Completed => "When it was done",
+        Field::Created => "When it was made",
+        Field::Parent => "The task it is under",
+        Field::Id => "Its identifier",
+        Field::Own => return format!("A field of its own, called {name}"),
+        Field::Leave => "Leave it out",
+    }
+    .to_owned()
 }

@@ -14,6 +14,12 @@ use lumenna_core::model::{Due, Priority, Start};
 pub enum System {
     /// Todoist's CSV, one or a ZIP of them.
     Todoist,
+    /// OmniFocus' CSV.
+    OmniFocus,
+    /// TickTick's backup, a CSV.
+    TickTick,
+    /// A CSV of no known app's, its columns matched by their names or by the person.
+    Csv,
 }
 
 impl System {
@@ -22,6 +28,9 @@ impl System {
     pub const fn name(self) -> Option<&'static str> {
         match self {
             Self::Todoist => Some("Todoist"),
+            Self::OmniFocus => Some("OmniFocus"),
+            Self::TickTick => Some("TickTick"),
+            Self::Csv => None,
         }
     }
 
@@ -30,6 +39,8 @@ impl System {
     pub const fn leaves_out(self) -> Option<&'static str> {
         match self {
             Self::Todoist => Some("Todoist leaves completed tasks out of the file"),
+            Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
+            Self::TickTick | Self::Csv => None,
         }
     }
 
@@ -38,6 +49,9 @@ impl System {
     pub(crate) const fn space(self) -> &'static str {
         match self {
             Self::Todoist => "todoist",
+            Self::OmniFocus => "omnifocus",
+            Self::TickTick => "ticktick",
+            Self::Csv => "csv",
         }
     }
 }
@@ -176,8 +190,16 @@ pub enum Odd {
     Repeat,
     /// A date with no year.
     NoYear,
-    /// Something said of a project or a section, not of a task.
+    /// Something said of a project or a section, not of a task, too long for a field.
     AboutProject,
+    /// A time of day a task starts at.
+    StartTime,
+    /// A reminder.
+    Reminder,
+    /// A note, which is no task.
+    Note,
+    /// Not of a task, but of the file: its letters are in an old encoding it does not name.
+    Letters,
 }
 
 impl Odd {
@@ -192,9 +214,56 @@ impl Odd {
                 "{} tasks repeat in ways Lumenna cannot, which are in their notes as they were written",
             ),
             Self::NoYear => said("1 date gives no year, and was taken as the next to come", "{} dates give no year, and were taken as the next to come"),
-            Self::AboutProject => said("left out 1 comment on a project or a section, which has none here", "left out {} comments on projects or sections, which have none here"),
+            Self::AboutProject => said("left out 1 note on a project or a section, which has none here", "left out {} notes on projects or sections, which have none here"),
+            Self::StartTime => said("1 task starts at a time of day, of which only the day was kept", "{} tasks start at a time of day, of which only the day was kept"),
+            Self::Reminder => said("left out the reminders of 1 task", "left out the reminders of {} tasks"),
+            Self::Letters => "the file does not say how its letters are written, and was read as Windows writes them: check any with accents".to_owned(),
+            Self::Note => said("1 note came in as a task for someday", "{} notes came in as tasks for someday"),
         }
     }
+}
+
+impl FoundProject {
+    /// Keeps `text`, which the app called `name`, as a field of the project's; false where a field
+    /// cannot hold it.
+    pub(crate) fn keep(&mut self, name: &str, text: &str) -> bool {
+        match (custom::read_name(name), custom::read_text(text)) {
+            (_, Ok(None)) => true,
+            (Ok(name), Ok(Some(text))) => {
+                self.custom.push((name, text));
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The places of things each under the one its `parents` says, every one after what it is under and
+/// those under one thing together, in the order they were in. One in a loop is under nothing.
+pub(crate) fn nested(parents: &mut [Option<usize>]) -> Vec<usize> {
+    for at in 0..parents.len() {
+        let (mut above, mut steps) = (parents[at], 0);
+        while let Some(next) = above.filter(|next| *next != at && steps <= parents.len()) {
+            above = parents[next];
+            steps += 1;
+        }
+        if above == Some(at) {
+            parents[at] = None;
+        }
+    }
+    let mut under: Vec<Vec<usize>> = vec![Vec::new(); parents.len()];
+    for (at, parent) in parents.iter().enumerate() {
+        if let Some(parent) = parent {
+            under[*parent].push(at);
+        }
+    }
+    let mut next: Vec<usize> = (0..parents.len()).rev().filter(|at| parents[*at].is_none()).collect();
+    let mut order = Vec::new();
+    while let Some(at) = next.pop() {
+        order.push(at);
+        next.extend(under[at].iter().rev());
+    }
+    order
 }
 
 impl Found {
@@ -207,11 +276,39 @@ impl Found {
         *self.odd.entry(odd).or_default() += 1;
     }
 
+    /// The project called `name` inside `parent`, added if it is not here yet.
+    pub(crate) fn project(&mut self, name: &str, parent: Option<usize>) -> usize {
+        let same = |project: &FoundProject| project.parent == parent && project.name == name;
+        self.projects.iter().position(same).unwrap_or_else(|| {
+            self.projects.push(FoundProject { name: name.to_owned(), parent, ..FoundProject::default() });
+            self.projects.len() - 1
+        })
+    }
+
+    /// The project a file names by itself: none for the Inbox, which every app has and calls that.
+    pub(crate) fn named_project(&mut self, name: &str) -> Option<usize> {
+        let name = name.trim();
+        (!name.is_empty() && !name.eq_ignore_ascii_case("inbox")).then(|| self.project(name, None))
+    }
+
     /// The section called `name` of `project`, added if it is not here yet.
     pub(crate) fn section(&mut self, name: &str, project: Option<usize>) -> usize {
         self.sections.iter().position(|section| section.project == project && section.name == name).unwrap_or_else(|| {
             self.sections.push(FoundSection { project, name: name.to_owned() });
             self.sections.len() - 1
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nested;
+
+    #[test]
+    fn what_is_nested_follows_what_it_is_under_and_a_loop_is_cut() {
+        assert_eq!(nested(&mut [Some(2), None, None, Some(0), Some(2)]), [1, 2, 0, 3, 4]);
+        let mut looped = [Some(1), Some(0), Some(2), Some(0)];
+        assert_eq!(nested(&mut looped), [0, 1, 3, 2]);
+        assert_eq!(looped, [None, Some(0), None, Some(0)]);
     }
 }

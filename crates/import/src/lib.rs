@@ -12,13 +12,17 @@
 //! **Nothing is dropped without a word**: what cannot be read is kept in a task's notes or a field of
 //! its own, and counted ([`Odd`]), and what a format leaves out is said.
 
+mod columns;
 mod found;
+mod omnifocus;
 mod place;
 mod table;
+mod ticktick;
 mod todoist;
 mod values;
 mod zip;
 
+pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
 pub use place::{Placed, place};
 pub use values::Clock;
@@ -60,17 +64,22 @@ pub(crate) fn too_big() -> Refusal {
 pub enum Read {
     /// A file of another app's, and what is in it.
     Found(Box<Found>),
+    /// One that cannot be read until the person says something of it.
+    Asks(Asks),
     /// Nothing known here.
     Unknown,
 }
 
-/// Reads the file `name`, holding `bytes`.
+/// Reads the file `name`, holding `bytes`. `answers` are what the person has said of it so far, in
+/// answer to each [`Asks`]: "<column>=<field>" ([`Field::word`]), "*=<field>" for the columns not
+/// named otherwise, [`DAY_FIRST`] or [`MONTH_FIRST`].
 ///
 /// # Errors
 ///
-/// If it is of a kind known here and cannot be read, or is far too big.
-pub fn read(name: &str, bytes: &[u8], clock: &Clock) -> Result<Read, Refusal> {
-    let read = if zip::is_zip(bytes) { packed(bytes, clock)? } else { one(name, bytes, clock)? };
+/// If it is of a kind known here and cannot be read, is far too big, or an answer names no column or
+/// field.
+pub fn read(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
+    let read = if zip::is_zip(bytes) { packed(bytes, clock)? } else { one(name, bytes, clock, answers)? };
     match read {
         Read::Found(found) if found.tasks.len() > MOST_TASKS => {
             Err(Refusal::new(format!("it holds {} tasks, more than the {MOST_TASKS} Lumenna takes in at once", found.tasks.len())))
@@ -79,17 +88,55 @@ pub fn read(name: &str, bytes: &[u8], clock: &Clock) -> Result<Read, Refusal> {
     }
 }
 
+/// The name of the file at `path`, less its extension and the number a browser puts after a second of
+/// one name ("tasks (1).csv").
+fn stem(path: &str) -> &str {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let name = file.rsplit_once('.').map_or(file, |(name, _)| name).trim();
+    match name.strip_suffix(')').and_then(|rest| rest.rsplit_once(" (")) {
+        Some((before, number)) if !before.is_empty() && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) => before.trim(),
+        _ => name,
+    }
+}
+
 /// Reads a file that is not packed.
-fn one(name: &str, bytes: &[u8], clock: &Clock) -> Result<Read, Refusal> {
+fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_lowercase()).unwrap_or_default();
+    let is_table = matches!(extension.as_str(), "csv" | "tsv" | "tab");
     if bytes.len() > LARGEST {
-        return Err(too_big());
+        // An export of Lumenna's own is no other app's, and is as big as it is.
+        return if is_table { Err(too_big()) } else { Ok(Read::Unknown) };
     }
-    let Some((text, _)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
-    let table = Table::read(&text, todoist::is_header)?;
-    if todoist::is_header(&table.header) {
-        return Ok(Read::Found(Box::new(Found::of_todoist(&[(name.to_owned(), table)], clock))));
+    let Some((text, guessed)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
+    if text.trim_start().starts_with(['{', '[']) {
+        return Ok(Read::Unknown);
     }
-    Ok(Read::Unknown)
+    let known = |row: &[String]| todoist::is_header(row) || omnifocus::is_header(row) || ticktick::is_header(row) || columns::is_header(row);
+    let table = match Table::read(&text, known) {
+        Ok(table) => table,
+        // Text that is no table has quotation marks where it likes.
+        Err(_) if !is_table => return Ok(Read::Unknown),
+        Err(refused) => return Err(refused),
+    };
+    if !is_table && !known(&table.header) {
+        return Ok(Read::Unknown);
+    }
+    let mut found = if todoist::is_header(&table.header) {
+        Found::of_todoist(&[(name.to_owned(), table)], clock)
+    } else if omnifocus::is_header(&table.header) {
+        omnifocus::read(&table, clock)
+    } else if ticktick::is_header(&table.header) {
+        ticktick::read(&table, clock)
+    } else {
+        match columns::read(name, &table, clock, answers)? {
+            Ok(found) => found,
+            Err(asks) => return Ok(Read::Asks(asks)),
+        }
+    };
+    if guessed {
+        found.odd(Odd::Letters);
+    }
+    Ok(Read::Found(Box::new(found)))
 }
 
 /// Reads a ZIP: Todoist's backup, a CSV for each project.

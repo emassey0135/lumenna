@@ -70,6 +70,27 @@ pub(crate) fn replacing<T>(result: lumenna_host::Result<T>) -> Result<T> {
     }
 }
 
+/// Why a file was not imported that something has to be said of first, and how it is said here.
+pub(crate) fn unsaid(question: &lumenna_host::ImportQuestion) -> CliError {
+    let answers = &question.choices.choices;
+    let how = match answers.first().map(|choice| choice.id.as_str()) {
+        Some("day-first" | "month-first") => "pass --day-first or --month-first".to_owned(),
+        Some(first) => {
+            // Each answer as it is written here, once: what a column can be.
+            let mut can: Vec<&str> = Vec::new();
+            for (_, word) in answers.iter().filter_map(|choice| choice.id.rsplit_once('=')) {
+                if !can.contains(&word) {
+                    can.push(word);
+                }
+            }
+            let or = if can.len() > 1 { format!(", each one of {}", can.join(", ")) } else { String::new() };
+            format!("say what each is with --column, such as --column '{first}'{or}")
+        }
+        None => String::new(),
+    };
+    CliError::Message(format!("{}; {how}", question.unsaid))
+}
+
 /// Takes a backup at once if one is due, then looks again hourly, for as long as the process
 /// runs: what a resident `lum` (an MCP server, `lum notify`) does, as `lum rpc` does.
 pub(crate) fn back_up_hourly(lumenna: std::sync::Arc<lumenna_host::Lumenna>) {

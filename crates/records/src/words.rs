@@ -935,6 +935,12 @@ pub fn nothing_on_letter(letter: &str) -> String {
     format!("Nothing here runs on {letter}.")
 }
 
+/// The button that goes on to an import's next question, or does it after the last.
+#[must_use]
+pub fn go_on() -> String {
+    "Continue".to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

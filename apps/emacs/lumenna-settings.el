@@ -424,10 +424,11 @@ the file, and where to keep it is asked."
     (lumenna--follow)))
 
 (defun lumenna-import (file)
-  "Read FILE, a JSON export or a backup, into the store.  Nothing is removed."
+  "Read FILE into the store: an export, a backup, or what another app exported.
+Nothing is removed.  What has to be said of a CSV first is asked."
   (interactive (list (read-file-name (lumenna--prompt (lumenna-words :files :import)) nil nil t)))
-  (lumenna-say (lumenna-call "import" :file (expand-file-name file)))
-  (lumenna--tick))
+  (lumenna-call "app.import" :screen (or lumenna--screen 0) :file (expand-file-name file))
+  (lumenna--follow))
 
 ;;;; Menus
 
