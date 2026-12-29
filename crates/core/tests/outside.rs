@@ -262,3 +262,43 @@ fn a_timer_in_an_all_day_block_is_not_cut_off_by_the_length_it_was_not_given() {
     let had = lumenna_core::edit::time_had(&snapshot, &running, at(DAY, 12, 0).timestamp());
     assert_eq!((had.mins, had.capped), (120, false));
 }
+
+#[test]
+fn the_way_to_a_block_early_tomorrow_takes_the_end_of_today() {
+    let mut snapshot = store();
+    let tomorrow = DAY.tomorrow().unwrap();
+    block(&mut snapshot, "Airport", BlockKind::Event, 0, 60, |b| {
+        b.start_date = tomorrow;
+        b.end_date = Some(tomorrow);
+        b.start_time = time(0, 15, 0, 0);
+        b.travel_mins = Some(60);
+    });
+    let now = at(DAY, 12, 0);
+    let spans = snapshot.spans(&(DAY..=DAY), now.time_zone());
+    assert_eq!(spans.free(DAY, 22 * 60, 24 * 60, 1), [(22 * 60, 23 * 60 + 15)]);
+    assert!(spans.on(DAY, &now).is_empty(), "it is tomorrow's block all the same");
+}
+
+#[test]
+fn a_block_that_runs_into_the_way_to_one_that_never_moves_is_said_and_nothing_goes_on_top_of_it() {
+    let mut snapshot = store();
+    block(&mut snapshot, "Work", BlockKind::Work, 9, 60, |_| {});
+    let dentist = block(&mut snapshot, "Dentist", BlockKind::Event, 10, 60, |b| {
+        b.start_time = time(10, 15, 0, 0);
+        b.travel_mins = Some(30);
+    });
+    let write = block(&mut snapshot, "Write", BlockKind::Work, 11, 60, |b| b.start_time = time(10, 30, 0, 0));
+    let proposal = propose_reflow(&snapshot, &at(DAY, 9, 30), 17 * 60, &[]);
+    assert_eq!(proposal.unplaceable, [dentist.id]);
+    let [Proposed::Block { series, to_start, .. }] = proposal.changes.as_slice() else { panic!("{:?}", proposal.changes) };
+    assert_eq!((*series, *to_start), (write.id, 11 * 60 + 15), "once it is over");
+
+    // Free, they may have set out already.
+    let mut free = store();
+    block(&mut free, "Dentist", BlockKind::Event, 10, 60, |b| {
+        b.start_time = time(10, 15, 0, 0);
+        b.travel_mins = Some(30);
+    });
+    block(&mut free, "Write", BlockKind::Work, 10, 60, |_| {});
+    assert!(propose_reflow(&free, &at(DAY, 9, 50), 17 * 60, &[]).unplaceable.is_empty());
+}

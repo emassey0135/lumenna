@@ -309,27 +309,28 @@ pub fn propose_reflow(
     queue.retain(|s| !skipped.contains(&s.series));
 
     let mut placed: BTreeMap<SeriesId, (i64, u32)> = BTreeMap::new();
-    // Movables placed since the last fixed block, which a fixed one can push past itself.
-    let mut stretch: Vec<SeriesId> = Vec::new();
+    // Movables placed since the last fixed block, which a fixed one can push past itself, each with
+    // where the walk stood before it.
+    let mut stretch: Vec<(SeriesId, i64, bool)> = Vec::new();
     let originals: BTreeMap<SeriesId, Slot> = queue.iter().map(|s| (s.series, s.clone())).collect();
     let mut pending: std::collections::VecDeque<Slot> = queue.into_iter().collect();
     while let Some(slot) = pending.pop_front() {
         if slot.fixed {
             // Movables crowding it, or the way to it, go after it, latest first, keeping their order.
             while cursor > slot.start - slot.travel {
-                let Some(series) = stretch.pop() else { break };
-                if let Some((start, _)) = placed.remove(&series) {
-                    cursor = start;
-                }
+                let Some((series, before, was_held)) = stretch.pop() else { break };
+                placed.remove(&series);
+                (cursor, held) = (before, was_held);
                 pending.push_front(originals[&series].clone());
             }
-            if cursor > slot.start {
-                // The block under way runs into it: a conflict to say, not a move to pretend.
+            if cursor > if held { slot.start - slot.travel } else { slot.start } {
+                // The block before runs into it, or into the way there: a conflict to say, not a
+                // move to pretend. It stays where it is, so nothing goes on top of it.
                 proposal.unplaceable.push(slot.series);
-                continue;
+            } else {
+                placed.insert(slot.series, (slot.start, slot.length));
             }
-            placed.insert(slot.series, (slot.start, slot.length));
-            cursor = slot.start + i64::from(slot.length);
+            cursor = cursor.max(slot.start + i64::from(slot.length));
             held = true;
             stretch.clear();
             continue;
@@ -362,7 +363,7 @@ pub fn propose_reflow(
             continue;
         }
         placed.insert(slot.series, (start, length));
-        stretch.push(slot.series);
+        stretch.push((slot.series, cursor, held));
         cursor = start + i64::from(length);
         held = true;
     }

@@ -104,7 +104,7 @@ fn an_anchored_block_stays_and_what_crowds_it_goes_after_it() {
     let changes: Vec<_> = proposal.changes.iter().filter_map(block_change).collect();
     assert!(!changes.iter().any(|(s, ..)| *s == class), "anchored: {changes:?}");
     assert!(proposal.unplaceable.contains(&class), "the block under way runs into it: a conflict to say");
-    assert_eq!(changes, [(call, at(11, 0), 30)]);
+    assert_eq!(changes, [(call, at(11, 30), 30)], "never on top of it");
 }
 
 #[test]

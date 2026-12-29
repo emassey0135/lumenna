@@ -100,7 +100,8 @@ fn days_between(from: civil::Date, to: civil::Date) -> i64 {
 /// The blocks of some days on one clock, by when they start. Made by [`Snapshot::spans`].
 #[derive(Debug, Clone)]
 pub struct Spans {
-    /// Every timed occurrence that is in one of the days, or has some of one, by when it starts.
+    /// Every timed occurrence that is in one of the days, or has some of one, the time to get
+    /// there included, by when it starts.
     pub all: Vec<Span>,
     /// Every occurrence with no time of day that has one of the days, by the day it starts.
     pub all_day: Vec<Span>,
@@ -219,7 +220,7 @@ impl Snapshot {
                 Err(_) => unreadable.push(series.id),
             }
         }
-        all.retain(|span| span.minutes(*days.start(), zone).1 > 0 && span.day(zone) <= *days.end());
+        all.retain(|span| span.minutes(*days.start(), zone).1 > 0 && span.leaves().unwrap_or(span.starts).to_zoned_datetime(zone.clone()).date() <= *days.end());
         // By the moment each starts; together, the shorter first, then the same on every device.
         all.sort_by_key(|span| (span.starts, span.occurrence.duration_mins, span.occurrence.series_id));
         // By date alone, the same on any clock.
