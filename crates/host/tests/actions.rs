@@ -546,6 +546,37 @@ fn ending_the_day_ends_what_is_under_way_and_clears_the_rest_in_one_undoable_cha
 }
 
 #[test]
+fn ending_the_day_clears_the_rest_round_a_block_only_its_source_can_end_and_says_so() {
+    use lumenna_core::external::{Fetched, Source, Told};
+    use lumenna_core::model::{BlockKind, BlockSeries, ExternalProvider};
+    // A block still to come today needs a minute of today left after now.
+    while jiff::ZonedDateTime::now().time() >= jiff::civil::time(23, 58, 0, 0) {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+    let (_directory, lumenna) = open();
+    let today = jiff::ZonedDateTime::now().date();
+    let exam = BlockSeries::one_off("Exam", BlockKind::Event, today, jiff::civil::Time::midnight(), 1440).unwrap();
+    let says = &["title", "start_time", "duration_mins", "start_date"];
+    let fetched = Fetched {
+        source: Source { provider: ExternalProvider::IcsUrl, id: "canvas".to_owned(), read_only: true },
+        projects: Vec::new(),
+        sections: Vec::new(),
+        tasks: Vec::new(),
+        blocks: vec![Told { external_id: "exam".to_owned(), record: exam, says, days: std::collections::BTreeMap::new() }],
+        whole: None,
+    };
+    lumenna.store().take_in(&fetched, jiff::Timestamp::now()).unwrap();
+    let alone = lumenna.end_day(true).unwrap_err();
+    assert!(alone.message().starts_with("Exam comes from") && alone.message().ends_with("change its length there"), "{}", alone.message());
+    block_at(&lumenna, "Late call", "23:59", 1, "today", None);
+    let ended = lumenna.end_day(true).unwrap();
+    assert_eq!(ended.announcement, "Cleared 1 block");
+    assert_eq!(ended.notices, [alone.message()]);
+    let left = lumenna.plan(None).unwrap().blocks;
+    assert_eq!(left.iter().map(|b| (b.title.as_str(), b.duration_mins)).collect::<Vec<_>>(), [("Exam", 1440)]);
+}
+
+#[test]
 fn a_sitting_left_short_carries_its_remaining_time_to_another_block() {
     let (_directory, lumenna) = open();
     let yesterday = jiff::ZonedDateTime::now().date().yesterday().unwrap().to_string();
