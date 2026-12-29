@@ -14,7 +14,8 @@ what touches the same forms and rows is grouped.
 1. **Foundations**: what blocks lack, records that come from elsewhere, and one place for sign-ins.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
-4. **Larger features that need no server**: hooks, several windows, the app inside an assistant.
+4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
+   project tools.
 5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, and the
    enclave peer.
 6. **Two-way connections**: calendars, then the tools employers use.
@@ -111,8 +112,13 @@ the Apple apps meanwhile.
   change, the same UID updates it there rather than adding another. An `.ics` file opened in
   Lumenna (an invitation's attachment, any calendar file) is made an event block keyed by its
   UID, which a later file with that UID updates.
-- **Templates for blocks** (an appointment, a class), beside the open question of templates for
-  tasks and projects.
+- **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
+  "duplicate this subtree" first, which may be all that tasks need.
+- **Which devices can be reached now**, said on each device's row. `Device.last_seen`
+  is written at pairing and never again; status comes from this device's own record, so leave the
+  synced field.
+- **Unattended provisioning**: a long pre-shared token in a headless device's config file in
+  place of the words. Everything a person does still goes through the words.
 - **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
   `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
   a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM
@@ -249,6 +255,28 @@ two-way sync to a calendar they chose.
   screen's turn when shown and on a slow timer. Through cloud MCP every event crosses the
   assistant's cloud, so moving through a list stays in the page and only a write or a new
   place makes a round trip.
+- **Project tools for one person** (decided 2026-12-28), short of a team project manager (decided
+  against): what makes Lumenna a good project tool, as VantagePM is a team's, without assignees
+  or roles:
+  - Milestones, dated markers inside a project.
+  - Start dates and durations, with the schedule and its critical path said in words in place
+    of a Gantt chart, built on the "waits for" a task already has.
+  - A project's status and health: how much is done, what is overdue, the next milestone.
+  - CSV import and export.
+  - A daily briefing, beside the glance and Energy Today.
+  - The person's own workload: hours booked in blocks against hours free.
+  - Looking forward across weeks: with the blocks as they are, when a project or a task with
+    its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
+    that admits them and what each waits for, said with the tasks that hold the finish back.
+    The planner's own reckoning carried past today, still only told, never written: no date is
+    set by it. Two things it would add to waiting:
+    - The earliest a waiting task can start, worked out from when what it waits for is forecast
+      done ("not before about 24 February, after Order Part") and told, never stored as its
+      start date, which would go stale when the other slips.
+    - A gap after a wait ("5 days after Order Part is done"), for what passes without the
+      person's work (a delivery, a reply, paint drying), which a start date cannot say. Such
+      gaps are where a critical path means something to one person, who works one thing at a
+      time: the forecast names the chain of them that holds the finish back.
 
 ## 5. Servers
 
@@ -325,7 +353,8 @@ the password. A store is never paired with; it has no device identity.
 and its wrapper replaced: cheap, local, needing no old password, from any enrolled device;
 the normal recovery path, offered before the phrase. Rotating `account_key` itself is what
 truly revokes a stolen device, and means re-encrypting everything and moving every other
-device to the new key: **unsolved**. Keep saying which is which: unpair a device you
+device to the new key. **Unsolved, and to be worked out before the store is built**, since it
+decides how chunks and wrappers are laid out. Keep saying which is which: unpair a device you
 replaced, rotate the key for one that was stolen. A lost `auth_value` makes the store
 disposable: a device with the key makes a new account and uploads again.
 
@@ -343,6 +372,12 @@ six days to guess"), never a coloured bar. Rate-limit wrapper fetches per accoun
 **Say plainly**, once, at setup: against a hostile operator, the password is the only
 protection. "We cannot read your tasks" is true; "we learn nothing" is not (identity, chunk
 counts and sizes, timing, which devices connect when).
+
+**Wake-up pushes** (optional, can be turned off): the store sends one as it takes a change, or the
+enclave peer does: a silent APNs push, FCM's on Android, on top of background refresh, never
+instead; Web Push with VAPID for an installed web client. The push server learns timing, so say so, and batch with jitter. A
+sync wake-up needs no data; a reminder does, which is why the encrypted store can never
+send reminders.
 
 What the web client gains from it:
 
@@ -647,18 +682,9 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
 - **Closed years**: a finished year's document is history. Leave it out of the default sync
   set and fetch it on demand; the always-on peer keeps every year. Nothing is ever
   discarded: pruning history would break offline replicas.
-- **Sync status**: live reachability per device. `Device.last_seen` is written at pairing
-  and never again; status comes from this device's own record, so leave the synced field.
 - **Pairing across networks by a short spoken code**: the code is 24 letters, fine to paste and
   slow to read aloud. An optional rendezvous service could hold it under a shorter one; the words
   still confirm both sides, and pasting must keep working.
-- **Unattended provisioning**: a long pre-shared token in a headless device's config file in
-  place of the words. Everything a person does still goes through the words.
-- **Wake-up push** (optional, can be turned off): a silent APNs push when a device changes
-  something, on top of background refresh, never instead; Web Push with VAPID for an
-  installed web client. The push server learns timing, so say so, and batch with jitter. A
-  sync wake-up needs no data; a reminder does, which is why the encrypted store can never
-  send reminders.
 - **The SQLite read model**, only if queries become slow or full-text search is wanted: a
   rebuildable projection (flattened tasks with depth and path, date indexes, FTS5, block
   occurrences for a window), recording the Automerge heads it reflects, filled in the same
@@ -714,30 +740,6 @@ Not built for the beta, and not holding it up.
 
 ## Open questions
 
-- **Rotating `account_key`** after a device is stolen (5).
-- **Project management for one person**, short of a team project manager (decided against):
-  which of these make Lumenna a good project tool, as VantagePM is a team's, without assignees
-  or roles:
-  - Milestones, dated markers inside a project.
-  - Start dates and durations, with the schedule and its critical path said in words in place
-    of a Gantt chart, built on the "waits for" a task already has.
-  - A project's status and health: how much is done, what is overdue, the next milestone.
-  - Templates (below).
-  - CSV import and export.
-  - A daily briefing, beside the glance and Energy Today.
-  - The person's own workload: hours booked in blocks against hours free.
-  - Looking forward across weeks: with the blocks as they are, when a project or a task with
-    its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
-    that admits them and what each waits for, said with the tasks that hold the finish back.
-    The planner's own reckoning carried past today, still only told, never written: no date is
-    set by it. Two things it would add to waiting:
-    - The earliest a waiting task can start, worked out from when what it waits for is forecast
-      done ("not before about 24 February, after Order Part") and told, never stored as its
-      start date, which would go stale when the other slips.
-    - A gap after a wait ("5 days after Order Part is done"), for what passes without the
-      person's work (a delivery, a reply, paint drying), which a start date cannot say. Such
-      gaps are where a critical path means something to one person, who works one thing at a
-      time: the forecast names the chain of them that holds the finish back.
 - **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
   Android's Play review makes it a later submission; impossible on watchOS). Places entered
   by "use my current location", not address search.
@@ -763,9 +765,8 @@ Not built for the beta, and not holding it up.
     appears in their lists and plans into their blocks; telling someone of an assignment needs
     something awake to send it, a member's device or the enclave peer.
 - **Attachments**, which would rest on the encrypted store as a hash-addressed blob store.
-- **Templates** for tasks and projects; try "duplicate this subtree" first.
-- **Paid hosting** of an encrypted store, and whether any app is ever paid (decide before an
-  App Store launch).
+- **Whether anyone pays** for the encrypted store and the enclave peer as we host them, or for any
+  app (decide before an App Store launch). Both can be run by anyone for themselves.
 
 ## Decided against
 
