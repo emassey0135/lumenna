@@ -20,6 +20,8 @@ pub enum System {
     TickTick,
     /// Google Tasks, as Google Takeout writes them.
     GoogleTasks,
+    /// Taskwarrior's `task export`.
+    Taskwarrior,
     /// A CSV of no known app's, its columns matched by their names or by the person.
     Csv,
 }
@@ -33,6 +35,7 @@ impl System {
             Self::OmniFocus => Some("OmniFocus"),
             Self::TickTick => Some("TickTick"),
             Self::GoogleTasks => Some("Google Tasks"),
+            Self::Taskwarrior => Some("Taskwarrior"),
             Self::Csv => None,
         }
     }
@@ -44,7 +47,7 @@ impl System {
             Self::Todoist => Some("Todoist leaves completed tasks out of the file"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
             Self::GoogleTasks => Some("Google leaves how a task repeats out of the file"),
-            Self::TickTick | Self::Csv => None,
+            Self::TickTick | Self::Taskwarrior | Self::Csv => None,
         }
     }
 
@@ -56,6 +59,7 @@ impl System {
             Self::OmniFocus => "omnifocus",
             Self::TickTick => "ticktick",
             Self::GoogleTasks => "google-tasks",
+            Self::Taskwarrior => "taskwarrior",
             Self::Csv => "csv",
         }
     }
@@ -191,7 +195,7 @@ impl FoundTask {
 pub enum Odd {
     /// A due date, a start or a deadline that does not read, kept in the notes.
     Date,
-    /// A repeat that does not read, kept in the notes.
+    /// A repeat that does not read, kept in the notes or a field.
     Repeat,
     /// A date with no year.
     NoYear,
@@ -217,8 +221,8 @@ impl Odd {
         match self {
             Self::Date => said("1 date could not be read, and is in its task's notes as it was written", "{} dates could not be read, and are in their tasks' notes as they were written"),
             Self::Repeat => said(
-                "1 task repeats in a way Lumenna cannot, which is in its notes as it was written",
-                "{} tasks repeat in ways Lumenna cannot, which are in their notes as they were written",
+                "1 task repeats in a way Lumenna cannot, which it says as it was written",
+                "{} tasks repeat in ways Lumenna cannot, which they say as they were written",
             ),
             Self::NoYear => said("1 date gives no year, and was taken as the next to come", "{} dates give no year, and were taken as the next to come"),
             Self::AboutProject => said("left out 1 note on a project or a section, which has none here", "left out {} notes on projects or sections, which have none here"),

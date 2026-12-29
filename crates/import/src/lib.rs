@@ -18,6 +18,7 @@ mod google;
 mod omnifocus;
 mod place;
 mod table;
+mod taskwarrior;
 mod ticktick;
 mod todoist;
 mod values;
@@ -140,8 +141,11 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     Ok(Read::Found(Box::new(found)))
 }
 
-/// Reads JSON: Google's tasks.
+/// Reads JSON: Google's tasks, or Taskwarrior's.
 fn json(text: &str, clock: &Clock) -> Read {
+    if let Some(tasks) = taskwarrior::tasks(text) {
+        return Read::Found(Box::new(taskwarrior::read(&tasks, clock)));
+    }
     let Ok(json) = serde_json::from_str(text) else { return Read::Unknown };
     match google::lists(&json) {
         Some(lists) => Read::Found(Box::new(google::read(&lists, clock))),

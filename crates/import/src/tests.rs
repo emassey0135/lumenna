@@ -400,3 +400,47 @@ fn takeout_s_zip_is_read_for_its_tasks_whatever_else_it_holds() {
     let zip = zip::tests::zipped(&[("__MACOSX/._Garden.csv", b"\0"), ("Garden.csv", b"Task,Done\nDig,no\n")]);
     assert_eq!(imported("x.zip", &zip), ["Garden: Dig"]);
 }
+
+const TASKWARRIOR: &str = r#"[
+{"id":1,"description":"Plan the garden","due":"20270114T050000Z","entry":"20261201T100000Z","modified":"20261201T100000Z","priority":"H","project":"Home.Garden","status":"pending","tags":["outside","spring"],"uuid":"11111111-1111-4111-8111-111111111111","annotations":[{"entry":"20261220T150000Z","description":"Ask Sam"}],"depends":["22222222-2222-4222-8222-222222222222"],"estimate":3.000000,"reviewed":"20261221T050000Z","urgency":9.1},
+{"id":2,"description":"Buy soil","entry":"20261201T100001Z","project":"Home.Garden","status":"waiting","wait":"20270101T050000Z","scheduled":"20270103T140000Z","uuid":"22222222-2222-4222-8222-222222222222"},
+{"id":0,"description":"Old","end":"20261202T100000Z","entry":"20261201T100002Z","status":"completed","uuid":"33333333-3333-4333-8333-333333333333"},
+{"id":0,"description":"Thrown away","end":"20261202T100000Z","entry":"20261201T100002Z","status":"deleted","uuid":"44444444-4444-4444-8444-444444444444"},
+{"id":3,"description":"Water plants","due":"20261207T050000Z","entry":"20261201T100003Z","mask":"+-","recur":"weekly","status":"recurring","uuid":"55555555-5555-4555-8555-555555555555"},
+{"id":0,"description":"Water plants","due":"20261207T050000Z","end":"20261207T170000Z","entry":"20261201T100004Z","imask":0,"parent":"55555555-5555-4555-8555-555555555555","recur":"weekly","status":"completed","uuid":"66666666-6666-4666-8666-666666666666"},
+{"id":4,"description":"Water all the plants","due":"20261214T045959Z","entry":"20261201T100005Z","imask":1,"parent":"55555555-5555-4555-8555-555555555555","recur":"weekly","status":"pending","uuid":"77777777-7777-4777-8777-777777777777"},
+{"id":5,"description":"Stretch","due":"20261229T150000Z","entry":"20261201T100006Z","recur":"PT4H","status":"recurring","uuid":"88888888-8888-4888-8888-888888888888"},
+{"id":6,"description":"Learn to sail","entry":"20261201T100007Z","status":"waiting","wait":"99991230T000000Z","uuid":"99999999-9999-4999-8999-999999999999"}
+]"#;
+
+#[test]
+fn taskwarrior_s_export_keeps_what_each_task_says_and_a_repeating_one_is_one_task() {
+    let found = found("tasks.json", TASKWARRIOR.as_bytes());
+    let placed = placed(&found, &empty());
+    assert_eq!(
+        lines(&with(empty(), &placed)),
+        [
+            "Home/Garden: Plan the garden | p1 | @outside | @spring | due 2027-01-14 | estimate=3 | reviewed=2026-12-21 | notes \"2026-12-20: Ask Sam\"",
+            "Home/Garden: Buy soil | from 2027-01-03 | Wait=2027-01-01",
+            "Inbox: Old | done",
+            "Inbox: Water all the plants | due 2026-12-13 FREQ=WEEKLY",
+            "Inbox: Stretch | due 2026-12-29 10:00 | Repeats=PT4H",
+            "Inbox: Learn to sail | from someday",
+        ]
+    );
+    let titled = |title: &str| placed.tasks.iter().find(|task| task.title == title).unwrap();
+    assert!(titled("Plan the garden").depends.contains(&titled("Buy soil").id));
+    let watered: Vec<_> = placed.completions.iter().filter(|done| done.task_id == titled("Water all the plants").id).map(|done| done.occurrence_date).collect();
+    assert_eq!(watered, [Some(jiff::civil::date(2026, 12, 7))]);
+    assert_eq!(found.odd, BTreeMap::from([(Odd::Deleted, 1), (Odd::Repeat, 1), (Odd::StartTime, 1)]));
+    // Done since, the next time it falls is the same task still.
+    let later = TASKWARRIOR.replace("77777777-7777-4777-8777-777777777777", "aaaaaaaa-7777-4777-8777-777777777777");
+    let store = with(empty(), &placed);
+    assert!(super::tests::placed(&super::tests::found("t.json", later.as_bytes()), &store).tasks.is_empty());
+}
+
+#[test]
+fn taskwarrior_s_export_is_read_a_task_a_line_too() {
+    let lines = TASKWARRIOR.trim_start_matches("[\n").trim_end_matches("\n]");
+    assert_eq!(found("export", lines.as_bytes()).tasks.len(), 6);
+}

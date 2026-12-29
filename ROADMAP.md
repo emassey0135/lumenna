@@ -67,10 +67,8 @@ the Apple apps meanwhile.
     written from what is published of each: Todoist's backup above; OmniFocus' CSV (what its rows call a folder,
     a project's status, a repeat); TickTick's (a checklist's marks, the last day of several);
     Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
-    is); and VantagePM's, whose header nobody has published: its columns match only where they have a usual
+    is); Taskwarrior's `task export` with a repeating task part done; and VantagePM's, whose header nobody has published: its columns match only where they have a usual
     name, and are asked about otherwise.
-  - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
-    annotations into notes, its user-defined attributes to custom fields.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
     and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` to
     custom fields), and export one, so Lumenna's tasks reach any plain-text tool and back.
