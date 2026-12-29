@@ -315,11 +315,13 @@ the web client on Cloudflare Pages, free), and whoever runs any of it can read n
   Muse, which reach a server from their own cloud: an HTTPS address and OAuth (a bearer token
   cannot be typed in there), each client approved by the person. Muse has no button for adding
   one; asked in words, it adds a server by its address and goes through its sign-in.
-  - **Forwarded to the person's own device**, one always on: a relay at
-    `lumenna.app` gives each person an address and forwards the connection by its name, still
-    encrypted, to `lum mcp --listen` on their device, which holds the certificate and is its own
-    authorization server. The relay sees that connections happen and how much passes, never what.
-    A tunnel of their own (Tailscale Funnel) works too.
+  - **The sign-in is the device's own**, built first: `lum mcp --listen` holds the certificate and is
+    its own authorization server. With an address of the person's own (Tailscale Funnel, a server
+    and a domain) that is all it takes, and it is free.
+  - **An address at `lumenna.app`**, for a device always on, comes with an account and so with the
+    subscription (decided 2026-12-28), after the encrypted store: a relay there gives each account
+    an address and forwards the connection by its name, still encrypted, to the person's device.
+    The relay sees that connections happen and how much passes, never what.
   - Someone with no device always on is what the enclave peer is for (below).
 - **An always-on peer**, documented: `lum daemon` on hardware the person controls. A VPS
   works, but say the provider can read the data, and make no encryption claim: unattended
@@ -468,15 +470,19 @@ state in, and is paid for by the hour while it is built, by the month once the b
 Decided 2026-12-28: $5 a month for the encrypted store and the enclave peer as we host them, with
 what rests on them (syncing with no other device awake, the web client's reminders and syncing by
 itself, the watch away from its phone, wake-up pushes, an assistant reaching Lumenna with no device
-of the person's on), and to support the work.
+of the person's on, an address for one that is), and to support the work. One price for all of it.
 
-- **Everything else stays free**: every app, syncing between a person's own devices, and running the
-  store or an always-on peer oneself, which the licence allows anyone.
+- **An account is the subscription's**: it is the encrypted store's, and nothing else asks for one.
+- **Everything else stays free**, with no account: every app, syncing between a person's own devices
+  (our relay for it among them), `lum mcp` on the computer it runs on or at an address of one's own,
+  and running the store or an always-on peer oneself, which the licence allows anyone.
 - **Bought inside the app** on Apple's devices and Android, where the stores ask it (15% to each for
   a small developer), and on the web everywhere else. Either works on every platform a person has:
   Apple allows one bought elsewhere where the app sells it too.
-- **On the web, through a merchant of record**, which is the seller and settles each country's sales
-  tax, and takes an individual.
+- **On the web, through Paddle**, a merchant of record: it is the seller and settles each country's
+  sales tax, and takes an individual, who proves who they are (an ID, perhaps a short video of the
+  face) and has a live site with prices, terms, a refund policy and a privacy policy. Its sandbox
+  needs no approval: its checkout is tried with a screen reader there before signing up.
 - **The store learns only that an account is paid for**: who paid stays with the payment processor.
 - **To work out**: who pays while it is a beta, what a lapsed subscription keeps and for how long
   (a person's devices always hold everything), a free trial, and a yearly price, which loses less
