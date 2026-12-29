@@ -229,8 +229,9 @@ it waits for), its notes, and its history last."
          (task (plist-get details :task))
          (fields (plist-get details :fields))
          (form (append (plist-get details :form) nil))
+         ;; Known by the field, not its label: one of the person's own can be called Title.
          (row (lambda (title field value)
-                (list :key title :title title :field field :value value :text (format "%s: %s" title value))))
+                (list :key field :title title :field field :value value :text (format "%s: %s" title value))))
          (shown (mapcar (lambda (field)
                           (funcall row (plist-get field :label) (plist-get field :key)
                                    (lumenna--field-value field fields)))
@@ -306,7 +307,7 @@ was."
   (let* ((form (append (plist-get (lumenna--details) :form) nil))
          (key (or key
                   (get-text-property (line-beginning-position) 'lumenna-field)
-                  (let ((fields (mapcar (lambda (f) (cons (plist-get f :label) (plist-get f :key))) form)))
+                  (let ((fields (lumenna--unique (mapcar (lambda (f) (cons (plist-get f :label) (plist-get f :key))) form))))
                     (cdr (assoc (completing-read (lumenna--prompt (lumenna-word :change)) fields nil t) fields)))
                   (lumenna--refusal :no_field)))
          (field (lumenna--form-field key))

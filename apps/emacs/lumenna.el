@@ -1405,7 +1405,7 @@ SETTINGS are buffer-local pairs."
 
 (defun lumenna--completion (syntax)
   "A `completion-at-point' function asking the core what could go at point.
-SYNTAX is the language of the line, \"quick-add\" or \"filter\"."
+SYNTAX is the language of the line, \"quick-add\", \"filter\" or \"field\"."
   (lambda ()
     (let* ((start (minibuffer-prompt-end))
            (text (minibuffer-contents-no-properties))
@@ -1433,7 +1433,7 @@ TAB completes; C-c C-r says how the line is understood so far."
   "C-c C-r" #'lumenna-read-back)
 
 (defvar-local lumenna--syntax nil
-  "The language the minibuffer is reading, \"quick-add\" or \"filter\".")
+  "The language the minibuffer is reading, \"quick-add\", \"filter\" or \"field\".")
 
 (defvar lumenna--reading-for nil
   "The buffer whose screen the minibuffer's line is read for.")
@@ -1441,7 +1441,8 @@ TAB completes; C-c C-r says how the line is understood so far."
 (defun lumenna-read-back ()
   "Say how the line typed so far is understood, before it is entered.
 What the other apps show under the field as it is typed: a task's date,
-priority and labels, or a filter's meaning and how many tasks it matches."
+priority and labels, or a filter's meaning and how many tasks it matches.
+A field of your own is kept as typed, so it is said so."
   (interactive nil minibuffer-mode)
   (let ((text (minibuffer-contents-no-properties))
         (syntax lumenna--syntax)
@@ -1449,12 +1450,15 @@ priority and labels, or a filter's meaning and how many tasks it matches."
     (funcall lumenna-announce-function
              (if (string-blank-p text)
                  (lumenna-word :nothing_typed)
-               (if (equal syntax "quick-add")
-                   (with-current-buffer (or lumenna--reading-for (lumenna--home-buffer))
-                     (lumenna-send (list :Typing (list :Text (list :text text :cursor (lumenna--byte-offset text cursor)))))
-                     (lumenna--settle)
-                     (plist-get (plist-get lumenna--view :line) :readback))
-                 (lumenna--filter-readback text)))
+               (pcase syntax
+                 ("quick-add"
+                  (with-current-buffer (or lumenna--reading-for (lumenna--home-buffer))
+                    (lumenna-send (list :Typing (list :Text (list :text text :cursor (lumenna--byte-offset text cursor)))))
+                    (lumenna--settle)
+                    (plist-get (plist-get lumenna--view :line) :readback)))
+                 ("filter" (lumenna--filter-readback text))
+                 ;; A field of one's own is kept as it is typed.
+                 (_ text)))
              nil)))
 
 (defun lumenna--filter-readback (text)

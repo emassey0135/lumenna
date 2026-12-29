@@ -875,6 +875,16 @@ identifier of its own."
             (lumenna-read-back)
             (should (string-match-p "1 task" said))))))))
 
+(ert-deftest lumenna-a-field-of-ones-own-reads-back-as-typed-never-as-a-filter ()
+  (lumenna-test--with-store
+    (let (said)
+      (cl-letf (((symbol-function 'minibuffer-contents-no-properties) (lambda () "Client=Acme"))
+                (lumenna-announce-function (lambda (text _) (setq said text))))
+        (with-temp-buffer
+          (setq lumenna--syntax "field")
+          (lumenna-read-back)
+          (should (equal said "Client=Acme")))))))
+
 (ert-deftest lumenna-a-list-takes-emacs-undo-as-the-stores-and-goes-to-items-by-imenu ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "buy milk")
@@ -1774,6 +1784,30 @@ Its id."
       (lumenna-test--answering ("Client" "Acme Corp")
         (lumenna-task-edit))
       (should (member "Client: Acme Corp" (lumenna-test--lines))))))
+
+;; A field of one's own can be called what one of Lumenna's is.
+(ert-deftest lumenna-a-tasks-field-named-as-one-of-lumennas-is-a-line-and-a-choice-of-its-own ()
+  (lumenna-test--with-store
+    (let ((id (plist-get (plist-get (lumenna-test--seed "task.add" :text "send the bill \"Title\"=Invoice") :task) :id)))
+      (lumenna-task-show id)
+      (lumenna-test--goto "Title: Invoice")
+      (lumenna-refresh)
+      (should (equal (lumenna-test--line) "Title: Invoice"))
+      (goto-char (point-min))
+      (lumenna-test--answering ("Title (2)" "Receipt")
+        (lumenna-task-edit))
+      (should (member "Title: send the bill" (lumenna-test--lines)))
+      (should (member "Title: Receipt" (lumenna-test--lines))))))
+
+(ert-deftest lumenna-a-blocks-field-named-as-one-of-lumennas-can-be-chosen-to-change ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "block.add" :title "Deep work" :at "9:00" :minutes 60 :date "tomorrow" :fields ["Place=Desk"])
+    (lumenna-blocks)
+    (lumenna-test--goto "Deep work")
+    (lumenna-test--answering ("Place (2)" "Sofa")
+      (lumenna-activate))
+    (let ((block (aref (plist-get (lumenna-call "block.list") :rows) 0)))
+      (should (equal (plist-get (aref (plist-get block :fields) 0) :text) "Sofa")))))
 
 (ert-deftest lumenna-a-projects-field-is-picked-then-asked-what-it-says ()
   (should (eq (keymap-lookup lumenna-projects-mode-map "F") #'lumenna-act-fields))
