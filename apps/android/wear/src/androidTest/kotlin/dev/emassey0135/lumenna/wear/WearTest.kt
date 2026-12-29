@@ -24,6 +24,7 @@ import dev.emassey0135.lumenna.Clock
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.app.Argument
 import dev.emassey0135.lumenna.app.ArgumentValue
+import dev.emassey0135.lumenna.app.TaskEdit
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.cancel
@@ -206,6 +207,21 @@ class WearTest {
         offered.performClick()
         rule.waitForIdle()
         shown("call the bank #Inbox", substring = true).assertExists()
+    }
+
+    @Test
+    fun anEmptyAnotherFieldOffersTheNamesInUse() {
+        val other = core.device.addTask("call Acme").task!!.id
+        core.device.editTask(other, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, listOf("Client=Acme")))
+        core.device.addTask("send the bill")
+        core.changed()
+        press("Tasks")
+        press("send the bill")
+        val offered = hasContentDescription("Complete with", substring = true) and hasText("Client=")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(offered)
+        rule.onNode(offered).performClick()
+        rule.waitForIdle()
+        shown("Client=", substring = true).assertExists()
     }
 
     @Test

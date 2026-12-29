@@ -22,10 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -46,17 +49,35 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 /**
+ * What is typed in a form's lines while it is on its way to the app, by field: each line shows its
+ * own until then, and the app's again once nothing is, whatever the app has made of it since (a
+ * line it emptied as it saved, another block's form in this one's place). [of] is what the form is of,
+ * where the screen knows: another's begins with nothing typed.
+ */
+@Composable
+fun typedLines(app: AppModel, of: String = ""): SnapshotStateMap<String, String> {
+    val typed = remember(of) { mutableStateMapOf<String, String>() }
+    val view by app.view.collectAsState()
+    LaunchedEffect(view) {
+        if (typed.isEmpty()) return@LaunchedEffect
+        app.settle()
+        if (app.still && app.view.value === view) typed.clear()
+    }
+    return typed
+}
+
+/**
  * A form's [field] written in a syntax that completes: a block's Tasks from, adding a field of one's
  * own. It keeps its own cursor, taking the app's text only when it differs.
  */
 @Composable
-fun CompletingFormField(core: Core, field: FormField, value: String, onSubmit: () -> Unit = {}, changed: (String) -> Unit) = androidx.compose.runtime.key(field.key) {
+fun CompletingFormField(core: Core, field: FormField, value: String, focus: FocusRequester = remember { FocusRequester() }, onSubmit: () -> Unit = {}, changed: (String) -> Unit) {
     val whole = TextFieldValue(value, TextRange(value.length))
     var typing by remember { mutableStateOf(whole) }
     if (typing.text != value) typing = whole
     CompletingField(
         core = core, syntax = field.syntax ?: Syntax.FILTER, label = field.label, example = field.example, value = typing,
-        onValueChange = { typing = it; changed(it.text) }, onSubmit = onSubmit, hint = field.hint.ifEmpty { null },
+        onValueChange = { typing = it; changed(it.text) }, onSubmit = onSubmit, focus = focus, hint = field.hint.ifEmpty { null },
     )
 }
 
@@ -88,10 +109,10 @@ fun CompletingField(
     refusal: String? = null,
 ) {
     if (focused) LaunchedEffect(Unit) { focus.requestFocus() }
-    // What could go at the cursor, and the span it would replace, in UTF-16 units.
+    // What could go at the cursor, and the span it would replace, in UTF-16 units: on an empty line
+    // too, since the list is opened on purpose and the core offers the names in use there.
     val offered: Pair<List<Candidate>, IntRange>? = remember(value.text, value.selection) {
-        if (value.text.isBlank()) null
-        else runCatching {
+        runCatching {
             core.app.complete(value.text, TextOffsets.bytes(value.selection.end, value.text), syntax)
         }.getOrNull()?.let { found ->
             found.candidates to (TextOffsets.utf16(found.start, value.text) until TextOffsets.utf16(found.end, value.text))
@@ -130,7 +151,8 @@ fun CompletingField(
             ),
             keyboardActions = KeyboardActions(onDone = { onSubmit() }, onSearch = { onSubmit() }),
         )
-        if (candidates.isNotEmpty()) {
+        // Beneath a line with nothing in it, only what a field of one's own is begun with.
+        if (candidates.isNotEmpty() && (value.text.isNotBlank() || syntax == Syntax.FIELD)) {
             FlowRow(Modifier.padding(top = 4.dp)) {
                 candidates.take(appWords.completionsShown.toInt()).forEach { candidate ->
                     SuggestionChip(

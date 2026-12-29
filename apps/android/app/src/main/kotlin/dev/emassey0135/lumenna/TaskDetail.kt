@@ -27,11 +27,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -70,12 +71,7 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     LaunchedEffect(details == null) {
         if (details != null) shown = true else if (shown) navigator.back()
     }
-    // Each line keeps its own text while typing is on its way.
-    val typed = remember(screen.id) { mutableStateMapOf<String, String>() }
-    // The app's fields once nothing typed is on its way.
-    LaunchedEffect(details?.fields, details?.dirty) {
-        if (details != null && !details.dirty) typed.clear()
-    }
+    val typed = typedLines(app, screen.id)
     val set = { key: String, value: String ->
         // The section is the app's even while something is typed: a new project empties it there,
         // which a copy kept here would otherwise hide.
@@ -83,6 +79,15 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
         app.send(ShellEvent.Details(DetailsEvent.Field(key, value)))
     }
     val save = { app.send(ShellEvent.Details(DetailsEvent.Save)) }
+    // A field of one's own taken off by Enter in its line goes as it is saved, and focus, which was
+    // in it, goes on to the line that adds one.
+    val another = remember { FocusRequester() }
+    var entered by remember(screen.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(details?.form) {
+        if (entered == null || details == null || details.form.any { it.key == entered }) return@LaunchedEffect
+        entered = null
+        another.requestFocus()
+    }
     FollowReminders(core, navigator)
 
     Offer(Command.SAVE) { save() }
@@ -90,7 +95,7 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     // whose they are is the app's (the row in hand's, or this task's where there is none).
     val inDetails = LocalInDetails.current
     for (command in listOf(Command.MARK_DONE, Command.PUT_IN_BLOCK, Command.MOVE_TO_PROJECT, Command.DELETE)) {
-        androidx.compose.runtime.key(command) {
+        key(command) {
             Offer(command) { command.runs?.let { app.send(if (inDetails()) ShellEvent.KeyOn(ActingOn.Details, it) else ShellEvent.Key(it)) } }
         }
     }
@@ -108,32 +113,35 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             // The app's fields, in the core's order: the priority a choice among the core's
             // options, the project one of the projects, the rest text.
-            details.form.forEach { field ->
+            // By key, so what a line holds of its own (its cursor, the keyboard) stays with its field
+            // as others come and go around it.
+            details.form.forEach { field -> key(field.key) {
                 val value = typed[field.key] ?: details.value(field.key)
-                if (field.key == "project") {
-                    ProjectField(field.label, value, details.projects.map(::option)) { set(field.key, it) }
-                    return@forEach
-                }
-                if (field.syntax != null) {
-                    CompletingFormField(core, field, value, onSubmit = { save() }) { set(field.key, it) }
-                    return@forEach
-                }
-                if (field.kind != FieldKind.CHOICE) {
-                    // Prose is corrected as it is typed; a date, a duration or a name is not.
-                    val prose = isProse(field.key)
-                    // A field of one line saves on Enter, as a form's line does.
-                    val line = field.kind != FieldKind.LINES
-                    Field(field.label, value, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) save else null) {
-                        set(field.key, it)
+                when {
+                    field.key == "project" -> ProjectField(field.label, value, details.projects.map(::option)) { set(field.key, it) }
+                    field.syntax != null -> CompletingFormField(core, field, value, focus = another, onSubmit = { save() }) { set(field.key, it) }
+                    field.kind != FieldKind.CHOICE -> {
+                        // Prose is corrected as it is typed; a date, a duration or a name is not.
+                        val prose = isProse(field.key)
+                        // A field of one line saves on Enter, as a form's line does.
+                        val line = field.kind != FieldKind.LINES
+                        val enter = {
+                            entered = field.key.takeIf { value.isBlank() }
+                            save()
+                        }
+                        Field(field.label, value, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) enter else null) {
+                            set(field.key, it)
+                        }
                     }
-                    return@forEach
+                    else -> {
+                        // A choice (the priority, the energy, the section): its options, the one it
+                        // holds now chosen. The section is there only while the project has sections.
+                        Heading(field.label)
+                        RadioChoices(field.options, value) { set(field.key, it) }
+                        if (field.hint.isNotEmpty()) Text(field.hint, color = quiet())
+                    }
                 }
-                // A choice (the priority, the energy, the section): its options, the one it
-                // holds now chosen. The section is there only while the project has sections.
-                Heading(field.label)
-                RadioChoices(field.options, value) { set(field.key, it) }
-                if (field.hint.isNotEmpty()) Text(field.hint, color = quiet())
-            }
+            } }
 
             // What it is, the core's lines: its state, the rule it repeats by, what it waits for,
             // and what the records hold of it. On its own screen only, never a list.

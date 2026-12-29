@@ -255,10 +255,11 @@ private fun ScalingLazyListScope.choices(options: List<Choice>, chosen: String, 
 
 /**
  * What could finish the last word of [text], a line of [syntax] outside the app's quick add, each
- * with the line it makes: the app's, as many as it shows.
+ * with the line it makes: the app's, as many as it shows. Nothing in the line yet, only what a
+ * field of one's own is begun with: the rest is a list nobody asked for.
  */
 internal fun finishing(app: AppModel, text: String, syntax: Syntax): List<Pair<Candidate, String>> {
-    if (text.isBlank()) return emptyList()
+    if (text.isBlank() && syntax != Syntax.FIELD) return emptyList()
     val offer = app.complete(text, TextOffsets.bytes(text.length, text), syntax)
     val span = TextOffsets.utf16(offer.start, text) until TextOffsets.utf16(offer.end, text)
     return offer.candidates.take(appWords.completionsShown.toInt()).map { it to text.replaceRange(span, it.text) }

@@ -37,8 +37,12 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.emassey0135.lumenna.app.ActingOn
+import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Argument
 import dev.emassey0135.lumenna.app.ArgumentValue
+import dev.emassey0135.lumenna.app.DetailsEvent
+import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.TaskEdit
 import java.io.File
 import java.time.LocalDate
@@ -443,6 +447,64 @@ class LumennaTest {
         assertTrue(core.device.showTask(id).task.fields.single().text.contains("Corp"))
     }
 
+    /** Opens the form of a task titled `send the bill`, in a store where a task has the field Client. */
+    private fun billWithClientInUse(vararg fields: String): String {
+        seed { device ->
+            val other = device.addTask("call Acme").task!!.id
+            device.editTask(other, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, listOf("Client=Acme")))
+            val bill = device.addTask("send the bill").task!!.id
+            if (fields.isNotEmpty()) device.editTask(bill, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, fields.toList()))
+        }
+        tab("Tasks")
+        row("send the bill").performClick()
+        rule.waitForIdle()
+        return core.device.listTasks("").rows.single { it.title == "send the bill" }.id
+    }
+
+    @Test
+    fun anEmptyAnotherFieldOffersTheNamesInUse() {
+        billWithClientInUse()
+        field("Another field").performCustomAccessibilityActionWithLabel(SHOW_COMPLETIONS)
+        rule.waitForIdle()
+        rule.onNode(hasText("Client, field") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals("Client=", valueOf("Another field"))
+    }
+
+    @Test
+    fun aFieldTakenOffWithEnterLeavesFocusOnTheLineThatAddsOne() {
+        billWithClientInUse("Client=Acme")
+        field("Client").performTextClearance()
+        field("Client").performImeAction()
+        rule.waitForIdle()
+        field("Client").assertDoesNotExist()
+        field("Another field").assertIsFocused()
+    }
+
+    @Test
+    fun aLineKeepsFocusAsAFieldAboveItGoes() {
+        val bill = billWithClientInUse("Client=Acme", "Budget=500")
+        field("Client").performScrollTo().performClick()
+        field("Client").assertIsFocused()
+        seed { it.editTask(bill, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, listOf("Budget="))) }
+        field("Budget").assertDoesNotExist()
+        field("Client").assertIsFocused()
+    }
+
+    @Test
+    fun aFieldAddedLeavesItsLineEmptyThoughAnotherIsTypedInAsItIsSaved() {
+        billWithClientInUse()
+        type("Another field", "Client=Acme")
+        rule.runOnIdle {
+            core.app.send(ShellEvent.Details(DetailsEvent.Save))
+            core.app.send(ShellEvent.Details(DetailsEvent.Field("title", "send the bill again")))
+        }
+        rule.waitForIdle()
+        assertEquals("Acme", valueOf("Client"))
+        assertEquals("", valueOf("Another field"))
+        assertEquals("send the bill again", valueOf("Title"))
+    }
+
     @Test
     fun aTasksTitleIsOneLineAndEnterSavesIt() {
         seed { it.addTask("draft report") }
@@ -734,6 +796,30 @@ class LumennaTest {
         rule.onNodeWithText(refusal).assertExists()
         assertEquals("1500", valueOf("Lasts, in minutes"))
         assertEquals(emptyList<Any>(), core.device.plan(null).blocks)
+    }
+
+    @Test
+    fun aLengthIsReadBackBesideWhatItsFieldTakes() {
+        tab("Today")
+        press("New block")
+        replace("Time to get there, in minutes", "90")
+        val hint = rule.runOnIdle { core.app.view.value!!.blockForm!!.fields.first { it.key == "travel_minutes" }.hint }
+        assertTrue(hint.isNotEmpty())
+        field("Time to get there, in minutes").assert(hasText("1 hour 30 minutes", substring = true)).assert(hasText(hint, substring = true))
+    }
+
+    @Test
+    fun anotherBlocksFormOpenedInThisOnesPlaceShowsItsOwnName() {
+        seed { it.addBlock(newBlock(title = "Chores", at = "10:00", minutes = 60u, date = "today", kind = "work", repeat = null)) }
+        tab("Today")
+        press("New block")
+        replace("Name", "Conference")
+        rule.runOnIdle {
+            val chores = core.app.view.value!!.day!!.items.first { it.block?.title == "Chores" }
+            core.app.send(ShellEvent.ActOn(ActingOn.Row(chores.key), chores.offered.first { it.kind == ActionKind.EDIT }))
+        }
+        rule.waitForIdle()
+        assertEquals("Chores", valueOf("Name"))
     }
 
     @Test

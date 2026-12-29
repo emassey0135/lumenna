@@ -50,13 +50,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableStateMapOf
 import dev.emassey0135.lumenna.app.BlockEvent
 import dev.emassey0135.lumenna.app.DayKind
 import dev.emassey0135.lumenna.app.FieldKind
 import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.placeTitle
 import dev.emassey0135.lumenna.app.ShellEvent
+import dev.emassey0135.lumenna.app.saidTogether
 
 /**
  * The planner: a day as it is lived, as a list — the app's day (`ViewModel.day`).
@@ -201,8 +201,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
     val form = view?.blockForm
     // Leaving the form gives it up.
     ShowingBlockForm(app, navigator::back)
-    // Each line keeps its own text while typing is on its way.
-    val typed = remember { mutableStateMapOf<String, String>() }
+    val typed = typedLines(app)
     val set = { key: String, value: String -> app.send(ShellEvent.Block(BlockEvent.Field(key, value))) }
     val save = { app.send(ShellEvent.Block(BlockEvent.Save)) }
     Offer(Command.SAVE) { save() }
@@ -216,7 +215,9 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
             form.refusal?.let { Refusal(it, view?.refusals ?: 1u) }
             // The app's fields, in the core's order: the kind a choice among its options, the
             // flags switches, the rest lines of text the core reads.
-            form.fields.forEach { field ->
+            // By key, so what a line holds of its own (its cursor, the keyboard) stays with its field
+            // as others come and go around it.
+            form.fields.forEach { field -> key(field.key) {
                 when (field.kind) {
                     FieldKind.CHOICE -> {
                         Heading(field.label)
@@ -230,12 +231,9 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                         val minutes = field.kind == FieldKind.MINUTES
                         val number = minutes || field.kind == FieldKind.NUMBER
                         val value = typed[field.key] ?: form.value(field.key)
-                        // A length is read back as it is typed.
-                        val help = if (minutes) {
-                            value.trim().toUIntOrNull()?.let { durationWords(it).replaceFirstChar(Char::uppercase) } ?: field.hint.ifEmpty { null }
-                        } else {
-                            field.hint.ifEmpty { null }
-                        }
+                        // A length is read back as it is typed, before what the field takes.
+                        val length = value.takeIf { minutes }?.trim()?.toUIntOrNull()?.let { durationWords(it).replaceFirstChar(Char::uppercase) }
+                        val help = saidTogether(listOfNotNull(length, field.hint.ifEmpty { null })).ifEmpty { null }
                         val change = { text: String ->
                             typed[field.key] = text
                             set(field.key, text)
@@ -257,7 +255,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
