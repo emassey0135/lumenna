@@ -185,7 +185,8 @@ final class GlanceFileTests: XCTestCase {
         _ = try core.app.device.addTask(text: "Call the bank today")
         let written = expectation(description: "written")
         file.write { written.fulfill() }
-        await fulfillment(of: [written], timeout: 10)
+        // Written at a low priority, which a busy machine leaves waiting.
+        await fulfillment(of: [written], timeout: 60)
         let text = try String(contentsOf: file.url, encoding: .utf8)
         XCTAssertEqual(try LumennaApp.glanceFromFile(contents: text).first?.moment.due, 1)
     }

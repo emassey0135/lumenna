@@ -7,13 +7,16 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
@@ -27,6 +30,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -59,6 +64,9 @@ class RecreationTest {
     private var core by mutableStateOf<Core?>(null)
     private val app get() = core!!.app
 
+    /** The phone's width, its places as tabs, whatever the device's screen. */
+    private var width by mutableStateOf(400.dp)
+
     /** What the screens saved, given to the next made. */
     private var saved by mutableStateOf(SaveableStateRegistry(null) { true })
 
@@ -83,7 +91,11 @@ class RecreationTest {
         rule.setContent {
             core?.let { core ->
                 CompositionLocalProvider(LocalSaveableStateRegistry provides saved, LocalActivityResultRegistryOwner provides system) {
-                    LumennaTheme { LumennaApp(core) }
+                    BoxWithConstraints {
+                        DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, maxHeight))) {
+                            LumennaTheme { LumennaApp(core) }
+                        }
+                    }
                 }
             }
         }
@@ -241,6 +253,21 @@ class RecreationTest {
         heading("Projects").assertExists()
         back()
         heading("Browse").assertExists()
+    }
+
+    /** Beside the places, on a wide screen: the project opened there, and its task beside its list. */
+    @Test
+    fun aWideScreensPlaceAndTaskAreOpenAgainOnceTheAppWasClosed() {
+        width = 1300.dp
+        core!!.device.addProject("Garden", null)
+        core!!.device.addTask("weed #Garden")
+        rule.runOnIdle { core!!.changed() }
+        open("Garden")
+        open("weed")
+        recreate(Core(directory))
+        rule.onNode(hasSetTextAction() and hasText("weed")).assertExists()
+        row("weed").assertExists()
+        heading("Garden").assertExists()
     }
 
     @Test
