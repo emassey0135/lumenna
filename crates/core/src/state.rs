@@ -322,14 +322,14 @@ impl<'a> Facts<'a> {
         self.assignments_of(task.id)
             .iter()
             .copied()
-            .filter(move |a| done.is_none_or(|done| self.snapshot.assignment_date(a).is_none_or(|date| date > done)))
+            .filter(move |a| done.is_none_or(|done| self.snapshot.block_days(a.block_ref).is_none_or(|days| *days.end() > done)))
     }
 
-    /// Whether a sitting was left: its day is gone and nothing was worked in it, though its task
+    /// Whether a sitting was left: its day is gone (the last of them, in a block of several) and nothing was worked in it, though its task
     /// was not done by then either. A task ticked off without its timer was not put off.
     #[must_use]
     pub fn was_left(&self, sitting: &BlockAssignment, now: &ZonedDateTime) -> bool {
-        let Some(day) = self.snapshot.assignment_date(sitting).filter(|day| *day < now.date()) else { return false };
+        let Some(day) = self.snapshot.block_days(sitting.block_ref).map(|days| *days.end()).filter(|day| *day < now.date()) else { return false };
         sitting.accumulated_mins == 0
             && !sitting.is_running()
             && matches!(
@@ -353,7 +353,7 @@ impl<'a> Facts<'a> {
         self.assignments_of(task)
             .iter()
             .any(|assignment| {
-                self.snapshot.assignment_date(assignment) == Some(date)
+                self.snapshot.block_days(assignment.block_ref).is_some_and(|days| days.contains(&date))
                     && (assignment.accumulated_mins > 0 || assignment.is_running() || self.snapshot.stands(assignment.block_ref))
             })
     }
@@ -375,7 +375,7 @@ impl<'a> Facts<'a> {
                 || (matches!(
                     assignment.status,
                     AssignmentStatus::Planned | AssignmentStatus::InProgress
-                ) && self.snapshot.assignment_date(assignment).is_none_or(|date| date >= today)
+                ) && self.snapshot.block_days(assignment.block_ref).is_none_or(|days| *days.end() >= today)
                     && self.snapshot.stands(assignment.block_ref))
         })
     }
@@ -481,11 +481,11 @@ impl Snapshot {
     /// across a change of the clocks too.
     #[must_use]
     pub fn span(&self, occurrence: &crate::recur::Occurrence, local: &jiff::tz::TimeZone) -> (jiff::Timestamp, jiff::Timestamp) {
-        let held = self.series.get(&occurrence.series_id).and_then(|series| series.timezone.as_ref());
-        let zone = crate::remind::zone_of(held, local);
-        let start = crate::remind::instant(occurrence.date, occurrence.start_time, &zone);
-        let length = jiff::SignedDuration::from_mins(i64::from(occurrence.duration_mins));
-        (start, start.saturating_add(length).unwrap_or(start))
+        let Some(series) = self.series.get(&occurrence.series_id) else {
+            let start = crate::remind::instant(occurrence.date, occurrence.start_time, local);
+            return (start, start);
+        };
+        crate::lived::span_of(series, occurrence.date, occurrence.start_time, occurrence.duration_mins, local)
     }
 
     /// Whether the block a sitting names is still there to sit in: not deleted, nor cancelled on

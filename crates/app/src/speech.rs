@@ -123,6 +123,8 @@ pub fn choice_line(choice: &lumenna_records::Choice, clock: &dyn Clock) -> Line 
             format!("{}, {} to {}, {}", clock.day(date), clock.time(start), clock.time(end), choice.title),
             Vec::new(),
         ),
+        // A block with no time of day.
+        (Some(date), None, None) => Line::of(format!("{}, {}, {}", clock.day(date), lumenna_records::words::all_day(), choice.title), Vec::new()),
         _ => Line::of(choice.title.clone(), choice.detail.iter().cloned().collect()),
     }
 }
@@ -155,8 +157,12 @@ pub fn row_line(row: &RowView, checkbox: bool, clock: &dyn Clock) -> Line {
         return Line::of(clock.day(&row.id), row.value.iter().cloned().collect());
     }
     // A block on a day, as the day says one: "<start> to <end>, <title>, <details>".
-    if let (Some(start), Some(end)) = (&row.due_time, &row.ends) {
-        let first = format!("{} to {}, {}", clock.time(start), clock.time(end), row.title);
+    let times = match (&row.due_time, &row.ends) {
+        (Some(start), Some(end)) => Some(span(Some(start), Some(end), clock)),
+        _ => (row.role == "block" && row.due.as_deref() == Some(lumenna_records::words::all_day())).then(|| span(None, None, clock)),
+    };
+    if let Some(times) = times {
+        let first = format!("{times}, {}", row.title);
         let rest: Vec<String> = row.value.iter().cloned().collect();
         return Line { braille: join(vec![first.clone(), join(rest.clone())]), ..Line::of(first, rest) };
     }
@@ -222,9 +228,18 @@ pub fn task_state(task: &TaskDetail) -> String {
 
 
 
+/// When a block runs, as a line starts with it: "9:00 AM to 11:00 AM", or "All day" for one with
+/// no time of day.
+fn span(start: Option<&str>, end: Option<&str>, clock: &dyn Clock) -> String {
+    match (start, end) {
+        (Some(start), Some(end)) => format!("{} to {}", clock.time(start), clock.time(end)),
+        _ => sentence(lumenna_records::words::all_day()),
+    }
+}
+
 /// [`block`], as its times and title, then its details.
 pub fn block_line(block: &PlanBlock, clock: &dyn Clock) -> Line {
-    let first = format!("{} to {}, {}", clock.time(&block.start), clock.time(&block.end), block.title);
+    let first = format!("{}, {}", span(block.start.as_deref(), block.end.as_deref(), clock), block.title);
     let braille = join(vec![first.clone(), join(lumenna_records::words::block_braille(block))]);
     Line { braille, ..Line::of(first, block.details.clone()) }
 }
@@ -261,7 +276,7 @@ pub fn free_line_brailled(free: &crate::day::FreeTime, clock: &dyn Clock) -> Lin
 
 /// [`cancelled`], as its time and title, then its details.
 pub fn cancelled_line(block: &CancelledBlock, clock: &dyn Clock) -> Line {
-    let first = format!("{}, {}", clock.time(&block.start), block.title);
+    let first = format!("{}, {}", block.start.as_deref().map_or_else(|| span(None, None, clock), |start| clock.time(start)), block.title);
     let braille = join(vec![first.clone(), join(lumenna_records::words::cancelled_braille())]);
     Line { braille, ..Line::of(first, block.details.clone()) }
 }
@@ -424,8 +439,13 @@ mod tests {
             series: "s".to_owned(),
             title: "Deep work".to_owned(),
             date: "2026-10-05".to_owned(),
-            start: "09:00".to_owned(),
-            end: "11:00".to_owned(),
+            start: Some("09:00".to_owned()),
+            end: Some("11:00".to_owned()),
+            days: None,
+            day: None,
+            location: None,
+            travel_mins: None,
+            link: None,
             duration_mins: 120,
             kind: "work".to_owned(),
             when: "now".to_owned(),
@@ -506,8 +526,13 @@ mod tests {
             series: "s".to_owned(),
             title: "Lunch".to_owned(),
             date: "2026-10-05".to_owned(),
-            start: "12:30".to_owned(),
-            end: "13:15".to_owned(),
+            start: Some("12:30".to_owned()),
+            end: Some("13:15".to_owned()),
+            days: None,
+            day: None,
+            location: None,
+            travel_mins: None,
+            link: None,
             duration_mins: 45,
             kind: "break".to_owned(),
             when: String::new(),

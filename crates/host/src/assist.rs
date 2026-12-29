@@ -59,7 +59,7 @@ impl Given {
     }
 
     fn minutes(&mut self, name: &str) -> Result<Option<u32>> {
-        self.number(name)?.map(|n| u32::try_from(n).map_err(|_| self.wrong(name, "a number of minutes"))).transpose()
+        self.number(name)?.map(|n| u32::try_from(n).map_err(|_| self.wrong(name, "a whole number"))).transpose()
     }
 
     fn flag(&mut self, name: &str) -> Result<bool> {
@@ -204,6 +204,10 @@ impl Lumenna {
                     title: given.text("title")?,
                     at: given.said("at")?,
                     minutes: given.minutes("minutes")?,
+                    days: given.minutes("days")?,
+                    location: given.text("location")?,
+                    travel_minutes: given.minutes("travel_minutes")?,
+                    link: given.text("link")?,
                     colour: given.text("colour")?,
                     emoji: given.text("emoji")?,
                     ..BlockEdit::default()
@@ -212,9 +216,10 @@ impl Lumenna {
                 if date.is_some() && every_day {
                     return Err(LumennaError::new("say one day or every day, not both"));
                 }
-                // Which days a repeating block's change is for is asked, never guessed; a colour
-                // or an emoji can only be every day's.
-                let asks = date.is_some() || edit.title.is_some() || edit.at.is_some() || edit.minutes.is_some();
+                // Which days a repeating block's change is for is asked, never guessed; the rest
+                // can only be every day's.
+                let every_days = BlockEdit { days: edit.days, colour: edit.colour.clone(), emoji: edit.emoji.clone(), ..BlockEdit::default() };
+                let asks = date.is_some() || edit != every_days;
                 let scope = if asks { self.block_scope(&block, date, every_day, "date, or every_day")? } else { BlockScope::Series };
                 Assisted::Change(self.edit_block(&block, edit, scope)?)
             }
@@ -414,7 +419,7 @@ mod tests {
     /// A block's title, start and length on `date`; none on a day it does not happen.
     fn shown(lumenna: &Lumenna, date: &str) -> Option<(String, String, u32)> {
         let day = lumenna.plan(Some(date.to_owned())).unwrap();
-        day.blocks.into_iter().next().map(|b| (b.title, b.start, b.duration_mins))
+        day.blocks.into_iter().next().map(|b| (b.title, b.start.unwrap_or_default(), b.duration_mins))
     }
 
     #[test]

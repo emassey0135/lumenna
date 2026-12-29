@@ -25,7 +25,7 @@ use crux_core::middleware::{EffectMiddleware, EffectResolver, Layer};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
-use lumenna_app::{Effect, Event, NetworkAnswer, NetworkRequest, Notice, SaveFile, ShellEvent, ViewModel};
+use lumenna_app::{Effect, Event, NetworkAnswer, NetworkRequest, Notice, Opening, SaveFile, ShellEvent, ViewModel};
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::{Lumenna, PairingAnswers, PairingStep, Reach, SyncLoop};
 use lumenna_records::LumennaError;
@@ -92,6 +92,8 @@ pub struct Turn {
     pub files: Vec<SaveFile>,
     /// Notifications to show, as the browser shows them.
     pub notices: Vec<Notice>,
+    /// What to open outside Lumenna, as the person asked: a meeting's link, a place in the maps.
+    pub opening: Vec<Opening>,
     /// Counted: an older screen is never drawn over a newer one.
     pub seq: u32,
 }
@@ -162,7 +164,7 @@ impl Inner {
     /// The view as it stands, as a turn with nothing to say: what a reply carries.
     fn current(&self) -> Turn {
         let view = self.stack.view().screen(0);
-        Turn { lines: lines(&view, &CLOCK), view, said: Vec::new(), files: Vec::new(), notices: Vec::new(), seq: self.seq.get() }
+        Turn { lines: lines(&view, &CLOCK), view, said: Vec::new(), files: Vec::new(), notices: Vec::new(), opening: Vec::new(), seq: self.seq.get() }
     }
 
     /// Hands what the outbox holds to the page, a turn per batch, until the app is gone.
@@ -198,6 +200,7 @@ impl Inner {
                 }),
                 Shell::Save(file) => turn.files.push(file.clone()),
                 Shell::Notify(notice) => turn.notices.push(notice.clone()),
+                Shell::Open(opening) => turn.opening.push(opening.clone()),
                 // Never asked here: a browser keeps nothing running once its tab is closed, so the
                 // web offers no background setting.
                 Shell::Background(_) | Shell::Render => {}

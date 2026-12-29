@@ -26,7 +26,7 @@ use lumenna_core::id::{
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
-    BlockSeries, Delivery, Device, Due, ExceptionAction, ExternalProvider, ExternalRef, Label,
+    BlockSeries, Delivery, Device, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label,
     Priority, Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor,
     ReminderTarget, SavedFilter, Section, SetFor, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
 };
@@ -578,6 +578,11 @@ impl Record for BlockSeries {
             // Duration, not end time. Zero is not a block.
             duration_mins: r.u32("duration_mins").filter(|d| *d > 0)?,
             min_duration_mins: r.u32("min_duration_mins"),
+            days: r.u32("days").filter(|d| *d > 0),
+            day_mins: r.u32("day_mins"),
+            location: r.string("location"),
+            travel_mins: r.u32("travel_mins"),
+            link: r.string("link"),
             start_date: r.parsed("start_date")?,
             end_date: r.parsed("end_date"),
             rrule: r.string("rrule"),
@@ -610,6 +615,11 @@ impl Record for BlockSeries {
             was.map(|b| b.min_duration_mins),
             self.min_duration_mins,
         )?;
+        w.set_opt_u32("days", was.map(|b| b.days), self.days)?;
+        w.set_opt_u32("day_mins", was.map(|b| b.day_mins), self.day_mins)?;
+        w.set_opt_str("location", was.map(|b| b.location.as_ref()), self.location.as_ref())?;
+        w.set_opt_u32("travel_mins", was.map(|b| b.travel_mins), self.travel_mins)?;
+        w.set_opt_str("link", was.map(|b| b.link.as_ref()), self.link.as_ref())?;
         w.set_str("start_date", was.map(|b| &b.start_date), &self.start_date)?;
         w.set_opt_str("end_date", was.map(|b| b.end_date.as_ref()), self.end_date.as_ref())?;
         w.set_opt_str("rrule", was.map(|b| b.rrule.as_ref()), self.rrule.as_ref())?;
@@ -655,13 +665,16 @@ impl Record for BlockException {
         let action = if r.string("action").as_deref() == Some("cancelled") {
             ExceptionAction::Cancelled
         } else {
-            ExceptionAction::Modified {
+            ExceptionAction::Modified(DayChange {
                 start_time: r.parsed("start_time"),
                 duration_mins: r.u32("duration_mins"),
                 title: r.string("title"),
                 kind: r.string("kind").map(|k| BlockKind::read(Some(&k))),
                 flags: r.map("flags").map(|f| read_flags(&f, BlockKind::read(r.string("kind").as_deref()))),
-            }
+                location: r.string("location"),
+                travel_mins: r.u32("travel_mins"),
+                link: r.string("link"),
+            })
         };
         Some(Self { series_id: key.0, original_date: key.1, action })
     }
@@ -673,39 +686,26 @@ impl Record for BlockException {
         match &self.action {
             ExceptionAction::Cancelled => {
                 w.set_string("action", None, "cancelled")?;
-                for key in ["start_time", "duration_mins", "title", "kind", "flags"] {
+                for key in ["start_time", "duration_mins", "title", "kind", "flags", "location", "travel_mins", "link"] {
                     w.clear(key)?;
                 }
             }
-            ExceptionAction::Modified { start_time, duration_mins, title, kind, flags } => {
+            ExceptionAction::Modified(change) => {
                 // Field by field against what was there, so that two devices changing
                 // different things about one occurrence both keep their change.
-                let before = match was.map(|b| &b.action) {
-                    Some(ExceptionAction::Modified {
-                        start_time,
-                        duration_mins,
-                        title,
-                        kind,
-                        flags,
-                    }) => Some((start_time, duration_mins, title, kind, flags)),
-                    _ => None,
-                };
+                let before = was.and_then(BlockException::change);
                 w.set_string("action", before.map(|_| "modified"), "modified")?;
-                w.set_opt_str(
-                    "start_time",
-                    before.map(|b| b.0.as_ref()),
-                    start_time.as_ref(),
-                )?;
-                w.set_opt_u32("duration_mins", before.map(|b| *b.1), *duration_mins)?;
-                w.set_opt_str("title", before.map(|b| b.2.as_ref()), title.as_ref())?;
-                if before.map(|b| b.3) != Some(kind) {
-                    match kind {
+                w.set_opt_str("start_time", before.map(|b| b.start_time.as_ref()), change.start_time.as_ref())?;
+                w.set_opt_u32("duration_mins", before.map(|b| b.duration_mins), change.duration_mins)?;
+                w.set_opt_str("title", before.map(|b| b.title.as_ref()), change.title.as_ref())?;
+                if before.map(|b| b.kind) != Some(change.kind) {
+                    match change.kind {
                         Some(k) => w.set_string("kind", None, k.word())?,
                         None => w.clear("kind")?,
                     }
                 }
-                if before.map(|b| b.4) != Some(flags) {
-                    match flags {
+                if before.map(|b| b.flags) != Some(change.flags) {
+                    match &change.flags {
                         Some(f) => {
                             let mut nested = w.map("flags")?;
                             write_flags(&mut nested, f)?;
@@ -713,6 +713,9 @@ impl Record for BlockException {
                         None => w.clear("flags")?,
                     }
                 }
+                w.set_opt_str("location", before.map(|b| b.location.as_ref()), change.location.as_ref())?;
+                w.set_opt_u32("travel_mins", before.map(|b| b.travel_mins), change.travel_mins)?;
+                w.set_opt_str("link", before.map(|b| b.link.as_ref()), change.link.as_ref())?;
             }
         }
         Ok(())

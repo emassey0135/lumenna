@@ -300,10 +300,8 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         *minutes = minutes.saturating_add(sitting.accumulated_mins);
         *sittings += 1;
         // The block as it was that day, renamed or moved for it alone or not.
-        let (start, title) = match snapshot.exceptions.get(&(series.id, day)).map(|e| &e.action) {
-            Some(lumenna_core::model::ExceptionAction::Modified { start_time, title, .. }) => (*start_time, title.clone()),
-            _ => (None, None),
-        };
+        let change = snapshot.exceptions.get(&(series.id, day)).and_then(lumenna_core::model::BlockException::change);
+        let (start, title) = change.map_or((None, None), |change| (change.start_time, change.title.clone()));
         note(
             sitting.task_id,
             day.to_datetime(start.unwrap_or(series.start_time)),
@@ -412,10 +410,14 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         for (index, block) in plan.blocks.iter().enumerate() {
             // Named by the day its series has it on, which another zone's clock can put beside this one.
             let Some((Ok(series), Ok(date))) = block.id.split_once('@').map(|(series, date)| (series.parse(), date.parse())) else { continue };
-            ends.push((rows.len(), block.end.clone()));
+            if let Some(end) = &block.end {
+                ends.push((rows.len(), end.clone()));
+            }
             rows.push(Row {
                 depth: 1,
-                due_time: block.start.parse().ok(),
+                // In place of its times, with no time of day.
+                due: block.days.map(|_| crate::words::all_day().to_owned()),
+                due_time: block.start.as_deref().and_then(|start| start.parse().ok()),
                 value: (!block.details.is_empty()).then(|| block.details.join(", ")),
                 ..Row::new(RowId::Occurrence(series, date), Role::Block, index, count, block.title.clone())
             });
@@ -450,7 +452,7 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumenna_core::model::{BlockAssignment, BlockException, BlockKind, BlockSeries, ExceptionAction, Project, Task};
+    use lumenna_core::model::{BlockAssignment, BlockException, BlockKind, BlockSeries, DayChange, ExceptionAction, Project, Task};
     use lumenna_core::order::OrderKey;
 
     #[test]
@@ -515,13 +517,11 @@ mod tests {
         snapshot.assignments.insert(second.id, second);
         assert_eq!(history(&snapshot, &now).unwrap().rows[0].value.as_deref(), Some("45 minutes in all, last in Afternoon"));
 
-        let action = ExceptionAction::Modified {
+        let action = ExceptionAction::Modified(DayChange {
             start_time: Some(at(16)),
-            duration_mins: None,
             title: Some("Library".to_owned()),
-            kind: None,
-            flags: None,
-        };
+            ..DayChange::default()
+        });
         let exception = BlockException { series_id: afternoon.id, original_date: now.date(), action };
         snapshot.exceptions.insert((afternoon.id, now.date()), exception);
         let row = history(&snapshot, &now).unwrap().rows.remove(0);

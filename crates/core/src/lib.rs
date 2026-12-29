@@ -19,6 +19,7 @@ pub mod id;
 pub mod lived;
 pub mod model;
 pub mod order;
+pub mod outside;
 pub mod recur;
 pub mod dayplan;
 pub mod reflow;

@@ -66,7 +66,7 @@ fn every_sitting_in_the_weeks_is_summed_by_week_project_and_label_with_each_task
 
 #[test]
 fn a_timer_running_in_a_block_made_longer_that_day_counts_as_much_as_it_will_when_it_stops() {
-    use lumenna_core::model::{BlockException, ExceptionAction};
+    use lumenna_core::model::{BlockException, DayChange, ExceptionAction};
     let mut snapshot = Snapshot::default();
     let inbox = Project::inbox();
     let task = Task::new(inbox.id, "Essay", OrderKey::middle());
@@ -74,7 +74,7 @@ fn a_timer_running_in_a_block_made_longer_that_day_counts_as_much_as_it_will_whe
     let mut block = BlockSeries::one_off("Work", BlockKind::Work, day, time(9, 0, 0, 0), 30).unwrap();
     block.rrule = Some("FREQ=DAILY".to_owned());
     block.end_date = None;
-    let longer = ExceptionAction::Modified { start_time: None, duration_mins: Some(60), title: None, kind: None, flags: None };
+    let longer = ExceptionAction::Modified(DayChange { duration_mins: Some(60), ..DayChange::default() });
     snapshot.exceptions.insert((block.id, day), BlockException { series_id: block.id, original_date: day, action: longer });
     let mut sitting = BlockAssignment::new(BlockRef::Occurrence(block.id, day), task.id, OrderKey::middle());
     sitting.start(now() - jiff::SignedDuration::from_mins(45));

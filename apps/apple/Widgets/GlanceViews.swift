@@ -178,6 +178,10 @@ private struct Parts: View {
                         .font(.subheadline)
                         .accessibilityHidden(true)
                     }
+                case .allDay:
+                    if let allDay = entry.glance.allDay {
+                        Text(allDay.text).font(.subheadline).lineLimit(2).accessibilityHidden(true)
+                    }
                 case .due:
                     Text(entry.glance.due.text)
                         .font(.subheadline)

@@ -33,7 +33,7 @@ fn daily(snapshot: &mut Snapshot, title: &str, start: Time, minutes: u32) -> Blo
 
 /// A day's blocks as "start end title when".
 fn blocks(snapshot: &Snapshot, day: Date, now: &ZonedDateTime) -> Vec<String> {
-    plan(snapshot, day, now).unwrap().blocks.into_iter().map(|b| format!("{} {} {} {}", b.start, b.end, b.title, b.when).trim().to_owned()).collect()
+    plan(snapshot, day, now).unwrap().blocks.into_iter().map(|b| format!("{} {} {} {}", b.start.unwrap(), b.end.unwrap(), b.title, b.when).trim().to_owned()).collect()
 }
 
 /// Its free time, as "start end".
@@ -106,7 +106,7 @@ fn a_day_cancelled_of_a_block_held_elsewhere_is_on_the_day_it_would_start_here_a
     let now = at("2026-10-20T12:00:00[America/New_York]");
     let today = plan(&snapshot, TUESDAY, &now).unwrap();
     assert!(today.blocks.is_empty());
-    assert_eq!((today.cancelled[0].start.as_str(), today.cancelled[0].date.as_str()), ("20:00", "2026-10-21"));
+    assert_eq!((today.cancelled[0].start.as_deref().unwrap(), today.cancelled[0].date.as_str()), ("20:00", "2026-10-21"));
     assert_eq!(today.cancelled[0].actions[0].target, format!("{}@2026-10-21", call.id));
 }
 
@@ -139,7 +139,7 @@ fn today_the_glance_and_now_agree_at_every_moment() {
             let glance = lumenna_records::glance::timeline(&snapshot, &now, now.timestamp()).unwrap().remove(0);
             let current = today.blocks.iter().find(|b| b.when == "now");
             let next = today.blocks.iter().find(|b| b.when == "upcoming");
-            let seen = |b: &lumenna_records::PlanBlock| (b.id.clone(), b.start.clone(), b.end.clone());
+            let seen = |b: &lumenna_records::PlanBlock| (b.id.clone(), b.start.clone().unwrap(), b.end.clone().unwrap());
             let glanced = |b: &lumenna_records::glance::GlanceBlock| (b.id.clone(), b.start.clone(), b.end.clone());
             assert_eq!(current.map(seen), glance.current.as_ref().map(glanced), "{now}");
             assert_eq!(next.map(seen), glance.next.as_ref().map(glanced), "{now}");
@@ -147,7 +147,7 @@ fn today_the_glance_and_now_agree_at_every_moment() {
                 Now::Block(occurrence, _) => {
                     assert_eq!(Some(format!("{}@{}", occurrence.series_id, occurrence.date)), current.map(|b| b.id.clone()), "{now}");
                 }
-                Now::Free(..) => assert!(current.is_none(), "{now}"),
+                Now::Free(..) | Now::Leaving(..) => assert!(current.is_none(), "{now}"),
             }
             now = now.saturating_add(jiff::SignedDuration::from_mins(30));
         }

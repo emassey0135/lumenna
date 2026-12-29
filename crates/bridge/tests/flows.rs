@@ -189,7 +189,7 @@ fn said(shell: &[Shell]) -> Vec<&str> {
         .iter()
         .filter_map(|s| match s {
             Shell::Announce(text) | Shell::Heading(text) => Some(text.as_str()),
-            Shell::Render | Shell::Save(_) | Shell::Notify(_) | Shell::Background(_) => None,
+            Shell::Render | Shell::Save(_) | Shell::Notify(_) | Shell::Background(_) | Shell::Open(_) => None,
         })
         .collect()
 }
@@ -2706,8 +2706,8 @@ fn a_letter_for_a_place_runs_the_places_own_command_and_says_what_it_does() {
 fn a_letter_that_runs_nothing_here_says_so() {
     let mut app = App::new();
     app.add("Buy milk");
-    let shell = app.send(Event::Letter("j".to_owned()));
-    assert_eq!(said(&shell), ["Nothing here runs on j."]);
+    let shell = app.send(Event::Letter("k".to_owned()));
+    assert_eq!(said(&shell), ["Nothing here runs on k."]);
 }
 
 #[test]
@@ -3243,7 +3243,7 @@ fn a_settings_page_is_its_settings_as_controls_each_applied_as_it_changes() {
 #[test]
 fn settings_list_only_what_the_shell_can_do_with_files_and_a_backup_folder() {
     let mut app = App::new();
-    app.send(Event::Abilities(lumenna_app::Abilities { files: false, backup_folder: false, own_about: true }));
+    app.send(Event::Abilities(lumenna_app::Abilities { files: false, backup_folder: false, own_about: true, ..Default::default() }));
     app.send(Event::Settings(SettingsEvent::Open));
     let settings = app.view().settings.unwrap();
     let pages: Vec<String> = settings.pages.iter().map(|page| page.id.clone()).collect();
@@ -3251,7 +3251,7 @@ fn settings_list_only_what_the_shell_can_do_with_files_and_a_backup_folder() {
     assert!(settings.exports.is_empty());
     assert!(!settings.settings.iter().any(|shown| shown.setting.key.starts_with("backup-")));
     // A browser saves and picks files, and keeps no folder of backups.
-    app.send(Event::Abilities(lumenna_app::Abilities { files: true, backup_folder: false, own_about: true }));
+    app.send(Event::Abilities(lumenna_app::Abilities { files: true, backup_folder: false, own_about: true, ..Default::default() }));
     let settings = app.view().settings.unwrap();
     let backups = settings.pages.iter().find(|page| page.id == "backups").expect("a backup can be saved and restored");
     assert!(backups.keys.is_empty(), "no schedule or folder: {:?}", backups.keys);
@@ -3343,7 +3343,7 @@ fn about_is_a_settings_page_only_where_the_shell_has_none_of_its_own() {
     app.send(Event::Settings(SettingsEvent::Open));
     let pages = app.view().settings.unwrap().pages;
     assert!(!pages.iter().any(|page| page.id == "about"), "a desktop's menu bar has About, a braille device's Home");
-    app.send(Event::Abilities(lumenna_app::Abilities { files: true, backup_folder: false, own_about: false }));
+    app.send(Event::Abilities(lumenna_app::Abilities { files: true, backup_folder: false, own_about: false, ..Default::default() }));
     let view = app.view();
     let about = view.settings.as_ref().unwrap().pages.iter().find(|page| page.id == "about").cloned().expect("a phone's About");
     assert!(about.keys.is_empty() && about.buttons.is_empty());
@@ -5404,4 +5404,84 @@ fn a_key_help_over_a_reminder_list_names_the_lists_own_keys() {
     assert_eq!(keys(KeyDevice::BtSpeak), ["u: Undo", "y: Redo", "a: Add reminder", "e: Change time"]);
     // A reader keeps Space with E and Enter with E for itself: there it is Enter's, or a menu away.
     assert_eq!(keys(KeyDevice::Reader), ["Space+U: Undo", "Space+Y: Redo", "Enter+A: Add reminder"]);
+}
+
+#[test]
+fn a_blocks_meeting_and_place_are_handed_to_the_shell_to_open() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let block = lumenna_host::NewBlock {
+        location: Some("Smith Hall".to_owned()),
+        link: Some("meet.example.com/abc".to_owned()),
+        date: Some("today".to_owned()),
+        ..new_gym()
+    };
+    store.add_block(block).unwrap();
+    app.session.tick();
+    app.send(Event::Abilities(lumenna_app::Abilities { maps: lumenna_records::maps::Maps::Apple, ..Default::default() }));
+    app.send(Event::Open(Place::Today));
+    let day = app.view().day.unwrap();
+    let row = day.items.iter().find(|item| item.block.as_ref().is_some_and(|b| b.title == "Gym")).unwrap().clone();
+    app.send(Event::Focus(row.key.clone()));
+    let opened = |shell: &[Shell]| shell.iter().find_map(|s| if let Shell::Open(opening) = s { Some(opening.clone()) } else { None });
+    let link = opened(&app.send(Event::Letter("j".to_owned()))).expect("the meeting");
+    assert_eq!(link.addresses, ["https://meet.example.com/abc"]);
+    let place = opened(&app.send(Event::Letter("v".to_owned()))).expect("the place");
+    assert_eq!(place.addresses[0], "maps://?q=Smith%20Hall");
+    assert_eq!(place.unopened, "Nothing on this device can show Smith Hall on a map.");
+}
+
+#[test]
+fn a_block_form_shows_what_a_block_with_or_without_a_time_of_day_has() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let earlier = lumenna_host::NewBlock { location: Some("Smith Hall".to_owned()), travel_minutes: Some(25), ..new_gym() };
+    store.add_block(earlier).unwrap();
+    app.session.tick();
+    app.send(Event::Block(lumenna_app::BlockEvent::New { start: None, minutes: None }));
+    let keys = |app: &App| app.view().block_form.unwrap().fields.into_iter().map(|f| f.key).collect::<Vec<_>>();
+    let set = |app: &mut App, key: &str, value: &str| {
+        app.send(Event::Block(lumenna_app::BlockEvent::Field { key: key.to_owned(), value: value.to_owned() }));
+    };
+    let shows = |keys: &[String], key: &str| keys.iter().any(|k| k == key);
+    let timed = keys(&app);
+    assert!(["start", "minutes", "travel_minutes", "min_minutes", "location", "link"].iter().all(|k| shows(&timed, k)), "{timed:?}");
+    assert!(!shows(&timed, "days"));
+    set(&mut app, "location", "smith hall");
+    let travel = app.view().block_form.unwrap().fields.into_iter().find(|f| f.key == "travel_minutes").unwrap();
+    assert!(travel.hint.ends_with("It is 25 minutes for Gym, at the same place."), "{}", travel.hint);
+    set(&mut app, "all_day", "true");
+    let whole = keys(&app);
+    assert!(!["start", "minutes", "travel_minutes", "min_minutes"].iter().any(|k| shows(&whole, k)), "{whole:?}");
+    assert!(shows(&whole, "days") && shows(&whole, "day_minutes"));
+    set(&mut app, "title", "Conference");
+    set(&mut app, "days", "2");
+    app.send(Event::Block(lumenna_app::BlockEvent::Save));
+    assert!(app.view().block_form.is_none(), "{:?}", app.view().block_form.map(|form| form.refusal));
+    let id = store.list_blocks().unwrap().rows.into_iter().find(|row| row.title == "Conference").unwrap().id;
+    assert_eq!(store.show_block(&id).unwrap().days, Some(2));
+}
+
+#[test]
+fn a_block_with_no_time_of_day_reads_all_day_wherever_blocks_are_listed() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let holiday = lumenna_host::NewBlock {
+        title: "Holiday".to_owned(),
+        kind: "break".to_owned(),
+        days: Some(2),
+        date: Some("today".to_owned()),
+        ..Default::default()
+    };
+    store.add_block(holiday).unwrap();
+    app.session.tick();
+    let clock = lumenna_app::speech::Spoken(lumenna_app::speech::English { twelve_hour: true });
+    let lines = |app: &App| lumenna_app::lines::lines(&app.view(), &clock);
+    app.send(Event::Open(Place::Today));
+    assert!(lines(&app).day.iter().any(|line| line.text == "All day, Holiday, day 1 of 2, break block"), "{:?}", lines(&app).day);
+    app.send(Event::Open(Place::Upcoming));
+    let upcoming: Vec<String> = lines(&app).list.into_iter().map(|line| line.text).collect();
+    assert!(upcoming.iter().any(|line| line == "All day, Holiday, day 2 of 2, break block"), "{upcoming:?}");
+    app.send(Event::Open(Place::Blocks));
+    assert_eq!(lines(&app).list[0].text, "Holiday, today, 2 days");
 }

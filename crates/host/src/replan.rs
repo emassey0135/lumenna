@@ -11,7 +11,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::TaskId;
-use lumenna_core::model::{AssignmentStatus, BlockAssignment, ExceptionAction, ReminderAck, ReminderAction};
+use lumenna_core::model::{AssignmentStatus, BlockAssignment, DayChange, ExceptionAction, ReminderAck, ReminderAction};
 
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -163,22 +163,15 @@ impl Lumenna {
                             .ok_or_else(|| LumennaError::new("a block has to start within its day"))?;
                         let series = snapshot.series.get(&series_id).ok_or_else(stale)?;
                         edits.push(if series.is_recurring() {
-                            let earlier = snapshot.exceptions.get(&(series_id, occurrence.date)).map(|e| e.action.clone());
-                            let (title, kind, flags) = match earlier {
-                                Some(ExceptionAction::Modified { title, kind, flags, .. }) => (title, kind, flags),
-                                _ => (None, None, None),
-                            };
                             edit::except_occurrence(
                                 &snapshot,
                                 series_id,
                                 occurrence.date,
-                                ExceptionAction::Modified {
+                                ExceptionAction::Modified(DayChange {
                                     start_time: Some(start),
                                     duration_mins: Some(change.to_mins),
-                                    title,
-                                    kind,
-                                    flags,
-                                },
+                                    ..crate::day::changed(&snapshot, series_id, occurrence.date)
+                                }),
                             )?
                         } else {
                             let mut after = series.clone();

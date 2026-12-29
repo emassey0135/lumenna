@@ -25,7 +25,7 @@ use jiff::civil;
 use rrule::{Frequency, RRule, RRuleSet, Unvalidated};
 
 use crate::id::SeriesId;
-use crate::model::{BlockFlags, BlockKind, BlockSeries, Due, ExceptionAction};
+use crate::model::{BlockFlags, BlockKind, BlockSeries, DayChange, Due, ExceptionAction};
 
 /// How many occurrences a single expansion will produce before giving up.
 ///
@@ -322,7 +322,8 @@ pub struct Occurrence {
     pub date: civil::Date,
     /// Effective start.
     pub start_time: civil::Time,
-    /// Effective duration.
+    /// Effective duration. For one with no time of day, what each of its days is given
+    /// ([`BlockSeries::day_mins`]), 0 where nothing was said.
     pub duration_mins: u32,
     /// How far re-flow may compress it.
     pub min_duration_mins: u32,
@@ -332,6 +333,16 @@ pub struct Occurrence {
     pub kind: BlockKind,
     /// Effective flags.
     pub flags: BlockFlags,
+    /// How many days it lasts, where it has no time of day ([`BlockSeries::all_day`]): its start
+    /// then says nothing.
+    pub days: Option<u32>,
+    /// Effective place.
+    pub location: Option<String>,
+    /// Effective time to get there, never 0. None for one with no time of day, which nothing
+    /// says when to leave for.
+    pub travel_mins: Option<u32>,
+    /// Effective link.
+    pub link: Option<String>,
     /// Whether an exception changed this occurrence from what the series says.
     pub modified: bool,
 }
@@ -347,6 +358,12 @@ impl Occurrence {
     #[must_use]
     pub const fn starts(&self) -> civil::DateTime {
         self.date.to_datetime(self.start_time)
+    }
+
+    /// The last of its days, where it has no time of day; none for a timed one.
+    #[must_use]
+    pub fn last_day(&self) -> Option<civil::Date> {
+        self.days.map(|days| crate::lived::last_of(self.date, days))
     }
 
     /// When it ends on its own clock, as the person set it: what a reminder at its end is set for.
@@ -387,37 +404,37 @@ pub fn expand<'a>(
         None => Vec::new(),
     };
 
+    let unchanged = DayChange::default();
+    let days = series.all_day();
+    // Emptied for the day alone, it is as a series without one.
+    let text = |day: &Option<String>, every: &Option<String>| day.as_ref().or(every.as_ref()).filter(|t| !t.is_empty()).cloned();
     let mut occurrences = Vec::with_capacity(dates.len());
     for date in dates {
-        match exception_for(date) {
-            Some(ExceptionAction::Cancelled) => {}
-            Some(ExceptionAction::Modified { start_time, duration_mins, title, kind, flags }) => {
-                let kind = kind.unwrap_or(series.kind);
-                let duration = duration_mins.unwrap_or(series.duration_mins);
-                occurrences.push(Occurrence {
-                    series_id: series.id,
-                    date,
-                    start_time: start_time.unwrap_or(series.start_time),
-                    duration_mins: duration,
-                    min_duration_mins: floor_for(series, kind, duration),
-                    title: title.clone().unwrap_or_else(|| series.title.clone()),
-                    kind,
-                    flags: flags.unwrap_or(series.flags),
-                    modified: true,
-                });
-            }
-            None => occurrences.push(Occurrence {
-                series_id: series.id,
-                date,
-                start_time: series.start_time,
-                duration_mins: series.duration_mins,
-                min_duration_mins: series.compression_floor_mins(),
-                title: series.title.clone(),
-                kind: series.kind,
-                flags: series.flags,
-                modified: false,
-            }),
-        }
+        let (change, modified) = match exception_for(date) {
+            Some(ExceptionAction::Cancelled) => continue,
+            Some(ExceptionAction::Modified(change)) => (change, true),
+            None => (&unchanged, false),
+        };
+        let kind = change.kind.unwrap_or(series.kind);
+        let duration = match days {
+            Some(_) => series.day_mins.unwrap_or(0),
+            None => change.duration_mins.unwrap_or(series.duration_mins),
+        };
+        occurrences.push(Occurrence {
+            series_id: series.id,
+            date,
+            start_time: change.start_time.unwrap_or(series.start_time),
+            duration_mins: duration,
+            min_duration_mins: floor_for(series, kind, duration),
+            title: change.title.clone().unwrap_or_else(|| series.title.clone()),
+            kind,
+            flags: change.flags.unwrap_or(series.flags),
+            days,
+            location: text(&change.location, &series.location),
+            travel_mins: change.travel_mins.or(series.travel_mins).filter(|mins| *mins > 0 && days.is_none()),
+            link: text(&change.link, &series.link),
+            modified,
+        });
     }
     Ok(occurrences)
 }

@@ -9,6 +9,7 @@ use crux_core::render::render;
 use lumenna_records::{LumennaError, Offered};
 use lumenna_records::background::{BackgroundKind, KEY as BACKGROUND, background_words};
 use lumenna_records::types::{ExportFormat, Setting};
+use lumenna_records::maps::Maps;
 use lumenna_records::fields::{SettingWords, SettingsPage};
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +88,26 @@ impl crux_core::capability::Operation for Background {
     type Output = ();
 }
 
-/// What a shell can do that settings depend on, said once as it starts (`Event::Abilities`), so
+/// Something outside Lumenna for the shell to open: a meeting's link, a place in the maps
+/// (`ActionKind::Join`, `OpenPlace`).
+#[boltffi::data]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opening {
+    /// The addresses that do it, best first: the shell opens the first its platform has something
+    /// for, and no other. Each is a web address, a `tel:` number or a maps address of the kind the
+    /// shell said it has (`Abilities::maps`), never a file or a program.
+    pub addresses: Vec<String>,
+    /// What the shell says where it could open none of them.
+    pub unopened: String,
+    /// The screen it was asked on.
+    pub screen: u32,
+}
+
+impl crux_core::capability::Operation for Opening {
+    type Output = ();
+}
+
+/// What a shell can do that the core cannot know, said once as it starts (`Event::Abilities`), so
 /// the core lists only what applies there. A shell that never says can do all of it.
 #[boltffi::data]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,11 +123,14 @@ pub struct Abilities {
     /// About as a settings page.
     #[serde(default = "yes")]
     pub own_about: bool,
+    /// The maps it opens a place in.
+    #[serde(default)]
+    pub maps: Maps,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true }
+        Self { files: true, backup_folder: true, own_about: true, maps: Maps::Web }
     }
 }
 

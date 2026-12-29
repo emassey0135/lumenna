@@ -2,6 +2,9 @@
 //! suggestions rank first, greedily, until their estimates fill it. A proposal, always
 //! optional, never applied by itself. Greedy and editable is worth more than optimal packing:
 //! a person can follow why each task went where it did, and change it.
+//!
+//! A block with no time of day is filled last, with what the day's timed blocks leave free, or with
+//! the length the person gave it: its work is done at any time, so it takes what no other can.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,7 +86,8 @@ pub fn propose_day(
     excluded: &BTreeSet<TaskId>,
     declined: &BTreeSet<(TaskId, SeriesId)>,
 ) -> DayProposal {
-    let spans = snapshot.lived(day, now);
+    let blocks = snapshot.spans(&(day..=day), now.time_zone());
+    let spans = blocks.held(day, now);
     let today = now.date();
     let cx = Context::new(snapshot, now);
     // How long each block still has: all of one to come, none of a day gone, what is left of
@@ -92,16 +96,21 @@ pub fn propose_day(
         if day < today {
             return 0;
         }
+        if span.occurrence.days.is_some() {
+            return all_day_room(snapshot, span, &blocks, day, now);
+        }
         u32::try_from(span.ends.duration_since(span.starts.max(now.timestamp())).as_mins().max(0)).unwrap_or(0)
     };
-    let to_come: BTreeSet<BlockRef> = spans.iter().filter(|span| usable(span) > 0).map(|span| span.block).collect();
+    // One with no time of day is to come until its last day ends, however full.
+    let to_come: BTreeSet<BlockRef> =
+        spans.iter().filter(|span| day >= today && span.occurrence.days.is_some() || usable(span) > 0).map(|span| span.block).collect();
     let mut taken: BTreeSet<TaskId> = excluded.clone();
     // A task with a sitting still to come that day is planned already. One worked earlier and
     // still open is not, nor one whose sitting's block went by, was cancelled or was deleted: a
     // task takes as many sittings as it needs. A block not loaded here may still be to come.
     for assignment in snapshot.assignments.values() {
         if matches!(assignment.status, AssignmentStatus::Planned | AssignmentStatus::InProgress)
-            && snapshot.block_day(assignment.block_ref, now) == Some(day)
+            && snapshot.is_in(assignment.block_ref, day, now)
             && (assignment.is_running()
                 || to_come.contains(&assignment.block_ref)
                 || !snapshot.series.contains_key(&assignment.block_ref.series_id()))
@@ -129,13 +138,16 @@ pub fn propose_day(
     // The best hours are filled first, so demanding work goes there before an ordinary block
     // takes it, and the worst last; the plan is said in the order of the day all the same.
     let place: BTreeMap<BlockRef, usize> = rooms.iter().enumerate().map(|(i, (_, block, _))| (*block, i)).collect();
-    rooms.sort_by_key(|(_, block, _)| {
-        match crate::energy::hours_of(snapshot, *block, now.time_zone()) {
+    rooms.sort_by_key(|(span, block, _)| {
+        let hours = match crate::energy::hours_of(snapshot, *block, now.time_zone()) {
             Some(crate::energy::Hours::Best) => 0,
             None => 1,
             Some(crate::energy::Hours::Worst) => 2,
-        }
+        };
+        (span.occurrence.days.is_some(), hours)
     });
+    // What the timed blocks leave free is one time, however many blocks may be worked in it.
+    let mut free = free_mins(&blocks, day, now, snapshot.settings.day_window).saturating_sub(all_day_owed(snapshot, &spans, now));
     let mut spared: Vec<TaskId> = Vec::new();
     // The most room there is for a task in the blocks from one on, among those that take it.
     let room_for = |task: &crate::model::Task, from: usize| {
@@ -150,7 +162,9 @@ pub fn propose_day(
     // What each task has been given so far: its sittings and their minutes.
     let mut given: BTreeMap<TaskId, (u32, u32)> = BTreeMap::new();
     let mut proposal = DayProposal::default();
-    for (index, &(span, block, mut left)) in rooms.iter().enumerate() {
+    for (index, &(span, block, room)) in rooms.iter().enumerate() {
+        let shares = span.occurrence.days.is_some() && span.occurrence.duration_mins == 0;
+        let mut left = if shares { room.min(free) } else { room };
         let filter = filters.get(&span.occurrence.series_id);
         for suggestion in suggest_in(snapshot, filter, block, left, now, usize::MAX) {
             if left < SHORTEST_SITTING {
@@ -198,6 +212,9 @@ pub fn propose_day(
             }
             proposal.planned = proposal.planned.saturating_add(cost);
             left -= length;
+            if span.occurrence.days.is_some() {
+                free = free.saturating_sub(length);
+            }
             given.insert(task.id, (sittings + 1, planned + length));
             let reasons = suggestion
                 .reasons
@@ -247,6 +264,41 @@ pub fn propose_day(
         }
     }
     proposal
+}
+
+/// The minutes of `day` still to come that no timed block takes, within the day's `window`, each
+/// stretch long enough for a sitting.
+fn free_mins(blocks: &crate::lived::Spans, day: jiff::civil::Date, now: &ZonedDateTime, window: (jiff::civil::Time, jiff::civil::Time)) -> u32 {
+    let from = crate::time::minutes_of_day(window.0);
+    let from = if day == now.date() { from.max(crate::time::minutes_of_day(now.time())) } else { from };
+    let free = blocks.free(day, from, crate::time::minutes_of_day(window.1), i64::from(SHORTEST_SITTING));
+    u32::try_from(free.iter().map(|(from, to)| to - from).sum::<i64>()).unwrap_or(0)
+}
+
+/// What is still owed in `spans`' blocks with no time of day ([`remaining`]).
+fn all_day_owed(snapshot: &Snapshot, spans: &[Span], now: &ZonedDateTime) -> u32 {
+    let all = spans.iter().filter(|span| span.occurrence.days.is_some());
+    crate::time::total_mins(all.map(|span| u32::MAX - remaining(snapshot, span.block, u32::MAX, now.timestamp())))
+}
+
+/// How long `span`, a block with no time of day, is on `day`: the length the person gave each of its
+/// days, less what was worked in it where it has only the one, else what `day`'s timed blocks leave
+/// free. A sitting in a block of several days names the block and not a day of it, so what was
+/// worked there says nothing of which.
+#[must_use]
+pub fn all_day_room(snapshot: &Snapshot, span: &Span, blocks: &crate::lived::Spans, day: jiff::civil::Date, now: &ZonedDateTime) -> u32 {
+    match span.occurrence.duration_mins {
+        0 => free_mins(blocks, day, now, snapshot.settings.day_window),
+        given if span.occurrence.days == Some(1) => {
+            let worked = snapshot
+                .assignments
+                .values()
+                .filter(|a| a.block_ref == span.block)
+                .map(|a| crate::edit::time_had(snapshot, a, now.timestamp()).mins);
+            given.saturating_sub(crate::time::total_mins(worked))
+        }
+        given => given,
+    }
 }
 
 /// What `task` still needs, having had `spent` minutes: what is left of its estimate, or

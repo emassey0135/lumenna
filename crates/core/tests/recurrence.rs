@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use jiff::civil::{date, time};
 use lumenna_core::model::{
-    BlockException, BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Recurrence,
+    BlockException, BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, Recurrence,
 };
 use lumenna_core::recur::{Advanced, RecurError, Rule, advance, expand, expand_readable};
 
@@ -413,13 +413,12 @@ fn a_modified_occurrence_carries_its_overrides_and_says_so() {
     // "I finished at 10:40 instead of 11:00" is an edit to the occurrence, not a lifecycle
     // transition.
     let series = work_block(date(2026, 5, 4), Some("FREQ=DAILY"));
-    let shortened = ExceptionAction::Modified {
+    let shortened = ExceptionAction::Modified(DayChange {
         start_time: Some(time(10, 0, 0, 0)),
         duration_mins: Some(40),
         title: Some("Deep work (short)".to_owned()),
-        kind: None,
-        flags: None,
-    };
+        ..DayChange::default()
+    });
     let found = expand(
         &series,
         |d| (d == date(2026, 5, 5)).then_some(&shortened),
@@ -449,13 +448,10 @@ fn a_shortened_break_stays_incompressible() {
         ..BlockSeries::one_off("Lunch", BlockKind::Break, date(2026, 5, 4), time(12, 0, 0, 0), 45)
             .unwrap()
     };
-    let shorter = ExceptionAction::Modified {
-        start_time: None,
+    let shorter = ExceptionAction::Modified(DayChange {
         duration_mins: Some(20),
-        title: None,
-        kind: None,
-        flags: None,
-    };
+        ..DayChange::default()
+    });
     let found = expand(
         &series,
         |d| (d == date(2026, 5, 5)).then_some(&shorter),

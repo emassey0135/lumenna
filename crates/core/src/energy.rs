@@ -274,7 +274,7 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date, now: &jiff::ZonedDateTime) -
     crate::time::total_mins(costs)
 }
 
-/// The length of a day's blocks that take tasks ([`Snapshot::lived`]), for a low day with no
+/// The length of a day's blocks that take tasks ([`Snapshot::held`]), for a low day with no
 /// usual amount.
 #[must_use]
 pub fn work_mins(day: &[crate::lived::Span]) -> u32 {
@@ -297,7 +297,12 @@ pub fn hours_at(settings: &Settings, series: Option<&BlockSeries>, start: civil:
 /// Whether `block` is in the person's best or worst hours, by when it starts on `zone`'s clock.
 #[must_use]
 pub fn hours_of(snapshot: &Snapshot, block: BlockRef, zone: &jiff::tz::TimeZone) -> Option<Hours> {
-    hours_at(&snapshot.settings, snapshot.series.get(&block.series_id()), snapshot.block_starts(block, zone)?.time())
+    let series = snapshot.series.get(&block.series_id())?;
+    // At no time of day, its own mark alone says.
+    if series.days.is_some() {
+        return series.hours;
+    }
+    hours_at(&snapshot.settings, Some(series), snapshot.block_starts(block, zone)?.time())
 }
 
 /// How a task's energy meets a block's hours and the day's check-in: what the planner weighs.

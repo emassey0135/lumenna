@@ -32,7 +32,7 @@ use lumenna_app::braille::{self, LetteredMenu};
 use lumenna_app::glance::GlanceEntry;
 use lumenna_app::keys::KeyGroup;
 use crux_core::middleware::Layer;
-use lumenna_app::{Effect, Notice, SaveFile, ViewModel};
+use lumenna_app::{Effect, Notice, Opening, SaveFile, ViewModel};
 #[cfg(feature = "network")]
 use lumenna_bridge::network::{Network, NetworkHandle};
 #[cfg(not(feature = "network"))]
@@ -106,6 +106,8 @@ pub struct Turn {
     /// Keep Lumenna running in the background, or stop: what the person chose in Settings, for
     /// the shell to do and answer with `BackgroundEvent`.
     pub background: Option<bool>,
+    /// What to open outside Lumenna, as the person asked: a meeting's link, a place in the maps.
+    pub opening: Vec<Opening>,
     /// Counted, from one: each turn draws over the one before.
     pub seq: u32,
 }
@@ -524,9 +526,19 @@ fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<(), LumennaE
         .map_err(|error| LumennaError::new(error.to_string()))
 }
 
-/// What a batch left one screen: what it heard (a heading, or a sentence), files, notices, and
-/// keeping Lumenna running in the background as last asked.
-type Left = (Vec<(bool, String)>, Vec<SaveFile>, Vec<Notice>, Option<bool>, Vec<String>);
+/// What a batch left one screen, each as [`Turn`] has it.
+#[derive(Default)]
+struct Left {
+    /// What it heard: whether each is a heading, and its words.
+    heard: Vec<(bool, String)>,
+    files: Vec<SaveFile>,
+    notices: Vec<Notice>,
+    /// Keeping Lumenna running in the background, as last asked.
+    background: Option<bool>,
+    /// What of `heard` was a refusal.
+    refusals: Vec<String>,
+    opening: Vec<Opening>,
+}
 
 /// Hands the shell a turn for whatever the app has left, until the app is gone: one per screen
 /// that has something new, a view it has not drawn or something to say or save. What arrived
@@ -558,17 +570,18 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
                     let said = request.operation;
                     let entry = left.entry(said.screen).or_default();
                     if said.refusal {
-                        entry.4.push(said.text.clone());
+                        entry.refusals.push(said.text.clone());
                     }
-                    entry.0.push((said.heading, said.text));
+                    entry.heard.push((said.heading, said.text));
                 }
-                Effect::Save(request) => left.entry(request.operation.screen).or_default().1.push(request.operation),
+                Effect::Save(request) => left.entry(request.operation.screen).or_default().files.push(request.operation),
                 // The device's, shown once: with the first screen's turn.
                 Effect::Notify(request) => {
                     let first = views.keys().next().copied().unwrap_or(0);
-                    left.entry(first).or_default().2.push(request.operation);
+                    left.entry(first).or_default().notices.push(request.operation);
                 }
-                Effect::Background(request) => left.entry(request.operation.screen).or_default().3 = Some(request.operation.on),
+                Effect::Background(request) => left.entry(request.operation.screen).or_default().background = Some(request.operation.on),
+                Effect::Open(request) => left.entry(request.operation.screen).or_default().opening.push(request.operation),
                 Effect::Watch(_) | Effect::Host(_) | Effect::Network(_) => {}
             }
         }
@@ -579,7 +592,7 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
                 }
             }
         }
-        for (screen, (heard, files, notices, background, refusals)) in left {
+        for (screen, Left { heard, files, notices, background, refusals, opening }) in left {
             let view = views.remove(&screen).unwrap_or_default();
             // "<day>. <summary>", for a day newly shown.
             let said = heard
@@ -593,7 +606,7 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
             let lines = lines(&view, clock);
             let described = lumenna_app::screen::screen_view(drawn.get(&screen), &view, &lines, &refusals);
             drawn.insert(screen, view.clone());
-            shell.turn(Turn { screen, lines, described, view, said, files, notices, background, seq });
+            shell.turn(Turn { screen, lines, described, view, said, files, notices, background, opening, seq });
         }
         // Handed on: the shell counts it from here until it is drawn.
         unsent.fetch_sub(batches, Ordering::SeqCst);
@@ -679,6 +692,7 @@ mod tests {
         let moment = GlanceMoment {
             at: "2026-10-25T09:30:00Z".to_owned(),
             date: "2026-10-25".to_owned(),
+            all_day: vec!["Holiday".to_owned()],
             current: None,
             next: None,
             timer: None,

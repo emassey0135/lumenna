@@ -94,10 +94,15 @@ impl Lumenna {
         // A line that starts with `block` makes a block, read as the block form reads one.
         if let Some(block) = lumenna_parse::block::parse_block_line(text) {
             let block = block.map_err(LumennaError::new)?;
+            let (at, minutes, days) = match block.runs {
+                lumenna_parse::block::Runs::From(start, minutes) => (crate::words::time_text(start), minutes, None),
+                lumenna_parse::block::Runs::Days(days) => (String::new(), 0, Some(days)),
+            };
             return self.add_block(crate::types::NewBlock {
                 title: block.title,
-                at: crate::words::time_text(block.start),
-                minutes: block.minutes,
+                at,
+                minutes,
+                days,
                 date: block.date,
                 kind: "work".to_owned(),
                 repeat: block.repeat,

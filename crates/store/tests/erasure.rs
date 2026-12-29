@@ -1188,9 +1188,10 @@ fn run_apart(devices: usize, acts: &[(usize, Act)]) -> Result<(), TestCaseError>
                 let after = lumenna_core::model::BlockException {
                     series_id: key.0,
                     original_date: key.1,
-                    action: lumenna_core::model::ExceptionAction::Modified {
-                        start_time: None, duration_mins: None, title: Some(word("day")), kind: None, flags: None,
-                    },
+                    action: lumenna_core::model::ExceptionAction::Modified(lumenna_core::model::DayChange {
+                        title: Some(word("day")),
+                        ..Default::default()
+                    }),
                 };
                 let before = snapshot.exceptions.get(&key).cloned();
                 let change = lumenna_core::edit::Change::Exception(Box::new(lumenna_core::edit::Transition { before, after: Some(after) }));

@@ -3,7 +3,8 @@
 use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, EditError};
 use lumenna_core::id::AssignmentId;
-use lumenna_core::model::{AssignmentStatus, BlockKind, BlockSeries, ExceptionAction, ReminderAck};
+use lumenna_core::model::{AssignmentStatus, BlockKind, BlockSeries, DayChange, ExceptionAction, ReminderAck};
+use lumenna_core::outside;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::time::minutes_words;
 
@@ -90,10 +91,14 @@ impl Lumenna {
         named("block", "a name", &block.title)?;
         self.told(|store| {
             let day = resolve::date(block.date.as_deref(), &now, repaired(store).settings.week_start)?;
-            let start = resolve::time(&block.at)?;
+            let all_day = block.days.is_some_and(|days| days > 0);
+            // With no time of day it still has one written, for going back to and for a build that
+            // knows no other kind of block.
+            let start = if all_day && block.at.trim().is_empty() { jiff::civil::time(9, 0, 0, 0) } else { resolve::time(&block.at)? };
+            let minutes = if all_day && block.minutes == 0 { 60 } else { block.minutes };
             let kind = block_kind(&block.kind)?;
             let mut moved = None;
-            let mut series = BlockSeries::one_off(&block.title, kind, day, start, block.minutes)
+            let mut series = BlockSeries::one_off(&block.title, kind, day, start, minutes)
                 .map_err(|e| LumennaError::new(e.to_string()))?;
 
             if let Some(repeat) = &block.repeat {
@@ -114,6 +119,11 @@ impl Lumenna {
                 &Extras {
                     notes: block.notes.as_deref(),
                     notes_from: None,
+                    days: block.days,
+                    day_minutes: block.day_minutes,
+                    location: block.location.as_deref(),
+                    travel_minutes: block.travel_minutes,
+                    link: block.link.as_deref(),
                     accepts_tasks: block.accepts_tasks,
                     counts_capacity: block.counts_capacity,
                     anchored: block.anchored,
@@ -128,12 +138,17 @@ impl Lumenna {
             )?;
 
             store.load_year(series.start_date.year())?;
-            let (start, first) = (series.start_time, series.start_date);
+            let first = series.start_date;
+            let when = match series.all_day() {
+                Some(1) => format!("all day on {first}"),
+                Some(days) => format!("for {} from {first}", lumenna_records::words::whole_days(days)),
+                None => format!("at {} on {first}", time_text(series.start_time)),
+            };
             let change = edit::create_series(series);
             store.apply_recorded(&change)?;
             let terse = repaired(store).settings.verbosity == lumenna_core::model::Verbosity::Terse;
             let mut said = Change::announced(
-                if terse { format!("Added block {}", block.title) } else { format!("Added block {} at {} on {first}", block.title, time_text(start)) },
+                if terse { format!("Added block {}", block.title) } else { format!("Added block {} {when}", block.title) },
                 &change,
             );
             said.notices.extend(moved.map(|first| starts_on(first, now.date())));
@@ -179,6 +194,11 @@ impl Lumenna {
                     }
                     if let Some(start) = start {
                         after.start_time = start;
+                        // Given a time of day, it has one.
+                        after.days = after.days.filter(|_| edit.days.is_some());
+                    }
+                    if edit.minutes.is_some() && after.days.is_some() && edit.days != Some(0) {
+                        return Err(LumennaError::new(NO_LENGTH));
                     }
                     if let Some(minutes) = edit.minutes {
                         after.duration_mins = length(minutes, before.duration_mins)?;
@@ -215,6 +235,11 @@ impl Lumenna {
                         &Extras {
                             notes: edit.notes.as_deref(),
                             notes_from: edit.notes_from.as_deref(),
+                            days: edit.days,
+                            day_minutes: edit.day_minutes,
+                            location: edit.location.as_deref(),
+                            travel_minutes: edit.travel_minutes,
+                            link: edit.link.as_deref(),
                             accepts_tasks: edit.accepts_tasks,
                             counts_capacity: edit.counts_capacity,
                             anchored: edit.anchored,
@@ -236,9 +261,11 @@ impl Lumenna {
                              occurrence to change how it repeats",
                         ));
                     }
-                    // An exception holds the time, length, title, kind and flags; the
-                    // rest belongs to the series.
+                    // An exception holds the time, length, title, kind, flags, place, travel and
+                    // link; the rest belongs to the series.
                     if edit.notes.is_some()
+                        || edit.days.is_some()
+                        || edit.day_minutes.is_some()
                         || edit.min_minutes.is_some()
                         || edit.task_filter.is_some()
                         || edit.until.is_some()
@@ -247,22 +274,21 @@ impl Lumenna {
                         || edit.emoji.is_some()
                     {
                         return Err(LumennaError::new(
-                            "notes, a task filter, a shortest length, a last day, a colour, an emoji \
-                             and its hours belong to every occurrence; change every occurrence to change them",
+                            "notes, how many days it lasts, a task filter, a shortest length, a last day, a colour, an \
+                             emoji and its hours belong to every occurrence; change every occurrence to change them",
+                        ));
+                    }
+                    if before.days.is_some() && (start.is_some() || edit.minutes.is_some() || edit.travel_minutes.is_some()) {
+                        return Err(LumennaError::new(
+                            "one day of a block with no time of day cannot have one; change every occurrence to give it a time",
                         ));
                     }
                     let day = resolve::date(Some(&date), &now, repaired(store).settings.week_start)?;
                     // Overrides already written for that day are kept unless replaced here.
-                    let earlier = match snapshot.exceptions.get(&(series_id, day)).map(|e| &e.action)
-                    {
-                        Some(ExceptionAction::Modified { start_time, duration_mins, title, kind, flags }) => {
-                            (*start_time, *duration_mins, title.clone(), *kind, *flags)
-                        }
-                        _ => (None, None, None, None, None),
-                    };
+                    let earlier = crate::day::changed(&snapshot, series_id, day);
                     // Flags start from the kind chosen now, else what the day already had, else
                     // the series', and take any flag set here.
-                    let base = kind.map(BlockKind::default_flags).or(earlier.4);
+                    let base = kind.map(BlockKind::default_flags).or(earlier.flags);
                     let flags = if edit.accepts_tasks.is_some() || edit.counts_capacity.is_some() || edit.anchored.is_some() {
                         let mut flags = base.unwrap_or(before.flags);
                         if let Some(value) = edit.accepts_tasks {
@@ -278,16 +304,23 @@ impl Lumenna {
                     } else {
                         base
                     };
-                    let action = ExceptionAction::Modified {
-                        start_time: start.or(earlier.0),
+                    let action = ExceptionAction::Modified(DayChange {
+                        start_time: start.or(earlier.start_time),
                         duration_mins: match edit.minutes {
-                            Some(minutes) => Some(length(minutes, earlier.1.unwrap_or(before.duration_mins))?),
-                            None => earlier.1,
+                            Some(minutes) => Some(length(minutes, earlier.duration_mins.unwrap_or(before.duration_mins))?),
+                            None => earlier.duration_mins,
                         },
-                        title: edit.title.or(earlier.2),
-                        kind: kind.or(earlier.3),
+                        title: edit.title.or(earlier.title),
+                        kind: kind.or(earlier.kind),
                         flags,
-                    };
+                        // Empty and none for that day are said, over what every other day has.
+                        location: edit.location.map(|given| outside::place(&given).unwrap_or_default()).or(earlier.location),
+                        travel_mins: edit.travel_minutes.map(travel).transpose()?.or(earlier.travel_mins),
+                        link: match edit.link {
+                            Some(given) => Some(link(&given)?.unwrap_or_default()),
+                            None => earlier.link,
+                        },
+                    });
                     edit::except_occurrence(&snapshot, series_id, day, action)?
                 }
             };
@@ -692,10 +725,31 @@ pub(crate) fn set_length(minutes: u32) -> Result<u32> {
     BlockSeries::length(minutes).map_err(|e| LumennaError::new(e.to_string()))
 }
 
+/// What a length given to a block with no time of day is refused with.
+const NO_LENGTH: &str = "a block that lasts all day has no length in minutes; give it a start time too, or how much of each day is for it";
+
+/// `given` as minutes it takes to get somewhere, at most a day.
+fn travel(given: u32) -> Result<u32> {
+    if given > BlockSeries::LONGEST_MINS {
+        return Err(LumennaError::new("the time to get there cannot be more than a day"));
+    }
+    Ok(given)
+}
+
+/// `given` as a link a block can open, or none.
+fn link(given: &str) -> Result<Option<String>> {
+    outside::link(given).map_err(LumennaError::new)
+}
+
 /// What a block can be given beyond its time, length, kind and repetition.
 struct Extras<'a> {
     notes: Option<&'a str>,
     notes_from: Option<&'a str>,
+    days: Option<u32>,
+    day_minutes: Option<u32>,
+    location: Option<&'a str>,
+    travel_minutes: Option<u32>,
+    link: Option<&'a str>,
     accepts_tasks: Option<bool>,
     counts_capacity: Option<bool>,
     anchored: Option<bool>,
@@ -712,6 +766,27 @@ struct Extras<'a> {
 fn apply_extras(snapshot: &Snapshot, series: &mut BlockSeries, extras: &Extras<'_>, now: &ZonedDateTime) -> Result<()> {
     if let Some(notes) = extras.notes {
         series.notes = crate::tasks::notes_over(extras.notes_from, notes.to_owned(), &series.notes);
+    }
+    if let Some(days) = extras.days {
+        if days > BlockSeries::LONGEST_DAYS {
+            return Err(LumennaError::new(format!("a block cannot last more than {} days", BlockSeries::LONGEST_DAYS)));
+        }
+        series.days = (days > 0).then_some(days);
+    }
+    if let Some(minutes) = extras.day_minutes {
+        if minutes > BlockSeries::LONGEST_MINS {
+            return Err(LumennaError::new("the time for it each day cannot be more than a day"));
+        }
+        series.day_mins = (minutes > 0).then_some(minutes);
+    }
+    if let Some(given) = extras.location {
+        series.location = outside::place(given);
+    }
+    if let Some(minutes) = extras.travel_minutes {
+        series.travel_mins = Some(travel(minutes)?).filter(|minutes| *minutes > 0);
+    }
+    if let Some(given) = extras.link {
+        series.link = link(given)?;
     }
     if let Some(value) = extras.accepts_tasks {
         series.flags.accepts_tasks = value;

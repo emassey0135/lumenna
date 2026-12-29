@@ -182,6 +182,13 @@ pub struct BlockFields {
     pub start: String,
     /// How many minutes it lasts.
     pub minutes: String,
+    /// Whether it has no time of day: its start and length are then left as they are, for going
+    /// back to.
+    pub all_day: bool,
+    /// How many days it lasts, where it has no time of day. Empty for one.
+    pub days: String,
+    /// How much of each of those days planning gives it, in minutes. Empty for whatever is free.
+    pub day_minutes: String,
     /// `work`, `break` or `event`.
     pub kind: String,
     /// Whether tasks can be put in it.
@@ -190,6 +197,12 @@ pub struct BlockFields {
     pub counts_capacity: bool,
     /// Whether it is fixed in time.
     pub anchored: bool,
+    /// Where it is: a room, an address. Empty for nowhere said.
+    pub location: String,
+    /// How long it takes to get there, in minutes, kept free before it. Empty for no time.
+    pub travel_minutes: String,
+    /// The link that joins it: a web address, or a number to call. Empty for none.
+    pub link: String,
     /// How it repeats, in the block editor's words: `every weekday`. Empty for once — or for
     /// a rule the words cannot say, which saving then leaves alone.
     pub repeat: String,
@@ -216,6 +229,12 @@ pub fn block_fields(block: BlockShown) -> BlockFields {
         title: block.title,
         start: block.start,
         minutes: block.minutes.to_string(),
+        all_day: block.days.is_some(),
+        days: block.days.map(|days| days.to_string()).unwrap_or_default(),
+        day_minutes: block.day_minutes.map(|m| m.to_string()).unwrap_or_default(),
+        location: block.location.unwrap_or_default(),
+        travel_minutes: block.travel_minutes.map(|m| m.to_string()).unwrap_or_default(),
+        link: block.link.unwrap_or_default(),
         kind: block.kind,
         accepts_tasks: block.accepts_tasks,
         counts_capacity: block.counts_capacity,
@@ -231,15 +250,19 @@ pub fn block_fields(block: BlockShown) -> BlockFields {
     }
 }
 
-/// One day's block as the form for that day alone starts from it: its time, length, title,
-/// kind and flags, which are all one day can change. The rest stays empty and unchanged.
+/// One day's block as the form for that day alone starts from it: its time, length, title, kind,
+/// flags, place, travel and link, which are all one day can change. The rest stays empty and unchanged.
 #[must_use]
 pub fn day_block_fields(block: PlanBlock) -> BlockFields {
     BlockFields {
         title: block.title,
         // Its own, by the clock it is held to: what the form sends is written as that.
-        start: block.own_start.unwrap_or(block.start),
+        start: block.own_start.or(block.start).unwrap_or_default(),
         minutes: block.duration_mins.to_string(),
+        all_day: block.days.is_some(),
+        location: block.location.unwrap_or_default(),
+        travel_minutes: block.travel_mins.map(|m| m.to_string()).unwrap_or_default(),
+        link: block.link.unwrap_or_default(),
         kind: block.kind,
         accepts_tasks: block.accepts_tasks,
         counts_capacity: block.counts_capacity,
@@ -272,15 +295,30 @@ pub fn block_edit(before: BlockFields, after: BlockFields) -> Result<Option<Bloc
         None => (before.accepts_tasks, before.counts_capacity, before.anchored),
     };
     let flag = |now: bool, base: bool| (now != base).then_some(now);
-    let min_minutes = if changed(&after.min_minutes, &before.min_minutes) {
-        Some(if after.min_minutes.trim().is_empty() { 0 } else { whole_minutes(&after.min_minutes, "the shortest length")? })
+    // A whole number where it changed, empty being none.
+    let number = |now: &str, was: &str, what: &str| {
+        let given = || if now.trim().is_empty() { Ok(0) } else { whole_minutes(now, what) };
+        changed(now, was).then(given).transpose()
+    };
+    // What is not shown is not sent: a block with no time of day has no start or length to change,
+    // and a timed one no days.
+    let timed = !after.all_day;
+    let days = if timed {
+        before.all_day.then_some(0)
+    } else if !before.all_day || changed(&after.days, &before.days) {
+        Some(whole_days(&after.days)?)
     } else {
         None
     };
     let edit = BlockEdit {
         title: text(&after.title, &before.title),
-        at: text(&after.start, &before.start),
-        minutes: if changed(&after.minutes, &before.minutes) { Some(whole_minutes(&after.minutes, "the length")?) } else { None },
+        at: text(&after.start, &before.start).filter(|_| timed),
+        minutes: if timed && changed(&after.minutes, &before.minutes) { Some(whole_minutes(&after.minutes, "the length")?) } else { None },
+        days,
+        day_minutes: if timed { None } else { number(&after.day_minutes, &before.day_minutes, "the time for it each day")? },
+        location: text(&after.location, &before.location),
+        travel_minutes: if timed { number(&after.travel_minutes, &before.travel_minutes, "the time to get there")? } else { None },
+        link: text(&after.link, &before.link),
         kind,
         repeat: or_none(&after.repeat, &before.repeat),
         notes: (after.notes != before.notes).then(|| after.notes.clone()),
@@ -288,7 +326,7 @@ pub fn block_edit(before: BlockFields, after: BlockFields) -> Result<Option<Bloc
         accepts_tasks: flag(after.accepts_tasks, base.0),
         counts_capacity: flag(after.counts_capacity, base.1),
         anchored: flag(after.anchored, base.2),
-        min_minutes,
+        min_minutes: if timed { number(&after.min_minutes, &before.min_minutes, "the shortest length")? } else { None },
         task_filter: text(&after.task_filter, &before.task_filter),
         until: or_none(&after.until, &before.until),
         colour: text(&after.colour, &before.colour),
@@ -309,10 +347,18 @@ pub fn new_block(fields: BlockFields, date: Option<String>) -> Result<NewBlock> 
     let given = |text: &str| Some(text.trim().to_owned()).filter(|t| !t.is_empty());
     let defaults = block_defaults(fields.kind.clone());
     let flag = |now: bool, default: Option<bool>| (Some(now) != default).then_some(now);
+    let timed = !fields.all_day;
+    // Only where its field is shown, as `block_edit` has it.
+    let number = |text: &str, shown: bool, what: &str| given(text).filter(|_| shown).map(|m| whole_minutes(&m, what)).transpose();
     Ok(NewBlock {
         title: fields.title.trim().to_owned(),
-        at: fields.start.trim().to_owned(),
-        minutes: whole_minutes(&fields.minutes, "the length")?,
+        at: if timed { fields.start.trim().to_owned() } else { String::new() },
+        minutes: if timed { whole_minutes(&fields.minutes, "the length")? } else { 0 },
+        days: if timed { None } else { Some(whole_days(&fields.days)?) },
+        day_minutes: number(&fields.day_minutes, !timed, "the time for it each day")?,
+        location: given(&fields.location),
+        travel_minutes: number(&fields.travel_minutes, timed, "the time to get there")?,
+        link: given(&fields.link),
         date: date.as_deref().and_then(given),
         kind: fields.kind.trim().to_owned(),
         repeat: given(&fields.repeat),
@@ -320,7 +366,7 @@ pub fn new_block(fields: BlockFields, date: Option<String>) -> Result<NewBlock> 
         accepts_tasks: flag(fields.accepts_tasks, defaults.map(|d| d.accepts_tasks)),
         counts_capacity: flag(fields.counts_capacity, defaults.map(|d| d.counts_capacity)),
         anchored: flag(fields.anchored, defaults.map(|d| d.anchored)),
-        min_minutes: given(&fields.min_minutes).map(|m| whole_minutes(&m, "the shortest length")).transpose()?,
+        min_minutes: number(&fields.min_minutes, timed, "the shortest length")?,
         task_filter: given(&fields.task_filter),
         until: given(&fields.until),
         colour: given(&fields.colour),
@@ -331,6 +377,13 @@ pub fn new_block(fields: BlockFields, date: Option<String>) -> Result<NewBlock> 
 
 fn whole_minutes(text: &str, what: &str) -> Result<u32> {
     text.trim().parse().map_err(|_| LumennaError::new(format!("{what} has to be a whole number of minutes")))
+}
+
+/// How many days a block lasts, as its form has it: one where nothing is typed.
+fn whole_days(text: &str) -> Result<u32> {
+    let text = text.trim();
+    let days = if text.is_empty() { Some(1) } else { text.parse().ok().filter(|days| *days > 0) };
+    days.ok_or_else(|| LumennaError::new("the days it lasts have to be a whole number, at least one"))
 }
 
 /// A length as typed: `45m`, `2h`, `1h30m`, or a bare number of minutes.
@@ -647,8 +700,13 @@ mod tests {
             series: "s".to_owned(),
             title: "Deep work".to_owned(),
             date: "2026-10-05".to_owned(),
-            start: "10:00".to_owned(),
-            end: "11:00".to_owned(),
+            start: Some("10:00".to_owned()),
+            end: Some("11:00".to_owned()),
+            days: None,
+            day: None,
+            location: None,
+            travel_mins: None,
+            link: None,
             duration_mins: 60,
             kind: "work".to_owned(),
             when: String::new(),

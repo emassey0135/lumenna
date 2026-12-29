@@ -68,7 +68,7 @@ fn typed(kind: K, name: &str, value: &str) -> Result<Value> {
             "false" | "no" => Value::Bool(false),
             _ => return Err(wrong("true or false")),
         },
-        K::Minutes | K::Priority => Value::from(value.trim().parse::<i64>().map_err(|_| wrong("a whole number"))?),
+        K::Minutes | K::Number | K::Priority => Value::from(value.trim().parse::<i64>().map_err(|_| wrong("a whole number"))?),
         K::Labels => Value::from(value.split(',').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>()),
         K::Replan | K::ReplanChanges | K::DayPlan | K::DayPlanSittings => {
             serde_json::from_str(value).map_err(|e| CliError::Message(format!("{name} is not as it was proposed: {e}")))?

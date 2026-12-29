@@ -10,7 +10,7 @@ use jiff::civil::{Date, Time, date, time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::model::{
-    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Project,
+    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, Project,
     Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Start, Task, TaskCompletion, Trigger,
     TzName,
 };
@@ -141,7 +141,7 @@ prop_compose! {
         let work = Project { review_every_days: review, ..Project::new("Work", OrderKey::middle()) };
         snapshot.projects.extend([(inbox.id, inbox), (work.id, work)]);
         for &(which, date, duration_mins, start_time) in &changed {
-            let action = ExceptionAction::Modified { start_time, duration_mins, title: None, kind: None, flags: None };
+            let action = ExceptionAction::Modified(DayChange { start_time, duration_mins, ..DayChange::default() });
             snapshot.exceptions.insert((blocks[which].id, date), BlockException { series_id: blocks[which].id, original_date: date, action });
         }
         for &(task, block, planned_mins, (accumulated_mins, extra_secs), running_since, status, on) in &sittings {

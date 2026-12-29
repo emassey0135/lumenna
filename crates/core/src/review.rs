@@ -68,7 +68,7 @@ impl Counts {
         let zone = now.time_zone();
         let mut counts = Self::default();
         for sitting in snapshot.assignments.values() {
-            let day = snapshot.assignment_date(sitting);
+            let day = snapshot.block_days(sitting.block_ref).map(|days| *days.end());
             if sitting.accumulated_mins > 0 || sitting.is_running() {
                 // The day it was worked, at its end: nothing finer is kept of a sitting.
                 if let Some(at) = day.and_then(|d| d.to_datetime(civil::time(23, 59, 0, 0)).to_zoned_datetime(zone.clone()).ok()) {

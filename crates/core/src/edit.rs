@@ -1414,7 +1414,7 @@ pub fn except_occurrence(
         // The day in words, never ISO digits; a whole date, since the description is kept for
         // undo and "tomorrow" would not stay true.
         ExceptionAction::Cancelled => format!("Cancelled {} on {}", series.title, time::long_date(date)),
-        ExceptionAction::Modified { .. } => format!("Changed {} on {} only", series.title, time::long_date(date)),
+        ExceptionAction::Modified(_) => format!("Changed {} on {} only", series.title, time::long_date(date)),
     };
     let transition = match before {
         Some(before) => Transition::updated(before, after),
@@ -1549,9 +1549,13 @@ pub fn occurrence_of(snapshot: &Snapshot, block: BlockRef) -> Result<recur::Occu
 
 /// The most a timer running in `block` may add: that day's occurrence's own length, which an
 /// exception may have changed, or its series' where the occurrence cannot be found, since a
-/// timer is still worth stopping then. `None` for a block not loaded.
+/// timer is still worth stopping then. In a block with no time of day, a day: it says nothing of
+/// how long is too long but that. `None` for a block not loaded.
 #[must_use]
 pub fn timer_cap(snapshot: &Snapshot, block: BlockRef) -> Option<u32> {
+    if snapshot.series.get(&block.series_id())?.days.is_some() {
+        return Some(BlockSeries::LONGEST_MINS);
+    }
     occurrence_of(snapshot, block)
         .map(|occurrence| occurrence.duration_mins)
         .ok()

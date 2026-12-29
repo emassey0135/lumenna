@@ -211,6 +211,10 @@ private fun Parts(context: Context, entry: GlanceEntry, parts: List<GlancePart>)
                 Spacer(GlanceModifier.height(8.dp))
                 Text(withEmoji(entry.moment.next?.emoji, it.text), style = TextStyle(color = Widgets.text, fontSize = 14.sp), maxLines = 1)
             }
+            GlancePart.ALL_DAY -> entry.allDay?.let {
+                Spacer(GlanceModifier.height(8.dp))
+                Text(it.text, style = TextStyle(color = Widgets.text, fontSize = 14.sp), maxLines = 1)
+            }
             GlancePart.DUE -> {
                 Spacer(GlanceModifier.height(8.dp))
                 Text(entry.due.text, style = TextStyle(color = Widgets.quiet, fontSize = 14.sp), maxLines = 1)

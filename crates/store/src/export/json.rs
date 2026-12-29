@@ -19,7 +19,7 @@ use lumenna_core::id::{
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
-    BlockSeries, Delivery, Due, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
+    BlockSeries, Delivery, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
     Project, Recurrence, Reminder, ReminderAnchor, ReminderTarget, SavedFilter, Section, Settings, Task,
     TaskCompletion, Trigger, TzName, Verbosity,
 };
@@ -857,6 +857,17 @@ struct BlockOut {
     duration_mins: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     min_duration_mins: Option<u32>,
+    /// How many days it lasts, with no time of day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    day_mins: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    travel_mins: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     end_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -888,6 +899,11 @@ impl From<&BlockSeries> for BlockOut {
             start_time: s.start_time.to_string(),
             duration_mins: s.duration_mins,
             min_duration_mins: s.min_duration_mins,
+            days: s.days,
+            day_mins: s.day_mins,
+            location: s.location.clone(),
+            travel_mins: s.travel_mins,
+            link: s.link.clone(),
             end_date: s.end_date.map(|d| d.to_string()),
             repeat: s.rrule.clone(),
             timezone: s.timezone.as_ref().map(ToString::to_string),
@@ -911,6 +927,11 @@ impl BlockOut {
             start_time: field(&record, "time", &self.start_time)?,
             duration_mins: self.duration_mins,
             min_duration_mins: self.min_duration_mins,
+            days: self.days.filter(|days| *days > 0),
+            day_mins: self.day_mins,
+            location: self.location,
+            travel_mins: self.travel_mins,
+            link: self.link,
             end_date: optional(&record, "date", self.end_date.as_ref())?,
             rrule: self.repeat,
             timezone: self.timezone.map(TzName::new),
@@ -942,6 +963,12 @@ struct ExceptionOut {
     kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flags: Option<FlagsOut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    travel_mins: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
 }
 
 impl From<&BlockException> for ExceptionOut {
@@ -955,15 +982,21 @@ impl From<&BlockException> for ExceptionOut {
             title: None,
             kind: None,
             flags: None,
+            location: None,
+            travel_mins: None,
+            link: None,
         };
         match &e.action {
             ExceptionAction::Cancelled => out.cancelled = true,
-            ExceptionAction::Modified { start_time, duration_mins, title, kind, flags } => {
-                out.start_time = start_time.map(|t| t.to_string());
-                out.duration_mins = *duration_mins;
-                out.title = title.clone();
-                out.kind = kind.map(|k| k.word().to_owned());
-                out.flags = flags.as_ref().map(FlagsOut::from);
+            ExceptionAction::Modified(change) => {
+                out.start_time = change.start_time.map(|t| t.to_string());
+                out.duration_mins = change.duration_mins;
+                out.title.clone_from(&change.title);
+                out.kind = change.kind.map(|k| k.word().to_owned());
+                out.flags = change.flags.as_ref().map(FlagsOut::from);
+                out.location.clone_from(&change.location);
+                out.travel_mins = change.travel_mins;
+                out.link.clone_from(&change.link);
             }
         }
         out
@@ -976,13 +1009,16 @@ impl ExceptionOut {
         let action = if self.cancelled {
             ExceptionAction::Cancelled
         } else {
-            ExceptionAction::Modified {
+            ExceptionAction::Modified(DayChange {
                 start_time: optional(&record, "time", self.start_time.as_ref())?,
                 duration_mins: self.duration_mins,
                 title: self.title,
                 kind: self.kind.as_deref().map(|kind| BlockKind::read(Some(kind))),
                 flags: self.flags.map(Into::into),
-            }
+                location: self.location,
+                travel_mins: self.travel_mins,
+                link: self.link,
+            })
         };
         Ok(BlockException {
             series_id: field(&record, "identifier", &self.block)?,

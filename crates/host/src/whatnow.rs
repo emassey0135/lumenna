@@ -145,7 +145,8 @@ impl Lumenna {
                     let (block, year) = series.place(occurrence.date);
                     (block, year, series.title.clone())
                 }
-                Now::Free(left, _) => {
+                // Asked of what was offered a moment before it was time to leave: until it starts.
+                Now::Free(left, _) | Now::Leaving(_, left) => {
                     // A block of its own for the free time: as long as the task is meant to take,
                     // or until the next block.
                     let minutes = task.estimate_mins.unwrap_or(UNESTIMATED_MINS).min(left).max(1);

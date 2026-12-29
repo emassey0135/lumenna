@@ -125,7 +125,7 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
     for series in snapshot.series.values().filter(|s| s.deleted_at.is_none()) {
         let id = format!("block:{}", series.id);
         // How long it runs, which needs no clock: a time of day is the platform's to say.
-        let line = crate::words::duration(series.duration_mins);
+        let line = crate::plan::lasts(series);
         found.push(SearchDocument {
             id: id.clone(),
             kind: SearchKind::Block,

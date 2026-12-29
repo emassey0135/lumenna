@@ -721,13 +721,24 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "plan" => Response::new(l.plan(maybe_text(params, "date")?.filter(|d| !d.trim().is_empty()))?),
         "block.add" => {
             let extras = extras(params)?;
+            // With no time of day, it needs neither a start nor a length.
+            let days = maybe_number(params, "days")?.filter(|days| *days > 0);
             Response::new(l.add_block(NewBlock {
                 title: text_of(params, "title")?,
-                at: text_of(params, "at")?,
-                minutes: maybe_number(params, "minutes")?.ok_or_else(|| invalid("'minutes' is required"))?,
+                at: if days.is_some() { maybe_text(params, "at")?.unwrap_or_default() } else { text_of(params, "at")? },
+                minutes: match maybe_number(params, "minutes")? {
+                    Some(minutes) => minutes,
+                    None if days.is_some() => 0,
+                    None => return Err(invalid("'minutes' is required")),
+                },
+                days,
                 date: maybe_text(params, "date")?,
                 kind: maybe_text(params, "kind")?.unwrap_or_else(|| "work".to_owned()),
                 repeat: maybe_text(params, "repeat")?,
+                day_minutes: extras.day_minutes,
+                location: extras.location,
+                travel_minutes: extras.travel_minutes,
+                link: extras.link,
                 notes: extras.notes,
                 accepts_tasks: extras.accepts_tasks,
                 counts_capacity: extras.counts_capacity,
@@ -751,8 +762,13 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 title: maybe_text(params, "title")?,
                 at: maybe_text(params, "at")?,
                 minutes: maybe_number(params, "minutes")?,
+                days: maybe_number(params, "days")?,
                 kind: maybe_text(params, "kind")?,
                 repeat: maybe_text(params, "repeat")?,
+                day_minutes: extras.day_minutes,
+                location: extras.location,
+                travel_minutes: extras.travel_minutes,
+                link: extras.link,
                 notes: extras.notes,
                 notes_from: maybe_text(params, "notes_from")?,
                 accepts_tasks: extras.accepts_tasks,
@@ -1081,6 +1097,10 @@ fn maybe_number(params: &Value, key: &str) -> std::result::Result<Option<u32>, R
 
 /// What a block can be given beyond its time, length, kind and repetition.
 struct Extras {
+    day_minutes: Option<u32>,
+    location: Option<String>,
+    travel_minutes: Option<u32>,
+    link: Option<String>,
     notes: Option<String>,
     accepts_tasks: Option<bool>,
     counts_capacity: Option<bool>,
@@ -1094,6 +1114,10 @@ struct Extras {
 
 fn extras(params: &Value) -> std::result::Result<Extras, RpcError> {
     Ok(Extras {
+        day_minutes: maybe_number(params, "day_minutes")?,
+        location: maybe_text(params, "location")?,
+        travel_minutes: maybe_number(params, "travel_minutes")?,
+        link: maybe_text(params, "link")?,
         notes: maybe_text(params, "notes")?,
         accepts_tasks: maybe_bool(params, "accepts_tasks")?,
         counts_capacity: maybe_bool(params, "counts_capacity")?,

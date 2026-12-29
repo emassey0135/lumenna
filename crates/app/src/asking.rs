@@ -10,7 +10,7 @@ use crate::braille::RowPressed;
 use crate::host::{Arrival, For, HostRequest};
 use crate::model::Screen;
 use crate::network::NetworkRequest;
-use crate::{BlockEvent, Effect, Event, Lumenna, blockform, host, network_request, proposal, refused, say, spoken, write};
+use crate::{BlockEvent, Effect, Event, Lumenna, Opening, blockform, host, network_request, proposal, refused, say, spoken, write};
 
 /// What a question open is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +156,24 @@ impl Lumenna {
                 model.open = None;
                 model.go(place);
                 return render();
+            }
+            // Opening something outside Lumenna is the shell's, which is handed what to try.
+            ActionKind::OpenPlace | ActionKind::Join => {
+                let given = action.other.unwrap_or_default();
+                let opening = if action.kind == ActionKind::OpenPlace {
+                    Opening {
+                        addresses: lumenna_records::maps::map_links(&given, model.abilities.maps),
+                        unopened: lumenna_records::maps::no_map(&given),
+                        screen: 0,
+                    }
+                } else if lumenna_core::outside::opens(&given) {
+                    Opening { unopened: lumenna_records::maps::no_opener(&given), addresses: vec![given], screen: 0 }
+                } else {
+                    return refused(lumenna_records::maps::unopened(&given));
+                };
+                model.open = None;
+                let open: Command<Effect, Event> = Command::notify_shell(opening).into();
+                return render().and(open);
             }
             // Folding is the app's: nothing stored changes.
             ActionKind::Expand | ActionKind::Collapse => {

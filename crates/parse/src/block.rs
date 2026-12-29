@@ -16,14 +16,21 @@ use crate::words::{Word, minutes_of, words};
 pub struct BlockLine {
     /// Its name, cut from the line.
     pub title: String,
-    /// When it starts.
-    pub start: civil::Time,
-    /// How long it runs.
-    pub minutes: u32,
+    /// When it runs.
+    pub runs: Runs,
     /// The day, as typed: `tomorrow`. Absent for today.
     pub date: Option<String>,
     /// The repetition, as typed: `every weekday`. Absent for once.
     pub repeat: Option<String>,
+}
+
+/// When a block line says its block runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// From a time of day, for so many minutes.
+    From(civil::Time, u32),
+    /// At no time of day, for so many days: `all day`, `for 3 days`.
+    Days(u32),
 }
 
 /// Whether `text` asks for a block: its first word is `block`, with more after it.
@@ -65,7 +72,7 @@ fn read(text: &str, mut tokens: Vec<Word>) -> Result<BlockLine, String> {
         None => {
             // At least its first word, so "Weekly review" is a name, not a repetition; a line
             // whose first word says when has no name.
-            if starts_a_part(&tokens, 1) && range(&tokens, 1).is_some() {
+            if range(&tokens, 1).is_some() || days(&tokens, 1).is_some() {
                 return Err("a block needs a name, such as block Deep work 9-11am".to_owned());
             }
             let first = (2..tokens.len()).find(|&i| starts_a_part(&tokens, i)).unwrap_or(tokens.len());
@@ -83,9 +90,9 @@ fn read(text: &str, mut tokens: Vec<Word>) -> Result<BlockLine, String> {
     while index < tokens.len() {
         let phrase = |from: usize, used: usize| text[tokens[from].start..tokens[from + used - 1].end].to_owned();
         if runs.is_none()
-            && let Some((start, minutes, used)) = range(tokens, index)
+            && let Some((when, used)) = range(tokens, index).map(|(start, minutes, used)| (Runs::From(start, minutes), used)).or_else(|| days(tokens, index))
         {
-            runs = Some((start, minutes));
+            runs = Some(when);
             index += used;
         } else if repeat.is_none() && tokens[index].any_of(&["weekdays", "weekends"]) {
             repeat = Some(if tokens[index].is("weekdays") { "every weekday" } else { "every saturday and sunday" }.to_owned());
@@ -104,13 +111,14 @@ fn read(text: &str, mut tokens: Vec<Word>) -> Result<BlockLine, String> {
             return Err(format!("could not read '{}' in a block line", text[tokens[index].start..].trim()));
         }
     }
-    let (start, minutes) = runs.ok_or("say when it runs, such as 9-11am, 9am to 11am, or 9am for 2h")?;
-    Ok(BlockLine { title, start, minutes, date, repeat })
+    let runs = runs.ok_or("say when it runs, such as 9-11am, 9am to 11am, 9am for 2h, or all day")?;
+    Ok(BlockLine { title, runs, date, repeat })
 }
 
 /// Whether a part — when it runs, a day, a repetition — starts at `at`.
 fn starts_a_part(tokens: &[Word], at: usize) -> bool {
     range(tokens, at).is_some()
+        || days(tokens, at).is_some()
         || tokens[at].any_of(&["weekdays", "weekends"])
         || parse_recurrence(tokens, at).is_some()
         || parse_date(tokens, at).is_some()
@@ -143,6 +151,20 @@ fn range(tokens: &[Word], at: usize) -> Option<(civil::Time, u32, usize)> {
     None
 }
 
+/// At no time of day, starting at `at`: `all day`, `all-day`, `for 3 days`, `for 1 day`. And the
+/// words used.
+fn days(tokens: &[Word], at: usize) -> Option<(Runs, usize)> {
+    let next = |ahead: usize| tokens.get(at + ahead);
+    if tokens[at].is("all-day") {
+        return Some((Runs::Days(1), 1));
+    }
+    if tokens[at].is("all") && next(1).is_some_and(|w| w.is("day")) {
+        return Some((Runs::Days(1), 2));
+    }
+    let counted = next(1).filter(|_| tokens[at].is("for"))?.lower.parse().ok().filter(|days| *days > 0)?;
+    next(2).filter(|w| w.any_of(&["day", "days"])).map(|_| (Runs::Days(counted), 3))
+}
+
 fn meridiem(text: &str) -> Option<&'static str> {
     if text.ends_with("am") {
         Some("am")
@@ -173,25 +195,44 @@ mod tests {
     fn a_block_line_reads_its_name_when_it_runs_a_day_and_a_repetition() {
         let deep = read(r#"block "Deep work" 9-11am weekdays"#);
         assert_eq!(deep.title, "Deep work");
-        assert_eq!(deep.start, civil::time(9, 0, 0, 0));
-        assert_eq!(deep.minutes, 120);
+        assert_eq!(deep.runs, Runs::From(civil::time(9, 0, 0, 0), 120));
         assert_eq!(deep.repeat.as_deref(), Some("every weekday"));
         let lunch = read("block Lunch 12:30-13:15 tomorrow");
-        assert_eq!((lunch.title.as_str(), lunch.minutes, lunch.date.as_deref()), ("Lunch", 45, Some("tomorrow")));
+        assert_eq!((lunch.title.as_str(), minutes(&lunch), lunch.date.as_deref()), ("Lunch", 45, Some("tomorrow")));
         let review = read("block Weekly review friday 4pm for 1h30m every friday");
         assert_eq!(review.title, "Weekly review");
-        assert_eq!((review.start, review.minutes), (civil::time(16, 0, 0, 0), 90));
+        assert_eq!(review.runs, Runs::From(civil::time(16, 0, 0, 0), 90));
         assert_eq!(review.date.as_deref(), Some("friday"));
         assert_eq!(review.repeat.as_deref(), Some("every friday"));
-        assert_eq!(read("block Standup 9 to 9:15am").minutes, 15);
-        assert_eq!(read("block Reading 8pm for 45minutes").minutes, 45, "a length reads as a task's estimate does");
-        assert_eq!(read("block Walk 7am for 1hour").minutes, 60);
+        assert_eq!(minutes(&read("block Standup 9 to 9:15am")), 15);
+        assert_eq!(minutes(&read("block Reading 8pm for 45minutes")), 45, "a length reads as a task's estimate does");
+        assert_eq!(minutes(&read("block Walk 7am for 1hour")), 60);
+    }
+
+    fn minutes(line: &BlockLine) -> u32 {
+        match line.runs {
+            Runs::From(_, minutes) => minutes,
+            Runs::Days(days) => panic!("{days} days"),
+        }
+    }
+
+    #[test]
+    fn a_block_line_may_say_all_day_or_so_many_days_in_place_of_its_time() {
+        let holiday = read("block Holiday all day friday");
+        assert_eq!((holiday.title.as_str(), holiday.runs, holiday.date.as_deref()), ("Holiday", Runs::Days(1), Some("friday")));
+        let conference = read("block Conference tomorrow for 3 days");
+        assert_eq!((conference.title.as_str(), conference.runs, conference.date.as_deref()), ("Conference", Runs::Days(3), Some("tomorrow")));
+        assert_eq!(read("block Bins all-day every tuesday").repeat.as_deref(), Some("every tuesday"));
+        let refused = |text: &str| parse_block_line(text).unwrap().unwrap_err();
+        assert!(refused("block all day").contains("needs a name"));
+        assert!(refused("block Trip for 0 days").contains("say when it runs"));
+        assert!(refused("block Deep work 9-11am all day").contains("'all day'"), "one or the other");
     }
 
     #[test]
     fn a_word_attached_to_the_names_closing_quote_is_read_and_never_dropped() {
         let focus = read(r#"block "Focus"tomorrow 9-11am"#);
-        assert_eq!((focus.title.as_str(), focus.date.as_deref(), focus.minutes), ("Focus", Some("tomorrow"), 120));
+        assert_eq!((focus.title.as_str(), focus.date.as_deref(), minutes(&focus)), ("Focus", Some("tomorrow"), 120));
         let refused = parse_block_line(r#"block "Focus"purple 9-11am"#).unwrap().unwrap_err();
         assert!(refused.contains("'purple 9-11am'"), "{refused}");
     }
@@ -200,7 +241,7 @@ mod tests {
     fn a_block_may_run_until_midnight() {
         for line in ["block Reading 10pm-12am", "block Reading 10pm to midnight", "block Reading 22:00-00:00"] {
             let reading = read(line);
-            assert_eq!((reading.start, reading.minutes), (civil::time(22, 0, 0, 0), 120), "{line}");
+            assert_eq!(reading.runs, Runs::From(civil::time(22, 0, 0, 0), 120), "{line}");
         }
     }
 

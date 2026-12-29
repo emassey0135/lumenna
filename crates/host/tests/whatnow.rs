@@ -56,7 +56,7 @@ fn in_free_time_a_choice_gets_a_block_of_its_own_until_the_next() {
     assert_eq!(started.announcement, "Started on Email in a block of its own");
     let plan = lumenna.plan(Some("2026-05-06".to_owned())).unwrap();
     let own = plan.blocks.iter().find(|b| b.title == "Email").unwrap();
-    assert_eq!((own.start.as_str(), own.duration_mins), ("10:40", 20), "until the meeting");
+    assert_eq!((own.start.as_deref().unwrap(), own.duration_mins), ("10:40", 20), "until the meeting");
     lumenna.undo().unwrap();
     assert!(!lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks.iter().any(|b| b.title == "Email"));
 }

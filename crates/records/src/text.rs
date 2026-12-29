@@ -4,6 +4,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::filter::Named;
 use lumenna_core::snapshot::Snapshot;
+use lumenna_parse::block::Runs;
 use lumenna_parse::complete::{self, complete};
 use lumenna_parse::quickadd::{Known, parse_quick_add};
 
@@ -68,12 +69,18 @@ fn block_preview(snapshot: &Snapshot, block: Result<lumenna_parse::block::BlockL
         Ok(day) => day,
         Err(error) => return refused(error.message().to_owned()),
     };
-    // Wrapping, as an occurrence's end does: a block from 11 PM for two hours ends at 1 AM.
-    let end = block.start.wrapping_add(jiff::SignedDuration::from_mins(i64::from(block.minutes)));
     let clock = |time| lumenna_core::time::clock_in(time, twelve_hour);
+    let (when, start) = match block.runs {
+        // Wrapping, as an occurrence's end does: a block from 11 PM for two hours ends at 1 AM.
+        Runs::From(start, minutes) => {
+            let end = start.wrapping_add(jiff::SignedDuration::from_mins(i64::from(minutes)));
+            (format!("{} to {}", clock(start), clock(end)), Some(start))
+        }
+        Runs::Days(days) => (crate::words::whole_days(days), None),
+    };
     let mut parts = vec![
         format!("New block {}", block.title),
-        format!("{} to {}", clock(block.start), clock(end)),
+        when,
     ];
     if block.date.is_some() {
         parts.push(lumenna_core::time::day_words(day, now.date()));
@@ -85,7 +92,7 @@ fn block_preview(snapshot: &Snapshot, block: Result<lumenna_parse::block::BlockL
         announcement: parts.join(", "),
         title: block.title,
         due: Some(day.to_string()),
-        due_time: Some(crate::words::time_text(block.start)),
+        due_time: start.map(crate::words::time_text),
         due_phrase: block.date,
         repetition: block.repeat,
         priority: 4,

@@ -343,7 +343,7 @@ fn input_schema(op: &AssistantOperation) -> JsonObject {
     let mut properties = serde_json::Map::new();
     for parameter in &op.parameters {
         let mut schema = match parameter.kind {
-            K::Minutes => json!({ "type": "integer", "minimum": 0 }),
+            K::Minutes | K::Number => json!({ "type": "integer", "minimum": 0 }),
             K::Priority => json!({ "type": "integer", "minimum": 1, "maximum": 4 }),
             K::Flag => json!({ "type": "boolean" }),
             K::Labels => json!({ "type": "array", "items": { "type": "string" } }),

@@ -46,6 +46,8 @@ pub enum Shell {
     /// Keep Lumenna running in the background, or stop (`true` or `false`): the platform's to
     /// do, which answers with `BackgroundEvent::Offered`, or `Failed`.
     Background(bool),
+    /// Open the first of these the platform has something for, else say why not.
+    Open(lumenna_app::Opening),
 }
 
 /// What is left of `effects` for the shell, drawing once and first: everything the
@@ -78,6 +80,8 @@ fn left(effects: Vec<Effect>, screen: Option<lumenna_app::ScreenId>) -> Vec<Shel
             Effect::Notify(request) => shell.push(Shell::Notify(request.operation)),
             Effect::Background(request) if screen.is_some_and(|screen| screen != request.operation.screen) => {}
             Effect::Background(request) => shell.push(Shell::Background(request.operation.on)),
+            Effect::Open(request) if screen.is_some_and(|screen| screen != request.operation.screen) => {}
+            Effect::Open(request) => shell.push(Shell::Open(request.operation)),
             Effect::Watch(_) | Effect::Host(_) | Effect::Network(_) => {}
         }
     }

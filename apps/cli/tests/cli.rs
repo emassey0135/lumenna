@@ -1552,6 +1552,8 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::Colour => &[&["project", "colour", "Work", "teal"], &["label", "colour", "calls", "red"], &["filter", "colour", "Calls", "blue"]],
         K::ChangeQuery => &[&["filter", "edit", "Calls", "--query", "@calls & p1"]],
         K::Emoji => &[&["project", "emoji", "Work", "💼"], &["project", "emoji", "Work", "none"]],
+        K::Join => &[&["block", "join", "{now}", "--print"]],
+        K::OpenPlace => &[&["block", "map", "{now}", "--print"]],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],
         K::DeliverOn => &[&["reminder", "deliver", "{reminder}", "all"]],
@@ -1605,7 +1607,7 @@ impl Seeded {
         let start = (minute - 10).max(0);
         let length = (start + 120).min(23 * 60 + 59) - start;
         let at = format!("{:02}:{:02}", start / 60, start % 60);
-        lum.ok(&["block", "add", "Now", "--at", &at, "--minutes", &length.to_string()]);
+        lum.ok(&["block", "add", "Now", "--at", &at, "--minutes", &length.to_string(), "--location", "Smith Hall", "--link", "meet.example.com/now"]);
         lum.ok(&["block", "add", "Admin", "--at", "4pm", "--minutes", "60", "--date", "tomorrow"]);
         lum.ok(&["block", "add", "Standup", "--at", "7am", "--minutes", "15", "--repeat", "every day"]);
         let json = |args: &[&str]| -> serde_json::Value {
@@ -1677,7 +1679,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Weight, K::Archive, K::Unarchive, K::MergeInto, K::Colour, K::ChangeQuery, K::New, K::Unpair,
         K::Reminders, K::EndNow, K::Extend, K::EndDay, K::ClearDay, K::CarryForward, K::WhatNow, K::CarryRest,
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
-        K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay,
+        K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace,
     ];
     let seeded = Seeded::new();
     for kind in kinds {

@@ -6,8 +6,9 @@
 //! stays where it is and the rest route around it; a movable block that is pushed later
 //! shrinks if it has time above its minimum, keeping its end, and moves later at its minimum
 //! if not, carrying the slip on; a break's minimum is its whole length, so it moves rather
-//! than being squeezed. Nothing moves before now or past the day's end. What does not fit is
-//! said: the planner cannot make time.
+//! than being squeezed. The time it takes to get to a block is kept free before it, wherever it
+//! goes. Nothing moves before now or past the day's end. What does not fit is said: the planner
+//! cannot make time.
 //!
 //! **A day the person said they are low is lightened first** ([`crate::energy`]): while what
 //! is planned for it spends more than its capacity, the sittings still to come leave it, the most
@@ -17,6 +18,8 @@
 //! Times here are minutes from midnight on the day, civil: the day as the person reads it
 //! ([`crate::lived`]). A block held to a place whose clock differs stays where it is, since its
 //! time is not this day's to choose, and one begun the day before is only ever the block under way.
+//! One with no time of day takes none of it, so the walk never meets it: only a day lightened takes
+//! work out of it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -142,6 +145,8 @@ struct Slot {
     start: i64,
     length: u32,
     floor: u32,
+    /// How long it takes to get there.
+    travel: i64,
     fixed: bool,
 }
 
@@ -165,7 +170,9 @@ pub fn propose_reflow(
         pins.iter().filter_map(|p| if let Pin::Floor(s, m) = p { Some((*s, *m)) } else { None }).collect();
     let staying: BTreeSet<AssignmentId> =
         pins.iter().filter_map(|p| if let Pin::KeepSitting(a) = p { Some(*a) } else { None }).collect();
-    let spans = snapshot.lived(day, moment);
+    let of_day = snapshot.spans(&(day..=day), zone);
+    let spans = of_day.on(day, moment);
+    let all_day = of_day.all_day_on(day);
     let blocks: Vec<Block<'_>> = spans
         .iter()
         .map(|span| {
@@ -181,7 +188,7 @@ pub fn propose_reflow(
 
     // A low day is lightened first: what leaves it frees its block's time too.
     let mut lightened: BTreeSet<AssignmentId> = BTreeSet::new();
-    let work = crate::energy::work_mins(&spans);
+    let work = crate::energy::work_mins(&spans).saturating_add(crate::energy::work_mins(&all_day));
     if let Some(capacity) = crate::energy::capacity(&snapshot.settings, day, work)
         .filter(|c| c.level == Some(crate::energy::Energy::Low))
     {
@@ -191,6 +198,8 @@ pub fn propose_reflow(
             .iter()
             .filter(|b| b.span.ends > moment.timestamp() && !leaves(b))
             .map(|b| (b.span.block, (b.start, b.series())))
+            // At no time of day, the last to go of those as demanding.
+            .chain(all_day.iter().map(|span| (span.block, (-1, span.occurrence.series_id))))
             .collect();
         // Sittings not begun, in blocks not over: the most demanding first, then the latest.
         let mut candidates: Vec<(&crate::model::BlockAssignment, &crate::model::Task, i64, SeriesId)> = snapshot
@@ -274,6 +283,9 @@ pub fn propose_reflow(
 
     // Then the walk, from the end of the block under way, or now.
     let mut cursor = current.map_or(now, |b| b.finish.max(now));
+    // Whether a block holds the person until then, so there is still the way to the next: free, they
+    // may have set out already.
+    let mut held = current.is_some();
     let mut queue: Vec<Slot> = blocks
         .iter()
         .filter(|b| b.is_the_days() && Some(b.span.block) != current.map(|c| c.span.block))
@@ -286,6 +298,7 @@ pub fn propose_reflow(
                 start: b.start,
                 length: o.duration_mins,
                 floor: floors.get(&o.series_id).copied().unwrap_or(o.min_duration_mins).min(o.duration_mins).max(1),
+                travel: i64::from(o.travel_mins.unwrap_or(0)),
                 fixed: o.flags.anchored || kept.contains(&o.series_id) || !may_move(b.span, zone),
             }
         })
@@ -302,8 +315,8 @@ pub fn propose_reflow(
     let mut pending: std::collections::VecDeque<Slot> = queue.into_iter().collect();
     while let Some(slot) = pending.pop_front() {
         if slot.fixed {
-            // Movables crowding it go after it, latest first, keeping their order.
-            while cursor > slot.start {
+            // Movables crowding it, or the way to it, go after it, latest first, keeping their order.
+            while cursor > slot.start - slot.travel {
                 let Some(series) = stretch.pop() else { break };
                 if let Some((start, _)) = placed.remove(&series) {
                     cursor = start;
@@ -317,10 +330,11 @@ pub fn propose_reflow(
             }
             placed.insert(slot.series, (slot.start, slot.length));
             cursor = slot.start + i64::from(slot.length);
+            held = true;
             stretch.clear();
             continue;
         }
-        let start = slot.start.max(cursor);
+        let start = slot.start.max(if held { cursor + slot.travel } else { cursor });
         let mut length = if start == slot.start {
             slot.length
         } else {
@@ -330,7 +344,7 @@ pub fn propose_reflow(
         };
         // A fixed block still to come that this would run into: it shrinks to the gap before
         // it if its floor allows, and is placed after that one if not.
-        let next_fixed = pending.iter().find(|s| s.fixed).map(|s| s.start);
+        let next_fixed = pending.iter().find(|s| s.fixed).map(|s| s.start - s.travel);
         if let Some(fixed) = next_fixed.filter(|fixed| start + i64::from(length) > *fixed && start < *fixed)
             && let Ok(room) = u32::try_from(fixed - start)
             && room >= slot.floor
@@ -350,6 +364,7 @@ pub fn propose_reflow(
         placed.insert(slot.series, (start, length));
         stretch.push(slot.series);
         cursor = start + i64::from(length);
+        held = true;
     }
 
     let mut moved: Vec<(i64, Proposed)> = placed

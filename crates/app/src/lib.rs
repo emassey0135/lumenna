@@ -75,7 +75,7 @@ pub use typing::{LineView, Typing};
 pub use host::{Arrival, For, HostAnswer, HostRequest, Watch, Writing};
 pub use list::{Asks, Item, Offered};
 pub use proposal::{ProposalEvent, ProposalView};
-pub use settings::{Abilities, Background, BackgroundEvent, SaveFile, SettingsEvent, SettingsView};
+pub use settings::{Abilities, Background, BackgroundEvent, Opening, SaveFile, SettingsEvent, SettingsView};
 pub use due::{Due, DueEvent, Notice};
 pub use network::{DevicesEvent, DevicesView, NetworkAnswer, NetworkRequest, PairEvent};
 pub use view::{Asking, ListView, ViewModel};
@@ -112,7 +112,7 @@ mod effects {
     use crux_core::macros::effect;
     use crux_core::render::RenderOperation;
 
-    use crate::{Announce, Background, HostRequest, NetworkRequest, Notice, SaveFile, Watch};
+    use crate::{Announce, Background, HostRequest, NetworkRequest, Notice, Opening, SaveFile, Watch};
 
     /// What the app asks for.
     #[effect]
@@ -134,6 +134,8 @@ mod effects {
         Notify(Notice),
         /// Keep Lumenna running in the background, or stop: the platform's to do.
         Background(Background),
+        /// Open something outside Lumenna: a link, a place in the maps.
+        Open(Opening),
     }
 }
 
@@ -153,6 +155,10 @@ impl Effect {
             Effect::Background(mut request) => {
                 request.operation.screen = screen;
                 Effect::Background(request)
+            }
+            Effect::Open(mut request) => {
+                request.operation.screen = screen;
+                Effect::Open(request)
             }
             effect => effect,
         }

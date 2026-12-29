@@ -10,7 +10,7 @@ use lumenna_core::edit::{
 };
 use lumenna_core::id::{LabelId, ProjectId, TaskId};
 use lumenna_core::model::{
-    BlockKind, BlockRef, BlockSeries, Due, ExceptionAction, Label, Priority, Project, Recurrence, Section,
+    BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, Label, Priority, Project, Recurrence, Section,
     Task, TaskCompletion,
 };
 use lumenna_core::order::OrderKey;
@@ -1124,13 +1124,10 @@ fn creating_a_task_inverts_into_removing_it() {
 // ---------------------------------------------------------------------------------------
 
 fn moved_to(hour: i8) -> ExceptionAction {
-    ExceptionAction::Modified {
+    ExceptionAction::Modified(DayChange {
         start_time: Some(jiff::civil::time(hour, 0, 0, 0)),
-        duration_mins: None,
-        title: None,
-        kind: None,
-        flags: None,
-    }
+        ..DayChange::default()
+    })
 }
 
 #[test]

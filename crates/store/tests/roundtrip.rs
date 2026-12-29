@@ -11,7 +11,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::id::{FilterId, LabelId, NodeId, ProjectId, TaskId};
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries,
-    Delivery, Device, Due, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
+    Delivery, Device, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
     Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor,
     SavedFilter, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
 };
@@ -181,6 +181,11 @@ fn every_block_record_round_trips() {
         hours: Some(lumenna_core::energy::Hours::Worst),
         timezone: Some(TzName::new("Europe/London")),
         emoji: Some("🧠".to_owned()),
+        days: Some(2),
+        day_mins: Some(120),
+        location: Some("Library".to_owned()),
+        travel_mins: Some(15),
+        link: Some("https://example.com/join".to_owned()),
         ..BlockSeries::one_off(
             "Deep work",
             BlockKind::Work,
@@ -200,13 +205,16 @@ fn every_block_record_round_trips() {
     let modified = BlockException {
         series_id: series.id,
         original_date: date(2026, 3, 6),
-        action: ExceptionAction::Modified {
+        action: ExceptionAction::Modified(DayChange {
             start_time: Some(time(10, 0, 0, 0)),
             duration_mins: Some(40),
             title: Some("Deep work (short)".to_owned()),
             kind: Some(BlockKind::Break),
             flags: Some(BlockKind::Break.default_flags()),
-        },
+            location: Some(String::new()),
+            travel_mins: Some(5),
+            link: Some("https://example.com/day".to_owned()),
+        }),
     };
     let mut assignment = BlockAssignment::new(
         BlockRef::Occurrence(series.id, date(2026, 3, 4)),

@@ -38,7 +38,8 @@ pub fn block_braille(block: &crate::types::PlanBlock) -> Vec<String> {
     let kind = crate::resolve::block_kind(&block.kind)
         .map_or_else(|_| format!("{} block", block.kind), |kind| kind.abbreviation().to_owned());
     let tasks = lumenna_core::row::Role::Task.abbreviation();
-    block_parts(block, duration_braille(block.duration_mins), kind, |n| format!("{n} {tasks}"))
+    let day = |of: u32, day: u32| format!("day {day}/{of}");
+    block_parts(block, duration_braille, day, kind, |n| format!("{n} {tasks}"))
 }
 
 /// How long ago a timestamp was, as a person says it: "just now", "5 minutes ago",
@@ -64,18 +65,65 @@ pub fn ago(timestamp: &str, now: jiff::Timestamp) -> String {
 /// differs from the kind's own, so a work block is not "work block, takes tasks, movable".
 #[must_use]
 pub fn block_details(block: &crate::types::PlanBlock) -> Vec<String> {
-    block_parts(block, duration(block.duration_mins), format!("{} block", block.kind), |n| match n {
+    let day = |of: u32, day: u32| format!("day {day} of {of}");
+    block_parts(block, duration, day, format!("{} block", block.kind), |n| match n {
         0 => "nothing assigned".to_owned(),
         1 => "1 task assigned".to_owned(),
         n => format!("{n} tasks assigned"),
     })
 }
 
-/// A block's details from its length and kind as worded, and how its tasks are counted.
-fn block_parts(block: &crate::types::PlanBlock, length: String, kind: String, assigned: impl Fn(usize) -> String) -> Vec<String> {
-    let mut parts = vec![length, kind];
+/// Days with no time of day: "all day", "3 days".
+#[must_use]
+pub fn whole_days(days: u32) -> String {
+    if days == 1 { all_day().to_owned() } else { count_line(days as usize, "day") }
+}
+
+/// What a block with no time of day says where another's times are, within a line.
+#[must_use]
+pub const fn all_day() -> &'static str {
+    "all day"
+}
+
+/// Said once the time to leave for a block has come: "Time to leave for Dentist".
+#[must_use]
+pub fn time_to_leave(block: &str) -> String {
+    format!("Time to leave for {block}")
+}
+
+/// Where a block is: "at Smith Hall".
+#[must_use]
+pub fn at_place(location: &str) -> String {
+    format!("at {location}")
+}
+
+/// A block's details from how a length, which of its days it is, and its kind are worded, and how
+/// its tasks are counted.
+fn block_parts(
+    block: &crate::types::PlanBlock,
+    length: impl Fn(u32) -> String,
+    day: impl Fn(u32, u32) -> String,
+    kind: String,
+    assigned: impl Fn(usize) -> String,
+) -> Vec<String> {
+    // One with no time of day says "all day" where its times would be: here, which of its days it
+    // is, and what of each it is given.
+    let mut parts = match block.days {
+        None => vec![length(block.duration_mins)],
+        Some(days) => {
+            let which = (days > 1).then(|| day(days, block.day.unwrap_or(1)));
+            let given = (block.duration_mins > 0).then(|| length(block.duration_mins));
+            which.into_iter().chain(given).collect()
+        }
+    };
+    parts.push(kind);
     if !block.when.is_empty() {
         parts.push(block.when.clone());
+    }
+    parts.extend(block.location.as_deref().map(at_place));
+    parts.extend(block.travel_mins.map(|mins| format!("{} to get there", length(mins))));
+    if block.link.is_some() {
+        parts.push("a link to join".to_owned());
     }
     if block.changed_for_this_day {
         parts.push("changed for this day".to_owned());
@@ -510,6 +558,12 @@ pub fn in_block(title: &str) -> String {
 #[must_use]
 pub fn until(time: &str) -> String {
     format!("until {time}")
+}
+
+/// When something still to begin does, as a glance says it: "starts at 3:00 PM".
+#[must_use]
+pub fn starts_at(time: &str) -> String {
+    format!("starts at {time}")
 }
 
 /// What comes after, as a glance says it: "then Meeting".

@@ -30,7 +30,7 @@ mod task;
 
 pub use block::{
     BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef, BlockSeries,
-    ExceptionAction, Elapsed, AssignmentStatus,
+    DayChange, ExceptionAction, Elapsed, AssignmentStatus,
 };
 pub use device::Device;
 

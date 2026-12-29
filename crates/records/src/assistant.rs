@@ -113,6 +113,8 @@ pub enum ParameterKind {
     Date,
     /// A number of minutes.
     Minutes,
+    /// A whole number of anything else, which its description names.
+    Number,
     /// A priority, 1 to 4, 1 highest.
     Priority,
     /// Yes or no.
@@ -381,16 +383,20 @@ const OPERATIONS: &[Op] = &[
     ], "Changes when one of a task's or a block's own reminders goes off, which of the person's devices it goes off on, or both: only what is given. A default is not changed for one task or block alone: it is changed in settings, or a reminder added in the defaults' place."),
     write("remove_reminder", "Remove a Reminder", C::Tasks, &["reminder", "stop reminding", "delete"], &[REMINDER],
         "Removes one of a task's or a block's own reminders. With its last one gone it takes the defaults from settings again; a default is not removed from one task or block alone.").destructive(),
-    write("edit_block", "Edit a Block", C::Day, &["rename", "time", "length", "longer", "shorter", "colour", "color", "emoji", "block"], &[
+    write("edit_block", "Edit a Block", C::Day, &["rename", "time", "length", "longer", "shorter", "all day", "place", "location", "travel", "link", "meeting", "colour", "color", "emoji", "block"], &[
         BLOCK,
         Param("title", "Title", K::Text, true, "A new title."),
         Param("at", "Starts at", K::Text, true, "A new time to start, such as \"9am\" or \"14:30\"."),
         Param("minutes", "Length in Minutes", K::Minutes, true, "How long it lasts, in minutes."),
-        Param("date", "Only on This Day", K::Date, true, "For a block that repeats: the one day whose title, time or length changes, the others staying as they are."),
+        Param("days", "Lasts, in Days", K::Number, true, "For a block with no time of day: how many days it lasts, 1 for an all-day block. 0 gives it back its time of day, as a new time to start does."),
+        Param("location", "Place", K::Text, true, "Where it is: a room, an address. `none` for nowhere."),
+        Param("travel_minutes", "Time to Get There, in Minutes", K::Minutes, true, "How long it takes to get there, as the person says: kept free before it, with a reminder when to leave. 0 for none."),
+        Param("link", "Link to Join", K::Text, true, "The web address that joins a meeting, or a number to call (`tel:+15551234567`). `none` to take it off."),
+        Param("date", "Only on This Day", K::Date, true, "For a block that repeats: the one day that changes, the others staying as they are."),
         Param("every_day", "Every Day", K::Flag, true, "For a block that repeats: true to change every day it happens."),
         COLOUR,
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off."),
-    ], "Changes a block's title, start time, length, colour or emoji: only those given. For a block that repeats, a title, time or length needs `date`, for that day alone, or `every_day`: ask the person which they mean. Its colour and emoji are always every day's."),
+    ], "Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's."),
     write("cancel_block_day", "Cancel a Day of a Block", C::Day, &["cancel", "skip", "day off", "block"], &[
         BLOCK,
         Param("date", "Day", K::Date, false, "The day to cancel, as a person says it (\"friday\", \"2026-11-03\")."),

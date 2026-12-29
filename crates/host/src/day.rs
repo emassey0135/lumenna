@@ -7,7 +7,7 @@ use jiff::ZonedDateTime;
 use lumenna_core::edit::{self, Edit};
 use lumenna_core::id::SeriesId;
 use lumenna_core::lived::Span;
-use lumenna_core::model::ExceptionAction;
+use lumenna_core::model::{DayChange, ExceptionAction};
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{LumennaError, Result};
@@ -31,17 +31,14 @@ fn length_edit(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date, mi
         after.duration_mins = minutes;
         return Ok(edit::update_series(block.clone(), after));
     }
-    let action = match snapshot.exceptions.get(&(series, day)).map(|e| &e.action) {
-        Some(ExceptionAction::Modified { start_time, title, kind, flags, .. }) => ExceptionAction::Modified {
-            start_time: *start_time,
-            duration_mins: Some(minutes),
-            title: title.clone(),
-            kind: *kind,
-            flags: *flags,
-        },
-        _ => ExceptionAction::Modified { start_time: None, duration_mins: Some(minutes), title: None, kind: None, flags: None },
-    };
+    let action = ExceptionAction::Modified(DayChange { duration_mins: Some(minutes), ..changed(snapshot, series, day) });
     Ok(edit::except_occurrence(snapshot, series, day, action)?)
+}
+
+/// What `day` of a repeating block already has apart from the rest: nothing where it is as the
+/// series has it, or cancelled. What a further change to that day is made over.
+pub(crate) fn changed(snapshot: &Snapshot, series: SeriesId, day: jiff::civil::Date) -> DayChange {
+    snapshot.exceptions.get(&(series, day)).and_then(lumenna_core::model::BlockException::change).cloned().unwrap_or_default()
 }
 
 /// The occurrence a block's identifier names: that day's of it, or, naming no day, today's, the
@@ -55,6 +52,9 @@ fn occurrence_named(snapshot: &Snapshot, series: SeriesId, id: &str, now: &Zoned
         return if today.is_empty() { Err(not_there()) } else { Ok(today.swap_remove(at)) };
     };
     let occurrence = snapshot.day(date).into_iter().find(|o| o.series_id == series).ok_or_else(not_there)?;
+    if occurrence.days.is_some() {
+        return Err(LumennaError::new("that block has no time of day to end or run longer than"));
+    }
     let (starts, ends) = snapshot.span(&occurrence, now.time_zone());
     Ok(Span { block: snapshot.occurrence_ref(&occurrence), occurrence, starts, ends })
 }

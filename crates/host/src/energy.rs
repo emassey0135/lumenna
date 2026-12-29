@@ -40,7 +40,7 @@ impl Lumenna {
             let change = edit::update_settings(before, after);
             store.apply_recorded(&crate::reminders::answering(&snapshot, change.clone(), acks))?;
             let snapshot = repaired(store);
-            let capacity = energy::capacity(&snapshot.settings, day, energy::work_mins(&snapshot.lived(day, &now)));
+            let capacity = energy::capacity(&snapshot.settings, day, energy::work_mins(&snapshot.held(day, &now)));
             // Whether Replan from Now would take anything out: only a low day is lightened.
             let lighter = level == Energy::Low && lumenna_records::energy::lightens(&snapshot, &now);
             let said = checked_in(level, capacity.as_ref(), lighter);

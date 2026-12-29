@@ -159,6 +159,11 @@ pub enum ActionKind {
     /// Give a project an emoji to draw beside its name, or take it off: a line the platform's
     /// own emoji picker fills.
     Emoji,
+    /// Show where a block is in the platform's maps ([`Action::other`]): the app's, which hands the
+    /// shell the addresses and changes nothing stored.
+    OpenPlace,
+    /// Open the link that joins a block ([`Action::other`]): the app's, as `OpenPlace` is.
+    Join,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -520,7 +525,7 @@ const fn is_primary(kind: ActionKind, subject: Subject) -> bool {
     use ActionKind as K;
     match kind {
         K::MarkDone | K::MarkNotDone | K::Restore | K::DeleteForGood | K::Delete | K::AssignTask | K::StartTimer
-        | K::PauseTimer | K::ResumeTimer | K::StopTimer | K::AddBlock | K::RestoreDay | K::Unpair | K::ShowDay => true,
+        | K::PauseTimer | K::ResumeTimer | K::StopTimer | K::AddBlock | K::RestoreDay | K::Unpair | K::ShowDay | K::Join => true,
         // A project's New Section is a menu away; a heading's New, and a section's New Task, show.
         K::New => !matches!(subject, Subject::Section),
         K::Edit => matches!(subject, Subject::Reminder),
@@ -666,6 +671,7 @@ pub fn block(block: &PlanBlock) -> Vec<Action> {
             yes: "Assign".to_owned(),
         }));
     }
+    actions.extend(opening(Subject::Block, &block.id, block.location.as_deref(), block.link.as_deref()));
     actions.push(a(K::Edit, "Edit Block"));
     // The block under way can end now or run longer: a modified day, the person's own call.
     if block.when == "now" {
@@ -741,6 +747,16 @@ pub fn sitting(sitting: &PlanAssignment, position: usize, count: usize) -> Vec<A
     actions
 }
 
+/// What opens a block's link and its place, where it has them.
+fn opening(subject: Subject, target: &str, location: Option<&str>, link: Option<&str>) -> Vec<Action> {
+    let join = link.filter(|link| lumenna_core::outside::opens(link)).map(|link| {
+        let title = if link.to_ascii_lowercase().starts_with("tel:") { "Call to Join" } else { "Join Meeting" };
+        action(ActionKind::Join, subject, title, target).with(link)
+    });
+    let place = location.map(|location| action(ActionKind::OpenPlace, subject, "Open in Maps", target).with(location));
+    join.into_iter().chain(place).collect()
+}
+
 /// Free time's, on `date` from `start`.
 #[must_use]
 pub fn free_time(date: &str, start: &str) -> Vec<Action> {
@@ -756,13 +772,15 @@ pub fn cancelled(block: &CancelledBlock) -> Vec<Action> {
 /// A block series' own, as the Blocks list has it.
 pub fn series(series: &BlockSeries) -> Vec<Action> {
     let id = series.id.to_string();
-    vec![
-        action(ActionKind::Edit, Subject::Series, "Edit Block", id.clone()),
+    let mut actions = vec![action(ActionKind::Edit, Subject::Series, "Edit Block", id.clone())];
+    actions.extend(opening(Subject::Series, &id, series.location.as_deref(), series.link.as_deref()));
+    actions.extend([
         action(ActionKind::Reminders, Subject::Series, "Reminders", id.clone()),
         time_zone(Subject::Series, &id, &series.title, series.timezone.as_ref().map(lumenna_core::model::TzName::as_str)),
         action(ActionKind::Delete, Subject::Series, "Delete Block", id)
             .asking(deleting_block(&series.title, series.is_recurring())),
-    ]
+    ]);
+    actions
 }
 
 /// Up and down where there is somewhere to go.

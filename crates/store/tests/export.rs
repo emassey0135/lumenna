@@ -9,7 +9,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::id::{NodeId, ProjectId, TaskId};
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries,
-    Delivery, Due, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority, Project,
+    Delivery, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority, Project,
     Recurrence, Reminder, ReminderAnchor, ReminderTarget, SavedFilter, Settings, Task,
     TaskCompletion, Trigger, TzName, Verbosity,
 };
@@ -124,9 +124,15 @@ fn populated() -> Populated {
     series.task_filter = Some("#Work".to_owned());
     series.hours = Some(lumenna_core::energy::Hours::Best);
     series.flags.anchored = true;
+    series.location = Some("Smith Hall, room 2".to_owned());
+    series.travel_mins = Some(20);
+    series.link = Some("https://example.com/every".to_owned());
 
     let lunch = BlockSeries::one_off("Lunch", BlockKind::Break, date(2027, 1, 4), time(12, 0, 0, 0), 45)
         .unwrap();
+
+    let mut lunch = lunch;
+    (lunch.days, lunch.day_mins) = (Some(3), Some(90));
 
     let cancelled = BlockException {
         series_id: series.id,
@@ -136,13 +142,16 @@ fn populated() -> Populated {
     let modified = BlockException {
         series_id: series.id,
         original_date: date(2026, 3, 6),
-        action: ExceptionAction::Modified {
+        action: ExceptionAction::Modified(DayChange {
             start_time: Some(time(10, 0, 0, 0)),
             duration_mins: Some(40),
             title: Some("Deep work, short".to_owned()),
             kind: Some(BlockKind::Break),
             flags: Some(BlockKind::Break.default_flags()),
-        },
+            location: Some(String::new()),
+            travel_mins: Some(5),
+            link: Some("https://example.com/day".to_owned()),
+        }),
     };
 
     let mut sitting = BlockAssignment::new(
@@ -460,7 +469,10 @@ fn blocks_export_as_a_calendar_with_their_exceptions() {
     assert!(unfolded.contains("EXDATE;TZID=Europe/London:20260305T090000"));
     assert!(unfolded.contains("RECURRENCE-ID;TZID=Europe/London:20260306T090000"));
     assert!(unfolded.contains("SUMMARY:Deep work\\, short"), "escaped comma: {unfolded}");
-    assert!(unfolded.contains("DTSTART:20270104T120000"), "a floating block floats");
+    assert!(unfolded.contains("DTSTART;VALUE=DATE:20270104\r\nDURATION:P3D"), "one of three days has no time: {unfolded}");
+    assert!(unfolded.contains("LOCATION:Smith Hall\\, room 2\r\nURL:https://example.com/every\r\nX-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT20M"), "{unfolded}");
+    assert!(unfolded.contains("URL:https://example.com/day\r\nX-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT5M"), "the day's own: {unfolded}");
+    assert_eq!(unfolded.matches("LOCATION:").count(), 1, "and nowhere that day");
     assert!(unfolded.contains("TRANSP:TRANSPARENT"), "a break is free time");
     assert_eq!(unfolded.matches("BEGIN:VEVENT").count(), 3);
     assert!(calendar.lines().all(|l| l.len() <= 76), "folded at 75 octets plus CR");

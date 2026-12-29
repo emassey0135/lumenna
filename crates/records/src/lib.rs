@@ -29,6 +29,7 @@ pub mod glance;
 pub mod history;
 pub mod launch;
 pub mod lists;
+pub mod maps;
 pub mod places;
 pub mod plan;
 pub mod proposals;

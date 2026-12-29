@@ -23,6 +23,9 @@ pub struct GlanceEntry {
     pub headline_emoji: Option<String>,
     /// The next block, as the day says one: its times, then its name.
     pub next: Option<Line>,
+    /// The blocks in the day at no time of it: "All day, Holiday". None without any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_day: Option<Line>,
     /// What is due: how many tasks, and how many overdue.
     pub due: Line,
     /// Each task the moment names, as a task row says it: its title, then when it is due and
@@ -51,8 +54,11 @@ pub fn worded(moment: GlanceMoment, clock: &dyn Clock) -> GlanceEntry {
         (Some(timer), _, _) if timer.block.is_empty() => Line::of(timer.task.clone(), vec![words::timer_running()]),
         (Some(timer), _, _) => Line::of(timer.task.clone(), vec![words::timer_running(), words::in_block(&timer.block)]),
         (None, Some(block), _) => Line::of(block.title.clone(), vec![words::until(&clock.time(&block.end))]),
+        (None, None, Some(next)) if is_leaving(next, &moment.at) => {
+            Line::of(words::time_to_leave(&next.title), vec![words::starts_at(&clock.time(&next.start))])
+        }
         (None, None, Some(next)) => {
-            Line::of(words::free(), vec![words::until(&clock.time(&next.start)), words::then(&next.title)])
+            Line::of(words::free(), vec![words::until(&clock.time(next.leave.as_ref().unwrap_or(&next.start))), words::then(&next.title)])
         }
         (None, None, None) => Line::of(words::nothing_more_planned(), Vec::new()),
     };
@@ -70,6 +76,8 @@ pub fn worded(moment: GlanceMoment, clock: &dyn Clock) -> GlanceEntry {
     if let (Some(next), true) = (&next, moment.current.is_some() || moment.timer.is_some()) {
         said.push(words::next(&next.text));
     }
+    let all_day = (!moment.all_day.is_empty()).then(|| Line::of(crate::speech::sentence(words::all_day()), moment.all_day.clone()));
+    said.extend(all_day.as_ref().map(|line| line.text.clone()));
     said.push(due.text.clone());
     let level: Option<lumenna_core::energy::Energy> = moment.energy.parse().ok();
     let mut settings = lumenna_core::model::Settings::default();
@@ -105,6 +113,7 @@ pub fn worded(moment: GlanceMoment, clock: &dyn Clock) -> GlanceEntry {
         headline,
         headline_emoji,
         next,
+        all_day,
         due,
         tasks,
         mark_done: mark_done.title,
@@ -120,6 +129,12 @@ pub fn worded(moment: GlanceMoment, clock: &dyn Clock) -> GlanceEntry {
 #[must_use]
 pub fn empty(clock: &dyn Clock) -> GlanceEntry {
     worded(lumenna_records::glance::empty(&jiff::ZonedDateTime::now()), clock)
+}
+
+/// Whether the time to leave for `next` has come at `at`, both instants.
+fn is_leaving(next: &GlanceBlock, at: &str) -> bool {
+    let instant = |text: &str| text.parse::<jiff::Timestamp>().ok();
+    matches!((next.leave_at.as_deref().and_then(instant), instant(at)), (Some(leave), Some(at)) if leave <= at)
 }
 
 /// A block as the day says one: "<start> to <end>, <title>".
@@ -245,6 +260,8 @@ mod tests {
             end: end.to_owned(),
             starts_at: String::new(),
             ends_at: String::new(),
+            leave: None,
+            leave_at: None,
             kind: "work".to_owned(),
             colour: None,
             // Every block here wears one, so every line below is seen to leave it out.
@@ -257,6 +274,7 @@ mod tests {
         GlanceMoment {
             at: "2026-10-25T09:30:00Z".to_owned(),
             date: "2026-10-25".to_owned(),
+            all_day: Vec::new(),
             current: None,
             next: None,
             timer: None,

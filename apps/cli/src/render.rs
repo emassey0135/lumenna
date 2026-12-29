@@ -193,10 +193,22 @@ fn text(response: &Response, clock: Clock) {
             let mut fields = vec![
                 ("title", block.title.clone()),
                 ("id", block.id.clone()),
-                ("starts", format!("{} on {}", clock.time(&block.start), block.start_date)),
-                ("lasts", lumenna_host::words::duration(block.minutes)),
+                ("starts", if block.days.is_some() { block.start_date.clone() } else { format!("{} on {}", clock.time(&block.start), block.start_date) }),
+                ("lasts", block.days.map_or_else(|| lumenna_host::words::duration(block.minutes), lumenna_host::words::whole_days)),
                 ("kind", block.kind.clone()),
             ];
+            if let Some(minutes) = block.day_minutes.filter(|_| block.days.is_some()) {
+                fields.push(("each day", lumenna_host::words::duration(minutes)));
+            }
+            if let Some(place) = &block.location {
+                fields.push(("place", place.clone()));
+            }
+            if let Some(minutes) = block.travel_minutes.filter(|_| block.days.is_none()) {
+                fields.push(("getting there", lumenna_host::words::duration(minutes)));
+            }
+            if let Some(link) = &block.link {
+                fields.push(("link", link.clone()));
+            }
             match (&block.repetition, &block.rrule) {
                 (Some(phrase), _) => fields.push(("repeats", phrase.clone())),
                 (None, Some(rule)) => fields.push(("repeats", format!("by the rule {rule}"))),
@@ -404,10 +416,12 @@ fn day(plan: &Plan, clock: Clock) {
     // The core words the details for every app; the terminal adds the row numbers.
     let block_line = |block: &lumenna_host::PlanBlock| {
         println!(
-            "{}  {} to {}  {}  {}",
+            "{}  {}  {}  {}",
             block.row,
-            clock.time(&block.start),
-            clock.time(&block.end),
+            match (&block.start, &block.end) {
+                (Some(start), Some(end)) => format!("{} to {}", clock.time(start), clock.time(end)),
+                _ => lumenna_host::words::all_day().to_owned(),
+            },
             block.title,
             block.details.join(", ")
         );
@@ -442,10 +456,10 @@ fn day(plan: &Plan, clock: Clock) {
     for block in &plan.cancelled {
         let short = &block.series[..block.series.len().min(8)];
         println!(
-            "   cancelled for this day: {} at {}  (lum block restore {short} --date {})",
+            "   cancelled for this day: {}{}  (lum block restore {short} --date {})",
             block.title,
-            clock.time(&block.start),
-            plan.date
+            block.start.as_ref().map(|start| format!(" at {}", clock.time(start))).unwrap_or_default(),
+            block.date
         );
     }
 }

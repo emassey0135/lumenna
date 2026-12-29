@@ -211,11 +211,15 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                 };
                 // Best first, each with why: the block's own question, "what goes here?"
                 let expr = if filter.trim().is_empty() { None } else { Some(resolve::query(snapshot, &filter)?) };
-                let length = snapshot
-                    .day(day)
-                    .into_iter()
-                    .find(|o| o.series_id == series.id)
-                    .map_or(series.duration_mins, |o| o.duration_mins);
+                let spans = snapshot.spans(&(day..=day), now.time_zone());
+                let length = match spans.all_day.iter().find(|span| span.block == occurrence) {
+                    Some(span) => lumenna_core::dayplan::all_day_room(snapshot, span, &spans, day.max(now.date()), now),
+                    None => snapshot
+                        .day(day)
+                        .into_iter()
+                        .find(|o| o.series_id == series.id)
+                        .map_or(series.duration_mins, |o| o.duration_mins),
+                };
                 let offered = lumenna_core::suggestions::suggest(snapshot, expr.as_ref(), occurrence, length, now, usize::MAX)
                     .into_iter()
                     .filter_map(|suggestion| {
@@ -334,7 +338,7 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
                     .collect();
                 (!said.is_empty()).then(|| said.join(" "))
             });
-            Choice { id: b.id, title: b.title, date: Some(b.date), start: Some(b.start), end: Some(b.end), reason, ..Choice::default() }
+            Choice { id: b.id, title: b.title, date: Some(b.date), start: b.start, end: b.end, reason, ..Choice::default() }
         })
         .collect();
     // The day in words: a screen reader reads ISO digits as numbers.
@@ -355,7 +359,38 @@ pub fn blocks_for(snapshot: &Snapshot, task: Option<&str>, from: Option<&str>, d
 /// If a block's filter or a day cannot be read.
 pub fn what_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Choices> {
     let mut offered = Vec::new();
+    let facts = snapshot.facts();
+    // What was planned for a block, still to do: the plan already made.
+    let planned = |block: BlockRef, title: &str| {
+        let mut sittings: Vec<_> = snapshot
+            .assignments
+            .values()
+            .filter(|a| a.block_ref == block && matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
+            .filter_map(|a| Some((a, snapshot.tasks.get(&a.task_id)?)))
+            .filter(|(_, task)| !task.is_deleted() && !facts.is_completed(task))
+            .collect();
+        sittings.sort_by(|(a, _), (b, _)| a.order.cmp_with(&a.id, &b.order, &b.id));
+        let choice = |(sitting, task): (&lumenna_core::model::BlockAssignment, &lumenna_core::model::Task)| Choice {
+            id: format!("sitting:{}", sitting.id),
+            title: task.title.clone(),
+            detail: snapshot.projects.get(&task.project_id).map(|p| p.name.clone()),
+            reason: Some(match sitting.planned_mins {
+                Some(planned) if sitting.accumulated_mins == 0 => format!("Planned for {title}, {}.", duration(planned)),
+                Some(planned) => format!("Planned for {title}: {} of {} done.", duration(sitting.accumulated_mins), duration(planned)),
+                None => format!("Planned for {title}."),
+            }),
+            ..Choice::default()
+        };
+        sittings.into_iter().map(choice).collect::<Vec<Choice>>()
+    };
     let (filter, block, left, none) = match where_now(snapshot, now) {
+        Now::Leaving(occurrence, left) => {
+            return Ok(Choices {
+                announcement: format!("{}, which starts in {}.", crate::words::time_to_leave(&occurrence.title), duration(left)),
+                notices: Vec::new(),
+                choices: Vec::new(),
+            });
+        }
         Now::Block(occurrence, left) => {
             let series = snapshot.series.get(&occurrence.series_id);
             let title = series.map(|s| s.title.clone()).unwrap_or_default();
@@ -367,38 +402,7 @@ pub fn what_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Choices> {
                 });
             }
             let block = crate::plan::block_ref(snapshot, &occurrence);
-            let facts = snapshot.facts();
-            // What was planned for this block comes first: the plan already made.
-            let mut sittings: Vec<_> = snapshot
-                .assignments
-                .values()
-                .filter(|a| a.block_ref == block && matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
-                .collect();
-            sittings.sort_by(|a, b| a.order.cmp_with(&a.id, &b.order, &b.id));
-            for sitting in sittings {
-                let Some(task) = snapshot.tasks.get(&sitting.task_id) else { continue };
-                if task.is_deleted() || facts.is_completed(task) {
-                    continue;
-                }
-                let progress = match sitting.planned_mins {
-                    Some(planned) if sitting.accumulated_mins == 0 => {
-                        format!("Planned for {title}, {}.", duration(planned))
-                    }
-                    Some(planned) => format!(
-                        "Planned for {title}: {} of {} done.",
-                        duration(sitting.accumulated_mins),
-                        duration(planned)
-                    ),
-                    None => format!("Planned for {title}."),
-                };
-                offered.push(Choice {
-                    id: format!("sitting:{}", sitting.id),
-                    title: task.title.clone(),
-                    detail: snapshot.projects.get(&task.project_id).map(|p| p.name.clone()),
-                    reason: Some(progress),
-                    ..Choice::default()
-                });
-            }
+            offered = planned(block, &title);
             let filter = match series.and_then(|s| s.task_filter.as_deref()).map(str::trim) {
                 None | Some("") => None,
                 Some(text) => Some(resolve::query(snapshot, text)?),
@@ -421,15 +425,21 @@ pub fn what_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Choices> {
             if left < SHORTEST_SITTING {
                 return Ok(Choices { announcement: none, notices: Vec::new(), choices: Vec::new() });
             }
+            // What was put in a day with no time of its own is for whenever the day is free.
+            for span in snapshot.spans(&(now.date()..=now.date()), now.time_zone()).all_day_on(now.date()) {
+                offered.extend(planned(span.block, &span.occurrence.title));
+            }
             (None, BlockRef::OneOff(lumenna_core::id::SeriesId::new()), left, none)
         }
     };
     // The block's own sittings are not among its suggestions, so nothing is offered twice.
+    let sat: Vec<String> = offered.iter().filter_map(|choice: &Choice| choice.id.strip_prefix("sitting:").map(str::to_owned)).collect();
+    let sat: Vec<_> = sat.iter().filter_map(|id| snapshot.assignments.get(&id.parse().ok()?)).map(|a| a.task_id).collect();
     for suggestion in lumenna_core::suggestions::suggest(snapshot, filter.as_ref(), block, left, now, usize::MAX) {
         if suggestion.reasons.contains(&lumenna_core::suggestions::Reason::Blocked) {
             continue;
         }
-        let Some(task) = snapshot.tasks.get(&suggestion.task) else { continue };
+        let Some(task) = snapshot.tasks.get(&suggestion.task).filter(|task| !sat.contains(&task.id)) else { continue };
         offered.push(Choice {
             id: format!("task:{}", task.id),
             title: task.title.clone(),

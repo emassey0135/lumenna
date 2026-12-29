@@ -29,6 +29,21 @@ pub enum FieldKind {
     Date,
     /// A whole number of minutes.
     Minutes,
+    /// A whole number of anything else, which its label names.
+    Number,
+}
+
+/// When a block form's field is shown: the app leaves it out of the form otherwise.
+#[boltffi::data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShownWhile {
+    /// While the block repeats.
+    Repeating,
+    /// While it has a time of day.
+    Timed,
+    /// While it has none.
+    AllDay,
 }
 
 /// One field of a form.
@@ -51,9 +66,9 @@ pub struct FormField {
     /// For a choice, what to choose from: `id` is the value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Choice>,
-    /// For a block: shown only while it repeats.
-    #[serde(default)]
-    pub repeating_only: bool,
+    /// For a block: when it is shown, where that is not always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_while: Option<ShownWhile>,
     /// When it is written in the filter language (a block's Tasks from), which a client offers
     /// completion in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,7 +87,7 @@ fn field(key: &str, label: &str, kind: FieldKind, hint: &str, example: &str) -> 
         example: example.to_owned(),
         kind,
         options: Vec::new(),
-        repeating_only: false,
+        shown_while: None,
         syntax: None,
         one_day: false,
     }
@@ -176,14 +191,20 @@ pub fn block_form() -> Vec<FormField> {
         .into_iter()
         .map(|(id, title)| Choice { id: id.to_owned(), title: title.to_owned(), ..Choice::default() })
         .collect();
-    let repeating = |f: FormField| FormField { repeating_only: true, ..f };
+    let only = |shown_while: ShownWhile, f: FormField| FormField { shown_while: Some(shown_while), ..f };
     // What `day_block_fields` holds, and an occurrence's edit can change.
     let day = |f: FormField| FormField { one_day: true, ..f };
     vec![
         day(field("title", "Name", K::Line, "", "Deep work")),
         field("date", "Day", K::Date, "The day it happens, or the first day it repeats.", "today"),
-        day(field("start", "Starts at", K::Time, "A time, such as 9am or 14:30.", "9am")),
-        day(field("minutes", "Lasts, in minutes", K::Minutes, "", "60")),
+        field("all_day", "All day, at no set time", K::Toggle, "", ""),
+        only(ShownWhile::Timed, day(field("start", "Starts at", K::Time, "A time, such as 9am or 14:30.", "9am"))),
+        only(ShownWhile::Timed, day(field("minutes", "Lasts, in minutes", K::Minutes, "", "60"))),
+        only(ShownWhile::AllDay, field("days", "Lasts, in days", K::Number, "", "1")),
+        only(
+            ShownWhile::AllDay,
+            field("day_minutes", "Time for it each day, in minutes", K::Minutes, "What planning gives it. Empty for whatever is free.", "60"),
+        ),
         FormField {
             options: kinds,
             one_day: true,
@@ -192,14 +213,23 @@ pub fn block_form() -> Vec<FormField> {
         day(field("accepts_tasks", "Takes tasks", K::Toggle, "", "")),
         day(field("counts_capacity", "Counts toward hours for work", K::Toggle, "", "")),
         day(field("anchored", "Anchored, never moved when the day slips", K::Toggle, "", "")),
+        day(field("location", "Place", K::Line, "A room or an address, opened in maps.", "Smith Hall")),
+        only(
+            ShownWhile::Timed,
+            day(field("travel_minutes", TRAVEL, K::Minutes, "Kept free before it, with a reminder when to leave. Empty for none.", "20")),
+        ),
+        day(field("link", "Link to join", K::Line, "A meeting's web address, or a number to call, such as tel:+15551234567.", "https://")),
         field("repeat", "Repeats", K::Line, "Such as every weekday. Empty for once.", "every weekday"),
-        repeating(field("until", "Until", K::Line, "The last day it happens. Empty for no end.", "31 January")),
-        field(
-            "min_minutes",
-            "Shortest length, in minutes",
-            K::Minutes,
-            "How short a slipping day may make it. Empty for the kind's own.",
-            "30",
+        only(ShownWhile::Repeating, field("until", "Until", K::Line, "The last day it happens. Empty for no end.", "31 January")),
+        only(
+            ShownWhile::Timed,
+            field(
+                "min_minutes",
+                "Shortest length, in minutes",
+                K::Minutes,
+                "How short a slipping day may make it. Empty for the kind's own.",
+                "30",
+            ),
         ),
         FormField {
             syntax: Some(Syntax::Filter),
@@ -211,6 +241,21 @@ pub fn block_form() -> Vec<FormField> {
         FormField { options: crate::energy::hours_choices(), ..field("hours", "Energy then", K::Choice, crate::energy::HOURS_HINT, "") },
         field("notes", "Notes", K::Lines, "", ""),
     ]
+}
+
+/// The block form's Travel line.
+const TRAVEL: &str = "Time to get there, in minutes";
+
+/// What the block form adds under Time to get there where another block at the same place says how
+/// long it took: "It is 25 minutes for Dentist, at the same place." The person enters it; nothing
+/// is filled in or looked up.
+#[must_use]
+pub fn travel_note(snapshot: &lumenna_core::snapshot::Snapshot, location: &str) -> Option<String> {
+    let same = |other: &str| other.trim().eq_ignore_ascii_case(location.trim());
+    let blocks = snapshot.series.values().filter(|series| series.deleted_at.is_none() && series.location.as_deref().is_some_and(same));
+    // The latest said, the same on every device.
+    let latest = blocks.filter(|series| series.travel_mins.is_some()).max_by_key(|series| series.id)?;
+    Some(format!("It is {} for {}, at the same place.", crate::words::duration(latest.travel_mins?), latest.title))
 }
 
 /// What the block form says under Repeats when the block repeats by a rule the repetition

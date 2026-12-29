@@ -83,6 +83,9 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     // nothing else on Today or Home has.
     (K::Energy, "g"),
     (K::CheckIn, "z"),
+    // A block's: its place, viewed on a map, and its meeting.
+    (K::OpenPlace, "v"),
+    (K::Join, "j"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind

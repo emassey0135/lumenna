@@ -20,6 +20,10 @@ pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTi
     let today = now.date();
     let facts = snapshot.facts();
     let Some(here) = starts(snapshot, block, now) else { return Vec::new() };
+    // At no time of day, it is after whatever is done earlier in any of its days.
+    let all_day = snapshot.series.get(&block.series_id()).is_some_and(|series| series.days.is_some());
+    let last = snapshot.block_days(block).filter(|_| all_day).map(|days| days.end().to_datetime(jiff::civil::Time::MAX));
+    let here = last.unwrap_or(here);
     task.depends
         .iter()
         .filter_map(|id| snapshot.tasks.get(id))

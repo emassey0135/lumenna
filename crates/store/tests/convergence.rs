@@ -420,7 +420,7 @@ fn edits_to_different_fields_of_one_occurrence_both_survive() {
     // An exception is keyed by series and date, which both devices arrive at on their own.
     // Stored as a map of its own, one device's map would win and the other's edit vanish.
     use jiff::civil::{date, time};
-    use lumenna_core::model::{BlockException, ExceptionAction};
+    use lumenna_core::model::{BlockException, DayChange, ExceptionAction};
 
     let series = lumenna_core::SeriesId::new();
     let day = date(2026, 5, 6);
@@ -430,22 +430,17 @@ fn edits_to_different_fields_of_one_occurrence_both_survive() {
     let shorter = BlockException {
         series_id: series,
         original_date: day,
-        action: ExceptionAction::Modified {
-            start_time: None,
+        action: ExceptionAction::Modified(DayChange {
             duration_mins: Some(45),
-            title: None,
-            kind: None,
-            flags: None,
-        },
+            ..DayChange::default()
+        }),
     };
     let renamed = BlockException {
-        action: ExceptionAction::Modified {
+        action: ExceptionAction::Modified(DayChange {
             start_time: Some(time(10, 0, 0, 0)),
-            duration_mins: None,
             title: Some("Review".to_owned()),
-            kind: None,
-            flags: None,
-        },
+            ..DayChange::default()
+        }),
         ..shorter.clone()
     };
     alice.put_exception(&shorter, None).unwrap();
@@ -454,20 +449,16 @@ fn edits_to_different_fields_of_one_occurrence_both_survive() {
 
     let (s, report) = alice.snapshot();
     assert!(report.is_clean(), "{report:?}");
-    let ExceptionAction::Modified { start_time, duration_mins, title, .. } =
-        &s.exceptions[&(series, day)].action
-    else {
-        panic!("still a modification");
-    };
-    assert_eq!(*duration_mins, Some(45));
-    assert_eq!(*start_time, Some(time(10, 0, 0, 0)));
-    assert_eq!(title.as_deref(), Some("Review"));
+    let change = s.exceptions[&(series, day)].change().expect("still a modification");
+    assert_eq!(change.duration_mins, Some(45));
+    assert_eq!(change.start_time, Some(time(10, 0, 0, 0)));
+    assert_eq!(change.title.as_deref(), Some("Review"));
 }
 
 #[test]
 fn two_flags_of_a_block_changed_on_two_devices_both_stay_changed() {
     use jiff::civil::{date, time};
-    use lumenna_core::model::{BlockException, BlockFlags, BlockKind, BlockSeries, ExceptionAction};
+    use lumenna_core::model::{BlockException, BlockFlags, BlockKind, BlockSeries, DayChange, ExceptionAction};
 
     let day = date(2026, 5, 6);
     let series = BlockSeries::one_off("Deep work", BlockKind::Work, day, time(9, 0, 0, 0), 60).unwrap();
@@ -476,7 +467,7 @@ fn two_flags_of_a_block_changed_on_two_devices_both_stay_changed() {
     let one_day = |flags: BlockFlags| BlockException {
         series_id: series.id,
         original_date: day,
-        action: ExceptionAction::Modified { start_time: None, duration_mins: None, title: None, kind: None, flags: Some(flags) },
+        action: ExceptionAction::Modified(DayChange { flags: Some(flags), ..DayChange::default() }),
     };
     let mut alice = Documents::new();
     alice.put_series(&series, None).unwrap();

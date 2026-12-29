@@ -136,7 +136,7 @@ pub fn fields(id: &str) -> Vec<AutomationField> {
             choose: choose(p.kind).map(str::to_owned),
             several: p.kind == ParameterKind::Labels,
             day: p.kind == ParameterKind::Date,
-            number: matches!(p.kind, ParameterKind::Minutes | ParameterKind::Priority),
+            number: matches!(p.kind, ParameterKind::Minutes | ParameterKind::Number | ParameterKind::Priority),
             name: p.name,
             title: p.title,
             optional: p.optional,
@@ -231,6 +231,10 @@ pub fn arguments(op: &AssistantOperation, given: Vec<AutomationGiven>) -> Result
             ParameterKind::Minutes => match crate::resolve::minutes(text) {
                 Ok(minutes) => ArgumentValue::Number(i64::from(minutes)),
                 Err(_) => return Err(LumennaError::new(format!("{title} takes a number of minutes, not {text}."))),
+            },
+            ParameterKind::Number => match text.parse::<u32>() {
+                Ok(number) => ArgumentValue::Number(i64::from(number)),
+                Err(_) => return Err(LumennaError::new(format!("{title} takes a whole number, not {text}."))),
             },
             ParameterKind::Labels => ArgumentValue::Texts(
                 text.split(',').map(|l| l.trim().trim_start_matches('@').to_owned()).filter(|l| !l.is_empty()).collect(),

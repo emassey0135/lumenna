@@ -68,6 +68,16 @@ impl Lumenna {
                 Subject::Label => crate::actions::label(&snapshot, resolve::label(&snapshot, target)?),
                 Subject::Section => crate::actions::section(&snapshot, resolve::section(&snapshot, target, None)?),
                 Subject::Filter => crate::actions::filter(&snapshot, resolve::filter(&snapshot, target)?),
+                // One day of a block as that day has it.
+                Subject::Block if target.contains('@') => {
+                    let (series, date) = split_day(target)?;
+                    let id = resolve::series_id(&snapshot, series)?;
+                    let named = format!("{id}@{date}");
+                    let now = ZonedDateTime::now();
+                    let day = crate::plan::starts_on(&snapshot, &named, &now).ok_or_else(|| LumennaError::new("no such block"))?;
+                    let block = crate::plan::plan(&snapshot, day, &now)?.blocks.into_iter().find(|block| block.id == named);
+                    crate::actions::block(&block.ok_or_else(|| LumennaError::new("that block does not happen that day"))?)
+                }
                 Subject::Series | Subject::Block => {
                     let id = resolve::series_id(&snapshot, target)?;
                     let series = snapshot.series.get(&id).ok_or_else(|| LumennaError::new("no such block"))?;

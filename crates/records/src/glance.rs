@@ -36,6 +36,12 @@ pub struct GlanceBlock {
     pub starts_at: String,
     /// When it ends, as an instant.
     pub ends_at: String,
+    /// When to leave for it, `HH:MM`, for one it takes time to get to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leave: Option<String>,
+    /// The same as an instant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leave_at: Option<String>,
     /// `work`, `break` or `event`.
     pub kind: String,
     /// Its colour, by name, drawn beside its name, never in place of it.
@@ -103,6 +109,9 @@ pub struct GlanceMoment {
     pub at: String,
     /// The day it is of, as an ISO date.
     pub date: String,
+    /// The names of the blocks in the day at no time of it, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub all_day: Vec<String>,
     /// The block under way, if one is.
     pub current: Option<GlanceBlock>,
     /// The next block that day, if there is one.
@@ -132,6 +141,8 @@ pub enum GlancePart {
     Headline,
     /// The next block.
     Next,
+    /// The blocks in the day at no time of it: nothing on a day without any.
+    AllDay,
     /// How many tasks are due, and how many overdue.
     Due,
     /// The tasks due named, each with its Mark Done.
@@ -167,10 +178,10 @@ pub struct GlanceWidget {
 /// Every widget, smallest first.
 #[must_use]
 pub fn widgets() -> Vec<GlanceWidget> {
-    use GlancePart::{Due, Energy, Headline, NewTask, Next, Tasks};
+    use GlancePart::{AllDay, Due, Energy, Headline, NewTask, Next, Tasks};
     [
         ("now", "Now", "What is happening now, and the timer running", vec![Headline]),
-        ("today", "Today", "What is happening now, what is next, and the tasks due", vec![Headline, Next, Due, Tasks, Energy, NewTask]),
+        ("today", "Today", "What is happening now, what is next, and the tasks due", vec![Headline, Next, AllDay, Due, Tasks, Energy, NewTask]),
     ]
     .into_iter()
     .map(|(id, name, description, parts)| GlanceWidget {
@@ -234,7 +245,7 @@ pub fn timeline(snapshot: &Snapshot, now: &ZonedDateTime, until: Timestamp) -> R
     let last = until.to_zoned_datetime(now.time_zone().clone()).date();
     // From two days before, for a timer left running in a block that is over.
     let spans = snapshot.spans(&(now.date().saturating_sub(jiff::Span::new().days(2))..=last), now.time_zone());
-    let mut changes: BTreeSet<Timestamp> = spans.all.iter().flat_map(|span| [span.starts, span.ends]).collect();
+    let mut changes: BTreeSet<Timestamp> = spans.all.iter().flat_map(|span| [Some(span.starts), Some(span.ends), span.leaves()]).flatten().collect();
     let mut day = now.date();
     while let Ok(next) = day.tomorrow() {
         let Ok(midnight) = next.to_zoned_datetime(now.time_zone().clone()) else { break };
@@ -266,6 +277,7 @@ pub fn empty(now: &ZonedDateTime) -> GlanceMoment {
     GlanceMoment {
         at: now.timestamp().to_string(),
         date: now.date().to_string(),
+        all_day: Vec::new(),
         current: None,
         next: None,
         timer: None,
@@ -325,6 +337,7 @@ fn moment(snapshot: &Snapshot, spans: &Spans, now: &ZonedDateTime) -> Result<Gla
     Ok(GlanceMoment {
         at: now.timestamp().to_string(),
         date: today.to_string(),
+        all_day: spans.all_day_on(today).iter().map(|span| span.occurrence.title.clone()).collect(),
         current: current.map(|span| shown(snapshot, span, now.time_zone())),
         next: upcoming.first().map(|span| shown(snapshot, span, now.time_zone())),
         timer,
@@ -347,6 +360,8 @@ fn shown(snapshot: &Snapshot, span: &Span, zone: &jiff::tz::TimeZone) -> GlanceB
         end: crate::words::time_text(ends.time()),
         starts_at: span.starts.to_string(),
         ends_at: span.ends.to_string(),
+        leave: span.leaves().map(|leaves| crate::words::time_text(leaves.to_zoned_datetime(zone.clone()).time())),
+        leave_at: span.leaves().map(|leaves| leaves.to_string()),
         kind: crate::plan::kind_word(span.occurrence.kind).to_owned(),
         colour: series.and_then(|s| s.color.clone()),
         emoji: lumenna_core::emoji::shown(series.and_then(|s| s.emoji.as_deref())),

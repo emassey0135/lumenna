@@ -140,6 +140,7 @@ impl Shell for Notifying {
             "files": files,
             "notices": turn.notices,
             "background": turn.background,
+            "opening": turn.opening,
         }));
     }
 }

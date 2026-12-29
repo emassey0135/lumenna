@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use lumenna_core::id::{NodeId, ProjectId, ReminderId, TaskId};
 use lumenna_core::model::{
-    BlockException, BlockKind, BlockSeries, Delivery, Due, ExceptionAction, Project, Reminder,
+    BlockException, BlockKind, BlockSeries, Delivery, Due, DayChange, ExceptionAction, Project, Reminder,
     ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Task, TaskCompletion, Trigger,
 };
 use lumenna_core::order::OrderKey;
@@ -155,7 +155,7 @@ fn a_reminder_dismissed_fires_again_once_its_task_or_block_is_moved_later_that_d
     assert!(world.fired(window.0, window.1).is_empty(), "dismissed, both of them");
 
     world.snapshot.tasks.get_mut(&call).unwrap().due = Some(Due::at(day, time(15, 0, 0, 0)));
-    let later = ExceptionAction::Modified { start_time: Some(time(11, 0, 0, 0)), duration_mins: None, title: None, kind: None, flags: None };
+    let later = ExceptionAction::Modified(DayChange { start_time: Some(time(11, 0, 0, 0)), ..DayChange::default() });
     world.snapshot.exceptions.insert((deep, day), BlockException { series_id: deep, original_date: day, action: later });
     assert_eq!(world.fired(window.0, window.1), [at(2026, 5, 6, 10, 55), at(2026, 5, 6, 15, 0)]);
 

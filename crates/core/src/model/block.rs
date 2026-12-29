@@ -33,6 +33,24 @@ pub struct BlockSeries {
     /// How far re-flow may compress this block. See [`BlockKind::default_min_duration`] for
     /// what this defends against and why the default depends on the kind.
     pub min_duration_mins: Option<u32>,
+    /// How many days it lasts, for a block with no time of day: 1 for an all-day one, more for
+    /// one over several days. Absent for a timed block, as nearly all are.
+    ///
+    /// It takes no time on the timeline, so [`start_time`](Self::start_time) and
+    /// [`duration_mins`](Self::duration_mins) say nothing while it is set. They stay as they
+    /// were, for the block to go back to, and are what a build from before this field shows.
+    pub days: Option<u32>,
+    /// How much of each of its days a block with no time of day is given: what Plan the Day
+    /// fills. Absent, it may have whatever the day has free.
+    pub day_mins: Option<u32>,
+    /// Where it is, as the person wrote it: a room, an address. Opened in the platform's maps.
+    pub location: Option<String>,
+    /// How long it takes to get there: kept free before the block starts, and what its reminder
+    /// to leave counts back by. Entered by the person, never worked out from a route.
+    pub travel_mins: Option<u32>,
+    /// A link that joins it, for a meeting held elsewhere ([`crate::outside::link`]): opened,
+    /// never hosted.
+    pub link: Option<String>,
     /// First day the block occurs.
     pub start_date: civil::Date,
     /// Last day it occurs, if the series ends.
@@ -71,6 +89,9 @@ impl BlockSeries {
     /// block of 24 hours that repeats every day, which each day then shows.
     pub const LONGEST_MINS: u32 = 24 * 60;
 
+    /// The most days a block with no time of day may last: a year of them.
+    pub const LONGEST_DAYS: u32 = 366;
+
     /// `minutes`, if a block may be made that long. Asked wherever a length is set, and only
     /// there: one already stored (an older build's, an import's) is kept as it is.
     ///
@@ -108,6 +129,11 @@ impl BlockSeries {
             start_time,
             duration_mins,
             min_duration_mins: None,
+            days: None,
+            day_mins: None,
+            location: None,
+            travel_mins: None,
+            link: None,
             start_date: date,
             end_date: Some(date),
             rrule: None,
@@ -144,6 +170,13 @@ impl BlockSeries {
         self.min_duration_mins
             .filter(|&m| m <= self.duration_mins)
             .unwrap_or_else(|| self.kind.default_min_duration(self.duration_mins))
+    }
+
+    /// How many days it lasts where it has no time of day, and none for a timed block. Whatever
+    /// is stored, at least one and at most [`LONGEST_DAYS`](Self::LONGEST_DAYS).
+    #[must_use]
+    pub fn all_day(&self) -> Option<u32> {
+        self.days.map(|days| days.clamp(1, Self::LONGEST_DAYS))
     }
 
     /// Whether the block repeats.
@@ -293,32 +326,40 @@ pub enum ExceptionAction {
     /// Its reminders must be suppressed too — easy to miss, and very annoying when
     /// missed.
     Cancelled,
-    /// The occurrence happens differently. Every field is an override; `None` keeps the
-    /// series' value.
-    Modified {
-        /// Overrides the series' start time.
-        start_time: Option<civil::Time>,
-        /// Overrides the series' duration.
-        duration_mins: Option<u32>,
-        /// Overrides the series' title.
-        title: Option<String>,
-        /// Overrides the series' kind.
-        kind: Option<BlockKind>,
-        /// Overrides the series' flags.
-        flags: Option<BlockFlags>,
-    },
+    /// The occurrence happens differently.
+    Modified(DayChange),
 }
 
-impl ExceptionAction {
-    /// A modification with nothing overridden yet.
+/// What one day of a repeating block changes. Every field is an override; `None` keeps the
+/// series' value.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DayChange {
+    /// Overrides the series' start time.
+    pub start_time: Option<civil::Time>,
+    /// Overrides the series' duration.
+    pub duration_mins: Option<u32>,
+    /// Overrides the series' title.
+    pub title: Option<String>,
+    /// Overrides the series' kind.
+    pub kind: Option<BlockKind>,
+    /// Overrides the series' flags.
+    pub flags: Option<BlockFlags>,
+    /// Overrides where it is; empty for nowhere that day.
+    pub location: Option<String>,
+    /// Overrides how long it takes to get there; 0 for no time that day.
+    pub travel_mins: Option<u32>,
+    /// Overrides the link that joins it; empty for none that day.
+    pub link: Option<String>,
+}
+
+impl BlockException {
+    /// What it changes of its day; none for a day cancelled.
     #[must_use]
-    pub const fn modified() -> Self {
-        Self::Modified {
-            start_time: None,
-            duration_mins: None,
-            title: None,
-            kind: None,
-            flags: None,
+    pub const fn change(&self) -> Option<&DayChange> {
+        match &self.action {
+            ExceptionAction::Cancelled => None,
+            ExceptionAction::Modified(change) => Some(change),
         }
     }
 }

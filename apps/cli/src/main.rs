@@ -26,6 +26,7 @@ mod durability;
 mod error;
 mod mcp;
 mod network;
+mod open;
 mod profile;
 mod render;
 mod service;
@@ -1032,6 +1033,22 @@ pub(crate) enum FilterCommand {
 /// What a block can be given beyond its time, length, kind and repetition.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub(crate) struct BlockExtras {
+    /// How many days it lasts, at no time of day: 1 for an all-day block. 0 gives one back its
+    /// time of day.
+    #[arg(long)]
+    days: Option<u32>,
+    /// How much of each of those days planning gives it, in minutes; 0 for whatever is free.
+    #[arg(long)]
+    day_minutes: Option<u32>,
+    /// Where it is: a room, an address; empty clears it.
+    #[arg(long)]
+    location: Option<String>,
+    /// How long it takes to get there, in minutes, kept free before it; 0 for none.
+    #[arg(long)]
+    travel: Option<u32>,
+    /// The web address that joins it, or a number to call (`tel:+15551234567`); empty clears it.
+    #[arg(long)]
+    link: Option<String>,
     /// Notes about the block; empty clears them.
     #[arg(long)]
     notes: Option<String>,
@@ -1072,11 +1089,11 @@ pub(crate) enum BlockCommand {
         /// What to call it.
         title: String,
         /// When it starts, such as `9am`.
-        #[arg(long)]
-        at: String,
+        #[arg(long, required_unless_present = "days")]
+        at: Option<String>,
         /// How many minutes it lasts.
-        #[arg(long)]
-        minutes: u32,
+        #[arg(long, required_unless_present = "days")]
+        minutes: Option<u32>,
         /// Which day it starts. Today if left out.
         #[arg(long)]
         date: Option<String>,
@@ -1126,6 +1143,22 @@ pub(crate) enum BlockCommand {
         all: bool,
         #[command(flatten)]
         extras: BlockExtras,
+    },
+    /// Open the link that joins a block.
+    Join {
+        /// A row number or identifier.
+        id: String,
+        /// Print the link rather than opening it.
+        #[arg(long)]
+        print: bool,
+    },
+    /// Open where a block is in this computer's maps, or a map in the browser.
+    Map {
+        /// A row number or identifier.
+        id: String,
+        /// Print the address rather than opening it.
+        #[arg(long)]
+        print: bool,
     },
     /// Cancel one day of a repeating block, leaving the rest.
     Cancel {
@@ -1433,8 +1466,13 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             BlockCommand::Add { title, at, minutes, date, kind, repeat, extras } => {
                 Response::new(profile.add_block(NewBlock {
                     title: title.clone(),
-                    at: at.clone(),
-                    minutes: *minutes,
+                    at: at.clone().unwrap_or_default(),
+                    minutes: minutes.unwrap_or_default(),
+                    days: extras.days,
+                    day_minutes: extras.day_minutes,
+                    location: extras.location.clone(),
+                    travel_minutes: extras.travel,
+                    link: extras.link.clone(),
                     date: date.clone(),
                     kind: kind.clone(),
                     repeat: repeat.clone(),
@@ -1459,6 +1497,11 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     title: title.clone(),
                     at: at.clone(),
                     minutes: *minutes,
+                    days: extras.days,
+                    day_minutes: extras.day_minutes,
+                    location: extras.location.clone(),
+                    travel_minutes: extras.travel,
+                    link: extras.link.clone(),
                     kind: kind.clone(),
                     repeat: repeat.clone(),
                     notes: extras.notes.clone(),
@@ -1475,6 +1518,8 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 };
                 Response::new(profile.edit_block(&id, edit, scope)?)
             }
+            BlockCommand::Join { id, print } => open::block(profile, id, ActionKind::Join, *print)?,
+            BlockCommand::Map { id, print } => open::block(profile, id, ActionKind::OpenPlace, *print)?,
             BlockCommand::Cancel { id, date } => {
                 Response::new(profile.cancel_occurrence(&profile.row(id, "block")?, date)?)
             }

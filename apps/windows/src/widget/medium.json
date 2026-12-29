@@ -37,6 +37,14 @@
     },
     {
       "type": "TextBlock",
+      "$when": "${all_day.shown}",
+      "text": "${all_day.text}",
+      "spacing": "Small",
+      "wrap": true,
+      "maxLines": 2
+    },
+    {
+      "type": "TextBlock",
       "text": "${due}",
       "weight": "Bolder",
       "spacing": "Medium",

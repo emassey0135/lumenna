@@ -719,10 +719,12 @@ pub struct WorkBlock {
     pub date: String,
     /// Its name.
     pub title: String,
-    /// When it starts, `HH:MM`.
-    pub start: String,
-    /// When it ends, `HH:MM`.
-    pub end: String,
+    /// When it starts, `HH:MM`; absent for one with no time of day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    /// When it ends, `HH:MM`, absent as `start` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
     /// How long it runs.
     pub duration_mins: u32,
     /// `past`, `now` or `upcoming` on today; empty on any other day.
@@ -743,8 +745,10 @@ pub struct CancelledBlock {
     pub date: String,
     /// Its name.
     pub title: String,
-    /// When the series has it start, `HH:MM`, by this device's clock.
-    pub start: String,
+    /// When the series has it start, `HH:MM`, by this device's clock; absent for one with no time
+    /// of day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
     /// What its line says after its start and title: "cancelled for this day".
     #[serde(default)]
     pub details: Vec<String>,
@@ -809,17 +813,38 @@ pub struct PlanBlock {
     /// last night's still under way today.
     #[serde(default)]
     pub date: String,
-    /// When it starts, `HH:MM`, by this device's clock.
-    pub start: String,
-    /// When it ends, `HH:MM`, the day after where that is no later than `start`.
-    pub end: String,
-    /// How long it runs.
+    /// When it starts, `HH:MM`, by this device's clock; absent for one with no time of day, which
+    /// is in the day at no set time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    /// When it ends, `HH:MM`, the day after where that is no later than `start`; absent as `start`
+    /// is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    /// How long it runs: for one with no time of day, how much of each day it is given, 0 where
+    /// nothing was said.
     pub duration_mins: u32,
+    /// How many days it lasts, where it has no time of day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// Which of those days this is, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<u32>,
+    /// Where it is, as the person wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// How many minutes it takes to get there, kept free before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_mins: Option<u32>,
+    /// The link that joins it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     /// `work`, `break` or `event`. The word says which actions exist: only work
     /// blocks take tasks.
     #[serde(default)]
     pub kind: String,
-    /// `past`, `now` or `upcoming` on today; empty on any other day.
+    /// `past`, `now` or `upcoming` on today; empty on any other day, and for one with no time of
+    /// day, which is never under way.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub when: String,
     /// Whether it repeats — whether changing it asks "this one, or every one?"
@@ -890,6 +915,22 @@ pub struct BlockShown {
     pub start: String,
     /// How long it lasts.
     pub minutes: u32,
+    /// How many days it lasts, where it has no time of day: `start` and `minutes` are then what it
+    /// would go back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// How much of each of those days it is given, in minutes; absent for whatever is free.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_minutes: Option<u32>,
+    /// Where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// How many minutes it takes to get there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_minutes: Option<u32>,
+    /// The link that joins it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     /// `work`, `break` or `event`.
     pub kind: String,
     /// The day it starts, or its only day.
@@ -1533,6 +1574,22 @@ pub struct BlockEdit {
     /// How many minutes it lasts.
     #[serde(default)]
     pub minutes: Option<u32>,
+    /// How many days it lasts with no time of day, 1 for an all-day block; `0` gives it back its
+    /// time of day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// How much of each of those days planning gives it, in minutes; `0` for whatever is free.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_minutes: Option<u32>,
+    /// Where it is; empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// How many minutes it takes to get there; `0` for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_minutes: Option<u32>,
+    /// The link that joins it; empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     /// `work`, `break` or `event`.
     #[serde(default)]
     pub kind: Option<String>,
@@ -1604,9 +1661,27 @@ pub struct NewBlock {
     /// What to call it.
     pub title: String,
     /// When it starts, such as `9am`.
+    #[serde(default)]
     pub at: String,
     /// How many minutes it lasts.
+    #[serde(default)]
     pub minutes: u32,
+    /// How many days it lasts with no time of day, 1 for an all-day block; `at` and `minutes` may
+    /// then be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// How much of each of those days planning gives it, in minutes; whatever is free when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_minutes: Option<u32>,
+    /// Where it is: a room, an address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// How many minutes it takes to get there, kept free before it, with a reminder when to leave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_minutes: Option<u32>,
+    /// A link that joins it: a meeting's web address, or a number to call (`tel:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     /// Which day it starts, as a date phrase. Today if absent.
     #[serde(default)]
     pub date: Option<String>,

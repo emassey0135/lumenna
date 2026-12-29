@@ -19,7 +19,7 @@ use jiff::{SignedDuration, Timestamp, civil};
 use uuid::Uuid;
 
 use crate::id::{NodeId, ReminderId};
-use crate::model::{Delivery, ExceptionAction, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger, TzName};
+use crate::model::{Delivery, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger, TzName};
 use crate::snapshot::Snapshot;
 
 /// One time a reminder goes off.
@@ -45,7 +45,8 @@ pub struct Firing {
     pub set_for: Option<SetFor>,
     /// Whether this firing is a snooze coming due.
     pub snoozed: bool,
-    /// Whether the task's due date has no time, so `anchor_at` is the all-day hour.
+    /// Whether what it is about has no time of day (a due date alone, an all-day block), so
+    /// `anchor_at` is a time of the settings'.
     pub all_day: bool,
     /// Whether, at a block's end, sittings in it fell short of their time with their tasks
     /// still open, so the rest can be carried forward: said with the end, or fired by itself.
@@ -55,6 +56,9 @@ pub struct Firing {
     /// Whether this is a sitting's planned length used up by its timer running: said once, as
     /// the countdown reaches nothing.
     pub time_up: Option<TimeUp>,
+    /// Whether this is the time to leave for a block it takes time to get to, `anchor_at` being
+    /// when the block starts.
+    pub leave: bool,
     /// Whether this is the day's question of how the person's energy is
     /// ([`ReminderTarget::Day`]), at the `energy_check_in` setting's time, while they have not
     /// said for that day.
@@ -78,6 +82,7 @@ impl Firing {
             carry: false,
             overrun: None,
             time_up: None,
+            leave: false,
             check_in: false,
         }
     }
@@ -137,7 +142,7 @@ pub fn zone_of(held: Option<&crate::model::TzName>, local: &TimeZone) -> TimeZon
 }
 
 /// What the reminder `id` is for: an explicit reminder's target, or the task or block whose
-/// default reminder, carried-forward offer or overrun warning fires under `id`, or the task whose
+/// default reminder, carried-forward offer, overrun warning or time to leave fires under `id`, or the task whose
 /// sitting's running out does, with the default reminders as they are now. `None` when nothing in
 /// `snapshot` fires under it.
 #[must_use]
@@ -162,10 +167,17 @@ pub fn target_of(snapshot: &Snapshot, id: ReminderId) -> Option<ReminderTarget> 
             let target = ReminderTarget::Block(*series);
             let fires = carry_key(*series) == id
                 || overrun_key(*series) == id
+                || leave_key(*series) == id
                 || settings.default_block_reminders.iter().any(|trigger| default_key(&target, trigger) == id);
             fires.then_some(target)
         })
     })
+}
+
+/// How far before a block's start its reminder to leave is, for one that takes `travel` minutes to
+/// get to.
+fn leave_offset(travel: u32) -> i32 {
+    i32::try_from(travel).map_or(i32::MIN + 1, |mins| -mins)
 }
 
 /// The key a default reminder fires under: stable on every device, from the target and the
@@ -208,6 +220,13 @@ pub fn carry_key(series: crate::id::SeriesId) -> ReminderId {
 #[must_use]
 pub fn overrun_key(series: crate::id::SeriesId) -> ReminderId {
     default_key(&ReminderTarget::Block(series), &Trigger { anchor: ReminderAnchor::BlockEnd, offset_mins: i32::MIN + 1 })
+}
+
+/// The key the time to leave for a block fires under, however long it takes to get there: fixed
+/// forever, as [`default_key`] is.
+#[must_use]
+pub fn leave_key(series: crate::id::SeriesId) -> ReminderId {
+    default_key(&ReminderTarget::Block(series), &Trigger { anchor: ReminderAnchor::BlockStart, offset_mins: i32::MIN })
 }
 
 /// The key a sitting's running out fires under (`Firing::time_up`): fixed forever, from the
@@ -298,15 +317,21 @@ pub fn falls_short(snapshot: &Snapshot, facts: &crate::state::Facts<'_>, block: 
 }
 
 /// The days whose blocks can fire in `(from, until]`: for each offset a block's reminder has, the
-/// days that far from the window, with two either side for zones and blocks that run past
-/// midnight, and as far again before it as each block longer than a day is long, for its end; and
-/// each day a snooze carries into it. Runs of days that never meet, not one run from the first to
+/// days that far from the window (the time it takes to get to a block being an offset too), with two
+/// either side for zones and blocks that run past midnight, and as far again before it as each block
+/// longer than a day is long, for its end; and each day a snooze carries into it. Runs of days that never meet, not one run from the first to
 /// the last: one offset of a thousand years, or one old snooze, would otherwise have every
 /// repeating block expanded across all of them, past what a rule may be.
 fn days_to_look(snapshot: &Snapshot, from: Timestamp, until: Timestamp, local: &TimeZone) -> Vec<RangeInclusive<civil::Date>> {
     const DAY_MINS: u32 = 24 * 60;
     let day = |at: Timestamp| at.to_zoned_datetime(local.clone()).date();
     let slack = SignedDuration::from_hours(48);
+    let travels = snapshot
+        .series
+        .values()
+        .filter(|s| s.deleted_at.is_none())
+        .filter_map(|s| s.travel_mins)
+        .chain(snapshot.exceptions.values().filter_map(|e| e.change()?.travel_mins));
     let offsets: BTreeSet<i32> = snapshot
         .reminders
         .values()
@@ -316,16 +341,14 @@ fn days_to_look(snapshot: &Snapshot, from: Timestamp, until: Timestamp, local: &
         .map(|t| t.offset_mins)
         // What a block's end says by itself, and the day's check-in.
         .chain([0])
+        .chain(travels.map(leave_offset))
         .collect();
-    let changed = snapshot.exceptions.values().filter_map(|e| match &e.action {
-        ExceptionAction::Modified { duration_mins, .. } => *duration_mins,
-        ExceptionAction::Cancelled => None,
-    });
+    let changed = snapshot.exceptions.values().filter_map(|e| e.change()?.duration_mins);
     let lengths: BTreeSet<u32> = snapshot
         .series
         .values()
         .filter(|s| s.deleted_at.is_none())
-        .map(|s| s.duration_mins)
+        .map(|s| s.all_day().map_or(s.duration_mins, |days| days * DAY_MINS))
         .chain(changed)
         .filter(|mins| *mins > DAY_MINS)
         .chain([0])
@@ -423,7 +446,10 @@ pub struct Firings {
 /// none; each block occurrence's series' own, or the default block reminders; and each
 /// reminder at a fixed moment. A cancelled occurrence fires nothing, a completed or trashed
 /// task nothing, a dismissed firing nothing (until its task or block is moved later that day),
-/// and a snoozed one when its snooze ends. A series
+/// and a snoozed one when its snooze ends. A block it takes time to get to says when to leave,
+/// whatever reminders it has. One with no time of day starts, for a reminder, at the hour an
+/// all-day task's go off (`all_day_reminder_hour`) and ends as the day does (`day_window`), never
+/// at midnight. A series
 /// whose rule cannot be expanded fires nothing and is named in [`Firings::unreadable`]; every
 /// other block's reminders still fire.
 #[must_use]
@@ -547,14 +573,41 @@ fn every_firing(
             None => unread,
         });
     }
-    let spans: Vec<(Timestamp, Timestamp)> = occurrences.iter().map(|o| snapshot.span(o, local)).collect();
+    // When each starts and ends for a reminder, and those by the clock they are held to.
+    let settings = &snapshot.settings;
+    let clocks: Vec<(civil::DateTime, civil::DateTime)> = occurrences
+        .iter()
+        .map(|o| match o.last_day() {
+            Some(last) => (o.date.to_datetime(settings.all_day_reminder_hour), last.to_datetime(settings.day_window.1)),
+            None => (o.starts(), o.set_to_end()),
+        })
+        .collect();
+    let spans: Vec<(Timestamp, Timestamp)> = occurrences
+        .iter()
+        .zip(&clocks)
+        .map(|(o, (start, end))| match o.days {
+            Some(_) => (instant(start.date(), start.time(), local), instant(end.date(), end.time(), local)),
+            None => snapshot.span(o, local),
+        })
+        .collect();
+    // When each timed block starts, and when it takes the person from what came before it: then, or
+    // as they leave for it.
+    let travel = |mins: u32| SignedDuration::from_mins(i64::from(mins));
+    let calls: Vec<(Timestamp, Timestamp)> = occurrences
+        .iter()
+        .zip(&spans)
+        .filter(|(o, _)| o.days.is_none())
+        .map(|(o, (start, _))| (*start, start.saturating_sub(travel(o.travel_mins.unwrap_or(0))).unwrap_or(*start)))
+        .collect();
     let on = |at: Timestamp| at.to_zoned_datetime(local.clone()).date();
-    for (occurrence, &(start, end)) in occurrences.iter().zip(&spans) {
+    for ((occurrence, &(start, end)), &(set_start, set_end)) in occurrences.iter().zip(&spans).zip(&clocks) {
         let Some(series) = snapshot.series.get(&occurrence.series_id) else { continue };
         if series.deleted_at.is_some() {
             continue;
         }
         let target = ReminderTarget::Block(occurrence.series_id);
+        let all_day = occurrence.days.is_some();
+        let zone = series.timezone.as_ref().filter(|_| !all_day);
         // Work left short is offered on at the end: with the first reminder at or after the
         // end, or, without one, by a firing of its own then. A scheduling device arms it from
         // the sittings as they stand, and re-arms as they change.
@@ -566,8 +619,8 @@ fn every_firing(
         triggers.sort_by_key(|(key, trigger, _)| (!matches!(trigger.anchor, ReminderAnchor::BlockEnd), trigger.offset_mins, *key));
         for (key, trigger, is_own) in triggers {
             let (anchor_at, set) = match trigger.anchor {
-                ReminderAnchor::BlockStart => (start, occurrence.starts()),
-                ReminderAnchor::BlockEnd => (end, occurrence.set_to_end()),
+                ReminderAnchor::BlockStart => (start, set_start),
+                ReminderAnchor::BlockEnd => (end, set_end),
                 _ => continue,
             };
             let at = anchor_at.saturating_add(offset(&trigger)).unwrap_or(anchor_at);
@@ -576,17 +629,26 @@ fn every_firing(
             let firing = Firing {
                 anchor_at,
                 own: is_own,
+                all_day,
                 carry: carries,
                 ..Firing::new(key, target, occurrence.date, trigger, at)
             };
-            consider(firing.set_for(set, series.timezone.as_ref()));
+            consider(firing.set_for(set, zone));
+        }
+        if let Some(mins) = occurrence.travel_mins {
+            let trigger = Trigger { anchor: ReminderAnchor::BlockStart, offset_mins: leave_offset(mins) };
+            let at = start.saturating_sub(travel(mins)).unwrap_or(start);
+            let firing =
+                Firing { anchor_at: start, leave: true, ..Firing::new(leave_key(occurrence.series_id), target, occurrence.date, trigger, at) };
+            consider(firing.set_for(set_start, zone));
         }
         // Planned work outrunning its time is said before the clock says it, unless the
-        // overrun fits in the free time after the block, or is only a few minutes.
-        if series.flags.accepts_tasks {
+        // overrun fits in the free time after the block, or is only a few minutes. One with no time
+        // of day has no time to outrun.
+        if series.flags.accepts_tasks && !all_day {
             // The free time after it, in the day it starts on by this device's clock, as Today has it.
             let day = on(start);
-            let next = spans.iter().map(|(start, _)| *start).filter(|start| *start >= end && on(*start) == day).min();
+            let next = calls.iter().filter(|(start, _)| *start >= end && on(*start) == day).map(|(_, call)| *call).min();
             let day_end = instant(day, snapshot.settings.day_window.1, local);
             let gap = next.unwrap_or(day_end).duration_since(end).as_mins().max(0);
             if let Some((at, overrun)) = overrun_at(snapshot, &facts, reference, start, end, gap.max(FEW_MINS)) {
@@ -599,10 +661,11 @@ fn every_firing(
         }
         if carry {
             let firing = Firing {
+                all_day,
                 carry: true,
                 ..Firing::new(carry_key(occurrence.series_id), target, occurrence.date, Trigger::at(ReminderAnchor::BlockEnd), end)
             };
-            consider(firing.set_for(occurrence.set_to_end(), series.timezone.as_ref()));
+            consider(firing.set_for(set_end, zone));
         }
     }
 
@@ -698,6 +761,7 @@ mod tests {
             default_key(&ReminderTarget::Day, &Trigger::at(ReminderAnchor::Absolute(absolute))),
             carry_key(series),
             overrun_key(series),
+            leave_key(series),
             time_up_key(crate::id::AssignmentId::from_uuid(id)),
             check_in_key(),
         ];
@@ -709,6 +773,7 @@ mod tests {
                 "16494f93-3a42-8acd-e1e5-669f15ce93f4",
                 "4ac1b9aa-17ac-e54b-ba94-cf739f32ec68",
                 "4ac92d5f-23ac-e54b-ba94-cf75ea0addd9",
+                "be5da505-f1f6-c7d5-91c8-906172776711",
                 "77d6fadb-7015-1508-2ef6-1a7af6f0c1af",
                 "917e14fa-c76f-d1af-cca8-eb9b98dc889c",
             ]

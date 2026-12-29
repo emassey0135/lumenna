@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 /// The small card: what is happening now, and the timer running.
 pub const SMALL: &str = include_str!("widget/small.json");
-/// The medium card: what is happening now, the timer running, the next block, what is due, each
+/// The medium card: what is happening now, the timer running, the next block, the blocks with no time of day, what is due, each
 /// with its Mark Done, how energy is today with Energy Today, and New Task.
 pub const MEDIUM: &str = include_str!("widget/medium.json");
 
@@ -47,6 +47,7 @@ pub fn data(entry: &GlanceEntry, now: Timestamp) -> Value {
         },
         "timer": shown(timer.as_deref()),
         "next": shown(entry.next.as_ref().map(|next| next.text.as_str())),
+        "all_day": shown(entry.all_day.as_ref().map(|line| line.text.as_str())),
         "due": entry.due.text,
         "tasks": entry.moment.tasks.iter().zip(&entry.tasks).map(|(task, line)| json!({
             "id": task.id,
@@ -104,6 +105,7 @@ mod tests {
         GlanceMoment {
             at: at.to_owned(),
             date: "2026-10-25".to_owned(),
+            all_day: Vec::new(),
             current: None,
             next: None,
             timer: None,
@@ -203,6 +205,7 @@ mod tests {
         let binding = |part: GlancePart| match part {
             GlancePart::Headline => &["${headline.title}", "${timer.text}"][..],
             GlancePart::Next => &["${next.text}"],
+            GlancePart::AllDay => &["${all_day.text}"],
             GlancePart::Due => &["${due}"],
             GlancePart::Tasks => &["${tasks}"],
             GlancePart::Energy => &["${energy}", "${check_in}", "energy-today"],

@@ -12,7 +12,7 @@ use crux_core::render::render;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
 use lumenna_records::places::Place;
-use lumenna_records::fields::BlockFormScope;
+use lumenna_records::fields::{BlockFormScope, ShownWhile};
 use lumenna_records::{BlockFields, FormField};
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +84,8 @@ pub struct Form {
     pub offered: String,
     /// The rule a series repeats by, when the repetition words cannot say it.
     pub rule: Option<String>,
+    /// How long another block at the place typed says it takes to get there, beside that field.
+    pub travelled: Option<String>,
     /// Why saving was refused.
     pub refusal: Option<String>,
     /// A save on its way to the host.
@@ -109,6 +111,12 @@ pub fn get(fields: &BlockFields, date: &str, key: &str) -> String {
         "title" => fields.title.clone(),
         "start" => fields.start.clone(),
         "minutes" => fields.minutes.clone(),
+        "all_day" => fields.all_day.to_string(),
+        "days" => fields.days.clone(),
+        "day_minutes" => fields.day_minutes.clone(),
+        "location" => fields.location.clone(),
+        "travel_minutes" => fields.travel_minutes.clone(),
+        "link" => fields.link.clone(),
         "kind" => fields.kind.clone(),
         "accepts_tasks" => fields.accepts_tasks.to_string(),
         "counts_capacity" => fields.counts_capacity.to_string(),
@@ -191,6 +199,7 @@ impl Form {
             date,
             offered,
             rule: None,
+            travelled: None,
             refusal: None,
             saving: None,
         }
@@ -208,6 +217,7 @@ impl Form {
             date: String::new(),
             offered: String::new(),
             rule,
+            travelled: None,
             refusal: None,
             saving: None,
         }
@@ -228,6 +238,15 @@ impl Form {
             "title" => fields.title = value,
             "start" => fields.start = value,
             "minutes" => fields.minutes = value,
+            "all_day" => fields.all_day = on,
+            "days" => fields.days = value,
+            "day_minutes" => fields.day_minutes = value,
+            "location" => {
+                self.travelled = lumenna_records::fields::travel_note(snapshot, &value);
+                fields.location = value;
+            }
+            "travel_minutes" => fields.travel_minutes = value,
+            "link" => fields.link = value,
             "kind" => {
                 if let Some(defaults) = lumenna_records::block_defaults(value.clone()) {
                     fields.accepts_tasks = defaults.accepts_tasks;
@@ -275,7 +294,12 @@ impl Form {
             .into_iter()
             .filter(|field| field.key != "date" || adding)
             .filter(|field| !once || field.one_day)
-            .filter(|field| !field.repeating_only || !self.fields.repeat.trim().is_empty() || kept_rule)
+            .filter(|field| match field.shown_while {
+                None => true,
+                Some(ShownWhile::Repeating) => !self.fields.repeat.trim().is_empty() || kept_rule,
+                Some(ShownWhile::Timed) => !self.fields.all_day,
+                Some(ShownWhile::AllDay) => self.fields.all_day,
+            })
             .map(|mut field| {
                 // A rule the repetition words cannot say is kept while the field stays empty.
                 if field.key == "repeat"
@@ -283,6 +307,11 @@ impl Form {
                     && let Some(rule) = &self.rule
                 {
                     field.hint = format!("{} {}", field.hint, lumenna_records::fields::repeat_rule_note(rule));
+                }
+                if field.key == "travel_minutes"
+                    && let Some(note) = &self.travelled
+                {
+                    field.hint = format!("{} {note}", field.hint);
                 }
                 field
             })

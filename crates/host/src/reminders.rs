@@ -55,7 +55,25 @@ fn words(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> (String,
         );
         return (title.clone(), said, format!("{title} ran short of time"));
     }
+    let day = || lumenna_core::time::day_words(firing.occurrence, firing.at.to_zoned_datetime(jiff::tz::TimeZone::system()).date());
+    let series = match firing.target {
+        ReminderTarget::Block(id) => snapshot.series.get(&id),
+        _ => None,
+    };
+    if firing.leave {
+        let place = place_of(snapshot, series, firing.occurrence).map(|place| format!(", {}", lumenna_records::words::at_place(&place)));
+        let said = format!("{}. It starts in {span}{}", lumenna_records::words::time_to_leave(&title), place.unwrap_or_default());
+        return (title.clone(), said, format!("it was time to leave for {title}"));
+    }
     let (said, missed) = match (&firing.trigger.anchor, when) {
+        // With no time of day, it is that day, never so many hours away.
+        (ReminderAnchor::BlockStart, _) if firing.all_day => (format!("{title} is {}", day()), format!("{title} started")),
+        (ReminderAnchor::BlockEnd, _) if firing.all_day => {
+            let today = firing.at.to_zoned_datetime(jiff::tz::TimeZone::system()).date();
+            let days = series.and_then(lumenna_core::model::BlockSeries::all_day).unwrap_or(1);
+            let last = firing.occurrence.saturating_add(jiff::Span::new().days(i64::from(days) - 1));
+            (format!("{title} ends {}", lumenna_core::time::day_words(last, today)), format!("{title} ended"))
+        }
         (ReminderAnchor::BlockStart, Greater) => (format!("{title} starts in {span}"), format!("{title} started")),
         (ReminderAnchor::BlockStart, Equal) => (format!("{title} is starting"), format!("{title} started")),
         (ReminderAnchor::BlockStart, Less) => (format!("{title} started {span} ago"), format!("{title} started")),
@@ -63,8 +81,7 @@ fn words(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> (String,
         (ReminderAnchor::BlockEnd, Equal) => (format!("{title} is ending"), format!("{title} ended")),
         (ReminderAnchor::BlockEnd, Less) => (format!("{title} ended {span} ago"), format!("{title} ended")),
         (ReminderAnchor::Due, _) if firing.all_day => {
-            let day = lumenna_core::time::day_words(firing.occurrence, firing.at.to_zoned_datetime(jiff::tz::TimeZone::system()).date());
-            (format!("{title} is due {day}"), format!("{title} was due"))
+            (format!("{title} is due {}", day()), format!("{title} was due"))
         }
         (ReminderAnchor::Due, Greater) => (format!("{title} is due in {span}"), format!("{title} was due")),
         (ReminderAnchor::Due, Equal) => (format!("{title} is due now"), format!("{title} was due")),
@@ -80,6 +97,13 @@ fn words(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> (String,
     };
     let text = detail.map_or_else(|| said.clone(), |detail| format!("{said} — {detail}"));
     (title, text, missed)
+}
+
+/// Where a block is that day.
+fn place_of(snapshot: &Snapshot, series: Option<&lumenna_core::model::BlockSeries>, day: jiff::civil::Date) -> Option<String> {
+    let series = series?;
+    let changed = snapshot.exceptions.get(&(series.id, day)).and_then(|exception| exception.change()?.location.clone());
+    changed.or_else(|| series.location.clone()).filter(|place| !place.is_empty())
 }
 
 /// What a block's end says of the work it left short, and whether any of it can go on.
