@@ -14,7 +14,8 @@ and gives a `Found`; `place` says what records that makes in a store. The host w
   32-bit ARM device takes fewer tasks at once.
 - **A calendar gives `Events`, not a `Found`** (`ics.rs`): each event is `Told` as a source tells it, so
   `core::external` takes it in, and what a block cannot hold of it (a day moved to another day, a day
-  added) is a block of its own beside it, counted in `EventOdd`. A time zone is found by its name, by
+  added) is a block of its own beside it (`apart_of`), which goes when the event does or no longer has that
+  day so, counted in `EventOdd`. A time zone is found by its name, by
   what Windows calls it (`windows_zones.rs`, from the CLDR) or by the rules the file explains it with; a
   moment in Greenwich's time is put on the person's clock, but one that repeats keeps it. Whatever a
   file holds, reading it never panics.

@@ -397,7 +397,7 @@ const OPERATIONS: &[Op] = &[
     ], "Gives a template another name."),
     write("delete_template", "Delete a Template", C::Tasks, &["template", "delete", "remove"], &[
         Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
-    ], "Deletes a template. What was made from it stays."),
+    ], "Deletes a template. What was made from it stays.").destructive(),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),

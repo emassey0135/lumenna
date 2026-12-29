@@ -2,16 +2,17 @@
 //! as it holds. Each is the person's to change, and to undo; one sent again after a change updates what
 //! the first made, by its `UID` ([`lumenna_core::external`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::ZonedDateTime;
+use jiff::civil::Date;
 use lumenna_core::edit::{Change, Edit, except_occurrence};
 use lumenna_core::external::{Fetched, Source, Told, called_off, series_id};
 use lumenna_core::id::SeriesId;
 use lumenna_core::model::{BlockSeries, ExceptionAction, ExternalProvider};
 use lumenna_core::remind::{instant, zone_of};
 use lumenna_core::snapshot::Snapshot;
-use lumenna_import::Events;
+use lumenna_import::{EventOdd, Events, apart_of};
 use lumenna_records::proposals::TimeStyle;
 use lumenna_store::Store;
 
@@ -31,6 +32,9 @@ pub(crate) struct Taking {
     made: Vec<BlockSeries>,
     changed: Vec<BlockSeries>,
     off: Vec<BlockSeries>,
+    /// Each day of a repeating event that changes by itself: as it will be, or as it was where it is
+    /// called off.
+    days: Vec<(BlockSeries, bool)>,
     unchanged: usize,
     skipped: usize,
     notices: Vec<String>,
@@ -41,25 +45,43 @@ impl Taking {
     pub(crate) fn of(store: &mut Store, called: &str, events: &Events, now: &ZonedDateTime) -> Result<Self> {
         let snapshot = repaired(store);
         let mut blocks = Vec::new();
-        let (mut own, mut nowhere) = (Vec::new(), 0);
+        let (mut own, mut nowhere, mut elsewhere, mut noted) = (Vec::new(), 0, 0, 0);
+        // Days made blocks of their own before, by the event each is of: one the event no longer has
+        // so goes with it.
+        let mut apart: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for held in snapshot.series.values().filter(|series| series.deleted_at.is_none()).filter_map(|series| series.external.as_ref()) {
+            if let Some(uid) = apart_of(&held.external_id).filter(|_| held.source == source().id) {
+                apart.entry(uid).or_default().insert(&held.external_id);
+            }
+        }
+        let mut left: BTreeSet<&str> = BTreeSet::new();
+        for uid in events.blocks.iter().map(|told| &told.external_id).chain(&events.cancelled) {
+            left.extend(apart.get(uid.as_str()).into_iter().flatten().copied());
+        }
         for told in &events.blocks {
             match own_block(&snapshot, &told.external_id) {
                 Some(block) => own.push(block.title.clone()),
                 None => blocks.push(told.clone()),
             }
         }
-        let mut days: Vec<(SeriesId, jiff::civil::Date, ExceptionAction)> = Vec::new();
+        let mut days: Vec<(SeriesId, Date, ExceptionAction)> = Vec::new();
         for day in &events.days {
             let series = snapshot.series.get(&series_id(ExternalProvider::IcsUrl, &day.uid)).filter(|s| s.deleted_at.is_none() && s.is_recurring());
-            if let Some(series) = series {
-                let (date, action, apart) = day.of(series);
+            let was_apart = apart.get(day.uid.as_str()).and_then(|held| held.get(day.id(series).as_str())).copied();
+            if series.is_some_and(|series| series.external.as_ref().is_none_or(|held| held.source != source().id)) {
+                elsewhere += 1;
+            } else if let Some(series) = series {
+                let (date, action, moved) = day.of(series);
                 days.push((series.id, date, action));
-                blocks.extend(apart);
+                noted += usize::from(moved.is_none() && day.has_own_notes(series));
+                left.extend(was_apart);
+                blocks.extend(moved);
             } else if own_block(&snapshot, &day.uid).is_some() {
                 own.extend(own_block(&snapshot, &day.uid).map(|block| block.title.clone()));
             } else {
                 match day.alone() {
                     Some(alone) => blocks.push(alone),
+                    None if was_apart.is_some() => left.extend(was_apart),
                     None => nowhere += 1,
                 }
             }
@@ -94,9 +116,27 @@ impl Taking {
             }));
             edit.changes.extend(called_off.changes);
         }
+        for told in &fetched.blocks {
+            left.remove(told.external_id.as_str());
+        }
+        let mut gone = Vec::new();
+        for id in left {
+            let called_off = called_off(&snapshot, &source(), id, timestamp);
+            gone.extend(called_off.changes.iter().filter_map(|change| if let Change::Series(change) = change { change.before.clone() } else { None }));
+            edit.changes.extend(called_off.changes);
+        }
 
-        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, unchanged: 0, skipped: 0, notices: Vec::new() };
-        taking.tell(store, &snapshot, &fetched.blocks);
+        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, days: Vec::new(), unchanged: 0, skipped: 0, notices: Vec::new() };
+        taking.tell(store, &snapshot, &fetched.blocks, elsewhere);
+        if taking.made.is_empty() && taking.changed.is_empty() && taking.off.is_empty() {
+            taking.off = gone;
+        } else if !gone.is_empty() {
+            let days = count_line(gone.len(), "day");
+            taking.notices.push(format!("{days} of it that had a block of {} on another day {} too", if gone.len() == 1 { "its own" } else { "their own" }, if gone.len() == 1 { "goes" } else { "go" }));
+        }
+        if noted > 0 {
+            taking.notices.push(EventOdd::Notes.words(noted));
+        }
         taking.notices.extend(own.into_iter().map(|title| format!("{title} is a block of your own, and is as it was")));
         if nowhere > 0 {
             taking.notices.push(format!("{} that {}", count_line(nowhere, "event"), if nowhere == 1 { "has been called off is not here" } else { "have been called off are not here" }));
@@ -106,8 +146,8 @@ impl Taking {
         Ok(taking)
     }
 
-    /// Counts what becomes of each of `blocks`.
-    fn tell(&mut self, store: &Store, snapshot: &Snapshot, blocks: &[Told<BlockSeries>]) {
+    /// Counts what becomes of each of `blocks`, `elsewhere` days being another calendar's already.
+    fn tell(&mut self, store: &Store, snapshot: &Snapshot, blocks: &[Told<BlockSeries>], mut elsewhere: usize) {
         let mut touched: BTreeSet<SeriesId> = BTreeSet::new();
         for change in &self.edit.changes {
             match change {
@@ -117,16 +157,19 @@ impl Taking {
                     _ => {}
                 },
                 Change::Exception(change) => {
-                    let id = change.after.as_ref().or(change.before.as_ref()).map(|exception| exception.series_id);
-                    if let Some(series) = id.filter(|id| touched.insert(*id)).and_then(|id| snapshot.series.get(&id)) {
+                    let Some(day) = change.after.as_ref().or(change.before.as_ref()) else { continue };
+                    let Some(series) = snapshot.series.get(&day.series_id) else { continue };
+                    if touched.insert(series.id) {
                         self.changed.push(series.clone());
                     }
+                    let now = change.after.as_ref().map(|after| &after.action);
+                    self.days.push((on_day(series, day.original_date, now), matches!(now, Some(ExceptionAction::Cancelled))));
                 }
                 _ => {}
             }
         }
         let erased = store.erased();
-        let (mut trashed, mut gone, mut elsewhere) = (0, 0, 0);
+        let (mut trashed, mut gone) = (0, 0);
         let ids: BTreeSet<SeriesId> = blocks.iter().map(|told| series_id(ExternalProvider::IcsUrl, &told.external_id)).collect();
         let done: BTreeSet<SeriesId> = self.made.iter().chain(&self.changed).map(|series| series.id).collect();
         for id in ids.difference(&done) {
@@ -172,7 +215,10 @@ impl Taking {
 
     /// What is said once it is written.
     pub(crate) fn done(self) -> ImportDone {
-        let block = self.one().filter(|(did, _)| *did != "Deleted").map(|(_, block)| format!("{}@{}", block.id, block.start_date));
+        let block = self.one().filter(|(did, _)| *did != "Deleted").map(|(_, block)| {
+            let day = self.days.iter().find(|(day, off)| !off && day.id == block.id).map_or(block.start_date, |(day, _)| day.start_date);
+            format!("{}@{day}", block.id)
+        });
         let mut done = ImportDone {
             announcement: self.edit.description.clone(),
             notices: Vec::new(),
@@ -188,6 +234,15 @@ impl Taking {
         done
     }
 
+    /// What becomes of each day that changes by itself, where they are few enough to be heard.
+    fn days_said(&self, now: &ZonedDateTime, style: TimeStyle) -> Vec<String> {
+        if self.days.len() > FEW {
+            return vec![format!("{} of repeating events change", count_line(self.days.len(), "day"))];
+        }
+        let said = |(day, off): &(BlockSeries, bool)| if *off { format!("Off that day: {}", when(day, now, style)) } else { format!("That day alone: {}", when(day, now, style)) };
+        self.days.iter().map(said).collect()
+    }
+
     /// The question before it, times in `style`'s clock; none where there is nothing to do.
     pub(crate) fn question(&self, called: &str, now: &ZonedDateTime, style: TimeStyle) -> Option<Question> {
         if self.edit.is_empty() {
@@ -195,18 +250,47 @@ impl Taking {
         }
         let (title, mut message, yes) = match self.one() {
             Some(("Added", block)) => (format!("Add {}?", block.title), vec![when(block, now, style)], "Add Block"),
-            Some(("Updated", block)) => (format!("Update {}?", block.title), vec![format!("It is here already. As the file has it now: {}", when(block, now, style))], "Update Block"),
+            Some(("Updated", block)) => {
+                let whole = self.edit.changes.iter().any(|change| matches!(change, Change::Series(change) if change.after.as_ref().is_some_and(|after| after.id == block.id)));
+                let mut says = vec!["It is here already.".to_owned()];
+                if whole {
+                    says.push(format!("As the file has it now: {}", when(block, now, style)));
+                }
+                says.extend(self.days_said(now, style));
+                (format!("Update {}?", block.title), says, "Update Block")
+            }
             Some((_, block)) => (format!("Delete {}?", block.title), vec!["It has been called off.".to_owned()], "Delete Block"),
             None => {
                 let counts = [(self.made.len(), "to add"), (self.changed.len(), "to update"), (self.off.len(), "called off")];
                 let counts: Vec<String> = counts.iter().filter(|(count, _)| *count > 0).map(|(count, what)| format!("{} {what}", count_line(*count, "event"))).collect();
-                (format!("Import {called}?"), vec![counts.join(", ")], "Import")
+                let mut says = vec![counts.join(", ")];
+                if self.made.len() <= FEW {
+                    says.extend(self.made.iter().map(|block| format!("{}: {}", block.title, when(block, now, style))));
+                }
+                says.extend(self.days_said(now, style));
+                (format!("Import {called}?"), says, "Import")
             }
         };
         message.extend(self.notices.iter().cloned());
         let message = lumenna_records::fields::sentences(&message.iter().map(String::as_str).collect::<Vec<_>>());
         Some(Question::Confirm { title, message, yes: yes.to_owned() })
     }
+}
+
+/// The most events, or days of them, that a question reads out.
+const FEW: usize = 3;
+
+/// `series` as it is on `day`, with what `now` changes of it.
+fn on_day(series: &BlockSeries, day: Date, now: Option<&ExceptionAction>) -> BlockSeries {
+    let mut one = BlockSeries { start_date: day, end_date: Some(day), rrule: None, ..series.clone() };
+    if let Some(ExceptionAction::Modified(change)) = now {
+        one.start_time = change.start_time.unwrap_or(one.start_time);
+        one.duration_mins = change.duration_mins.unwrap_or(one.duration_mins);
+        one.location = change.location.clone().or(one.location).filter(|place| !place.is_empty());
+        one.link = change.link.clone().or(one.link).filter(|link| !link.is_empty());
+        one.title = change.title.clone().unwrap_or(one.title);
+    }
+    one
 }
 
 /// The person's own block that `uid` is, sent out and come back: Lumenna writes a block's identifier

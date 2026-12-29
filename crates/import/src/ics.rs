@@ -9,7 +9,7 @@
 //! day moved to another day is called off and made a block of its own, and so is a day added to a
 //! repeating event.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::{Offset, TimeZone};
@@ -20,7 +20,7 @@ use lumenna_core::outside;
 use lumenna_core::recur::Rule;
 
 use crate::values::Clock;
-use crate::windows_zones;
+use crate::{LARGEST, MOST_TASKS, Refusal, windows_zones};
 
 /// What an event says of its block. The rest, its kind and its reminders among it, is the person's.
 const SAYS: &[&str] = &[
@@ -30,8 +30,8 @@ const SAYS: &[&str] = &[
 /// How long an event that says no end is taken to last: as long as a new block.
 const NO_END_MINS: u32 = 60;
 
-/// The most days added to one repeating event that are read, each a block of its own.
-const MOST_DAYS: usize = 400;
+/// The most text the days made blocks of their own may have over again: as much as a whole file.
+const MOST_COPIED: usize = LARGEST;
 
 /// What a calendar's file holds.
 #[derive(Debug, Clone, Default)]
@@ -44,6 +44,8 @@ pub struct Events {
     pub days: Vec<LoneDay>,
     /// What could not be kept as it was, and how many times.
     pub odd: BTreeMap<EventOdd, usize>,
+    /// How many bytes of text days made blocks of their own have over again.
+    copied: usize,
 }
 
 /// One day of a repeating event, sent by itself.
@@ -76,6 +78,35 @@ impl LoneDay {
         let zone = now.timezone.as_ref().and_then(|zone| zone.get().ok());
         Some(by_itself(&self.uid, self.was.by(zone.as_ref()).date(), now.clone()))
     }
+
+    /// What the day is known by as an event of its own ([`apart_of`]), by the clock of `series`, or by
+    /// its own where the event is not here.
+    #[must_use]
+    pub fn id(&self, series: Option<&BlockSeries>) -> String {
+        let zone = series.or(self.now.as_ref()).and_then(|block| block.timezone.as_ref()?.get().ok());
+        apart_id(&self.uid, self.was.by(zone.as_ref()).date())
+    }
+
+    /// Whether the day has notes that are not those of `series`, which has one for all its days.
+    #[must_use]
+    pub fn has_own_notes(&self, series: &BlockSeries) -> bool {
+        self.now.as_ref().is_some_and(|now| has_own_notes(series, now))
+    }
+}
+
+fn has_own_notes(series: &BlockSeries, day: &BlockSeries) -> bool {
+    !day.notes.is_empty() && day.notes != series.notes
+}
+
+fn apart_id(uid: &str, day: Date) -> String {
+    format!("{uid}/{}", day.strftime("%Y%m%d"))
+}
+
+/// The event that `external_id` is a day of, made a block of its own; none where it is no such day.
+#[must_use]
+pub fn apart_of(external_id: &str) -> Option<&str> {
+    let (uid, day) = external_id.rsplit_once('/')?;
+    day.get(..8).is_some_and(|day| day.bytes().all(|byte| byte.is_ascii_digit())).then_some(uid)
 }
 
 /// What of a calendar's file is not kept as it was.
@@ -93,6 +124,8 @@ pub enum EventOdd {
     NoDay,
     /// A day of a repeating event that is made a block of its own.
     Apart,
+    /// A day of a repeating event with notes of its own, which a block has one of for all its days.
+    Notes,
     /// Somebody's answer to an invitation, which says who is coming and nothing of when.
     Answer,
     /// Something in the file that is no event: a to-do, a journal's entry.
@@ -114,6 +147,7 @@ impl EventOdd {
             Self::Zone => format!("{events} {is} in a time zone not known here, so at that time wherever you are"),
             Self::NoDay => format!("left out {events} with no day that could be read"),
             Self::Apart => format!("{} of a repeating event {is} on another day or added, and {is} made {} own", if count == 1 { "1 day".to_owned() } else { format!("{count} days") }, if count == 1 { "a block of its" } else { "blocks of their" }),
+            Self::Notes => format!("left out the notes of {} of a repeating event, which has one for them all", if count == 1 { "1 day".to_owned() } else { format!("{count} days") }),
             Self::Answer => format!("left out {count} {} to an invitation", if count == 1 { "answer" } else { "answers" }),
             Self::NoEvent => format!("left out {count} {} no event", if count == 1 { "entry that is" } else { "entries that are" }),
             Self::LeftOut => "who is invited, and an event's own reminders, are not kept".to_owned(),
@@ -398,7 +432,7 @@ fn at(value: &str, zone: &Zone) -> Option<At> {
 }
 
 /// Reads a calendar.
-pub(crate) fn read(text: &str, clock: &Clock) -> Events {
+pub(crate) fn read(text: &str, clock: &Clock) -> Result<Events, Refusal> {
     let file = Part::read(text);
     let mut events = Events::default();
     for calendar in file.parts.iter().filter(|part| part.kind == "VCALENDAR") {
@@ -411,15 +445,18 @@ pub(crate) fn read(text: &str, clock: &Clock) -> Events {
 
         // An event and its days that are otherwise come under one name, in any order.
         let mut named: Vec<(String, Vec<&Part>)> = Vec::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
         for part in &calendar.parts {
             match part.kind.as_str() {
                 "VEVENT" if answers => events.odd(EventOdd::Answer),
                 "VEVENT" => {
                     let uid = Some(part.text("UID")).filter(|uid| !uid.is_empty());
                     let uid = uid.unwrap_or_else(|| format!("{} {}", part.text("DTSTART"), part.text("SUMMARY")));
-                    match named.iter_mut().find(|(known, _)| *known == uid) {
-                        Some((_, parts)) => parts.push(part),
-                        None => named.push((uid, vec![part])),
+                    if let Some(at) = places.get(&uid) {
+                        named[*at].1.push(part);
+                    } else {
+                        places.insert(uid.clone(), named.len());
+                        named.push((uid, vec![part]));
                     }
                 }
                 "VTIMEZONE" => {}
@@ -427,15 +464,26 @@ pub(crate) fn read(text: &str, clock: &Clock) -> Events {
             }
         }
         for (uid, parts) in named {
-            reader.event(&uid, &parts, off, &mut events);
+            reader.event(&uid, &parts, off, &mut events)?;
         }
     }
-    events
+    Ok(events)
 }
 
 impl Events {
     fn odd(&mut self, odd: EventOdd) {
         *self.odd.entry(odd).or_default() += 1;
+    }
+
+    /// Refuses `more` than are taken in at once, asked before each is made: a short line can ask for
+    /// thousands, each with the event's notes over again.
+    fn few_enough(&mut self, more: usize, copied: usize) -> Result<(), Refusal> {
+        let count = self.blocks.len() + self.days.len() + more;
+        self.copied = self.copied.saturating_add(copied);
+        if count > MOST_TASKS || self.copied > MOST_COPIED {
+            return Err(Refusal::new(format!("it holds more events than Lumenna takes in at once, which is {MOST_TASKS}, or fewer with long notes")));
+        }
+        Ok(())
     }
 }
 
@@ -465,7 +513,7 @@ impl Reader<'_> {
     }
 
     /// Reads what the file says of the event `uid`.
-    fn event(&self, uid: &str, parts: &[&Part], off: bool, events: &mut Events) {
+    fn event(&self, uid: &str, parts: &[&Part], off: bool, events: &mut Events) -> Result<(), Refusal> {
         let (days, whole): (Vec<&Part>, Vec<&Part>) = parts.iter().partition(|part| part.line("RECURRENCE-ID").is_some());
         // Said twice, the later version is the one that counts.
         let version = |part: &&&Part| part.text("SEQUENCE").parse::<u64>().unwrap_or(0);
@@ -475,15 +523,19 @@ impl Reader<'_> {
         }
         let Some(whole) = whole else {
             for day in days {
+                events.few_enough(1, 0)?;
                 self.lone_day(uid, day, off, events);
             }
-            return;
+            return Ok(());
         };
         if off || is_off(whole) {
             events.cancelled.push(uid.to_owned());
-            return;
+            return Ok(());
         }
-        let Some(mut series) = self.block(whole, events) else { return events.odd(EventOdd::NoDay) };
+        let Some(mut series) = self.block(whole, events) else {
+            events.odd(EventOdd::NoDay);
+            return Ok(());
+        };
         let zone = series.timezone.as_ref().and_then(|zone| zone.get().ok());
         let mut told = BTreeMap::new();
         let mut apart: Vec<(Date, BlockSeries)> = Vec::new();
@@ -502,15 +554,16 @@ impl Reader<'_> {
         for (off, _) in whole.lines("EXDATE").flat_map(|line| self.each(line)).filter(|_| series.is_recurring()) {
             told.insert(off.by(zone.as_ref()).date(), ExceptionAction::Cancelled);
         }
-        for (added, _) in whole.lines("RDATE").flat_map(|line| self.each(line)).take(MOST_DAYS) {
-            let added = added.by(zone.as_ref());
-            let mut one = alone(&series, added.date());
-            if series.days.is_none() && added.time() != Time::midnight() {
-                one.start_time = added.time();
+        for (added, _) in whole.lines("RDATE").flat_map(|line| self.each(line)) {
+            let at = added.by(zone.as_ref());
+            // One that names a day alone is at the event's own time.
+            let timed = series.days.is_none() && matches!(added, At::Time(..));
+            let time = if timed { at.time() } else { series.start_time };
+            if (at.date(), time) == (series.start_date, series.start_time) {
+                continue;
             }
-            if added.date() != series.start_date {
-                apart.push((added.date(), one));
-            }
+            events.few_enough(apart.len() + 2, series.notes.len())?;
+            apart.push((at.date(), BlockSeries { start_time: time, ..alone(&series, at.date()) }));
         }
         for part in days {
             let Some((was, _)) = part.line("RECURRENCE-ID").and_then(|line| self.at(line)) else { continue };
@@ -520,7 +573,10 @@ impl Reader<'_> {
             } else if let Some(one) = self.block(part, events) {
                 let (action, moved) = change(&series, &one, day);
                 if moved {
+                    events.few_enough(apart.len() + 2, 0)?;
                     apart.push((day, one));
+                } else if has_own_notes(&series, &one) {
+                    events.odd(EventOdd::Notes);
                 }
                 told.insert(day, action);
             }
@@ -529,10 +585,20 @@ impl Reader<'_> {
             told.clear();
         }
         events.blocks.push(Told { external_id: uid.to_owned(), record: series, says: SAYS, days: told });
+        let mut known = BTreeSet::new();
         for (day, one) in apart {
+            let mut told = by_itself(uid, day, one);
+            if !known.insert(told.external_id.clone()) {
+                // A second that day, told apart by its time; a third at that time is the same said twice.
+                told.external_id += &told.record.start_time.strftime("T%H%M").to_string();
+                if !known.insert(told.external_id.clone()) {
+                    continue;
+                }
+            }
             events.odd(EventOdd::Apart);
-            events.blocks.push(by_itself(uid, day, one));
+            events.blocks.push(told);
         }
+        Ok(())
     }
 
     /// One day of a repeating event, sent without it.
@@ -666,7 +732,7 @@ fn alone(series: &BlockSeries, day: Date) -> BlockSeries {
 
 /// The day `day` of the event `uid` as a source tells of it by itself.
 fn by_itself(uid: &str, day: Date, record: BlockSeries) -> Told<BlockSeries> {
-    Told { external_id: format!("{uid}/{}", day.strftime("%Y%m%d")), record, says: SAYS, days: BTreeMap::new() }
+    Told { external_id: apart_id(uid, day), record, says: SAYS, days: BTreeMap::new() }
 }
 
 /// What `one`, the day `day` of `series` as it is to be, changes of it, and whether that is more than a
@@ -705,7 +771,7 @@ mod tests {
         let now = "2026-12-29T10:00:00[America/New_York]".parse().unwrap();
         let clock = Clock { now, week_start: jiff::civil::Weekday::Monday, day_first: None };
         let text = if text.contains("VCALENDAR") { text.to_owned() } else { format!("BEGIN:VCALENDAR\r\nPRODID:-//Test//EN\r\n{text}\r\nEND:VCALENDAR\r\n") };
-        read(&text, &clock)
+        read(&text, &clock).unwrap()
     }
 
     fn event(lines: &str) -> String {
@@ -780,6 +846,30 @@ mod tests {
         assert_eq!(series.days[&date(2027, 2, 1)], ExceptionAction::Cancelled);
         assert_eq!(read.blocks.len(), 2);
         assert_eq!((read.blocks[1].external_id.as_str(), read.blocks[1].record.start_date), ("a@example.com/20270125", date(2027, 1, 26)));
+    }
+
+    #[test]
+    fn a_day_added_keeps_its_time_midnight_too_and_one_with_notes_of_its_own_is_said() {
+        let read = events(&format!(
+            "{}\nBEGIN:VEVENT\nUID:a@example.com\nRECURRENCE-ID:20270118T090000\nSUMMARY:Review\nDTSTART:20270118T090000\nDURATION:PT30M\nDESCRIPTION:Bring figures\nEND:VEVENT",
+            event("DTSTART:20270104T090000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=MO\nRDATE:20270102T000000,20270104T090000,20270102T150000,20270102T150000")
+        ));
+        let apart: Vec<_> = read.blocks[1..].iter().map(|told| (told.external_id.as_str(), told.record.start_time)).collect();
+        assert_eq!(apart, [("a@example.com/20270102", Time::midnight()), ("a@example.com/20270102T1500", time(15, 0, 0, 0))]);
+        assert_eq!(read.odd.get(&EventOdd::Notes), Some(&1));
+        assert_eq!((apart_of("a@example.com/20270102T1500"), apart_of("a@example.com/x")), (Some("a@example.com"), None));
+    }
+
+    #[test]
+    fn a_file_whose_days_would_repeat_its_notes_without_end_is_refused() {
+        let now = "2026-12-29T10:00:00[America/New_York]".parse().unwrap();
+        let clock = Clock { now, week_start: jiff::civil::Weekday::Monday, day_first: None };
+        let day = |at: usize| Date::constant(2027, 1, 1).saturating_add(jiff::Span::new().days(i64::try_from(at).unwrap())).strftime("%Y%m%d").to_string();
+        for (notes, days) in [(LARGEST / 100, 200), (0, MOST_TASKS + 1)] {
+            let added = (0..days).map(day).collect::<Vec<_>>().join(",");
+            let text = format!("BEGIN:VCALENDAR\n{}\nEND:VCALENDAR", event(&format!("DTSTART:20260104T090000\nDURATION:PT30M\nDESCRIPTION:{}\nRDATE;VALUE=DATE:{added}", "n".repeat(notes))));
+            assert!(read(&text, &clock).is_err(), "{days}");
+        }
     }
 
     #[test]

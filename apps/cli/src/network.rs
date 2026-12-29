@@ -214,8 +214,12 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
         match std::fs::read_to_string(file) {
             // Asked here, not on the thread that waits: a device already paired spends it by asking,
             // before anything can unpair it.
-            Ok(token) if !profile.is_pairing_token_good(&token)? => {}
-            Ok(token) => pair_by(token, profile.shared(), network(local_only)),
+            Ok(token) => match profile.is_pairing_token_good(&token) {
+                Ok(true) => pair_by(token, profile.shared(), network(local_only)),
+                Ok(false) => {}
+                // One that is no token stops no device from syncing with those it has.
+                Err(error) => eprintln!("lum: could not pair by the token in {}: {error}", file.display()),
+            },
             Err(_) if profile.devices()?.devices.iter().any(|device| !device.this_device) => {}
             Err(error) => {
                 return Err(CliError::Message(format!("could not read the pairing token in {}: {error}", file.display())));

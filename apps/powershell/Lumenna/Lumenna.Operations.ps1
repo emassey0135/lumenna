@@ -35,7 +35,7 @@ $script:Operations = [ordered]@{
     'new_from_template' = @{ Cmdlet = 'New-LumennaItemFromTemplate'; Switch = $null; Title = 'New from Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Date' = 'date'; 'Project' = 'project' } }
     'save_template' = @{ Cmdlet = 'Save-LumennaTemplate'; Switch = $null; Title = 'Save as a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date'; 'Name' = 'name'; 'Replace' = 'replace' } }
     'rename_template' = @{ Cmdlet = 'Rename-LumennaTemplate'; Switch = $null; Title = 'Rename a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Name' = 'name' } }
-    'delete_template' = @{ Cmdlet = 'Remove-LumennaTemplate'; Switch = $null; Title = 'Delete a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template' } }
+    'delete_template' = @{ Cmdlet = 'Remove-LumennaTemplate'; Switch = $null; Title = 'Delete a Template'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Template'; Names = @{ 'Template' = 'template' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
@@ -1294,7 +1294,7 @@ function Remove-LumennaTemplate {
     .LINK
     Get-LumennaOperation
     #>
-    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     param(
         [Parameter(Mandatory = $true, Position = 0)]
         [string]

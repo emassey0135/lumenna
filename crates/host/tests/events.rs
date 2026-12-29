@@ -114,6 +114,61 @@ fn a_day_of_a_repeating_event_sent_by_itself_changes_that_day_alone() {
     assert!(ics.contains("EXDATE;TZID=America/New_York:20990119T090000"), "{ics}");
 }
 
+const WEEKLY: &str = "DTSTART:20990105T090000\r\nDURATION:PT30M\r\nRRULE:FREQ=WEEKLY;BYDAY=MO";
+
+#[test]
+fn a_day_sent_by_itself_is_read_back_as_that_day_will_be() {
+    let (_directory, lumenna) = open();
+    take(&lumenna, &file(&event("a@b", "Review", WEEKLY)));
+    let later = file(&event("a@b", "Review", "RECURRENCE-ID:20990112T090000\r\nDTSTART:20990112T140000\r\nDURATION:PT30M"));
+    let (title, message) = asked(&lumenna, &later);
+    assert_eq!(title, "Update Review?");
+    assert_eq!(message, "It is here already. That day alone: On Monday 12 January 2099 at 2:00 PM, 30 minutes.");
+    let Imported::Export { done } = lumenna.import_bytes("invite.ics", later.as_bytes(), &[]).unwrap() else { panic!() };
+    assert!(done.block.unwrap().ends_with("@2099-01-12"), "it is shown on that day");
+    let off = file(&event("a@b", "Review", "RECURRENCE-ID:20990119T090000\r\nDTSTART:20990119T090000\r\nSTATUS:CANCELLED"));
+    assert_eq!(asked(&lumenna, &off).1, "It is here already. Off that day: On Monday 19 January 2099 at 9:00 AM, 30 minutes.");
+}
+
+#[test]
+fn a_day_moved_to_another_day_goes_when_its_event_or_that_day_is_called_off() {
+    let moved = file(&event("a@b", "Review", "RECURRENCE-ID:20990119T090000\r\nDTSTART:20990120T090000\r\nDURATION:PT30M"));
+    let whole = file(&event("a@b", "Review", WEEKLY));
+    let off = whole.replace("METHOD:REQUEST", "METHOD:CANCEL");
+    let day_off = moved.replace("METHOD:REQUEST", "METHOD:CANCEL");
+    let day_back = moved.replace("DTSTART:20990120", "DTSTART:20990119");
+    for (then, left) in [(&off, 0), (&day_off, 1), (&day_back, 1), (&whole, 1)] {
+        let (_directory, lumenna) = open();
+        take(&lumenna, &whole);
+        take(&lumenna, &moved);
+        assert_eq!(blocks(&lumenna).len(), 2);
+        take(&lumenna, then);
+        assert_eq!(blocks(&lumenna).len(), left, "{then}");
+        lumenna.undo().unwrap();
+        assert_eq!(blocks(&lumenna).len(), 2, "one undo brings both back");
+    }
+    // One whose event was never here.
+    let (_directory, lumenna) = open();
+    take(&lumenna, &moved);
+    assert_eq!(take(&lumenna, &day_off).0, "Deleted block Review");
+}
+
+#[test]
+fn a_file_changes_no_day_of_an_event_a_calendar_keeps() {
+    use lumenna_core::external::{Fetched, Source, Told};
+    use lumenna_core::model::{BlockKind, BlockSeries, ExternalProvider};
+    let (_directory, lumenna) = open();
+    let mut weekly = BlockSeries::one_off("Review", BlockKind::Event, jiff::civil::date(2099, 1, 5), jiff::civil::time(9, 0, 0, 0), 30).unwrap();
+    (weekly.rrule, weekly.end_date) = (Some("FREQ=WEEKLY".to_owned()), None);
+    let source = Source { provider: ExternalProvider::IcsUrl, id: "https://example.com/team.ics".to_owned(), read_only: true };
+    let told = Told { external_id: "a@b".to_owned(), record: weekly, says: &["title", "start_time"], days: Default::default() };
+    let fetched = Fetched { source, projects: vec![], sections: vec![], tasks: vec![], blocks: vec![told], whole: None };
+    lumenna.store().take_in(&fetched, lumenna_core::time::now()).unwrap();
+    let off = file(&event("a@b", "Review", "RECURRENCE-ID:20990112T090000\r\nDTSTART:20990112T090000\r\nSTATUS:CANCELLED"));
+    let (said, notices) = take(&lumenna, &off);
+    assert_eq!((said.as_str(), notices[0].as_str()), ("invite.ics holds nothing new", "1 event comes from a calendar here already, which keeps it as it is"));
+}
+
 #[test]
 fn a_block_of_the_persons_own_that_comes_back_is_left_as_it_is() {
     let (_directory, lumenna) = open();

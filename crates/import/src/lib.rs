@@ -29,7 +29,7 @@ mod zip;
 
 pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
-pub use ics::{EventOdd, Events, LoneDay};
+pub use ics::{EventOdd, Events, LoneDay, apart_of};
 pub use place::{Placed, place};
 pub use values::Clock;
 
@@ -135,7 +135,7 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     }
     let Some((text, guessed)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
     if ics::is_calendar(&text) {
-        return Ok(Read::Events(Box::new(ics::read(&text, clock))));
+        return ics::read(&text, clock).map(|events| Read::Events(Box::new(events)));
     }
     if text.trim_start().starts_with(['{', '[']) {
         return Ok(match json(&text, clock)? {

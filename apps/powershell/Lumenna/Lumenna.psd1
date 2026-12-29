@@ -40,6 +40,8 @@
         'Copy-LumennaItem'
         'New-LumennaItemFromTemplate'
         'Save-LumennaTemplate'
+        'Rename-LumennaTemplate'
+        'Remove-LumennaTemplate'
         'Add-LumennaSection'
         'Set-LumennaProject'
         'Add-LumennaReminder'
