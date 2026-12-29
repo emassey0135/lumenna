@@ -128,6 +128,8 @@ data class ListedRow(
     val dueTime: String?,
     /** What else the row says, after when it is due: a task's priority, a project's count. */
     val value: String?,
+    /** The person's own fields it has. */
+    val fields: List<FieldKept>,
 )
 
 /** A day, as it is lived. */
@@ -167,7 +169,7 @@ data class DayBlock(
     val id: String,
     /** Its name. */
     val title: String,
-    /** The day it starts on, as an ISO date: the day shown, but for one of last night's still under way today, or one of several days begun before it. */
+    /** The day it starts on, as an ISO date: the day shown, but for one of last night's still under way today. One with no time of day has the day shown, whichever of its days that is. */
     val date: String,
     /** When it starts, `HH:MM`; none for one with no time of day. */
     val start: String?,
@@ -175,6 +177,8 @@ data class DayBlock(
     val end: String?,
     /** How many days one with no time of day lasts; none for one with a time. */
     val days: Int?,
+    /** Which of those days `date` is, from 1; none for one with a time. */
+    val day: Int?,
     /** Where it is, when it says. */
     val location: String?,
     /** How long it takes to get there, in minutes, when it says. */

@@ -65,7 +65,7 @@ internal object Assistant {
         return Listing(
             rows.announcement, rows.notices, rows.noun, rows.count.toInt(),
             rows.rows.map {
-                ListedRow(it.id, it.role, it.depth.toInt(), it.title, it.checked, it.state, it.due, it.dueTime, it.value)
+                ListedRow(it.id, it.role, it.depth.toInt(), it.title, it.checked, it.state, it.due, it.dueTime, it.value, it.fields.map { kept -> FieldKept(kept.name, kept.text) })
             },
             rows.empty,
         )
@@ -82,7 +82,7 @@ internal object Assistant {
             plan.announcement, plan.notices, plan.date, plan.summary,
             plan.blocks.map { block ->
                 DayBlock(
-                    block.id, block.title, block.date, block.start, block.end, block.days?.toInt(), block.location, block.travelMins?.toInt(), block.link, block.durationMins.toInt(), block.kind, block.`when`,
+                    block.id, block.title, block.date, block.start, block.end, block.days?.toInt(), block.day?.toInt(), block.location, block.travelMins?.toInt(), block.link, block.durationMins.toInt(), block.kind, block.`when`,
                     block.acceptsTasks,
                     block.assignments.map {
                         DaySitting(it.id, it.task, it.title, it.status, it.plannedMins?.toInt(), it.minutes.toInt(), it.running, it.details)

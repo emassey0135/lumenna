@@ -59,6 +59,7 @@ object SearchIndex {
         )
         .addProperty(kept("due", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
         .addProperty(kept("launch", StringPropertyConfig.INDEXING_TYPE_NONE, StringPropertyConfig.TOKENIZER_TYPE_NONE))
+        .addProperty(several("fields"))
         // A task's own, from `SearchTask`.
         .addProperty(kept("project", StringPropertyConfig.INDEXING_TYPE_EXACT_TERMS, StringPropertyConfig.TOKENIZER_TYPE_VERBATIM))
         .addProperty(kept("section", StringPropertyConfig.INDEXING_TYPE_EXACT_TERMS, StringPropertyConfig.TOKENIZER_TYPE_VERBATIM))
@@ -118,6 +119,7 @@ object SearchIndex {
         .setPropertyString("keywords", *doc.keywords.toTypedArray())
         .apply { doc.due?.let { setPropertyString("due", it) } }
         .setPropertyString("launch", doc.launch)
+        .setPropertyString("fields", *doc.fields.toTypedArray())
         .apply {
             doc.task?.let { task ->
                 task.project?.let { setPropertyString("project", it) }
@@ -143,7 +145,7 @@ object SearchIndex {
 
     /** What tells one version of a document from another, kept between indexings. */
     internal fun fingerprint(doc: SearchDocument): String = fingerprint(
-        listOf(SHAPE, doc.kind.name, doc.title, doc.line, doc.keywords.joinToString("\u001f"), doc.due.orEmpty(), doc.launch, doc.task.toString()),
+        listOf(SHAPE, doc.kind.name, doc.title, doc.line, doc.keywords.joinToString("\u001f"), doc.due.orEmpty(), doc.launch, doc.fields.joinToString("\u001f"), doc.task.toString()),
     )
 
     /**
@@ -211,5 +213,5 @@ object SearchIndex {
     private const val PREFERENCES = "search-index"
 
     /** Raised when [document] keeps something more, so what is indexed already is written again. */
-    private const val SHAPE = "2"
+    private const val SHAPE = "3"
 }

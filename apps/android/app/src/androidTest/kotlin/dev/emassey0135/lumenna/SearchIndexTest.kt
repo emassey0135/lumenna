@@ -30,7 +30,7 @@ class SearchIndexTest {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val core = Core(directory)
         val task = core.device.addTask("Renew the passport tomorrow @errands").task ?: error("the change names its task")
-        core.device.editTask(task.id, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, "low", null, null))
+        core.device.editTask(task.id, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, "low", null, listOf("Client=Acme")))
         val document = core.device.searchDocuments().first { it.id == "task:${task.id}" }
         val session = SearchIndex.indexNow(context, core)
         val ids = listOf(document.id)
@@ -45,6 +45,7 @@ class SearchIndexTest {
         assertEquals(4L, indexed.getPropertyLong("priority"))
         assertEquals(false, indexed.getPropertyBoolean("done"))
         assertEquals("low", indexed.getPropertyString("energy"))
+        assertEquals(listOf("Client=Acme"), indexed.getPropertyStringArray("fields")?.toList())
         core.device.trashTask(task.id)
         SearchIndex.indexNow(context, core)
         val after = session.getByDocumentIdAsync(GetByDocumentIdRequest.Builder(SearchIndex.NAMESPACE).addIds(ids).build()).get()

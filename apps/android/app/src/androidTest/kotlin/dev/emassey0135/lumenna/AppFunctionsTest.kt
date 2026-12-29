@@ -143,6 +143,17 @@ class AppFunctionsTest {
     }
 
     @Test
+    fun aRowOfAListingIsAnsweredWithThePersonsOwnFieldsOfIt() {
+        val core = Core(directory)
+        Assistant.run(core, "add_task", Assistant.text("text", "block Deep work 9-11am every day"))
+        val block = Assistant.listing(Assistant.run(core, "list_blocks")).rows.single()
+        assertEquals(emptyList<Any>(), block.fields)
+        Assistant.run(core, "edit_block", Assistant.text("block", block.id), Assistant.texts("fields", listOf("Client=Acme")))
+        val fields = Assistant.listing(Assistant.run(core, "list_blocks")).rows.single().fields
+        assertEquals(listOf("Client" to "Acme"), fields.map { it.name to it.text })
+    }
+
+    @Test
     fun aReplanProposedGoesBackToTheCoreWhole() {
         val core = Core(directory)
         val proposed = Assistant.replanProposed(Assistant.run(core, "propose_replan"))
