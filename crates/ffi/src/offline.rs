@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use lumenna_app::{NetworkAnswer, NetworkRequest};
 use lumenna_host::{Lumenna, Reach};
-use lumenna_bridge::Store;
+use lumenna_bridge::{Store, after_step, step};
 
 /// What a device without a network of its own says it cannot do: reach another device but the
 /// phone it is linked to.
@@ -57,6 +57,8 @@ impl EffectMiddleware for Network {
         };
         // Answered on a thread, as every middleware hands its work on: a resolver must never be
         // called inside `try_process_effect`.
-        std::thread::spawn(move || resolver.resolve(answer));
+        after_step(move || {
+            std::thread::spawn(move || step(|| resolver.resolve(answer)));
+        });
     }
 }

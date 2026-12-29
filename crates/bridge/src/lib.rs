@@ -15,6 +15,9 @@
 
 #[cfg(all(feature = "network", not(all(target_family = "wasm", target_os = "unknown"))))]
 pub mod network;
+mod order;
+
+pub use order::{after_step, step, update};
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
@@ -273,10 +276,14 @@ impl Store {
     }
 
     fn send(&self, job: Job) {
+        // Counted now, though a job the app asks for goes only as its step ends: it is not still.
         self.busy.start();
-        if self.jobs.unbounded_send(job).is_err() {
-            self.busy.end();
-        }
+        let Self { jobs, busy } = self.clone();
+        after_step(move || {
+            if jobs.unbounded_send(job).is_err() {
+                busy.end();
+            }
+        });
     }
 }
 
@@ -317,7 +324,7 @@ impl StoreWorker {
     /// Answers jobs until every way in has gone.
     pub async fn run(mut self) {
         while let Some(job) = self.inbox.next().await {
-            self.answer(job);
+            step(|| self.answer(job));
             self.busy.end();
         }
     }

@@ -289,20 +289,17 @@ impl App {
 
     fn update(&self, event: lumenna_app::Event) {
         let outbox = self.outbox.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let later = outbox.clone();
         let counting = Arc::clone(&self.unsent);
         // Counted before the app runs, so the app is never still between its answer and the
         // batch it leaves reaching the outbox.
         self.unsent.fetch_add(1, Ordering::SeqCst);
-        let now = self.stack.update(event, move |effects| {
+        lumenna_bridge::update(&self.stack, event, move |effects| {
             counting.fetch_add(1, Ordering::SeqCst);
-            if later.send(effects).is_err() {
+            if outbox.send(effects).is_err() {
                 counting.fetch_sub(1, Ordering::SeqCst);
             }
         });
-        if outbox.send(now).is_err() {
-            self.unsent.fetch_sub(1, Ordering::SeqCst);
-        }
+        self.unsent.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
