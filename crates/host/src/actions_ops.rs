@@ -252,27 +252,3 @@ impl Lumenna {
 fn resolve_archived(lumenna: &Lumenna, name: &str) -> Result<bool> {
     lumenna.with(|store| Ok(resolve::project(&repaired(store), name)?.archived))
 }
-
-impl Lumenna {
-    /// What Put in a Block offers from another day: `days` days of work blocks from `from`
-    /// (a date phrase), but for those already over. [`Lumenna::choices`] offers this week's.
-    ///
-    /// # Errors
-    ///
-    /// If `from` is not a date.
-    pub fn work_block_choices(&self, from: Option<String>, days: Option<u32>) -> Result<Choices> {
-        self.blocks_for(None, from, days)
-    }
-}
-
-impl Lumenna {
-    /// The work blocks of `days` days from `from` still to come, and, for `task`, only those
-    /// whose filter admits it: a block that takes #Work tasks is not offered for a call home.
-    pub(crate) fn blocks_for(&self, task: Option<&str>, from: Option<String>, days: Option<u32>) -> Result<Choices> {
-        let now = ZonedDateTime::now();
-        self.with(|store| {
-            store.load_all_years()?;
-            lumenna_records::choices::blocks_for(&repaired(store), task, from.as_deref(), days, &now)
-        })
-    }
-}

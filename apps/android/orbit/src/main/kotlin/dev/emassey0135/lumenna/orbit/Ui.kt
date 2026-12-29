@@ -15,7 +15,6 @@ import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Lines
 import dev.emassey0135.lumenna.app.Offered
 import dev.emassey0135.lumenna.app.ListShown
-import dev.emassey0135.lumenna.app.QuestionShown
 import dev.emassey0135.lumenna.app.ScreenChange
 import dev.emassey0135.lumenna.app.DueEvent
 import dev.emassey0135.lumenna.app.ScreenAction
@@ -322,9 +321,6 @@ class Ui(
     /** The core's description of the screen, as of the last turn (`Turn::described`). */
     var screenView: ScreenView = app.screenView()
         private set
-
-    /** The question the core says is open, if one is. */
-    val questionShown: QuestionShown? get() = (screenView.shown as? Shown.Question)?.field0
 
     /** The list the core says is showing, if one is. */
     val listShown: ListShown? get() = (screenView.shown as? Shown.List)?.field0

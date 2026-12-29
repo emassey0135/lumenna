@@ -40,7 +40,7 @@ class OwnDialogsTest {
     }
 
     private fun due(id: String, key: String) = Due(
-        id, "Call Ada", "Call Ada, due now", "Dismiss", null, null, null, null, null, null, null,
+        id, "Call Ada", "Call Ada, due now", null,
         listOf(firing(key)), listOf(DueButton("dismiss", "Dismiss", "", ""), DueButton("carry", "Carry forward", "c", "")),
     )
 

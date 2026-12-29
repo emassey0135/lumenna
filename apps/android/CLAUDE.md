@@ -194,7 +194,7 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   `keys::what_runs(id)` names that the row offers, or says why not; the folding arrows
   (`Command.runs`: `expand`, `collapse`) go on to the list where the row does not fold. Shift+F10
   opens the row's own menu. With no row focused they are the details' task's
-  (`DetailsEvent.Key`); the day's moves, New Block, Undo and Redo are `ShellEvent.Key` too, as
+  (`ShellEvent.KeyOn` with `ActingOn.Details`); the day's moves, New Block, Undo and Redo are `ShellEvent.Key` too, as
   their buttons are, and a block's Enter is `open`. Space is not bound: on a row it is a click. Compose's root takes the keys while
   anything has focus; `MainActivity.dispatchKeyEvent` takes them when nothing does.
 - **Erasing for good is a menu away, never a key's**: a trashed task's Erase Permanently is

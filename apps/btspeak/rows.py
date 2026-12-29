@@ -70,7 +70,7 @@ class Row:
     record it stands for (a task's `RowView`, a day's `DayItem`, a sidebar entry, a device)."""
 
     def __init__(self, key: str, line: str, actions=(), record=None, *, level=None, expanded=None,
-                 title: str = "", hint=None, braille: str = "") -> None:
+                 title: str = "", braille: str = "") -> None:
         self.key = key
         self.line = line
         #: The line on the braille display, where it is not the line said.
@@ -80,7 +80,6 @@ class Row:
         self.level = level
         self.expanded = expanded
         self.title = title or line
-        self.hint = hint
 
     def said(self) -> str:
         """The line as read, as the core joins it (`line_with_state`): the line, whether what is
@@ -117,7 +116,6 @@ def items(rows, on_select=None, fold=None) -> list:
             left=(lambda row=row: fold(row, False)) if foldable else None,
             right=(lambda row=row: fold(row, True)) if foldable else None,
             hotkeys={"+": (lambda row=row: fold(row, True)), "-": (lambda row=row: fold(row, False))} if foldable else {},
-            hint=row.hint,
             navigation_title=row.title,
             braille_title=row.brailled() if row.braille != row.line else None,
         )

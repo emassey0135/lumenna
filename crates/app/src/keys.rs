@@ -105,7 +105,7 @@ pub const SHARED: &[Shortcut] = &[
     key(Group::Help, "keyboard-help", "Keyboard Shortcuts", &["F1"]),
 ];
 
-/// What a command does when a shell hands it on (`Event::Key`, `DetailsEvent::Key`): which of
+/// What a command does when a shell hands it on (`Event::Key`, `Event::KeyOn`): which of
 /// a row's actions it runs, which of the day's, something of the app's own, or something only
 /// the shell can do (quit, move between panes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

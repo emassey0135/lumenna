@@ -92,9 +92,8 @@ pub(crate) const HOME_ACTIONS: &[&str] =
 /// What a shell runs itself, of the screens' own actions.
 const SHELLS: &[&str] = &["filter", "keyboard-help", "about", "reminders-due"];
 
-/// Every place a screen's actions are worked out for, one of each kind: what the tests and the
-/// braille menu bar range over.
-#[must_use]
+/// Every place a screen's actions are worked out for, one of each kind: what the tests range over.
+#[cfg(test)]
 pub fn every_kind_of_place() -> Vec<Place> {
     vec![
         Place::Today,

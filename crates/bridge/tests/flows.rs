@@ -1494,13 +1494,13 @@ fn a_reminder_due_is_listed_once_said_shown_and_dismissed() {
     let due = app.view().due;
     assert_eq!(due.len(), 1, "{due:?}");
     assert!(due[0].text.starts_with("Deep work starts in 5 minutes"), "{:?}", due[0]);
-    assert!(due[0].snooze.is_some());
+    assert!(due[0].buttons.iter().any(|b| b.id == "snooze"));
     assert!(said(&shell).iter().any(|s| s.starts_with("Deep work starts")));
     assert!(shell.iter().any(|s| matches!(s, Shell::Notify(n) if n.id == due[0].id)));
     // Looking again lists nothing twice.
     look(&mut app, moment(57));
     assert_eq!(app.view().due.len(), 1);
-    app.send(Event::Due(lumenna_app::DueEvent::Dismiss(due[0].id.clone())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "dismiss".to_owned() }));
     assert!(app.view().due.is_empty());
 }
 
@@ -1674,7 +1674,7 @@ fn a_reminder_found_on_one_screen_is_due_on_every_screen_and_dismissed_from_any(
     app.send_on(1, Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let due = app.view().due;
     assert_eq!(due.len(), 1, "the device's reminders, on the first screen too: {due:?}");
-    app.send(Event::Due(lumenna_app::DueEvent::Dismiss(due[0].id.clone())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "dismiss".to_owned() }));
     assert!(app.view_on(1).due.is_empty(), "dealt with on one screen, gone from the other");
 }
 
@@ -1780,7 +1780,7 @@ fn a_reminder_without_carry_forward_refuses_it_in_the_cores_words() {
     let now = jiff::ZonedDateTime::now().date().tomorrow().unwrap().at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
     app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
     let id = app.view().due[0].id.clone();
-    let shell = app.send(Event::Due(lumenna_app::DueEvent::Carry(id.clone())));
+    let shell = app.send(Event::Due(lumenna_app::DueEvent::Press { id: id.clone(), button: "carry".to_owned() }));
     assert!(said(&shell).iter().any(|s| s.contains("does not apply")), "{shell:?}");
     assert_eq!(app.view().due.len(), 1, "and it stays due");
 }
@@ -2105,7 +2105,7 @@ fn a_failed_dismiss_says_why_and_leaves_the_reminder_listed_and_the_question_alo
     let ids: Vec<&str> = due[0].buttons.iter().map(|b| b.id.as_str()).collect();
     assert_eq!(ids, ["dismiss", "snooze"], "in the order every platform shows them");
     app.send(Event::Day(DayMove::Ask));
-    app.send(Event::Due(lumenna_app::DueEvent::Dismiss(due[0].id.clone())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "dismiss".to_owned() }));
     assert_eq!(app.view().due.len(), 1, "listed until the host has dealt with it");
     app.answer(0);
     let view = app.view();
@@ -2152,7 +2152,7 @@ fn a_reminder_given_again_after_its_block_moved_later_stays_listed_though_the_fi
     };
     look(&mut app, 8);
     let due = app.view().due;
-    app.send(Event::Due(lumenna_app::DueEvent::Dismiss(due[0].id.clone())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "dismiss".to_owned() }));
     assert!(app.view().due.is_empty());
     let edit = lumenna_host::BlockEdit { at: Some("10:00".to_owned()), ..Default::default() };
     let other = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
@@ -2176,7 +2176,7 @@ fn snoozing_a_reminder_takes_it_off_the_list_and_puts_what_took_its_place_in_han
     let due = app.view().due;
     assert_eq!(due.len(), 2, "{due:?}");
     let landing = app.view().due_held.landing;
-    let shell = app.send(Event::Due(lumenna_app::DueEvent::Snooze(due[0].id.clone())));
+    let shell = app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "snooze".to_owned() }));
     assert!(!said(&shell).is_empty(), "the snooze is said");
     let view = app.view();
     assert_eq!(view.due.len(), 1);
@@ -2215,7 +2215,7 @@ fn an_overruns_replan_opens_on_today_and_its_warning_stays_when_nothing_is_repla
     let due = app.view().due;
     assert_eq!(due[0].buttons[0].id, "replan", "what it offers of its own comes first");
     app.send(Event::Open(Place::Tasks));
-    app.send(Event::Due(lumenna_app::DueEvent::Replan(due[0].id.clone())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "replan".to_owned() }));
     let view = app.view();
     assert_eq!(view.place, Some(Place::Today), "Replan from Now is the day's");
     assert_eq!(view.proposal.map(|p| p.kind), Some(ActionKind::Replan));
@@ -2230,7 +2230,7 @@ fn an_overruns_replan_from_a_notification_the_system_showed_opens_replan_from_no
     // warning pressed is none the app holds.
     let mut app = ByHand::new(|_| {});
     app.send(Event::Open(Place::Tasks));
-    app.send(Event::Due(lumenna_app::DueEvent::Replan("overrun-2030-01-15".to_owned())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: "overrun-2030-01-15".to_owned(), button: "replan".to_owned() }));
     let view = app.view();
     assert_eq!(view.place, Some(Place::Today), "Replan from Now is the day's");
     assert_eq!(view.proposal.map(|p| p.kind), Some(ActionKind::Replan));
@@ -2446,14 +2446,6 @@ fn a_menu_names_what_deletes_as_the_row_in_hand_has_it() {
 }
 
 #[test]
-fn the_details_run_a_command_of_the_table_on_the_task_they_show() {
-    let mut app = App::new();
-    app.add("Buy milk");
-    app.send(Event::Details(DetailsEvent::Key("mark-done".to_owned())));
-    assert!(app.titles().is_empty(), "done");
-}
-
-#[test]
 fn every_setting_is_on_exactly_one_settings_page() {
     let mut app = App::new();
     app.send(Event::Background(lumenna_app::BackgroundEvent::Offered { kind: lumenna_records::background::BackgroundKind::WindowsSignIn, on: false }));
@@ -2621,8 +2613,8 @@ fn a_summary_of_missed_reminders_refuses_snooze_in_the_cores_words() {
     )));
     let due = app.view().due;
     assert_eq!(due.len(), 1);
-    assert!(due[0].snooze.is_none());
-    app.send(Event::Due(lumenna_app::DueEvent::Snooze(due[0].id.clone())));
+    assert!(due[0].buttons.iter().all(|b| b.id != "snooze"));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "snooze".to_owned() }));
     assert!(app.held.is_empty(), "nothing is snoozed");
     assert_eq!(app.view().due.len(), 1);
 }
@@ -2823,11 +2815,11 @@ fn the_screen_says_a_question_opened_and_a_refusal_in_it() {
     let before = app.view();
     assert!(before.asking.is_some());
     let screen = described(None, &before, &[]);
-    assert!(screen.changes.iter().any(|c| matches!(c, lumenna_app::screen::ScreenChange::Asked(_))));
-    let lumenna_app::screen::Shown::Question(asked) = &screen.shown else { panic!("a question: {:?}", screen.shown) };
-    assert!(asked.line, "Go to Day asks for a line of text");
-    assert!(!asked.prompt.is_empty());
-    assert!(asked.buttons.iter().any(|button| button.id == "cancel"));
+    assert!(screen.changes.iter().any(|c| matches!(c, lumenna_app::screen::ScreenChange::Asked)));
+    assert_eq!(screen.shown, lumenna_app::screen::Shown::Question);
+    let dialog = screen.dialog.expect("the question, described");
+    assert!(dialog.controls.iter().any(|control| control.kind == lumenna_app::dialog::ControlType::Line), "Go to Day asks for a line of text");
+    assert!(dialog.controls.iter().any(|control| control.key == "cancel"));
     app.send(Event::Answer(Answer::Text { text: "nonsense day".to_owned() }));
     let refused = described(Some(&before), &app.view(), &[]);
     assert!(refused.changes.iter().any(|c| matches!(c, lumenna_app::screen::ScreenChange::Refused { said: false, .. })));
@@ -3545,7 +3537,7 @@ fn a_running_timer_says_once_when_its_planned_length_runs_out_and_its_stop_timer
     let ids: Vec<&str> = due[0].buttons.iter().map(|b| b.id.as_str()).collect();
     assert_eq!(ids, ["stop", "dismiss"], "Stop Timer first, and no Snooze: it is said once");
     assert_eq!(due[0].buttons[0].title, "Stop Timer");
-    let shell = app.send(Event::Due(lumenna_app::DueEvent::Snooze(due[0].id.clone())));
+    let shell = app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "snooze".to_owned() }));
     assert!(said(&shell).contains(&"Time running out is said once, not snoozed."), "{shell:?}");
     app.send(Event::Due(lumenna_app::DueEvent::Press { id: due[0].id.clone(), button: "stop".to_owned() }));
     assert!(up(&app).is_empty(), "dealt with");
@@ -4104,7 +4096,7 @@ fn an_apply_answered_after_another_proposal_opens_leaves_that_one_alone() {
     assert_eq!(app.view().proposal.expect("the plan").changes.len(), 1);
     app.send(Event::Proposal(ProposalEvent::Apply));
     app.send(Event::Proposal(ProposalEvent::Close));
-    app.send(Event::Due(lumenna_app::DueEvent::Replan("overrun-2030-01-15".to_owned())));
+    app.send(Event::Due(lumenna_app::DueEvent::Press { id: "overrun-2030-01-15".to_owned(), button: "replan".to_owned() }));
     let before = app.view().proposal.expect("Replan from Now is open");
     app.answer(0);
     let after = app.view().proposal.expect("the first's answer leaves it open");

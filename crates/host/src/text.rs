@@ -3,10 +3,9 @@
 //! Both are keystroke-rate questions, which is why they are methods on a linked object and
 //! never a process per keystroke.
 
-use jiff::ZonedDateTime;
 
 use crate::error::Result;
-use crate::types::{Completions, Preview, Syntax};
+use crate::types::{Completions, Syntax};
 use crate::{Lumenna, repaired};
 
 impl Lumenna {
@@ -20,18 +19,6 @@ impl Lumenna {
     /// If the store cannot be read.
     pub fn complete_text(&self, text: &str, cursor: u32, syntax: Syntax) -> Result<Completions> {
         self.told(|store| Ok(lumenna_records::text::completions(&repaired(store), text, cursor, syntax)))
-    }
-
-    /// What a quick-add line would produce, without producing it.
-    ///
-    /// The announcement is the readback a sighted user gets as inline highlighting.
-    ///
-    /// # Errors
-    ///
-    /// If the store cannot be read.
-    pub fn preview_task(&self, text: &str) -> Result<Preview> {
-        let now = ZonedDateTime::now();
-        self.told(|store| Ok(lumenna_records::text::preview(&repaired(store), text, &now)))
     }
 }
 

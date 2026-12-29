@@ -18,12 +18,6 @@ pub const fn energy_title(energy: Energy) -> &'static str {
     }
 }
 
-/// What a task row and its details say of its rating: "high energy".
-#[must_use]
-pub fn energy_phrase(energy: Energy) -> String {
-    format!("{} energy", energy.as_str())
-}
-
 /// What a block's details say of its hours: "your best hours".
 #[must_use]
 pub const fn hours_phrase(hours: Hours) -> &'static str {

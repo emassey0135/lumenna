@@ -549,7 +549,7 @@ impl Lumenna {
         match (here(on, model), subject_of(on)) {
             (false, _) => refused(lumenna_records::no_longer_here()),
             // A reminder due has no row action: the key that deletes a row dismisses it.
-            (true, None) if id == "delete" && let crate::ActingOn::Held(crate::Side::Due, due) = on => self.due(crate::DueEvent::Dismiss(due.clone()), model),
+            (true, None) if id == "delete" && let crate::ActingOn::Held(crate::Side::Due, due) = on => self.due(crate::DueEvent::Press { id: due.clone(), button: "dismiss".to_owned() }, model),
             (true, None) => self.command(id, model),
             (true, Some(subject)) => self.run_among(&actions_on(on, model).unwrap_or_default(), kinds, subject, model),
         }

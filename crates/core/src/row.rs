@@ -140,8 +140,6 @@ pub struct Row {
     pub due_time: Option<jiff::civil::Time>,
     /// A secondary value: a task's priority, a block's time, a project's task count.
     pub value: Option<String>,
-    /// A hint about what can be done here, if the platform has somewhere to put one.
-    pub hint: Option<String>,
     /// A task's priority, 1 to 3, when it has one above none: the same as its value says in
     /// words, for a client that marks it by a face, a colour or a voice.
     pub priority: Option<u8>,
@@ -165,7 +163,6 @@ impl Row {
             due: None,
             due_time: None,
             value: None,
-            hint: None,
             priority: None,
         }
     }
@@ -325,7 +322,6 @@ impl Snapshot {
                     1 => "section, 1 task".to_owned(),
                     n => format!("section, {n} tasks"),
                 }),
-                hint: None,
                 priority: None,
             });
             let inner = u32::try_from(tasks).unwrap_or(u32::MAX);
@@ -438,7 +434,6 @@ pub fn task_row(cx: &Context<'_>, task: &crate::model::Task, depth: u32, index: 
                 .collect();
             (!parts.is_empty()).then(|| parts.join(", "))
         },
-        hint: None,
         priority: (task.priority != crate::model::Priority::P4).then(|| task.priority.as_u8()),
     }
 }

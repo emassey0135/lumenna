@@ -42,9 +42,6 @@ pub enum DetailsEvent {
     /// Run the first of these kinds the task shown offers, or say why it has none: a key or a
     /// menu while the details show a sitting's task, whose row in hand is the sitting.
     Run(Vec<ActionKind>),
-    /// A command of the shared table (`keys::runs`) run on the task the details show, by its
-    /// `id`: what it runs is the core's, as `Event::Key` on a row.
-    Key(String),
 }
 
 /// Typing not yet saved.
@@ -220,13 +217,6 @@ impl Lumenna {
             DetailsEvent::Run(kinds) => {
                 let Some(task) = model.details_shown() else { return Command::done() };
                 self.run_among(&task.actions, &kinds, lumenna_records::Subject::Task, model)
-            }
-            DetailsEvent::Key(id) => {
-                let Some(task) = model.details_shown() else { return Command::done() };
-                match crate::keys::runs(&id) {
-                    Some(kinds) => self.run_among(&task.actions, kinds, lumenna_records::Subject::Task, model),
-                    None => Command::done(),
-                }
             }
             DetailsEvent::Field { key, value } => {
                 let Some(task) = model.details_shown() else { return Command::done() };

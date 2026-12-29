@@ -134,12 +134,6 @@ pub fn time_text(time: jiff::civil::Time) -> String {
     clock_in(time, false)
 }
 
-/// *"3:00 PM"*.
-#[must_use]
-pub fn clock_words(time: jiff::civil::Time) -> String {
-    clock_in(time, true)
-}
-
 /// When something is due, as a row says it next to its title: near dates by name, *"due
 /// tomorrow"*, the coming week by weekday, *"due Friday"*, then the date, *"due Friday 23
 /// October"*, with the year only when it is not this one. Never digits: a screen reader

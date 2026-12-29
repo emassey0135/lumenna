@@ -36,8 +36,6 @@ pub struct AutomationWords {
     pub cancel: String,
     /// What a pick says with nothing in it to choose.
     pub nothing_to_choose: String,
-    /// The refusal of Save with no operation chosen.
-    pub choose_first: String,
     /// The refusal of a run the person did not set up on this device, or set up again since.
     pub not_set_up: String,
     /// What saving consents to, naming the app that will run it: "Saving lets Tasker run this
@@ -71,7 +69,6 @@ pub fn words_for(caller: Option<&str>) -> AutomationWords {
         save: "Save".to_owned(),
         cancel: "Cancel".to_owned(),
         nothing_to_choose: "There is nothing to choose from yet.".to_owned(),
-        choose_first: "Choose what it does first.".to_owned(),
         not_set_up: "This action was not set up in Lumenna on this device, or was set up again since. Open it to set it up here.".to_owned(),
     }
 }

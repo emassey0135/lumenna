@@ -317,8 +317,8 @@ fn a_device_cannot_unpair_itself_and_says_so_when_asked() {
 
 #[test]
 fn an_empty_day_says_it_is_that_day_that_has_no_work_blocks() {
-    let (_directory, lumenna) = open();
-    let found = lumenna.work_block_choices(Some("2027-01-04".to_owned()), Some(1)).unwrap();
+    let none = lumenna_core::snapshot::Snapshot::default();
+    let found = lumenna_records::choices::blocks_for(&none, None, Some("2027-01-04"), Some(1), &jiff::ZonedDateTime::now()).unwrap();
     // The year is said only when it is not this one.
     assert!(found.announcement.starts_with("There are no work blocks on Monday 4 January"), "{}", found.announcement);
 }

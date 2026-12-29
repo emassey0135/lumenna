@@ -226,8 +226,6 @@ data class ReminderAccess(
     val grantExact: Intent?,
     /** Whether Android lets the app run in the background: restricted, no alarm reaches it until it is opened. */
     val background: Boolean = true,
-    /** The app's own page in Android's settings, where its battery use is allowed. */
-    val grantBackground: Intent? = null,
 )
 
 /** How a screen learns what Android allows: the system's answer, unless a test says otherwise. */
@@ -736,7 +734,7 @@ object Reminders {
     fun access(context: Context): ReminderAccess =
         ReminderAccess(
             notificationsAllowed(context), exactAllowed(context), exactAlarmSettings(context),
-            !backgroundRestricted(context), backgroundSettings(context),
+            !backgroundRestricted(context),
         )
 
     /**

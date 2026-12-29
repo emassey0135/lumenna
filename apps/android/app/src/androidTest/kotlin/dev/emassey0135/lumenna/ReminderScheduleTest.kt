@@ -102,6 +102,11 @@ class ReminderScheduleTest {
         assertEquals(listOf(false), alarms.set.values.map { it.second })
     }
 
+    /** A firing's button pressed, as a notification's is. */
+    private fun answer(button: String, key: String, occurrence: String) {
+        core.device.answerReminder(button, listOf(dev.emassey0135.lumenna.app.ReminderFiring(key, occurrence, "", "")))
+    }
+
     @Test
     fun aDismissedFiringIsCancelledAtTheNextArming() {
         blockIn("Deep work", 60)
@@ -109,7 +114,7 @@ class ReminderScheduleTest {
         val alarms = Recorded()
         val schedule = ReminderSchedule(core.device, alarms)
         val first = schedule.arm().first()
-        core.device.dismissReminder(first.key, first.occurrence)
+        answer("dismiss", first.key, first.occurrence)
         schedule.arm()
         assertEquals(listOf(first.id), alarms.cancelled)
         assertEquals(1, alarms.set.size)
@@ -122,7 +127,7 @@ class ReminderScheduleTest {
         val schedule = ReminderSchedule(core.device, alarms)
         val first = schedule.arm().single()
         val before = Instant.now()
-        core.device.snoozeReminder(first.key, first.occurrence, null)
+        answer("snooze", first.key, first.occurrence)
         val again = schedule.arm().single()
         assertEquals(first.id, again.id)
         val gap = Duration.between(before, again.at)
@@ -272,7 +277,7 @@ class ReminderScheduleTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         try {
             assertEquals(deep.key, Reminders.fire(context, core, deep.key, deep.occurrence, deep.at.toString())?.key)
-            core.device.dismissReminder(review.key, review.occurrence)
+            answer("dismiss", review.key, review.occurrence)
             assertEquals(
                 "a firing dismissed elsewhere since it was armed is not shown",
                 null, Reminders.fire(context, core, review.key, review.occurrence, review.at.toString()),
@@ -301,7 +306,7 @@ class ReminderScheduleTest {
         try {
             assertEquals("another store knows nothing of it, and leaves it", emptyList<String>(), Reminders.dealtWith(other, listOf(ours)))
             assertEquals("not dealt with, it stays", emptyList<String>(), Reminders.dealtWith(core, listOf(ours)))
-            core.device.dismissReminder(deep.key, deep.occurrence)
+            answer("dismiss", deep.key, deep.occurrence)
             assertEquals(listOf(ours.tag), Reminders.dealtWith(core, listOf(ours)))
         } finally {
             other.directory.deleteRecursively()

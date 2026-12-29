@@ -210,21 +210,6 @@ impl Device {
         self.lumenna.answer_reminder(&button, &firings)
     }
 
-    /// Dismisses a firing, on every device.
-    pub fn dismiss_reminder(&self, key: String, occurrence: String) -> Result<Change, LumennaError> {
-        self.lumenna.dismiss_reminder(key, occurrence)
-    }
-
-    /// Snoozes a firing, for `minutes` or the core's ten.
-    pub fn snooze_reminder(&self, key: String, occurrence: String, minutes: Option<u32>) -> Result<Change, LumennaError> {
-        self.lumenna.snooze_reminder(key, occurrence, minutes)
-    }
-
-    /// Carries every sitting a block's occurrence left short to its next block.
-    pub fn carry_rest_forward(&self, block: String) -> Result<Change, LumennaError> {
-        self.lumenna.carry_rest_forward(&block)
-    }
-
     /// Takes the automatic backup if one is due, saying where it went.
     pub fn back_up_if_due(&self) -> Result<Option<String>, LumennaError> {
         self.lumenna.back_up_if_due()
@@ -233,11 +218,6 @@ impl Device {
     /// Takes a backup now, into this device's backups.
     pub fn backup(&self) -> Result<BackupDone, LumennaError> {
         self.lumenna.backup(None)
-    }
-
-    /// A number that moves when another connection has written.
-    pub fn outside_version(&self) -> Result<i64, LumennaError> {
-        self.lumenna.outside_version()
     }
 
     /// Starts an exchange with the phone, from an Apple Watch: the first message to send.
@@ -517,12 +497,6 @@ impl Device {
     /// notification or a watch's ongoing activity, as `TimerControl::timer`'s sitting.
     pub fn pause_timer(&self, assignment: String) -> Result<Timer, LumennaError> {
         self.lumenna.pause_timer(&assignment)
-    }
-
-    /// The timer as it is now, said: what it runs on, how long so far and how much of its
-    /// planned length is left, else what a press of its control would start.
-    pub fn timer_now(&self) -> Result<Timer, LumennaError> {
-        self.lumenna.timer_now(None)
     }
 
     /// Stops a sitting's timer, logging `minutes` if given.

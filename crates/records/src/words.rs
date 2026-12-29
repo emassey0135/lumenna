@@ -418,12 +418,6 @@ pub fn reminders_for(name: &str) -> String {
 /// What Lumenna is, in one line: the About box, the store's listing, the desktop entry's comment.
 pub const DESCRIPTION: &str = env!("LUMENNA_DESCRIPTION");
 
-/// What Lumenna is, in one line (`DESCRIPTION`).
-#[must_use]
-pub fn app_description() -> String {
-    DESCRIPTION.to_owned()
-}
-
 /// What About says, in one line: its name and version, then what it is.
 #[must_use]
 pub fn about_line() -> String {
@@ -605,12 +599,6 @@ pub fn menu_of(name: &str) -> String {
 #[must_use]
 pub fn press_to_add(key: &str) -> String {
     format!("Press {key} to add one.")
-}
-
-/// What an empty list that can be filtered says: "Press a to add one, or slash to filter now."
-#[must_use]
-pub fn press_to_add_or_filter(key: &str, filter: &str) -> String {
-    format!("Press {key} to add one, or {filter} to filter now.")
 }
 
 /// What an empty list of devices says: "Press p to pair one."

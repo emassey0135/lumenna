@@ -301,7 +301,6 @@ impl Rows {
                     due_time: row.due_time.map(time_text),
                     ends: None,
                     value: row.value.clone(),
-                    hint: row.hint.clone(),
                     priority: row.priority,
                     swatch: None,
                     emoji: None,
@@ -405,9 +404,6 @@ pub struct RowView {
     /// What else the row says, after when it is due: a task's priority, a project's count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
-    /// What can be done here, for a client with somewhere to put a hint.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
     /// A task's priority, 1 to 3, when it has one above none: what its value says in words,
     /// for a face, a colour or a voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]

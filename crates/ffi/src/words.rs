@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use boltffi::export;
 use lumenna_records::reminders::ReminderView;
-use lumenna_records::places::{Place, SidebarEntry, SidebarGroup, SidebarKind};
+use lumenna_records::places::{Place, SidebarEntry, SidebarKind};
 use lumenna_app::glance::GlanceEntry;
 use lumenna_records::glance::GlanceTimer;
 use lumenna_records::controls::TimerControl;
@@ -13,7 +13,7 @@ use lumenna_app::Capitals;
 use lumenna_app::{ActingOn, ShellEvent};
 use lumenna_app::arrangement::{Arrangement, WatchKind};
 use lumenna_app::speech::Line;
-use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown, DialogShown};
+use lumenna_app::dialog::{ControlMove, ControlSends, ControlShown};
 use lumenna_app::hotkeys::HotKind;
 use lumenna_app::words::{self as w, ShellWords, ThisDevice};
 use lumenna_app::keys::{MenuGroup, MenuItem};
@@ -46,18 +46,6 @@ pub fn reminder_line(reminder: ReminderView, locale: Arc<dyn crate::Locale>) -> 
 #[export]
 pub fn sidebar_key(kind: SidebarKind) -> String {
     lumenna_records::places::SidebarEntry::key_of(&kind)
-}
-
-/// How many places a sidebar group holds, in words: "no projects", "1 label".
-#[export]
-pub fn group_count(group: SidebarGroup, count: u32) -> String {
-    group.count(count as usize)
-}
-
-/// What a sidebar group's own list says with nothing in it: "No labels.".
-#[export]
-pub fn group_empty(group: SidebarGroup) -> String {
-    group.empty()
 }
 
 /// What a place is called before the app has shown it.
@@ -129,14 +117,6 @@ pub fn fold_state(expanded: bool) -> String {
     lumenna_records::words::fold_state(expanded)
 }
 
-/// How deep a row sits, as said where it changes from the row before: "level 2" for `depth` 1.
-/// For a shell that lists part of a tree on its own (BTSpeak's projects, labels and filters, one
-/// heading's places to a screen), whose levels count from that part.
-#[export]
-pub fn level_words(depth: u32) -> String {
-    lumenna_records::words::level(depth)
-}
-
 /// The letter each of a menu's items shows, empty for one with none.
 #[export]
 pub fn menu_shortcuts(items: Vec<MenuShortcut>) -> Vec<String> {
@@ -185,13 +165,6 @@ pub fn duration_words(minutes: u32) -> String {
 #[export]
 pub fn hotkey_name(kind: HotKind, sentence: bool) -> String {
     kind.name(sentence)
-}
-
-/// The letter a shortcut from anywhere takes until the person changes it, with the platform's
-/// own modifiers (Control-Command on the Mac).
-#[export]
-pub fn hotkey_letter(kind: HotKind) -> String {
-    kind.letter().to_string()
 }
 
 /// The entry of a glance timeline to show at `now` (RFC 3339): the last whose moment has come,
@@ -246,13 +219,6 @@ pub fn timer_control_value(control: TimerControl, now: String) -> String {
     lumenna_app::glance::control_value(&control, now)
 }
 
-/// How long a timer counting from `counting_from` has run at `now`, said.
-#[export]
-pub fn glance_logged(counting_from: String, now: String) -> Option<String> {
-    let now = now.parse().unwrap_or_else(|_| jiff::Timestamp::now());
-    lumenna_app::glance::logged(&counting_from, now)
-}
-
 /// Where the level changes among rows shown at `depths`, in order: "level 2", or empty where it
 /// does not. For a list a shell narrows or cuts out itself, so no shell counts levels.
 #[export]
@@ -282,12 +248,6 @@ pub fn menu_of(name: String) -> String {
 #[export]
 pub fn press_to_add(key: String) -> String {
     lumenna_records::words::press_to_add(&key)
-}
-
-/// What an empty list that can be filtered says of its keys.
-#[export]
-pub fn press_to_add_or_filter(key: String, filter: String) -> String {
-    lumenna_records::words::press_to_add_or_filter(&key, &filter)
 }
 
 /// What an empty list of devices says of the key that pairs one.
@@ -633,13 +593,6 @@ pub fn block_field_value(fields: BlockFields, date: String, key: String) -> Stri
 #[export]
 pub fn control_holds(control: ControlShown) -> String {
     lumenna_app::dialog::holds(&control)
-}
-
-/// The control whose value the button `key` of `dialog` sends, by its key, for pressing it with that
-/// value; none for a button that sends no control's (`dialog::takes`).
-#[export]
-pub fn button_takes(dialog: DialogShown, key: String) -> Option<String> {
-    lumenna_app::dialog::takes(&dialog, &key)
 }
 
 /// What a key of the shared table (`id`) runs on a row offering `offered`, in short: the action

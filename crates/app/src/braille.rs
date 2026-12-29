@@ -754,8 +754,8 @@ impl Lumenna {
     fn due_letter(&self, letter: &str, pressed: RowPressed, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(id) = model.due_held.key.clone().filter(|_| pressed == RowPressed::InHand) {
             let which = DUE_LETTERS.iter().find(|(_, lettered)| *lettered == letter).map(|(which, _)| *which);
-            if let Some(event) = which.and_then(|button| DueEvent::pressed(&id, button)) {
-                return self.due(event, model);
+            if let Some(button) = which {
+                return self.due(DueEvent::Press { id, button: button.to_owned() }, model);
             }
         }
         if let Some(id) = ["undo", "redo"].iter().find(|id| command_letter(id) == Some(letter)) {

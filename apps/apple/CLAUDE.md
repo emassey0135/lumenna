@@ -248,7 +248,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   ordinary notification that rings on for nothing. A timer starting, pausing or stopping is a
   write, so `Core.changed` re-arms it; the Timer control's press in the widget extension, the app
   perhaps not running, arms what the press left itself (`Reminders.arm`). No Apple app fills the app's due list (`DueEvent::Look`), the system holding the
-  reminders, so `DueEvent::Replan(id)`, `Press` and `LookBack`, for that list, are never sent: a
+  reminders, so `DueEvent::Press` and `LookBack`, for that list, are never sent: a
   notification's button is answered through `Device` (`ReminderResponder`). A reminder's block is the
   app's `ShowBlock` on every Apple app.
 - **The day's own actions** (`Plan.actions`) are a Day Actions menu button after the day's
@@ -315,9 +315,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   before `RootTabs`. **Something must be first responder** or the chain is empty and the
   Task and Day menus reach nothing: each screen with commands calls `takeKeyboardCommands`
   as it appears, unless text is being edited. ⌘Z in a field with typing to undo undoes
-  the typing. Row commands act on the row with keyboard focus, else VoiceOver's (found
-  through its containers when VoiceOver's element is not a view, as the iPad's is:
-  `UIAccessibility.voiceOverView`), Today's rows as any list's, else on the task open beside the
+  the typing. Row commands act on the row with keyboard focus, else VoiceOver's, Today's rows as any list's, else on the task open beside the
   list, where the list holds no row (`IPadRoot.runOnTask`); the task open beside a list answers
   them itself while focus is in it (`ActingOn.details`). An item is named by
   `ViewModel.commands`, or `DetailsView.commands` for the open task (`UICommand.named(by:)`), and
@@ -325,8 +323,8 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   Task there (a project, a label), else in Tasks, and Filter Tasks (⌘F) goes to its filter the
   same way. **A place still being opened counts as shown**
   (`TaskListViewController.inFront(offering:)`): judged by the window alone, a key pressed as a
-  project slid in left it for Tasks. **Every command is the core's by its id** (`Event::Key`, and
-  `DetailsEvent::Key` for the task the details show: "mark-done", "put-in-block", "plan-day"),
+  project slid in left it for Tasks. **Every command is the core's by its id** (`Event::KeyOn`, with
+  `ActingOn::Details` for the task the details show: "mark-done", "put-in-block", "plan-day"),
   on every Apple app, a row's tap and Return ("open") and the Mac's menus included: what an id
   runs, and why a row has none, are the core's, so no app keeps a list of action kinds. **On the
   Mac a command goes where focus is** (`MainWindowController.actingOn`, from the window's first
@@ -363,8 +361,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   (`backupFailed`), the watch's sync `phoneSync`, pairing's question `PairingView.matching`
   whole. The sidebar's folding and levels are its entries' (`hidden`, `expanded`, `level`), a
   pick's its lines', a count `choiceCount`. A widget's moment now is `glanceCurrent`;
-  `glance_logged` is for a widget redrawn by hand, which WidgetKit's is not: it takes every
-  moment at once, and a timer counts by itself. A countdown's words change each minute, so
+  WidgetKit takes every moment at once, and a timer counts by itself. A countdown's words change each minute, so
   `GlanceWidgets.counted` gives each `glanceRedrawAt` a moment of its own ("The widgets"). What stays a literal is what
   App Intents and WidgetKit read at build time, held to the core by tests: intents
   (`AssistantIntentTests`, parameters' titles too), entities and the Open intents

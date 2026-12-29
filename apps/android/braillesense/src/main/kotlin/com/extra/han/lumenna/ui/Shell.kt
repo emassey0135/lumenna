@@ -255,9 +255,6 @@ class Shell(
     /** Something the app said: said with the next change, or at once if nothing moves. */
     fun announce(text: String) = ui.announce(text)
 
-    /** What is on the screen for a sighted helper: the line in front. */
-    fun currentText(): String = ui.frame?.rendered?.speech.orEmpty()
-
     /** A reminder's notification opened on a task. */
     fun openTask(id: String) = openDetails(id)
 
@@ -1054,7 +1051,7 @@ class Shell(
                 }
             }
             Row(due.id, due.text, open = if (buttons.isNotEmpty()) ({ ui.menu(buttons) }) else null, actions = buttons,
-                delete = { send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Dismiss(due.id))) })
+                delete = { send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Press(due.id, "dismiss"))) })
         }
         return list("due", appWords.remindersDue, rows, model.dueHeld.focus, appWords.braille.nothingDue, side = Side.DUE)
     }

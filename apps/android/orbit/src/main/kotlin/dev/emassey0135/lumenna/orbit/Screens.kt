@@ -361,7 +361,7 @@ class DueScreen : AppList() {
     override fun letter(letter: String): Boolean {
         val row = currentRow ?: return false
         if (letter == "d") {
-            host.send(ShellEvent.Due(DueEvent.Dismiss(row.key)))
+            host.send(ShellEvent.Due(DueEvent.Press(row.key, "dismiss")))
             return true
         }
         val command = buttonCommands(row.key).firstOrNull { it.letter == letter } ?: return false

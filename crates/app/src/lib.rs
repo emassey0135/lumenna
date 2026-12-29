@@ -740,7 +740,7 @@ impl Lumenna {
             _ if let Some(ActingOn::Held(side, _)) = &on => model.acting = Some(*side),
             Event::Hold(side, _) => model.acting = Some(*side),
             // A reminder's button acts from the reminders due: what takes its place lands there.
-            Event::Due(DueEvent::Dismiss(id) | DueEvent::Snooze(id) | DueEvent::Carry(id) | DueEvent::Press { id, .. }) => {
+            Event::Due(DueEvent::Press { id, .. }) => {
                 model.acting = Some(Side::Due);
                 let keys = model.side_keys(Side::Due);
                 model.due_held.hold(id, &keys);

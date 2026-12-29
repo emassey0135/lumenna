@@ -380,7 +380,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   and whether it is `enabled` now. Every one not the shell's runs as `Event::Key(id)`, so no shell
   hand-picks a toolbar: a desktop or a phone draws them as its buttons, a braille device lists
   them on its screen's menu after the row's actions. Their group is named `ShellWords::screen_actions`
-  ("Commands"), an overflow menu `more_options`, and About's line is `ShellWords::about`.
+  ("Commands"), and About's line is `ShellWords::about`.
   `Key("what-now")` goes to Today from any place and asks, as the launch shortcut does.
 - **Home is for a shell without a sidebar or tabs** (`Event::Home`, `Key("home")`,
   `ViewModel::home`, `HomeView`): a braille device opens on it, and Emacs may. It is the places
@@ -455,7 +455,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **A reminder due carries its buttons in order** (`Due::buttons`, each with its braille `letter`),
   and a button pressed holds
   the next reminder (`Side::Due`, `ViewModel::due_held`). An overrun's Replan is
-  `DueEvent::Replan(id)` for one the app's list holds, and `DueEvent::ReplanFiring { key,
+  the button's press for one the app's list holds, and `DueEvent::ReplanFiring { key,
   occurrence }` for one the platform gave itself (`Device::deliver_reminders`, the system's
   notification): today, Replan from Now open, the warning dismissed once something is replanned.
   An overrun never sends `ProposalEvent::Replan`. A reminder dealt with elsewhere leaves the list
@@ -525,9 +525,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   its button (both held by `screen_actions`' tests).
 - **What a shell that speaks for itself needs is the core's** (`lumenna_app::screen`,
   `Turn::described`, `App::screen_view`): what is shown (a list with its name, the row in hand's
-  line, its place, "3 of 12", and its actions with their letters; a question with its prompt,
-  typed text, buttons; a form's name) and what changed since the turn before (`ScreenChange`:
-  entered, a move only when `landing` rose, a question asked, a refusal). A refusal also marked
+  line, its place, "3 of 12", and its actions with their letters; a question or a form, which
+  the dialog describes) and what changed since the turn before (`ScreenChange`: entered, a move only when `landing` rose, a question asked, a refusal). A refusal also marked
   on `Announce::refusal`, so a shell can mark it apart from what else is said. **A form or a
   dialog comes as its controls in tab order** (`lumenna_app::dialog`, `DialogShown`): the one the
   app has open is `ScreenView::dialog` (a question, the block form, quick add), and the two a shell
@@ -538,8 +537,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   and what it sends (`ControlSends`). A shell builds no event for a control: it hands
   `control_event(sends, value, how)` what the person did (`ControlMove`: typed, set, pressed) and
   sends what comes back; a button that sends what a line or a list holds (`Answer`, `Pick`,
-  `QuickAdd`) is pressed with that control's value, which `dialog::takes` names (`button_takes`
-  over the FFI); what a control holds, as it is sent, is `dialog::holds` (`control_holds`). Escape is the dialog's `cancel`. A form asked
+  `QuickAdd`) is pressed with that control's value, which `dialog::takes` names; what a control
+  holds, as it is sent, is `dialog::holds` (`control_holds`). Escape is the dialog's `cancel`. A form asked
   for by a question (`Question::Form`, a task's Edit) is the task form, closing the question as it
   saves or cancels. What a dialog's button leaves to the shell (a file to pick, a backup into the
   folder, pairing, a folder setting) is `ControlSends::Shell(id)`.

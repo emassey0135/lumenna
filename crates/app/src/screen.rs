@@ -8,12 +8,12 @@
 //! over the FFI) rather than on the view model: what a row's line says is in this device's clock.
 //! Names are in sentence case: a braille device's capitals cost a cell.
 
-use lumenna_records::{Offered, Question};
+use lumenna_records::Offered;
 
 use crate::dialog::DialogShown;
 use crate::lines::Lines;
 use crate::speech::Line;
-use crate::{Asking, Side, ViewModel, braille};
+use crate::{Side, ViewModel, braille};
 
 /// What is shown now, and what changed since the turn before.
 #[boltffi::data]
@@ -33,14 +33,15 @@ pub struct ScreenView {
 /// What is on the screen, the topmost of it.
 #[boltffi::data]
 #[derive(Debug, Clone, Default, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Shown {
     /// Nothing yet: the store has not arrived.
     #[default]
     Nothing,
     /// A list: a place's, the day, a reminder list, the devices.
     List(ListShown),
-    /// A question open over a list.
-    Question(QuestionShown),
+    /// A question open over a list, which the dialog describes ([`ScreenView::dialog`]).
+    Question,
     /// A screen the shell draws from the view: quick add, the block form, a proposal, settings.
     /// `name` is what it is called.
     Other {
@@ -99,38 +100,6 @@ pub struct ActionShown {
     pub letter: String,
 }
 
-/// A question open: what to read and what can be pressed.
-#[boltffi::data]
-#[derive(Debug, Clone, PartialEq)]
-pub struct QuestionShown {
-    /// Which question this is, from one: a new number is a new question, the same one still open.
-    pub number: u32,
-    /// What is asked, its parts joined: a title, what it takes, a field's name.
-    pub prompt: String,
-    /// What is typed: a line refused stays as typed.
-    pub typed: String,
-    /// Why the last answer was refused, if it was.
-    pub refusal: Option<String>,
-    /// What can be pressed, in order: `yes` and `cancel`, or a choice's own id, with its name.
-    pub buttons: Vec<ButtonShown>,
-    /// What the question offers to pick from, by the core's lines.
-    pub choices: Vec<Line>,
-    /// Whether it asks for a line of text.
-    pub line: bool,
-    /// Whether it is the shell's own form (a task's or block's), which it draws itself.
-    pub form: bool,
-}
-
-/// One button of a question.
-#[boltffi::data]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ButtonShown {
-    /// `yes`, `cancel`, or a choice's id.
-    pub id: String,
-    /// Its name.
-    pub title: String,
-}
-
 /// What changed since the last turn.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq)]
@@ -144,8 +113,8 @@ pub enum ScreenChange {
     },
     /// The app moved the row in hand: only when `landing` rose, never for the person's own move.
     Moved(RowShown),
-    /// A question opened, or a new one in its place.
-    Asked(QuestionShown),
+    /// A question opened, or a new one in its place, which the dialog describes.
+    Asked,
     /// Something was refused: a letter a row lacks, an answer the question will not take.
     Refused {
         /// Why, in the core's words.
@@ -326,48 +295,6 @@ fn beneath(view: &ViewModel, lines: &Lines) -> Shown {
     other(&view.title)
 }
 
-fn question(asking: &Asking, lines: &Lines) -> QuestionShown {
-    let cancel = || ButtonShown { id: "cancel".to_owned(), title: lumenna_records::words::cancel(true) };
-    let yes = |title: &str| ButtonShown { id: "yes".to_owned(), title: title.to_owned() };
-    let typed = |initial: &str| asking.typed.clone().unwrap_or_else(|| initial.to_owned());
-    let mut shown = QuestionShown {
-        number: asking.number,
-        prompt: String::new(),
-        typed: String::new(),
-        refusal: asking.refusal.clone(),
-        buttons: Vec::new(),
-        choices: lines.choices.clone(),
-        line: false,
-        form: false,
-    };
-    match &asking.question {
-        Question::Immediate => {}
-        Question::Form => {
-            shown.prompt = asking.action.as_ref().map_or_else(String::new, |action| if action.sentence.is_empty() { action.title.clone() } else { action.sentence.clone() });
-            shown.form = true;
-        }
-        Question::Confirm { title, message, yes: button } => {
-            shown.prompt = prompt(&[title, message]);
-            shown.buttons = vec![cancel(), yes(button)];
-        }
-        Question::Text { title, label, initial, hint, yes: button, .. } => {
-            shown.prompt = prompt(&[title, hint, label]);
-            shown.typed = typed(initial);
-            shown.line = true;
-            shown.buttons = vec![yes(button), cancel()];
-        }
-        Question::Pick { title, yes: button, .. } => {
-            shown.prompt = title.clone();
-            shown.buttons = vec![yes(button), cancel()];
-        }
-        Question::Choose { title, message, answers } => {
-            shown.prompt = prompt(&[title, message]);
-            shown.buttons = answers.iter().map(|answer| ButtonShown { id: answer.id.clone(), title: answer.title.clone() }).chain([cancel()]).collect();
-        }
-    }
-    shown
-}
-
 /// What is on the screen now: a question if one is open, else what it stands over.
 #[must_use]
 pub fn shown(view: &ViewModel, lines: &Lines) -> Shown {
@@ -375,7 +302,7 @@ pub fn shown(view: &ViewModel, lines: &Lines) -> Shown {
         return Shown::Nothing;
     }
     match &view.asking {
-        Some(asking) => Shown::Question(question(asking, lines)),
+        Some(_) => Shown::Question,
         None => beneath(view, lines),
     }
 }
@@ -417,7 +344,7 @@ pub fn screen_view(before: Option<&ViewModel>, view: &ViewModel, lines: &Lines, 
         let name = match &under {
             Shown::List(list) => list.name.clone(),
             Shown::Other { name } => name.clone(),
-            Shown::Question(_) | Shown::Nothing => String::new(),
+            Shown::Question | Shown::Nothing => String::new(),
         };
         changes.push(ScreenChange::Entered { name, row: row_in_hand(&under) });
     } else if let Some(before) = before
@@ -434,7 +361,7 @@ pub fn screen_view(before: Option<&ViewModel>, view: &ViewModel, lines: &Lines, 
     if let Some(asking) = &view.asking
         && before.and_then(|before| before.asking.as_ref()).is_none_or(|was| was.number != asking.number)
     {
-        changes.push(ScreenChange::Asked(question(asking, lines)));
+        changes.push(ScreenChange::Asked);
     }
     for reason in refusals {
         changes.push(ScreenChange::Refused { reason: reason.clone(), said: true });

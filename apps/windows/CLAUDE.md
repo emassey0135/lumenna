@@ -290,7 +290,7 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   says it and deals with the reminder on every device. One dealt with elsewhere is taken away at the
   next look (`Device::reminders_dealt_with`), off the screen and out of the notification centre.
   An overrun's Replan is `DueEvent::ReplanFiring`, naming the firing as the device delivered it
-  (not `DueEvent::Replan`, which works on the reminders the app looked for itself): the app opens
+  (not `DueEvent::Press`, which works on the reminders the app looked for itself): the app opens
   Today with Replan from Now and dismisses the warning once something is replanned. Tests can read a shown toast's XML from the
   notification history but cannot press its buttons, so what each button does is checked by
   hand.

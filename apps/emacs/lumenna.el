@@ -794,15 +794,6 @@ list."
          (lumenna--redraw))
         (lumenna--source (lumenna--draw-listing (funcall lumenna--source)))))
 
-(defun lumenna-refresh-all ()
-  "Redraw every Lumenna buffer that is not one of the app's screens."
-  (dolist (buffer (buffer-list))
-    (with-current-buffer buffer
-      (when (and lumenna--source (derived-mode-p 'lumenna-list-mode))
-        (condition-case err
-            (lumenna-refresh)
-          (user-error (message "%s" (cadr err))))))))
-
 (defvar-local lumenna--activate nil
   "What RET does: a function of the row at point.")
 

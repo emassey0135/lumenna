@@ -345,7 +345,6 @@ mod tests {
             due_time: None,
             ends: None,
             value: value.map(str::to_owned),
-            hint: None,
             priority: None,
             swatch: None,
             // Every row here wears one, so every line below is seen to leave it out.

@@ -136,8 +136,6 @@ pub struct ShellWords {
     pub back_up_here: String,
     /// What the open dialog of an import opens with: "Import".
     pub import: String,
-    /// Where an export's kind is chosen: "Export As".
-    pub export_as: String,
     /// What adds the completion to the line: "Add to the Line".
     pub add_to_line: String,
     /// The editing a platform's Edit menu offers: "Cut".
@@ -172,8 +170,6 @@ pub struct ShellWords {
     pub completions: String,
     /// A pick's list, where it is named apart from its question: "Choices".
     pub choices: String,
-    /// An overflow menu, a menu of what does not fit beside the rest: "More Options".
-    pub more_options: String,
     /// A screen's own actions as a group (`ViewModel::screen_actions`), where a toolbar, a row of
     /// buttons or a menu of them is named: "Commands".
     pub screen_actions: String,
@@ -444,8 +440,6 @@ pub struct ShellWords {
 pub struct BrailleWords {
     /// The main menu's name: "Main menu".
     pub main_menu: String,
-    /// A row's menu of its actions: "Actions".
-    pub actions_menu: String,
     /// A key help's name: "Key help".
     pub key_help: String,
     /// Its heading over what the rows shown offer: "A row's actions".
@@ -895,7 +889,6 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         hotkeys: hotkey_words(),
         braille: BrailleWords {
             main_menu: c("Main Menu"),
-            actions_menu: c("Actions"),
             key_help: c("Key Help"),
             row_actions: c("A Row's Actions"),
             letter_alone: c("A Letter by Itself"),
@@ -918,7 +911,6 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         back: c("Back"),
         back_up_here: c("Back Up Here"),
         import: c("Import"),
-        export_as: c("Export As"),
         add_to_line: core::add_to_line(sentence),
         cut: c("Cut"),
         copy: c("Copy"),
@@ -937,7 +929,6 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         completions: core::completions(sentence),
         choices: c("Choices"),
         more: c("More"),
-        more_options: c("More Options"),
         screen_actions: c("Commands"),
         about: core::about_line(),
         about_lines: core::about_lines(),

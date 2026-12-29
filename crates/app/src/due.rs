@@ -32,26 +32,16 @@ pub enum DueEvent {
     /// what a list of reminders due looks at as it opens.
     LookBack,
     /// One of a reminder's buttons pressed, by the reminder's `id` and the button's (`DueButton::id`):
-    /// `carry`, `replan`, `stop`, `low`, `dismiss` or `snooze`, as the events of those names. A shell hands a
-    /// button back this way, never choosing the event itself.
+    /// `carry` (the work a block left short goes on to its next block), `replan` (Replan from Now opens
+    /// for an overrun, whose warning is dismissed once something is replanned), `stop` (the timer whose
+    /// sitting's planned length ran out), `low` (the person is low today), `dismiss` or `snooze`. All but
+    /// `replan` dismiss the reminder with it, or put it off, on every device.
     Press {
         /// The reminder, `Due::id`.
         id: String,
         /// The button, `DueButton::id`.
         button: String,
     },
-    /// Dismiss one, on every device.
-    Dismiss(String),
-    /// Snooze one for the core's ten minutes.
-    Snooze(String),
-    /// Carry the work a block left short on to its next block, and dismiss the reminder.
-    Carry(String),
-    /// Stop the timer whose sitting's planned length ran out, and dismiss the reminder.
-    Stop(String),
-    /// Say the person is low today, answering the day's energy check-in, and dismiss it.
-    Low(String),
-    /// Open Replan from Now for an overrun; the warning is dismissed once something is replanned.
-    Replan(String),
     /// Open Replan from Now for an overrun the platform gave itself (`Device::deliver_reminders`,
     /// the system's notification), which this app's list may never have held: the firing it is,
     /// a `DueReminder`'s `key` and `occurrence`, is dismissed once something is replanned. What
@@ -71,24 +61,6 @@ pub const BUTTONS: &[&str] = &["carry", "replan", "stop", "low", "dismiss", "sno
 /// How far back a list of reminders due looks as it opens (`DueEvent::LookBack`).
 pub const LOOK_BACK_HOURS: i64 = 24;
 
-impl DueEvent {
-    /// The event a reminder's button `button` is, for the reminder `id`; none for a button the
-    /// core has not.
-    #[must_use]
-    pub fn pressed(id: &str, button: &str) -> Option<DueEvent> {
-        let id = id.to_owned();
-        match button {
-            "carry" => Some(DueEvent::Carry(id)),
-            "replan" => Some(DueEvent::Replan(id)),
-            "stop" => Some(DueEvent::Stop(id)),
-            "low" => Some(DueEvent::Low(id)),
-            "dismiss" => Some(DueEvent::Dismiss(id)),
-            "snooze" => Some(DueEvent::Snooze(id)),
-            _ => None,
-        }
-    }
-}
-
 /// One reminder due, as listed.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,33 +71,14 @@ pub struct Due {
     pub title: String,
     /// The whole message.
     pub text: String,
-    /// The core's Dismiss.
-    pub dismiss: String,
-    /// The core's Snooze, but for a summary of what was missed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snooze: Option<String>,
-    /// At a block's end with work left short: the core's Carry Forward.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub carry: Option<String>,
-    /// When a block's work outruns its time: the core's Replan.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub replan: Option<String>,
-    /// When a sitting's planned length ran out with its timer running: the core's Stop Timer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stop: Option<String>,
-    /// The sitting Stop Timer stops.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sitting: Option<String>,
-    /// The day's energy check-in: the core's I'm Low Today.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub low: Option<String>,
     /// What carrying forward carries: `<series>@<date>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<String>,
     /// What dismissing it dismisses: itself, or for a summary, everything missed.
     pub firings: Vec<DueReminder>,
     /// Its buttons, in the order every platform shows them: what it offers of its own (Carry
-    /// Forward, Replan, Stop Timer) first, then Dismiss and Snooze. Each is handed back as its `DueEvent`.
+    /// Forward, Replan, Stop Timer) first, then Dismiss and Snooze, but for a summary of what was missed.
+    /// Each is handed back by its id (`DueEvent::Press`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<DueButton>,
 }
@@ -134,8 +87,7 @@ pub struct Due {
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DueButton {
-    /// Which: `carry`, `replan`, `stop`, `low`, `dismiss`, `snooze`, as `DueEvent::Carry`,
-    /// `Replan`, `Stop`, `Low`, `Dismiss`, `Snooze`.
+    /// Which: `carry`, `replan`, `stop`, `low`, `dismiss` or `snooze`, as `DueEvent::Press` takes it.
     pub id: String,
     /// Its name, the core's, in the shell's capitals.
     pub title: String,
@@ -202,13 +154,6 @@ pub fn arrived(found: &DueReminders) -> Vec<Due> {
             id: format!("missed-{}-{}", first.key, first.occurrence),
             title: "Lumenna".to_owned(),
             text: found.missed_summary.clone(),
-            dismiss: first.dismiss.clone(),
-            snooze: None,
-            carry: None,
-            replan: None,
-            stop: None,
-            sitting: None,
-            low: None,
             block: None,
             firings: found.missed.clone(),
             buttons: buttons(None, None, None, None, &first.dismiss, None),
@@ -219,13 +164,6 @@ pub fn arrived(found: &DueReminders) -> Vec<Due> {
             id: format!("{}-{}", reminder.key, reminder.occurrence),
             title: reminder.title.clone(),
             text: reminder.text.clone(),
-            dismiss: reminder.dismiss.clone(),
-            snooze: (!reminder.snooze.is_empty()).then(|| reminder.snooze.clone()),
-            carry: (!reminder.carry.is_empty()).then(|| reminder.carry.clone()),
-            replan: (!reminder.replan.is_empty()).then(|| reminder.replan.clone()),
-            stop: (!reminder.stop.is_empty()).then(|| reminder.stop.clone()),
-            sitting: (!reminder.sitting.is_empty()).then(|| reminder.sitting.clone()),
-            low: (!reminder.low.is_empty()).then(|| reminder.low.clone()),
             block: Some(format!("{}@{}", reminder.target, reminder.occurrence)),
             firings: vec![reminder.clone()],
             buttons: buttons(
@@ -261,8 +199,8 @@ fn covering(first: (String, Option<String>), then: (String, Option<String>)) -> 
 }
 
 /// Whether the reminder `id` due offers what `has` asks of it.
-fn offers(model: &Screen, id: &str, has: impl Fn(&Due) -> bool) -> bool {
-    model.due.iter().any(|d| d.id == id && has(d))
+fn offers(model: &Screen, id: &str, button: &str) -> bool {
+    model.due.iter().any(|d| d.id == id && d.buttons.iter().any(|b| b.id == button))
 }
 
 /// Why a reminder does not offer `kind`.
@@ -337,6 +275,39 @@ impl Lumenna {
         write(model, HostRequest::AnswerReminder { button: button.to_owned(), firings }, For::Due(item.id)).1
     }
 
+    /// One of a reminder's buttons pressed; one it lacks is refused in the core's words.
+    fn press(&self, id: &str, button: &str, model: &mut Screen) -> Command<Effect, Event> {
+        let has = |button| offers(model, id, button);
+        let lacks = match button {
+            // One held here without Replan refuses it. One this screen never held — the system's
+            // notification, on a platform that schedules them and never looks here — opens Replan all
+            // the same: its button is what was pressed.
+            "replan" => (model.due.iter().any(|d| d.id == id) && !has(button)).then(|| not_offered(ActionKind::Replan)),
+            _ if has(button) || button == "dismiss" => None,
+            "snooze" if has("stop") => Some(lumenna_records::words::time_up_not_snoozed()),
+            "snooze" => Some(lumenna_records::words::snooze_not_offered()),
+            "carry" => Some(not_offered(ActionKind::CarryRest)),
+            "stop" => Some(not_offered(ActionKind::StopTimer)),
+            "low" => Some(not_offered(ActionKind::CheckIn)),
+            // No button of the core's: nothing a reminder offered was pressed.
+            _ => return Command::done(),
+        };
+        if let Some(why) = lacks {
+            return refused(why);
+        }
+        if button != "replan" {
+            return self.deal(id, button, model);
+        }
+        // Today, with Replan from Now open over it. Cancelled, the warning stays; something
+        // replanned, it is dismissed.
+        let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
+        // Only a warning held here is dismissed once something is replanned: the system
+        // dismissed its own as it was pressed.
+        model.replanning =
+            model.due.iter().find(|d| d.id == id).map(|d| d.firings.iter().map(Into::into).collect()).unwrap_or_default();
+        opened
+    }
+
     pub(crate) fn due(&self, event: DueEvent, model: &mut Screen) -> Command<Effect, Event> {
         match event {
             // One look with the host at a time; those asked for meanwhile go as one after it,
@@ -358,37 +329,7 @@ impl Lumenna {
                 let since = now.checked_sub(jiff::SignedDuration::from_hours(LOOK_BACK_HOURS)).unwrap_or(now);
                 self.due(DueEvent::Look { since: since.to_string(), now: Some(now.to_string()) }, model)
             }
-            DueEvent::Press { id, button } => match DueEvent::pressed(&id, &button) {
-                Some(event) => self.due(event, model),
-                // No button of the core's: nothing a reminder offered was pressed.
-                None => Command::done(),
-            },
-            DueEvent::Dismiss(id) => self.deal(&id, "dismiss", model),
-            // A summary of what was missed has no Snooze: refused in the core's words.
-            DueEvent::Snooze(id) if offers(model, &id, |d| d.stop.is_some()) => refused(lumenna_records::words::time_up_not_snoozed()),
-            DueEvent::Snooze(id) if !offers(model, &id, |d| d.snooze.is_some()) => refused(lumenna_records::words::snooze_not_offered()),
-            DueEvent::Snooze(id) => self.deal(&id, "snooze", model),
-            // A reminder without the button refuses it, in the core's words.
-            DueEvent::Carry(id) if !offers(model, &id, |d| d.carry.is_some()) => refused(not_offered(ActionKind::CarryRest)),
-            // One this screen holds without Replan refuses it. One it never held — the system's
-            // notification, on a platform that schedules them and never looks here — opens Replan
-            // all the same: its button is what was pressed.
-            DueEvent::Replan(id) if offers(model, &id, |d| d.replan.is_none()) => refused(not_offered(ActionKind::Replan)),
-            DueEvent::Carry(id) => self.deal(&id, "carry", model),
-            DueEvent::Stop(id) if !offers(model, &id, |d| d.stop.is_some()) => refused(not_offered(ActionKind::StopTimer)),
-            DueEvent::Stop(id) => self.deal(&id, "stop", model),
-            DueEvent::Low(id) if !offers(model, &id, |d| d.low.is_some()) => refused(not_offered(ActionKind::CheckIn)),
-            DueEvent::Low(id) => self.deal(&id, "low", model),
-            // Today, with Replan from Now open over it. Cancelled, the warning stays; something
-            // replanned, it is dismissed.
-            DueEvent::Replan(id) => {
-                let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
-                // Only a warning held here is dismissed once something is replanned: the system
-                // dismissed its own as it was pressed.
-                model.replanning =
-                    model.due.iter().find(|d| d.id == id).map(|d| d.firings.iter().map(Into::into).collect()).unwrap_or_default();
-                opened
-            }
+            DueEvent::Press { id, button } => self.press(&id, &button, model),
             DueEvent::ReplanFiring { key, occurrence } => {
                 let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
                 model.replanning = vec![ReminderFiring { key, occurrence, ..ReminderFiring::default() }];
@@ -437,7 +378,7 @@ impl Lumenna {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTONS, DueEvent, DueReminder, acknowledged, buttons, covering};
+    use super::{BUTTONS, DueReminder, acknowledged, buttons, covering};
 
     fn look(since: &str, now: Option<&str>) -> (String, Option<String>) {
         (since.to_owned(), now.map(str::to_owned))
@@ -488,11 +429,10 @@ mod tests {
     }
 
     #[test]
-    fn every_button_a_reminder_can_have_is_listed_in_its_order_and_is_an_event() {
+    fn every_button_a_reminder_can_have_is_listed_in_its_order() {
         let title = &String::new();
         let every = buttons(Some(title), Some(title), Some(title), Some(title), title, Some(title));
         assert_eq!(every.iter().map(|button| button.id.as_str()).collect::<Vec<_>>(), BUTTONS);
-        assert!(BUTTONS.iter().all(|button| DueEvent::pressed("reminder", button).is_some()));
     }
 
     #[test]
