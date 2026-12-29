@@ -139,6 +139,16 @@ fn a_fields_name_is_completed_then_what_it_has_said() {
     }
     let said = complete("client=a", 8, Syntax::QuickAdd, &known);
     assert_eq!((said.candidates[0].label.as_str(), said.announcement.as_str()), ("Client Acme", "1 completion, Client Acme"));
+
+    // What it says may hold an equals sign: only the first ends its name.
+    let mut snapshot = store();
+    let task = snapshot.tasks.values_mut().next().unwrap();
+    task.custom.set("Client", Some("https://a.com/?q=1".to_owned()));
+    let known = Known::from_snapshot(&snapshot);
+    for typed in ["client=https://a.com/?q=", "client=\"https://a.com/?q="] {
+        let found = complete(typed, typed.len(), Syntax::QuickAdd, &known);
+        assert_eq!(found.candidates.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Client https://a.com/?q=1"], "{typed}");
+    }
 }
 
 proptest! {

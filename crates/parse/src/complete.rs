@@ -172,7 +172,7 @@ fn field_texts(text: &str, cursor: usize, tokens: &[crate::words::Word], syntax:
         .take_while(|word| word.start < cursor)
         .filter_map(|word| Some((word.start, field_at(text, word.start, &known.fields, syntax == Syntax::Filter)?)))
         .find(|(_, field)| field.known && cursor <= field.end)?;
-    let typed = text.get(start..cursor)?.rsplit_once('=')?.1.trim_start_matches('"').to_lowercase();
+    let typed = text.get(start..cursor)?.split_once('=')?.1.trim_start_matches('"').to_lowercase();
     let (name, texts) = known.fields.iter().find(|(name, _)| lumenna_core::custom::folded(name) == lumenna_core::custom::folded(&field.name))?;
     let candidates: Vec<Candidate> = texts
         .iter()
