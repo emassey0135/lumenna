@@ -80,7 +80,9 @@ def follow(session: Session, row=None) -> str:
     # Each answer either closes what was open or opens the next; a bound in case one does not.
     for _ in range(100):
         view = session.view()
-        if view.asking is not None:
+        if session.opening:
+            said.append(session.open_outside())
+        elif view.asking is not None:
             said.append(ask(session, view.asking, row))
         elif view.block_form is not None:
             import day  # here: day imports this module

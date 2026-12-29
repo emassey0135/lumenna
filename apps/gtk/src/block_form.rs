@@ -5,7 +5,8 @@
 //! sends are the app's: each field typed or chosen goes to it (`BlockEvent::Field`), and the
 //! fields are refilled from what it says — the three flags when the kind changes, Starts at when
 //! a new block's day does — the one being typed in once the app is still (`fields`). A
-//! field the form does not show now (Until while nothing repeats) is hidden, not removed.
+//! field the form does not show now (Until while nothing repeats, Starts at while it is all day) is
+//! hidden, not removed.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,7 +22,9 @@ use crate::fields::{Control, Filling};
 use crate::prompts;
 use crate::window::App;
 
-/// Each field's mnemonic, none used twice in the form nor by its Save button.
+/// Each field's mnemonic, none used twice by fields shown together nor by the Save button: how long
+/// it lasts in minutes and in days are never both shown, nor are the time to get there and the time
+/// for it each day.
 fn mnemonic(key: &str) -> char {
     match key {
         "title" => 'm',
@@ -34,6 +37,11 @@ fn mnemonic(key: &str) -> char {
         "anchored" => 'w',
         "repeat" => 'R',
         "until" => 'U',
+        "all_day" => 's',
+        "days" => 'L',
+        "day_minutes" | "travel_minutes" => 'i',
+        "location" => 'P',
+        "link" => 'j',
         "min_minutes" => 'e',
         "task_filter" => 'f',
         "colour" => 'C',
@@ -105,8 +113,13 @@ pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
 fn fill(open: &Rc<Open>, view: &BlockFormView, refusals: u32, still: bool) -> bool {
     open.filling.set(true);
     let filling = Filling::new(still);
+    let shows = |key: &str| view.fields.iter().any(|field| field.key == key);
+    // A field about to go with focus in it (its length in minutes, as it is made all day by its
+    // mnemonic) leaves focus to the next one shown, which GTK would leave nowhere.
+    let going = open.fields.iter().find(|(key, (control, _))| !shows(key) && prompts::within(&control.widget()));
+    let going = going.map(|(key, _)| key.clone());
     for (key, (control, with)) in &open.fields {
-        let shown = view.fields.iter().any(|field| &field.key == key);
+        let shown = shows(key);
         control.widget().set_visible(shown);
         for widget in with {
             widget.set_visible(shown);
@@ -118,6 +131,12 @@ fn fill(open: &Rc<Open>, view: &BlockFormView, refusals: u32, still: bool) -> bo
             control.widget().update_property(&[gtk::accessible::Property::Description(&described(field))]);
         }
         filling.write(control, &view.value(key));
+    }
+    if let Some(gone) = going {
+        let after = lumenna_records::block_form().into_iter().map(|field| field.key).skip_while(|key| *key != gone);
+        if let Some((control, _)) = after.into_iter().filter(|key| shows(key)).find_map(|key| open.fields.get(&key)) {
+            control.widget().grab_focus();
+        }
     }
     open.filling.set(false);
     // Each refusal is told once, the same words again too, and the form stays with what was typed
@@ -150,15 +169,15 @@ fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
     for described in form.iter().filter(|field| (field.key != "date" || adding) && (!once || field.one_day)) {
         let key = described.key.clone();
         let mut with: Vec<gtk::Widget> = Vec::new();
-        let control = Rc::new(match key.as_str() {
+        let control = Rc::new(match described.kind {
             // The kind, the colour, its hours for energy: one of the core's options.
-            _ if described.kind == FieldKind::Choice => Control::choice(&described.options),
-            "accepts_tasks" | "counts_capacity" | "anchored" => {
+            FieldKind::Choice => Control::choice(&described.options),
+            FieldKind::Toggle => {
                 let check = prompts::check(&marked(&key, &described.label));
                 check.set_margin_top(4);
                 Control::Flag(check)
             }
-            "notes" => Control::Notes(gtk::TextView::builder().accepts_tab(false).wrap_mode(gtk::WrapMode::WordChar).build()),
+            FieldKind::Lines => Control::Notes(gtk::TextView::builder().accepts_tab(false).wrap_mode(gtk::WrapMode::WordChar).build()),
             _ => Control::Line(gtk::Entry::builder().activates_default(true).build()),
         });
         let widget = control.widget();

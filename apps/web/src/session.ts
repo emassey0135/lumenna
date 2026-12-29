@@ -276,6 +276,20 @@ async function landSide(within: () => HTMLElement | null, row: () => HTMLElement
 /** What was said last: each turn's words wait for those of the turn before. */
 let speaking: Promise<void> = Promise.resolve();
 
+/** Opens `address` beside this tab, which stays on the store; a number to call goes to whatever the
+ * system calls with, which leaves the page where it is. Whether the browser let it: the press that
+ * asked is a moment old by now, which browsers allow, but a setting may block it. */
+function openOutside(address: string): boolean {
+  if (!/^https?:/i.test(address)) {
+    window.location.href = address;
+    return true;
+  }
+  const tab = window.open(address, "_blank");
+  // What it shows is not Lumenna's, so it is given no way back to this page.
+  if (tab) tab.opener = null;
+  return tab !== null;
+}
+
 /** Applies a turn: draws it, saves its files, shows its notifications, lands focus if the app
  * moved it, then says what it says, after focus so the move does not cut it off, and after what
  * the turn before says, which may still be landing. A turn older
@@ -288,6 +302,7 @@ function apply(turn: Said, early = false): Promise<void> {
   for (const notice of turn.notices) notify(notice);
   const s = turn.screen;
   const said = [...turn.said];
+  for (const opening of turn.opening) if (!opening.addresses.some(openOutside)) said.push(opening.unopened);
   if (drawn && s.refusals > refusals) {
     refusals = s.refusals;
     // Shown at its field, which a screen reader is told nothing of; a form's reason is an alert.

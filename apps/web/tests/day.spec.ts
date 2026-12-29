@@ -200,6 +200,35 @@ test("a block longer than a day is refused in the core's words, and the form sta
   await expect(page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: /Sabbath/ })).toBeVisible();
 });
 
+test("a block with no time of day asks how many days, and one of its own opens its meeting in another tab", async ({ page, context }) => {
+  await open(page);
+  await place(page, /^Today/);
+  const form = await newBlock(page);
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Conference");
+  await form.getByRole("checkbox", { name: "All day, at no set time" }).focus();
+  await page.keyboard.press("Space");
+  await expect(form.getByRole("textbox", { name: "Starts at" })).toHaveCount(0);
+  await form.getByRole("textbox", { name: "Lasts, in days" }).fill("3");
+  await form.getByRole("textbox", { name: "Place", exact: true }).fill("Smith Hall");
+  await form.getByRole("textbox", { name: "Link to join" }).fill("meet.example.com/abc");
+  await axe(page);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form).toBeHidden();
+  const row = page.getByRole("treegrid", { name: "The day" }).getByRole("row", { name: /^All day, Conference, day 1 of 3, .*at Smith Hall/ });
+  await expect(row).toBeVisible();
+  await context.route(/meet\.example\.com|google\.com/, (route) => route.fulfill({ body: "opened" }));
+  for (const [item, address] of [["Join meeting", "https://meet.example.com/abc"], ["Open in maps", /google\.com\/maps.*Smith%20Hall/]] as const) {
+    await row.focus();
+    await page.keyboard.press("Shift+F10");
+    const opened = context.waitForEvent("page");
+    await page.getByRole("menuitem", { name: item }).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(address);
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
+    await tab.close();
+  }
+});
+
 test("a repeating block asks which occurrences a change is for", async ({ page }) => {
   await open(page);
   await place(page, /^Today/);

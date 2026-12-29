@@ -12,9 +12,10 @@ use std::sync::Arc;
 use gtk::glib;
 use lumenna_app::lines::Lines;
 use lumenna_app::words::ThisDevice;
-use lumenna_app::{Capitals, ViewModel};
+use lumenna_app::{Abilities, Capitals, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::LumennaError;
+use lumenna_records::maps::Maps;
 
 /// The app over this device's store, and what it last left to draw.
 pub struct Model {
@@ -38,6 +39,8 @@ impl Model {
         // Title Case, as GNOME writes buttons and menus.
         app.send(ShellEvent::Capitals(Capitals::Title));
         app.send(ShellEvent::PairingAs { called: crate::words().this_device.clone(), nearby: true });
+        // A block's place opens in GNOME Maps, else in the browser.
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, ..Abilities::default() }));
         // Opening at sign-in, in the background, and whether it does: the app's setting to offer.
         app.send(autostart.offered());
         app.send(ShellEvent::PlanFrom(crate::clock::pinned_now()));

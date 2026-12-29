@@ -2169,9 +2169,29 @@ Its id."
                  (lambda (prompt choices &rest _) (push prompt asked) (car (car choices))))
                 ((symbol-function 'y-or-n-p) (lambda (prompt &rest _) (push prompt asked) t)))
         (call-interactively #'lumenna-day-add-block))
-      (should (> (length asked) (length lumenna--new-block-fields))))
-    (let ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id)))
-      (should (equal (plist-get (lumenna-call "block.show" :id id) :notes) "bring gloves")))))
+      (should (> (length asked) (length lumenna--new-block-fields)))
+      ;; All day by then, it is asked how many days it lasts, and no start.
+      (should (seq-some (lambda (prompt) (string-search "Lasts, in days" prompt)) asked))
+      (should-not (seq-some (lambda (prompt) (string-search "Starts at" prompt)) asked)))
+    (let* ((id (plist-get (aref (plist-get (lumenna-call "block.list") :rows) 0) :id))
+           (block (lumenna-call "block.show" :id id)))
+      (should (equal (plist-get block :notes) "bring gloves"))
+      (should (equal (plist-get block :days) 1)))))
+
+(ert-deftest lumenna-a-blocks-meeting-opens-in-the-browser-or-says-it-cannot ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "block.add" :title "Standup" :at "00:00" :minutes 1440 :date "today" :link "meet.example.com/abc")
+    (lumenna-today)
+    (lumenna-test--goto "Standup")
+    (let* (opened said (lumenna-announce-function (lambda (text _) (push text said))))
+      (cl-letf (((symbol-function 'browse-url) (lambda (address &rest _) (push address opened))))
+        (lumenna-act-kind '("join"))
+        (with-timeout (5 (ert-fail "nothing opened")) (while (not opened) (accept-process-output nil 0.05))))
+      (should (equal opened '("https://meet.example.com/abc")))
+      (cl-letf (((symbol-function 'browse-url) (lambda (&rest _) (error "No browser"))))
+        (lumenna-act-kind '("join"))
+        (with-timeout (5 (ert-fail "nothing said")) (while (not said) (accept-process-output nil 0.05))))
+      (should (equal said '("Nothing on this device can open https://meet.example.com/abc."))))))
 
 (ert-deftest lumenna-a-command-a-sitting-lacks-goes-to-its-task ()
   (lumenna-test--with-store

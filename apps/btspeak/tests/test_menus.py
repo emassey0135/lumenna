@@ -744,7 +744,7 @@ class Menus(unittest.TestCase):
             lambda: day.day_plan(self.session),
         )
         fields = {f.key.removeprefix("field:"): f for f in script.forms[0]}
-        self.assertEqual(list(fields)[:6], ["title", "date", "start", "minutes", "kind", "accepts_tasks"])
+        self.assertEqual(list(fields)[:6], ["title", "date", "all_day", "start", "minutes", "kind"])
         self.assertEqual(fields["minutes"].prompt, "Lasts, in minutes")
         self.assertEqual(fields["kind"].choices, {"work": "Work", "break": "Break", "event": "Event"})
         self.assertEqual(fields["repeat"].format_hint, "Such as every weekday. Empty for once.")
@@ -758,8 +758,45 @@ class Menus(unittest.TestCase):
         self.assertEqual(
             [f.prompt for f in script.forms[0]],
             ["Name", "Starts at", "Lasts, in minutes", "Kind", "Takes tasks", "Counts toward hours for work",
-             "Anchored, never moved when the day slips"],
+             "Anchored, never moved when the day slips", "Place", "Time to get there, in minutes", "Link to join"],
         )
+
+    def test_what_an_answer_brings_with_it_is_asked_for_before_the_block_is_made(self):
+        script = self.run_script(
+            [
+                ("app", "New block"),
+                ("form", {"field:title": "Conference", "field:all_day": "yes"}),
+                ("form", {"field:days": "3"}),
+                ("back",),
+            ],
+            lambda: day.day_plan(self.session),
+        )
+        self.assertEqual([f.key for f in script.forms[1]], ["field:days", "field:day_minutes"], "and nothing asked already")
+        block = self.call("plan")["blocks"][0]
+        self.assertEqual((block["title"], block["days"]), ("Conference", 3))
+        self.assertTrue(any("All day, Conference, day 1 of 3" in row for row in script.menus[-1]["rows"]), script.menus[-1])
+        # Left there, the whole form is asked again as it was answered; left again, nothing is made.
+        script = self.run_script(
+            [("app", "New block"), ("form", {"field:title": "Trip", "field:all_day": "yes"}), ("form", None), ("form", None), ("back",)],
+            lambda: day.day_plan(self.session),
+        )
+        self.assertEqual(next(f for f in script.forms[2] if f.key == "field:title").default_text, "Trip")
+        self.assertEqual(len(self.call("plan")["blocks"]), 1)
+
+    def test_a_blocks_meeting_and_place_open_as_the_device_opens_links_and_a_number_is_said(self):
+        now = {"at": "00:00", "minutes": 1440, "date": "today"}
+        self.call("block.add", title="Standup", link="meet.example.com/abc", location="Smith Hall", **now)
+        self.call("block.add", title="Call", link="tel:+15551234567", **now)
+        btspeak_stub.given.clear()
+        script = self.run_script(
+            [("key", "Standup", "j"), ("context", "Standup", "Open in maps"), ("key", "Call", "j"), ("back",)],
+            lambda: day.day_plan(self.session),
+        )
+        opened = [what for kind, what in btspeak_stub.given if kind == "opened"]
+        self.assertEqual(opened[0], "https://meet.example.com/abc")
+        self.assertEqual(len(opened), 2)
+        self.assertTrue(opened[1].startswith("https://www.google.com/maps/") and opened[1].endswith("Smith%20Hall"), opened)
+        self.assertTrue(any("can open tel:+15551234567" in said for said in script.said), script.said)
 
     def test_an_empty_list_leaves_its_count_out_of_its_heading(self):
         script = self.run_script([("back",)], lambda: preferences.devices(self.session))
@@ -1662,7 +1699,7 @@ class Menus(unittest.TestCase):
         self.assertIsNone(self.pairing())
         later = types.SimpleNamespace(
             view=self.session.view(), lines=self.session.lines(), described=self.session.described(),
-            files=[], said=["Paired with laptop"], background=None,
+            files=[], said=["Paired with laptop"], background=None, opening=[],
         )
         timer = threading.Timer(0.3, lambda: self.store.core.turns.put(later))
         timer.start()

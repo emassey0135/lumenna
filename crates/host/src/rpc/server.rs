@@ -51,8 +51,22 @@ const APP_METHODS: &[&str] = &[
 ];
 
 /// What a block's add and edit take beyond their own.
-const EXTRAS: [&str; 9] =
-    ["notes", "accepts_tasks", "counts_capacity", "anchored", "min_minutes", "task_filter", "until", "colour", "emoji"];
+const EXTRAS: [&str; 14] = [
+    "days",
+    "day_minutes",
+    "location",
+    "travel_minutes",
+    "link",
+    "notes",
+    "accepts_tasks",
+    "counts_capacity",
+    "anchored",
+    "min_minutes",
+    "task_filter",
+    "until",
+    "colour",
+    "emoji",
+];
 
 /// The parameters each method takes, every method but the app's. A name a method does not take is refused, as `assist` refuses one: a
 /// client's typo should not pass for a parameter left out.

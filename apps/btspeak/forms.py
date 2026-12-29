@@ -121,6 +121,10 @@ def ask(session: Session, dialog) -> str:
 # ---------------------------------------------------------------------------------------
 
 
+#: What a form asks for, its buttons and lines to read apart.
+FIELDS = (T.LINE, T.LINES, T.CHOICE, T.CHECK)
+
+
 def _yes_no():
     return {choice.id: choice.title for choice in core.words().yes_no}
 
@@ -149,14 +153,32 @@ def form(session: Session, dialog) -> str:
     field the person changed sent as the core says it is (`control_event`, set), then its default
     button pressed (Save, Add). Left, its Cancel. Fields left as they were are not sent: the app
     saves only what changed, and a block's kind brings its own settings with it unless they were
-    changed too. A refusal is said first. What was said."""
+    changed too. A refusal is said first. What an answer brings with it (how many days, once a block
+    is all day; until when, once it repeats) is asked for next, since the device's form stays as it
+    was opened; left, the whole form is asked again. What was said."""
     wrong = text_of(dialog, "refusal")
     if wrong:
         dialogs.show_message(wrong)
-    fields = of_kind(dialog, T.LINE, T.LINES, T.CHOICE, T.CHECK)
+    fields = of_kind(dialog, *FIELDS)
+    asked = {control.key for control in fields}
     answers = dialogs.request_form([_field(control) for control in fields])
     if answers is None:
         return cancel(session, dialog)
+    _answer(session, fields, answers)
+    now = opened(session)
+    if now is not None and now.id == dialog.id:
+        brought = [control for control in of_kind(now, *FIELDS) if control.key not in asked]
+        if brought:
+            answers = dialogs.request_form([_field(control) for control in brought])
+            if answers is None:
+                return ""
+            _answer(session, brought, answers)
+    button = default_button(dialog)
+    return send(session, button) if button is not None else ""
+
+
+def _answer(session: Session, fields, answers) -> None:
+    """Sends the app each of `fields` the person changed, from the device's form's `answers`."""
     for control in fields:
         typed = answers.get(control.key)
         if typed is None:
@@ -171,8 +193,6 @@ def form(session: Session, dialog) -> str:
                 # (a block's Tasks from, a filter) is offered what would finish it now.
                 typed = tasks.finished(session, str(typed), control.syntax)
             send(session, control, str(typed), L.ControlMoveSet())
-    button = default_button(dialog)
-    return send(session, button) if button is not None else ""
 
 
 def form_until_closed(session: Session, dialog_id: str) -> str:

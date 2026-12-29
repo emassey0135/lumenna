@@ -41,6 +41,7 @@ import type {
   Notice,
   SaveFile,
   DetailsView,
+  Opening,
   ShellEvent,
   Item,
   Lines,
@@ -52,7 +53,7 @@ import type {
   Syntax,
   ShellWords,
 } from "./core/lumenna_web.js";
-import { Capitals, TimeStyle } from "./core/lumenna_web.js";
+import { Capitals, Maps, TimeStyle } from "./core/lumenna_web.js";
 import { STOPPED } from "./stopped";
 
 // A panic in the core is a trap: the module is poisoned, and the call it happened in may never
@@ -127,8 +128,8 @@ async function opened(name: string, waiting?: (why: string) => void): Promise<vo
   void app.send({ tag: "PairingAs", called: said.thisDevice, nearby: false });
   // What a browser can do that settings depend on: it saves and reads files the person picks,
   // keeps no scheduled backups through the core's folder settings, and has no About of its own,
-  // so About is a settings page here.
-  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false } });
+  // so About is a settings page here; a block's place opens as a map in another tab.
+  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, maps: Maps.Web } });
   // Open once the app has the store.
   await app.settled();
 }
@@ -226,13 +227,14 @@ export interface Screen extends Omit<ViewModel, "list" | "day" | "details" | "li
   line: ShownLine | null;
 }
 
-/** What an event left: the screen, what to say once focus has landed, files to save, and
- * notifications to show. */
+/** What an event left: the screen, what to say once focus has landed, files to save,
+ * notifications to show, and meetings and places to open. */
 export interface Said {
   screen: Screen;
   said: string[];
   files: SaveFile[];
   notices: Notice[];
+  opening: Opening[];
   /** Counted: an older screen is never drawn over a newer one. */
   seq: number;
 }
@@ -308,6 +310,7 @@ function turned(turn: Turn): Said {
     said: turn.said,
     files: turn.files,
     notices: turn.notices,
+    opening: turn.opening,
     seq: turn.seq,
   };
 }

@@ -56,6 +56,8 @@ class Session:
         self._described = None
         #: Files the app made for the person to keep — an export — not yet saved.
         self.files: list = []
+        #: Meetings and places the app asked to have opened (`Turn::opening`), not yet opened.
+        self.opening: list = []
         self._shown = None
         #: What the app said that nothing has said yet.
         self._unsaid: list[str] = []
@@ -102,6 +104,7 @@ class Session:
                 break
             self._view, self._lines, self._described = turn.view, turn.lines, turn.described
             self.files.extend(turn.files)
+            self.opening.extend(turn.opening)
             self._unsaid.extend(turn.said)
             if turn.background is not None:
                 self._background = turn.background
@@ -130,6 +133,27 @@ class Session:
             return True
         self.app.send(self.background())
         return True
+
+    def open_outside(self) -> str:
+        """Opens the meetings and places the app asked for, the way the person chose in the device's
+        settings (BT Web, or the desktop's browser); what to say where one could not be."""
+        said = []
+        while self.opening:
+            opening = self.opening.pop(0)
+            # The device has a browser and nothing that calls a number.
+            address = next((a for a in opening.addresses if a.startswith(("https://", "http://"))), None)
+            if address is None:
+                said.append(opening.unopened)
+                continue
+            try:
+                from BTSpeak import web  # here: a device not updated since November 2026 lacks it
+
+                web.open_in_chosen_browser(address)
+            except RuntimeError as error:
+                said.append(str(error))  # the desktop did not start, in the device's words
+            except (ImportError, OSError):
+                said.append(opening.unopened)
+        return self.lumenna.said_together(said)
 
     def _said_since(self, mark: int) -> str:
         """What the app said after `mark`, taken off what is left to say."""

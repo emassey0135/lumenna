@@ -271,6 +271,7 @@ impl Flow {
             files: Vec::new(),
             notices: Vec::new(),
             background: None,
+            opening: Vec::new(),
             seq: u32::MAX / 2 + self.turns,
         };
         self.ui.sender().send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui));

@@ -601,6 +601,15 @@ impl App {
         if let Some(on) = turn.background {
             settings::keep_running(self, on);
         }
+        // A meeting or a block's place, opened by whatever Windows has for it: its browser, or the
+        // app that calls.
+        for opening in turn.opening {
+            self.defer(move |app| {
+                if !opening.addresses.iter().any(|address| super::system::open_outside(address)) {
+                    app.say(&opening.unopened);
+                }
+            });
+        }
         // An export the app made, saved where the person chooses, once this turn is drawn.
         for file in turn.files {
             self.defer(move |app| settings::save(app.owner(), &file));

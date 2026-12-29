@@ -476,7 +476,10 @@ def install() -> None:
     clipboard.paste = lambda isbraille, size, multiline=True: ("pasted", _clipboard[0][:size])
     settings = types.ModuleType("BTSpeak.settings")
     settings.getValue = lambda setting: device_settings.get(setting, "")
+    web = types.ModuleType("BTSpeak.web")
+    web.open_in_chosen_browser = lambda url, confirm=False: given.append(("opened", url))
     package = types.ModuleType("BTSpeak")
+    package.web = web
     package.dialogs = dialogs
     package.host = host
     package.clipboard = clipboard
@@ -488,6 +491,7 @@ def install() -> None:
     sys.modules["BTSpeak.clipboard"] = clipboard
     sys.modules["BTSpeak.settings"] = settings
     sys.modules["BTSpeak.brl"] = brl
+    sys.modules["BTSpeak.web"] = web
 
 
 def play(steps) -> Script:

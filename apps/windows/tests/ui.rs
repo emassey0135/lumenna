@@ -752,7 +752,7 @@ fn the_block_form_has_every_setting_and_its_flags_follow_the_kind() {
     let app = App::launch(|_| {});
     // New Block, called Commute, at 8am, then Break as its kind — through the form in its tab
     // order, as a keyboard reaches it, past the clock beside the start.
-    app.post(&["cmd:101", "text:Commute", "tab", "text:8am", "tab", "tab", "tab", "down"]);
+    app.post(&["cmd:101", "text:Commute", "focus:Starts at:", "text:8am", "tab", "tab", "tab", "down"]);
     let form = app.front();
     assert!(unnamed(&form).is_empty(), "{:#?}", unnamed(&form));
     let flag = |name: &str| form.iter().find(|l| l.contains(&format!("CheckBox '{name}'"))).cloned().unwrap_or_default();
@@ -760,12 +760,13 @@ fn the_block_form_has_every_setting_and_its_flags_follow_the_kind() {
     assert!(flag("Counts toward hours for work").contains(" unchecked"), "{}", flag("Counts toward hours for work"));
     assert!(form.iter().any(|l| l.contains("ComboBox 'Colour")), "the colour is one of the palette's: {form:#?}");
     assert!(form.iter().any(|l| l.contains("Edit 'Emoji:'")), "the emoji is a line Win+. fills: {form:#?}");
-    // Set apart from its kind — someone who works on the train — then the flags, the first
-    // day and its calendar, and the right-hand column: repeats, last day, shortest length,
+    // Set apart from its kind — someone who works on the train — then the flags, where it is, the
+    // time to get there and its link, and the right-hand column: repeats, last day, shortest length,
     // filter, and the colour, a drop-down of the palette's names that its letters choose from.
     app.post(&[
         "tab",
         "space",
+        "tab",
         "tab",
         "tab",
         "tab",
@@ -788,6 +789,22 @@ fn the_block_form_has_every_setting_and_its_flags_follow_the_kind() {
     assert_eq!(shown.task_filter.as_deref(), Some("#Inbox"));
     assert_eq!(shown.colour.as_deref(), Some("teal"));
     assert!(shown.repeats, "{shown:?}");
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_new_block_with_no_time_of_day_asks_how_many_days() {
+    let app = App::launch(|_| {});
+    app.post(&["cmd:101", "text:Conference", "focus:All day, at no set time", "space", "tab"]);
+    assert!(app.focus().starts_with("Edit 'Lasts, in days:'"), "in place of its start: {}", app.focus());
+    let form = app.front();
+    assert!(!form.iter().any(|l| l.contains("'Starts at:'") || l.contains("'Lasts, in minutes:'")), "{form:#?}");
+    app.post(&["text:3", "focus:Place:", "text:Smith Hall", "enter"]);
+    assert!(app.says(|s| s.starts_with("Added")), "{}", app.status());
+    let day = app.store().plan(None).unwrap();
+    assert_eq!((day.blocks[0].days, day.blocks[0].location.as_deref()), (Some(3), Some("Smith Hall")));
+    app.post(&["cmd:142", "home", "down"]);
+    assert!(app.focus().contains("All day, Conference, day 1 of 3"), "{}", app.focus());
 }
 
 #[test]
@@ -1406,7 +1423,7 @@ fn not_dark(app: &App, window: HWND, what: &str) -> Vec<String> {
         let named = line.split('\'').nth(1).is_some_and(|name| name.chars().any(char::is_alphanumeric));
         let words = ["MenuItem", "TabItem", "Text", "Button", "CheckBox", "TreeItem", "ComboBox"].contains(&kind) && named;
         // The fields a new block leaves empty show an example, and a picker its day or time.
-        let example = ["Edit 'Repeats:'", "Edit 'Shortest length, in minutes:'", "Edit 'Tasks from:'"].iter().any(|field| line.starts_with(field));
+        let example = ["Edit 'Repeats:'", "Edit 'Shortest length, in minutes:'", "Edit 'Tasks from:'", "Edit 'Place:'", "Edit 'Link to join:'"].iter().any(|field| line.starts_with(field));
         let picker = line.contains("Choose a ") && kind == "Pane";
         if words || example || picker {
             // Inside its border, and past a check box's box, which are light whatever the words are.
@@ -2995,7 +3012,7 @@ fn last_nights_block_is_todays_until_it_ends_and_its_form_changes_the_day_it_sta
     app.post(&["invoke:Yesterday Only", "focus:Starts at:", "text:23:59", "enter"]);
     let changed = automation::wait(Duration::from_secs(5), || {
         let plan = app.store().plan(Some(yesterday.to_string())).unwrap();
-        plan.blocks.into_iter().find(|b| b.title == "Night shift" && b.start == "23:59")
+        plan.blocks.into_iter().find(|b| b.title == "Night shift" && b.start.as_deref() == Some("23:59"))
     });
     let changed = changed.unwrap_or_else(|| panic!("{} {:#?}", app.status(), app.front()));
     assert_eq!((changed.date, changed.changed_for_this_day), (yesterday.to_string(), true));

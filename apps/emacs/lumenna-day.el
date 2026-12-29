@@ -266,15 +266,21 @@ A new block asks its essentials in turn; a block changed asks which field.
 Refused, the core's reason is said and a field asked for again."
   (let* ((form (plist-get lumenna--view :block_form))
          (fields (append (plist-get form :fields) nil))
+         (asked nil)
          (new (and (lumenna--true (plist-get form :adding)) (not (plist-get form :refusal)))))
     (condition-case nil
         (progn
           (if new
-              (dolist (key (if lumenna--every-block-field (mapcar (lambda (f) (plist-get f :key)) fields)
-                             lumenna--new-block-fields))
-                (when-let* ((field (seq-find (lambda (f) (equal (plist-get f :key) key))
-                                             (append (plist-get (plist-get lumenna--view :block_form) :fields) nil))))
-                  (lumenna--block-field key (lumenna--read-block-field (plist-get lumenna--view :block_form) field))))
+              ;; The fields as each answer leaves them: a block that is all day has days
+              ;; to give it, not a start.
+              (while-let ((now (plist-get lumenna--view :block_form))
+                          (field (seq-find (lambda (f)
+                                             (let ((key (plist-get f :key)))
+                                               (and (not (member key asked))
+                                                    (or lumenna--every-block-field (member key lumenna--new-block-fields)))))
+                                           (plist-get now :fields))))
+                (push (plist-get field :key) asked)
+                (lumenna--block-field (plist-get field :key) (lumenna--read-block-field now field)))
             (let* ((choices (mapcar (lambda (f) (cons (plist-get f :label) f)) fields))
                    (field (cdr (assoc (completing-read (lumenna--prompt (plist-get form :refusal) (plist-get form :heading) (lumenna-word :change))
                                                        choices nil t)

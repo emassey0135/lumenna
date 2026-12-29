@@ -147,6 +147,18 @@ thread_local! {
     pub static QUIET_FOLD: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Opens a meeting or a block's place with the first of its addresses the desktop has something for,
+/// which GTK asks the portal in a sandbox; says so where it has nothing.
+async fn open_outside(opening: lumenna_app::Opening) {
+    let Some(app) = app() else { return };
+    for address in &opening.addresses {
+        if gtk::UriLauncher::new(address).launch_future(Some(&app.window)).await.is_ok() {
+            return;
+        }
+    }
+    app.say(&opening.unopened);
+}
+
 /// A turn the app left, now on the main thread: drawn, then said.
 pub fn take(turn: lumenna_ffi::Turn) {
     let Some(app) = app() else { return };
@@ -169,6 +181,10 @@ pub fn take(turn: lumenna_ffi::Turn) {
         } else {
             app.model.send(app.autostart.keep(on));
         }
+    }
+    // A meeting or a block's place, opened by whatever the person has for it.
+    for opening in turn.opening {
+        spawn(open_outside(opening));
     }
     for said in &turn.said {
         if (*said == folded_said(true) || *said == folded_said(false)) && QUIET_FOLD.replace(false) {

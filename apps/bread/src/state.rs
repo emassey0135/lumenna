@@ -130,7 +130,7 @@ impl Lumenna {
         app.send(ShellEvent::PairingAs { called: words.this_device.clone(), nearby: true });
         // It saves and picks files in the reader's own storages, keeps backups in a folder there, and
         // has its About on Home.
-        app.send(ShellEvent::Abilities(Abilities { files: true, backup_folder: true, own_about: true }));
+        app.send(ShellEvent::Abilities(Abilities { files: true, backup_folder: true, own_about: true, ..Abilities::default() }));
         let view = app.view();
         let lines = app.lines();
         let described = app.screen_view();
@@ -233,6 +233,11 @@ impl Lumenna {
         }
         for file in turn.files {
             crate::files::save(ui, file);
+        }
+        // The firmware has no browser and no maps to give an address to: what it is, in the viewer,
+        // to be read a letter at a time and typed on a device that has.
+        for opening in turn.opening {
+            ui.document(opening.unopened);
         }
         self.land(ui);
         let reasons: Vec<String> = self

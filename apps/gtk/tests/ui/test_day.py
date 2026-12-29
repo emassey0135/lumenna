@@ -74,8 +74,8 @@ class DayTest(unittest.TestCase):
 
     def test_the_block_form_sends_a_flag_set_apart_from_the_kind(self):
         self.edit_block()
-        # Past the start and its clock, hours and minutes.
-        self.session.press(*["Tab"] * 8)
+        # Past All day, the start and its clock, hours and minutes.
+        self.session.press(*["Tab"] * 9)
         self.assertEqual(self.session.focus(), "[check box] 'Anchored, never moved when the day slips'")
         self.session.press("space", "Alt+v", wait=1)
         self.assertEqual(self.session.said(), ["Changed block All day"])
@@ -84,8 +84,8 @@ class DayTest(unittest.TestCase):
 
     def test_a_new_kind_brings_its_own_flags(self):
         self.edit_block()
-        # Past the start and its clock, hours and minutes, to the kind.
-        self.session.press(*["Tab"] * 5, "space", "Down", "Return", "Tab")
+        # Past All day, the start and its clock, hours and minutes, to the kind.
+        self.session.press(*["Tab"] * 6, "space", "Down", "Return", "Tab")
         self.assertEqual(self.session.focus(), "[check box] 'Takes tasks'", "a break takes no tasks")
         self.session.press("Alt+v", wait=1)
         shown = self.session.lum("block", "show", self.block)
@@ -104,9 +104,12 @@ class DayTest(unittest.TestCase):
         # Past the start and its clock, hours and minutes.
         self.session.press(*["Tab"] * 8)
         self.assertEqual(self.session.focus(), "[check box] 'Anchored, never moved when the day slips'")
+        for field in ["Place", "Time to get there, in minutes", "Link to join"]:
+            self.session.press("Tab")
+            self.assertEqual(self.session.focus(), f"[text] '{field}'")
         self.session.press("Tab")
-        self.assertEqual(self.session.focus(), "[button] 'Cancel'", "no repetition, filter, colour or notes")
-        self.session.press("Shift+Tab", "space", "Alt+v", wait=1)
+        self.assertEqual(self.session.focus(), "[button] 'Cancel'", "no days, repetition, filter, colour or notes")
+        self.session.press("Alt+w", "Alt+v", wait=1)
         self.assertIn("changed for this day", self.session.focus())
         self.assertIn("anchored: no", self.session.lum("block", "show", self.block), "every other day as it was")
 
@@ -129,9 +132,11 @@ class DayTest(unittest.TestCase):
     def test_a_new_blocks_day_and_start_have_gtks_pickers_beneath_their_lines(self):
         self.session.press("Control+Shift+n")
         self.session.wait_for_window("New Block")
-        # The calendar is a pointer's: Tab goes from the day's line to the start's.
+        # The calendar is a pointer's: Tab goes past it to All day, then the start's line.
         self.assertIsNotNone(self.session.find("grouping", "Choose a Day"))
         self.session.press("Alt+d", "Tab")
+        self.assertEqual(self.session.focus(), "[check box] 'All day, at no set time'")
+        self.session.press("Tab")
         self.assertEqual(self.session.focus(), "[text] 'Starts at'")
         self.session.press("Control+a")
         self.session.type("09:30")
@@ -199,8 +204,8 @@ class DayTest(unittest.TestCase):
 
     def test_a_block_longer_than_a_day_is_refused_in_the_form_which_stays_as_typed(self):
         self.edit_block()
-        # Past the start and its clock.
-        self.session.press(*["Tab"] * 4)
+        # Past All day, the start and its clock.
+        self.session.press(*["Tab"] * 5)
         self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
         self.session.press("Control+a")
         self.session.type("1441")
@@ -209,6 +214,38 @@ class DayTest(unittest.TestCase):
         self.session.press("Return")
         self.session.wait_for_window("Change All day")
         self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
+
+    def test_a_new_block_with_no_time_of_day_asks_how_many_days(self):
+        self.session.press("Control+Shift+n")
+        self.session.wait_for_window("New Block")
+        self.session.type("Conference")
+        # Alt+L is the length shown: in minutes, then once it is all day, in days.
+        self.session.press("Alt+l")
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in minutes'")
+        self.session.press("Alt+s", wait=1)
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in days'", "focus was in what went")
+        self.session.press("Shift+Tab")
+        self.assertEqual(self.session.focus(), "[check box] 'All day, at no set time' checked", "in place of its start")
+        self.session.press("Alt+a", "Alt+l", "Control+a")
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in days'")
+        self.session.type("3")
+        self.session.press("Alt+p")
+        self.session.type("Smith Hall")
+        self.session.press("Return", wait=1)
+        self.assertIn("All day, Conference, day 1 of 3", self.session.focus())
+        self.assertIn("at Smith Hall", self.session.focus())
+
+    def test_a_meeting_nothing_here_opens_says_so_with_its_address(self):
+        self.session.lum("block", "edit", self.block, "--link", "meet.example.com/abc")
+        self.session.press("Shift", wait=1.5)
+        self.session.said()
+        self.session.press("Shift+F10")
+        for _ in range(20):
+            if self.session.menu_item() == "Join Meeting":
+                break
+            self.session.press("Down")
+        self.session.press("Return", wait=1.5)
+        self.assertEqual(self.session.said(), ["Nothing on this device can open https://meet.example.com/abc."])
 
     def test_a_blocks_emoji_is_a_line_of_its_own_after_the_colour(self):
         self.edit_block()

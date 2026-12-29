@@ -510,6 +510,9 @@ A question it asks by then is asked, though its command has long returned."
     (dolist (file (append (plist-get turn :files) nil))
       ;; Where to keep it is asked after the process filter has returned.
       (run-at-time 0 nil #'lumenna--when-minibuffer-free #'lumenna--save-file file))
+    (dolist (opening (append (plist-get turn :opening) nil))
+      ;; A browser starting is not waited for by the process filter.
+      (run-at-time 0 nil #'lumenna--open-outside opening))
     (let ((said (append (plist-get turn :said) nil))
           (kept (or lumenna--heard (and (lumenna--true (plist-get turn :refused)) lumenna--refused))))
       (when (and said kept)
@@ -536,6 +539,13 @@ else, where a second prompt is an error and the question would be lost."
                       (remove-hook 'minibuffer-exit-hook again)
                       (apply #'run-at-time 0 nil #'lumenna--when-minibuffer-free ask args))))
       (add-hook 'minibuffer-exit-hook again))))
+
+(defun lumenna--open-outside (opening)
+  "Open OPENING, a meeting or a block's place, as `browse-url' opens anything.
+Say so where Emacs has nothing for any of its addresses."
+  (unless (seq-some (lambda (address) (condition-case nil (progn (browse-url address) t) (error nil)))
+                    (plist-get opening :addresses))
+    (funcall lumenna-announce-function (plist-get opening :unopened) nil)))
 
 (defun lumenna--save-file (file)
   "Save FILE, a backup or an export the app made, where the person says."

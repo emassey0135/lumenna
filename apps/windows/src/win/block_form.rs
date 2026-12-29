@@ -1,12 +1,12 @@
 //! Adding or changing a block, drawn from the app's block form (`view.block_form`): what it is
 //! for, which fields it shows, what they hold and why saving was refused are the app's.
 //!
-//! Every setting a block has, in two columns: what it is and when on the left — title,
-//! start, length, kind, and the three flags — and how it repeats and behaves on the right. The
+//! Every setting a block has, in two columns: what it is, when and where on the left, and how it
+//! repeats and behaves on the right. What a block with a time of day has and one without has not
+//! share their places (how long it lasts, in minutes or in days), since only one is shown. The
 //! flags start from the kind, and follow it while it changes; a new block's start follows its
 //! day until the person changes it. The form for one day of a repeating block has only the
-//! left column: that is all one day can change. Until and the shortest length show only while
-//! it repeats.
+//! left column: that is all one day can change. Until shows only while it repeats.
 //!
 //! What is typed goes to the app as it is typed; Save is the app's, which sends only what
 //! changed and closes the form, or keeps it open with why. The dialog closes when the app's
@@ -47,8 +47,14 @@ const COLOUR: u16 = 112;
 const NOTES: u16 = 113;
 const EMOJI: u16 = 114;
 const HOURS: u16 = 115;
+const ALL_DAY: u16 = 116;
+const DAYS: u16 = 117;
+const DAY_MINUTES: u16 = 118;
+const LOCATION: u16 = 119;
 const START_PICKER: u16 = 120;
 const DATE_PICKER: u16 = 121;
+const TRAVEL: u16 = 122;
+const LINK: u16 = 123;
 
 /// The fields a picker fills, beside them: its key, the field, the picker and what it picks.
 const PICKERS: [(&str, u16, u16, picker::Kind); 2] =
@@ -58,11 +64,18 @@ const PICKERS: [(&str, u16, u16, picker::Kind); 2] =
 const PICKER: i16 = 80;
 
 /// Each field's control, by the key the core's `block_form()` names it by, with the letter
-/// that is its access key here: the words are the core's, the keys this dialog's.
-const FIELDS: [(&str, u16, char); 16] = [
+/// that is its access key here: the words are the core's, the keys this dialog's. A letter is used
+/// twice only by two fields never shown together.
+const FIELDS: [(&str, u16, char); 22] = [
     ("title", TITLE, 'N'),
+    ("all_day", ALL_DAY, 's'),
     ("start", START, 'a'),
     ("minutes", MINUTES, 'L'),
+    ("days", DAYS, 'L'),
+    ("day_minutes", DAY_MINUTES, 'i'),
+    ("location", LOCATION, 'P'),
+    ("travel_minutes", TRAVEL, 'i'),
+    ("link", LINK, 'j'),
     ("kind", KIND, 'K'),
     ("accepts_tasks", TAKES_TASKS, 'T'),
     ("counts_capacity", CAPACITY, 'C'),
@@ -83,6 +96,11 @@ const CHOICES: [(&str, u16); 3] = [("kind", KIND), ("colour", COLOUR), ("hours",
 
 fn is_choice(key: &str) -> bool {
     CHOICES.iter().any(|(choice, _)| *choice == key)
+}
+
+/// The fields that are yes or no, each a check box.
+fn is_check(key: &str) -> bool {
+    matches!(key, "all_day" | "accepts_tasks" | "counts_capacity" | "anchored")
 }
 
 /// A column's width, and where the second starts, in dialog units.
@@ -173,12 +191,15 @@ impl Form {
             }
             let control = dialog::item(hwnd, id);
             let shown = view.fields.iter().find(|f| f.key == key);
-            // Until and the shortest length come and go as the block repeats or not; never the
-            // one with focus, which would leave focus nowhere.
+            // Until comes and goes as the block repeats or not, and its times as it is all day or
+            // not; never the one with focus, which would leave focus nowhere.
             let picked = PICKERS.iter().find(|(k, _, _, _)| *k == key).map(|(_, _, picker, kind)| (dialog::item(hwnd, *picker), *kind));
             if control != controls::focused() || shown.is_some() {
-                controls::show(control, shown.is_some());
-                controls::show(label_of(hwnd, control), shown.is_some());
+                for control in [control, label_of(hwnd, control)] {
+                    controls::show(control, shown.is_some());
+                    // A hidden control's access key still works unless it is disabled too.
+                    controls::enable(control, shown.is_some());
+                }
             }
             if let Some((picker, _)) = picked
                 && (picker != controls::focused() || shown.is_some())
@@ -204,7 +225,7 @@ impl Form {
                         controls::send(control, CB_SETCURSEL, at.unwrap_or(usize::MAX), 0);
                     }
                 }
-                "accepts_tasks" | "counts_capacity" | "anchored" => {
+                key if is_check(key) => {
                     if controls::checked(control) != (held == "true") {
                         controls::check(control, held == "true");
                     }
@@ -229,7 +250,7 @@ impl Form {
                 let fallback = if key == "kind" { "work" } else { "" };
                 at.and_then(|i| options(key).get(i).map(|k| k.id.clone())).unwrap_or_else(|| fallback.to_owned())
             }
-            "accepts_tasks" | "counts_capacity" | "anchored" => controls::checked(control).to_string(),
+            key if is_check(key) => controls::checked(control).to_string(),
             _ => controls::text(control).replace("\r\n", "\n"),
         }
     }
@@ -277,9 +298,25 @@ impl Dialog for Form {
         let mut y = 7;
         template = field(template, &label("title", true), TITLE, line, 7, y);
         y += 28;
+        if self.has("date") {
+            template = field(template, &label("date", true), DATE, line, 7, y);
+            y += 28;
+        }
+        let whole_days = self.has("all_day");
+        if whole_days {
+            template = check(template, &label("all_day", false), ALL_DAY, y);
+            y += 14;
+        }
+        // When and how long, by the clock or in days: each pair in one place.
         template = field(template, &label("start", true), START, line, 7, y);
+        if whole_days {
+            template = field(template, &label("days", true), DAYS, ES_NUMBER as u32, 7, y);
+        }
         y += 28;
         template = field(template, &label("minutes", true), MINUTES, ES_NUMBER as u32, 7, y);
+        if whole_days {
+            template = field(template, &label("day_minutes", true), DAY_MINUTES, ES_NUMBER as u32, 7, y);
+        }
         y += 28;
         template = template
             .item(Class::Static, &label("kind", true), u16::MAX, 0, 7, y, COLUMN, 9)
@@ -291,8 +328,8 @@ impl Dialog for Form {
         y += 14;
         template = check(template, &label("anchored", false), ANCHORED, y);
         y += 18;
-        if self.has("date") {
-            template = field(template, &label("date", true), DATE, line, 7, y);
+        for (key, id, style) in [("location", LOCATION, line), ("travel_minutes", TRAVEL, ES_NUMBER as u32), ("link", LINK, line)] {
+            template = field(template, &label(key, true), id, style, 7, y);
             y += 28;
         }
         let mut bottom = y;
@@ -350,7 +387,7 @@ impl Dialog for Form {
         for field in block_form() {
             let Some((_, id, _)) = FIELDS.iter().find(|(k, _, _)| *k == field.key) else { continue };
             let control = dialog::item(hwnd, *id);
-            if !control.is_invalid() && matches!(field.kind, FieldKind::Line | FieldKind::Time | FieldKind::Date | FieldKind::Minutes) {
+            if !control.is_invalid() && matches!(field.kind, FieldKind::Line | FieldKind::Time | FieldKind::Date | FieldKind::Minutes | FieldKind::Number) {
                 controls::cue(control, &field.example);
             }
             // A field in a language the core reads (Tasks from, a filter) completes as the list's
@@ -401,7 +438,7 @@ impl Dialog for Form {
                 let (key, _, _) = FIELDS.iter().find(|(_, field, _)| *field == id)?;
                 let changed = match *key {
                     key if is_choice(key) => code == CBN_SELCHANGE,
-                    "accepts_tasks" | "counts_capacity" | "anchored" => code == BN_CLICKED,
+                    key if is_check(key) => code == BN_CLICKED,
                     _ => code == EN_CHANGE,
                 };
                 if changed && !self.filling.get() {
@@ -418,9 +455,9 @@ impl Dialog for Form {
 pub fn run(app: &App, view: BlockFormView) {
     let mut keys: Vec<String> = view.fields.iter().map(|f| f.key.clone()).collect();
     if view.second_column.is_some() {
-        // The whole of the right-hand column, how it repeats and behaves.
-        for field in block_form().into_iter().skip_while(|field| field.key != "repeat") {
-            if !keys.contains(&field.key) {
+        // Every field that comes and goes as the rest are filled in; its day only for a new block.
+        for field in block_form() {
+            if field.key != "date" && !keys.contains(&field.key) {
                 keys.push(field.key);
             }
         }
@@ -449,6 +486,20 @@ mod tests {
         for field in block_form() {
             assert!(keys.contains(&field.key.as_str()), "{} has none", field.key);
             assert_eq!(field.kind == FieldKind::Choice, is_choice(&field.key), "{}", field.key);
+            assert_eq!(field.kind == FieldKind::Toggle, is_check(&field.key), "{}", field.key);
+        }
+    }
+
+    #[test]
+    fn fields_shown_together_have_access_keys_of_their_own() {
+        use lumenna_records::fields::ShownWhile;
+        for hidden in [ShownWhile::Timed, ShownWhile::AllDay] {
+            let mut used = std::collections::HashSet::new();
+            for field in block_form().into_iter().filter(|field| field.shown_while != Some(hidden)) {
+                let (_, _, letter) = FIELDS.into_iter().find(|(key, _, _)| *key == field.key).unwrap();
+                assert!(field.label.contains(letter), "{letter} is not in {}", field.label);
+                assert!(used.insert(letter.to_ascii_lowercase()), "{letter} twice, {}", field.key);
+            }
         }
     }
 }

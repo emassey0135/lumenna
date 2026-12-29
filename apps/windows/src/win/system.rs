@@ -15,9 +15,10 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog,
-    IFileOpenDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    IFileOpenDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, ShellExecuteW,
 };
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 /// What Windows starts at sign-in.
 pub const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -158,6 +159,15 @@ fn start_in(dialog: &IFileDialog, folder: Option<&Path>) {
             }
         }
     }
+}
+
+/// Opens `address` with what the person has for it, their browser or the app that calls: whether
+/// Windows had something. The core made it, a web address or a number, never a file or a program.
+pub fn open_outside(address: &str) -> bool {
+    let address = HSTRING::from(address);
+    let done = unsafe { ShellExecuteW(None, w!("open"), &address, None, None, SW_SHOWNORMAL) };
+    // Its answer is a handle in name alone: more than 32 is done.
+    done.0 as usize > 32
 }
 
 /// Asks for a folder: where backups go.
