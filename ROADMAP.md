@@ -15,7 +15,8 @@ what touches the same forms and rows is grouped.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant.
-5. **Servers**: a relay of our own, `lum mcp` at a public address, and the encrypted store.
+5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, and the
+   enclave peer.
 6. **Two-way connections**: calendars, then the tools employers use.
 7. **Before the beta**: a full review, the manual, packages, and what only a hand can check.
 8. **The beta and the release.**
@@ -251,8 +252,8 @@ two-way sync to a calendar they chose.
 
 ## 5. Servers
 
-All of it is made to run on one small server (the site and the web client on Cloudflare Pages, free),
-and none of it can read anyone's tasks.
+All of it but the enclave peer, a confidential VM, is made to run on one small server (the site and
+the web client on Cloudflare Pages, free), and whoever runs any of it can read nobody's tasks.
 
 - **A relay of Lumenna's own**, or n0's paid ones (shared or dedicated relays through Iroh
   Services). n0's public relays are for development and hobby use, rate-limited by limits it
@@ -269,11 +270,11 @@ and none of it can read anyone's tasks.
     encrypted, to `lum mcp --listen` on their device, which holds the certificate and is its own
     authorization server. The relay sees that connections happen and how much passes, never what.
     A tunnel of their own (Tailscale Funnel) works too.
-  - Someone with no device always on is what the enclave peer would be for (10).
+  - Someone with no device always on is what the enclave peer is for (below).
 - **An always-on peer**, documented: `lum daemon` on hardware the person controls. A VPS
   works, but say the provider can read the data, and make no encryption claim: unattended
   boot and provider-proof encryption conflict. What resolves that conflict is attestation, not
-  encryption at rest: the enclave peer (10) is the always-on peer for someone
+  encryption at rest: the enclave peer (below) is the always-on peer for someone
   with no hardware of their own.
 
 ### The encrypted store and accounts
@@ -349,7 +350,8 @@ What the web client gains from it:
   Declarative Web Push, which needs plaintext at the sender). The wake-up carries no
   content: the service worker syncs, works out what is due, and shows it, within Chrome's
   budget for pushes that show nothing. The sender is an awake peer that can decrypt (the
-  person's own), or, for someone with none, the encrypted store sending a
+  person's own, or the enclave peer, which works out from the store when each reminder is due and
+  wakes the browser then), or, for someone with neither, the encrypted store sending a
   content-free wake-up on a schedule the person chose to give it (off by default, the
   trade-off stated: the schedule tells the operator when reminders fall).
 - **Keys**: the account key as a non-extractable WebCrypto key.
@@ -365,6 +367,40 @@ What the web client gains from it:
   non-extractable WebCrypto key in IndexedDB, which a service worker can use. Working out a
   reminder in the service worker (the push wake-up below) further needs the store readable
   there: OPFS's asynchronous API, which a service worker has, into an in-memory copy.
+
+### The enclave peer
+
+An always-on peer for someone with no device of their own always on, whose operator still cannot
+read it. One confidential VM serves many people, so its cost is one machine's shared among them:
+about $60 a month for the smallest at list price (December 2026), how many it holds unmeasured.
+Whoever has one, a computer or a small server of their own, needs none of this: `lum daemon` and
+`lum mcp --listen` there do all it would. It comes after the encrypted store, which it keeps its
+state in, and is paid for by the hour while it is built, by the month once the beta opens.
+
+- **What it is**: `lum mcp` in an attested confidential VM (AMD SEV-SNP or Intel TDX, or AWS Nitro
+  Enclaves), its memory unreadable to the operator and the host, its build reproducible and its
+  measurement published. The person's own app checks the attestation before it hands the enclave
+  the key to their store, so only that published code ever reads it. It is a device that syncs
+  like any other, and keeps nothing once stopped but what syncs. Claude's or Meta's cloud cannot
+  check the attestation itself, so what protects the person is that their app did. The assistant
+  sees what it asks for, as with any cloud assistant.
+
+  Being a device that is always awake, it is more than an MCP server: it is the sender of the web
+  client's reminder wake-ups, at the moment each is due, and a peer every device can reach to sync
+  without two of the person's own being awake at once. It keeps its copy of the store in the
+  encrypted store, so a stopped or moved enclave loses nothing and the operator still holds only
+  ciphertext.
+- **Beside the encrypted store**, which stays: the two do different work. The encrypted store
+  holds; it trusts no hardware, runs no code over the data, and costs little per person, so it is
+  what everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders,
+  being awake), costs a running VM shared by everyone on it, and asks the person to trust the
+  attestation chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the
+  account key only after its attestation checks. Someone who wants nothing in the cloud that can
+  read their tasks uses the store and no enclave.
+- **To work out, since people share it**: the hardware keeps the operator and the host out, and
+  only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
+  want a process of their own; and how a person's key comes back after a restart or a new build,
+  whose measurement differs, without every person having to be there.
 
 ## 6. Two-way connections
 
@@ -658,36 +694,6 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   - **What is harder than the UI**: one command that sets up building, signing and packaging for
     every platform; services such as audio, downloads, files and notifications on each; and a way
     to write one screen natively where the library cannot describe it.
-- **The enclave peer**: an always-on peer for someone with no device of their own always on,
-  whose operator still cannot read it. One confidential VM serves many people, so its cost is one
-  machine's shared among them: about $60 a month for the smallest at list price (December 2026),
-  how many it holds unmeasured. Whoever has one, a computer or a small server of their own,
-  needs none of this: `lum daemon` and `lum mcp --listen` there do all it would.
-  - **What it is**: `lum mcp` in an attested confidential
-    VM (AMD SEV-SNP or Intel TDX, or AWS Nitro Enclaves), its memory unreadable to the operator
-    and the host, its build reproducible and its measurement published. The person's own app
-    checks the attestation before it hands the enclave the key to their store, so only that
-    published code ever reads it. It is a device that syncs like any other, and keeps nothing
-    once stopped but what syncs. Claude's or Meta's cloud cannot check the attestation itself, so
-    what protects the person is that their app did. The assistant sees what it asks for, as with
-    any cloud assistant.
-
-    Being a device that is always awake, it is more than an MCP server: it is the sender of
-    the web client's reminder wake-ups, at the moment each is due, and a peer every
-    device can reach to sync without two of the person's own being awake at once. It keeps its
-    copy of the store in the encrypted store, so a stopped or moved enclave loses nothing and
-    the operator still holds only ciphertext.
-  - **Beside the encrypted store**, which stays: the two do different work. The encrypted store
-    holds; it trusts no hardware, runs no code over the data, and costs little per person, so it
-    is what everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders,
-    being awake), costs a running VM shared by everyone on it, and asks the person to trust the
-    attestation chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the account key
-    only after its attestation checks. Someone who wants nothing in the cloud that can read their
-    tasks uses the store and no enclave.
-  - **To work out, since people share it**: the hardware keeps the operator and the host out, and
-    only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
-    want a process of their own; and how a person's key comes back after a restart or a new build,
-    whose measurement differs, without every person having to be there.
 
 ## Waiting on others
 
@@ -700,7 +706,7 @@ Not built for the beta, and not holding it up.
 - **Alexa+**, which reaches `lum mcp` at a public address (5) as any cloud assistant does, as an
   MCP client from Amazon's cloud, once its MCP Toolkit is open to more than chosen partners (in
   preview for partners alone, in the United States, as of July 2026). It asks a round trip under
-  500 ms, which a server meets more surely than a forwarded home connection. No classic Alexa
+  500 ms, which the enclave meets more surely than a forwarded home connection. No classic Alexa
   skill: Amazon's new tools are all for Alexa+, where a skill is invoked directly only if Amazon
   picks it after an evaluation form.
 - **Work and school Microsoft calendars** in the two-way sync (6), until Lumenna has a registered
@@ -789,7 +795,7 @@ Not built for the beta, and not holding it up.
   List covers the ways in Windows offers; revisit if App Content Search reaches Start.
 - **AppleScript, WSH/COM**: Shortcuts, PowerShell and `lum --json` cover scripting.
 - **A hosted MCP endpoint that can read the store**: cloud MCP is forwarded to the person's own
-  device (5) or run in the enclave peer (10), never on a server its operator reads.
+  device (5) or run in the enclave peer (5), never on a server its operator reads.
 - **Interceptive or synced hooks**, and hooks on iOS, watchOS, Wear OS and the web.
 - **A language model in the planner, optimal packing, a strategy menu, automatic
   carry-forward.**
