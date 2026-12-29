@@ -26,6 +26,8 @@ import dev.emassey0135.lumenna.app.Argument
 import dev.emassey0135.lumenna.app.ArgumentValue
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -83,6 +85,29 @@ class WearTest {
             ) {
                 androidx.wear.compose.material3.MaterialTheme { WearApp(core, entry, opened, launched) }
             }
+        }
+    }
+
+    /** A watch has no browser, so a meeting goes to its phone: with none paired, it says why it did not open. */
+    @Test
+    fun aMeetingWithNoPhoneToOpenItOnSaysSo() {
+        core.device.addBlock(
+            newBlock(title = "Review", at = "00:00", minutes = 1440u, date = "today", kind = "event", repeat = null)
+                .copy(link = "https://example.com/join"),
+        )
+        val said = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        scope.launch { core.announcements.collect { said += it } }
+        try {
+            rule.runOnIdle {
+                core.changed()
+                core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Open(dev.emassey0135.lumenna.app.Place.Today))
+            }
+            rule.waitUntil(5_000) { core.app.view.value?.focus?.startsWith(core.device.plan(null).blocks.single().id) == true }
+            rule.runOnIdle { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Letter("j")) }
+            rule.waitUntil(15_000) { said.any { it == "Nothing on this device can open https://example.com/join." } }
+        } finally {
+            scope.cancel()
         }
     }
 

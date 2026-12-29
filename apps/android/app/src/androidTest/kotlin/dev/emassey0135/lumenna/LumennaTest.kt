@@ -607,6 +607,52 @@ class LumennaTest {
     }
 
     @Test
+    fun aBlocksMeetingAndItsPlaceOpenInWhateverThePhoneHasForThem() {
+        seed {
+            it.addBlock(
+                newBlock(title = "Review", at = "00:00", minutes = 1440u, date = "today", kind = "event", repeat = null)
+                    .copy(location = "Smith Hall", link = "https://example.com/join"),
+            )
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Every view asked for, answered here, so no browser or map opens over the test.
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val monitor = object : android.app.Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: android.content.Intent): android.app.Instrumentation.ActivityResult? {
+                if (intent.action != android.content.Intent.ACTION_VIEW) return null
+                asked += intent.dataString.orEmpty()
+                return android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            tab("Today")
+            act("Review", "Join meeting", substring = true)
+            rule.waitUntil(5_000) { asked.size == 1 }
+            act("Review", "Open in maps", substring = true)
+            rule.waitUntil(5_000) { asked.size == 2 }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        assertEquals(listOf("https://example.com/join", "geo:0,0?q=Smith%20Hall"), asked.toList())
+    }
+
+    @Test
+    fun aNewBlockWithNoTimeOfDayAsksHowManyDays() {
+        tab("Today")
+        press("New block")
+        type("Name", "Conference")
+        rule.onNode(hasText("All day, at no set time") and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)).performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction() and hasText("Starts at")).assertDoesNotExist()
+        replace("Lasts, in days", "3")
+        replace("Place", "Smith Hall")
+        press("Add")
+        says("Conference", "at Smith Hall")
+        assertEquals(3u, core.device.plan(null).blocks.single().days)
+    }
+
+    @Test
     fun aTaskCanBeAssignedToABlockAndTimed() {
         seed {
             it.addTask("write the chapter")
