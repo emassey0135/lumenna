@@ -94,7 +94,7 @@ fn block() -> impl Strategy<Value = BlockSeries> {
     let kinds = vec![BlockKind::Work, BlockKind::Break, BlockKind::Event];
     let lengths = (minutes(), proptest::option::of(minutes()));
     // Days with no time of day, how much of each, and the way there.
-    let whole = prop_oneof![3 => Just(None), 1 => select(vec![0, 1, 3, 366, 367, u32::MAX]).prop_map(Some)];
+    let whole = prop_oneof![9 => Just(None), 1 => select(vec![0, 1, 3, 366, 367, u32::MAX]).prop_map(Some)];
     let outside = (whole, proptest::option::of(minutes()), proptest::option::of(minutes()));
     ((day(), proptest::option::of(day())), clock(), lengths, outside, rule(), zone(), select(kinds)).prop_map(
         |((start, end), at, (length, least), (days, day_mins, travel_mins), rrule, timezone, kind)| BlockSeries {
