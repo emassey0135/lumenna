@@ -1301,7 +1301,7 @@ fn finding_a_device_shows_no_code_and_goes_on_looking_after_a_no() {
     app.answer_network(id, three(2));
     let asked = shown(&mut app).matching.unwrap();
     assert!(asked.starts_with(&words.match_message_found) && asked.ends_with(" apple, river, stone."), "{asked}");
-    let shell = pair(&mut app, PairEvent::Confirm(false));
+    let shell = pair(&mut app, PairEvent::Answer { number: 2, matched: false });
     assert_eq!(said(&shell), [words.refusing.as_str()]);
     let shell = app.answer_network(id, NetworkAnswer::Note(PairingNote::Refused));
     assert_eq!(said(&shell), [words.still_looking.as_str()], "why was said already");
@@ -1330,8 +1330,7 @@ fn an_answer_is_only_to_the_words_it_names_and_is_taken_once() {
     let id = app.network()[0].0;
     let shown = |app: &mut App| app.view().devices.unwrap().pairing.unwrap();
     let three = |number, last: &str| NetworkAnswer::Words { number, words: vec!["apple".to_owned(), "river".to_owned(), last.to_owned()] };
-    // With none asked about, whichever way it is said.
-    pair(&mut app, PairEvent::Confirm(true));
+    // With none asked about.
     pair(&mut app, PairEvent::Answer { number: 0, matched: true });
     assert!(app.network().is_empty());
 
@@ -1366,7 +1365,7 @@ fn words_the_other_device_no_longer_stands_by_are_taken_back() {
     let pairing = app.view().devices.unwrap().pairing.unwrap();
     assert_eq!((pairing.words, pairing.question), (None, None));
     assert!(pairing.running && pairing.waiting && pairing.mine.is_some());
-    pair(&mut app, PairEvent::Confirm(true));
+    pair(&mut app, PairEvent::Answer { number: 1, matched: true });
     assert!(app.network().is_empty());
 }
 

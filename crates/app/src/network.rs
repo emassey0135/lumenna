@@ -100,9 +100,6 @@ pub enum PairEvent {
     Wait,
     /// Go to the device showing the code typed; while looking or waiting, that is given up first.
     Join,
-    /// Whether the words match, for a shell that does not say which: taken for those shown now, so a
-    /// press on its way as they change answers others. [`Answer`](Self::Answer) is the one to send.
-    Confirm(bool),
     /// Whether the words of question `number` match, as [`PairingView::number`] had it. Nothing is
     /// done if those are not asked about any more.
     Answer {
@@ -379,12 +376,7 @@ impl Lumenna {
                 }
                 Command::done()
             }
-            PairEvent::Confirm(_) | PairEvent::Answer { .. } => {
-                let (number, matched) = match event {
-                    PairEvent::Answer { number, matched } => (number, matched),
-                    PairEvent::Confirm(matched) => (pairing.number, matched),
-                    _ => return Command::done(),
-                };
+            PairEvent::Answer { number, matched } => {
                 if pairing.words.is_none() || number != pairing.number {
                     return Command::done();
                 }

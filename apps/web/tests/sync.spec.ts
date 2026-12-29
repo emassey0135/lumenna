@@ -75,7 +75,7 @@ async function standIn(page: Page) {
       const kept = (event) => {
         const pair = event.tag === "Devices" && event.value0.tag === "Pair" ? event.value0.value0 : undefined;
         if (pair && pair.tag !== "Open") channel.postMessage(events.push(pair) && events);
-        return pair && ["Wait", "Find", "Join", "Answer", "Confirm", "Cancel"].includes(pair.tag);
+        return pair && ["Wait", "Find", "Join", "Answer", "Cancel"].includes(pair.tag);
       };
       channel.onmessage = ({ data }) => {
         told = data;
