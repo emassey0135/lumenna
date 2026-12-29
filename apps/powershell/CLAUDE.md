@@ -73,6 +73,10 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   `%LOCALAPPDATA%\Programs\Lumenna`. A relative `-Profile`, or `$env:LUMENNA_PROFILE`, is
   resolved against PowerShell's location, not the process's (`Resolve-LumennaProfile`), and the
   server is told the whole path.
+- **How it reaches a person** is `apps/windows/CLAUDE.md`'s: the Windows installer puts it in both
+  editions' module folders, the MSIX carries it to import by its path, and `release.yml` keeps it as
+  the artifact `powershell-module`. `tests/installed.ps1` checks one put there, by its first cmdlet
+  used as a person would, in whichever edition runs it; no Pester needed.
 - **Completers are registered by the module** (`Register-ArgumentCompleter`, from
   `$script:Completed`), never in a parameter's `[ArgumentCompleter]`, whose scriptblock cannot see
   the module's own functions. Each asks `complete` (a line, a filter, a project, a label), whose

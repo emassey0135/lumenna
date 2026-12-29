@@ -1,6 +1,6 @@
-# Packs Lumenna as an MSIX: the app and `lum` from -Source, the manifest beside this script filled
-# in, and its logos drawn from the app's icon at the sizes the manifest names. Its name,
-# description, version and publisher are the workspace's (`..\metadata.ps1`). Unsigned: the
+# Packs Lumenna as an MSIX: the app and `lum` from -Source, the PowerShell module, the manifest
+# beside this script filled in, and its logos drawn from the app's icon at the sizes the manifest
+# names. Its name, description, version and publisher are the workspace's (`..\metadata.ps1`). Unsigned: the
 # Microsoft Store signs what it is given. Run by the release workflow, and by hand the same way:
 #
 #   powershell -File apps\windows\installer\msix\pack.ps1 -Arch x64 -Source target\release -Output dist
@@ -34,6 +34,9 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 
 Copy-Item "$Source\lumenna.exe", "$Source\lum.exe" $layout
 Copy-Item "$root\LICENSE" "$layout\LICENSE.txt"
+# The PowerShell module, to be imported by its path: no package can put one where PowerShell looks.
+New-Item -ItemType Directory -Force "$layout\Modules" | Out-Null
+Copy-Item -Recurse "$root\apps\powershell\Lumenna" "$layout\Modules\Lumenna"
 
 # A package's version has four parts; Cargo's has three.
 $packageVersion = (($Version -split '[-+]')[0] + '.0')

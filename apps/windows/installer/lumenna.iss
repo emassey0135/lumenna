@@ -6,7 +6,8 @@
 ;        /DOutput=<folder> apps\windows\installer\lumenna.iss
 ;
 ; The two share one store as they always do, the profile's own (%LOCALAPPDATA%\lumenna), and `lum`
-; is put on the person's PATH. Unsigned, as winget accepts and a direct download allows.
+; is put on the person's PATH, with the PowerShell module over it where both PowerShells look.
+; Unsigned, as winget accepts and a direct download allows.
 
 ; What Lumenna is, read from the workspace's Cargo.toml (`[workspace.metadata.lumenna]`) as the
 ; installer is built, so its version and name are changed there alone. ReadIni reads a TOML table
@@ -79,6 +80,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Source}\lumenna.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\lum.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
+; The PowerShell module (apps/powershell), in the folder of the person's own modules that each
+; PowerShell always searches: Windows PowerShell 5.1's, then PowerShell 7's, in Documents wherever
+; that is (OneDrive's too). Never by way of PSModulePath: one set for a person takes the place of
+; the default 5.1 would search, so their own modules would no longer be found. Not under a version's
+; folder, where the PowerShell Gallery puts its own, so neither overwrites the other's.
+Source: "..\..\powershell\Lumenna\*"; DestDir: "{userdocs}\WindowsPowerShell\Modules\Lumenna"; Flags: ignoreversion; Check: CanWriteDocuments
+Source: "..\..\powershell\Lumenna\*"; DestDir: "{userdocs}\PowerShell\Modules\Lumenna"; Flags: ignoreversion; Check: CanWriteDocuments
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\lumenna.exe"; AppUserModelID: "{#AppUserModelId}"
@@ -116,6 +124,30 @@ Filename: "{app}\lumenna.exe"; Parameters: "--uninstall"; Flags: runhidden waitu
 Filename: "{app}\lum.exe"; Parameters: "daemon uninstall"; Flags: runhidden; RunOnceId: "LumennaDaemon"
 
 [Code]
+var
+  DocumentsTried, DocumentsWritable: Boolean;
+
+{ Whether this can write in the person's Documents, tried once: Windows' controlled folder access,
+  turned on, keeps an installer it does not know out of it, and a redirected folder can be out of
+  reach. Lumenna is then installed without the PowerShell module, rather than not at all. }
+function CanWriteDocuments(): Boolean;
+var
+  Trial: String;
+begin
+  if not DocumentsTried then
+  begin
+    DocumentsTried := True;
+    try
+      Trial := ExpandConstant('{userdocs}\lumenna-setup.tmp');
+      DocumentsWritable := SaveStringToFile(Trial, '', False);
+      DeleteFile(Trial);
+    except
+      DocumentsWritable := False;
+    end;
+  end;
+  Result := DocumentsWritable;
+end;
+
 function PathEntries(): String;
 begin
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Result) then

@@ -1020,8 +1020,9 @@ mod tests {
         assert!(!manifest.contains(&format!("\"{}\"", m.description)), "the web manifest has no description of its own");
         assert!(repo_file("apps/web/vite.config.ts").contains("workspace\\.metadata\\.lumenna"), "the web build reads the workspace's table");
         let module = repo_file("apps/powershell/Lumenna/Lumenna.psd1");
+        let version = module.lines().find_map(|line| line.trim().strip_prefix("ModuleVersion")).unwrap_or_default();
+        assert_eq!(version.trim_start_matches([' ', '=']), format!("'{}'", m.version), "the PowerShell module's version");
         for part in [
-            format!("'{}'", m.version),
             format!("'{}'", m.publisher),
             format!("ProjectUri = '{}'", m.homepage),
             m.licence.clone(),

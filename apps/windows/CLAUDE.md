@@ -156,6 +156,11 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   The uninstall question itself is checked by hand. What only the app can name, every
   profile's Run value and the Jump List, it takes away itself, started by the uninstaller with
   `--uninstall` (`win/mod.rs`): it opens no window and takes no instance lock.
+- **The installer puts the PowerShell module in the person's own module folders**, both of them
+  (`WindowsPowerShell\Modules` and `PowerShell\Modules` in Documents, wherever that is), which each
+  PowerShell searches whatever `PSModulePath` holds, and takes it out again. It never sets
+  `PSModulePath`: a user's own value takes the place of 5.1's default, so their other modules would
+  no longer be found. Where Documents cannot be written it installs without the module.
 - **The MSIX is for the Microsoft Store** (`installer/msix/`: `AppxManifest.xml`, `pack.ps1`,
   `test.ps1`), unsigned as the Store takes it, its identity a stand-in until Partner Center's
   (the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`). One `lumenna.exe` serves
@@ -167,6 +172,11 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   the window's thread and answered through `WM_EVENT`), since a package's registry writes never
   reach the Run key; its toasts are the package's; and `lum` comes with it under an app
   execution alias. `test.ps1` trusts a certificate machine-wide: for CI's throwaway runners only.
+- **PowerShell does not find the MSIX's module by itself**: a package can neither set a variable
+  outside itself nor put files in Documents that uninstalling takes away. It is in the package, to
+  import by its path, which a profile can do and which holds across updates, `lum` found by its
+  alias: `Import-Module "$((Get-AppxPackage dev.emassey0135.Lumenna).InstallLocation)\Modules\Lumenna"`
+  (the name the identity's, once Partner Center gives it).
 - **The Widgets board's widget is the MSIX's alone** (`win/widgets`): `lumenna.exe --widgets`, a
   COM server of the class the manifest's `windows.comServer` and `com.microsoft.windows.widgets`
   extension name, started by the board. The app in a mode of its own rather than a program of

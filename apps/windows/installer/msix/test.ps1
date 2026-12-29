@@ -69,6 +69,14 @@ try {
     if (-not (Test-Path $store)) { throw "the package's store is not at $store" }
     if (-not $before -and (Test-Path $ordinary)) { throw "the package wrote the ordinary install's store, $ordinary" }
 
+    # The PowerShell module in it loads by its path in either PowerShell, and finds `lum` by the
+    # alias.
+    foreach ($shell in 'powershell', 'pwsh') {
+        & $shell -NoProfile -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\..\..\..\powershell\tests\installed.ps1" `
+            -Module "$($installed.InstallLocation)\Modules\Lumenna" -Version $lumenna.version
+        if ($LASTEXITCODE -ne 0) { throw "the PowerShell module did not run in $shell" }
+    }
+
     # Opening at sign-in is the package's startup task, off until the person turns it on.
     $manifest = [xml](Get-Content -Raw "$($installed.InstallLocation)\AppxManifest.xml")
     if ($manifest.OuterXml -notmatch 'windows\.startupTask') { throw 'the package declares no startup task' }
@@ -89,7 +97,7 @@ try {
 
     Remove-AppxPackage -Package $installed.PackageFullName
     if (Get-AppxPackage -Name $IdentityName) { throw 'the package did not uninstall' }
-    Write-Output 'Installed, ran, kept its own store, served its widget, and uninstalled'
+    Write-Output 'Installed, ran, kept its own store, ran its PowerShell module, served its widget, and uninstalled'
 }
 finally {
     Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Thumbprint -eq $cert.Thumbprint | Remove-Item

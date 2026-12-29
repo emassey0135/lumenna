@@ -94,10 +94,6 @@ the Apple apps meanwhile.
   setting's value but cannot add a flag only when one is set. The Mac and Windows apps' "Add to
   Claude Desktop" makes one that runs the `lum` they ship, so it updates with the app; the
   bundle carrying its own is for someone without the app, and updates only when reinstalled.
-- **The PowerShell module, shipped** (`apps/powershell`), since it is only in the repository now:
-  the Windows installer and the MSIX putting it where PowerShell finds it (beside `lum`, which it
-  looks for first); and `release.yml` keeping it as an artifact, its `ModuleVersion` the release's.
-  Publishing it is packaging (7).
 
 ## 3. Calendars and views
 
@@ -543,7 +539,9 @@ the encrypted store's public address for being told of changes (5).
     app, reported barely usable with VoiceOver), and a web view inside the app on the iPhone,
     the iPad and Android; a watch hands off to its phone.
   - An Info manual through Texinfo for Emacs (`C-h i`), `man lum` for `lum`, and
-    `about_Lumenna.help.txt` for the PowerShell module.
+    `about_Lumenna.help.txt` for the PowerShell module, whose topic says what Windows PowerShell
+    5.1 needs first (it runs no module until the execution policy is `RemoteSigned`) and how to
+    import the MSIX's by its path.
   - BTSpeak's help topics (H-Chord); the Orbit devices, the BrailleSense and the braille readers
     show the same topics as lines.
   - EPUB 3, and braille-ready BRF through liblouis, to download.
@@ -611,8 +609,10 @@ the encrypted store's public address for being told of changes (5).
     screenshots; the AppImage's own updater; the AUR; and trying on a real desktop what CI cannot:
     the portal's question, the tray, the shortcuts, Orca, and finding devices from inside the
     sandbox.
-  - **The PowerShell module.** To publish to the PowerShell Gallery from a version tag, with a key
-    of the publisher's account there.
+  - **The PowerShell module.** Built: put where both PowerShells find it by the Windows installer,
+    carried by the MSIX, which no PowerShell finds by itself, and kept as an artifact. Still to
+    come: publishing it to the PowerShell Gallery from a version tag, with a key of the publisher's
+    account there, which is also how someone with the Store's Lumenna gets one that is found.
   - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
     come: the App Store's package, below.
   - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,

@@ -173,8 +173,11 @@ jobs:
           & $env:ISCC /Qp "/DArch=${{ matrix.arch }}" "/DSource=$env:GITHUB_WORKSPACE\target\release" "/DOutput=$env:GITHUB_WORKSPACE\dist" apps\windows\installer\lumenna.iss
           if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
           Get-ChildItem dist
-      - name: It installs, puts lum on PATH, and uninstalls, keeping the store
+      - name: It installs, puts lum on PATH and the PowerShell module where both PowerShells find it, and uninstalls, keeping the store
         shell: pwsh
+        env:
+          # The module's lum, on a store of its own.
+          LUMENNA_PROFILE: ${{ runner.temp }}\module-profile
         run: |
           $setup = (Get-ChildItem dist\*-setup.exe).FullName
           Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
@@ -183,6 +186,11 @@ jobs:
           & "$app\lum.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "lum did not run" }
           if ((Get-ItemProperty HKCU:\Environment).Path -notlike "*$app*") { throw "lum is not on the PATH" }
+          $version = (cargo pkgid -p lumenna-cli).Split('@')[-1]
+          foreach ($shell in 'powershell', 'pwsh') {
+            & $shell -NoProfile -ExecutionPolicy RemoteSigned -File apps\powershell\tests\installed.ps1 -Version $version
+            if ($LASTEXITCODE -ne 0) { throw "the PowerShell module did not run in $shell" }
+          }
           # A store in the profile's place, which a silent uninstall must leave alone.
           $store = "$env:LOCALAPPDATA\lumenna\data"
           New-Item -ItemType Directory -Force $store | Out-Null
@@ -193,6 +201,10 @@ jobs:
           while ((Test-Path "$app\lumenna.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (Test-Path "$app\lumenna.exe") { throw "the uninstaller left lumenna.exe" }
           if ((Get-ItemProperty HKCU:\Environment).Path -like "*$app*") { throw "the uninstaller left lum on the PATH" }
+          foreach ($edition in 'WindowsPowerShell', 'PowerShell') {
+            $module = "$([Environment]::GetFolderPath('MyDocuments'))\$edition\Modules\Lumenna"
+            if (Test-Path $module) { throw "the uninstaller left $module" }
+          }
           if (-not (Test-Path "$store\kept")) { throw "a silent uninstall deleted the store" }
       - name: The MSIX for the Store, and a signed copy installed and checked
         # Unsigned, as the Store takes it. Its name, version and, until Partner Center gives the
@@ -237,6 +249,14 @@ jobs:
             dist/*-setup.exe
             dist/*.msix
             dist/*.zip
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        # The PowerShell module as it was just checked in both PowerShells, the same for every
+        # platform, so once: its files, as the PowerShell Gallery takes them.
+        if: matrix.arch == 'x64'
+        with:
+          name: powershell-module
+          path: apps/powershell/Lumenna
           retention-days: 30
 
   gtk:
