@@ -44,7 +44,7 @@ type Values = { custom: CustomField[] };
 const memberOf = (field: FormField) => field.key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 
 /** Whether a line of a form is one of the person's own fields, whose label is its name. */
-const isOwn = (field: FormField) => field.key.startsWith("field:");
+export const isOwn = (field: FormField) => field.key.startsWith("field:");
 
 /** What `values` hold for `field`. */
 export function held(values: Values, field: FormField): unknown {

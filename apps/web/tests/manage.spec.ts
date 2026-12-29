@@ -204,6 +204,28 @@ test("a field of one's own given to a task is a line of its form, and a block's 
   await axe(page);
 });
 
+test("focus stays in the line of a field that stays, and goes to the one that adds one as its own is taken off", async ({ page }) => {
+  await open(page);
+  await add(page, "Send the bill");
+  await page.getByRole("main").getByRole("row", { name: /^Send the bill/ }).click();
+  const details = page.getByRole("complementary", { name: "Task details" });
+  const another = details.getByRole("combobox", { name: "Another field" });
+  await another.fill("Client=Acme");
+  await another.press("Enter");
+  const client = details.getByRole("textbox", { name: "Client" });
+  await expect(client).toHaveValue("Acme");
+  await expect(another).toBeFocused();
+  // One before it by name, which leaves this line where it is.
+  await another.fill("Budget=500");
+  await another.press("Enter");
+  await expect(details.getByRole("textbox", { name: "Budget" })).toHaveValue("500");
+  await expect(another).toBeFocused();
+  await client.fill("");
+  await client.press("Enter");
+  await expect(client).toHaveCount(0);
+  await expect(another).toBeFocused();
+});
+
 test("a task's form offers its project's sections, and a section is a heading over its tasks", async ({ page }) => {
   await open(page);
   await placeMenu(page, /^Projects/, "New project");

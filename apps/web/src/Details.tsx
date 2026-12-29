@@ -5,7 +5,7 @@
 // fields that changed against the task as it was when the typing began, so a concurrent edit to
 // another field on another device is not reverted.
 
-import { forwardRef, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import {
   Button,
   Form,
@@ -26,7 +26,7 @@ import { CompletingField } from "./Completing";
 import type { FormField, Screen, ShellEvent, TaskFields } from "./core";
 import { FieldKind } from "./core";
 import { send } from "./session";
-import { held, holding, useTyped } from "./typed";
+import { held, holding, isOwn, useTyped } from "./typed";
 import { words } from "./words";
 
 export interface DetailsHandle {
@@ -37,6 +37,15 @@ export interface DetailsHandle {
 export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function Details(props, ref) {
   const details = props.screen.details;
   const title = useRef<HTMLInputElement>(null);
+  const another = useRef<HTMLInputElement>(null);
+  // The line of one of the person's own fields focus is in, which goes with its field: saved
+  // empty, or taken off elsewhere. Focus goes to the line that adds one then, not nowhere.
+  const own = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!own.current || own.current.isConnected) return;
+    own.current = null;
+    if (document.activeElement === document.body) another.current?.focus();
+  });
   // The app's draft as it is typed; another task's, or the store's moving while nothing is typed,
   // replaces it.
   const [fields, type] = useTyped<TaskFields | undefined>(details?.fields, (screen) => screen.details?.fields, details?.task.id);
@@ -115,7 +124,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
     }
     if (field.syntax != null) {
       return (
-        <CompletingField key={field.key} label={field.label} value={String(value)} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
+        <CompletingField key={field.key} label={field.label} value={String(value)} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} inputRef={key === "another_field" ? another : undefined} />
       );
     }
     const multiline = field.kind === FieldKind.Lines;
@@ -125,7 +134,12 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
         {multiline ? (
           <TextArea rows={4} placeholder={field.example || undefined} />
         ) : (
-          <Input ref={key === "title" ? title : undefined} placeholder={field.example || undefined} />
+          <Input
+            ref={key === "title" ? title : undefined}
+            placeholder={field.example || undefined}
+            onFocus={(event) => void (own.current = isOwn(field) ? event.currentTarget : null)}
+            onBlur={() => void (own.current = null)}
+          />
         )}
         {help}
       </TextField>
