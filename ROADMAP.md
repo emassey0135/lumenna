@@ -132,8 +132,8 @@ the Apple apps meanwhile.
   bundle carrying its own is for someone without the app, and updates only when reinstalled.
 - **The PowerShell module, shipped** (`apps/powershell`), since it is only in the repository now:
   the Windows installer and the MSIX putting it where PowerShell finds it (beside `lum`, which it
-  looks for first); `release.yml` keeping it as an artifact; and publishing it to the PowerShell
-  Gallery from a version tag, its `ModuleVersion` the release's.
+  looks for first); and `release.yml` keeping it as an artifact, its `ModuleVersion` the release's.
+  Publishing it is packaging (7).
 
 ## 3. Calendars and views
 
@@ -647,6 +647,8 @@ the encrypted store's public address for being told of changes (5).
     screenshots; the AppImage's own updater; the AUR; and trying on a real desktop what CI cannot:
     the portal's question, the tray, the shortcuts, Orca, and finding devices from inside the
     sandbox.
+  - **The PowerShell module.** To publish to the PowerShell Gallery from a version tag, with a key
+    of the publisher's account there.
   - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
     come: the App Store's package, below.
   - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
