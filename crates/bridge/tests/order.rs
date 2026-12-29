@@ -17,6 +17,8 @@ use lumenna_records::PairingNote;
 struct Quick {
     steps: Steps,
     pairing: Arc<Mutex<Option<EffectResolver<NetworkAnswer>>>>,
+    /// Hears once the answer that waited its turn has been taken in.
+    waiting: Arc<Mutex<Option<Receiver<()>>>>,
 }
 
 impl Quick {
@@ -41,7 +43,10 @@ impl EffectMiddleware for Quick {
         match request {
             NetworkRequest::Pair { .. } => *self.pairing.lock().unwrap() = Some(resolver),
             NetworkRequest::Confirm { matched: false, .. } => {
-                let _ = self.tell(NetworkAnswer::Note(PairingNote::Refused)).recv_timeout(Duration::from_millis(500));
+                let told = self.tell(NetworkAnswer::Note(PairingNote::Refused));
+                if told.recv_timeout(Duration::from_millis(500)).is_err() {
+                    *self.waiting.lock().unwrap() = Some(told);
+                }
             }
             _ => {}
         }
@@ -54,7 +59,7 @@ fn what_is_said_as_the_person_answers_comes_before_what_the_network_says_to_it_h
     let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
     let (store, worker) = Store::new(lumenna);
     std::thread::spawn(move || futures::executor::block_on(worker.run()));
-    let network = Quick { steps: store.steps().clone(), pairing: Arc::default() };
+    let network = Quick { steps: store.steps().clone(), pairing: Arc::default(), waiting: Arc::default() };
     let stack = stack(&store, network.clone());
     let left: Arc<Mutex<Vec<Effect>>> = Arc::default();
     let send = |event| {
@@ -73,9 +78,8 @@ fn what_is_said_as_the_person_answers_comes_before_what_the_network_says_to_it_h
     network.tell(NetworkAnswer::Words { number: 1, words: ["one", "two", "three"].map(str::to_owned).to_vec() }).recv().unwrap();
     said();
     send(Event::Devices(DevicesEvent::Pair(PairEvent::Answer { number: 1, matched: false })));
-    // The pairing is the network's to answer again once its answer has been taken in.
-    while network.pairing.lock().unwrap().is_none() {
-        std::thread::sleep(Duration::from_millis(1));
+    if let Some(told) = network.waiting.lock().unwrap().take() {
+        told.recv_timeout(Duration::from_secs(20)).expect("the answer is taken in once the step is over");
     }
     assert_eq!(said(), ["The words differ, so the devices are not paired.", "Still waiting, with the same code."]);
 }

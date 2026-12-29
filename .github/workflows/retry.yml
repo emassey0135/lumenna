@@ -1,6 +1,7 @@
 # Tries again the release builds, and CI's full runs, that GitHub found no machine for. It is short of
 # Macs: a job that waits fifteen minutes or more for one is cancelled having run nothing, and its run
-# ends as failed. A push's CI run needs no Mac, so it is left as it ended.
+# ends as failed. CI's are the night's and those asked for: a push's needs no Mac, and a pull
+# request's is tried again by whoever waits for it.
 #
 # A workflow of its own, since a run cannot be run again until it has ended. One job stays for all the
 # tries rather than one per try, so nothing depends on whether a try made by a workflow starts another.
