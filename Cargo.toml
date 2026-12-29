@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/bread", "apps/cli", "apps/gtk", "apps/web/core", "apps/windows", "crates/app", "crates/bridge", "crates/core", "crates/ffi", "crates/parse", "crates/store", "crates/host", "crates/records", "crates/sync"]
+members = ["apps/bread", "apps/cli", "apps/gtk", "apps/web/core", "apps/windows", "crates/app", "crates/bridge", "crates/core", "crates/ffi", "crates/parse", "crates/store", "crates/host", "crates/import", "crates/records", "crates/sync"]
 
 [workspace.package]
 edition = "2024"
@@ -48,6 +48,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 lumenna-core = { path = "crates/core" }
 lumenna-records = { path = "crates/records" }
 lumenna-host = { path = "crates/host" }
+lumenna-import = { path = "crates/import" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

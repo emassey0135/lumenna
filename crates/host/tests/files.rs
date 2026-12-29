@@ -29,6 +29,51 @@ fn contents_that_are_neither_an_export_nor_a_backup_are_refused() {
     assert!(refused.message().contains("not a Lumenna export"), "{}", refused.message());
 }
 
+/// What an import says it did, and its notices.
+fn imported(lumenna: &Lumenna, name: &str, bytes: &[u8]) -> (String, Vec<String>) {
+    match lumenna.import_bytes(name, bytes.to_vec()).unwrap() {
+        Imported::Export { done } => (done.announcement, done.notices),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn titles(lumenna: &Lumenna, query: &str) -> Vec<String> {
+    lumenna.list_tasks(query).unwrap().rows.into_iter().map(|row| row.title).collect()
+}
+
+const TODOIST: &str = "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE\n\
+    task,Write report @desk,,1,1,,,every monday,en,\ntask,Find the figures,,4,2,,,,en,\ntask,Water plants,,4,1,,,jeden Tag,de,\n";
+
+#[test]
+fn another_apps_file_is_imported_once_and_undone_as_one_change() {
+    let (_directory, lumenna) = open();
+    let (said, notices) = imported(&lumenna, "/home/me/Work.csv", TODOIST.as_bytes());
+    assert_eq!(said, "Imported Work.csv from Todoist: 1 project, 3 tasks");
+    assert_eq!(
+        notices,
+        ["1 date could not be read, and is in its task's notes as it was written", "Todoist leaves completed tasks out of the file"]
+    );
+    assert_eq!(titles(&lumenna, "#Work"), ["Write report", "Find the figures", "Water plants"]);
+
+    let (said, notices) = imported(&lumenna, "Work.csv", TODOIST.as_bytes());
+    assert_eq!(said, "Work.csv holds nothing new");
+    assert_eq!(notices[0], "3 tasks were here already, and are as they were");
+    assert_eq!(titles(&lumenna, "").len(), 3);
+
+    let undone = lumenna.undo().unwrap();
+    assert!(undone.announcement.contains("Imported Work.csv"), "{}", undone.announcement);
+    assert!(titles(&lumenna, "").is_empty());
+    assert!(imported(&lumenna, "Work.csv", TODOIST.as_bytes()).0.contains("3 tasks"));
+    assert_eq!(titles(&lumenna, "").len(), 3);
+}
+
+#[test]
+fn another_apps_file_that_cannot_be_read_is_refused_by_its_name() {
+    let (_directory, lumenna) = open();
+    let refused = lumenna.import_bytes("Work.csv", b"TYPE,CONTENT,INDENT\ntask,\"Oh,1\n".to_vec()).unwrap_err();
+    assert!(refused.message().starts_with("cannot import Work.csv: line 2 opens a quotation mark"), "{}", refused.message());
+}
+
 #[test]
 fn an_export_inside_the_profile_is_refused_so_it_cannot_write_over_the_store() {
     let (directory, lumenna) = open();
@@ -74,7 +119,7 @@ fn a_dialog_for_a_backup_or_an_import_admits_the_files_lumenna_makes() {
     let extension = |name: &str| name.rsplit_once('.').unwrap().1.to_owned();
     assert_eq!(extension(&lumenna.backup_file().unwrap().name), exports::BACKUP);
     let export = exports::export_name(ExportFormat::Json, jiff::civil::date(2026, 10, 4));
-    assert_eq!(exports::IMPORTABLE, [extension(&export).as_str(), exports::BACKUP]);
+    assert!([extension(&export).as_str(), exports::BACKUP].iter().all(|made| exports::IMPORTABLE.contains(made)));
 }
 
 #[test]

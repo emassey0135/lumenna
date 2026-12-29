@@ -24,6 +24,7 @@ rpc = ["sync", "dep:zip"]
 directories.workspace = true
 jiff.workspace = true
 lumenna-core.workspace = true
+lumenna-import.workspace = true
 lumenna-parse.workspace = true
 lumenna-records = { workspace = true, features = ["store"] }
 lumenna-store.workspace = true

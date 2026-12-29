@@ -39,6 +39,9 @@ crates/store/   Automerge documents + the SQLite file they live in.
 crates/records/ what a person is told, as records built from a snapshot alone: rows and their
                 actions, questions, forms, the listings, the day, what a pick offers, the
                 proposals, the words. No store.
+crates/import/  the files other task managers export: told apart by what they hold, read into one
+                shape, and what that makes of a store as it stands. Pure: no store, no words said
+                but its notices.
 crates/host/    the command surface: the `Lumenna` object, one method per operation, over the
                 store; re-exports records under the paths it always had.
 crates/app/     the Crux app: the screens' state (place, row in hand, folding, the question
@@ -118,6 +121,10 @@ crosses the FFI.
   record whose source is only read refuses the person's change to what the source sets, in the
   core's words, and offers no action that would make one; everything else about it is theirs. No
   import or calendar writes records of its own.
+- **A file another task manager wrote is the opposite** (`crates/import`): its records are the
+  person's own from then on, and a file imported again adds what is not here and changes nothing
+  that is. So each has an identifier worked out from the file's (`external::file_id`, **frozen**, as
+  each reader's keys are), and what cannot be read is kept in the notes or a field, and counted.
 - **What a device signs in with is kept in one place** (`lumenna_host::accounts`), sealed under a key
   the platform's keychain holds: never in a document, whose history is for good, nor in an export or
   a backup. Another of the person's devices has one only by being handed it, device to device, where

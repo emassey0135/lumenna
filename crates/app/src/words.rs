@@ -275,7 +275,7 @@ pub struct ShellWords {
     pub backups: String,
     /// The extensions of that kind, without their dot, for a dialog that shows only such files.
     pub backup_extensions: Vec<String>,
-    /// Its kind for what can be read in: "Lumenna exports and backups".
+    /// Its kind for what can be read in: "Files Lumenna can import".
     pub importable: String,
     /// The extensions of that kind, without their dot.
     pub importable_extensions: Vec<String>,
@@ -592,7 +592,7 @@ pub struct EmacsWords {
     pub cancel_making_nothing: String,
     /// RET on a setting: "Change It".
     pub change_it: String,
-    /// "Import an Export or a Backup".
+    /// "Import a File or a Backup".
     pub import_any: String,
     /// "Pair a Device".
     pub pair_a_device: String,
@@ -824,7 +824,7 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         make_checked: c("Make the Changes Checked"),
         cancel_making_nothing: c("Cancel, Making Nothing"),
         change_it: c("Change It"),
-        import_any: c("Import an Export or a Backup"),
+        import_any: c("Import a File or a Backup"),
         pair_a_device: c("Pair a Device"),
         wait_with_code: c(&pairing_words(String::new(), true).wait),
         copy_code: c("Copy Code"),
@@ -993,7 +993,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         all_files: "All files".to_owned(),
         backups: "Lumenna backups".to_owned(),
         backup_extensions: vec![exports::BACKUP.to_owned()],
-        importable: "Lumenna exports and backups".to_owned(),
+        importable: "Files Lumenna can import".to_owned(),
         importable_extensions: exports::IMPORTABLE.map(str::to_owned).to_vec(),
         syncing: core::syncing(),
         shortcut_off: crate::hotkeys::off(),

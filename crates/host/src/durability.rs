@@ -23,6 +23,9 @@ use crate::{Lumenna, repaired};
 /// asked to replace one there: the check and the sentence are the surface's alone.
 pub const NOT_ASKED_TO_REPLACE: &str = "replacing it was not asked for";
 
+/// How the refusal of a file of no known kind ends.
+const NOR_ANOTHERS: &str = "nor a file of another app's that Lumenna can read";
+
 /// The settings that stay on this device.
 pub const DEVICE_KEYS: &[&str] = &["backup-dir", "backup-keep", "backup-every", "clock", "reminders", "links", "link-token"];
 
@@ -278,14 +281,15 @@ impl Lumenna {
         Ok(SharedEvent { announcement: format!("Made a calendar file of {title}, {path}"), notices: Vec::new(), name, path: Some(path), content: None })
     }
 
-    /// Reads a JSON export, or a backup, into the store — whichever the file is.
+    /// Reads a file into the store, whichever kind it is: a JSON export, a backup, or a file
+    /// another task manager exports (`lumenna-import`).
     ///
     /// Records keep their identifiers, so importing the same file twice changes nothing the
     /// second time. Nothing missing from the file is removed.
     ///
     /// # Errors
     ///
-    /// If the file cannot be read, or is neither a JSON export nor a backup.
+    /// If the file cannot be read, or is of no kind that can be imported.
     pub fn import(&self, path: &str) -> Result<Imported> {
         self.import_bytes(path, read(Path::new(path))?)
     }
@@ -296,7 +300,7 @@ impl Lumenna {
     ///
     /// # Errors
     ///
-    /// If the contents are neither a JSON export nor a backup.
+    /// If the contents are of no kind that can be imported.
     pub fn import_bytes(&self, name: &str, bytes: Vec<u8>) -> Result<Imported> {
         let file = Path::new(name);
         if backup::is_backup(&bytes) {
@@ -307,15 +311,13 @@ impl Lumenna {
                 })
                 .map(|done| Imported::Backup { done });
         }
-        let text = String::from_utf8(bytes).map_err(|_| {
-            LumennaError::new(format!("{} is not a Lumenna export or backup", file.display()))
-        })?;
-        let imported: ExportFile = export::parse_json(&text).map_err(|error| {
-            LumennaError::new(format!(
-                "{error}. Importing reads a JSON export or a backup; Markdown, org and \
-                 iCalendar exports are for reading, and do not come back in"
-            ))
-        })?;
+        if let Some(done) = self.import_theirs(name, &bytes)? {
+            return Ok(Imported::Export { done });
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| LumennaError::new(format!("{} is not a Lumenna export or backup, {NOR_ANOTHERS}", file.display())))?;
+        let imported: ExportFile =
+            export::parse_json(&text).map_err(|error| LumennaError::new(format!("{error}, {NOR_ANOTHERS}")))?;
         // Told, so a repair the import made necessary is said on its own answer.
         self.told(|store| {
             self.merged();

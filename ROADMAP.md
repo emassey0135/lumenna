@@ -60,8 +60,9 @@ the Apple apps meanwhile.
     - A browser is handed one only if chosen by itself, being the least safe place to keep it.
   In this order (decided 2026-12-29), what most people come from first:
   - **Todoist**, through its public API (v1, the one that is left) and a personal API token the
-    person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1); its
-    CSV backups (a ZIP of a CSV per project, completed tasks left out) for someone without a token.
+    person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1). Its
+    CSV backups are read; check one the service itself made (its files' names, and what a phrase
+    of a repeat looks like in it).
   - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields. An app whose
     export is known by its header has its columns matched already, and what only it does read
     rightly; each is checked against a file the app made:

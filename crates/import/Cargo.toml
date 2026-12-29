@@ -1,0 +1,23 @@
+[package]
+name = "lumenna-import"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads the files other task managers export, and says what records they make."
+
+[dependencies]
+# As Automerge has it, so that nothing is built twice: zlib-rs, which is Rust alone.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+jiff.workspace = true
+lumenna-core.workspace = true
+lumenna-parse.workspace = true
+uuid.workspace = true
+
+# In the browser, the clock comes from JavaScript.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+jiff = { workspace = true, features = ["js"] }
+
+[lints]
+workspace = true

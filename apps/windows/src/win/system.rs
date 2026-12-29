@@ -209,7 +209,7 @@ pub fn choose_folder(owner: HWND, title: &str, start: Option<&Path>) -> Option<P
     }
 }
 
-/// Asks for a file to open. `types` are `(name, pattern)`: `("Lumenna exports and backups",
+/// Asks for a file to open. `types` are `(name, pattern)`: `("Files Lumenna can import",
 /// "*.json;*.lumbak")`.
 pub fn open_file(owner: HWND, title: &str, types: &[(&str, &str)]) -> Option<PathBuf> {
     unsafe {

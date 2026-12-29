@@ -2971,6 +2971,7 @@ dependencies = [
  "iroh",
  "jiff",
  "lumenna-core",
+ "lumenna-import",
  "lumenna-parse",
  "lumenna-records",
  "lumenna-store",
@@ -2990,6 +2991,17 @@ dependencies = [
  "windows-sys 0.101.0",
  "zbus 6.6.0",
  "zip",
+]
+
+[[package]]
+name = "lumenna-import"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "jiff",
+ "lumenna-core",
+ "lumenna-parse",
+ "uuid",
 ]
 
 [[package]]
