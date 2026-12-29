@@ -32,12 +32,13 @@ pub use values::Clock;
 
 use table::Table;
 
-/// The most of a file that is read, unpacked: a braille reader has 256 MB of memory in all, and a list
-/// of ten thousand tasks is some two.
+/// The most of a file that is read, unpacked. A list of ten thousand tasks is some two.
 pub const LARGEST: usize = 16 * 1024 * 1024;
 
-/// The most tasks brought in at once.
-pub const MOST_TASKS: usize = 20_000;
+/// The most tasks brought in at once. Making them is what takes memory, some 60 KB a task at its most
+/// (measured with `lum` on a Mac), and a 32-bit ARM device, a braille reader or a watch, may have 256 MB
+/// in all.
+pub const MOST_TASKS: usize = if cfg!(target_arch = "arm") { 2_000 } else { 20_000 };
 
 /// Why a file is not read, in a sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +86,8 @@ pub fn read(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Resu
     let read = if zip::is_zip(bytes) { packed(bytes, clock, answers)? } else { one(name, bytes, clock, answers)? };
     match read {
         Read::Found(found) if found.tasks.len() > MOST_TASKS => {
-            Err(Refusal::new(format!("it holds {} tasks, more than the {MOST_TASKS} Lumenna takes in at once", found.tasks.len())))
+            let elsewhere = if cfg!(target_arch = "arm") { " here; import it on a computer or a phone paired with this device" } else { "" };
+            Err(Refusal::new(format!("it holds {} tasks, more than the {MOST_TASKS} Lumenna takes in at once{elsewhere}", found.tasks.len())))
         }
         read => Ok(read),
     }

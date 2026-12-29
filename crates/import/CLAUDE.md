@@ -10,7 +10,8 @@ Reads other task managers' files. `read` tells which app wrote one from what it 
   field, or the notes where a field cannot hold it), `note` for one that does not read, with an
   `Odd` to count it, and `System::leaves_out` for what the format never holds.
 - **A day in numbers that could be two is not guessed** (`Clock::day_first`, `values::order_of`).
-- **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`): a braille reader has 256 MB.
+- **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`): a braille reader has 256 MB, so a
+  32-bit ARM device takes fewer tasks at once.
 - **todo.txt is written in `crates/store` (`export/todotxt.rs`) and read here**: a line ending in
   Lumenna's own `id:` has everything after its title said in order, its names' spaces as `_`; change
   one with the other (`crates/host/tests/files.rs` goes round). A line of another tool's is read as
