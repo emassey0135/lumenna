@@ -68,14 +68,6 @@ class AppModel(
     /** The clock the app was last told: the phone's 12- or 24-hour setting, which can change while it runs. */
     private var clock = Clock.style
 
-    init {
-        shown.value = app.view()
-        worded.value = app.lines()
-        app.send(ShellEvent.Clock(clock))
-        app.send(ShellEvent.Capitals(Capitals.SENTENCE))
-        able(files = true, ownAbout = true)
-    }
-
     /**
      * Tells the app what this device can do that the core cannot know: whether it saves and picks
      * [files], and whether it shows an About of its own ([ownAbout]), else About is a settings
@@ -267,6 +259,16 @@ class AppModel(
         turn.said.forEach(core::report)
         described?.invoke(turn.described)
         drawn.value += 1
+    }
+
+    // Last, once everything above is made: a turn these sends bring is taken on the main thread,
+    // which may not be the one making this.
+    init {
+        shown.value = app.view()
+        worded.value = app.lines()
+        app.send(ShellEvent.Clock(clock))
+        app.send(ShellEvent.Capitals(Capitals.SENTENCE))
+        able(files = true, ownAbout = true)
     }
 }
 
