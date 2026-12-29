@@ -69,6 +69,8 @@ test("an error in a dialog leaves nothing hidden behind it, and Start again open
   await page.getByRole("button", { name: "New task" }).click();
   await expect(page.getByRole("combobox", { name: "Task" })).toBeFocused();
   await page.keyboard.type("Call Sa");
+  // Its answer drawn first: one still on its way would break the dialog before the last letter.
+  await expect(page.locator("#quick-add-readback")).toContainText("Call Sa");
   await breaks(page, "QuickAdd");
   await page.keyboard.type("m");
   await stopped(page);

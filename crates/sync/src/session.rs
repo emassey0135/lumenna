@@ -473,9 +473,12 @@ mod tests {
 
     #[tokio::test]
     async fn every_document_moves_in_the_same_round_trips() {
+        // Many more than the handful of rounds one document takes, whose number varies: Automerge's
+        // filters now and then hold back a change for a round more.
+        const YEARS: std::ops::Range<i16> = 2027..2057;
         let (a, b) = (store(), store());
         add(&a, "in the core");
-        for year in 2027..2032 {
+        for year in YEARS {
             let block = BlockSeries::one_off(
                 "Retreat",
                 BlockKind::Work,
@@ -491,7 +494,7 @@ mod tests {
         // A round per document could never take fewer rounds than there are documents.
         assert!(left.rounds < left.documents, "{} rounds for {} documents", left.rounds, left.documents);
         assert_eq!(left.rounds, right.rounds, "both sides stop on the same round");
-        for year in 2027..2032 {
+        for year in YEARS {
             assert!(right.changed.contains(&DocId::Blocks(year)), "{right:?}");
         }
         assert!(right.changed.contains(&DocId::Core), "{right:?}");
