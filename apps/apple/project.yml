@@ -12,9 +12,9 @@ options:
   deploymentTarget:
     iOS: "17.0"
     macOS: "14.0"
-    # The first watchOS without the 32-bit watches (Ultra 1, SE 2): every watch it runs on is
-    # 64-bit, as the core is built (build-core.sh).
-    watchOS: "27.0"
+    # The last watchOS for the 32-bit watches (Series 6 to 8, SE 2, Ultra 1), so a release is built
+    # for them too (arm64_32), beside the 64-bit ones.
+    watchOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
   # What Lumenna is, its version and name, from the workspace's Cargo.toml (metadata.sh), into
@@ -49,6 +49,10 @@ settings:
     # Which Mac edition this configuration builds: build-core.sh and the Mac's phases read it.
     LUMENNA_EDITION: direct
   configs:
+    Debug:
+      # The 32-bit watches' core needs Rust's nightly toolchain (build-core.sh), which building and
+      # debugging should not. To debug on one, take this away.
+      "EXCLUDED_ARCHS[sdk=watchos*]": arm64_32
     AppStore:
       LUMENNA_EDITION: appstore
 
@@ -192,7 +196,8 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Generated/Watch/App/include
         APP_SWIFT: $(SRCROOT)/Generated/Watch/App/swift/LumennaFfiBoltFFI.swift
         "RUST_LIB_DIR[sdk=watchsimulator*]": $(SRCROOT)/../../target/aarch64-apple-watchos-sim/$(RUST_PROFILE)
-        "RUST_LIB_DIR[sdk=watchos*]": $(SRCROOT)/../../target/aarch64-apple-watchos/$(RUST_PROFILE)
+        # Every architecture built, joined by build-core.sh: 64-bit watches and 32-bit.
+        "RUST_LIB_DIR[sdk=watchos*]": $(SRCROOT)/../../target/universal-apple-watchos/$(RUST_PROFILE)
         "EXCLUDED_ARCHS[sdk=watchsimulator*]": x86_64
   Lumenna:
     type: application

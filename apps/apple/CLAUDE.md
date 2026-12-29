@@ -961,8 +961,19 @@ code of its own.
   swipe moves past it; by swipes in a form, where the Crown goes to the control in focus. A
   text field opens the system's input screen: type into its text view, then Done. A place's
   row is named with what is in it ("Inbox, no tasks").
-- **watchOS 27 and later**, the first without 32-bit watches, so the core is built for
-  `aarch64-apple-watchos` on stable and `arm64_32` (tier 3, nightly) never.
+- **watchOS 26 and later**, the last for the 32-bit watches (Series 6 to 8, the second SE, the
+  first Ultra), so what only watchOS 27 has is behind `#available`, which names watchOS too:
+  `#available(iOS 27, *)` alone is true on watchOS 26. A release holds `arm64` and `arm64_32`, one core for each joined as the
+  Mac's are; Rust's `arm64_32-apple-watchos` is tier 3, so `build-core.sh` builds it on nightly with
+  its standard library from source (`rustup toolchain install nightly --component rust-src`), and
+  says so where they are missing. A Debug build leaves it out (`EXCLUDED_ARCHS` in project.yml), so
+  the simulator and a 64-bit watch need stable alone, as does a release built with
+  `EXCLUDED_ARCHS=arm64_32`. `release.yml` names the nightly it uses (`LUMENNA_NIGHTLY`) and
+  checks both are in every binary of the watch app.
+- **Pointers, and Swift's `Int`, are 32 bits on those watches**: a millisecond timestamp or anything
+  else that can pass two thousand million is `Int64`, since an `Int` made from it ends the app. No
+  simulator runs `arm64_32`; in Rust a push finds what assumes 64 bits through Wear OS's
+  32-bit core and the web's.
 
 ## CI
 

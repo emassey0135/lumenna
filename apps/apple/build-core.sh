@@ -29,8 +29,9 @@ if [ -n "${MARKETING_VERSION:-}" ]; then
   fi
 fi
 
-# The Mac app is built for every architecture Xcode asks for (ARCHS: Apple silicon and
-# Intel for a release, the Mac's own for a debug build) and the libraries joined into one.
+# The Mac app and the watch's are built for every architecture Xcode asks for (ARCHS: for a
+# release Apple silicon and Intel, and 64-bit watches and 32-bit; for a debug build the Mac's
+# own, and 64-bit watches) and the libraries joined into one.
 ARCHS="${ARCHS:-arm64}"
 # The watch's core has no network of its own: watchOS allows no sockets outside an audio
 # session, so it syncs through its iPhone (crates/host/src/link.rs), and Iroh is left out.
@@ -47,8 +48,17 @@ case "$PLATFORM" in
   iphonesimulator) TARGETS=aarch64-apple-ios-sim ;;
   iphoneos) TARGETS=aarch64-apple-ios ;;
   watchsimulator) TARGETS=aarch64-apple-watchos-sim ;;
-  # Every watch watchOS 27 runs on is 64-bit, so arm64_32 (a tier 3 Rust target) is not built.
-  watchos) TARGETS=aarch64-apple-watchos ;;
+  watchos)
+    TARGETS=
+    for arch in $ARCHS; do
+      case "$arch" in
+        arm64) TARGETS="$TARGETS aarch64-apple-watchos" ;;
+        # The watches watchOS 26 is the last for (Series 6 to 8, the second SE, the first Ultra).
+        arm64_32) TARGETS="$TARGETS arm64_32-apple-watchos" ;;
+        *) echo "error: no Rust target for the watch architecture $arch" >&2; exit 1 ;;
+      esac
+    done
+    ;;
   # Named rather than left to the host build, so the Mac app's library is built against
   # its deployment target.
   macosx)
@@ -78,30 +88,54 @@ FOUND_BOLTFFI="$(command -v boltffi 2>/dev/null || true)"
 CARGO_PATH="${FOUND_CARGO:+$(dirname "$FOUND_CARGO"):}${FOUND_BOLTFFI:+$(dirname "$FOUND_BOLTFFI"):}$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 # The deployment targets are project.yml's, which Xcode hands this script; the numbers here are
 # only for a run by hand, outside Xcode.
-cargo() {
+clean() {
   env -i HOME="$HOME" USER="${USER:-}" \
     PATH="$CARGO_PATH" \
     DEVELOPER_DIR="$DEVELOPER" IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" \
     MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}" \
-    WATCHOS_DEPLOYMENT_TARGET="${WATCHOS_DEPLOYMENT_TARGET:-27.0}" \
-    cargo "$@"
+    WATCHOS_DEPLOYMENT_TARGET="${WATCHOS_DEPLOYMENT_TARGET:-26.0}" \
+    "$@"
 }
+cargo() { clean cargo "$@"; }
+
+# Rust ships no standard library for the 32-bit watches (a tier 3 target), so theirs is built from
+# its source, which only nightly does: `nightly`, or the one LUMENNA_NIGHTLY names (release.yml's).
+# Looked for before anything is built, and never installed from here: rustup would fetch a missing
+# toolchain by itself, in the middle of Xcode's build and without the source.
+NIGHTLY="${LUMENNA_NIGHTLY:-nightly}"
+case "$TARGETS" in
+  *arm64_32*)
+    SYSROOT="$(clean env RUSTUP_AUTO_INSTALL=0 rustc "+$NIGHTLY" --print sysroot 2>/dev/null || true)"
+    if [ -z "$SYSROOT" ] || [ ! -d "$SYSROOT/lib/rustlib/src/rust/library" ]; then
+      echo "error: the 32-bit Apple Watches' core needs Rust's $NIGHTLY toolchain with its source: rustup toolchain install $NIGHTLY --component rust-src. To build for 64-bit watches alone, give xcodebuild EXCLUDED_ARCHS=arm64_32" >&2
+      exit 1
+    fi
+    ;;
+esac
 
 cd "$ROOT"
 # The static library alone: crates/ffi is an rlib too, for the Rust apps, and rustc builds an
 # artifact made beside an rlib without whole-program optimization. Built alone, the Mac's core
 # was 34.5 MB an architecture rather than 186 MB, and the framework a third smaller.
 for target in $TARGETS; do
-  cargo rustc -p lumenna-ffi --lib --crate-type staticlib $PROFILE_FLAG "${FEATURES[@]}" --target "$target"
+  case "$target" in
+    arm64_32-*) cargo "+$NIGHTLY" rustc -Zbuild-std=std -p lumenna-ffi --lib --crate-type staticlib $PROFILE_FLAG "${FEATURES[@]}" --target "$target" ;;
+    *) cargo rustc -p lumenna-ffi --lib --crate-type staticlib $PROFILE_FLAG "${FEATURES[@]}" --target "$target" ;;
+  esac
 done
-if [ "$PLATFORM" = macosx ]; then
-  # One library for every architecture asked for, where the Mac target links it from.
-  UNIVERSAL="$ROOT/target/universal-apple-darwin/$PROFILE"
+case "$PLATFORM" in
+  macosx) UNIVERSAL="$ROOT/target/universal-apple-darwin/$PROFILE" ;;
+  watchos) UNIVERSAL="$ROOT/target/universal-apple-watchos/$PROFILE" ;;
+  *) UNIVERSAL= ;;
+esac
+if [ -n "$UNIVERSAL" ]; then
+  # One library for every architecture asked for, where the target links it from.
   mkdir -p "$UNIVERSAL"
   LIBS=()
   for target in $TARGETS; do LIBS+=("$ROOT/target/$target/$PROFILE/liblumenna_ffi.a"); done
   lipo -create "${LIBS[@]}" -output "$UNIVERSAL/liblumenna_ffi.a"
-
+fi
+if [ "$PLATFORM" = macosx ]; then
   # `lum`, for every architecture asked for too, which the direct download carries in
   # Contents/MacOS: one program on the Mac for the command line, a cask's link and a Claude
   # Desktop extension to run, updated with the app and signed with it (project.yml's Put lum in

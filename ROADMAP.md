@@ -86,11 +86,6 @@ the Apple apps meanwhile.
   event block keyed by its UID, which a later file with that UID updates.
 - **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
   "duplicate this subtree" first, which may be all that tasks need.
-- **The 32-bit Apple Watches** (Series 6 to 8, the second SE, the first Ultra), which watchOS 27
-  dropped: the watch app for watchOS 26 as well, its core built for `arm64_32` too (tier 3, so on
-  nightly with `-Zbuild-std`). On 2026-12-28 the whole app was built for them with no change but the
-  deployment target and the Rust target; run on none. No simulator runs that processor, so it is
-  tried on a real one in the beta, through TestFlight.
 - **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
   `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
   a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM
@@ -669,6 +664,9 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   Emacsvox and the BTSpeak have been.
 - **watchOS**: TN3135 is not enforced in the simulator, nor is memory, and Automerge loads whole
   documents.
+- **A 32-bit Apple Watch** (Series 6 to 8, the second SE, the first Ultra), on watchOS 26, through
+  TestFlight: the watch app has run on none, since no simulator runs that processor. The app, its
+  complications and controls, syncing with the phone, and memory with a full store.
 - **Wear OS**, on a real watch: rotary scrolling with TalkBack, and pairing over the network.
 - **The Orbit Speak and the Orbit Player**: CI has no Orbit, and all of it rests
   on unofficial behaviour that an Orbit update, or Orbit's own SDK (promised with no date), may

@@ -324,6 +324,10 @@ jobs:
             scheme: Lumenna
             destination: generic/platform=iOS
             targets: aarch64-apple-ios, aarch64-apple-watchos
+            # What builds the 32-bit watches' core (build-core.sh). Pinned, since Rust tests no
+            # build of a tier 3 target: any night's could break it. Moved on once the code needs a
+            # newer Rust, or when there is a reason to.
+            nightly: nightly-2026-12-27
             products: Release-iphoneos
             artifact: ios
           - name: Mac app and lum, Apple silicon and Intel
@@ -338,6 +342,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
+      - name: Rust's nightly with its source, for the 32-bit watches
+        if: matrix.nightly
+        run: rustup toolchain install ${{ matrix.nightly }} --profile minimal --component rust-src
       - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
         uses: ./.github/actions/boltffi
@@ -351,7 +358,7 @@ jobs:
           xcodegen
           xcodebuild -project Lumenna.xcodeproj -scheme ${{ matrix.scheme }} -configuration Release \
             -destination '${{ matrix.destination }}' -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO LUMENNA_NIGHTLY=${{ matrix.nightly }} build
           app="$RUNNER_TEMP/derived/Build/Products/${{ matrix.products }}/Lumenna.app"
           mkdir -p "$RUNNER_TEMP/dist"
           if [ "${{ matrix.artifact }}" = macos ]; then
@@ -381,6 +388,14 @@ jobs:
               -ov "$RUNNER_TEMP/dist/Lumenna-$version.dmg"
             hdiutil verify "$RUNNER_TEMP/dist/Lumenna-$version.dmg"
           else
+            # The watch app runs on 64-bit watches and 32-bit ones: every binary in it is for both.
+            watch="$app/Watch/LumennaWatch.app"
+            for binary in LumennaWatch PlugIns/LumennaWidgetsWatch.appex/LumennaWidgetsWatch Frameworks/LumennaApp.framework/LumennaApp; do
+              archs=" $(lipo -archs "$watch/$binary") "
+              for arch in arm64 arm64_32; do
+                case "$archs" in *" $arch "*) ;; *) echo "::error::the watch app's $binary has no $arch:$archs"; exit 1 ;; esac
+              done
+            done
             ditto -c -k --keepParent "$app" "$RUNNER_TEMP/dist/Lumenna-${{ matrix.artifact }}.zip"
           fi
       - uses: actions/upload-artifact@v7
