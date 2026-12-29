@@ -157,13 +157,17 @@ impl Lumenna {
     }
 
     /// What is secret about the account `id`, with the account as the store had it then, for
-    /// [`renew_account`](Self::renew_account): one read, so that neither is another's.
-    fn account_as_kept(&self, id: &str) -> Result<(Vec<u8>, Secret)> {
+    /// [`renew_account`](Self::renew_account): one read, so that neither is another's. None for one
+    /// kept for another service than `service`, which would be told what this one signs in with.
+    fn account_as_kept(&self, id: &str, service: &str) -> Result<(Vec<u8>, Secret)> {
         let (text, kept) = {
             let store = self.store();
             (store.local_value(&format!("{ACCOUNT}{id}"))?.ok_or_else(none_such)?, kept(&store)?)
         };
-        let entry = serde_json::from_slice(&text).map_err(|_| none_such())?;
+        let entry = read(id, &text).ok_or_else(none_such)?;
+        if entry.account.service != service {
+            return Err(none_such());
+        }
         let secret = self.opened(&entry, kept, keychain::platform())?;
         Ok((text, secret))
     }
@@ -306,12 +310,17 @@ fn called(account: &Account) -> String {
 
 fn entries(store: &Store) -> Result<Vec<Entry>> {
     // One a later build wrote otherwise is left where it is.
-    Ok(store.local_values(ACCOUNT)?.into_iter().filter_map(|(_, value)| serde_json::from_slice(&value).ok()).collect())
+    Ok(store.local_values(ACCOUNT)?.into_iter().filter_map(|(key, value)| read(key.strip_prefix(ACCOUNT)?, &value)).collect())
 }
 
 fn entry(store: &Store, id: &str) -> Result<Entry> {
     let found = store.local_value(&format!("{ACCOUNT}{id}"))?;
-    found.and_then(|value| serde_json::from_slice(&value).ok()).ok_or_else(none_such)
+    found.and_then(|value| read(id, &value)).ok_or_else(none_such)
+}
+
+/// The entry `text` is, if it is the account `id`'s own: it is sealed as whose it says it is.
+fn read(id: &str, text: &[u8]) -> Option<Entry> {
+    serde_json::from_slice(text).ok().filter(|entry: &Entry| entry.account.id == id)
 }
 
 fn kept(store: &Store) -> Result<Option<Kept>> {

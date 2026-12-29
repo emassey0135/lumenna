@@ -130,15 +130,19 @@ impl SigningIn {
         Ok(address.into())
     }
 
+    /// What `returned`, an address the browser came to, says, if it is this sign-in's answer: anything
+    /// can open that address, so only what this sign-in began is taken.
+    fn answered(&self, returned: &str) -> Option<BTreeMap<String, String>> {
+        let said: BTreeMap<String, String> = Url::parse(returned).ok()?.query_pairs().into_owned().collect();
+        (said.get("state") == Some(&self.state)).then_some(said)
+    }
+
     /// The code in `returned`, the whole address the browser came back to.
     fn code(&self, returned: &str) -> Result<String> {
         let title = &self.service.title;
-        let read = || Some(Url::parse(returned).ok()?.query_pairs().into_owned().collect::<BTreeMap<String, String>>());
-        let said = read().unwrap_or_default();
-        // Anything can open that address: only what this sign-in began is taken.
-        if said.get("state") != Some(&self.state) {
+        let Some(said) = self.answered(returned) else {
             return Err(LumennaError::new(format!("That is not the answer to this sign-in to {title}. Try again.")));
-        }
+        };
         match (said.get("code"), said.get("error").map(String::as_str)) {
             (Some(code), None) => Ok(code.clone()),
             (_, Some("access_denied")) => Err(LumennaError::new(format!("{title} was not allowed: nothing was signed in."))),
@@ -192,7 +196,7 @@ impl Answer {
     fn grant(self, held: Option<&Grant>, now: Timestamp) -> Option<Grant> {
         Some(Grant {
             access: self.access_token.filter(|token| !token.is_empty())?,
-            refresh: self.refresh_token.or_else(|| held?.refresh.clone()),
+            refresh: self.refresh_token.filter(|token| !token.is_empty()).or_else(|| held?.refresh.clone()),
             until: self.expires_in.and_then(|seconds| now.checked_add(SignedDuration::from_secs(seconds.0)).ok()),
         })
     }
@@ -248,10 +252,10 @@ async fn ask(service: &Service, address: &str, form: &[(&str, &str)]) -> Result<
     // A browser gives an answer whole, and holds the tab alone to its size.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
     let read = answer.bytes().await.map_err(|_| unreached())?;
-    match serde_json::from_slice(&read) {
-        Ok(answer) => Ok(answer),
-        Err(_) if failing => Err(unreached()),
-        Err(_) => Err(refused(&service.title)),
+    match serde_json::from_slice::<Answer>(&read) {
+        // One that is failing answers only where it says what it refuses.
+        Ok(answer) if !failing || answer.error.is_some() => Ok(answer),
+        _ => Err(if failing { unreached() } else { refused(&service.title) }),
     }
 }
 
@@ -287,6 +291,8 @@ impl Lumenna {
         let (Some(device_code), Some(code), Some(address)) = (answer.device_code, answer.user_code, answer.verification_uri) else {
             return Err(refused(&service.title));
         };
+        // Shown to the person, or opened for them.
+        let address = checked(&address).map_err(|_| refused(&service.title))?.into();
         let lasts = SignedDuration::from_secs(answer.expires_in.map_or(600, |seconds| seconds.0));
         Ok(WithCode {
             device_code,
@@ -340,7 +346,7 @@ impl Lumenna {
         let ends = |grant: &Grant, ahead| grant.until.is_some_and(|until| until.duration_since(lumenna_core::time::now()) <= ahead);
         let mut turn = None;
         loop {
-            let (was, secret) = self.account_as_kept(id)?;
+            let (was, secret) = self.account_as_kept(id, &service.title)?;
             let grant = match secret {
                 Secret::Token(token) | Secret::Address(token) => return Ok(token),
                 Secret::SignIn(grant) if !ends(&grant, AHEAD) => return Ok(grant.access),
@@ -374,7 +380,11 @@ impl Lumenna {
                     Err(later())
                 };
             }
-            let renewed = answer.grant(Some(&grant), lumenna_core::time::now()).ok_or_else(later)?;
+            let renewed = match answer.grant(Some(&grant), lumenna_core::time::now()) {
+                Some(renewed) => renewed,
+                None if good() => return Ok(grant.access),
+                None => return Err(later()),
+            };
             let access = renewed.access.clone();
             // Signed in again meanwhile, or taken away: what the person did stands, and is read again.
             if self.renew_account(id, &was, &Secret::SignIn(renewed))? {
@@ -398,10 +408,11 @@ impl Lumenna {
         }
     }
 
-    /// The one tab that has the store open is the only one there is.
+    /// The one tab that has the store open is the only one there is, so the turns are its own.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
-    async fn turn_to_renew(&self) -> Result<()> {
-        Ok(())
+    async fn turn_to_renew(&self) -> Result<tokio::sync::MutexGuard<'static, ()>> {
+        static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        Ok(TURN.lock().await)
     }
 }
 
@@ -434,12 +445,18 @@ impl Loopback {
     ///
     /// If the system takes the port away.
     pub async fn returned(&self, signing: &SigningIn) -> Result<String> {
+        use n0_future::StreamExt as _;
+
+        // Together, and none for long: a browser opens connections it says nothing on.
+        let mut answering = n0_future::FuturesUnordered::new();
         loop {
-            let (stream, _) = self.listener.accept().await?;
-            // One at a time, and none for long: a browser opens connections it says nothing on.
-            let answered = tokio::time::timeout(Duration::from_secs(5), self.answer(stream, signing)).await;
-            if let Ok(Ok(Some(returned))) = answered {
-                return Ok(returned);
+            tokio::select! {
+                came = self.listener.accept() => {
+                    answering.push(tokio::time::timeout(Duration::from_secs(5), self.answer(came?.0, signing)));
+                }
+                Some(answered) = answering.next() => if let Ok(Ok(Some(returned))) = answered {
+                    return Ok(returned);
+                },
             }
         }
     }
@@ -464,9 +481,7 @@ impl Loopback {
             _ => None,
         };
         // Whatever else a page or a program on this device asks of the port is told nothing.
-        let returned = returned.filter(|returned| {
-            Url::parse(returned).is_ok_and(|url| url.query_pairs().any(|(key, value)| key == "state" && value == signing.state))
-        });
+        let returned = returned.filter(|returned| signing.answered(returned).is_some());
         let (status, page) = match &returned {
             Some(returned) if signing.code(returned).is_ok() => ("200 OK", page("Go back to Lumenna", "You can close this page and go back to Lumenna.")),
             Some(_) => ("200 OK", page("Not signed in", "Nothing was signed in. You can close this page and go back to Lumenna.")),

@@ -163,6 +163,11 @@ fn one_accounts_secret_cannot_be_put_in_anothers_place() {
     swapped.sealed = entry(&lumenna.store(), &lee.id).unwrap().sealed;
     lumenna.store().set_local_value(&format!("{ACCOUNT}{}", kim.id), &serde_json::to_vec(&swapped).unwrap()).unwrap();
     assert!(lumenna.secret_of(&kim.id, Some(&keychain)).unwrap_err().to_string().contains("sign in again"));
+    // Nor the whole of it, which says whose it is itself.
+    let whole = lumenna.store().local_value(&format!("{ACCOUNT}{}", lee.id)).unwrap().unwrap();
+    lumenna.store().set_local_value(&format!("{ACCOUNT}{}", kim.id), &whole).unwrap();
+    assert_eq!(lumenna.secret_of(&kim.id, Some(&keychain)).unwrap_err().to_string(), "no such account on this device");
+    assert_eq!(lumenna.accounts().unwrap(), [lee]);
 }
 
 /// What a service remembers.
@@ -284,7 +289,12 @@ async fn a_sign_in_comes_back_from_the_browser_and_only_its_own_answer_is_taken(
         // A browser's own asking, and a page guessing at the port, are neither of them it.
         assert!(browse(&format!("{redirect}favicon.ico")).await.starts_with("HTTP/1.1 404"));
         assert!(browse(&format!("{redirect}?code=theirs&state=guessed")).await.starts_with("HTTP/1.1 404"));
-        browse(&format!("{redirect}?state={state}&code=the+code")).await
+        // One it opened ahead and says nothing on holds nothing up.
+        let _silent = tokio::net::TcpStream::connect(redirect.trim_start_matches("http://").trim_end_matches('/')).await.unwrap();
+        let began = std::time::Instant::now();
+        let page = browse(&format!("{redirect}?state={state}&code=the+code")).await;
+        assert!(began.elapsed() < std::time::Duration::from_secs(3));
+        page
     };
     let (returned, page) = tokio::join!(back.returned(&signing), person);
     assert!(page.starts_with("HTTP/1.1 200") && page.contains("<html lang=\"en\">") && page.contains("go back to Lumenna"), "{page}");
@@ -356,8 +366,10 @@ async fn a_sign_in_taken_back_asks_for_another_and_one_not_reached_is_kept() {
     let offline = "Example could not be reached. Try again when this device is online.";
     assert_eq!(said, ["Example has signed this device out: sign in again.", offline, "Example cannot renew this sign-in now. Try again later.", offline]);
     assert_eq!(lumenna.account_secret(&account.id).unwrap(), sign_in_like(&lumenna, &account.id), "what was kept stands");
+    let another = Service { title: "Another".to_owned(), ..service.clone() };
+    assert_eq!(lumenna.account_access(&account.id, &another).await.unwrap_err().to_string(), "no such account on this device");
     // A token copied by hand has nothing to renew.
-    let copied = lumenna.add_account("Todoist", "", &token("t")).unwrap();
+    let copied = lumenna.add_account("Example", "", &token("t")).unwrap();
     assert_eq!(lumenna.account_access(&copied.id, &service).await.unwrap(), "t");
 }
 
@@ -391,8 +403,15 @@ async fn a_sign_in_is_good_until_it_runs_out_where_it_cannot_be_renewed_before()
     lumenna.replace_account_secret(&alone.id, &sign_in(None, 0)).unwrap();
     assert!(lumenna.account_access(&alone.id, &service).await.unwrap_err().to_string().ends_with("sign in again."));
     lumenna.replace_account_secret(&alone.id, &sign_in(Some("refresh-0"), 1)).unwrap();
-    remembers.lock().unwrap().instead = Some((503, "busy".to_owned()));
-    assert_eq!(lumenna.account_access(&alone.id, &service).await.unwrap(), "old", "the service cannot be asked just now");
+    for busy in ["busy", "{}", r#"{"message":"busy"}"#] {
+        remembers.lock().unwrap().instead = Some((503, busy.to_owned()));
+        assert_eq!(lumenna.account_access(&alone.id, &service).await.unwrap(), "old", "the service cannot be asked just now");
+    }
+    // What it is renewed with stands where the service names no other.
+    remembers.lock().unwrap().instead = Some((200, r#"{"access_token":"new","refresh_token":""}"#.to_owned()));
+    assert_eq!(lumenna.account_access(&alone.id, &service).await.unwrap(), "new");
+    let Secret::SignIn(kept) = lumenna.account_secret(&alone.id).unwrap() else { panic!("not a sign-in") };
+    assert_eq!(kept.refresh.as_deref(), Some("refresh-0"));
 }
 
 #[tokio::test]
@@ -423,6 +442,11 @@ async fn a_device_with_no_browser_signs_in_with_a_code_typed_on_another() {
     let waiting = lumenna.begin_with_code(service.clone()).await.unwrap();
     assert_eq!((waiting.code.as_str(), waiting.address.as_str()), ("WDJB-MJHT", "https://example.com/device"));
     assert!(matches!(lumenna.finish_with_code(waiting).await.unwrap(), Secret::SignIn(grant) if grant.access == "access-1"));
+    for address in ["javascript:alert(1)", "http://example.com/device", "not one"] {
+        let answer = format!(r#"{{"device_code":"d","user_code":"W","verification_uri":"{address}"}}"#);
+        remembers.lock().unwrap().instead = Some((200, answer));
+        assert!(lumenna.begin_with_code(service.clone()).await.is_err(), "{address}");
+    }
     let without = Service { device: None, ..service };
     let refused = lumenna.begin_with_code(without).await.err().unwrap().to_string();
     assert_eq!(refused, "Example can only be signed in to on a device with a browser.");

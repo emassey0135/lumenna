@@ -27,12 +27,20 @@ class KeystoreKeyTest {
 
     @Test
     fun aFileNothingOpensIsAKeyMadeAnew() {
-        val key = KeystoreKey(file).key()!!
-        // As one copied from another device is.
-        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
-        val another = KeystoreKey(file).key()
-        assertNotNull(another)
-        assertFalse(key.contentEquals(another))
-        assertArrayEquals(another, KeystoreKey(file).key())
+        // As one copied from another device is, or one cut short.
+        val spoilt = listOf<(ByteArray) -> ByteArray>(
+            { it.also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() } },
+            { it.copyOf(20) },
+            { it.copyOf(5) },
+            { ByteArray(0) },
+        )
+        for (spoil in spoilt) {
+            val key = KeystoreKey(file).key()!!
+            file.writeBytes(spoil(file.readBytes()))
+            val another = KeystoreKey(file).key()
+            assertNotNull(another)
+            assertFalse(key.contentEquals(another))
+            assertArrayEquals(another, KeystoreKey(file).key())
+        }
     }
 }

@@ -30,6 +30,7 @@ class KeystoreKey(private val file: File) : AccountsKey {
     /** The key [file] holds; none where there is none, or what wrapped it is gone. */
     private fun opened(): ByteArray? {
         val wrapped = if (file.exists()) file.readBytes() else return null
+        if (wrapped.size <= NONCE_BYTES) return null
         val wrapper = store().getKey(ALIAS, null) as? SecretKey ?: return null
         val cipher = Cipher.getInstance(TRANSFORMATION)
         return try {
