@@ -46,15 +46,6 @@ the Apple apps meanwhile.
   platform's own keychain where it has one. A token a person copies (Todoist), a secret address
   (Canvas), and signing in through the browser (PKCE, for an app that cannot keep a secret) with its
   renewal, so that no import or calendar brings its own.
-- **Opening the store without every note's history.** A note is a text that merges letter by letter,
-  so loading it costs far more than reading it: `lum` on the Mac opened 10,000 tasks without notes in
-  0.13 s and 115 MB, and with notes of 30 words in 1.5 s and some 1.5 GB (2026-12-28); searching
-  added nothing to measure. Before the imports, which bring notes in thousands, and measured on a
-  braille reader and a watch, whose memory is small. A rebuildable read model in SQLite is the way
-  thought of (tasks as they stand, date indexes, block occurrences for a window), recording the
-  Automerge heads it reflects, filled in the same transaction as the changes and producing the same
-  core structs, a document loaded only to write to it or sync it; loading less of a text at once
-  is worth trying first.
 
 ## 2. Small features
 

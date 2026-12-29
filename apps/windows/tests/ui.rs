@@ -126,6 +126,15 @@ impl App {
         self.automation.dump(self.automation.front(self.window), 10)
     }
 
+    /// The step that puts the row whose line says `title` in hand, once it is there.
+    fn row(&self, title: &str) -> String {
+        let found = automation::wait(Duration::from_secs(5), || {
+            let line = self.front().into_iter().find(|line| line.contains("TreeItem '") && line.contains(title))?;
+            line.split('\'').nth(1).map(|name| format!("select:{name}"))
+        });
+        found.unwrap_or_else(|| panic!("no row says {title}: {:#?}", self.front()))
+    }
+
     /// The store, as another process sees it.
     fn store(&self) -> std::sync::Arc<Lumenna> {
         Lumenna::open(self.profile.path().to_str().unwrap()).unwrap()
@@ -256,7 +265,9 @@ fn typing_in_the_details_is_kept_through_a_change_elsewhere_and_saving_sends_onl
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_field_of_ones_own_is_a_line_of_the_details_and_of_the_block_form() {
     let app = App::launch(|lumenna| add(lumenna, "Send the bill"));
-    app.post(&[GO_TASKS, "home", "f6", "focus:Another field:", "text:Client=Acme", "cmd:162"]);
+    app.post(&[GO_TASKS, "home", "f6"]);
+    assert!(app.lands(|focus| focus.starts_with("Edit 'Title:'")), "the details: {}", app.focus());
+    app.post(&["focus:Another field:", "text:Client=Acme", "cmd:162"]);
     assert!(app.says(|s| s == "Set Client to Acme on Send the bill"), "{}", app.status());
     assert!(app.focus().starts_with("Edit 'Another field:'"), "focus stays: {}", app.focus());
     app.post(&["focus:Client:"]);
@@ -268,7 +279,8 @@ fn a_field_of_ones_own_is_a_line_of_the_details_and_of_the_block_form() {
 
     app.post(&["cmd:101", "text:Gym", "focus:Another field:", "text:Trainer=Sam", "enter"]);
     assert!(app.says(|s| s.starts_with("Added")), "{}", app.status());
-    app.post(&["cmd:140", "select:Gym", "enter"]);
+    app.post(&["cmd:142"]);
+    app.post(&[&app.row("Gym"), "enter"]);
     let form = app.front();
     assert!(form.iter().any(|l| l.contains("Edit 'Trainer:'") && l.contains("Sam")), "{form:#?}");
     assert!(unnamed(&form).is_empty(), "{:#?}", unnamed(&form));
@@ -837,10 +849,11 @@ fn one_day_of_a_block_with_no_time_of_day_has_no_time_to_change() {
         let block = NewBlock { title: "On call".to_owned(), days: Some(1), kind: "event".to_owned(), repeat: Some("every day".to_owned()), ..NewBlock::default() };
         lumenna.add_block(block).unwrap();
     });
-    app.post(&["cmd:140", "select:On call", "enter"]);
-    let asked = automation::wait(Duration::from_secs(5), || app.focus().contains("This Day Only").then_some(()));
-    assert!(asked.is_some(), "which days it is for: {} {:#?}", app.focus(), app.front());
-    app.post(&["enter"]);
+    app.post(&["cmd:140"]);
+    app.post(&[&app.row("On call"), "enter"]);
+    let asked = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Button 'Today Only'")).then_some(()));
+    assert!(asked.is_some(), "which days it is for: {:#?}", app.front());
+    app.post(&["invoke:Today Only"]);
     let opened = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Change On call, This Day Only")).then_some(()));
     let form = app.front();
     assert!(opened.is_some(), "{form:#?}");

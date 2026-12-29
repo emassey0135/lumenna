@@ -220,17 +220,24 @@ pub(crate) struct Writer<'a, T: Transactable> {
     obj: ObjId,
     /// As for [`Reader`]: `None` for an ordinary map, the key prefix for an inline record.
     prefix: Option<String>,
+    /// Whether every device follows a text kept by words ([`crate::texts`]).
+    by_word: bool,
 }
 
 impl<'a, T: Transactable> Writer<'a, T> {
     /// Writes into the map at `obj`.
     pub(crate) fn new(tx: &'a mut T, obj: ObjId) -> Self {
-        Self { tx, obj, prefix: None }
+        Self { tx, obj, prefix: None, by_word: false }
+    }
+
+    /// This, its texts put in by words where `by_word`.
+    pub(crate) fn by_word(self, by_word: bool) -> Self {
+        Self { by_word, ..self }
     }
 
     /// Writes each field as a key of `obj` starting with `prefix`, creating nothing.
     pub(crate) fn inline(tx: &'a mut T, obj: ObjId, prefix: String) -> Self {
-        Self { tx, obj, prefix: Some(prefix) }
+        Self { tx, obj, prefix: Some(prefix), by_word: false }
     }
 
     fn full(&self, key: &str) -> String {
@@ -245,13 +252,13 @@ impl<'a, T: Transactable> Writer<'a, T> {
     pub(crate) fn map(&mut self, key: &str) -> Result<Writer<'_, T>> {
         if self.prefix.is_some() {
             let nested = format!("{}.", self.full(key));
-            return Ok(Writer { tx: self.tx, obj: self.obj.clone(), prefix: Some(nested) });
+            return Ok(Writer { tx: self.tx, obj: self.obj.clone(), prefix: Some(nested), by_word: self.by_word });
         }
         let obj = match self.tx.get(&self.obj, key)? {
             Some((Value::Object(ObjType::Map), id)) => id,
             _ => self.tx.put_object(&self.obj, key, ObjType::Map)?,
         };
-        Ok(Writer { tx: self.tx, obj, prefix: None })
+        Ok(Writer { tx: self.tx, obj, prefix: None, by_word: self.by_word })
     }
 
     /// Discards whatever is at `key` and returns a writer for a fresh map there.
@@ -261,7 +268,7 @@ impl<'a, T: Transactable> Writer<'a, T> {
             return self.map(key);
         }
         let obj = self.tx.put_object(&self.obj, key, ObjType::Map)?;
-        Ok(Writer { tx: self.tx, obj, prefix: None })
+        Ok(Writer { tx: self.tx, obj, prefix: None, by_word: self.by_word })
     }
 
     /// Removes a key entirely — inline, along with every key nested under it.
@@ -399,8 +406,8 @@ impl<'a, T: Transactable> Writer<'a, T> {
     /// Updates a text object by diffing it against what is stored.
     ///
     /// The model carries notes as a plain `String` because core knows nothing about
-    /// Automerge, and this is what makes that safe: `update_text` computes the minimal
-    /// splice rather than replacing the object, so character-level merge survives
+    /// Automerge, and this is what makes that safe: [`crate::texts::write`] changes only what
+    /// differs rather than replacing the object, so what another device does to the rest merges
     /// even though the caller handed over the whole field.
     pub(crate) fn set_text(&mut self, key: &str, before: Option<&str>, now: &str) -> Result<()> {
         if before == Some(now) {
@@ -411,8 +418,7 @@ impl<'a, T: Transactable> Writer<'a, T> {
             Some((Value::Object(ObjType::Text), id)) => id,
             _ => self.tx.put_object(&self.obj, key.as_str(), ObjType::Text)?,
         };
-        self.tx.update_text(&obj, now)?;
-        Ok(())
+        crate::texts::write(self.tx, &obj, now, self.by_word)
     }
 
     /// Adds and removes set members individually.
@@ -520,7 +526,7 @@ impl<'a, T: Transactable> Writer<'a, T> {
             let key = path.join(".");
             return match raw {
                 Raw::Scalar(scalar) => self.put(&key, scalar.clone()),
-                Raw::Text(text) => self.put(&key, text.as_str()),
+                Raw::Text(text) => self.put(&key, text.says.as_str()),
                 // The inline form holds nothing else.
                 _ => Ok(()),
             };

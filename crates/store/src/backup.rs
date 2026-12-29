@@ -122,7 +122,7 @@ const TELLING: [&str; 5] = ["projects", "tasks", "sections", "labels", "filters"
 /// What the core document `doc` holds of [`TELLING`], each as `<collection>/<key>`.
 pub(crate) fn told_by(doc: &Doc) -> impl Iterator<Item = String> {
     TELLING.into_iter().flat_map(|collection| {
-        doc.entries(collection).unwrap_or_default().into_keys().map(move |key| format!("{collection}/{key}"))
+        doc.keys(collection).into_iter().map(move |key| format!("{collection}/{key}"))
     })
     // Every store's Inbox is the same one.
     .filter(|key| *key != format!("projects/{}", ProjectId::INBOX))

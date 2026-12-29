@@ -228,6 +228,8 @@ pub struct Doc {
     /// Records as they stood, to write back first when they are created again (an undo of an
     /// erase, an import): fields this build cannot name survive that way. By collection and key.
     revive: BTreeMap<(String, String), Raw>,
+    /// Whether every device follows a text kept by words ([`Documents::note_devices`]).
+    by_word: bool,
 }
 
 impl Doc {
@@ -263,7 +265,7 @@ impl Doc {
         }
         doc.commit_with(CommitOptions::default().with_time(0).with_message("genesis"));
         doc.set_actor(ActorId::random());
-        Self { id, doc, revive: BTreeMap::new() }
+        Self { id, doc, revive: BTreeMap::new(), by_word: true }
     }
 
     /// Brings in `core`'s deterministic changes after the genesis, where they are not already
@@ -289,7 +291,7 @@ impl Doc {
         }
         let mut applied = false;
         for (hash, bytes) in [core_schema_change(), core_sections_change()] {
-            if self.doc.get_change_by_hash(hash).is_none() {
+            if self.doc.get_change_meta_by_hash(hash).is_none() {
                 self.doc.load_incremental(bytes)?;
                 applied = true;
             }
@@ -349,9 +351,10 @@ impl Doc {
         Ok(())
     }
 
-    /// Whether the document holds a change.
+    /// Whether the document holds a change. Asked of the change's own line in the document's graph:
+    /// building the change itself again costs as much as opening the document did.
     pub fn has_change(&mut self, hash: &ChangeHash) -> bool {
-        self.doc.get_change_by_hash(hash).is_some()
+        self.doc.get_change_meta_by_hash(hash).is_some()
     }
 
     /// Loads a document from a saved snapshot.
@@ -360,7 +363,7 @@ impl Doc {
     ///
     /// If the bytes are not a valid Automerge document.
     pub fn load(id: DocId, bytes: &[u8]) -> Result<Self> {
-        Ok(Self { id, doc: AutoCommit::load(bytes)?, revive: BTreeMap::new() })
+        Ok(Self { id, doc: AutoCommit::load(bytes)?, revive: BTreeMap::new(), by_word: true })
     }
 
     /// Which document this is.
@@ -428,7 +431,7 @@ impl Doc {
     pub fn fork(&mut self) -> Self {
         let mut doc = self.doc.fork();
         doc.set_actor(automerge::ActorId::random());
-        Self { id: self.id, doc, revive: BTreeMap::new() }
+        Self { id: self.id, doc, revive: BTreeMap::new(), by_word: true }
     }
 
     fn check_domain(&self, domain: Domain) -> Result<()> {
@@ -508,7 +511,7 @@ impl Doc {
             Some((Value::Object(ObjType::Map), id)) => id,
             _ => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
         };
-        let mut writer = Writer::new(&mut self.doc, obj);
+        let mut writer = Writer::new(&mut self.doc, obj).by_word(self.by_word);
         record.write(&mut writer, was.as_ref().or(before))
     }
 
@@ -792,6 +795,8 @@ pub struct Documents {
     core: Doc,
     devices: Doc,
     blocks: BTreeMap<i16, Doc>,
+    /// As each [`Doc`]'s, for the years still to be opened.
+    by_word: bool,
 }
 
 impl Default for Documents {
@@ -808,6 +813,18 @@ impl Documents {
             core: Doc::new(DocId::Core),
             devices: Doc::new(DocId::Devices),
             blocks: BTreeMap::new(),
+            by_word: true,
+        }
+    }
+
+    /// Has notes written the way every device in the list follows: a change to how they are kept
+    /// waits for the last of them ([`crate::texts`]). To be asked again as the list changes.
+    pub(crate) fn note_devices(&mut self) {
+        let devices = self.devices.hydrate::<Device>(&mut Vec::new());
+        self.by_word = devices.values().all(|device| device.schema >= lumenna_core::model::TEXTS_BY_WORD);
+        let by_word = self.by_word;
+        for doc in self.iter_mut() {
+            doc.by_word = by_word;
         }
     }
 
@@ -847,7 +864,8 @@ impl Documents {
 
     /// One year of blocks, opening an empty one if that year is not loaded.
     pub fn blocks(&mut self, year: i16) -> &mut Doc {
-        self.blocks.entry(year).or_insert_with(|| Doc::new(DocId::Blocks(year)))
+        let by_word = self.by_word;
+        self.blocks.entry(year).or_insert_with(|| Doc { by_word, ..Doc::new(DocId::Blocks(year)) })
     }
 
     /// A copy of every loaded document, as an independent replica.
@@ -860,7 +878,7 @@ impl Documents {
         for (year, doc) in &mut self.blocks {
             blocks.insert(*year, doc.fork());
         }
-        Self { core: self.core.fork(), devices: self.devices.fork(), blocks }
+        Self { core: self.core.fork(), devices: self.devices.fork(), blocks, by_word: self.by_word }
     }
 
     /// Merges another replica of the same store, document by document.
@@ -882,6 +900,7 @@ impl Documents {
 
     /// Adopts an already-loaded document.
     pub fn insert(&mut self, doc: Doc) {
+        let doc = Doc { by_word: self.by_word, ..doc };
         match doc.id() {
             DocId::Core => self.core = doc,
             DocId::Devices => self.devices = doc,
@@ -1498,7 +1517,7 @@ impl Doc {
             fresh.ensure_schema()?;
             return Ok(fresh);
         }
-        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new() })
+        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new(), by_word: true })
     }
 
     /// Writes everything this document holds now into `to`, a document of the same kind begun
@@ -1519,7 +1538,10 @@ impl Doc {
             let target = to.collection_for_write(&root)?;
             for key in self.doc.keys(&id) {
                 let Some((entry, entry_id)) = self.doc.get(&id, key.as_str())? else { continue };
-                let raw = Raw::read(&self.doc, entry, &entry_id);
+                let mut raw = Raw::read(&self.doc, entry, &entry_id);
+                if self.by_word {
+                    raw.by_word();
+                }
                 if keep(&root, &key, &raw) {
                     raw.write_into(&mut to.doc, &target, &key)?;
                 }
@@ -1603,6 +1625,14 @@ impl Doc {
             .filter(|change| *change.actor_id() == actor)
             .flat_map(|change| change.raw_bytes().to_vec())
             .collect()
+    }
+
+    /// The keys of the map at the root's `key`, with nothing under them read: none when it is no map.
+    pub(crate) fn keys(&self, key: &str) -> Vec<String> {
+        match self.doc.get(ROOT, key) {
+            Ok(Some((Value::Object(ObjType::Map), id))) => self.doc.keys(&id).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The entries of the map at the root's `key`, read whole; none when it is no map (an
@@ -1753,7 +1783,7 @@ impl Maker {
                 Ok(())
             }
             // A text both changed holds both edits, as after any merge.
-            (Some(Raw::Text(m)), Some(Raw::Text(_))) if base != mine => self.text(doc, obj, key, m, at),
+            (Some(Raw::Text(m)), Some(Raw::Text(_))) if base != mine => self.text(doc, obj, key, &m.says, at),
             // Another device wrote in there what this one had too and has changed since.
             (Some(m @ Raw::Scalar(_)), Some(Raw::Scalar(t))) if self.gave(at, key).is_some_and(|gave| gave.contains(t)) => {
                 self.write(doc, obj, key, m, at)
@@ -1781,7 +1811,7 @@ impl Maker {
                 }
                 Ok(())
             }
-            Raw::Text(text) => self.text(doc, obj, key, text, at),
+            Raw::Text(text) => self.text(doc, obj, key, &text.says, at),
             Raw::List(_) => {
                 self.make(doc, obj, key, Some(raw))?;
                 Ok(())
@@ -1796,14 +1826,19 @@ impl Maker {
         let standing = matches!(there, Some((Value::Object(ObjType::Text), _)));
         let target = match there {
             Some((Value::Object(ObjType::Text), id)) => id,
-            _ => match self.make(doc, obj, key, Some(&Raw::Text(String::new())))? {
+            _ => match self.make(doc, obj, key, Some(&Raw::Text(RawText { says: String::new(), by_word: false })))? {
                 Some(id) => id,
                 None => return Ok(()),
             },
         };
         let mut values: Vec<String> = Vec::new();
         let mut was = String::new();
+        let mut state = self.base(doc, &target)?;
+        // As this device's history keeps it, or the newer one as it was made, which every device
+        // finds alike.
+        let mut by_word = crate::texts::has_words(&state, &target);
         if let Some(mine) = at.child(key).obj {
+            by_word |= crate::texts::has_words(at.doc, &mine);
             was = at.doc.text_at(&mine, &self.began).unwrap_or_default();
             let name = mine.to_string();
             // Two edits made apart meet in no change of their own, so each edit is after what it
@@ -1819,7 +1854,6 @@ impl Maker {
         if values.last().unwrap_or(&was) != text {
             values.push(text.to_owned());
         }
-        let mut state = self.base(doc, &target)?;
         // What this device's edits are to be made to here: what they were made to there, unless
         // the rebuild had the text otherwise.
         let there = if standing { state.text(&target)? } else { was.clone() };
@@ -1830,11 +1864,11 @@ impl Maker {
                 "lumenna-fold-text\0{}\0{}\0{target}\0{before}\0{}",
                 self.generation,
                 self.doc.name(),
-                Raw::Text(link.clone()).to_json()
+                Raw::Text(RawText { says: link.clone(), by_word }).to_json()
             );
             let mut next = state.fork();
             next.set_actor(actor_named(&name));
-            next.update_text(&target, link)?;
+            crate::texts::write(&mut next, &target, link, by_word)?;
             // A link that changes nothing, from a text already as it was, is no change at all.
             let Some(hash) = next.commit_with(CommitOptions::default().with_time(0)) else { continue };
             let change = next.get_change_by_hash(&hash).ok_or_else(|| self.cannot(key))?;
@@ -1935,7 +1969,7 @@ impl Maker {
     fn take(&self, doc: &mut AutoCommit, state: &mut AutoCommit, key: &str) -> Result<(ChangeHash, bool)> {
         let hash = state.commit_with(CommitOptions::default().with_time(0)).ok_or_else(|| self.cannot(key))?;
         let change = state.get_change_by_hash(&hash).ok_or_else(|| self.cannot(key))?;
-        let held = doc.get_change_by_hash(&hash).is_some();
+        let held = doc.get_change_meta_by_hash(&hash).is_some();
         doc.load_incremental(change.raw_bytes())?;
         Ok((hash, held))
     }
@@ -2186,7 +2220,27 @@ pub(crate) enum Raw {
     Scalar(automerge::ScalarValue),
     Map(Vec<(String, Raw)>),
     List(Vec<Raw>),
-    Text(String),
+    Text(RawText),
+}
+
+/// A text, and whether it is kept by words, so that it is copied as it stood.
+#[derive(Debug, Clone)]
+pub(crate) struct RawText {
+    pub(crate) says: String,
+    pub(crate) by_word: bool,
+}
+
+/// How a text is kept is no part of what it says.
+impl PartialEq for RawText {
+    fn eq(&self, other: &Self) -> bool {
+        self.says == other.says
+    }
+}
+
+impl RawText {
+    fn write<T: Transactable>(&self, doc: &mut T, id: &ObjId) -> Result<()> {
+        crate::texts::write(doc, id, &self.says, self.by_word)
+    }
 }
 
 /// `record` in a document of its own, under `record`, and as it stands there: what this build
@@ -2239,7 +2293,8 @@ impl Raw {
                 S::Unknown { type_code, bytes } => json!({ "unknown": type_code, "bytes": bytes }),
                 S::Null => json!({ "null": true }),
             },
-            Self::Text(text) => json!({ "text": text }),
+            Self::Text(RawText { says, by_word: false }) => json!({ "text": says }),
+            Self::Text(RawText { says, by_word: true }) => json!({ "words": says }),
             Self::List(items) => json!({ "list": items.iter().map(Self::to_json).collect::<Vec<_>>() }),
             Self::Map(fields) => {
                 let map: serde_json::Map<String, serde_json::Value> =
@@ -2271,7 +2326,7 @@ impl Raw {
                 bytes: bytes(object.get("bytes")?)?,
             }),
             "null" => Self::Scalar(S::Null),
-            "text" => Self::Text(inner.as_str()?.to_owned()),
+            "text" | "words" => Self::Text(RawText { says: inner.as_str()?.to_owned(), by_word: tag == "words" }),
             "list" => Self::List(inner.as_array()?.iter().map(Self::from_json).collect::<Option<_>>()?),
             "map" => Self::Map(
                 inner.as_object()?.iter().map(|(key, v)| Some((key.clone(), Self::from_json(v)?))).collect::<Option<_>>()?,
@@ -2292,7 +2347,7 @@ impl Raw {
     pub(crate) fn read<D: ReadDoc>(doc: &D, value: Value<'_>, id: &ObjId) -> Self {
         match value {
             Value::Scalar(scalar) => Self::Scalar(scalar.into_owned()),
-            Value::Object(ObjType::Text) => Self::Text(doc.text(id).unwrap_or_default()),
+            Value::Object(ObjType::Text) => Self::Text(RawText { says: doc.text(id).unwrap_or_default(), by_word: crate::texts::has_words(doc, id) }),
             Value::Object(ObjType::List) => Self::List(
                 (0..doc.length(id))
                     .filter_map(|i| doc.get(id, i).ok().flatten())
@@ -2311,7 +2366,7 @@ impl Raw {
             }
             Self::Text(text) => {
                 let id = doc.put_object(obj, key, ObjType::Text)?;
-                doc.splice_text(&id, 0, 0, text)?;
+                text.write(doc, &id)?;
             }
             Self::List(items) => {
                 let id = doc.put_object(obj, key, ObjType::List)?;
@@ -2344,12 +2399,22 @@ impl Raw {
         self.write_at(doc, obj, key)
     }
 
+    /// Has every text in this put in by words, however it was kept.
+    fn by_word(&mut self) {
+        match self {
+            Self::Scalar(_) => {}
+            Self::Text(text) => text.by_word = true,
+            Self::List(items) => items.iter_mut().for_each(Self::by_word),
+            Self::Map(fields) => fields.iter_mut().for_each(|(_, value)| value.by_word()),
+        }
+    }
+
     /// The text at `field` of a map, if it is one and has it.
     pub(crate) fn text_at(&self, field: &str) -> Option<&str> {
         let Self::Map(fields) = self else { return None };
         match &fields.iter().find(|(key, _)| key == field)?.1 {
             Self::Scalar(automerge::ScalarValue::Str(text)) => Some(text.as_str()),
-            Self::Text(text) => Some(text.as_str()),
+            Self::Text(text) => Some(text.says.as_str()),
             _ => None,
         }
     }
@@ -2361,7 +2426,7 @@ impl Raw {
             }
             Self::Text(text) => {
                 let id = doc.insert_object(list, index, ObjType::Text)?;
-                doc.splice_text(&id, 0, 0, text)?;
+                text.write(doc, &id)?;
             }
             Self::List(items) => {
                 let id = doc.insert_object(list, index, ObjType::List)?;
@@ -2391,7 +2456,7 @@ impl Raw {
                     doc.put(collection, key.as_str(), scalar.clone())?;
                 }
                 Self::Text(text) => {
-                    doc.put(collection, key.as_str(), text.as_str())?;
+                    doc.put(collection, key.as_str(), text.says.as_str())?;
                 }
                 Self::Map(_) => value.write_inline(doc, collection, &format!("{key}."))?,
                 Self::List(_) => {}
@@ -2506,6 +2571,41 @@ mod unknown_fields {
         docs.core().put(&edited, Some(&task)).unwrap();
         let Some((Value::Object(ObjType::Map), due_map)) = docs.core.doc.get(&obj, "due").unwrap() else { panic!() };
         assert!(docs.core.doc.get(&due_map, "recurrence").unwrap().is_none());
+    }
+
+    #[test]
+    fn notes_go_in_word_by_word_once_every_device_listed_follows_that() {
+        let mut docs = Documents::new();
+        let now = lumenna_core::time::now();
+        let device = |schema| Device {
+            node_id: lumenna_core::id::NodeId::from_bytes([7; 32]),
+            name: "laptop".to_owned(),
+            platform: "linux".to_owned(),
+            paired_at: now,
+            last_seen: now,
+            schema,
+        };
+        let task = |notes: &str| Task { notes: notes.to_owned(), ..Task::new(Project::inbox().id, "essay", OrderKey::middle()) };
+        let by_word = |docs: &Documents, task: &Task| {
+            let map = record_map::<Task>(&docs.core, &task.id);
+            let Some((_, notes)) = docs.core.doc.get(&map, "notes").unwrap() else { panic!("no notes") };
+            crate::texts::has_words(&docs.core.doc, &notes)
+        };
+        docs.put_device(&device(2), None).unwrap();
+        docs.note_devices();
+        let first = task("Read the sources.");
+        docs.core().put(&first, None).unwrap();
+        assert!(!by_word(&docs, &first));
+
+        docs.put_device(&device(3), Some(&device(2))).unwrap();
+        docs.note_devices();
+        let second = task("Read the sources.");
+        docs.core().put(&second, None).unwrap();
+        assert!(by_word(&docs, &second));
+        let edited = Task { notes: "Read the two sources.".to_owned(), ..first.clone() };
+        docs.core().put(&edited, Some(&first)).unwrap();
+        assert!(by_word(&docs, &first), "what is added to the older one too");
+        assert_eq!(docs.snapshot().0.tasks[&first.id].notes, edited.notes);
     }
 
     #[test]

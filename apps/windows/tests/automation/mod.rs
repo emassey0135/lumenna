@@ -17,10 +17,11 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, Co
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor,
+    BringWindowToTop, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetGUIThreadInfo, GetParent, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
@@ -243,8 +244,16 @@ impl Automation {
             // own SetFocus did not move it in a dialog. The dialog selects an edit's text as it
             // goes, as tabbing in does, so typing replaces it.
             let field = HWND(unsafe { found.CurrentNativeWindowHandle() }.map_err(|e| e.to_string())?.0);
-            let dialog = unsafe { GetParent(field) }.map_err(|e| e.to_string())?;
-            post(dialog, WM_NEXTDLGCTL, field.0 as usize, 1);
+            let parent = unsafe { GetParent(field) }.map_err(|e| e.to_string())?;
+            let mut class = [0_u16; 16];
+            let read = usize::try_from(unsafe { GetClassNameW(parent, &mut class) }).unwrap_or(0);
+            if String::from_utf16_lossy(&class[..read]) == "#32770" {
+                post(parent, WM_NEXTDLGCTL, field.0 as usize, 1);
+            } else {
+                // The details are a pane, which no dialog manager moves focus in.
+                unsafe { found.SetFocus() }.map_err(|e| e.to_string())?;
+                post(field, EM_SETSEL, 0, -1);
+            }
         } else if let Some((verb, name)) = step.split_once(':').filter(|(v, _)| *v == "select" || *v == "invoke") {
             // A tab, list item or tree item to select, or a button to press, by name, in the
             // window that has focus: what Ctrl+Tab or Alt and a letter would reach.

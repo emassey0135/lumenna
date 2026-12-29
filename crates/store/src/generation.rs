@@ -100,7 +100,7 @@ pub(crate) type Erased = BTreeSet<String>;
 fn raw_text(raw: &Raw) -> Option<String> {
     match raw {
         Raw::Scalar(automerge::ScalarValue::Str(text)) => Some(text.to_string()),
-        Raw::Text(text) => Some(text.clone()),
+        Raw::Text(text) => Some(text.says.clone()),
         _ => None,
     }
 }

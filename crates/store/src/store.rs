@@ -208,6 +208,7 @@ impl Store {
             let (doc, stored) = store.read_document(id)?;
             store.adopt(doc, stored);
         }
+        store.docs.note_devices();
         // The Inbox and the recurring-year index come from a deterministic change (see
         // `Doc::ensure_schema`). A store from before it gets it now — and, once, has its
         // years searched for recurring series the index has never heard of, since until now
@@ -458,6 +459,9 @@ impl Store {
         }
         let Self { db, docs, persisted, generation, .. } = self;
         db.append_documents(generation.as_deref(), &appending, history, |id, head| docs.get_mut(id).has_change(head))?;
+        if appending.iter().any(|appended| appended.doc == DocId::Devices) {
+            docs.note_devices();
+        }
         let mut compact = Vec::new();
         for appended in appending {
             persisted.insert(appended.doc, appended.heads.unwrap_or_default());
@@ -602,6 +606,7 @@ impl Store {
         };
         self.cursor = highest.max(cursor);
         if changed {
+            self.docs.note_devices();
             self.tally();
         }
         Ok(changed || unreported)

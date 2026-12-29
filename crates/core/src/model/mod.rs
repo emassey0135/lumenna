@@ -46,11 +46,17 @@ pub use device::Device;
 ///
 /// 2: generations (the store's `generation`), which a real erasure begins: made only once
 /// every device is at [`GENERATIONS`].
-pub const SCHEMA_VERSION: u32 = 2;
+///
+/// 3: notes kept word by word, once every device is at [`TEXTS_BY_WORD`].
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The first version that follows a real erasure: one before it would go on syncing the
 /// history erased, with any device that still had it.
 pub const GENERATIONS: u32 = 2;
+
+/// The first version that follows a note kept word by word: one before it takes characters out of a
+/// text one at a time, which a word put in whole does not allow, so its edit of such a note fails.
+pub const TEXTS_BY_WORD: u32 = 3;
 pub use project::{Label, Project, SavedFilter, Section};
 pub use reminder::{
     Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger,

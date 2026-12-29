@@ -23,6 +23,15 @@ same changes and the one that went further replaces the others' as its history d
 the same chain of whole texts, each link the splices from the last, so edits made apart merge
 as text rather than one whole text replacing the other.
 
+**A text goes in word by word** (`texts.rs`), never character by character: every piece put in is
+an operation each open reads again and holds, and at 10,000 tasks with notes of 30 words that is
+0.13 s and 73 MB on a Mac (44 MB on Linux) against 1 s and over 550 MB. Every write of a text goes through `texts::write` (never `update_text`,
+which cannot take a word put in whole apart; `texts::edited`'s scratch document alone is by
+characters, where only the text that comes out is kept). A write
+finds where what is there may be cut from how it was put in, but the rule for a word is frozen
+(`texts::begins` says why). Whole sentences were tried and lost:
+two devices adding a word each to one sentence had that sentence twice.
+
 **A record keyed by something two devices can produce on their own is inline.** Exceptions
 (series and date) and reminder acks (reminder and date) store each field as its own key,
 `<record>/<field>`, so nothing is created for merge to choose between. Set `Record::INLINE`
