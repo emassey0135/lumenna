@@ -255,7 +255,7 @@ mod system {
         if item.is_none() {
             // KWallet and KeePassXC say nothing of what is in a closed collection, so that none is there
             // is known only once it is open, or where there is no such collection.
-            match unlocked(&bus, &ObjectPath::try_from(DEFAULT).map_err(|error| shut(error.into()))?).await {
+            match unlocked(&bus, &ObjectPath::try_from(DEFAULT).map_err(shut)?).await {
                 Ok(true) => item = found(&bus, name).await.map_err(shut)?,
                 Ok(false) => return Err(SHUT.to_owned()),
                 Err(zbus::Error::MethodError(name, ..)) if name.as_str() == "org.freedesktop.Secret.Error.NoSuchObject" => {}
