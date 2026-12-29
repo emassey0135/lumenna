@@ -11,13 +11,14 @@ The order (decided 2026-12-28): what other things rest on first, then what rests
 easier before the harder. A change that reaches every app is made in all of them at once, so
 what touches the same forms and rows is grouped.
 
-1. **Foundations**: what blocks lack, records that come from elsewhere, and one place for sign-ins.
+1. **Foundations**: what blocks lack, records that come from elsewhere, one place for sign-ins, and
+   a store that opens lightly.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
    project tools.
-5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, and the
-   enclave peer.
+5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, the
+   enclave peer, and the subscription that pays for them.
 6. **Two-way connections**: calendars, then the tools employers use.
 7. **Before the beta**: a full review, the manual, packages, and what only a hand can check.
 8. **The beta and the release.**
@@ -56,6 +57,15 @@ the Apple apps meanwhile.
   platform's own keychain where it has one. A token a person copies (Todoist), a secret address
   (Canvas), and signing in through the browser (PKCE, for an app that cannot keep a secret) with its
   renewal, so that no import or calendar brings its own.
+- **Opening the store without every note's history.** A note is a text that merges letter by letter,
+  so loading it costs far more than reading it: `lum` on the Mac opened 10,000 tasks without notes in
+  0.13 s and 115 MB, and with notes of 30 words in 1.5 s and some 1.5 GB (2026-12-28); searching
+  added nothing to measure. Before the imports, which bring notes in thousands, and measured on a
+  braille reader and a watch, whose memory is small. A rebuildable read model in SQLite is the way
+  thought of (tasks as they stand, date indexes, block occurrences for a window), recording the
+  Automerge heads it reflects, filled in the same transaction as the changes and producing the same
+  core structs, a document loaded only to write to it or sync it; loading less of a text at once
+  is worth trying first.
 
 ## 2. Small features
 
@@ -80,8 +90,8 @@ the Apple apps meanwhile.
     `x-success` sends results wherever the caller says.
 - **Capture from other apps**: an iOS and Mac share extension and an Android share target
   that take a page's or a selection's text as a quick-add line (read back before it is added,
-  as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
-  "Only when needed".
+  as quick add always is), and Windows' share target for the MSIX. Email comes in this way or
+  through an assistant that reads it, over MCP.
 - **Imports from other systems**, each from what that system can actually export:
   - **Todoist** first, through its public API and a personal API token the person copies from
     Todoist's settings, so nothing needs registering (check the current API version when
@@ -114,6 +124,11 @@ the Apple apps meanwhile.
   UID, which a later file with that UID updates.
 - **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
   "duplicate this subtree" first, which may be all that tasks need.
+- **The 32-bit Apple Watches** (Series 6 to 8, the second SE, the first Ultra), which watchOS 27
+  dropped: the watch app for watchOS 26 as well, its core built for `arm64_32` too (tier 3, so on
+  nightly with `-Zbuild-std`). On 2026-12-28 the whole app was built for them with no change but the
+  deployment target and the Rust target; run on none. No simulator runs that processor, so it is
+  tried on a real one in the beta, through TestFlight.
 - **Which devices can be reached now**, said on each device's row. `Device.last_seen`
   is written at pairing and never again; status comes from this device's own record, so leave the
   synced field.
@@ -307,15 +322,14 @@ the web client on Cloudflare Pages, free), and whoever runs any of it can read n
 
 ### The encrypted store and accounts
 
-Storage for change chunks that are encrypted before they leave a device, addressed by hash
-and served on request. It never runs Automerge and never holds a key, so it is encrypted at
-rest by construction. Clients find what they lack by exchanging hash lists. It must store,
-not just forward: forwarding helps only when two devices are already awake. It is what a web
-client alone syncs through, what optional hosting the operator cannot read would be, and
-perhaps where attachments live. Call it the *encrypted store* (`lum store`), never a "blind
-store" or a "relay" (Iroh's word). It must be cheap to run for many people. Meanwhile, the
-sync layer must gain no assumption that makes a hash-addressed, opaque-chunk transport hard
-to add.
+Storage for change chunks that are encrypted before they leave a device, addressed by hash and
+served on request. It never runs Automerge and never holds a key, so it is encrypted at rest by
+construction. Clients find what they lack by exchanging hash lists. It must store, not just
+forward: forwarding helps only when two devices are already awake. It is what a web client alone
+syncs through, and what hosting the operator cannot read is. Call it the *encrypted store* (`lum
+store`), never a "blind store" or a "relay" (Iroh's word). It must be cheap to run for many
+people. Meanwhile, the sync layer must gain no assumption that makes a hash-addressed,
+opaque-chunk transport hard to add.
 
 **Keys.** One `account_key`, 32 random bytes made once, encrypts chunks. The password is
 never the key: changing it would mean re-encrypting every append-only chunk and breaking
@@ -375,9 +389,14 @@ counts and sizes, timing, which devices connect when).
 
 **Wake-up pushes** (optional, can be turned off): the store sends one as it takes a change, or the
 enclave peer does: a silent APNs push, FCM's on Android, on top of background refresh, never
-instead; Web Push with VAPID for an installed web client. The push server learns timing, so say so, and batch with jitter. A
-sync wake-up needs no data; a reminder does, which is why the encrypted store can never
-send reminders.
+instead; Web Push with VAPID for an installed web client. The push server learns timing, so say
+so, and batch with jitter. A sync wake-up needs no data; a reminder does, which is why the
+encrypted store can never send reminders.
+
+**The Apple Watch away from its phone** syncs with the store itself: watchOS lets every app use
+HTTPS and no sockets (TN3135), and the store is plain HTTPS, so a watch on known Wi-Fi or
+cellular needs no relay. Its phone hands it the account key over the link they share; near the
+phone it goes on through the phone.
 
 What the web client gains from it:
 
@@ -413,12 +432,12 @@ Whoever has one, a computer or a small server of their own, needs none of this: 
 state in, and is paid for by the hour while it is built, by the month once the beta opens.
 
 - **What it is**: `lum mcp` in an attested confidential VM (AMD SEV-SNP or Intel TDX, or AWS Nitro
-  Enclaves), its memory unreadable to the operator and the host, its build reproducible and its
-  measurement published. The person's own app checks the attestation before it hands the enclave
-  the key to their store, so only that published code ever reads it. It is a device that syncs
-  like any other, and keeps nothing once stopped but what syncs. Claude's or Meta's cloud cannot
-  check the attestation itself, so what protects the person is that their app did. The assistant
-  sees what it asks for, as with any cloud assistant.
+  Enclaves), its memory unreadable to the operator and the host, its build reproducible (with the
+  Rust toolchain pinned for it) and its measurement published. The person's own app checks the
+  attestation before it hands the enclave the key to their store, so only that published code ever
+  reads it. It is a device that syncs like any other, and keeps nothing once stopped but what
+  syncs. Claude's or Meta's cloud cannot check the attestation itself, so what protects the person
+  is that their app did. The assistant sees what it asks for, as with any cloud assistant.
 
   Being a device that is always awake, it is more than an MCP server: it is the sender of the web
   client's reminder wake-ups, at the moment each is due, and a peer every device can reach to sync
@@ -436,6 +455,24 @@ state in, and is paid for by the hour while it is built, by the month once the b
   only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
   want a process of their own; and how a person's key comes back after a restart or a new build,
   whose measurement differs, without every person having to be there.
+
+### The subscription
+
+Decided 2026-12-28: $5 a month for the encrypted store and the enclave peer as we host them, with
+what rests on them (syncing with no other device awake, the web client's reminders and syncing by
+itself, the watch away from its phone, wake-up pushes, an assistant reaching Lumenna with no device
+of the person's on), and to support the work.
+
+- **Everything else stays free**: every app, syncing between a person's own devices, and running the
+  store or an always-on peer oneself, which the licence allows anyone.
+- **Bought inside the app** on Apple's devices and Android, where the stores ask it (15% to each for
+  a small developer), and on the web everywhere else. Either works on every platform a person has:
+  Apple allows one bought elsewhere where the app sells it too.
+- **On the web, through a merchant of record**, which is the seller and settles each country's sales
+  tax, and takes an individual.
+- **The store learns only that an account is paid for**: who paid stays with the payment processor.
+- **To work out**: who pays while it is a beta, what a lapsed subscription keeps and for how long (a person's devices always hold
+  everything), a free trial, and a yearly price, which loses less to fees fixed per payment.
 
 ## 6. Two-way connections
 
@@ -674,32 +711,7 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
 - **What is reported is fixed**, and then the public release, with CI's full run started and
   finished on the commit that is tagged.
 
-## 9. Only when needed
-
-- **Watching the WAL** (inotify, FSEvents, `ReadDirectoryChangesW`) instead of polling
-  `data_version` every second; keep the poll where watching is unreliable, such as network
-  filesystems.
-- **Closed years**: a finished year's document is history. Leave it out of the default sync
-  set and fetch it on demand; the always-on peer keeps every year. Nothing is ever
-  discarded: pruning history would break offline replicas.
-- **Pairing across networks by a short spoken code**: the code is 24 letters, fine to paste and
-  slow to read aloud. An optional rendezvous service could hold it under a shorter one; the words
-  still confirm both sides, and pasting must keep working.
-- **The SQLite read model**, only if queries become slow or full-text search is wanted: a
-  rebuildable projection (flattened tasks with depth and path, date indexes, FTS5, block
-  occurrences for a window), recording the Automerge heads it reflects, filled in the same
-  transaction as the changes, producing the same core structs. Filters would then compile
-  partly to SQL, with the rest evaluated in memory over what remains.
-- **An Outlook add-in** for turning an email into a task, only if email import is wanted.
-  Office add-ins are web pages Office loads from a URL and cannot reach the local socket, so
-  it would need a localhost endpoint in the desktop apps.
-- **An IndexedDB fallback for the web client**, only for a browser without sync access handles
-  someone needs: Chromium, Firefox and WebKit all run the suite in CI.
-- **Syncing the Apple Watch far from the phone**, if it matters: a relay of our own that the watch
-  polls over plain HTTPS, the one networking watchOS allows.
-- **Pinning the toolchain.**
-
-## 10. After the first public release
+## 9. After the first public release
 
 - **A trial of the shells as a library for other apps** (decided 2026-12-28). Many blind
   developers use wxWidgets, from Rust or Python, which reaches Windows, macOS and Linux; phones
@@ -740,9 +752,6 @@ Not built for the beta, and not holding it up.
 
 ## Open questions
 
-- **Location-based reminders**: mobile only (iOS caps regions at 20, so a rolling window;
-  Android's Play review makes it a later submission; impossible on watchOS). Places entered
-  by "use my current location", not address search.
 - **Shared projects, as Todoist has them** (assignees and comments, nothing more), for a
   household, a partner or a small group, after release and after the encrypted store, which
   members who are rarely awake together sync through. Lumenna is one person's tasks on that
@@ -764,12 +773,22 @@ Not built for the beta, and not holding it up.
   - Erasing permanently reaches only the person's own copies; a task assigned to someone
     appears in their lists and plans into their blocks; telling someone of an assignment needs
     something awake to send it, a member's device or the enclave peer.
-- **Attachments**, which would rest on the encrypted store as a hash-addressed blob store.
-- **Whether anyone pays** for the encrypted store and the enclave peer as we host them, or for any
-  app (decide before an App Store launch). Both can be run by anyone for themselves.
 
 ## Decided against
 
+- **Location reminders** (decided 2026-12-28): phones alone could have them, against no platform
+  being a lesser one, and Google allows location in the background only where an app's core needs it.
+- **Attachments** (decided 2026-12-28): the files would have to be hosted, growing without end, and
+  carried or left out by the watches and the braille devices. A link in the notes does as well.
+- **Pairing by a short spoken code** (decided 2026-12-28), a server holding the long one under it:
+  joining by account serves devices far apart, and the network those beside each other.
+- **Watching the store's file** in place of looking at `data_version` every second (decided
+  2026-12-28): a look costs some two millionths of a second.
+- **Leaving finished years out of sync** (decided 2026-12-28): a year neither side changed is
+  already passed over by its heads, unloaded.
+- **An Outlook add-in** (decided 2026-12-28): sharing from other apps and MCP serve email.
+- **A web client for browsers without sync access handles** (decided 2026-12-28): every main engine
+  has had them since March 2023.
 - **A team project manager** (decided 2026-10-25, narrowed 2026-12-14): roles, workload across
   people, reports per member, a project manager of Lumenna's own beside it. Team tools are
   chosen by organisations, which rarely adopt one from a single developer, so a blind worker is
