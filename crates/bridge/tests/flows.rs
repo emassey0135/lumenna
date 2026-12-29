@@ -78,6 +78,12 @@ impl<N: EffectMiddleware<Op = NetworkRequest> + 'static> Session<N> {
         self.settled(Vec::new())
     }
 
+    /// A sync says something changed ([`Store::news`]).
+    fn news(&self) -> Vec<Shell> {
+        self.store.news();
+        self.settled(Vec::new())
+    }
+
     /// What the app has left for the shell since, once it is still: after the network answered.
     fn settle(&self) -> Vec<Shell> {
         self.settled(Vec::new())
@@ -1748,6 +1754,7 @@ fn unpair_on_this_devices_own_row_says_it_is_the_device_in_use() {
         last_attempt: None,
         last_success: None,
         last_error: None,
+        connected: None,
         schema_version: lumenna_core::model::SCHEMA_VERSION,
         status: Vec::new(),
         actions: lumenna_records::actions::device("This PC", "ab12", true),
@@ -1900,6 +1907,7 @@ fn an_action_on_a_device_is_refused_in_the_cores_words_for_that_device() {
         last_attempt: None,
         last_success: None,
         last_error: None,
+        connected: None,
         schema_version: lumenna_core::model::SCHEMA_VERSION,
         status: Vec::new(),
         actions: lumenna_records::actions::device("This PC", "ab12", true),
@@ -5628,4 +5636,16 @@ fn a_block_with_no_time_of_day_reads_all_day_wherever_blocks_are_listed() {
     assert!(upcoming.iter().any(|line| line == "All day, Holiday, day 2 of 2, break block"), "{upcoming:?}");
     app.send(Event::Open(Place::Blocks));
     assert_eq!(lines(&app).list[0].text, "Holiday, today, 2 days");
+}
+
+#[test]
+fn how_syncing_with_a_device_goes_is_shown_as_it_changes_though_no_document_did() {
+    let mut app = App::new();
+    app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+    app.network();
+    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    lumenna.store().record_peer(&"ab".repeat(32), None).unwrap();
+    assert!(app.session.tick().is_empty(), "a tick looks at the documents and the minute alone");
+    assert!(app.session.news().contains(&Shell::Render));
+    assert!(app.network().iter().any(|(_, request)| matches!(request, NetworkRequest::Status)), "and asks how syncing goes again");
 }

@@ -280,7 +280,7 @@ impl Runner {
         }
         let store = self.store.clone();
         // What arrives is in the store already: the app takes it in.
-        let started = self.lumenna.keep_in_sync(Reach::Internet, move || store.tick()).await;
+        let started = self.lumenna.keep_in_sync(Reach::Internet, move || store.news()).await;
         match started {
             Ok((handle, looping)) => {
                 *self.syncing.running.borrow_mut() = Some(handle);

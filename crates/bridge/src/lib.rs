@@ -241,6 +241,8 @@ enum Job {
     Host(Box<HostRequest>, EffectResolver<HostAnswer>),
     Watch(EffectResolver<Arrival>),
     Tick,
+    /// As a tick, and something beside the documents changed: how syncing with a device goes.
+    News,
 }
 
 /// The way to the store worker, shared by both middlewares and whoever says the store may have
@@ -280,6 +282,12 @@ impl Store {
     /// changed.
     pub fn tick(&self) {
         self.send(Job::Tick);
+    }
+
+    /// A sync said something arrived or changed: the app is told, whether or not the store moved,
+    /// since how syncing with a device goes is no part of it.
+    pub fn news(&self) {
+        self.send(Job::News);
     }
 
     fn send(&self, job: Job) {
@@ -350,7 +358,10 @@ impl StoreWorker {
                 }
                 self.watching.push(resolver);
             }
-            Job::Tick => {
+            Job::Tick | Job::News => {
+                if matches!(job, Job::News) {
+                    self.sent = None;
+                }
                 let Ok((arrival, heads)) = arrival(&self.lumenna) else { return };
                 let minute = arrival.now.minute();
                 if self.sent.as_ref().is_some_and(|(sent, at)| *sent == heads && *at == minute) {

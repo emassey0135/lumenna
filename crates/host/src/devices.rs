@@ -99,9 +99,22 @@ impl Lumenna {
         }
     }
 
+    /// The devices that can be reached now, while something here keeps this device in sync.
+    fn connected(&self) -> Result<Option<std::collections::BTreeSet<NodeId>>> {
+        #[cfg(feature = "sync")]
+        {
+            self.connected_now()
+        }
+        #[cfg(not(feature = "sync"))]
+        {
+            Ok(None)
+        }
+    }
+
     /// Every paired device as a view, this one (`me`) first, then by name.
     pub(crate) fn device_views(&self, me: Option<NodeId>) -> Result<Vec<DeviceView>> {
         let (snapshot, peers) = self.with(|store| Ok((repaired(store), store.peers()?)))?;
+        let connected = self.connected()?;
         let when = |millis: i64| {
             jiff::Timestamp::from_millisecond(millis).map_or_else(|_| String::new(), |t| t.to_string())
         };
@@ -119,6 +132,7 @@ impl Lumenna {
                     last_attempt: status.and_then(|s| s.last_attempt).map(when),
                     last_success: status.and_then(|s| s.last_success).map(when),
                     last_error: status.and_then(|s| s.last_error.clone()),
+                    connected: connected.as_ref().filter(|_| Some(device.node_id) != me).map(|now| now.contains(&device.node_id)),
                     schema_version: device.schema,
                     status: Vec::new(),
                     actions: Vec::new(),

@@ -159,9 +159,9 @@ async fn a_connection_is_kept_carrying_sessions_either_way_until_the_device_is_u
     }
 
     node_b.sync_with(node_a.addr()).await.unwrap();
-    assert!(node_b.keeps(node_a.id()), "the phone kept the connection it dialled");
+    assert!(node_b.connected().contains(&node_a.id()), "the phone kept the connection it dialled");
     let answered = async {
-        while !node_a.keeps(node_b.id()) {
+        while !node_a.connected().contains(&node_b.id()) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     };
@@ -179,7 +179,7 @@ async fn a_connection_is_kept_carrying_sessions_either_way_until_the_device_is_u
     let after = add(&b, "written after unpairing");
     assert!(node_b.sync_with(node_a.addr()).await.is_err());
     assert!(!has(&a, &after), "nothing from an unpaired device was taken in");
-    assert!(!node_a.keeps(node_b.id()), "the laptop let go of it");
+    assert!(!node_a.connected().contains(&node_b.id()), "the laptop let go of it");
 
     node_a.close().await;
     node_b.close().await;

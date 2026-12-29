@@ -15,7 +15,7 @@
 //! its idle timeout when the other device has gone; a kept connection that goes quiet for
 //! [`KEPT_TIMEOUT`] is dropped and the device dialled afresh.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -258,10 +258,13 @@ impl Node {
         }
     }
 
-    /// Whether a connection to `peer` is kept open now — for tests.
+    /// The devices a connection is kept open to now: those that can be reached. Iroh's heartbeats say
+    /// within its idle timeout, half a minute or so, when one has gone.
     #[must_use]
-    pub fn keeps(&self, peer: NodeId) -> bool {
-        endpoint_id(peer).is_ok_and(|id| self.kept_conn(id).is_some())
+    pub fn connected(&self) -> BTreeSet<NodeId> {
+        let Ok(mut kept) = self.kept.lock() else { return BTreeSet::new() };
+        kept.retain(|_, conn| conn.close_reason().is_none());
+        kept.keys().map(|id| node_id(*id)).collect()
     }
 
     /// Syncs with every paired device that answers, each with its own time limits

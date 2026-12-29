@@ -29,6 +29,7 @@
 use std::fs::File;
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use std::path::Path;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use std::sync::{Mutex, Weak};
@@ -75,6 +76,11 @@ const SLEPT: Duration = Duration::from_secs(30);
 fn slept(ran: Duration, passed: jiff::SignedDuration) -> bool {
     Duration::try_from(passed).is_ok_and(|passed| passed.saturating_sub(ran) > SLEPT)
 }
+
+/// The local value naming the devices connected now, a line each: whoever holds the endpoint keeps
+/// it there for every process that lists them. It is taken away as syncing stops; one a crash left is
+/// told by nobody holding the endpoint.
+const CONNECTED: &str = "connected";
 
 /// The sync crate's network for a client's reach.
 fn network(reach: Reach) -> Network {
@@ -232,6 +238,18 @@ impl Lumenna {
             self.store().apply(&edit)?;
         }
         Ok(())
+    }
+}
+
+impl Lumenna {
+    /// The devices that can be reached now, or none while nothing here keeps this device in sync.
+    pub(crate) fn connected_now(&self) -> Result<Option<BTreeSet<NodeId>>> {
+        let Some(kept) = self.with(|store| Ok(store.local_value(CONNECTED)?))? else { return Ok(None) };
+        #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+        if !self.endpoint_held()? {
+            return Ok(None);
+        }
+        Ok(Some(String::from_utf8_lossy(&kept).lines().filter_map(|id| id.parse().ok()).collect()))
     }
 }
 
@@ -968,11 +986,45 @@ fn ask_holder(directory: &Path, reach: Reach) -> Option<Result<SyncReport>> {
 }
 
 
+/// Keeps which devices are connected now where every process of this device reads it, and says when
+/// that changes. Apart from the rounds, one of which can wait half a minute on a device that is off.
+async fn follow_connections(node: &Node, lumenna: &Lumenna, changed: &impl Fn()) {
+    let mut said = None;
+    let mut tick = n0_future::time::interval(TICK);
+    loop {
+        tick.tick().await;
+        let now = Some(node.connected());
+        if now != said {
+            let lines: Vec<String> = now.iter().flatten().map(ToString::to_string).collect();
+            if lumenna.store().set_local_value(CONNECTED, lines.join("\n").as_bytes()).is_ok() {
+                said = now;
+                changed();
+            }
+        }
+    }
+}
+
 /// The loop: answer, send local changes on, catch up periodically, and do rounds on request.
 async fn run(
     node: Node,
     lumenna: Lumenna,
     changed: impl Fn(),
+    asked: tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<SyncReport>>,
+    stopping: tokio::sync::watch::Receiver<bool>,
+) {
+    tokio::select! {
+        () = rounds(&node, &lumenna, &changed, asked, stopping) => {}
+        () = follow_connections(&node, &lumenna, &changed) => {}
+    }
+    let _ = lumenna.store().remove_local_value(CONNECTED);
+    node.close().await;
+}
+
+/// The rounds, and answering, until stopped.
+async fn rounds(
+    node: &Node,
+    lumenna: &Lumenna,
+    changed: &impl Fn(),
     mut asked: tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<SyncReport>>,
     mut stopping: tokio::sync::watch::Receiver<bool>,
 ) {
@@ -1063,7 +1115,6 @@ async fn run(
             _ = stopping.changed() => break,
         }
     }
-    node.close().await;
     server.abort();
 }
 

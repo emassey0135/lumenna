@@ -117,9 +117,6 @@ the Apple apps meanwhile.
   nightly with `-Zbuild-std`). On 2026-12-28 the whole app was built for them with no change but the
   deployment target and the Rust target; run on none. No simulator runs that processor, so it is
   tried on a real one in the beta, through TestFlight.
-- **Which devices can be reached now**, said on each device's row. `Device.last_seen`
-  is written at pairing and never again; status comes from this device's own record, so leave the
-  synced field.
 - **Unattended provisioning**: a long pre-shared token in a headless device's config file in
   place of the words. Everything a person does still goes through the words.
 - **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries

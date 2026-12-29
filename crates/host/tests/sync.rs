@@ -250,6 +250,32 @@ fn running_services_send_each_others_edits_on_without_being_asked() {
 }
 
 #[test]
+fn each_devices_row_says_whether_it_is_connected_now_in_every_process_while_something_syncs_here() {
+    let (dir, a, b) = paired();
+    let phone = |on: &Lumenna| on.devices().unwrap().devices.into_iter().find(|device| device.name == "phone").unwrap();
+    assert_eq!(phone(&a).connected, None, "nothing syncs here to know it by");
+    let heard = Arc::new(Count::default());
+    let service_a = a.start_sync(Reach::LocalOnly, heard.clone()).unwrap();
+    let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    // As `lum` lists them beside the app that holds the endpoint.
+    let elsewhere = Lumenna::open_at(&dir.path().join("a")).unwrap();
+    assert!(eventually(Duration::from_secs(40), || phone(&elsewhere).connected == Some(true)), "{:?}", phone(&elsewhere));
+    assert!(phone(&elsewhere).status.contains(&"connected now".to_owned()));
+    assert!(a.devices().unwrap().devices.iter().any(|device| device.this_device && device.connected.is_none()));
+
+    let before = heard.0.load(Ordering::SeqCst);
+    service_b.stop();
+    assert!(eventually(Duration::from_secs(40), || phone(&elsewhere).connected == Some(false)), "it went, saying so");
+    assert!(heard.0.load(Ordering::SeqCst) > before, "whoever shows the devices is told");
+    service_a.stop();
+    assert_eq!(phone(&elsewhere).connected, None);
+    // What a process that died here left behind says nothing.
+    let id = phone(&a).node_id;
+    a.store().set_local_value("connected", id.as_bytes()).unwrap();
+    assert_eq!(phone(&a).connected, None);
+}
+
+#[test]
 fn a_second_service_on_one_store_is_the_first() {
     let dir = tempfile::tempdir().unwrap();
     let a = Lumenna::open_at(&dir.path().join("a")).unwrap();
@@ -296,20 +322,29 @@ fn a_service_started_while_another_holds_the_endpoint_takes_over_when_it_stops()
     waiting.stop();
 }
 
+/// What the devices list says of the other device each time a listener is told of news.
+struct Shown(Arc<Lumenna>, Mutex<Vec<String>>);
+
+impl SyncListener for Shown {
+    fn changed(&self) {
+        let other = self.0.devices().unwrap().devices.into_iter().find(|device| !device.this_device).unwrap();
+        self.1.lock().unwrap().extend(other.status);
+    }
+}
+
 #[test]
 fn a_round_that_brings_nothing_still_tells_the_app_a_new_device_was_synced() {
     // Just paired, nothing to send either way: the devices list must still change from
     // "not synced yet" without anyone pressing Sync Now.
     let (_dir, a, b) = paired();
-    let heard_on_a = Arc::new(Count::default());
-    let service_a = a.start_sync(Reach::LocalOnly, heard_on_a.clone()).unwrap();
+    let shown = Arc::new(Shown(Arc::clone(&a), Mutex::default()));
+    let service_a = a.start_sync(Reach::LocalOnly, shown.clone()).unwrap();
     let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
     assert!(
-        eventually(Duration::from_secs(60), || heard_on_a.0.load(Ordering::SeqCst) > 0),
-        "a's listener was never told the round went through"
+        eventually(Duration::from_secs(60), || shown.1.lock().unwrap().iter().any(|part| part.starts_with("last synced"))),
+        "a's listener was never told the round went through: {:?}",
+        shown.1.lock().unwrap()
     );
-    let phone = a.devices().unwrap().devices.into_iter().find(|d| !d.this_device).unwrap();
-    assert!(phone.status.iter().any(|s| s.starts_with("last synced")), "{:?}", phone.status);
     service_a.stop();
     service_b.stop();
 }

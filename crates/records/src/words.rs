@@ -232,9 +232,9 @@ pub fn cancelled_braille() -> Vec<String> {
     vec!["cancelled".to_owned()]
 }
 
-/// How syncing with a device is going, in words rather than an icon: "this device";
-/// "last synced 5 minutes ago"; or, when the last attempt failed, when and why, then when
-/// it last worked. Not `direct` — on a watch, which syncs through its phone — only what is
+/// How syncing with a device is going, in words rather than an icon: "this device"; "connected
+/// now", then "last synced 5 minutes ago"; or, when the last attempt failed, when and why, then
+/// when it last worked. That it is not connected is said only where a failure does not say so. Not `direct` — on a watch, which syncs through its phone — only what is
 /// true of the device itself, its version.
 #[must_use]
 pub fn device_status(device: &crate::types::DeviceView, now: jiff::Timestamp, direct: bool) -> Vec<String> {
@@ -252,6 +252,11 @@ pub fn device_status(device: &crate::types::DeviceView, now: jiff::Timestamp, di
     // A watch syncs through its phone, never with the others: it has no attempts to say.
     if !direct {
         return parts;
+    }
+    match device.connected {
+        Some(true) => parts.push("connected now".to_owned()),
+        Some(false) if device.last_error.is_none() && device.last_success.is_some() => parts.push("not connected now".to_owned()),
+        _ => {}
     }
     if let Some(error) = &device.last_error {
         parts.push(match &device.last_attempt {

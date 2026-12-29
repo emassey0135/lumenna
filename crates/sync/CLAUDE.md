@@ -29,6 +29,10 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   dropped and the device dialled afresh, since one whose device just went to sleep looks open
   until Iroh's idle timeout. Iroh's heartbeats (every five seconds) keep it open only while
   the service runs.
+- **Which devices can be reached now is whether a connection is open** (`Node::connected`), which the
+  loop keeps in the store's local values (`CONNECTED`) for every process that lists devices, and says
+  as it changes: "connected now", "not connected now". It means nothing while nobody holds the
+  endpoint, as after a crash. `Device::last_seen` is written at pairing and never again.
 - **A session is timed by silence, not by length** (`moving.rs`): given up once no byte has
   moved either way for its limit, so a device catching up on months over a slow relay finishes.
   Reaching a device is bounded as a whole.

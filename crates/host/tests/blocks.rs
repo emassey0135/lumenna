@@ -146,6 +146,7 @@ fn device(this: bool, success: Option<&str>, error: Option<&str>, attempt: Optio
         last_attempt: attempt.map(str::to_owned),
         last_success: success.map(str::to_owned),
         last_error: error.map(str::to_owned),
+        connected: None,
         schema_version: lumenna_core::model::SCHEMA_VERSION,
         status: Vec::new(),
         actions: Vec::new(),
@@ -518,4 +519,19 @@ fn a_block_held_elsewhere_skipped_by_replanning_is_cancelled_on_its_own_day() {
     let today = lumenna.plan(None).unwrap();
     assert!(today.blocks.is_empty(), "{today:?}");
     assert_eq!(today.cancelled[0].date, tomorrow.to_string());
+}
+
+#[test]
+fn a_device_says_whether_it_is_connected_now_unless_a_failure_says_so() {
+    use lumenna_host::types::DeviceView;
+    use lumenna_host::words::device_status;
+    let now = "2026-10-04T12:00:00Z".parse().unwrap();
+    let synced = |connected| DeviceView { connected, ..device(false, Some("2026-10-04T11:55:00Z"), None, None) };
+    assert_eq!(device_status(&synced(Some(true)), now, true), ["connected now", "last synced 5 minutes ago"]);
+    assert_eq!(device_status(&synced(Some(false)), now, true), ["not connected now", "last synced 5 minutes ago"]);
+    assert_eq!(device_status(&synced(None), now, true), ["last synced 5 minutes ago"], "nothing syncs here to know it by");
+    let failed = DeviceView { connected: Some(false), last_error: Some("could not reach it".to_owned()), ..synced(None) };
+    assert_eq!(device_status(&failed, now, true)[0], "last attempt failed: could not reach it");
+    let new = DeviceView { connected: Some(false), ..device(false, None, None, None) };
+    assert_eq!(device_status(&new, now, true), ["not synced yet"]);
 }

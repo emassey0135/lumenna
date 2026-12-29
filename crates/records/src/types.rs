@@ -1866,12 +1866,16 @@ pub struct DeviceView {
     /// What went wrong, if the last attempt failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// Whether it can be reached now, while this device syncs; nothing while it does not, or of
+    /// this device itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected: Option<bool>,
     /// The stored-format version it runs; zero if it has not said, as a build from before
     /// versions never does.
     #[serde(default)]
     pub schema_version: u32,
     /// How syncing with it is going, as parts every app words alike: "this device", or
-    /// "last synced 5 minutes ago".
+    /// "connected now" and "last synced 5 minutes ago".
     #[serde(default)]
     pub status: Vec<String>,
     /// What can be done to it, in the order offered ([`crate::actions`]).

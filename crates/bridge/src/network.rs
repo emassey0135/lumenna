@@ -155,7 +155,7 @@ struct Arrivals(Store);
 
 impl SyncListener for Arrivals {
     fn changed(&self) {
-        self.0.tick();
+        self.0.news();
     }
 }
 
