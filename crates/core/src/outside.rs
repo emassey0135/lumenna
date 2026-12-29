@@ -54,8 +54,11 @@ pub fn opens(link: &str) -> bool {
     let Some(rest) = rest.strip_prefix("//") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit('@').next().unwrap_or_default();
-    let host = if host.starts_with('[') { host } else { host.split(':').next().unwrap_or_default() };
-    host == "localhost" || host.starts_with('[') || (host.contains('.') && host.split('.').all(|part| !part.is_empty()))
+    if let Some(host) = host.strip_prefix('[') {
+        return host.split_once(']').is_some_and(|(address, _)| address.parse::<std::net::Ipv6Addr>().is_ok());
+    }
+    let host = host.split(':').next().unwrap_or_default();
+    host == "localhost" || (host.contains('.') && host.split('.').all(|part| !part.is_empty()))
 }
 
 /// `link` as a device is handed it to open, its scheme in lowercase as every platform compares it;
@@ -84,6 +87,7 @@ mod tests {
             ("example.com:8443/room", "https://example.com:8443/room"),
             ("tel:+1-555-123-4567,,99#", "tel:+1-555-123-4567,,99#"),
             ("HTTPS://Example.com", "HTTPS://Example.com"),
+            ("https://[2001:db8::1]:8443/room", "https://[2001:db8::1]:8443/room"),
         ] {
             assert_eq!(link(given), Ok(Some(kept.to_owned())), "{given}");
         }
@@ -93,7 +97,7 @@ mod tests {
 
     #[test]
     fn nothing_that_could_run_or_read_something_here_is_a_link() {
-        for given in ["file:///etc/passwd", "javascript:alert(1)", "ms-settings://x", "https://", "https://a b.com", "my room", "tel:", "https://user@", "smb://host/x", "https:evil"] {
+        for given in ["https://[", "https://[]", "https://[room]/x", "https://[::1", "file:///etc/passwd", "javascript:alert(1)", "ms-settings://x", "https://", "https://a b.com", "my room", "tel:", "https://user@", "smb://host/x", "https:evil"] {
             assert_eq!(link(given), Err(NOT_A_LINK), "{given}");
         }
         assert_eq!(address("HTTPS://Example.com/Room").as_deref(), Some("https://Example.com/Room"));
