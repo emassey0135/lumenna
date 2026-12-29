@@ -1,6 +1,7 @@
 package dev.emassey0135.lumenna
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import dev.emassey0135.lumenna.app.ShellEvent
@@ -21,8 +22,11 @@ object Launching {
     const val TODAY = "today"
 
     /** The intent that opens [activity] on the launch shortcut [id]. */
-    fun intent(context: Context, activity: Class<out Activity>, id: String): Intent = Intent(ACTION)
-        .setClass(context, activity)
+    fun intent(context: Context, activity: Class<out Activity>, id: String): Intent = intent(ComponentName(context, activity), id)
+
+    /** The same, of the activity called [app]. */
+    fun intent(app: ComponentName, id: String): Intent = Intent(ACTION)
+        .setComponent(app)
         .putExtra(ID, id)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 

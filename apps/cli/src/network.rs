@@ -208,13 +208,16 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
         eprintln!("lum: another process is syncing this profile; this daemon takes over when it stops");
     }
 
-    // Once paired the file is of no more use, and may have been deleted.
-    if let Some(file) = pair_token_file
-        && profile.devices()?.devices.iter().all(|device| device.this_device)
-    {
-        let token = std::fs::read_to_string(file)
-            .map_err(|error| CliError::Message(format!("could not read the pairing token in {}: {error}", file.display())))?;
-        pair_by(token, profile.shared(), network(local_only));
+    // Once paired the file is of no more use, and may have been deleted. One still there is read all the
+    // same, which spends it: it must let nobody in should this device be unpaired later.
+    if let Some(file) = pair_token_file {
+        match std::fs::read_to_string(file) {
+            Ok(token) => pair_by(token, profile.shared(), network(local_only)),
+            Err(_) if profile.devices()?.devices.iter().any(|device| !device.this_device) => {}
+            Err(error) => {
+                return Err(CliError::Message(format!("could not read the pairing token in {}: {error}", file.display())));
+            }
+        }
     }
 
     let host = lumenna_host::rpc::Host {

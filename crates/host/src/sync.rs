@@ -665,11 +665,21 @@ impl Lumenna {
         // Agreed on both, so it is no more to be given up.
         let paired = match agreed {
             Ok((met, peer)) => {
-                // Spent before either is listed, so that stopping in the middle never leaves it good.
-                if let Way::Token(token) = &by {
-                    self.store().set_local_flag(&token_flag(token))?;
+                // Spent before the other is listed, so that stopping in the middle never leaves it good,
+                // and asked again, since a pairing made here while these two agreed is the one that counts.
+                let first = match &by {
+                    Way::Token(token) => {
+                        let good = self.is_token_good(token)?;
+                        self.store().set_local_flag(&token_flag(token))?;
+                        good
+                    }
+                    Way::By(_) => true,
+                };
+                if first {
+                    session.complete(met, &store, &me, peer).await
+                } else {
+                    Err(SyncError::NotPaired("this device was paired meanwhile".to_owned()))
                 }
-                session.complete(met, &store, &me, peer).await
             }
             Err(error) => Err(error),
         };

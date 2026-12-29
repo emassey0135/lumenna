@@ -5808,6 +5808,14 @@ fn what_another_app_shares_opens_quick_add_on_it() {
     assert_eq!(line.cursor as usize, line.text.len());
     assert!(!line.has_errors, "{}", line.readback);
 
+    // What asked is told so, where apps answer each other.
+    let asks = |launch: &str| Event::Launch(format!("lumenna://open/{launch}?text=x&x-success=drafts://done&x-error=drafts://oops"));
+    for refused in ["new-task", "project:gone"] {
+        let (_, opened) = said_and_opened(app.send(asks(refused)));
+        assert_eq!(opened.len(), usize::from(cfg!(target_vendor = "apple")));
+        assert!(opened.iter().all(|to| to[0].starts_with("drafts://oops?errorCode=1&errorMessage=")), "{refused}: {opened:?}");
+    }
+
     // A shell opening its quick add finds it so, and nothing from outside takes its place.
     app.send(Event::Typing(Typing::Open));
     app.send(Event::Launch("new-task".to_owned()));

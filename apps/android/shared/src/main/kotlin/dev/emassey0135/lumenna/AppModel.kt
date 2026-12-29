@@ -61,7 +61,7 @@ class AppModel(
      * page; and whether [links] into Lumenna reach it. Every Android device keeps backups on a schedule, and opens a place in the maps the
      * person chose (`geo:`).
      */
-    fun able(files: Boolean, ownAbout: Boolean, links: Boolean = false) =
+    fun able(files: Boolean, ownAbout: Boolean, links: Boolean) =
         send(ShellEvent.Abilities(Abilities(files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false)))
 
     // The app's minutes, what is now and what is due, and what another process wrote: only
@@ -268,7 +268,7 @@ class AppModel(
         worded.value = app.lines()
         app.send(ShellEvent.Clock(clock))
         app.send(ShellEvent.Capitals(Capitals.SENTENCE))
-        able(files = true, ownAbout = true)
+        able(files = true, ownAbout = true, links = true)
     }
 }
 

@@ -228,7 +228,7 @@ impl Lumenna {
         let adopt = edit::adopt_inbox(&repaired(&mut store));
         // One session alone has a browser's store open, so what the last left is over: a tab closed
         // had no chance to take it away, and there is no endpoint's lock to tell by.
-        #[cfg(all(feature = "link", target_family = "wasm", target_os = "unknown"))]
+        #[cfg(all(feature = "sync", target_family = "wasm", target_os = "unknown"))]
         {
             store.remove_local_value(devices::CONNECTED)?;
         }

@@ -517,9 +517,14 @@ impl Lumenna {
                 Err(error) => refused(error.message()),
             };
         }
+        self.launched(id, model).unwrap_or_else(|why| render().and(refused(why)))
+    }
+
+    /// Opens what the core's launch `id` names, or says why it could not.
+    fn launched(&self, id: &str, model: &mut Screen) -> Result<Command<Effect, Event>, String> {
         model.open = None;
         model.went += 1;
-        match id {
+        Ok(match id {
             "new-task" => {
                 model.go(Place::Tasks);
                 render().and(self.typing(Typing::Open, model))
@@ -539,7 +544,7 @@ impl Lumenna {
             other => match other.split_once(':') {
                 Some(("task", id)) => {
                     if !model.reveal(id) {
-                        return render().and(refused(lumenna_records::no_longer_here()));
+                        return Err(lumenna_records::no_longer_here());
                     }
                     render().and(self.details(DetailsEvent::Show(id.to_owned()), model))
                 }
@@ -547,17 +552,20 @@ impl Lumenna {
                 Some(("block", series)) => {
                     model.go(Place::Blocks);
                     let row = model.rows().and_then(|rows| rows.shown.into_iter().map(|(key, _)| key).find(|key| list::record_of(key) == series));
-                    let Some(row) = row else { return render().and(refused(lumenna_records::no_longer_here())) };
+                    let Some(row) = row else { return Err(lumenna_records::no_longer_here()) };
                     model.hold(&row);
                     render()
                 }
                 // A place, as `Place::id` names it, or by a name an older build kept.
                 _ => match Place::of_id(other) {
-                    Some(place) => self.open_place(place, model),
-                    None => refused(lumenna_records::no_longer_here()),
+                    Some(place) => {
+                        self.found_place(place, model)?;
+                        render()
+                    }
+                    None => return Err(lumenna_records::no_longer_here()),
                 },
             },
-        }
+        })
     }
 
     /// Does what a link asks: opening something is the app's, the rest the store's.
@@ -566,13 +574,14 @@ impl Lumenna {
             Linked::Open { launch, text } => {
                 let opened = match text {
                     Some(text) if launch == "new-task" => self.start_line(text.split_whitespace().collect::<Vec<_>>().join(" "), model),
-                    _ => self.launch(launch, model),
+                    _ => self.launched(launch, model),
                 };
-                opened.and(open_back(link.answer(false, &Ok(Vec::new()))))
+                let back = open_back(link.answer(false, &opened.as_ref().map(|_| Vec::new()).map_err(|why| lumenna_records::LumennaError::new(why.clone()))));
+                opened.unwrap_or_else(|why| render().and(refused(why))).and(back)
             }
             // A page can open a web app's address with nothing asked: the person adds it, not the page.
             Linked::Add { lines, token } if cfg!(target_family = "wasm") && token.is_empty() => match lines.as_slice() {
-                [line] => self.start_line(line.clone(), model),
+                [line] => self.start_line(line.clone(), model).unwrap_or_else(refused),
                 _ => refused("A link that adds several tasks needs this device's link token, which is in Lumenna's settings, under General."),
             },
             Linked::Add { .. } | Linked::Run { .. } => host(HostRequest::Follow(link)),
@@ -581,29 +590,28 @@ impl Lumenna {
 
     /// Opens quick add, as the New Task shortcut does, on a line begun already.
     /// One being typed is never replaced: what was to be added is refused, to be sent again.
-    fn start_line(&self, text: String, model: &mut Screen) -> Command<Effect, Event> {
+    fn start_line(&self, text: String, model: &mut Screen) -> Result<Command<Effect, Event>, String> {
         if model.line.is_some() {
-            return refused(QUICK_ADD_OPEN);
+            return Err(QUICK_ADD_OPEN.to_owned());
         }
-        let opened = self.launch("new-task", model);
+        let opened = self.launched("new-task", model)?;
         let cursor = u32::try_from(text.len()).unwrap_or(u32::MAX);
-        opened.and(self.typing(Typing::Text { text, cursor }, model))
+        Ok(opened.and(self.typing(Typing::Text { text, cursor }, model)))
     }
 
     /// Opens `place` as the store has it now, or says that its record has gone, staying where the
     /// person is. Before the store has come it is taken as it is named, and found as that arrives.
     fn open_place(&self, place: Place, model: &mut Screen) -> Command<Effect, Event> {
+        self.found_place(place, model).map_or_else(refused, |()| render())
+    }
+
+    fn found_place(&self, place: Place, model: &mut Screen) -> Result<(), String> {
         let found = match &model.store {
             Some(store) => place.found(&store.snapshot),
             None => Ok(place),
         };
-        match found {
-            Ok(place) => {
-                model.go(place);
-                render()
-            }
-            Err(error) => refused(error.message()),
-        }
+        model.go(found.map_err(|error| error.message().to_owned())?);
+        Ok(())
     }
 
     /// What the command `id` of the shared table does (`keys::what_runs`): a row's action, the

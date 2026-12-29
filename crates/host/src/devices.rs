@@ -21,6 +21,7 @@ pub(crate) const NO_DEVICES: &str = "No devices are paired yet. Pair one to sync
 /// The local value naming the devices connected now, a line each: whoever holds the endpoint keeps
 /// it there for every process that lists them. It is taken away as syncing stops; one a crash left is
 /// told by nobody holding the endpoint.
+#[cfg(feature = "sync")]
 pub(crate) const CONNECTED: &str = "connected";
 
 /// How syncing with the other devices stands, to be compared with how it stood before.

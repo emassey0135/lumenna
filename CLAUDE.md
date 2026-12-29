@@ -378,7 +378,7 @@ crosses the FFI.
   platform hands one over whole as it does a launch (`Event::Launch`). Nobody says who opened a
   link, so what needs no token is what any page may do; running an operation needs the token this
   device made when the person turned links on (its `links` and `link-token` settings, listed where
-  `Abilities::links`), and none runs an operation that asks first. **What another app shares is
+  `Abilities::links`: not a watch, where no other app opens a link), and none runs an operation that asks first. **What another app shares is
   a link too** (`capture_link`): quick add opens on it, for the person to read back and add.
 - **Wording stays client-neutral.** Nothing in the surface names a `lum` command or flag;
   the CLI adds those.

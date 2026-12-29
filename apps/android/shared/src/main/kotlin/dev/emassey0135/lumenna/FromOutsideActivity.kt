@@ -7,14 +7,19 @@ import dev.emassey0135.lumenna.app.captureLink
 
 /**
  * What another app hands Lumenna: a link into it (`lumenna_records::links`), or something shared,
- * which is made one. It shows nothing itself: the app opens on it, in its own task rather than the
- * other app's, as it opens on any launch.
+ * which is made one. It shows nothing itself: the app this is in opens on it, in its own task rather
+ * than the other app's, as it opens on any launch.
  */
 class FromOutsideActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) link(intent)?.let { startActivity(Launches.intent(this, it)) }
+        if (savedInstanceState == null) link(intent)?.let(::open)
         finish()
+    }
+
+    private fun open(link: String) {
+        val app = packageManager.getLaunchIntentForPackage(packageName)?.component ?: return
+        startActivity(Launching.intent(app, link))
     }
 
     companion object {

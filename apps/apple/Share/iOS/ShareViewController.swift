@@ -20,6 +20,7 @@ final class ShareViewController: UIViewController {
         Task { @MainActor in
             let shared = await SharedFromApp(items)
             model.text = LumennaApp.capturedLine(title: shared.title, text: shared.text, address: shared.address)
+            model.ready = true
         }
     }
 }
@@ -31,6 +32,8 @@ final class ShareModel: ObservableObject {
     @Published var text = "" {
         didSet { if text != oldValue { read() } }
     }
+    /// Whether what was shared is in the line: nothing is typed over before it is.
+    @Published var ready = false
     @Published private(set) var said = ""
     @Published private(set) var canAdd = false
     @Published private(set) var refused = false
@@ -125,6 +128,7 @@ struct ShareView: View {
                 Section {
                     TextField(Wording.quickAdd.label, text: $model.text, prompt: Text(Wording.quickAdd.example), axis: .vertical)
                         .focused($typing)
+                        .disabled(!model.ready)
                         // The prompt takes the label's place, and is not read once the line holds something.
                         .accessibilityLabel(Wording.quickAdd.label)
                 } footer: {
@@ -137,7 +141,7 @@ struct ShareView: View {
                 ToolbarItem(placement: .cancellationAction) { Button(Wording.quickAdd.cancel, action: model.cancel) }
                 ToolbarItem(placement: .confirmationAction) { Button(Wording.quickAdd.add, action: model.add).disabled(!model.canAdd) }
             }
-            .onAppear { typing = true }
+            .onChange(of: model.ready) { typing = true }
         }
     }
 }

@@ -188,7 +188,14 @@ pub fn captured_line(title: &str, text: &str, address: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(one_line).filter(|line| !line.is_empty()).collect();
     // Browsers share an address as the text, some with the title before it.
     let address = if address.is_empty() && lines.len() == 1 && is_address(&lines[0]) { lines.remove(0) } else { address };
-    lines.retain(|line| *line != title && *line != address);
+    // Said again at the top or the end of the text, as browsers do; the same words within it are its own.
+    let again = |line: Option<&String>| line.is_some_and(|line| *line == title || *line == address);
+    while again(lines.last()) {
+        lines.pop();
+    }
+    while again(lines.first()) {
+        lines.remove(0);
+    }
     let first = if title.is_empty() && !lines.is_empty() { lines.remove(0) } else { title };
     let first = if first.contains(&address) { first } else { format!("{first} {address}") };
     std::iter::once(first.trim().to_owned()).chain(lines).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" // ")
@@ -315,6 +322,7 @@ mod tests {
         assert_eq!(captured_line("Page", "a passage\nchosen", "https://example.com/a"), "Page https://example.com/a // a passage // chosen");
         assert_eq!(captured_line("See https://example.com/a", "", "https://example.com/a"), "See https://example.com/a", "said once");
         assert_eq!(captured_line("Page", "Page", ""), "Page");
+        assert_eq!(captured_line("Meeting", "Meeting\nAgenda\nMeeting\nMinutes", ""), "Meeting // Agenda // Meeting // Minutes", "only what repeats the title is left out");
         assert_eq!(captured_line(" ", "\n", ""), "");
     }
 }
