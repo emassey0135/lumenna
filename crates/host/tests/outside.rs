@@ -79,6 +79,8 @@ fn a_block_goes_between_a_time_of_day_and_none_and_back_to_the_time_it_had() {
     let refused = edit(BlockEdit { minutes: Some(30), ..BlockEdit::default() }).unwrap_err();
     assert!(refused.message().contains("all day"), "{}", refused.message());
     edit(BlockEdit { days: Some(0), ..BlockEdit::default() }).unwrap();
+    let refused = edit(BlockEdit { days: Some(2), minutes: Some(30), ..BlockEdit::default() }).unwrap_err();
+    assert!(refused.message().contains("all day"), "both at once: {}", refused.message());
     let back = lumenna.plan(Some("2026-05-06".to_owned())).unwrap().blocks.remove(0);
     assert_eq!((back.start.as_deref(), back.duration_mins, back.travel_mins), (Some("15:00"), 60, Some(25)));
     edit(BlockEdit { days: Some(2), ..BlockEdit::default() }).unwrap();

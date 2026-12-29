@@ -198,7 +198,7 @@ impl Lumenna {
                         // Given a time of day, it has one.
                         after.days = after.days.filter(|_| edit.days.is_some());
                     }
-                    if edit.minutes.is_some() && after.days.is_some() && edit.days != Some(0) {
+                    if edit.minutes.is_some() && edit.days.map_or(after.days.is_some(), |days| days > 0) {
                         return Err(LumennaError::new(NO_LENGTH));
                     }
                     if let Some(minutes) = edit.minutes {
