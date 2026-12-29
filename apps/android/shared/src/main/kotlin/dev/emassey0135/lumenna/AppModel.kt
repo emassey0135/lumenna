@@ -47,19 +47,6 @@ class AppModel(
     /** Turns handed over and not yet drawn. */
     private val waiting = java.util.concurrent.atomic.AtomicInteger(0)
 
-    private val app = App(core.device, platform, Clock.locale, object : Shell {
-        override fun turn(turn: Turn) {
-            waiting.incrementAndGet()
-            main.post {
-                try {
-                    take(turn)
-                } finally {
-                    waiting.decrementAndGet()
-                }
-            }
-        }
-    })
-
     private val worded = MutableStateFlow<Lines?>(null)
 
     /** The view's lines, in this phone's clock: every row, the day, what a pick offers. */
@@ -261,8 +248,21 @@ class AppModel(
         drawn.value += 1
     }
 
-    // Last, once everything above is made: a turn these sends bring is taken on the main thread,
-    // which may not be the one making this.
+    // The app, and what it is told first, come last: its first turn is taken on the main thread, which
+    // may not be the one making this, and may come at once, so all that takes one in is made already.
+    private val app = App(core.device, platform, Clock.locale, object : Shell {
+        override fun turn(turn: Turn) {
+            waiting.incrementAndGet()
+            main.post {
+                try {
+                    take(turn)
+                } finally {
+                    waiting.decrementAndGet()
+                }
+            }
+        }
+    })
+
     init {
         shown.value = app.view()
         worded.value = app.lines()
