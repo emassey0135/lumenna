@@ -490,7 +490,7 @@ class LumennaTest {
         field("Client").performImeAction()
         rule.waitForIdle()
         field("Client").assertExists()
-        type("Due", "tomorrow")
+        replace("Due", "tomorrow")
         field("Title").performScrollTo().performClick()
         rule.runOnIdle { core.app.send(ShellEvent.Details(DetailsEvent.Save)) }
         rule.waitForIdle()
