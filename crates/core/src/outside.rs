@@ -58,6 +58,14 @@ pub fn opens(link: &str) -> bool {
     host == "localhost" || host.starts_with('[') || (host.contains('.') && host.split('.').all(|part| !part.is_empty()))
 }
 
+/// `link` as a device is handed it to open, its scheme in lowercase as every platform compares it;
+/// none for one that is not opened ([`opens`]).
+#[must_use]
+pub fn address(link: &str) -> Option<String> {
+    let scheme = scheme(link).filter(|_| opens(link))?;
+    Some(format!("{scheme}{}", &link[scheme.len()..]))
+}
+
 /// The scheme `text` begins with, in lowercase; none for a host and its port ("example.com:80").
 fn scheme(text: &str) -> Option<String> {
     let (scheme, _) = text.split_once(':')?;
@@ -88,6 +96,8 @@ mod tests {
         for given in ["file:///etc/passwd", "javascript:alert(1)", "ms-settings://x", "https://", "https://a b.com", "my room", "tel:", "https://user@", "smb://host/x", "https:evil"] {
             assert_eq!(link(given), Err(NOT_A_LINK), "{given}");
         }
+        assert_eq!(address("HTTPS://Example.com/Room").as_deref(), Some("https://Example.com/Room"));
+        assert_eq!(address("file:///etc/passwd"), None);
         assert!(!opens("meet.example.com"), "stored without its scheme, it is nobody's to guess at");
     }
 

@@ -809,6 +809,25 @@ fn a_new_block_with_no_time_of_day_asks_how_many_days() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn one_day_of_a_block_with_no_time_of_day_has_no_time_to_change() {
+    let app = App::launch(|lumenna| {
+        let block = NewBlock { title: "On call".to_owned(), days: Some(1), kind: "event".to_owned(), repeat: Some("every day".to_owned()), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    app.post(&["cmd:142", "home", "enter"]);
+    let asked = automation::wait(Duration::from_secs(5), || app.focus().contains("This Day Only").then_some(()));
+    assert!(asked.is_some(), "which days it is for: {} {:#?}", app.focus(), app.front());
+    app.post(&["enter"]);
+    let opened = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Change On call, This Day Only")).then_some(()));
+    let form = app.front();
+    assert!(opened.is_some(), "{form:#?}");
+    assert!(form.iter().any(|l| l.contains("'Place:'")), "{form:#?}");
+    assert!(!form.iter().any(|l| l.contains("'Starts at:'") || l.contains("'Lasts, in minutes:'") || l.contains("'Time to get there")), "{form:#?}");
+    app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_block_form_refused_stays_open_as_typed_with_why() {
     let app = App::launch(|lumenna| {
         let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };

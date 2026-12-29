@@ -166,8 +166,8 @@ impl Lumenna {
                         unopened: lumenna_records::maps::no_map(&given),
                         screen: 0,
                     }
-                } else if lumenna_core::outside::opens(&given) {
-                    Opening { unopened: lumenna_records::maps::no_opener(&given), addresses: vec![given], screen: 0 }
+                } else if let Some(address) = lumenna_core::outside::address(&given) {
+                    Opening { unopened: lumenna_records::maps::no_opener(&given), addresses: vec![address], screen: 0 }
                 } else {
                     return refused(lumenna_records::maps::unopened(&given));
                 };

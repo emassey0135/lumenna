@@ -561,7 +561,15 @@ pub fn entities() -> Vec<AssistantEntity> {
         entity("label", "Label", &[("name", "Name")], Some("Open Label")),
         entity("saved_filter", "Saved Filter", &[("name", "Name"), ("query", "Query")], Some("Open Saved Filter")),
         entity("block", "Block", &[("title", "Title")], Some("Open Block")),
-        entity("block_on_day", "Block on a Day", &[("title", "Title"), ("start", "Starts"), ("end", "Ends")], None),
+        entity("block_on_day", "Block on a Day", &[
+            ("title", "Title"),
+            ("start", "Starts"),
+            ("end", "Ends"),
+            ("days", "Lasts, in Days"),
+            ("location", "Place"),
+            ("travel", "Time to Get There, in Minutes"),
+            ("link", "Link to Join"),
+        ], None),
         entity(
             "sitting",
             "Sitting",

@@ -302,22 +302,20 @@ impl Dialog for Form {
             template = field(template, &label("date", true), DATE, line, 7, y);
             y += 28;
         }
-        let whole_days = self.has("all_day");
-        if whole_days {
+        if self.has("all_day") {
             template = check(template, &label("all_day", false), ALL_DAY, y);
             y += 14;
         }
-        // When and how long, by the clock or in days: each pair in one place.
-        template = field(template, &label("start", true), START, line, 7, y);
-        if whole_days {
-            template = field(template, &label("days", true), DAYS, ES_NUMBER as u32, 7, y);
+        // When and how long, by the clock or in days: each pair in one place. One day of a block with
+        // no time of day has neither.
+        for (timed, days, style) in [(("start", START), ("days", DAYS), line), (("minutes", MINUTES), ("day_minutes", DAY_MINUTES), ES_NUMBER as u32)] {
+            let here = [(timed, style), (days, ES_NUMBER as u32)].into_iter().filter(|((key, _), _)| self.has(key));
+            let before = y;
+            for ((key, id), style) in here {
+                template = field(template, &label(key, true), id, style, 7, before);
+                y = before + 28;
+            }
         }
-        y += 28;
-        template = field(template, &label("minutes", true), MINUTES, ES_NUMBER as u32, 7, y);
-        if whole_days {
-            template = field(template, &label("day_minutes", true), DAY_MINUTES, ES_NUMBER as u32, 7, y);
-        }
-        y += 28;
         template = template
             .item(Class::Static, &label("kind", true), u16::MAX, 0, 7, y, COLUMN, 9)
             .item(Class::ComboBox, "", KIND, CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0 | WS_TABSTOP.0, 7, y + 10, COLUMN, 60);
@@ -329,6 +327,9 @@ impl Dialog for Form {
         template = check(template, &label("anchored", false), ANCHORED, y);
         y += 18;
         for (key, id, style) in [("location", LOCATION, line), ("travel_minutes", TRAVEL, ES_NUMBER as u32), ("link", LINK, line)] {
+            if !self.has(key) {
+                continue;
+            }
             template = field(template, &label(key, true), id, style, 7, y);
             y += 28;
         }

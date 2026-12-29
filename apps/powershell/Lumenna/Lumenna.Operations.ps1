@@ -1318,7 +1318,7 @@ function Set-LumennaBlock {
         $Minutes,
 
         [Parameter()]
-        [string]
+        [ValidateRange(0, 2147483647)] [int]
         $Days,
 
         [Parameter()]

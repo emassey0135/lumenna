@@ -513,6 +513,11 @@ struct BlockEntity: AppEntity {
     @Property(title: "Title") var title: String
     @Property(title: "Starts") var start: Date?
     @Property(title: "Ends") var end: Date?
+    /// How many days one with no time of day lasts.
+    @Property(title: "Lasts, in Days") var days: Int?
+    @Property(title: "Place") var location: String?
+    @Property(title: "Time to Get There, in Minutes") var travel: Int?
+    @Property(title: "Link to Join") var link: URL?
     /// Its times as the core sends them, and the core's details: its length, its kind, now,
     /// the tasks in it.
     let times: String
@@ -524,6 +529,10 @@ struct BlockEntity: AppEntity {
         times = LumennaApp.blockSpan(start: block.start, end: block.end, locale: Writing())
         details = block.details
         title = block.title
+        days = block.days.map(Int.init)
+        location = block.location
+        travel = block.travelMins.map(Int.init)
+        link = block.link.flatMap(URL.init(string:))
         // The day it starts here, which is not the one shown for one of last night's, nor always
         // the one its identifier names, the series' own by the clock it is held to.
         let start = moment(block.date, block.start ?? "00:00")

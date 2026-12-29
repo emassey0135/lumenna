@@ -94,6 +94,7 @@ function Get-CmdletText($id) {
 
 $types = @{
     minutes           = '[ValidateRange(0, 2147483647)] [int]'
+    number            = '[ValidateRange(0, 2147483647)] [int]'
     priority          = '[ValidateRange(1, 4)] [int]'
     flag              = '[switch]'
     labels            = '[string[]]'
