@@ -466,6 +466,10 @@ the encrypted store's public address for being told of changes (5).
     each event is keyed by its UID and the occurrence it changes (`RECURRENCE-ID`), and what a
     device fetched is written with `put` against the version it fetched before, so two devices
     syncing at once agree; a server's refusal of a stale ETag is fetched again, never forced.
+    Two that fetched it at different times do not, until one fetches again: the merge may keep the
+    earlier's title beside the later's word of it, which `external::settled` would then take for the
+    person's own and write back. So nothing is written back before a fetch since the last sync, or
+    each value is kept with the fetch it came of.
   - **Repetition**: an RRULE with exceptions and changed occurrences maps onto a series and
     its `BlockException`s, but "this and later ones" splits a series in two, time zones and
     all-day dates must round-trip exactly, and Graph's repetition cannot say every RRULE, so

@@ -9,7 +9,7 @@ use common::{sync, sync_through};
 use jiff::Timestamp;
 use jiff::civil::{Date, date, time};
 use lumenna_core::ProjectId;
-use lumenna_core::edit::{purge_task, trash_task, update_series, update_task};
+use lumenna_core::edit::{Change, Edit, Transition, purge_task, trash_task, update_series, update_task};
 use lumenna_core::external::{self, Fetched, Source, Told};
 use lumenna_core::model::{
     BlockException, BlockKind, BlockSeries, DayChange, Due, ExceptionAction, ExternalProvider, Priority, Project, Task,
@@ -181,6 +181,122 @@ fn a_day_its_source_changes_follows_it_and_goes_back_when_it_says_so_no_more() {
     assert_eq!(held(&mut store), [(date(2030, 4, 2), later.clone()), (date(2030, 4, 3), ExceptionAction::Cancelled)]);
     store.take_in(&with(&[(date(2030, 4, 2), later.clone())]), at(60)).unwrap();
     assert_eq!(held(&mut store), [(date(2030, 4, 2), later)]);
+}
+
+/// The day `day` of the one block as it stands: what is otherwise that day.
+fn the_day(store: &mut Store, day: Date) -> Option<ExceptionAction> {
+    store.snapshot().0.exceptions.into_values().find(|held| held.original_date == day).map(|held| held.action)
+}
+
+fn change_day(store: &mut Store, day: Date, change: impl FnOnce(&mut DayChange)) -> lumenna_store::Result<()> {
+    let id = only_block(store).id;
+    let before = store.snapshot().0.exceptions.remove(&(id, day));
+    let mut changed = before.as_ref().and_then(BlockException::change).cloned().unwrap_or_default();
+    change(&mut changed);
+    let after = BlockException { series_id: id, original_date: day, action: ExceptionAction::Modified(changed) };
+    let change = Change::Exception(Box::new(Transition { before, after: Some(after) }));
+    store.apply_recorded(&Edit { description: String::new(), changes: vec![change] })
+}
+
+#[test]
+fn how_long_a_day_went_on_and_the_way_there_stay_the_persons_whatever_its_source_says_of_the_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    let day = date(2030, 4, 3);
+    let on = |start: Option<i8>| {
+        let mut told = repeating("Standup");
+        if let Some(hour) = start {
+            told.days.insert(day, ExceptionAction::Modified(DayChange { start_time: Some(time(hour, 0, 0, 0)), ..DayChange::default() }));
+        }
+        met(told)
+    };
+    let is = |start: Option<i8>| {
+        let start_time = start.map(|hour| time(hour, 0, 0, 0));
+        Some(ExceptionAction::Modified(DayChange { start_time, duration_mins: Some(25), travel_mins: Some(10), ..DayChange::default() }))
+    };
+    store.take_in(&on(Some(11)), at(0)).unwrap();
+    change_day(&mut store, day, |change| (change.duration_mins, change.travel_mins) = (Some(25), Some(10))).unwrap();
+    // The same again, another time that day, no longer otherwise that day, and otherwise once more.
+    for (n, start) in [Some(11), Some(14), None, Some(15)].into_iter().enumerate() {
+        store.take_in(&on(start), at(60 * (n as i64 + 1))).unwrap();
+        assert_eq!(the_day(&mut store, day), is(start), "{start:?}");
+        assert!(store.take_in(&on(start), at(60 * (n as i64 + 1) + 1)).unwrap().is_empty());
+    }
+    // A length the source comes to say itself is its own.
+    let mut longer = on(Some(15));
+    let ExceptionAction::Modified(change) = longer.blocks[0].days.get_mut(&day).unwrap() else { unreachable!() };
+    change.duration_mins = Some(45);
+    store.take_in(&longer, at(600)).unwrap();
+    let Some(ExceptionAction::Modified(held)) = the_day(&mut store, day) else { panic!() };
+    assert_eq!((held.duration_mins, held.travel_mins), (Some(45), Some(10)));
+}
+
+#[test]
+fn what_a_source_only_read_says_of_a_block_is_not_the_persons_to_change_for_one_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut told = repeating("Standup");
+    told.says = &["title", "kind", "flags", "start_time", "duration_mins", "start_date", "rrule"];
+    store.take_in(&met(told), at(0)).unwrap();
+    let day = date(2030, 4, 3);
+    let flags = lumenna_core::model::BlockFlags { accepts_tasks: true, counts_capacity: true, anchored: false };
+    let refused = [
+        change_day(&mut store, day, |change| change.kind = Some(BlockKind::Work)),
+        change_day(&mut store, day, |change| change.flags = Some(flags)),
+        change_day(&mut store, day, |change| change.title = Some("Mine".to_owned())),
+    ];
+    let said: Vec<_> = refused.into_iter().map(|refused| refused.unwrap_err().to_string()).collect();
+    for (said, field) in said.iter().zip(["kind", "settings", "title"]) {
+        assert!(said.ends_with(&format!("change its {field} there")), "{said}");
+    }
+    change_day(&mut store, day, |change| change.location = Some("Room 9".to_owned())).unwrap();
+}
+
+#[test]
+fn a_new_task_goes_to_the_inbox_when_its_project_was_erased_for_good() {
+    let mut store = Store::open_in_memory().unwrap();
+    let project = Project { id: external::project_id(ExternalProvider::IcsUrl, "BIOS 101"), ..Project::new("Biology", OrderKey::middle()) };
+    let mut fetched = Fetched { projects: vec![project.clone()], ..from(true) };
+    store.take_in(&fetched, at(0)).unwrap();
+    let erased = Change::Project(Box::new(Transition { before: Some(project.clone()), after: None }));
+    store.apply_recorded(&Edit { description: String::new(), changes: vec![erased] }).unwrap();
+    let mut told = assignment("Lab report", date(2030, 4, 9));
+    told.record.project_id = project.id;
+    told.says = &["title", "due", "project_id"];
+    fetched.tasks = vec![told];
+    for second in [2, 3] {
+        store.take_in(&fetched, at(second)).unwrap();
+        assert!(!store.snapshot().0.projects.contains_key(&project.id));
+        assert_eq!(only_task(&mut store).project_id, ProjectId::INBOX);
+    }
+}
+
+/// Which of the two is kept as they meet is the merge's to choose, and not always the later.
+#[test]
+fn two_devices_that_fetched_it_at_different_times_have_it_as_it_now_is_once_either_fetches_again() {
+    for _ in 0..12 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let version = |title: &str, hour: i8, held: bool| {
+            let mut told = repeating(title);
+            told.record.start_time = time(hour, 0, 0, 0);
+            if held {
+                told.days.insert(date(2030, 4, 3), ExceptionAction::Cancelled);
+            }
+            met(told)
+        };
+        a.take_in(&version("Standup", 9, true), at(0)).unwrap();
+        sync(&mut a, &mut b);
+        a.take_in(&version("Standup, moved", 10, true), at(60)).unwrap();
+        b.take_in(&version("Standup, once more", 9, false), at(120)).unwrap();
+        sync(&mut a, &mut b);
+        let now = version("Standup, once more", 9, false);
+        a.take_in(&now, at(180)).unwrap();
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            let block = only_block(store);
+            assert_eq!((block.title.as_str(), block.start_time), ("Standup, once more", time(9, 0, 0, 0)));
+            assert_eq!(the_day(store, date(2030, 4, 3)), None);
+            assert!(store.take_in(&now, at(240)).unwrap().is_empty());
+        }
+    }
 }
 
 #[test]

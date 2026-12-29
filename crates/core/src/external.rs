@@ -286,12 +286,45 @@ pub fn held_of(task: &Task) -> Vec<&'static str> {
 pub fn holds_day(series: &BlockSeries, held: &BlockException) -> bool {
     let external = series.external.as_ref();
     let key = day_key(held.original_date);
-    holds(external, &key) && external.and_then(|external| external.said.get(&key)) == Some(&hashed(&held.action.said()))
+    let says = |field: &str| external.is_some_and(|external| external.said.contains_key(field));
+    holds(external, &key)
+        && external.and_then(|external| external.said.get(&key)).is_some_and(|said| said_of_day(said).0 == hashed(&sources(&held.action, says).said()))
 }
 
 /// How the day `date` of a repeating block is kept in [`ExternalRef::said`].
 fn day_key(date: civil::Date) -> String {
     format!("on:{date}")
+}
+
+/// What `action` has of what the source of its block says ([`Told::says`]), but for how long it goes on,
+/// which is kept apart: a source only read says that too, and the person may have it otherwise.
+fn sources(action: &ExceptionAction, says: impl Fn(&str) -> bool) -> ExceptionAction {
+    let ExceptionAction::Modified(change) = action else { return ExceptionAction::Cancelled };
+    ExceptionAction::Modified(DayChange {
+        start_time: change.start_time.filter(|_| says("start_time")),
+        duration_mins: None,
+        title: change.title.clone().filter(|_| says("title")),
+        kind: change.kind.filter(|_| says("kind")),
+        flags: change.flags.filter(|_| says("flags")),
+        location: change.location.clone().filter(|_| says("location")),
+        travel_mins: None,
+        link: change.link.clone().filter(|_| says("link")),
+    })
+}
+
+/// What a source says of one day, as [`ExternalRef::said`] keeps it: what it changes, then how long it
+/// goes on, a hash of each.
+fn day_said(action: &ExceptionAction, says: impl Fn(&str) -> bool) -> String {
+    let length = match action {
+        ExceptionAction::Cancelled => None,
+        ExceptionAction::Modified(change) => change.duration_mins,
+    };
+    format!("{} {}", hashed(&sources(action, says).said()), hashed(&length.said()))
+}
+
+/// [`day_said`]'s two hashes.
+fn said_of_day(said: &str) -> (&str, &str) {
+    said.split_once(' ').unwrap_or((said, ""))
 }
 
 /// `held` as it is once `told` is taken in, or none where that changes nothing.
@@ -325,7 +358,7 @@ fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp
         }
         said.insert(field.name.to_owned(), new);
     }
-    said.extend(told.days.iter().map(|(date, action)| (day_key(*date), hashed(&action.said()))));
+    said.extend(told.days.iter().map(|(date, action)| (day_key(*date), day_said(action, |field| told.says.contains(&field)))));
     let is = ExternalRef { source: source.id.clone(), said, gone: false, read_only: source.read_only, provider: source.provider, ..was.clone() };
     if *was != is {
         *after.external_mut() = Some(is);
@@ -344,7 +377,7 @@ fn made<R: Sourced>(told: &Told<R>, source: &Source, now: Timestamp) -> R {
     let mut record = told.record.clone();
     let fields = R::FIELDS.iter().filter(|field| told.says.contains(&field.name));
     let said = fields.map(|field| (field.name.to_owned(), hashed(&(field.said)(&told.record))));
-    let days = told.days.iter().map(|(date, action)| (day_key(*date), hashed(&action.said())));
+    let days = told.days.iter().map(|(date, action)| (day_key(*date), day_said(action, |field| told.says.contains(&field))));
     *record.external_mut() = Some(ExternalRef {
         provider: source.provider,
         source: source.id.clone(),
@@ -394,11 +427,18 @@ pub fn missing(snapshot: &Snapshot, fetched: &Fetched) -> Vec<Uuid> {
 pub fn take_in(snapshot: &Snapshot, fetched: &Fetched, purged: &BTreeSet<Uuid>, now: Timestamp) -> Edit {
     let source = &fetched.source;
     let mut changes = Vec::new();
+    let mut made_here = BTreeSet::new();
     for project in fetched.projects.iter().filter(|p| !snapshot.projects.contains_key(&p.id) && !purged.contains(p.id.as_uuid())) {
+        made_here.insert(*project.id.as_uuid());
         changes.push(Change::Project(Box::new(Transition { before: None, after: Some(project.clone()) })));
     }
+    // Its project merged into another since, or put in the trash with what was in it, or erased.
+    let stands = |id: ProjectId, made: &BTreeSet<Uuid>| snapshot.projects.get(&id).map_or(made.contains(id.as_uuid()), |p| p.deleted_at.is_none());
     for section in fetched.sections.iter().filter(|s| !snapshot.sections.contains_key(&s.id) && !purged.contains(s.id.as_uuid())) {
-        changes.push(Change::Section(Box::new(Transition { before: None, after: Some(section.clone()) })));
+        if stands(section.project_id, &made_here) {
+            made_here.insert(*section.id.as_uuid());
+            changes.push(Change::Section(Box::new(Transition { before: None, after: Some(section.clone()) })));
+        }
     }
 
     let mut here = BTreeSet::new();
@@ -408,18 +448,17 @@ pub fn take_in(snapshot: &Snapshot, fetched: &Fetched, purged: &BTreeSet<Uuid>, 
         if !here.insert(*id.as_uuid()) {
             continue;
         }
+        let mut told = told.clone();
+        if !stands(told.record.project_id, &made_here) {
+            told.record.project_id = ProjectId::INBOX;
+            told.record.section_id = None;
+        }
+        let section = told.record.section_id;
+        told.record.section_id = section.filter(|id| snapshot.sections.contains_key(id) || made_here.contains(id.as_uuid()));
         let transition = match snapshot.tasks.get(&id) {
-            Some(held) => settled(held, told, source, now).map(|after| Transition { before: Some(held.clone()), after: Some(after) }),
+            Some(held) => settled(held, &told, source, now).map(|after| Transition { before: Some(held.clone()), after: Some(after) }),
             None if purged.contains(id.as_uuid()) => None,
-            None => {
-                let mut task = Task { id, ..made(told, source, now) };
-                // Its project merged into another since, or put in the trash with what was in it.
-                if snapshot.projects.get(&task.project_id).map_or(!fetched.projects.iter().any(|p| p.id == task.project_id), |p| p.deleted_at.is_some()) {
-                    task.project_id = ProjectId::INBOX;
-                    task.section_id = None;
-                }
-                Some(Transition { before: None, after: Some(task) })
-            }
+            None => Some(Transition { before: None, after: Some(Task { id, ..made(&told, source, now) }) }),
         };
         changes.extend(transition.map(|transition| Change::Task(Box::new(transition))));
     }
@@ -480,22 +519,84 @@ fn days(snapshot: &Snapshot, id: SeriesId, told: &Told<BlockSeries>, said: Optio
             changes.push(Change::Exception(Box::new(Transition { before: before.cloned(), after })));
         }
     };
-    let old = |date: civil::Date| said.and_then(|said| said.get(&day_key(date)));
+    let old = |date: civil::Date| said.and_then(|said| said.get(&day_key(date))).map(|said| said_of_day(said));
+    let says = |field: &str| told.says.contains(&field);
     for (date, action) in &told.days {
         let held = snapshot.exceptions.get(&(id, *date));
-        let moved_on = old(*date) != Some(&hashed(&action.said()));
-        // A day the person calls off stays off until the source says something new of it.
-        let changed_here = read_only && held.is_none_or(|held| held.action != *action && held.action != ExceptionAction::Cancelled);
-        if moved_on || changed_here {
-            change(held, Some(BlockException { series_id: id, original_date: *date, action: action.clone() }));
-        }
+        let new = day_said(action, says);
+        let (new, old) = (said_of_day(&new), old(*date));
+        let after = match held.map(|held| &held.action) {
+            // Put back by the person, where that is theirs to do.
+            None if !read_only && old == Some(new) => None,
+            None => Some(action.clone()),
+            // A day the person calls off stays off until the source says something new of it.
+            Some(ExceptionAction::Cancelled) if old == Some(new) => Some(ExceptionAction::Cancelled),
+            Some(ExceptionAction::Cancelled) => Some(action.clone()),
+            Some(ExceptionAction::Modified(here)) => Some(day(here, action, (old, new), says, read_only)),
+        };
+        change(held, after.map(|action| BlockException { series_id: id, original_date: *date, action }));
     }
     for held in snapshot.exceptions.values().filter(|held| held.series_id == id && !told.days.contains_key(&held.original_date)) {
-        if old(held.original_date) == Some(&hashed(&held.action.said())) {
-            change(Some(held), None);
-        }
+        let Some(old) = old(held.original_date) else { continue };
+        let after = match &held.action {
+            ExceptionAction::Cancelled if old.0 == hashed(&ExceptionAction::Cancelled.said()) => None,
+            ExceptionAction::Cancelled => continue,
+            ExceptionAction::Modified(here) => {
+                let nothing = ExceptionAction::Modified(DayChange::default());
+                let new = day_said(&nothing, says);
+                // What the person has of it that day is theirs still.
+                let left = if read_only || old.0 == hashed(&sources(&held.action, says).said()) {
+                    day(here, &nothing, (Some(old), said_of_day(&new)), says, read_only)
+                } else {
+                    held.action.clone()
+                };
+                Some(left).filter(|left| *left != nothing)
+            }
+        };
+        change(Some(held), after.map(|action| BlockException { action, ..held.clone() }));
     }
     changes
+}
+
+/// A day that is `here` once its source says `told` of it: what the source says of it now, and of the rest
+/// what the person has. `said` is the hashes of what it said before, if anything, and says now.
+fn day(
+    here: &DayChange,
+    told: &ExceptionAction,
+    (old, new): (Option<(&str, &str)>, (&str, &str)),
+    says: impl Fn(&str) -> bool + Copy,
+    read_only: bool,
+) -> ExceptionAction {
+    let ExceptionAction::Modified(told) = told else { return ExceptionAction::Cancelled };
+    let mut after = here.clone();
+    if read_only || old.map(|old| old.0) != Some(new.0) {
+        if says("start_time") {
+            after.start_time = told.start_time;
+        }
+        if says("title") {
+            after.title.clone_from(&told.title);
+        }
+        if says("kind") {
+            after.kind = told.kind;
+        }
+        if says("flags") {
+            after.flags = told.flags;
+        }
+        if says("location") {
+            after.location.clone_from(&told.location);
+        }
+        if says("link") {
+            after.link.clone_from(&told.link);
+        }
+    }
+    // Nothing said of its length before is as if it had said there was none of its own.
+    let none = hashed(&None::<u32>.said());
+    let was = hashed(&here.duration_mins.said());
+    let old = old.map_or(none.as_str(), |old| old.1);
+    if old != new.1 && (told.duration_mins.is_some() || was == old) {
+        after.duration_mins = told.duration_mins;
+    }
+    ExceptionAction::Modified(after)
 }
 
 /// Why a person's `edit` cannot be made, if it changes what a source that is only read says.
@@ -527,7 +628,8 @@ fn field_refused<R: Sourced>(change: &Transition<R>, title: fn(&R) -> &String) -
 }
 
 /// The field of a day of `series` that a change of that day alone would have otherwise than its
-/// source has it, if any. Calling a day off is the person's, and so is how long it went on.
+/// source has it, if any. Calling a day off is the person's, and so are how long it went on and the way
+/// there.
 fn day_refused(series: &BlockSeries, before: Option<&BlockException>, after: Option<&BlockException>) -> Option<&'static str> {
     let external = series.external.as_ref();
     let Some(after) = after else {
@@ -542,6 +644,8 @@ fn day_refused(series: &BlockSeries, before: Option<&BlockException>, after: Opt
     let changed = [
         ("start_time", "time", was.start_time != now.start_time),
         ("title", "title", was.title != now.title),
+        ("kind", "kind", was.kind != now.kind),
+        ("flags", "settings", was.flags != now.flags),
         ("location", "place", was.location != now.location),
         ("link", "link", was.link != now.link),
     ];

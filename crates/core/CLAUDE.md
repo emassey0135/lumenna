@@ -55,8 +55,14 @@ applies outside the undo history.
 - **What its source no longer has goes to the trash and comes back with it** (`gone`), only among
   the days asked for whole (`Fetched::whole`); what the person deleted stays deleted, and a task
   done is left alone.
-- **Two devices may hold what a source said at different moments**: the later fetch stands, and a
-  record another source has too is the first's until it is gone from there.
+- **Of one day of a repeating block, what the source says of it and how long it goes on are kept
+  apart** (`day_said`): the person's length, the way there and whatever the source says nothing of
+  stay as they have them, whatever it says next of the day.
+- **Two devices may hold what a source said at different moments**: as they meet, the merge keeps
+  either's, field by field, not the later fetch's, and the next fetch by either puts a source only
+  read right. Before anything is written back to a source, that has to be told from the person's
+  change (ROADMAP, two-way calendar sync). A record another source has too is the first's until it
+  is gone from there.
 
 ## Lengths and dates
 
