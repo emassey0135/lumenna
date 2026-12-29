@@ -595,7 +595,7 @@ final class LumennaUITests: XCTestCase {
         app.navigationBars["New Block"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "the calendar stayed open")
         // Another day starts when the day starts: 8 AM in a new store.
-        XCTAssertEqual(app.textFields["Day"].value as? String, other.formatted(.iso8601.year().month().day()), "the line the calendar fills")
+        XCTAssertEqual(app.textFields["Day"].value as? String, other.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()), "the line the calendar fills")
         XCTAssertEqual(shown(), "08:00", "another day's start")
 
         // Set by the person, it stays whatever day is chosen.
