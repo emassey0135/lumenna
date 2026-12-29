@@ -235,6 +235,14 @@ class DayTest(unittest.TestCase):
         self.assertIn("All day, Conference, day 1 of 3", self.session.focus())
         self.assertIn("at Smith Hall", self.session.focus())
 
+    def test_a_block_made_all_day_from_its_starts_clock_leaves_focus_on_how_many_days(self):
+        self.edit_block()
+        # Past All day and the start, to its clock's hours.
+        self.session.press(*["Tab"] * 3)
+        self.assertIn("spin", self.session.focus())
+        self.session.press("Alt+s", wait=1)
+        self.assertEqual(self.session.focus(), "[text] 'Lasts, in days'")
+
     def test_a_meeting_nothing_here_opens_says_so_with_its_address(self):
         self.session.lum("block", "edit", self.block, "--link", "meet.example.com/abc")
         self.session.press("Shift", wait=1.5)

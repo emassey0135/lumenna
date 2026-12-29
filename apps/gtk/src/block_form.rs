@@ -61,6 +61,11 @@ pub fn described(field: &lumenna_records::FormField) -> String {
     }
 }
 
+/// Whether focus is in a field: in its control, or in the picker beneath it.
+fn holds_focus((control, with): &(Rc<Control>, Vec<gtk::Widget>)) -> bool {
+    prompts::within(&control.widget()) || with.iter().any(prompts::within)
+}
+
 /// The form open.
 struct Open {
     window: gtk::Window,
@@ -93,7 +98,7 @@ pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
         (Some(form), before) => {
             // A new block saved while the person typed on is the same form, now changing it:
             // focus stays in the field it was in.
-            let typing = before.as_ref().and_then(|open| open.fields.iter().find(|(_, (control, _))| prompts::within(&control.widget())));
+            let typing = before.as_ref().and_then(|open| open.fields.iter().find(|(_, field)| holds_focus(field)));
             let first = typing.map_or("title", |(key, _)| key.as_str());
             let open = build(app, form, view.refusals);
             let held = fill(&open, form, view.refusals, still);
@@ -114,9 +119,9 @@ fn fill(open: &Rc<Open>, view: &BlockFormView, refusals: u32, still: bool) -> bo
     open.filling.set(true);
     let filling = Filling::new(still);
     let shows = |key: &str| view.fields.iter().any(|field| field.key == key);
-    // A field about to go with focus in it (its length in minutes, as it is made all day by its
-    // mnemonic) leaves focus to the next one shown, which GTK would leave nowhere.
-    let going = open.fields.iter().find(|(key, (control, _))| !shows(key) && prompts::within(&control.widget()));
+    // A field about to go with focus in it (its length in minutes or its start's clock, as it is
+    // made all day by its mnemonic) leaves focus to the next one shown, which GTK would leave nowhere.
+    let going = open.fields.iter().find(|(key, field)| !shows(key) && holds_focus(field));
     let going = going.map(|(key, _)| key.clone());
     for (key, (control, with)) in &open.fields {
         let shown = shows(key);

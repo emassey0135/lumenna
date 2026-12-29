@@ -142,6 +142,32 @@ class TaskListTest(unittest.TestCase):
         self.session.press("Return", wait=1)
         self.assertEqual(self.session.said(), ["Set Client to Acme Corp on Buy milk"])
 
+    def test_a_field_with_focus_keeps_it_as_another_is_added_elsewhere(self):
+        milk = self.ids["Buy milk"]
+        self.session.lum("task", "edit", milk, "--field", "Client=Acme")
+        self.session.press("Shift", wait=1.5)
+        self.session.press("Return")
+        for _ in range(20):
+            if self.session.focus() == "[text] 'Client'":
+                break
+            self.session.press("Tab")
+        self.session.press("End")
+        # One before it and one after it, by name.
+        self.session.lum("task", "edit", milk, "--field", "Budget=500", "--field", "Dose=2")
+        self.session.press("Shift", wait=1.5)
+        self.assertEqual(self.session.focus(), "[text] 'Client'")
+        self.assertTrue(self.session.find("text", "Budget"))
+        self.session.type(" Corp")
+        self.assertEqual(Atspi.Text.get_text(self.session.find("text", "Client"), 0, -1), "Acme Corp", "the cursor stayed")
+        self.session.press("Return", "Shift+Tab", wait=1)
+        self.assertEqual(self.session.focus(), "[text] 'Budget'")
+        self.session.press("Tab", "Tab")
+        self.assertEqual(self.session.focus(), "[text] 'Dose'")
+        # The one it is in taken off elsewhere leaves focus on the line that adds one.
+        self.session.lum("task", "edit", milk, "--field", "Dose=")
+        self.session.press("Shift", wait=1.5)
+        self.assertEqual(self.session.focus(), "[text] 'Another field'")
+
     def title(self):
         return Atspi.Text.get_text(self.session.find("text", "Title"), 0, -1)
 

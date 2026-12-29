@@ -38,9 +38,9 @@ pub struct Detail {
     /// Each field by its key in the core's form, a project before its section.
     fields: Vec<(&'static str, Rc<Control>)>,
     /// The person's own fields, a line each under the notes: the core's words for each, by whose
-    /// key it is sent, and its line.
+    /// key it is sent, its label and its line.
     own: gtk::Box,
-    own_fields: RefCell<Vec<(FormField, Rc<Control>)>>,
+    own_fields: RefCell<Vec<(FormField, gtk::Label, Rc<Control>)>>,
     title: gtk::Entry,
     /// The projects to choose from, by identifier, and what each choice says of itself.
     projects: gtk::StringList,
@@ -401,8 +401,9 @@ impl Detail {
         });
     }
 
-    /// The person's own fields as the app's form has them, made again only when they are others;
-    /// focus on one that goes moves to the line that adds one, which made or outlasts it.
+    /// The person's own fields as the app's form has them, changed only when they are others: one
+    /// that stays keeps its line, with focus and the cursor in it, and focus on one that goes moves
+    /// to the line that adds one, which outlasts it.
     fn draw_own(self: &Rc<Self>, form: &[FormField]) {
         if let Some(another) = form.iter().find(|field| field.key == ANOTHER)
             && let Some((_, control)) = self.fields.iter().find(|(key, _)| *key == ANOTHER)
@@ -412,30 +413,45 @@ impl Detail {
         let own: Vec<&FormField> = form.iter().filter(|field| field.key.starts_with("field:")).collect();
         let same = {
             let had = self.own_fields.borrow();
-            had.len() == own.len() && had.iter().zip(&own).all(|((field, _), now)| field.key == now.key && field.label == now.label)
+            had.len() == own.len() && had.iter().zip(&own).all(|((field, _, _), now)| field.key == now.key && field.label == now.label)
         };
         if same {
             return;
         }
-        if within(&self.own) {
+        let (mut kept, gone): (Vec<_>, Vec<_>) = self.own_fields.take().into_iter().partition(|(field, _, _)| own.iter().any(|now| now.key == field.key));
+        if gone.iter().any(|(_, _, control)| within(&control.widget())) {
             self.focus_field(ANOTHER);
         }
-        while let Some(child) = self.own.first_child() {
-            self.own.remove(&child);
+        for (_, label, control) in gone {
+            self.own.remove(&label);
+            self.own.remove(&control.widget());
         }
-        let made = own
-            .into_iter()
-            .map(|field| {
-                let entry = gtk::Entry::new();
-                describe(&entry, &field.hint);
-                self.own.append(&label(&lumenna_app::devices::marked(&field.label, '\0', '_'), &entry));
-                self.own.append(&entry);
-                let control = Rc::new(Control::Line(entry));
-                saves_on_enter(&control);
-                self.send_typing(&field.key, &control);
-                (field.clone(), control)
-            })
-            .collect();
+        // Always in the order of their names, so those kept are in it already, and only a new one
+        // is put in its place among them.
+        let mut after: Option<gtk::Widget> = None;
+        let mut made = Vec::new();
+        for field in own {
+            let text = lumenna_app::devices::marked(&field.label, '\0', '_');
+            let (label, control) = match kept.iter().position(|(had, _, _)| had.key == field.key).map(|at| kept.remove(at)) {
+                Some((_, label, control)) => {
+                    label.set_label(&text);
+                    (label, control)
+                }
+                None => {
+                    let entry = gtk::Entry::new();
+                    let label = label(&text, &entry);
+                    self.own.insert_child_after(&label, after.as_ref());
+                    self.own.insert_child_after(&entry, Some(&label));
+                    let control = Rc::new(Control::Line(entry));
+                    saves_on_enter(&control);
+                    self.send_typing(&field.key, &control);
+                    (label, control)
+                }
+            };
+            describe(&control.widget(), &field.hint);
+            after = Some(control.widget());
+            made.push((field.clone(), label, control));
+        }
         *self.own_fields.borrow_mut() = made;
     }
 
@@ -499,7 +515,7 @@ impl Detail {
         for (key, control) in &self.fields {
             filling.write(control, &details.value(key));
         }
-        for (field, control) in self.own_fields.borrow().iter() {
+        for (field, _, control) in self.own_fields.borrow().iter() {
             filling.write(control, &details.value(&field.key));
         }
         self.filling.set(false);
