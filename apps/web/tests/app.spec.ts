@@ -257,7 +257,7 @@ test("a core that stops says so, with a button that starts it again", async ({ p
   // The module trapping in the middle of a task: the call never returns, and only the worker
   // hears of it.
   await page.route(/\/src\/worker\.ts/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     const shim =
       `self.addEventListener("message",(event)=>{if(JSON.stringify(event.data??null).includes("trap")){` +
       `event.stopImmediatePropagation();void Promise.reject(new WebAssembly.RuntimeError("unreachable"));}});\n`;

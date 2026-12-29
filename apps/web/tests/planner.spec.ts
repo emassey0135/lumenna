@@ -14,7 +14,7 @@ import { addBlock } from "./driving";
 async function at(page: Page, time: Date, pageToo = false) {
   const target = time.getTime();
   await page.route(/\/src\/worker\.ts/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     const shim =
       `{const Real=Date;const offset=${target}-Real.now();` +
       `class Shifted extends Real{constructor(...a){if(a.length)super(...a);else super(Real.now()+offset)}static now(){return Real.now()+offset}}` +

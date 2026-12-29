@@ -9,7 +9,8 @@ import AxeBuilder from "@axe-core/playwright";
 /** Opens the page with each of these components throwing as it is drawn while `breaks` names it. */
 async function open(page: Page) {
   await page.route(/\/src\/(App|Day|TaskList|QuickAdd)\.tsx/, async (route) => {
-    const response = await route.fetch();
+    // Tried again where the server had just closed the connection it would have gone over.
+    const response = await route.fetch({ maxRetries: 3 });
     const body = (await response.text()).replace(/export function (App|Day|TaskList|QuickAdd)\([^)]*\) \{/, (found, name) => {
       return `${found} if (window.breaks === "${name}") throw new Error("cannot be drawn");`;
     });
@@ -27,6 +28,8 @@ async function add(page: Page, line: string) {
   await page.getByRole("combobox", { name: "Task" }).fill(line);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeHidden();
+  // Focus lands on the new row a frame or more after the dialog goes; a key before then is no row's.
+  await expect(page.getByRole("main").getByRole("row", { name: line })).toBeFocused();
 }
 
 const row = (page: Page, name: RegExp) => page.getByRole("main").getByRole("row", { name });

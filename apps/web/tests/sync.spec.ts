@@ -62,7 +62,7 @@ type Told = Partial<PairingView>;
  */
 async function standIn(page: Page) {
   await page.route(/\/src\/worker\.ts/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     const whole = await response.text();
     const body = whole
       .replace("send: async (event) =>", "send: async (event) => kept(event) ? turned(session().now()) :")

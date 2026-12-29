@@ -48,7 +48,7 @@ async function emptyWebKit(
 /** Has everything the worker answers come `ms` late, in order, as from a busy one. */
 export async function slowWorker(page: Page, ms: number): Promise<void> {
   await page.route(/\/src\/worker\.ts/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     const shim =
       `for(const to of [self,MessagePort.prototype]){const post=to.postMessage;` +
       `to.postMessage=function(...a){setTimeout(()=>post.apply(this,a),${ms})};}\n`;
