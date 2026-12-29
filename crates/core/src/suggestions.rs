@@ -99,15 +99,18 @@ pub fn suggest(
     now: &ZonedDateTime,
     limit: usize,
 ) -> Vec<Suggestion> {
-    suggest_in(snapshot, filter, block, remaining(snapshot, block, length, now.timestamp()), now, limit)
+    let day = snapshot.block_day(block, now).unwrap_or_else(|| now.date());
+    suggest_in(snapshot, filter, block, day, remaining(snapshot, block, length, now.timestamp()), now, limit)
 }
 
-/// [`suggest`], where `left` is what the block has free already: its time less its sittings.
+/// [`suggest`] for `day`, which a block of several days is one of, where `left` is what the block has
+/// free already: its time less its sittings.
 #[must_use]
 pub fn suggest_in(
     snapshot: &Snapshot,
     filter: Option<&Expr>,
     block: BlockRef,
+    day: jiff::civil::Date,
     left: u32,
     now: &ZonedDateTime,
     limit: usize,
@@ -117,8 +120,6 @@ pub fn suggest_in(
     let inside: std::collections::BTreeSet<TaskId> =
         snapshot.assignments.values().filter(|a| a.block_ref == block && a.status != AssignmentStatus::Worked).map(|a| a.task_id).collect();
     let coefficients = snapshot.settings.urgency;
-    // Nothing is offered before its start, nor while it is Someday: on the block's own day.
-    let day = snapshot.block_day(block, now).unwrap_or_else(|| now.date());
     // When energy is good, and how the person said it is that day: weighed only for a task rated.
     let hours = crate::energy::hours_of(snapshot, block, now.time_zone());
     let level = crate::energy::checked_in(&snapshot.settings, day);
@@ -126,6 +127,7 @@ pub fn suggest_in(
         .tasks
         .values()
         .filter(|t| !t.is_deleted() && !facts.is_completed(t) && !inside.contains(&t.id))
+        // Nothing is offered before its start, nor while it is Someday.
         .filter(|t| crate::when::offered_on(t, day))
         .filter(|t| filter.is_none_or(|expr| expr.matches(t, &cx)))
         .map(|task| {

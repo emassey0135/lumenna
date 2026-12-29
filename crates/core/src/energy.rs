@@ -248,25 +248,28 @@ pub fn capacity(settings: &Settings, day: civil::Date, work_mins: u32) -> Option
 
 /// What `day` has spent of its capacity: every sitting on it, worked or still to come, at what
 /// it took or is planned to take, weighed by its task's energy. A sitting skipped or moved on
-/// spent nothing. Which day a sitting is on is its block's as it is lived at `now`
-/// ([`Snapshot::block_day`]).
+/// spent nothing. Which days a sitting is on is its block's as it is lived at `now`
+/// ([`Snapshot::is_in`]): in one of several days, each of them, what was worked there by today being
+/// no part of a day still to come.
 #[must_use]
 pub fn spent(snapshot: &Snapshot, day: civil::Date, now: &jiff::ZonedDateTime) -> u32 {
     let costs = snapshot
         .assignments
         .values()
-        .filter(|a| snapshot.block_day(a.block_ref, now) == Some(day))
+        .filter(|a| snapshot.is_in(a.block_ref, day, now))
         .filter_map(|a| {
             let task = snapshot.tasks.get(&a.task_id).filter(|t| !t.is_deleted())?;
+            let (worked, before) = if day > now.date() { (0, a.accumulated_mins) } else { (a.accumulated_mins, 0) };
             let minutes = match a.status {
-                AssignmentStatus::Worked => a.accumulated_mins,
+                AssignmentStatus::Worked => worked,
                 // Nothing is spent in a block cancelled or deleted, beyond what was worked there.
-                AssignmentStatus::Planned | AssignmentStatus::InProgress if !snapshot.stands(a.block_ref) => a.accumulated_mins,
+                AssignmentStatus::Planned | AssignmentStatus::InProgress if !snapshot.stands(a.block_ref) => worked,
                 AssignmentStatus::Planned | AssignmentStatus::InProgress => a
                     .planned_mins
                     .or(task.estimate_mins)
                     .unwrap_or(crate::dayplan::UNESTIMATED_MINS)
-                    .max(a.accumulated_mins),
+                    .saturating_sub(before)
+                    .max(worked),
                 _ => return None,
             };
             Some(cost(task, minutes))
@@ -274,11 +277,21 @@ pub fn spent(snapshot: &Snapshot, day: civil::Date, now: &jiff::ZonedDateTime) -
     crate::time::total_mins(costs)
 }
 
-/// The length of a day's blocks that take tasks ([`Snapshot::held`]), for a low day with no
-/// usual amount.
+/// The length of the blocks of `day` that take tasks, for a low day with no usual amount.
+///
+/// Those with no time of day are worked in what the timed ones leave free, which is one time however
+/// many share it: where one was given no length, all of it is theirs. The whole day's, however much
+/// has gone by, as what the day has [`spent`] is.
 #[must_use]
-pub fn work_mins(day: &[crate::lived::Span]) -> u32 {
-    crate::time::total_mins(day.iter().map(|span| &span.occurrence).filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins))
+pub fn work_mins(snapshot: &Snapshot, blocks: &crate::lived::Spans, day: civil::Date, now: &jiff::ZonedDateTime) -> u32 {
+    let lengths = |spans: &[crate::lived::Span]| {
+        spans.iter().map(|span| &span.occurrence).filter(|o| o.flags.accepts_tasks).map(|o| o.duration_mins).collect::<Vec<_>>()
+    };
+    let all_day = lengths(&blocks.all_day_on(day));
+    let window = snapshot.settings.day_window;
+    let free = if all_day.contains(&0) { crate::dayplan::free_between(blocks, day, window.0, window.1) } else { 0 };
+    let timed = crate::time::total_mins(lengths(&blocks.on(day, now)));
+    timed.saturating_add(crate::time::total_mins(all_day).max(free))
 }
 
 /// Whether a block starting at `start` is in the person's best or worst hours: its own mark,

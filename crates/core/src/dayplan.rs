@@ -119,7 +119,7 @@ pub fn propose_day(
         }
     }
     let facts = snapshot.facts();
-    let work = crate::energy::work_mins(&spans);
+    let work = crate::energy::work_mins(snapshot, &blocks, day, now);
     let capacity = crate::energy::capacity(&snapshot.settings, day, work);
     let spent = crate::energy::spent(snapshot, day, now);
     let mut energy_left = capacity.map(|c| c.minutes.saturating_sub(spent));
@@ -166,7 +166,7 @@ pub fn propose_day(
         let shares = span.occurrence.days.is_some() && span.occurrence.duration_mins == 0;
         let mut left = if shares { room.min(free) } else { room };
         let filter = filters.get(&span.occurrence.series_id);
-        for suggestion in suggest_in(snapshot, filter, block, left, now, usize::MAX) {
+        for suggestion in suggest_in(snapshot, filter, block, day, left, now, usize::MAX) {
             if left < SHORTEST_SITTING {
                 break;
             }
@@ -269,9 +269,15 @@ pub fn propose_day(
 /// The minutes of `day` still to come that no timed block takes, within the day's `window`, each
 /// stretch long enough for a sitting.
 fn free_mins(blocks: &crate::lived::Spans, day: jiff::civil::Date, now: &ZonedDateTime, window: (jiff::civil::Time, jiff::civil::Time)) -> u32 {
-    let from = crate::time::minutes_of_day(window.0);
-    let from = if day == now.date() { from.max(crate::time::minutes_of_day(now.time())) } else { from };
-    let free = blocks.free(day, from, crate::time::minutes_of_day(window.1), i64::from(SHORTEST_SITTING));
+    let from = if day == now.date() { window.0.max(now.time()) } else { window.0 };
+    free_between(blocks, day, from, window.1)
+}
+
+/// The minutes of `day` between `from` and `to` that no timed block takes, each stretch long enough
+/// for a sitting.
+pub(crate) fn free_between(blocks: &crate::lived::Spans, day: jiff::civil::Date, from: jiff::civil::Time, to: jiff::civil::Time) -> u32 {
+    let of = crate::time::minutes_of_day;
+    let free = blocks.free(day, of(from), of(to), i64::from(SHORTEST_SITTING));
     u32::try_from(free.iter().map(|(from, to)| to - from).sum::<i64>()).unwrap_or(0)
 }
 

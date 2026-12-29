@@ -188,7 +188,7 @@ pub fn propose_reflow(
 
     // A low day is lightened first: what leaves it frees its block's time too.
     let mut lightened: BTreeSet<AssignmentId> = BTreeSet::new();
-    let work = crate::energy::work_mins(&spans).saturating_add(crate::energy::work_mins(&all_day));
+    let work = crate::energy::work_mins(snapshot, &of_day, day, moment);
     if let Some(capacity) = crate::energy::capacity(&snapshot.settings, day, work)
         .filter(|c| c.level == Some(crate::energy::Energy::Low))
     {

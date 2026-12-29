@@ -646,9 +646,10 @@ fn every_firing(
         // overrun fits in the free time after the block, or is only a few minutes. One with no time
         // of day has no time to outrun.
         if series.flags.accepts_tasks && !all_day {
-            // The free time after it, in the day it starts on by this device's clock, as Today has it.
+            // The free time after it, in the day it starts on by this device's clock, as Today has it:
+            // until a block of that day, or the way to an early one of the next.
             let day = on(start);
-            let next = calls.iter().filter(|(start, _)| *start >= end && on(*start) == day).map(|(_, call)| *call).min();
+            let next = calls.iter().filter(|(start, call)| *start >= end && (on(*start) == day || on(*call) == day)).map(|(_, call)| *call).min();
             let day_end = instant(day, snapshot.settings.day_window.1, local);
             let gap = next.unwrap_or(day_end).duration_since(end).as_mins().max(0);
             if let Some((at, overrun)) = overrun_at(snapshot, &facts, reference, start, end, gap.max(FEW_MINS)) {

@@ -5,13 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::ZonedDateTime;
 use jiff::civil::{Date, date, time};
 use lumenna_core::dayplan::propose_day;
+use lumenna_core::energy::{CheckIn, Energy};
 use lumenna_core::model::{
-    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, DayChange, ExceptionAction, Project, Task,
+    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, DayChange, ExceptionAction, Project, Start, Task,
+    TaskCompletion,
 };
 use lumenna_core::order::OrderKey;
 use lumenna_core::reflow::{Proposed, propose_reflow};
 use lumenna_core::remind::{firings, leave_key};
 use lumenna_core::snapshot::Snapshot;
+use lumenna_core::suggestions::Reason;
 
 const DAY: Date = date(2026, 10, 20);
 
@@ -301,4 +304,99 @@ fn a_block_that_runs_into_the_way_to_one_that_never_moves_is_said_and_nothing_go
     });
     block(&mut free, "Write", BlockKind::Work, 10, 60, |_| {});
     assert!(propose_reflow(&free, &at(DAY, 9, 50), 17 * 60, &[]).unplaceable.is_empty());
+}
+
+fn low_on(snapshot: &mut Snapshot, day: Date) {
+    snapshot.settings.energy_today = Some(CheckIn { date: day, level: Energy::Low });
+}
+
+#[test]
+fn a_low_day_of_blocks_with_no_length_has_half_the_days_free_time_however_many_share_it() {
+    let mut snapshot = store();
+    low_on(&mut snapshot, DAY);
+    let any = block(&mut snapshot, "Any time", BlockKind::Work, 9, 60, |b| b.days = Some(1));
+    block(&mut snapshot, "Meeting", BlockKind::Event, 12, 120, |_| {});
+    let write = task(&mut snapshot, "Write", 60);
+    let plan = |snapshot: &Snapshot, hour| propose_day(snapshot, DAY, &at(DAY, hour, 0), &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new());
+    let room = |snapshot: &Snapshot, hour| plan(snapshot, hour).capacity.map(|c| c.minutes);
+    assert_eq!(room(&snapshot, 8), Some(180), "half of the six hours the meeting leaves");
+    assert_eq!(plan(&snapshot, 8).sittings.len(), 1);
+    assert_eq!(room(&snapshot, 16), Some(180), "of the whole day, as what it has spent is");
+    // Worked in the same free time, one given a length of its own adds none to it.
+    block(&mut snapshot, "Reading", BlockKind::Work, 9, 60, |b| (b.days, b.day_mins) = (Some(1), Some(60)));
+    block(&mut snapshot, "Errands", BlockKind::Work, 9, 60, |b| b.days = Some(1));
+    assert_eq!(room(&snapshot, 8), Some(180));
+
+    sitting(&mut snapshot, any.reference(DAY), &write, 60);
+    let proposal = propose_reflow(&snapshot, &at(DAY, 8, 0), 17 * 60, &[]);
+    assert_eq!((proposal.changes.as_slice(), proposal.capacity.map(|c| c.minutes)), ([].as_slice(), Some(180)));
+}
+
+#[test]
+fn planning_a_later_day_of_a_block_already_begun_weighs_that_day() {
+    let mut snapshot = store();
+    let week = block(&mut snapshot, "Exam week", BlockKind::Work, 9, 60, |b| b.days = Some(3));
+    let revise = task(&mut snapshot, "Revise", 60);
+    sitting(&mut snapshot, week.reference(DAY), &revise, 60);
+    let outline = task(&mut snapshot, "Outline", 60);
+    let mut worked = sitting(&mut snapshot, week.reference(DAY), &outline, 45);
+    (worked.status, worked.accumulated_mins) = (AssignmentStatus::Worked, 45);
+    snapshot.assignments.insert(worked.id, worked);
+    snapshot.tasks.get_mut(&outline.id).unwrap().start = Some(Start::Someday);
+    let tomorrow = DAY.tomorrow().unwrap();
+    let mut from_tomorrow = task(&mut snapshot, "Mock exam", 60);
+    from_tomorrow.start = Some(Start::On(tomorrow));
+    from_tomorrow.energy = Some(Energy::High);
+    snapshot.tasks.insert(from_tomorrow.id, from_tomorrow.clone());
+    low_on(&mut snapshot, DAY);
+    snapshot.settings.energy_capacity = Some(240);
+    let plan = |day| propose_day(&snapshot, day, &at(DAY, 8, 0), &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new());
+    assert!(plan(DAY).sittings.is_empty(), "not before its start");
+    let planned = plan(tomorrow);
+    assert_eq!(planned.sittings.iter().map(|s| s.task).collect::<Vec<_>>(), [from_tomorrow.id]);
+    assert!(!planned.sittings[0].reasons.iter().any(|r| matches!(r, Reason::Energy(_))), "low today says nothing of tomorrow");
+    assert_eq!(planned.spent, 60, "what is still planned in the block is that day's too, and what was worked today is not");
+}
+
+#[test]
+fn a_repeating_task_done_on_any_day_of_its_block_was_not_put_off() {
+    let mut snapshot = store();
+    let week = block(&mut snapshot, "Exam week", BlockKind::Work, 9, 60, |b| b.days = Some(3));
+    let revise = task(&mut snapshot, "Revise", 60);
+    let planned = sitting(&mut snapshot, week.reference(DAY), &revise, 60);
+    let on = |days: i64| DAY.checked_add(jiff::Span::new().days(days)).unwrap();
+    let after = at(on(3), 12, 0);
+    let left_once_done = |occurrence: Date, done: Date| {
+        let mut snapshot = snapshot.clone();
+        let completion = TaskCompletion { completed_at: at(done, 12, 0).timestamp(), ..TaskCompletion::new(revise.id, Some(occurrence)) };
+        snapshot.completions.insert(completion.id, completion);
+        snapshot.facts().was_left(&planned, &after)
+    };
+    assert!(!left_once_done(DAY, DAY));
+    assert!(!left_once_done(on(1), on(-1)), "ahead of its day");
+    assert!(left_once_done(on(-1), on(-1)), "an earlier occurrence's says nothing of it");
+}
+
+#[test]
+fn leaving_tonight_for_a_block_early_tomorrow_ends_the_free_time_an_overrun_may_use() {
+    let mut snapshot = store();
+    snapshot.settings.default_block_reminders.clear();
+    snapshot.settings.day_window = (time(9, 0, 0, 0), time(23, 59, 0, 0));
+    let work = block(&mut snapshot, "Work", BlockKind::Work, 21, 60, |_| {});
+    let write = task(&mut snapshot, "Write", 60);
+    sitting(&mut snapshot, work.reference(DAY), &write, 60);
+    let zone = at(DAY, 0, 0).time_zone().clone();
+    let said_at = |snapshot: &Snapshot| {
+        let found = firings(snapshot, at(DAY, 0, 0).timestamp(), at(DAY, 23, 0).timestamp(), &zone, None).firings;
+        found.iter().find(|f| f.overrun.is_some()).map(|f| f.at)
+    };
+    assert_eq!(said_at(&snapshot), None, "the two hours after it hold it all, never begun");
+    let tomorrow = DAY.tomorrow().unwrap();
+    block(&mut snapshot, "Airport", BlockKind::Event, 0, 60, |b| {
+        b.start_date = tomorrow;
+        b.end_date = Some(tomorrow);
+        b.start_time = time(0, 15, 0, 0);
+        b.travel_mins = Some(105);
+    });
+    assert_eq!(said_at(&snapshot), Some(at(DAY, 21, 30).timestamp()), "half an hour is free before leaving");
 }

@@ -325,11 +325,12 @@ impl<'a> Facts<'a> {
             .filter(move |a| done.is_none_or(|done| self.snapshot.block_days(a.block_ref).is_none_or(|days| *days.end() > done)))
     }
 
-    /// Whether a sitting was left: its day is gone (the last of them, in a block of several) and nothing was worked in it, though its task
-    /// was not done by then either. A task ticked off without its timer was not put off.
+    /// Whether a sitting was left: its day is gone (the last of them, in a block of several) and
+    /// nothing was worked in it, though its task was not done by then either. A task ticked off
+    /// without its timer was not put off.
     #[must_use]
     pub fn was_left(&self, sitting: &BlockAssignment, now: &ZonedDateTime) -> bool {
-        let Some(day) = self.snapshot.block_days(sitting.block_ref).map(|days| *days.end()).filter(|day| *day < now.date()) else { return false };
+        let Some(days) = self.snapshot.block_days(sitting.block_ref).filter(|days| *days.end() < now.date()) else { return false };
         sitting.accumulated_mins == 0
             && !sitting.is_running()
             && matches!(
@@ -338,7 +339,7 @@ impl<'a> Facts<'a> {
             )
             && !self.completions_of(sitting.task_id).iter().any(|c| {
                 let done = done_on(c, now);
-                c.occurrence_date == Some(day) || done == day || (c.occurrence_date.is_none() && done < day)
+                days.contains(&done) || c.occurrence_date.map_or(done < *days.end(), |occurrence| days.contains(&occurrence))
             })
     }
 
