@@ -85,8 +85,8 @@ Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 ; that is (OneDrive's too). Never by way of PSModulePath: one set for a person takes the place of
 ; the default 5.1 would search, so their own modules would no longer be found. Not under a version's
 ; folder, where the PowerShell Gallery puts its own, so neither overwrites the other's.
-Source: "..\..\powershell\Lumenna\*"; DestDir: "{userdocs}\WindowsPowerShell\Modules\Lumenna"; Flags: ignoreversion; Check: CanWriteDocuments
-Source: "..\..\powershell\Lumenna\*"; DestDir: "{userdocs}\PowerShell\Modules\Lumenna"; Flags: ignoreversion; Check: CanWriteDocuments
+Source: "..\..\powershell\Lumenna\*"; DestDir: "{code:ModuleFolder|WindowsPowerShell}"; Flags: ignoreversion; Check: PutsModule('WindowsPowerShell')
+Source: "..\..\powershell\Lumenna\*"; DestDir: "{code:ModuleFolder|PowerShell}"; Flags: ignoreversion; Check: PutsModule('PowerShell')
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\lumenna.exe"; AppUserModelID: "{#AppUserModelId}"
@@ -100,6 +100,10 @@ Root: HKCU; Subkey: "Software\Classes\lumenna"; ValueType: string; ValueData: "U
 Root: HKCU; Subkey: "Software\Classes\lumenna"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\lumenna\DefaultIcon"; ValueType: string; ValueData: "{app}\lumenna.exe,0"
 Root: HKCU; Subkey: "Software\Classes\lumenna\shell\open\command"; ValueType: string; ValueData: """{app}\lumenna.exe"" ""%1"""
+; Calendar files: among what Open With offers, never the default taken from the person's calendar.
+Root: HKCU; Subkey: "Software\Classes\{#Name}.CalendarFile"; ValueType: string; ValueData: "Calendar file"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\{#Name}.CalendarFile\shell\open\command"; ValueType: string; ValueData: """{app}\lumenna.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.ics\OpenWithProgids"; ValueType: string; ValueName: "{#Name}.CalendarFile"; ValueData: ""; Flags: uninsdeletevalue
 ; What the app writes itself, taken away with it: opening at sign-in (settings.rs's Run value, the
 ; usual profile's; every other profile's has a name of its own, which `lumenna.exe --uninstall`
 ; takes away, below) and its notification identity (toast.rs). Written by the app, so created by
@@ -124,28 +128,68 @@ Filename: "{app}\lumenna.exe"; Parameters: "--uninstall"; Flags: runhidden waitu
 Filename: "{app}\lum.exe"; Parameters: "daemon uninstall"; Flags: runhidden; RunOnceId: "LumennaDaemon"
 
 [Code]
-var
-  DocumentsTried, DocumentsWritable: Boolean;
+type
+  TModule = (moUnasked, moPut, moLeft);
 
-{ Whether this can write in the person's Documents, tried once: Windows' controlled folder access,
-  turned on, keeps an installer it does not know out of it, and a redirected folder can be out of
-  reach. Lumenna is then installed without the PowerShell module, rather than not at all. }
-function CanWriteDocuments(): Boolean;
+var
+  WindowsPowerShellModule, PowerShellModule: TModule;
+
+function ModuleFolder(Shell: String): String;
+begin
+  Result := ExpandConstant('{userdocs}\') + Shell + '\Modules\Lumenna';
+end;
+
+{ Whether a file can be made in Folder, or in the nearest folder there is above it. Tried with a name
+  nothing there has, so nothing of the person's is written over. }
+function CanWriteIn(Folder: String): Boolean;
 var
   Trial: String;
 begin
-  if not DocumentsTried then
-  begin
-    DocumentsTried := True;
-    try
-      Trial := ExpandConstant('{userdocs}\lumenna-setup.tmp');
-      DocumentsWritable := SaveStringToFile(Trial, '', False);
+  while not DirExists(Folder) and (ExtractFileDir(Folder) <> Folder) do
+    Folder := ExtractFileDir(Folder);
+  Result := False;
+  try
+    Trial := GenerateUniqueName(Folder, '.tmp');
+    Result := SaveStringToFile(Trial, '', False);
+    if Result then
       DeleteFile(Trial);
-    except
-      DocumentsWritable := False;
-    end;
+  except
+    Result := False;
   end;
-  Result := DocumentsWritable;
+end;
+
+{ Whether an install before this one put the module there. }
+function PutBefore(Shell: String): Boolean;
+begin
+  Result := GetPreviousData('Module' + Shell, '') = '1';
+end;
+
+{ Whether to put the module where Shell looks. Not over one the person put there themselves, which
+  uninstalling would then take away; nor where nothing can be written: Windows' controlled folder
+  access, turned on, keeps an installer it does not know out of Documents, and a redirected folder can
+  be out of reach. Lumenna is then installed without the module, rather than not at all. Asked of
+  every file, so decided once, before the first is there. }
+function PutsModule(Shell: String): Boolean;
+var
+  Decided: TModule;
+begin
+  if Shell = 'PowerShell' then Decided := PowerShellModule else Decided := WindowsPowerShellModule;
+  if Decided = moUnasked then
+  begin
+    Decided := moLeft;
+    if (PutBefore(Shell) or not DirExists(ModuleFolder(Shell))) and CanWriteIn(ModuleFolder(Shell)) then
+      Decided := moPut;
+    if Shell = 'PowerShell' then PowerShellModule := Decided else WindowsPowerShellModule := Decided;
+  end;
+  Result := Decided = moPut;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  if PutsModule('WindowsPowerShell') or PutBefore('WindowsPowerShell') then
+    SetPreviousData(PreviousDataKey, 'ModuleWindowsPowerShell', '1');
+  if PutsModule('PowerShell') or PutBefore('PowerShell') then
+    SetPreviousData(PreviousDataKey, 'ModulePowerShell', '1');
 end;
 
 function PathEntries(): String;

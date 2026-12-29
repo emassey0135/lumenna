@@ -403,7 +403,9 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   comes to `FromOutsideActivity` (shared's, declared by the phone, the Orbit and the BrailleSense
   apps; no other app opens a link on a watch), which shows nothing: it makes one link of any of them
   (`captureLink`) and opens the package's own launcher activity on it as on a launch, in Lumenna's
-  own task and not the other app's.
+  own task and not the other app's. A calendar file opened or shared (`text/calendar`) is copied to
+  the cache there and then, since only that activity may read it and only while it is open, and the
+  launch names the copy (`Opened`), which the app reads and removes as it opens.
 - **The ways in from outside are the core's** (`Launches`, shared's `Launching`): the icon's
   shortcuts are set at run time from `launch_shortcuts()` (`ShortcutManagerCompat`), and they, the
   Quick Settings tile, a widget, the tile and a complication open the app on a launch `id`, sent

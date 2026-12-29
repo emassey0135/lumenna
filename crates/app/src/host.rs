@@ -111,6 +111,9 @@ pub enum HostRequest {
     },
     /// Read a file in, whichever kind it is.
     Import(Importing),
+    /// What importing a file opened from outside Lumenna would do, to ask first (`Lumenna::open_file`), its
+    /// times in this clock.
+    Opened(Importing, lumenna_records::proposals::TimeStyle),
     /// Do what a link into Lumenna asks of the store.
     Follow(lumenna_records::links::Link),
     /// The paired devices, this one first.
@@ -145,6 +148,8 @@ pub struct Importing {
     pub bytes: Arc<Vec<u8>>,
     /// Each answer picked, in order (`lumenna_records::types::ImportQuestion`).
     pub answers: Vec<String>,
+    /// Whether it was opened from outside Lumenna: the one block it makes is then shown.
+    pub opened: bool,
 }
 
 /// What came of an import.
@@ -152,6 +157,10 @@ pub struct Importing {
 pub enum Took {
     /// It is done, and this is said.
     Said(String),
+    /// It is done, and this is said and this block shown, "<series>@<day>".
+    Shows(String, String),
+    /// Nothing yet: whether to go ahead is asked first.
+    Confirms(Importing, lumenna_records::Question),
     /// Nothing yet: this has to be answered first.
     Asks(Importing, lumenna_records::types::ImportQuestion),
 }

@@ -1391,6 +1391,20 @@ impl Store {
     ///
     /// If the documents cannot be read or written.
     pub fn take_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> Result<lumenna_core::edit::Edit> {
+        let edit = self.taking_in(fetched, now)?;
+        if !edit.is_empty() {
+            self.apply(&edit)?;
+        }
+        Ok(edit)
+    }
+
+    /// What [`take_in`](Self::take_in) would do, nothing written: for what the person brings in
+    /// themselves, which is theirs to undo.
+    ///
+    /// # Errors
+    ///
+    /// If the documents cannot be read.
+    pub fn taking_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> Result<lumenna_core::edit::Edit> {
         // What is fetched is compared with what stands now: fetching it took a while.
         self.refresh()?;
         // A block is found whichever year it was last in.
@@ -1404,11 +1418,7 @@ impl Store {
                 purged.insert(id);
             }
         }
-        let edit = lumenna_core::external::take_in(&snapshot, fetched, &purged, now);
-        if !edit.is_empty() {
-            self.apply(&edit)?;
-        }
-        Ok(edit)
+        Ok(lumenna_core::external::take_in(&snapshot, fetched, &purged, now))
     }
 
     /// Applies an [`Edit`] and persists it.
@@ -1441,14 +1451,14 @@ impl Store {
         Ok(self.db.local_value(key)?.is_some())
     }
 
-    /// Sets the local flag `key`.
+    /// Sets the local flag `key`, and says whether this set it: of two processes setting it at once,
+    /// one is told so.
     ///
     /// # Errors
     ///
     /// If the write fails.
-    pub fn set_local_flag(&mut self, key: &str) -> Result<()> {
-        self.db.local_value_or_insert(key, b"1")?;
-        Ok(())
+    pub fn set_local_flag(&mut self, key: &str) -> Result<bool> {
+        self.db.insert_local_value(key, b"1")
     }
 
     /// A value of this device's own, never synced, if set.

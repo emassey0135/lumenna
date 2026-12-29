@@ -154,7 +154,7 @@ fn a_todo_txt_exported_changes_nothing_here_and_is_the_same_tasks_anywhere_else(
     imported(&here, "todo.txt", b"Pack the bag id:1 due:2030-01-14\nSocks p:1");
     let bag = here.list_tasks("").unwrap().rows.into_iter().find(|row| row.title == "Pack the bag").unwrap().id;
     let edit = |id: &str, edit: TaskEdit| here.edit_task(id, edit).unwrap();
-    edit(&bag, TaskEdit { fields: Some(vec!["Client name=Acme_and co".to_owned(), "2nd phone=/a: b".to_owned(), "Mark=_x".to_owned(), "Share=//server/a".to_owned()]), estimate: Some("90m".to_owned()), start: Some("someday".to_owned()), ..TaskEdit::default() });
+    edit(&bag, TaskEdit { fields: Some(vec!["Client name=Acme_and co".to_owned(), "2nd phone=/a: b".to_owned(), "Mark=_x".to_owned(), "Share=//server/a".to_owned(), "due=2031-01-01".to_owned(), "rec=1w".to_owned()]), estimate: Some("90m".to_owned()), start: Some("someday".to_owned()), ..TaskEdit::default() });
     edit(&call, TaskEdit { title: Some("Call due:never +1234".to_owned()), deadline: Some("2030-02-01".to_owned()), ..TaskEdit::default() });
     here.complete_task(&call).unwrap();
     let ends = ["see https://example.com/a", "at 10:30", "with _a:b", "in \\x", "of a:", "for @home"];

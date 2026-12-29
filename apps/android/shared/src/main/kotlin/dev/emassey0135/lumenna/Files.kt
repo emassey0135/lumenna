@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -108,14 +109,17 @@ object Files {
         }
     }
 
+    /** What the app that has [uri] calls it, if it says. */
+    fun nameOf(resolver: ContentResolver, uri: Uri): String? = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+
     /** Reads in [uri], which Android's own picker gave. */
     fun import(context: Context, core: Core, uri: Uri) {
         val resolver = context.applicationContext.contentResolver
         scope.launch {
-            val name = runCatching {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull() ?: "import"
+            val name = nameOf(resolver, uri) ?: "import"
             import(core, name) { (resolver.openInputStream(uri) ?: throw FileNotFoundException(name)).use { it.readBytes() } }
         }
     }

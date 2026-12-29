@@ -242,6 +242,16 @@ targets:
           - CFBundleURLName: $(LUMENNA_PACKAGE_ID)
             CFBundleURLSchemes:
               - lumenna
+        # Calendar files, an invitation's or an event shared: offered beside the person's calendar,
+        # never in its place (Shared/LaunchURL.swift).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Calendar File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.apple.ical.ics
+        # Each is copied to the app's own Inbox, and read there.
+        LSSupportsOpeningDocumentsInPlace: false
         # The App Group shared with the app's extensions, which holds the store and the glance
         # (Shared/AppGroup.swift).
         LumennaAppGroup: $(LUMENNA_APP_GROUP)
@@ -637,6 +647,14 @@ targets:
           - CFBundleURLName: $(LUMENNA_PACKAGE_ID)
             CFBundleURLSchemes:
               - lumenna
+        # Calendar files, an invitation's or an event shared: offered beside the person's calendar,
+        # never in its place (Shared/LaunchURL.swift).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Calendar File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.apple.ical.ics
         LumennaAppGroup: $(LUMENNA_APP_GROUP)
         NSLocalNetworkUsageDescription: Lumenna finds your other devices on this network and syncs with them directly.
         NSBonjourServices:

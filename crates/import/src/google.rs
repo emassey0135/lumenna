@@ -12,7 +12,8 @@ use lumenna_core::model::Due;
 use serde_json::Value;
 
 use crate::found::{Found, FoundProject, FoundTask, Known, Odd, System, nested};
-use crate::values::{Clock, days_after, timestamp};
+use crate::omnifocus::unread;
+use crate::values::{Clock, days_after, timestamp, to_the_minute};
 
 fn text<'a>(of: &'a Value, name: &str) -> &'a str {
     of.get(name).and_then(Value::as_str).map_or("", str::trim)
@@ -40,6 +41,11 @@ pub(crate) fn lists(json: &Value) -> Option<Vec<&Value>> {
 fn day(due: &str) -> Option<Date> {
     let at = timestamp(due)?.to_zoned_datetime(TimeZone::UTC);
     Some(if at.hour() < 12 { at.date() } else { days_after(at.date(), 1) })
+}
+
+/// How many tasks `lists` hold.
+pub(crate) fn count(lists: &[&Value]) -> usize {
+    lists.iter().map(|list| all(list, "items").len()).sum()
 }
 
 pub(crate) fn read(lists: &[&Value], clock: &Clock) -> Found {
@@ -89,14 +95,20 @@ fn task(found: &mut Found, given: &Value, project: Option<usize>, parent: Option
     for link in all(given, "links") {
         task.note([text(link, "description"), text(link, "link")].join(" ").trim());
     }
-    // A time of day is only in when it stands in the calendar.
-    let stands = all(given, "scheduled_time").iter().rfind(|time| is(time, "current")).and_then(|time| timestamp(text(time, "start"))).map(|at| clock.local(at));
-    task.due = match stands {
-        Some((date, Some(time))) => Some(Due { time: Some(time), ..Due::on(date) }),
-        _ => day(said("due")).map(Due::on),
+    // A time of day is only in when it stands in the calendar; one that says no more than the day is
+    // the day.
+    let stands = all(given, "scheduled_time").iter().rfind(|time| is(time, "current")).map_or("", |time| text(time, "start"));
+    task.due = match timestamp(stands).filter(|at| Some(*at) != timestamp(said("due"))) {
+        Some(at) => {
+            let here = at.to_zoned_datetime(clock.now.time_zone().clone());
+            Some(Due { time: Some(to_the_minute(here.time())), ..Due::on(here.date()) })
+        }
+        None => day(said("due")).map(Due::on),
     };
-    if task.due.is_none() {
-        crate::omnifocus::unread(found, &mut task, "Due", said("due"));
+    for (name, text) in [("Due", said("due")), ("Scheduled", stands), ("Created", said("created")), ("Completed", said("completed"))] {
+        if timestamp(text).is_none() {
+            unread(found, &mut task, name, text);
+        }
     }
     task
 }

@@ -191,7 +191,7 @@ final class AppModel {
         for said in turn.said { Announcer.say(said) }
         for opening in turn.opening { Outside.open(opening) }
         #if !os(watchOS)
-        for file in turn.files where file.share { Sharing.share(file) }
+        for file in turn.files where file.share { MainActor.assumeIsolated { Sharing.share(file) } }
         #endif
         #if os(macOS)
         // What the person chose for opening at login: the system's to do, and the app told how

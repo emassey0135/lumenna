@@ -62,15 +62,20 @@ fn standing<I: Copy>(kind: &str, space: &str, key: &str, make: fn(uuid::Uuid) ->
     unreachable!("the store holds fewer than every one of a name")
 }
 
-/// The keys of things given `of` each by its place, a second of one key told from the first.
-fn told_apart(keys: impl Iterator<Item = String>) -> Vec<String> {
-    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    keys.map(|key| {
-        let times = seen.entry(key.clone()).or_default();
+/// Keys in their order, a second of one told from the first as it is added, so that what is under each
+/// is known by which of the two it is under.
+#[derive(Default)]
+struct Keys {
+    all: Vec<String>,
+    seen: BTreeMap<String, usize>,
+}
+
+impl Keys {
+    fn push(&mut self, key: String) {
+        let times = self.seen.entry(key.clone()).or_default();
         *times += 1;
-        if *times == 1 { key } else { format!("{key}{WITHIN}{times}") }
-    })
-    .collect()
+        self.all.push(if *times == 1 { key } else { format!("{key}{WITHIN}{times}") });
+    }
 }
 
 fn one_line(text: &str) -> String {
@@ -125,7 +130,7 @@ impl Placing<'_> {
         let mut ids: Vec<Option<TaskId>> = Vec::with_capacity(found.tasks.len());
         let mut fresh = Vec::new();
         for (at, task) in found.tasks.iter().enumerate() {
-            if task.title.trim().is_empty() && task.notes.is_empty() && task.due.is_none() && !children.contains(&at) {
+            if task.is_blank() && !children.contains(&at) {
                 self.placed.blank += 1;
                 ids.push(None);
                 continue;
@@ -171,20 +176,20 @@ impl Placing<'_> {
     /// What each project of the file is known by: its own identifier, or its name and those it is
     /// inside.
     fn project_keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = Vec::new();
+        let mut keys = Keys::default();
         for project in &self.found.projects {
-            let within = project.parent.map_or("", |parent| keys[parent].as_str());
+            let within = project.parent.map_or("", |parent| keys.all[parent].as_str());
             keys.push(project.id.as_ref().map_or_else(|| format!("{within}{WITHIN}{}", one_line(&project.name)), |id| format!("#{id}")));
         }
-        told_apart(keys.into_iter())
+        keys.all
     }
 
     /// What each task of the file is known by, likewise.
     fn task_keys(&self, projects: &[String]) -> Vec<String> {
-        let mut keys: Vec<String> = Vec::new();
+        let mut keys = Keys::default();
         for task in &self.found.tasks {
             let within = match (task.parent, task.project) {
-                (Some(parent), _) => keys[parent].as_str(),
+                (Some(parent), _) => keys.all[parent].as_str(),
                 (None, Some(project)) => projects[project].as_str(),
                 (None, None) => "",
             };
@@ -195,7 +200,7 @@ impl Placing<'_> {
                 Known::NameAnd(more) => format!("{within}{WITHIN}{WITHIN}{}{WITHIN}{more}", one_line(&task.title)),
             });
         }
-        told_apart(keys.into_iter())
+        keys.all
     }
 
     /// Where each project of the file is, those a new task needs made, and those never seen before.

@@ -84,9 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return menu
     }
 
-    /// A widget tapped, or a link into Lumenna opened from another app.
+    /// A widget tapped, a link into Lumenna opened from another app, or a calendar file opened with it.
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.compactMap(LaunchURL.launch(in:)).forEach { Launches.shared.ask($0) }
+        urls.compactMap { LaunchURL.launch(in: $0) { [weak self] in self?.main?.window?.showFailure($0) } }.forEach { Launches.shared.ask($0) }
     }
 
     /// Launch `launch`: the window, on the app's place, which the window follows, with the task it

@@ -17,7 +17,7 @@ pub struct Arguments {
     /// `--launch <id>`: a launch shortcut chosen from outside (`lumenna_records::launch`): a
     /// desktop entry's action, a Jump List's task. The app does it as it opens, or a copy already
     /// running does. Or a link into Lumenna (`lumenna_records::links`), as the platform gives one: an
-    /// argument by itself.
+    /// argument by itself. Or a file to open, its whole path ([`file`]).
     pub launch: Option<String>,
 }
 
@@ -43,11 +43,37 @@ pub fn arguments(args: impl IntoIterator<Item = String>) -> Arguments {
                     parsed.profile = Some(PathBuf::from(path));
                 } else if let Some(id) = other.strip_prefix("--launch=") {
                     parsed.launch = Some(id.to_owned());
+                } else if !other.starts_with('-') && parsed.launch.is_none() {
+                    parsed.launch = file(other);
                 }
             }
         }
     }
     parsed
+}
+
+/// The file `argument` names, by its whole path: one the app was started to open, handed on as a launch
+/// is, since a copy already running has a working directory of its own. A desktop may give it as a
+/// `file:` address.
+fn file(argument: &str) -> Option<String> {
+    let path = match argument.get(..5).filter(|scheme| scheme.eq_ignore_ascii_case("file:")) {
+        Some(_) => url_path(argument)?,
+        None => std::path::absolute(argument).ok()?,
+    };
+    path.into_os_string().into_string().ok()
+}
+
+/// The path a `file:` address on this computer names.
+fn url_path(address: &str) -> Option<PathBuf> {
+    let rest = &address[5..];
+    let path = match rest.strip_prefix("//") {
+        Some(rest) => &rest[rest.find('/')?..],
+        None => rest,
+    };
+    let path = lumenna_records::links::decoded(path);
+    // "/C:/Users/…"
+    let path = if cfg!(windows) { path.trim_start_matches('/').to_owned() } else { path };
+    Some(PathBuf::from(path)).filter(|path| path.is_absolute())
 }
 
 /// The profile directory: the one named on the command line, else `LUMENNA_PROFILE`, else
@@ -140,6 +166,17 @@ mod tests {
     #[test]
     fn nothing_given_is_the_usual_profile_shown() {
         assert_eq!(parse(&[]), Arguments::default());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_to_open_is_handed_on_by_its_whole_path() {
+        assert_eq!(parse(&["/tmp/an invite.ics"]).launch.as_deref(), Some("/tmp/an invite.ics"));
+        assert_eq!(parse(&["file:///tmp/an%20invite.ics"]).launch.as_deref(), Some("/tmp/an invite.ics"));
+        assert_eq!(parse(&["file://this.computer/tmp/a.ics"]).launch.as_deref(), Some("/tmp/a.ics"));
+        let here = std::env::current_dir().unwrap().join("invite.ics");
+        assert_eq!(parse(&["--background", "invite.ics"]).launch.as_deref(), here.to_str());
+        assert_eq!(parse(&["--since-removed", "--launch", "today", "x.ics"]).launch.as_deref(), Some("today"));
     }
 
     #[test]

@@ -39,8 +39,8 @@ crates/store/   Automerge documents + the SQLite file they live in.
 crates/records/ what a person is told, as records built from a snapshot alone: rows and their
                 actions, questions, forms, the listings, the day, what a pick offers, the
                 proposals, the words. No store.
-crates/import/  the files other task managers export: told apart by what they hold, read into one
-                shape, and what that makes of a store as it stands. Pure: no store, no words said
+crates/import/  the files other task managers export, and calendars' (.ics): told apart by what they
+                hold, read into one shape, and what that makes of a store as it stands. Pure: no store, no words said
                 but its notices.
 crates/host/    the command surface: the `Lumenna` object, one method per operation, over the
                 store; re-exports records under the paths it always had.
@@ -128,6 +128,16 @@ crosses the FFI.
   What has to be said of a file first (a column of a CSV no name tells, which way round its dates
   are) is the app's question, a pick (`Purpose::Import`, `ImportQuestion`): each choice's id is the
   answer `lum import --column` and RPC's `columns` take, and nothing is written before the last.
+- **A calendar's file is neither** (`import::ics`, the host's `events.rs`): an event is told by a source
+  that is not read-only (`"file"`), known by its `UID`, so the person changes the block as they like and
+  one sent again after a change updates it; one called off goes to the trash, one day of a repeating
+  event changes that day, and the person's own block come back is left alone. Taken in, it is the
+  person's change, one undo (`Store::taking_in`, then `apply_recorded`).
+- **A file opened from outside is read back and asked about first** (`Event::OpenFile`,
+  `Lumenna::open_file`), whatever it is, since nobody says who sent it; one the person picks in Settings
+  is not. An event added so is then shown on its day. A shell hands over the file's name and bytes and
+  decides nothing (an app linked as Rust by `lumenna_ffi::from_outside`, a path being a launch), and
+  offers itself for `.ics` beside the person's calendar, never in its place.
 - **What a device signs in with is kept in one place** (`lumenna_host::accounts`), sealed under a key
   the platform's keychain holds: never in a document, whose history is for good, nor in an export or
   a backup. Another of the person's devices has one only by being handed it, device to device, where

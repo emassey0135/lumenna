@@ -423,6 +423,16 @@ fn left<R: Sourced>(held: &R, source: &Source, now: Timestamp) -> Option<R> {
     Some(after)
 }
 
+/// The block `external_id` that `source` said and now says is off, put in the trash, from where it
+/// comes back if the source has it again; nothing where it is not here, is another source's, or is in
+/// the trash already.
+#[must_use]
+pub fn called_off(snapshot: &Snapshot, source: &Source, external_id: &str, now: Timestamp) -> Edit {
+    let held = snapshot.series.get(&series_id(source.provider, external_id));
+    let Some((before, after)) = held.and_then(|held| Some((held.clone(), left(held, source, now)?))) else { return Edit::nothing() };
+    Edit { description: format!("Deleted block {}", before.title), changes: vec![Change::Series(Box::new(Transition { before: Some(before), after: Some(after) }))] }
+}
+
 /// The identifiers of what `fetched` holds that is not here: what is to be made, but for what was
 /// here once and has been erased, which only the store can tell.
 #[must_use]

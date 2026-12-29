@@ -99,6 +99,29 @@ test("a link into Lumenna, or what another app shares, opens quick add on it for
   }
 });
 
+test("a calendar file the installed app is opened with is read back, and added once the person says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    const invite =
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@b\r\nSUMMARY:Review\r\nDTSTART:20990108T150000\r\nDURATION:PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    let given = false;
+    Object.defineProperty(window, "launchQueue", {
+      value: {
+        setConsumer(consumer: (launched: unknown) => void) {
+          if (given) return;
+          given = true;
+          consumer({ files: [{ getFile: async () => new File([invite], "invite.ics") }] });
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  const asked = page.getByRole("alertdialog", { name: "Add Review?" });
+  await expect(asked).toContainText("8 January 2099", { timeout: 30_000 });
+  await asked.getByRole("button", { name: "Add block" }).click();
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toContainText("8 January 2099");
+  await expect(page.getByRole("main")).toContainText("Review");
+});
+
 test("a launch shortcut in the address does what it says once, and leaves the address", async ({ page }) => {
   await page.goto("/?launch=new-task");
   const field = page.getByRole("combobox", { name: "Task" });
@@ -204,7 +227,7 @@ test("the details save only what changed", async ({ page }) => {
   await expect(page.getByRole("option")).toHaveText(["Priority 1, highest", "Priority 2", "Priority 3", "Priority 4, none"]);
   await page.keyboard.press("Escape");
   await title.fill("Write the report");
-  await details.getByRole("button", { name: "Save" }).click();
+  await details.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("main").getByRole("row", { name: /^Write the report/ })).toBeVisible();
 });
 

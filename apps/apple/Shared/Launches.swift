@@ -15,6 +15,8 @@ enum Launch: Equatable {
     /// Replan from Now, for the overrun warning whose Replan was pressed: the app shows today with
     /// it, and dismisses the warning on every device once something is replanned.
     case replan(key: String, occurrence: String)
+    /// A file opened with Lumenna, which the app reads back before anything is taken in.
+    case file(name: String, bytes: Data)
 
     /// The app's event for it.
     var event: LumennaApp.ShellEvent {
@@ -22,6 +24,7 @@ enum Launch: Equatable {
         case let .core(id): .launch(id)
         case let .block(series, day): .showBlock(series: series, date: day)
         case let .replan(key, occurrence): .due(.replanFiring(key: key, occurrence: occurrence))
+        case let .file(name, bytes): .openFile(name: name, bytes: bytes)
         }
     }
 }

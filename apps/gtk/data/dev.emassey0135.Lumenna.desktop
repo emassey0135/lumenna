@@ -10,7 +10,7 @@ Categories=Office;ProjectManagement;Calendar;GTK;
 Keywords=tasks;todo;planner;time blocks;
 StartupNotify=true
 DBusActivatable=false
-MimeType=x-scheme-handler/lumenna;
+MimeType=x-scheme-handler/lumenna;text/calendar;
 X-GNOME-UsesNotifications=true
 Actions=new-task;today;what-now;energy-today;
 

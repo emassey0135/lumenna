@@ -123,6 +123,19 @@ pub enum Known {
     Ours(TaskId),
 }
 
+impl Known {
+    /// By `id`, as a file of no one app's gives it: a short number is every file's, counted from one, and
+    /// says only which of a name it is.
+    pub(crate) fn by(id: &str) -> Self {
+        let id = id.trim();
+        match id {
+            "" => Self::Name,
+            _ if id.len() < 8 || (id.len() < 13 && id.chars().all(|c| c.is_ascii_digit())) => Self::NameAnd(id.to_owned()),
+            _ => Self::Theirs(id.to_owned()),
+        }
+    }
+}
+
 /// A task of a file's.
 #[derive(Debug, Clone, Default)]
 pub struct FoundTask {
@@ -165,6 +178,12 @@ pub struct FoundTask {
 }
 
 impl FoundTask {
+    /// Whether nothing is said of it but that it is there.
+    pub(crate) fn is_blank(&self) -> bool {
+        let Self { title, notes, labels, start, due, deadline, estimate_mins, custom, .. } = self;
+        title.trim().is_empty() && notes.is_empty() && labels.is_empty() && start.is_none() && due.is_none() && deadline.is_none() && estimate_mins.is_none() && custom.is_empty()
+    }
+
     /// Adds `text` to its notes, a paragraph of its own.
     pub(crate) fn note(&mut self, text: &str) {
         let text = text.trim();
@@ -213,6 +232,10 @@ pub enum Odd {
     Deleted,
     /// A note, which is no task.
     Note,
+    /// What a task waits for, which the file leaves out.
+    Waits,
+    /// Not of a task, but of what a ZIP holds: a table that is not the app's.
+    File,
     /// Not of a task, but of the file: its letters are in an old encoding it does not name.
     Letters,
 }
@@ -233,6 +256,8 @@ impl Odd {
             Self::StartTime => said("1 task starts at a time of day, of which only the day was kept", "{} tasks start at a time of day, of which only the day was kept"),
             Self::Reminder => said("left out the reminders of 1 task", "left out the reminders of {} tasks"),
             Self::Deleted => said("left out 1 task deleted there", "left out {} tasks deleted there"),
+            Self::Waits => said("1 task waits for one that is not in the file, which was left out", "{} tasks wait for others that are not in the file, which were left out"),
+            Self::File => said("left out 1 CSV file in it that is not a project's", "left out {} CSV files in it that are not projects"),
             Self::Letters => "the file does not say how its letters are written, and was read as Windows writes them: check any with accents".to_owned(),
             Self::Note => said("1 note came in as a task for someday", "{} notes came in as tasks for someday"),
         }

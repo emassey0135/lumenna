@@ -387,7 +387,7 @@ impl Lumenna {
             }
             SettingsEvent::Backup => host(HostRequest::Backup),
             SettingsEvent::Export(format) => host(HostRequest::Export(format)),
-            SettingsEvent::Import { name, bytes } => host(HostRequest::Import(Importing { name, bytes: Arc::new(bytes), answers: Vec::new() })),
+            SettingsEvent::Import { name, bytes } => host(HostRequest::Import(Importing { name, bytes: Arc::new(bytes), answers: Vec::new(), opened: false })),
         }
     }
 
@@ -449,6 +449,14 @@ impl Lumenna {
         }
         match result {
             Ok(Took::Said(said)) => render().and(say(said)),
+            Ok(Took::Shows(said, block)) => {
+                let shown = block.split_once('@').map_or_else(render, |(series, date)| self.show_block(series, date, model));
+                shown.and(say(said))
+            }
+            Ok(Took::Confirms(file, question)) => {
+                model.open = Some(Open::new(Purpose::OpenFile(file, question)));
+                render()
+            }
             Ok(Took::Asks(file, question)) => {
                 let said = question.choices.announcement.clone();
                 let mut open = Open::new(Purpose::Import(file, question.title));

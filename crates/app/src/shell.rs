@@ -111,6 +111,15 @@ pub enum ShellEvent {
     /// A way in from outside the app was chosen, by its `id` in `lumenna_records::launch`, or a link
     /// into Lumenna was opened (`lumenna_records::links`), whole as the platform gave it.
     Launch(String),
+    /// A file was opened in Lumenna from outside it: from a mail, a folder, a share sheet. It is read
+    /// back and asked about before anything is taken in.
+    OpenFile {
+        /// Its name.
+        name: String,
+        /// Its contents.
+        #[serde(with = "serde_bytes")]
+        bytes: Vec<u8>,
+    },
     /// Undo the last change.
     Undo,
     /// Redo what was undone.
@@ -155,6 +164,7 @@ impl From<ShellEvent> for Event {
             ShellEvent::PlanFrom(moment) => Event::PlanFrom(moment),
             ShellEvent::QuickAdd(line) => Event::QuickAdd(line),
             ShellEvent::Launch(id) => Event::Launch(id),
+            ShellEvent::OpenFile { name, bytes } => Event::OpenFile { name, bytes },
             ShellEvent::Undo => Event::Undo,
             ShellEvent::Redo => Event::Redo,
         }
@@ -202,6 +212,7 @@ impl TryFrom<Event> for ShellEvent {
             Event::PlanFrom(moment) => ShellEvent::PlanFrom(moment),
             Event::QuickAdd(line) => ShellEvent::QuickAdd(line),
             Event::Launch(id) => ShellEvent::Launch(id),
+            Event::OpenFile { name, bytes } => ShellEvent::OpenFile { name, bytes },
             Event::Undo => ShellEvent::Undo,
             Event::Redo => ShellEvent::Redo,
             // A shell's events are screen 0's for now; another screen is the app's own to address.

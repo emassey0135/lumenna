@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -69,6 +70,32 @@ class NewTaskTest {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasSetTextAction() and hasText("A page https://example.com/a")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** A calendar file another app has, the app asking before it is taken in, then showing its day. */
+    @Test
+    fun aCalendarFileAnotherAppOpensIsReadBackThenShownOnItsDay() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.noBackupFilesDir, "to-save/test/invite.ics").apply { parentFile!!.mkdirs() }
+        file.writeText("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@b\r\nSUMMARY:Review\r\nDTSTART:20990108T150000\r\nDURATION:PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val opened = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/calendar")
+        val shared = Intent(Intent.ACTION_SEND).setType("text/calendar").putExtra(Intent.EXTRA_STREAM, uri)
+        for (intent in listOf(opened, shared)) {
+            val found = context.packageManager.queryIntentActivities(intent.setPackage(context.packageName), PackageManager.MATCH_DEFAULT_ONLY)
+            assertEquals(intent.action, listOf(FromOutsideActivity::class.java.name), found.map { it.activityInfo.name })
+            assertEquals(uri, FromOutsideActivity.file(intent))
+        }
+
+        val core = Core(File(context.cacheDir, "test-${UUID.randomUUID()}"))
+        rule.registerIdlingResource(stillApp(core))
+        val requests = MutableStateFlow<Pair<Long, String>?>(1L to Opened.keep(context, uri))
+        rule.setContent { PhoneWidth { LumennaTheme { LumennaApp(core, requests) } } }
+        fun shows(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shows("Add Review?")
+        rule.onNode(hasText("Add block")).performClick()
+        shows("8 January 2099")
+        shows("Review")
     }
 
     @Test

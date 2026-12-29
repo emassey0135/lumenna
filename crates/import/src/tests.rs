@@ -102,6 +102,13 @@ fn a_todoist_csv_is_a_project_with_its_sections_subtasks_and_comments() {
             "Work/Later: Pay rent | p3 | due 2027-01-01",
         ]
     );
+    assert_eq!(found.projects[0].id.as_deref(), Some("2203306141"));
+    // The file's zone is the person's own here, and another where they have gone.
+    let zones = |found: &Found| found.tasks.iter().map(|task| task.due.as_ref().and_then(|due| due.timezone.clone())).collect::<Vec<_>>();
+    assert_eq!(zones(&found), [None, None, None, None, None]);
+    let away = Clock { now: clock().now.in_tz("Asia/Tokyo").unwrap(), ..clock() };
+    let Ok(Read::Found(away)) = read("Work.csv", TODOIST.as_bytes(), &away, &[]) else { panic!() };
+    assert_eq!(zones(&away)[0].as_ref().map(ToString::to_string).as_deref(), Some("US/Eastern"));
     assert_eq!(found.odd, BTreeMap::from([(Odd::Date, 1), (Odd::NoYear, 1), (Odd::AboutProject, 1)]));
 }
 
@@ -399,6 +406,22 @@ fn takeout_s_zip_is_read_for_its_tasks_whatever_else_it_holds() {
     // And any file packed by itself is that file.
     let zip = zip::tests::zipped(&[("__MACOSX/._Garden.csv", b"\0"), ("Garden.csv", b"Task,Done\nDig,no\n")]);
     assert_eq!(imported("x.zip", &zip), ["Garden: Dig"]);
+    // One of the person's own of the same name is passed over.
+    let zip = zip::tests::zipped(&[("Takeout/Drive/Tasks.json", b"{\"mine\": 1}"), ("Takeout/Tasks/Tasks.json", GOOGLE.as_bytes())]);
+    assert_eq!(found("takeout.zip", &zip).tasks.len(), 5);
+}
+
+#[test]
+fn what_google_says_of_a_time_is_kept_or_said() {
+    let task = |rest: &str| format!(r#"{{"kind":"tasks#tasks","title":"Work","items":[{{"id":"T1","title":"Call","status":"completed",{rest}}}]}}"#);
+    for (rest, line) in [
+        // Seven in the evening, midnight in UTC.
+        (r#""due":"2027-01-15T00:00:00Z","scheduled_time":[{"current":true,"start":"2027-01-16T00:00:00Z"}]"#, "due 2027-01-15 19:00 | done"),
+        (r#""due":"2027-01-15T00:00:00Z","scheduled_time":[{"current":true,"start":"2027-01-15T00:00:00Z"}]"#, "due 2027-01-15 | done"),
+        (r#""created":"yesterday","completed":"soon""#, "notes \"Created: yesterday\\n\\nCompleted: soon\" | done"),
+    ] {
+        assert_eq!(imported("Tasks.json", task(rest).as_bytes()), [format!("Work: Call | {line}")]);
+    }
 }
 
 const TASKWARRIOR: &str = r#"[
@@ -446,6 +469,33 @@ fn taskwarrior_s_export_is_read_a_task_a_line_too() {
 }
 
 #[test]
+fn the_times_a_taskwarrior_task_fell_are_one_task_whatever_waits_for_them_or_is_said_of_one() {
+    let fell = |id: &str, status: &str, more: &str| {
+        format!(r#"{{"description":"Water","due":"20261207T050000Z","entry":"20261201T100004Z","parent":"P","recur":"weekly","status":"{status}","uuid":"{id}"{more}}}"#)
+    };
+    let file = [
+        r#"{"description":"Water","due":"20261207T050000Z","entry":"20261201T100003Z","recur":"weekly","status":"recurring","uuid":"P"}"#.to_owned(),
+        fell("A", "completed", r#","end":"20261207T170000Z","litres":"9","annotations":[{"entry":"20261207T150000Z","description":"The hose leaks"}]"#),
+        r#"{"description":"Other","entry":"20261201T100003Z","status":"pending","uuid":"O","wait":"when I can"}"#.to_owned(),
+        fell("B", "pending", "").replace("20261207T05", "20261214T05"),
+        r#"{"description":"Photograph","entry":"20261201T100003Z","status":"pending","uuid":"Q","depends":["A","missing"],"scheduled":"20400115T120000Z"}"#.to_owned(),
+        fell("D", "deleted", "").replace("\"P\"", "\"gone\""),
+    ];
+    let found = found("t.json", format!("[{}]", file.join(",")).as_bytes());
+    let placed = placed(&found, &empty());
+    assert_eq!(
+        lines(&with(empty(), &placed)),
+        [
+            "Inbox: Water | due 2026-12-14 FREQ=WEEKLY | notes \"2026-12-07, litres: 9\\n\\n2026-12-07: The hose leaks\"",
+            "Inbox: Other | notes \"Wait: when I can\"",
+            "Inbox: Photograph | from 2040-01-15",
+        ]
+    );
+    assert_eq!(placed.tasks[2].depends.iter().copied().collect::<Vec<_>>(), [placed.tasks[0].id]);
+    assert_eq!(found.odd, BTreeMap::from([(Odd::Date, 1), (Odd::Deleted, 1), (Odd::StartTime, 1), (Odd::Waits, 1)]));
+}
+
+#[test]
 fn a_todo_txt_of_any_tool_s_is_read_with_what_its_tools_share() {
     let list = "(A) 2026-12-01 Call Mum +Family @phone due:2027-01-14\r\n\
         x (B) 2026-12-20 2026-12-02 Pay rent +Home +Money rec:1m\n\
@@ -466,7 +516,7 @@ fn a_todo_txt_of_any_tool_s_is_read_with_what_its_tools_share() {
             "Family: Call Mum | p1 | @phone | due 2027-01-14",
             "Home: Pay rent | p2 | @Money | due 2026-12-29 | done",
             "Inbox: Old one | p3 | done",
-            "Home Office: Water | from 2026-12-30 | due 2027-01-01 FREQ=WEEKLY;INTERVAL=2 | effort=low",
+            "Home Office: Water | from 2026-12-30 | due 2027-01-01 FREQ=WEEKLY;INTERVAL=2 | effort=low | Priority=E",
             "Inbox: See https://example.com at 10:30 note: this",
             "Inbox: xylophone lesson (B) | id=7 | notes \"Repeats: 5h\"",
             "Inbox: Trip",
@@ -476,6 +526,57 @@ fn a_todo_txt_of_any_tool_s_is_read_with_what_its_tools_share() {
     assert_eq!(found.odd, BTreeMap::from([(Odd::Date, 1), (Odd::Repeat, 1)]));
     assert!(matches!(read("todo", b"Dig", &clock(), &[]), Ok(Read::Found(_))));
     assert!(matches!(read("notes.md", list.as_bytes(), &clock(), &[]), Ok(Read::Unknown)));
+}
+
+#[test]
+fn a_todo_txt_may_begin_as_json_does_and_one_task_is_known_by_an_identifier_that_is_its_own() {
+    assert_eq!(imported("todo.txt", b"[Work] Call Alex\n{urgent} Pay"), ["Inbox: [Work] Call Alex", "Inbox: {urgent} Pay"]);
+    let store = with(empty(), &placed(&found("todo.txt", b"Buy milk id:a1b2c3d4e5\nCall id:1"), &empty()));
+    let again = placed(&found("todo.txt", b"Buy oat milk id:a1b2c3d4e5\nWrite id:1"), &store);
+    assert_eq!((again.here, again.tasks.len()), (1, 1));
+}
+
+#[test]
+fn a_subtask_added_under_the_first_of_two_tasks_of_one_name_goes_there() {
+    let csv = |more: &str| format!("TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT\ntask,Review,,4,1\ntask,Check,,4,2\n{more}task,Review,,4,1\ntask,Check,,4,2\n");
+    let first = placed(&found("Work.csv", csv("").as_bytes()), &empty());
+    let again = placed(&found("Work.csv", csv("task,Check,,4,2\n").as_bytes()), &with(empty(), &first));
+    assert_eq!((again.here, again.tasks.len()), (4, 1));
+    assert_eq!(again.tasks[0].parent_id, Some(first.tasks[0].id));
+}
+
+#[test]
+fn two_projects_of_one_name_in_todoist_are_two_whatever_order_they_are_in() {
+    let csv = b"TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT\ntask,Call,,4,1\n";
+    let store = with(empty(), &placed(&found("Work [2203306141].csv", csv), &empty()));
+    let other = found("Work [2203306142].csv", csv);
+    assert_eq!(placed(&other, &store).tasks.len(), 1);
+    let zip = zip::tests::zipped(&[("Work [2203306141].csv", csv), ("Notes.csv", b"a,b\n")]);
+    assert_eq!(found("backup.zip", &zip).odd, BTreeMap::from([(Odd::File, 1)]));
+}
+
+#[test]
+fn a_task_with_no_title_but_a_deadline_is_kept() {
+    let csv = b"TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,DEADLINE\ntask,,,4,1,2027-01-20\ntask,,,4,1,\n";
+    assert_eq!(imported("Work.csv", csv), ["Work: Untitled task | by 2027-01-20"]);
+}
+
+#[test]
+fn a_csv_s_first_row_is_its_header_and_each_of_its_columns_can_be_answered_for() {
+    let csv = "Work,Extra\nBuy milk,Home\nTask,Project\nCall Sam,Office\n";
+    assert_eq!(answered("a.csv", csv, &["Work=title", "Extra=project"]), ["Home: Buy milk", "Project: Task", "Office: Call Sam"]);
+    let csv = "Title,Cost,cost\nBuy milk,1,2\n";
+    assert!(matches!(asks("a.csv", csv, &["Cost=own"]), Asks::Column { name, .. } if name == "cost 3"));
+    assert_eq!(answered("a.csv", csv, &["Cost=own", "cost 3=own"]), ["a: Buy milk | Cost=1 | cost 3=2"]);
+    let refused = read("a.csv", b"Title,X,Y\nBuy,1,2\n", &clock(), &["*=due".to_owned()]).unwrap_err();
+    assert!(refused.to_string().contains("only one"), "{refused}");
+}
+
+#[test]
+fn files_unlike_each_other_whose_tasks_have_the_same_numbers_are_different_tasks() {
+    let file = |name: &str, title: &str| found(name, format!("Id,Title\n10000001,{title}\n").as_bytes());
+    let store = with(empty(), &placed(&file("Work.csv", "Call"), &empty()));
+    assert_eq!(placed(&file("Home.csv", "Dig"), &store).tasks.len(), 1);
 }
 
 #[test]

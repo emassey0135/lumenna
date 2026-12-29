@@ -15,6 +15,7 @@
 mod columns;
 mod found;
 mod google;
+mod ics;
 mod omnifocus;
 mod place;
 mod table;
@@ -23,17 +24,23 @@ mod ticktick;
 mod todoist;
 mod todotxt;
 mod values;
+mod windows_zones;
 mod zip;
 
 pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
+pub use ics::{EventOdd, Events, LoneDay};
 pub use place::{Placed, place};
 pub use values::Clock;
 
 use table::Table;
 
-/// The most of a file that is read, unpacked. A list of ten thousand tasks is some two.
-pub const LARGEST: usize = 16 * 1024 * 1024;
+/// The most of a file that is read, unpacked, in megabytes: read, it is several times that. A list of
+/// ten thousand tasks is some two.
+const MEGABYTES: usize = if cfg!(target_arch = "arm") { 4 } else { 16 };
+
+/// The same in bytes.
+pub const LARGEST: usize = MEGABYTES * 1024 * 1024;
 
 /// The most tasks brought in at once. Making them is what takes memory, some 60 KB a task at its most
 /// (measured with `lum` on a Mac), and a 32-bit ARM device, a braille reader or a watch, may have 256 MB
@@ -60,7 +67,16 @@ impl std::error::Error for Refusal {}
 
 /// Of a file too big to read.
 pub(crate) fn too_big() -> Refusal {
-    Refusal::new(format!("it holds more than the {} megabytes Lumenna reads from another app's file", LARGEST / (1024 * 1024)))
+    Refusal::new(format!("it holds more than the {MEGABYTES} megabytes Lumenna reads from another app's file"))
+}
+
+/// Refuses more than [`MOST_TASKS`], asked before anything is made of them.
+pub(crate) fn few_enough(tasks: usize) -> Result<(), Refusal> {
+    if tasks <= MOST_TASKS {
+        return Ok(());
+    }
+    let elsewhere = if cfg!(target_arch = "arm") { " here; import it on a computer or a phone paired with this device" } else { "" };
+    Err(Refusal::new(format!("it holds {tasks} tasks, more than the {MOST_TASKS} Lumenna takes in at once{elsewhere}")))
 }
 
 /// What a file turned out to be.
@@ -68,6 +84,8 @@ pub(crate) fn too_big() -> Refusal {
 pub enum Read {
     /// A file of another app's, and what is in it.
     Found(Box<Found>),
+    /// A calendar, or one event out of one.
+    Events(Box<Events>),
     /// One that cannot be read until the person says something of it.
     Asks(Asks),
     /// Nothing known here.
@@ -85,9 +103,9 @@ pub enum Read {
 pub fn read(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
     let read = if zip::is_zip(bytes) { packed(bytes, clock, answers)? } else { one(name, bytes, clock, answers)? };
     match read {
-        Read::Found(found) if found.tasks.len() > MOST_TASKS => {
-            let elsewhere = if cfg!(target_arch = "arm") { " here; import it on a computer or a phone paired with this device" } else { "" };
-            Err(Refusal::new(format!("it holds {} tasks, more than the {MOST_TASKS} Lumenna takes in at once{elsewhere}", found.tasks.len())))
+        Read::Found(found) => few_enough(found.tasks.len()).map(|()| Read::Found(found)),
+        Read::Events(events) if events.blocks.len() + events.days.len() > MOST_TASKS => {
+            Err(Refusal::new(format!("it holds {} events, more than the {MOST_TASKS} Lumenna takes in at once", events.blocks.len() + events.days.len())))
         }
         read => Ok(read),
     }
@@ -109,24 +127,33 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_lowercase()).unwrap_or_default();
     let is_table = matches!(extension.as_str(), "csv" | "tsv" | "tab");
     // Any plain list, a line a task, is a todo.txt; one is often called no more than "todo".
+    let is_calendar = matches!(extension.as_str(), "ics" | "ical" | "ifb" | "icalendar");
     let is_list = extension == "txt" || matches!(stem(name).to_lowercase().as_str(), "todo" | "done");
     if bytes.len() > LARGEST {
         // An export of Lumenna's own is no other app's, and is as big as it is.
-        return if is_table || is_list { Err(too_big()) } else { Ok(Read::Unknown) };
+        return if is_table || is_list || is_calendar { Err(too_big()) } else { Ok(Read::Unknown) };
     }
     let Some((text, guessed)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
-    if text.trim_start().starts_with(['{', '[']) {
-        return Ok(json(&text, clock));
+    if ics::is_calendar(&text) {
+        return Ok(Read::Events(Box::new(ics::read(&text, clock))));
     }
-    let known = |row: &[String]| todoist::is_header(row) || omnifocus::is_header(row) || ticktick::is_header(row) || columns::is_header(row);
+    if text.trim_start().starts_with(['{', '[']) {
+        return Ok(match json(&text, clock)? {
+            // "[Work] Call Alex" is a task.
+            Read::Unknown if is_list => listed(&text, guessed, clock)?,
+            read => read,
+        });
+    }
+    // Only an app that writes something above its header has one looked for below the first row.
+    let known = |at: usize, row: &[String]| todoist::is_header(row) || omnifocus::is_header(row) || ticktick::is_header(row) || (at == 0 && columns::is_header(row));
     let table = match Table::read(&text, known) {
         Ok(table) => table,
         // Text that is no table has quotation marks where it likes.
-        Err(_) if !is_table => return Ok(if is_list { listed(&text, guessed, clock) } else { Read::Unknown }),
+        Err(_) if !is_table => return if is_list { listed(&text, guessed, clock) } else { Ok(Read::Unknown) },
         Err(refused) => return Err(refused),
     };
-    if !is_table && !known(&table.header) {
-        return Ok(if is_list { listed(&text, guessed, clock) } else { Read::Unknown });
+    if !is_table && !known(0, &table.header) {
+        return if is_list { listed(&text, guessed, clock) } else { Ok(Read::Unknown) };
     }
     let mut found = if todoist::is_header(&table.header) {
         Found::of_todoist(&[(name.to_owned(), table)], clock)
@@ -147,23 +174,28 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
 }
 
 /// Reads a list, a task a line.
-fn listed(text: &str, guessed: bool, clock: &Clock) -> Read {
+fn listed(text: &str, guessed: bool, clock: &Clock) -> Result<Read, Refusal> {
+    few_enough(text.lines().filter(|line| !line.trim().is_empty()).count())?;
     let mut found = todotxt::read(text, clock);
     if guessed {
         found.odd(Odd::Letters);
     }
-    Read::Found(Box::new(found))
+    Ok(Read::Found(Box::new(found)))
 }
 
 /// Reads JSON: Google's tasks, or Taskwarrior's.
-fn json(text: &str, clock: &Clock) -> Read {
+fn json(text: &str, clock: &Clock) -> Result<Read, Refusal> {
     if let Some(tasks) = taskwarrior::tasks(text) {
-        return Read::Found(Box::new(taskwarrior::read(&tasks, clock)));
+        few_enough(tasks.len())?;
+        return Ok(Read::Found(Box::new(taskwarrior::read(&tasks, clock))));
     }
-    let Ok(json) = serde_json::from_str(text) else { return Read::Unknown };
+    let Ok(json) = serde_json::from_str(text) else { return Ok(Read::Unknown) };
     match google::lists(&json) {
-        Some(lists) => Read::Found(Box::new(google::read(&lists, clock))),
-        None => Read::Unknown,
+        Some(lists) => {
+            few_enough(google::count(&lists))?;
+            Ok(Read::Found(Box::new(google::read(&lists, clock))))
+        }
+        None => Ok(Read::Unknown),
     }
 }
 
@@ -177,26 +209,37 @@ fn packed(bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refus
         let path = only.path.clone();
         return one(&path, &zip.read(0)?, clock, answers);
     }
-    if let Some(at) = zip.entries.iter().position(|entry| entry.path == "Tasks.json" || entry.path.ends_with("/Tasks.json")) {
+    for at in 0..zip.entries.len() {
         let path = zip.entries[at].path.clone();
-        return one(&path, &zip.read(at)?, clock, answers);
+        if path == "Tasks.json" || path.ends_with("/Tasks.json") {
+            // A file of the person's own may have the name too.
+            match one(&path, &zip.read(at)?, clock, answers)? {
+                Read::Unknown => {}
+                read => return Ok(read),
+            }
+        }
     }
-    let mut tables = Vec::new();
+    let (mut tables, mut others) = (Vec::new(), 0);
     for at in 0..zip.entries.len() {
         let path = zip.entries[at].path.clone();
         if !path.to_lowercase().ends_with(".csv") {
             continue;
         }
         let held = zip.read(at)?;
-        let table = table::text_of(&held).map(|(text, _)| Table::read(&text, todoist::is_header)).transpose()?;
-        if let Some(table) = table.filter(|table| todoist::is_header(&table.header)) {
-            tables.push((path, table));
+        let table = table::text_of(&held).map(|(text, _)| Table::read(&text, |_, row| todoist::is_header(row))).transpose()?;
+        match table.filter(|table| todoist::is_header(&table.header)) {
+            Some(table) => tables.push((path, table)),
+            None => others += 1,
         }
     }
     if tables.is_empty() {
         return Ok(Read::Unknown);
     }
-    Ok(Read::Found(Box::new(Found::of_todoist(&tables, clock))))
+    let mut found = Found::of_todoist(&tables, clock);
+    for _ in 0..others {
+        found.odd(Odd::File);
+    }
+    Ok(Read::Found(Box::new(found)))
 }
 
 #[cfg(test)]

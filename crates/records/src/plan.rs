@@ -255,33 +255,11 @@ pub fn blocks(snapshot: &Snapshot, today: jiff::civil::Date) -> Result<Rows> {
         .iter()
         .enumerate()
         .map(|(index, series)| {
-            // When, as a task's due date is said: in words, with the start as
-            // `due_time` for the client's clock — "every weekday at 9:00 AM" — and
-            // never digits a screen reader reads as numbers.
-            let length = || vec![lasts(series)];
-            let day = lumenna_core::time::day_words(series.start_date, today);
-            let starts_later = series.start_date > today;
-            let (when, mut value) = match &series.rrule {
-                // In words where the grammar can say it; a rule from outside is
-                // given as it is rather than approximated.
-                Some(rrule) => (
-                    repetition_phrase(rrule, false).unwrap_or_else(|| format!("repeats by the rule {rrule}")),
-                    length(),
-                ),
-                None if matches!(day.as_str(), "today" | "tomorrow" | "yesterday") => {
-                    (day.clone(), length())
-                }
-                None => (format!("on {day}"), length()),
-            };
-            if series.rrule.is_some() && starts_later {
-                value.push(format!("from {day}"));
-            }
-            value.extend(series.location.as_deref().map(crate::words::at_place));
-            let value = value.join(", ");
+            let (when, about) = happens(series, today);
             Row {
                 due: Some(when),
                 due_time: series.days.is_none().then_some(series.start_time),
-                value: Some(value),
+                value: Some(about.join(", ")),
                 ..Row::new(RowId::Occurrence(series.id, series.start_date), Role::Block, index, count, series.title.clone())
             }
         })
@@ -289,6 +267,27 @@ pub fn blocks(snapshot: &Snapshot, today: jiff::civil::Date) -> Result<Rows> {
     let mut rows = Rows::new(&rows, "block");
     crate::actions::fill_rows(&mut rows, snapshot);
     Ok(rows)
+}
+
+/// When a block is, as a task's due date is said: in words, for its start to follow in the client's
+/// clock ("every weekday" at 9:00 AM), never digits a screen reader reads as numbers. Then what else
+/// there is to say of it: how long it lasts, from when, where.
+#[must_use]
+pub fn happens(series: &BlockSeries, today: jiff::civil::Date) -> (String, Vec<String>) {
+    let day = lumenna_core::time::day_words(series.start_date, today);
+    let mut about = vec![lasts(series)];
+    let when = match &series.rrule {
+        // In words where the grammar can say it; a rule from outside is given as it is rather than
+        // approximated.
+        Some(rrule) => repetition_phrase(rrule, false).unwrap_or_else(|| format!("repeats by the rule {rrule}")),
+        None if matches!(day.as_str(), "today" | "tomorrow" | "yesterday") => day.clone(),
+        None => format!("on {day}"),
+    };
+    if series.rrule.is_some() && series.start_date > today {
+        about.push(format!("from {day}"));
+    }
+    about.extend(series.location.as_deref().map(crate::words::at_place));
+    (when, about)
 }
 
 /// How long a block lasts, in words: "1 hour", or "all day" or "3 days" with no time of day.

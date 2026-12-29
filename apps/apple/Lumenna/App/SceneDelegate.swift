@@ -51,9 +51,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         contexts.map(\.url).forEach(open)
     }
 
-    /// What a link into Lumenna asks (`LaunchURL`).
+    /// What a link into Lumenna, or a file opened with it, asks (`LaunchURL`).
     private func open(_ url: URL) {
-        if let launch = LaunchURL.launch(in: url) { Launches.shared.ask(launch) }
+        if let launch = LaunchURL.launch(in: url, refused: { window?.rootViewController?.showFailure($0) }) { Launches.shared.ask(launch) }
     }
 
     /// Launch `launch`, which the app does, then the screen showing the place it left, once it is

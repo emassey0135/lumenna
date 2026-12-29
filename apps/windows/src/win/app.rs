@@ -384,12 +384,11 @@ impl App {
         let clock = lumenna_ffi::Locale::time(&Formats, 13, 0);
         // Title Case, as Windows writes its buttons and menus.
         crux.send(ShellEvent::Capitals(Capitals::Title));
-        crux.send(ShellEvent::Abilities(lumenna_app::Abilities { links: true, ..Default::default() }));
         // A task list's rows have the tree's checkboxes, which say a task is done: the app's
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));
-        // All of it, as a shell that never says can, and it comes with a `lum` for Claude Desktop.
-        crux.send(ShellEvent::Abilities(Abilities { claude_desktop: true, ..Abilities::default() }));
+        // What a shell that never says can, links, and it comes with a `lum` for Claude Desktop.
+        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, ..Abilities::default() }));
         // How pairing's sentences call this device; it finds devices on its own network.
         crux.send(ShellEvent::PairingAs { called: super::words().this_device.clone(), nearby: true });
         // Whether it opens at sign-in, the app's setting of keeping Lumenna running.
@@ -740,7 +739,10 @@ impl App {
         }
         let waiting = self.launching.borrow_mut().take();
         if let Some(id) = waiting {
-            self.crux.send(ShellEvent::Launch(id));
+            match lumenna_ffi::from_outside(id) {
+                Ok(event) => self.crux.send(event),
+                Err(why) => prompts::fail(self.main, &why),
+            }
             return;
         }
         unsafe {

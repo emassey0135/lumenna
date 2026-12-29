@@ -1,19 +1,22 @@
 package dev.emassey0135.lumenna
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import dev.emassey0135.lumenna.app.captureLink
 
 /**
- * What another app hands Lumenna: a link into it (`lumenna_records::links`), or something shared,
- * which is made one. It shows nothing itself: the app this is in opens on it, in its own task rather
+ * What another app hands Lumenna: a link into it (`lumenna_records::links`), something shared,
+ * which is made one, or a file, copied while this may read it ([Opened]). It shows nothing itself: the app this is in opens on it, in its own task rather
  * than the other app's, as it opens on any launch.
  */
 class FromOutsideActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) link(intent)?.let(::open)
+        if (savedInstanceState == null) (file(intent)?.let { Opened.keep(this, it) } ?: link(intent))?.let(::open)
         finish()
     }
 
@@ -23,6 +26,13 @@ class FromOutsideActivity : Activity() {
     }
 
     companion object {
+        /** The file [intent] opens or shares, if it does. */
+        fun file(intent: Intent): Uri? = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT || it.scheme == ContentResolver.SCHEME_FILE }
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            else -> null
+        }
+
         /** The link [intent] opens or, from the share menu or the menu on selected text, stands for. */
         fun link(intent: Intent): String? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString

@@ -17,13 +17,13 @@ pub(crate) fn is_header(row: &[String]) -> bool {
     ["TYPE", "CONTENT", "INDENT"].iter().all(|name| row.iter().any(|column| column.trim() == *name))
 }
 
-/// The project a file is of: its name less its extension, and less the identifier a backup puts after
-/// it ("Work [2203306141].csv").
-fn project_name(path: &str) -> &str {
+/// The project a file is of: its name less its extension, and the identifier a backup puts after it
+/// ("Work [2203306141].csv").
+fn project_of(path: &str) -> (&str, Option<&str>) {
     let name = stem(path);
     match name.strip_suffix(']').and_then(|rest| rest.rsplit_once('[')) {
-        Some((before, id)) if !before.trim().is_empty() && id.len() >= 6 && id.chars().all(|c| c.is_ascii_alphanumeric()) => before.trim(),
-        _ => name,
+        Some((before, id)) if !before.trim().is_empty() && id.len() >= 6 && id.chars().all(|c| c.is_ascii_alphanumeric()) => (before.trim(), Some(id)),
+        _ => (name, None),
     }
 }
 
@@ -41,10 +41,10 @@ fn title_and_labels(content: &str) -> (&str, Vec<String>) {
 
 /// Adds what `table`, the file at `path`, holds to `found`.
 pub(crate) fn add(found: &mut Found, path: &str, table: &Table, clock: &Clock) {
-    let name = project_name(path);
+    let (name, id) = project_of(path);
     let project = (!name.eq_ignore_ascii_case("inbox") && !name.is_empty()).then(|| {
         // Two files of one name are two projects.
-        found.projects.push(crate::FoundProject { name: name.to_owned(), ..crate::FoundProject::default() });
+        found.projects.push(crate::FoundProject { id: id.map(str::to_owned), name: name.to_owned(), ..crate::FoundProject::default() });
         found.projects.len() - 1
     });
     let mut section = None;
@@ -98,7 +98,10 @@ fn dates<'a>(found: &mut Found, task: &mut FoundTask, at: &impl Fn(&str) -> &'a 
     let date = at("DATE");
     if !date.is_empty() {
         match clock.due(date).filter(|_| readable("DATE_LANG", date)) {
-            Some((due, no_year)) => {
+            Some((mut due, no_year)) => {
+                if let Some(time) = due.time {
+                    due.timezone = clock.elsewhere(at("TIMEZONE"), due.date, time);
+                }
                 task.due = Some(due);
                 if no_year {
                     found.odd(Odd::NoYear);

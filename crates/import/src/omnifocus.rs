@@ -90,6 +90,9 @@ pub(crate) fn read(table: &Table, clock: &Clock) -> Found {
         }
         task.done = over(at("Status"), at("Completion Date"));
         task.done_at = clock.instant(at("Completion Date"));
+        if task.done_at.is_none() {
+            unread(&mut found, &mut task, "Completed", at("Completion Date"));
+        }
         if at("Status").eq_ignore_ascii_case("dropped") {
             task.keep("Status", "Dropped");
         }

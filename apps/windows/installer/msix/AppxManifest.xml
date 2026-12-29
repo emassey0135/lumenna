@@ -61,9 +61,20 @@
             <uap:DisplayName>@NAME@</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
-        <!-- The Share sheet: text or a page, opened in quick add (`win/package.rs`). -->
+        <!-- Calendar files: among what Open With offers (`win/package.rs`). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="calendar">
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="text/calendar">.ics</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <!-- The Share sheet: text or a page, opened in quick add, or a calendar file (`win/package.rs`). -->
         <uap:Extension Category="windows.shareTarget">
           <uap:ShareTarget>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.ics</uap:FileType>
+            </uap:SupportedFileTypes>
             <uap:DataFormat>Text</uap:DataFormat>
             <uap:DataFormat>WebLink</uap:DataFormat>
           </uap:ShareTarget>

@@ -447,7 +447,7 @@ fun LumennaApp(
             val launch = launched?.collectAsState()?.value
             val open = { id: String ->
                 launching[0] = linkLaunch(id) ?: id
-                core.app.send(ShellEvent.Launch(id))
+                Opened.launch(context, core, id)
             }
             LaunchedEffect(launch) { launch?.second?.let(open) }
 

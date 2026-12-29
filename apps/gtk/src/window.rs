@@ -227,12 +227,18 @@ pub fn receive(event: Event) {
     }
 }
 
-/// A launch shortcut chosen from outside (`--launch <id>`, a desktop entry's action), on the
-/// first start or from another: the window comes up and the app does it.
+/// A launch shortcut chosen from outside (`--launch <id>`, a desktop entry's action), a link opened or
+/// a file, on the first start or from another: the window comes up and the app does it.
 pub fn launch(id: &str) {
     let Some(app) = app() else { return };
     app.show_window();
-    app.model.send(lumenna_ffi::ShellEvent::Launch(id.to_owned()));
+    let id = id.to_owned();
+    spawn(async move {
+        match crate::off_main(move || lumenna_ffi::from_outside(id)).await {
+            Ok(event) => app.model.send(event),
+            Err(why) => crate::prompts::tell(&app.window, &why).await,
+        }
+    });
 }
 
 /// The application was activated: the first time, opens the store and the window; after

@@ -92,11 +92,11 @@ pub(crate) fn read(tasks: &[Attributes], clock: &Clock) -> Found {
     for task in tasks {
         if text(task, "status") == "recurring" {
             series.entry(text(task, "uuid")).or_default().template = Some(task);
-        } else if !text(task, "parent").is_empty() {
+        } else if !text(task, "parent").is_empty() && text(task, "status") != "deleted" {
             series.entry(text(task, "parent")).or_default().falls.push(task);
         }
     }
-    // One is a series of its own only while its template stands and its rule reads.
+    // One is a series only where its rule reads, and none once its template is deleted.
     series.retain(|_, series| series.template.or(series.falls.first().copied()).is_some_and(|from| rule_of(text(from, "recur")).is_some()));
     let gone: BTreeSet<&str> = tasks.iter().filter(|task| text(task, "status") == "deleted").map(|task| text(task, "uuid")).collect();
     series.retain(|template, _| !gone.contains(template));
@@ -106,10 +106,10 @@ pub(crate) fn read(tasks: &[Attributes], clock: &Clock) -> Found {
     let mut made: BTreeSet<&str> = BTreeSet::new();
     for task in tasks {
         let own = if text(task, "status") == "recurring" { text(task, "uuid") } else { text(task, "parent") };
-        if let Some(fell) = series.get(own) {
-            places.insert(text(task, "uuid"), found.tasks.len());
+        if let Some(fell) = series.get(own).filter(|_| text(task, "status") != "deleted") {
             if made.insert(own) {
                 let place = found.tasks.len();
+                places.insert(own, place);
                 places.extend(fell.falls.iter().map(|fall| (text(fall, "uuid"), place)));
                 let (from, read) = repeated(&mut found, own, fell, clock);
                 found.tasks.push(read);
@@ -144,6 +144,9 @@ pub(crate) fn read(tasks: &[Attributes], clock: &Clock) -> Found {
             Some(Value::String(all)) => all.split(',').map(str::trim).collect(),
             _ => Vec::new(),
         };
+        if on.iter().any(|on| !on.is_empty() && !places.contains_key(on) && !gone.contains(on)) {
+            found.odd(Odd::Waits);
+        }
         let mut depends: Vec<usize> = on.iter().filter_map(|on| places.get(on).copied()).filter(|on| *on != at).collect();
         depends.dedup();
         found.tasks[at].depends = depends;
@@ -170,6 +173,19 @@ fn repeated<'a>(found: &mut Found, own: &str, series: &Series<'a>, clock: &Clock
         task.due = repeating(clock, task.due.take(), Recurrence { rrule: until.unwrap_or(rule), from_completion: false });
     }
     for fall in &series.falls {
+        if !std::ptr::eq(*fall, from) {
+            // What only that time says is kept, by the day it was.
+            let other = one(&mut Found::new(System::Taskwarrior), fall, clock);
+            let day = other.due.as_ref().map(|due| format!("{}, ", due.date)).unwrap_or_default();
+            for said @ (name, text) in &other.custom {
+                if !task.custom.contains(said) && !["Started", "Until"].contains(&name.as_str()) {
+                    task.note(&format!("{day}{name}: {text}"));
+                }
+            }
+            if !task.notes.contains(&other.notes) {
+                task.note(&other.notes);
+            }
+        }
         if text(fall, "status") == "completed"
             && let (Some((day, _)), Some(at)) = (when(text(fall, "due"), clock), timestamp(text(fall, "end")))
         {
@@ -206,11 +222,18 @@ fn one(found: &mut Found, given: &Attributes, clock: &Clock) -> FoundTask {
         crate::omnifocus::unread(found, &mut task, "Due", said("due"));
     }
     // It is out of the way until the later of the two, which is when it starts.
-    let mut starts: Vec<(&str, Moment)> = [("Wait", said("wait")), ("Scheduled", said("scheduled"))].into_iter().filter_map(|(name, text)| Some((name, when(text, clock)?))).collect();
+    let mut starts: Vec<(&str, Moment)> = Vec::new();
+    for (name, text) in [("Wait", said("wait")), ("Scheduled", said("scheduled"))] {
+        match when(text, clock) {
+            Some(at) => starts.push((name, at)),
+            None => crate::omnifocus::unread(found, &mut task, name, text),
+        }
+    }
     starts.sort_by_key(|(_, at)| *at);
     if let Some((_, (date, time))) = starts.pop() {
-        // `someday` and `later` are a day at the end of its calendar.
-        task.start = Some(if date.year() >= 2038 { Start::Someday } else { Start::On(date) });
+        // `someday` and `later` are a day at the end of its calendar, which was once the end of 32 bits.
+        let ends = date.year() >= 9999 || (date.year(), date.month()) == (2038, 1) && (17..=19).contains(&date.day());
+        task.start = Some(if ends { Start::Someday } else { Start::On(date) });
         if time.is_some() {
             found.odd(Odd::StartTime);
         }

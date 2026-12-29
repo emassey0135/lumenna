@@ -1,7 +1,7 @@
 # lumenna-import
 
-Reads other task managers' files. `read` tells which app wrote one from what it holds and gives a
-`Found`; `place` says what records that makes in a store. The host writes them and says so.
+Reads other task managers' files, and calendars'. `read` tells which app wrote one from what it holds
+and gives a `Found`; `place` says what records that makes in a store. The host writes them and says so.
 
 - **What a record is known by never changes** (`System::space`, the keys in `place.rs`, the order a
   reader lists things in where two have one name): another key, and a file imported before comes in
@@ -12,6 +12,12 @@ Reads other task managers' files. `read` tells which app wrote one from what it 
 - **A day in numbers that could be two is not guessed** (`Clock::day_first`, `values::order_of`).
 - **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`): a braille reader has 256 MB, so a
   32-bit ARM device takes fewer tasks at once.
+- **A calendar gives `Events`, not a `Found`** (`ics.rs`): each event is `Told` as a source tells it, so
+  `core::external` takes it in, and what a block cannot hold of it (a day moved to another day, a day
+  added) is a block of its own beside it, counted in `EventOdd`. A time zone is found by its name, by
+  what Windows calls it (`windows_zones.rs`, from the CLDR) or by the rules the file explains it with; a
+  moment in Greenwich's time is put on the person's clock, but one that repeats keeps it. Whatever a
+  file holds, reading it never panics.
 - **todo.txt is written in `crates/store` (`export/todotxt.rs`) and read here**: a line ending in
   Lumenna's own `id:` has everything after its title said in order, its names' spaces as `_`; change
   one with the other (`crates/host/tests/files.rs` goes round). A line of another tool's is read as

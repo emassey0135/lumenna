@@ -12,6 +12,7 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
@@ -100,7 +102,10 @@ class LargeTextTest {
     }
 
     private fun row(title: String) {
-        rule.onNode(SemanticsMatcher("row titled $title") { it.config.getOrNull(RowTitle) == title }).performClick()
+        val row = SemanticsMatcher("row titled $title") { it.config.getOrNull(RowTitle) == title }
+        // A list draws only the rows on the screen, few at this size.
+        if (rule.onAllNodes(row).fetchSemanticsNodes().isEmpty()) rule.onNode(hasScrollToNodeAction()).performScrollToNode(row)
+        rule.onNode(row).performClick()
         rule.waitForIdle()
     }
 

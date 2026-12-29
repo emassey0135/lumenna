@@ -151,9 +151,20 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         HostRequest::Import(file) => {
             use lumenna_records::types::Imported;
             let done = lumenna.import_bytes(&file.name, &file.bytes, &file.answers).map(|imported| match imported {
-                Imported::Export { done } => Took::Said(spoken(&done.announcement, &done.notices)),
+                Imported::Export { done } => {
+                    let said = spoken(&done.announcement, &done.notices);
+                    done.block.filter(|_| file.opened).map_or(Took::Said(said.clone()), |block| Took::Shows(said, block))
+                }
                 Imported::Backup { done } => Took::Said(spoken(&done.announcement, &done.notices)),
                 Imported::Asks { question } => Took::Asks(file, question),
+            });
+            HostAnswer::Imported(Box::new(done), after())
+        }
+        HostRequest::Opened(file, style) => {
+            use lumenna_records::types::Opened;
+            let done = lumenna.open_file(&file.name, &file.bytes, style).map(|opened| match opened {
+                Opened::Asks(question) => Took::Confirms(file, question),
+                Opened::Nothing(said) => Took::Said(said),
             });
             HostAnswer::Imported(Box::new(done), after())
         }

@@ -151,7 +151,7 @@ class OrbitActivity : ComponentActivity() {
      */
     private fun openedFrom(intent: android.content.Intent?) {
         Reminders.opened(this, intent)?.reminded?.let { ui?.reminded(it) }
-        Launching.id(intent)?.let { ui?.send(ShellEvent.Launch(it)) }
+        Launching.id(intent)?.let { id -> core?.let { core -> ui?.let { dev.emassey0135.lumenna.Opened.launch(this, core, id, it::send) } } }
         dev.emassey0135.lumenna.Ringing.of(intent)?.let { ringing ->
             dev.emassey0135.lumenna.Ringing.heard(intent)
             // Come to the front over another app for it: back to that app once it is dealt with.

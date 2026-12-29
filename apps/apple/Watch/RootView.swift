@@ -115,7 +115,7 @@ struct RootView: View {
             }
             .onOpenURL { url in
                 // A complication tapped, on one of the core's launches.
-                if let launch = LaunchURL.launch(in: url) { Launches.shared.ask(launch) }
+                if let launch = LaunchURL.launch(in: url, refused: { Announcer.say($0) }) { Launches.shared.ask(launch) }
             }
             .sheet(isPresented: $adding) {
                 QuickAddView(app: core.app, fresh: true).showsWhatIsSaid()

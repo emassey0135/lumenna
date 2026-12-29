@@ -1,0 +1,141 @@
+//! Calendar files taken in: an invitation, one event another person shared, a whole calendar.
+
+use lumenna_host::types::Opened;
+use lumenna_host::{ExportFormat, Imported, Lumenna, Question};
+use lumenna_records::proposals::TimeStyle;
+
+fn open() -> (tempfile::TempDir, std::sync::Arc<Lumenna>) {
+    let directory = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(directory.path().join("profile").to_str().unwrap()).unwrap();
+    (directory, lumenna)
+}
+
+fn file(lines: &str) -> String {
+    format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Somebody//EN\r\nMETHOD:REQUEST\r\n{lines}\r\nEND:VCALENDAR\r\n")
+}
+
+fn event(uid: &str, title: &str, lines: &str) -> String {
+    format!("BEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\n{lines}\r\nEND:VEVENT")
+}
+
+fn take(lumenna: &Lumenna, text: &str) -> (String, Vec<String>) {
+    match lumenna.import_bytes("invite.ics", text.as_bytes(), &[]).unwrap() {
+        Imported::Export { done } => (done.announcement, done.notices),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn asked(lumenna: &Lumenna, text: &str) -> (String, String) {
+    match lumenna.open_file("invite.ics", text.as_bytes(), TimeStyle::TwelveHour).unwrap() {
+        Opened::Asks(Question::Confirm { title, message, .. }) => (title, message),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Each block's title, when it is, and what else its row says.
+fn blocks(lumenna: &Lumenna) -> Vec<String> {
+    let rows = lumenna.list_blocks().unwrap().rows;
+    rows.into_iter().map(|row| format!("{} {} {}, {}", row.title, row.due.unwrap_or_default(), row.due_time.unwrap_or_default(), row.value.unwrap_or_default())).collect()
+}
+
+const AT_NINE: &str = "DTSTART:20990108T090000\r\nDTEND:20990108T100000\r\nLOCATION:Room 4";
+
+#[test]
+fn an_invitation_is_read_back_then_made_a_block_that_one_undo_takes_away_and_the_file_makes_again() {
+    let (_directory, lumenna) = open();
+    let invite = file(&event("a@b", "Review", AT_NINE));
+    assert_eq!(asked(&lumenna, &invite), ("Add Review?".to_owned(), "On Thursday 8 January 2099 at 9:00 AM, 1 hour, at Room 4".to_owned()));
+    assert_eq!(blocks(&lumenna), Vec::<String>::new(), "nothing is written by asking");
+    assert_eq!(take(&lumenna, &invite), ("Added block Review".to_owned(), vec![]));
+    let there = ["Review on Thursday 8 January 2099 09:00, 1 hour, at Room 4"];
+    assert_eq!(blocks(&lumenna), there);
+    lumenna.undo().unwrap();
+    assert_eq!(blocks(&lumenna), Vec::<String>::new());
+    take(&lumenna, &invite);
+    assert_eq!(blocks(&lumenna), there);
+}
+
+#[test]
+fn an_invitation_sent_again_changes_what_it_changed_and_leaves_what_the_person_did() {
+    let (_directory, lumenna) = open();
+    take(&lumenna, &file(&event("a@b", "Review", AT_NINE)));
+    let id = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    let mine = lumenna_host::BlockEdit { title: Some("Budget review".to_owned()), ..Default::default() };
+    lumenna.edit_block(&id, mine, lumenna_host::BlockScope::Series).unwrap();
+    let later = file(&event("a@b", "Review", "DTSTART:20990108T110000\r\nDTEND:20990108T120000\r\nLOCATION:Room 4"));
+    let (title, message) = asked(&lumenna, &later);
+    assert_eq!(title, "Update Budget review?");
+    assert!(message.contains("11:00 AM"), "{message}");
+    assert_eq!(take(&lumenna, &later).0, "Updated block Budget review");
+    assert_eq!(blocks(&lumenna), ["Budget review on Thursday 8 January 2099 11:00, 1 hour, at Room 4"]);
+    assert_eq!(take(&lumenna, &later).0, "invite.ics holds nothing new");
+    assert!(matches!(lumenna.open_file("invite.ics", later.as_bytes(), TimeStyle::TwelveHour).unwrap(), Opened::Nothing(said) if said == "invite.ics holds nothing new"));
+}
+
+#[test]
+fn an_event_called_off_goes_to_the_trash_and_comes_back_if_it_is_on_again() {
+    let (_directory, lumenna) = open();
+    let on = file(&event("a@b", "Review", AT_NINE));
+    let off = on.replace("METHOD:REQUEST", "METHOD:CANCEL");
+    assert_eq!(take(&lumenna, &off).1, ["1 event that has been called off is not here"]);
+    take(&lumenna, &on);
+    assert_eq!(asked(&lumenna, &off).0, "Delete Review?");
+    assert_eq!(take(&lumenna, &off).0, "Deleted block Review");
+    assert_eq!(blocks(&lumenna), Vec::<String>::new());
+    take(&lumenna, &on);
+    assert_eq!(blocks(&lumenna).len(), 1);
+}
+
+#[test]
+fn one_the_person_deleted_stays_deleted_and_is_said() {
+    let (_directory, lumenna) = open();
+    let invite = file(&event("a@b", "Review", AT_NINE));
+    take(&lumenna, &invite);
+    let id = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    lumenna.delete_block(&id).unwrap();
+    assert_eq!(take(&lumenna, &invite), ("invite.ics holds nothing new".to_owned(), vec!["1 event is in the trash here, and stays there".to_owned()]));
+}
+
+#[test]
+fn a_day_of_a_repeating_event_sent_by_itself_changes_that_day_alone() {
+    let (_directory, lumenna) = open();
+    let weekly = "DTSTART;TZID=America/New_York:20990105T090000\r\nDURATION:PT30M\r\nRRULE:FREQ=WEEKLY;BYDAY=MO";
+    take(&lumenna, &file(&event("a@b", "Review", weekly)));
+    let day = "RECURRENCE-ID;TZID=America/New_York:20990112T090000\r\nDTSTART;TZID=America/New_York:20990112T140000\r\nDURATION:PT30M";
+    assert_eq!(take(&lumenna, &file(&event("a@b", "Review", day))).0, "Updated block Review");
+    assert_eq!(blocks(&lumenna).len(), 1);
+    let ics = lumenna.export(ExportFormat::Ics, None, false).unwrap().content.unwrap();
+    assert!(ics.contains("RECURRENCE-ID;TZID=America/New_York:20990112T090000\r\nDTSTART;TZID=America/New_York:20990112T140000"), "{ics}");
+
+    let moved = "RECURRENCE-ID;TZID=America/New_York:20990119T090000\r\nDTSTART;TZID=America/New_York:20990120T090000\r\nDURATION:PT30M";
+    let (said, _) = take(&lumenna, &file(&event("a@b", "Review", moved)));
+    assert_eq!(said, "Imported invite.ics: 1 new, 1 updated");
+    let ics = lumenna.export(ExportFormat::Ics, None, false).unwrap().content.unwrap();
+    assert!(ics.contains("EXDATE;TZID=America/New_York:20990119T090000"), "{ics}");
+}
+
+#[test]
+fn a_block_of_the_persons_own_that_comes_back_is_left_as_it_is() {
+    let (_directory, lumenna) = open();
+    let (_other, there) = open();
+    let new = lumenna_host::NewBlock { title: "Planning".to_owned(), kind: "event".to_owned(), date: Some("2099-01-08".to_owned()), at: "9:00".to_owned(), minutes: 45, ..Default::default() };
+    lumenna.add_block(new).unwrap();
+    let ics = lumenna.export(ExportFormat::Ics, None, false).unwrap().content.unwrap();
+    assert_eq!(take(&lumenna, &ics), ("invite.ics holds nothing to import".to_owned(), vec!["Planning is a block of your own, and is as it was".to_owned()]));
+    take(&there, &ics);
+    assert_eq!(blocks(&there), blocks(&lumenna));
+    // And sent on by them, it is the same event still.
+    let theirs = there.export(ExportFormat::Ics, None, false).unwrap().content.unwrap();
+    assert!(take(&lumenna, &theirs).1[0].starts_with("Planning is a block of your own"));
+}
+
+#[test]
+fn what_opening_any_other_file_would_do_is_said_first() {
+    let (_directory, lumenna) = open();
+    let todo = lumenna.open_file("/tmp/todo.txt", b"(A) Call Sam", TimeStyle::TwelveHour).unwrap();
+    assert!(matches!(todo, Opened::Asks(Question::Confirm { title, .. }) if title == "Import todo.txt?"));
+    let backup = lumenna.backup_file().unwrap();
+    let backup = lumenna.open_file("a.lumbak", &backup.bytes, TimeStyle::TwelveHour).unwrap();
+    assert!(matches!(backup, Opened::Asks(Question::Confirm { title, .. }) if title == "Restore a.lumbak?"));
+    assert!(lumenna.open_file("photo.png", b"\x89PNG\0\0\0\x0d", TimeStyle::TwelveHour).is_err());
+}

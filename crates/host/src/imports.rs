@@ -6,23 +6,36 @@ use std::path::Path;
 use jiff::ZonedDateTime;
 use lumenna_core::time::long_date;
 use lumenna_import::{Asks, Clock, DAY_FIRST, Field, Found, MONTH_FIRST, Placed, Read, THE_REST, place, read};
+use lumenna_records::proposals::TimeStyle;
+use lumenna_store::backup;
 use lumenna_store::export::Imported as Records;
 
 use crate::error::{LumennaError, Result};
-use crate::types::{Announced, ImportDone, ImportQuestion, Imported};
+use crate::events::Taking;
+use crate::types::{Announced, ImportDone, ImportQuestion, Imported, Opened};
 use crate::words::{count_line, to_u32};
-use crate::{Choice, Choices, Lumenna, repaired};
+use crate::{Choice, Choices, Lumenna, Question, repaired};
 
 impl Lumenna {
     /// Takes in the file `name`, holding `bytes`, where another task manager wrote it, or says what has
     /// to be asked first; none where it is of no kind known.
     pub(crate) fn import_theirs(&self, name: &str, bytes: &[u8], answers: &[String]) -> Result<Option<Imported>> {
-        let called = Path::new(name).file_name().map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());
         let now = ZonedDateTime::now();
-        let week_start = self.with(|store| Ok(repaired(store).settings.week_start))?;
-        let clock = Clock { now: now.clone(), week_start, day_first: None };
-        let found = match read(&called, bytes, &clock, answers).map_err(|why| LumennaError::new(format!("cannot import {called}: {why}")))? {
+        let (called, read) = self.read_theirs(name, bytes, answers, &now)?;
+        let found = match read {
             Read::Found(found) => found,
+            Read::Events(events) => {
+                return self
+                    .told(|store| {
+                        let taking = Taking::of(store, &called, &events, &now)?;
+                        if !taking.edit.is_empty() {
+                            self.merged();
+                            store.apply_recorded(&taking.edit)?;
+                        }
+                        Ok(taking.done())
+                    })
+                    .map(|done| Some(Imported::Export { done }));
+            }
             Read::Asks(asks) => return Ok(Some(Imported::Asks { question: question(&called, &asks) })),
             Read::Unknown => return Ok(None),
         };
@@ -46,6 +59,50 @@ impl Lumenna {
     }
 }
 
+impl Lumenna {
+    /// The file `name` by its own name alone, and what it is.
+    fn read_theirs(&self, name: &str, bytes: &[u8], answers: &[String], now: &ZonedDateTime) -> Result<(String, Read)> {
+        let called = Path::new(name).file_name().map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());
+        let week_start = self.with(|store| Ok(repaired(store).settings.week_start))?;
+        let clock = Clock { now: now.clone(), week_start, day_first: None };
+        let read = read(&called, bytes, &clock, answers).map_err(|why| LumennaError::new(format!("cannot import {called}: {why}")))?;
+        Ok((called, read))
+    }
+
+    /// What importing the file `name` would do, asked before it does: for one opened from outside
+    /// Lumenna, by a mail program or a page. An event's times are said in `style`'s clock.
+    ///
+    /// # Errors
+    ///
+    /// If it is of no kind that can be imported, or the store cannot be read.
+    pub fn open_file(&self, name: &str, bytes: &[u8], style: TimeStyle) -> Result<Opened> {
+        let now = ZonedDateTime::now();
+        let ask = |title: String, message: &str, yes: &str| Opened::Asks(Question::Confirm { title, message: message.to_owned(), yes: yes.to_owned() });
+        if backup::is_backup(bytes) {
+            let called = Path::new(name).file_name().map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());
+            return Ok(ask(format!("Restore {called}?"), "What the backup holds that this device lacks is added. Nothing here is removed.", "Restore"));
+        }
+        let (called, read) = self.read_theirs(name, bytes, &[], &now)?;
+        match read {
+            Read::Events(events) => self.with(|store| {
+                let taking = Taking::of(store, &called, &events, &now)?;
+                Ok(match taking.question(&called, &now, style) {
+                    Some(question) => Opened::Asks(question),
+                    None => {
+                        let done = taking.done();
+                        Opened::Nothing(lumenna_records::words::spoken(&done.announcement, &done.notices))
+                    }
+                })
+            }),
+            Read::Found(_) | Read::Asks(_) => Ok(ask(format!("Import {called}?"), "The tasks it holds that are not here yet are added. Nothing here is changed or removed.", "Import")),
+            Read::Unknown => {
+                crate::durability::export_of(name, bytes)?;
+                Ok(ask(format!("Import {called}?"), "What differs here is changed to match it, your settings too. Nothing here is removed.", "Import"))
+            }
+        }
+    }
+}
+
 /// What is said of an import, `created` being how many records it made.
 fn done(called: &str, found: &Found, placed: &Placed, created: usize) -> ImportDone {
     let from = found.system.name().map(|name| format!(" from {name}")).unwrap_or_default();
@@ -64,6 +121,7 @@ fn done(called: &str, found: &Found, placed: &Placed, created: usize) -> ImportD
         updated: 0,
         unchanged: to_u32(placed.here),
         skipped: to_u32(placed.trashed + placed.erased + placed.blank),
+        block: None,
     };
     let tasks = |count: usize, one: &str, more: &str| format!("{} {}", count_line(count, "task"), if count == 1 { one } else { more });
     let mut notices = Vec::new();

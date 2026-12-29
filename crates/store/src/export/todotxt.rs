@@ -23,6 +23,15 @@ fn text(field: &str) -> String {
     if text.starts_with("//") { format!("\\{text}") } else { text }
 }
 
+/// The keys that say something of the task itself, here and to the tools that share them.
+const KEYS: [&str; 12] = ["due", "time", "tz", "rec", "rrule", "t", "deadline", "est", "pri", "section", "p", "id"];
+
+/// A field's name as a key, marked where it is one of those.
+fn key(name: &str) -> String {
+    let key = word(name).replace(':', "");
+    if KEYS.contains(&key.as_str()) { format!("\\{key}") } else { key }
+}
+
 /// Whether a word at the end of a title would read as something said of the task: a web address would
 /// not, and stays one other tools open.
 fn reads_as_more(word: &str) -> bool {
@@ -92,7 +101,7 @@ pub fn todo_txt(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
             words.extend(task.estimate_mins.map(|minutes| format!("est:{minutes}m")));
             words.extend(priority.filter(|_| done).map(|letter| format!("pri:{letter}")));
             words.extend(section.filter(|_| depth == 0).map(|section| format!("section:{}", word(&section.name))));
-            words.extend(task.custom.iter().map(|field| format!("{}:{}", word(&field.name).replace(':', ""), text(&field.text))));
+            words.extend(task.custom.iter().map(|field| format!("{}:{}", key(&field.name), text(&field.text))));
             if depth > 0 {
                 words.extend(task.parent_id.map(|parent| format!("p:{parent}")));
             }

@@ -130,6 +130,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A calendar file: an invitation's attachment, an event shared. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
         </activity>
         <!-- Tasker's action plugin (tasker/): the screen where an action is set up, which is the
              person's consent, and the receiver Tasker fires it through. Both are exported, as

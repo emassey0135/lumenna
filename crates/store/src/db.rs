@@ -878,6 +878,15 @@ impl Db {
         Ok(stored)
     }
 
+    /// Writes a local value where there is none, and says whether it did.
+    ///
+    /// # Errors
+    ///
+    /// If the write fails.
+    pub fn insert_local_value(&mut self, key: &str, value: &[u8]) -> Result<bool> {
+        Ok(self.conn.execute("INSERT OR IGNORE INTO local_state (key, value) VALUES (?1, ?2)", params![key, value])? > 0)
+    }
+
     /// Sets a local value, replacing what was there.
     ///
     /// # Errors

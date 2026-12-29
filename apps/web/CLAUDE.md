@@ -144,7 +144,8 @@ pairing with `lum`.
   `protocol_handlers` (`web+lumenna`, a browser taking only `web+` schemes) puts the link in
   `launch`, and its `share_target` what was shared in `shared-title`, `-text` and `-url`, which
   `captureLink` makes one. Any page can open these addresses with nothing asked, so an `add` without
-  the token only opens quick add here (`lumenna_records::links`).
+  the token only opens quick add here (`lumenna_records::links`). A calendar file opened with the
+  installed app (`file_handlers`) comes through the browser's `launchQueue` (`openFiles`).
 - **No widgets**: no browser offers a widget a web app could fill worth targeting, so the glance
   (`records::glance`) has no client here; the installed app's badge counts what is due.
 - **Installed, it is a PWA** (`manifest.json`, served as `/manifest.webmanifest`, its name and description the workspace's

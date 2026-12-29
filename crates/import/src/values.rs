@@ -3,7 +3,7 @@
 
 use jiff::civil::{Date, Time, Weekday};
 use jiff::{Timestamp, ToSpan, ZonedDateTime};
-use lumenna_core::model::{Due, Priority, Recurrence};
+use lumenna_core::model::{Due, Priority, Recurrence, TzName};
 use lumenna_core::recur::Rule;
 use lumenna_core::time::DateSpec;
 use lumenna_parse::date::{When, parse_when};
@@ -39,7 +39,7 @@ fn midnight(time: Time) -> bool {
     (time.hour(), time.minute(), time.second()) == (0, 0, 0)
 }
 
-fn to_the_minute(time: Time) -> Time {
+pub(crate) fn to_the_minute(time: Time) -> Time {
     Time::constant(time.hour(), time.minute(), 0, 0)
 }
 
@@ -58,6 +58,16 @@ impl Clock {
             return (utc.date(), None);
         }
         moment(here.date(), here.time())
+    }
+
+    /// `zone`, where `time` on `date` is another moment there than on the person's clock: what is due then
+    /// is held to it. None where it is none, or says nothing the person's own clock does not.
+    pub(crate) fn elsewhere(&self, zone: &str, date: Date, time: Time) -> Option<TzName> {
+        let there = TzName::new(zone.trim()).get().ok()?;
+        // As the time zones' own table spells it.
+        let zone = TzName::new(there.iana_name()?);
+        let at = |zone: jiff::tz::TimeZone| date.to_datetime(time).to_zoned_datetime(zone).ok().map(|at| at.timestamp());
+        (at(there) != at(self.now.time_zone().clone())).then_some(zone)
     }
 
     /// The moment `text` names on the person's clock, for when something was done or made.

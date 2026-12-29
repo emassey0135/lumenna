@@ -1267,6 +1267,40 @@ fn an_event_is_shared_as_a_file_and_one_with_notes_asks_whether_they_go() {
 }
 
 #[test]
+fn a_calendar_file_opened_from_outside_is_read_back_then_shown_on_its_day() {
+    let invite = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@b\r\nSUMMARY:Review\r\nDTSTART:20990108T150000\r\nDURATION:PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    let opened = || Event::OpenFile { name: "invite.ics".to_owned(), bytes: invite.as_bytes().to_vec() };
+    let mut app = App::new();
+    app.send(Event::Clock(lumenna_records::proposals::TimeStyle::TwelveHour));
+    app.send(opened());
+    let asked = |app: &App| match app.view().asking.map(|asking| asking.question) {
+        Some(Question::Confirm { title, message, yes }) => (title, message, yes),
+        other => panic!("{other:?}"),
+    };
+    let question = ("Add Review?".to_owned(), "On Thursday 8 January 2099 at 3:00 PM, 1 hour".to_owned(), "Add Block".to_owned());
+    assert_eq!(asked(&app), question);
+    app.send(Event::Cancel);
+    assert!(app.view().asking.is_none());
+    app.send(Event::Open(Place::Blocks));
+    assert!(app.titles().is_empty(), "nothing is taken in unasked");
+
+    app.send(opened());
+    let went = app.view().went;
+    let shell = app.send(Event::Answer(Answer::Yes));
+    assert!(said(&shell).contains(&"Added block Review"), "{shell:?}");
+    let view = app.view();
+    assert!(view.asking.is_none() && view.went > went);
+    let day = view.day.expect("its day is shown");
+    assert!(view.focus.as_deref().is_some_and(|key| key.starts_with("block:") && key.ends_with("@2099-01-08")), "{:?}", view.focus);
+    assert!(format!("{day:?}").contains("Review"));
+
+    // Again, there is nothing to ask.
+    let shell = app.send(opened());
+    assert!(app.view().asking.is_none());
+    assert_eq!(said(&shell), ["invite.ics holds nothing new"]);
+}
+
+#[test]
 fn a_csv_of_unknown_columns_is_asked_about_one_at_a_time_and_writes_nothing_before_the_last() {
     let import = || {
         let csv = b"Task,Client,Due,Sprint\nCall,Acme,3/4/2027,Seven\n".to_vec();

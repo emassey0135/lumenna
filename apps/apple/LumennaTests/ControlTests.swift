@@ -188,7 +188,19 @@ final class ControlTests: XCTestCase {
         XCTAssertEqual(shortcut.icon, "add", "drawn as a plus")
         let url = LaunchURL.of(LaunchComplication.launch)
         XCTAssertEqual(url.absoluteString, "lumenna://open/new-task")
-        XCTAssertEqual(LaunchURL.launch(in: url), url.absoluteString)
+        XCTAssertEqual(LaunchURL.launch(in: url) { XCTFail($0) }, .core(url.absoluteString))
+    }
+
+    func testACalendarFileOpenedWithLumennaIsReadAndTakenOutOfTheInbox() throws {
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID())/Inbox")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent("invite.ics")
+        try Data("BEGIN:VCALENDAR".utf8).write(to: file)
+        XCTAssertEqual(LaunchURL.launch(in: file) { XCTFail($0) }, .file(name: "invite.ics", bytes: Data("BEGIN:VCALENDAR".utf8)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the app's copy, which is its own to empty")
+        var said: [String] = []
+        XCTAssertNil(LaunchURL.launch(in: file) { said.append($0) })
+        XCTAssertTrue(said.first?.hasPrefix("Lumenna could not read invite.ics") == true, "\(said)")
     }
 
     func testTheNewTaskComplicationIsAKindOfItsOwnAndNoGlance() {

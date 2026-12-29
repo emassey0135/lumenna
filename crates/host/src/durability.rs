@@ -320,10 +320,7 @@ impl Lumenna {
         if let Some(imported) = self.import_theirs(name, bytes, answers)? {
             return Ok(imported);
         }
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| LumennaError::new(format!("{} is not a Lumenna export or backup, {NOR_ANOTHERS}", file.display())))?;
-        let imported: ExportFile =
-            export::parse_json(text).map_err(|error| LumennaError::new(format!("{error}, {NOR_ANOTHERS}")))?;
+        let imported = export_of(name, bytes)?;
         // Told, so a repair the import made necessary is said on its own answer.
         self.told(|store| {
             self.merged();
@@ -347,6 +344,7 @@ impl Lumenna {
                 updated: to_u32(report.updated),
                 unchanged: to_u32(report.unchanged),
                 skipped: to_u32(report.skipped),
+                block: None,
             };
             let unplaced = report.skipped - report.erased;
             if unplaced > 0 {
@@ -365,6 +363,12 @@ impl Lumenna {
         })
         .map(|done| Imported::Export { done })
     }
+}
+
+/// The JSON export the file `name` holds.
+pub(crate) fn export_of(name: &str, bytes: &[u8]) -> Result<ExportFile> {
+    let text = std::str::from_utf8(bytes).map_err(|_| LumennaError::new(format!("{name} is not a Lumenna export or backup, {NOR_ANOTHERS}")))?;
+    export::parse_json(text).map_err(|error| LumennaError::new(format!("{error}, {NOR_ANOTHERS}")))
 }
 
 fn restore_bytes(store: &mut Store, file: &Path, bytes: &[u8]) -> Result<RestoreDone> {

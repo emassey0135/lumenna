@@ -1517,6 +1517,19 @@ pub struct ImportDone {
     pub unchanged: u32,
     /// Assignments left out because their block was nowhere to be found.
     pub skipped: u32,
+    /// The one block a calendar's file made or changed, as "<series>@<its first day>": for an app that
+    /// opened the file to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+}
+
+/// What a file opened from outside Lumenna would do, before it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    /// What to ask first, read back in full: nobody says who sent a file.
+    Asks(crate::Question),
+    /// It would do nothing, and why.
+    Nothing(String),
 }
 
 /// What reading a file in did.

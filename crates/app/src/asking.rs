@@ -39,6 +39,8 @@ pub enum Purpose {
     /// What a column of a file being imported is, or which way round its dates are: the file, with
     /// the answers so far, and the question. Nothing is written until the last is answered.
     Import(Importing, String),
+    /// Whether to import a file opened from outside Lumenna, and the question, which reads it back.
+    OpenFile(Importing, Question),
 }
 
 /// What a pick's Another Day is picked by: Put in a Block's, offering a further day's blocks.
@@ -79,7 +81,7 @@ impl Open {
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
             Purpose::Action(action) | Purpose::PickDay(action) | Purpose::TemplateDay(action, _) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::ManageTemplates => None,
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates => None,
         }
     }
 
@@ -96,7 +98,7 @@ impl Open {
             Purpose::Action(_) if self.picked.is_some() => lumenna_records::length_question(),
             Purpose::Action(action) => action.question.clone(),
             Purpose::GoToDay | Purpose::PickDay(_) => lumenna_records::go_to_day_question(),
-            Purpose::TemplateDay(_, question) => question.clone(),
+            Purpose::TemplateDay(_, question) | Purpose::OpenFile(_, question) => question.clone(),
             Purpose::ManageTemplates => templates::manage_question(),
             Purpose::NewFilter(name) => {
                 let mut steps = lumenna_records::new_filter_questions();
@@ -403,6 +405,13 @@ impl Lumenna {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 model.open = None;
                 file.answers.push(id);
+                render().and(host(HostRequest::Import(file)))
+            }
+            Purpose::OpenFile(file, _) => {
+                if answer != Answer::Yes {
+                    return Command::done();
+                }
+                model.open = None;
                 render().and(host(HostRequest::Import(file)))
             }
             // Another day, as a phrase: the pick offers that day's blocks.

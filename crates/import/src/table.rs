@@ -1,7 +1,18 @@
 //! Text as other apps write it, and the rows of a CSV: whatever its encoding, its separator and
 //! what comes before its header.
 
-use crate::Refusal;
+use std::collections::BTreeSet;
+
+use crate::{MOST_TASKS, Refusal};
+
+/// The most fields a table is read with, those a short row lacks among them: a hundred for each task
+/// there may be. Each takes memory with nothing in it, and a line of commas alone could ask for all
+/// there is.
+const MOST_FIELDS: usize = 100 * MOST_TASKS;
+
+fn too_wide() -> Refusal {
+    Refusal::new(format!("it is a table of more than {MOST_FIELDS} fields, the most Lumenna reads"))
+}
 
 /// What `bytes` say as text, and whether that was guessed: UTF-8 or UTF-16, or else what Windows'
 /// older programs write (Excel's plain CSV), every byte of which is some letter.
@@ -52,9 +63,9 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// Reads `text`, whose header is the first row `is_header` knows (what is written before it, as
+    /// Reads `text`, whose header is the first row `is_header` knows, by its place and what it holds (what is written before it, as
     /// TickTick's date and version, passed over), else the first row there is.
-    pub(crate) fn read(text: &str, is_header: impl Fn(&[String]) -> bool) -> Result<Self, Refusal> {
+    pub(crate) fn read(text: &str, is_header: impl Fn(usize, &[String]) -> bool) -> Result<Self, Refusal> {
         let (text, told) = match text.split_once('\n') {
             // What Excel writes above a table whose separator is not the usual one.
             Some((first, rest)) if first.trim_end().len() == 5 && first.to_lowercase().starts_with("sep=") => (rest, first.chars().nth(4)),
@@ -64,10 +75,10 @@ impl Table {
         let separators: Vec<char> = told.map_or_else(|| usual_separators(text), |one| vec![one]);
         for separator in separators {
             let rows = rows_of(text, separator)?;
-            let at = rows.iter().take(20).position(|row| is_header(row));
+            let at = rows.iter().take(20).enumerate().position(|(at, row)| is_header(at, row));
             if at.is_some() || unknown.is_none() {
                 let found = at.is_some();
-                let table = Self::of(rows, at.unwrap_or(0));
+                let table = Self::of(rows, at.unwrap_or(0))?;
                 if found {
                     return Ok(table);
                 }
@@ -77,30 +88,35 @@ impl Table {
         Ok(unknown.unwrap_or(Self { header: Vec::new(), rows: Vec::new() }))
     }
 
-    fn of(rows: Vec<Vec<String>>, header: usize) -> Self {
+    fn of(rows: Vec<Vec<String>>, header: usize) -> Result<Self, Refusal> {
         let mut rows = rows.into_iter().skip(header);
         let mut header: Vec<String> = rows.next().unwrap_or_default().iter().map(|name| name.trim().to_owned()).collect();
         let mut rows: Vec<Vec<String>> = rows.collect();
         // A row longer than its header has columns nobody named.
         let long = rows.iter().map(Vec::len).max().unwrap_or(0).max(header.len());
+        if long.saturating_mul(rows.len()) > MOST_FIELDS {
+            return Err(too_wide());
+        }
         header.resize(long, String::new());
         for row in &mut rows {
             row.resize(long, String::new());
         }
-        // Two of one name, or of none, are told apart by their place.
-        for at in 0..header.len() {
-            if header[at].is_empty() {
-                header[at] = format!("Column {}", at + 1);
-            } else if header[..at].contains(&header[at]) {
-                header[at] = format!("{} {}", header[at], at + 1);
+        // Two of one name, however it is cased, or of none, are told apart by their place.
+        let mut names = BTreeSet::new();
+        for (at, name) in header.iter_mut().enumerate() {
+            if name.is_empty() {
+                *name = format!("Column {}", at + 1);
+            }
+            while !names.insert(name.to_lowercase()) {
+                *name = format!("{name} {}", at + 1);
             }
         }
-        Self { header, rows }
+        Ok(Self { header, rows })
     }
 
     /// Which column is called `name`, however it is cased.
     pub(crate) fn column(&self, name: &str) -> Option<usize> {
-        self.header.iter().position(|column| column.eq_ignore_ascii_case(name))
+        self.header.iter().position(|column| column.to_lowercase() == name.to_lowercase())
     }
 
     /// What `row` has in the column called `name`, trimmed: nothing where there is none.
@@ -134,8 +150,9 @@ fn usual_separators(text: &str) -> Vec<char> {
 /// The rows of `text`, those with nothing in them left out. A field in quotation marks holds
 /// whatever is between them, line breaks among it, a mark in it written twice.
 fn rows_of(text: &str, separator: char) -> Result<Vec<Vec<String>>, Refusal> {
-    let mut rows = Vec::new();
-    let mut row = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut fields = 0;
     let mut field = String::new();
     let mut letters = text.chars().peekable();
     let (mut line, mut opened) = (1, None);
@@ -160,9 +177,19 @@ fn rows_of(text: &str, separator: char) -> Result<Vec<Vec<String>>, Refusal> {
             '\r' if letters.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
                 row.push(std::mem::take(&mut field));
-                rows.push(std::mem::take(&mut row));
+                let row = std::mem::take(&mut row);
+                // One with nothing in it, of which a spreadsheet may write thousands, is none.
+                if row.iter().any(|field| !field.trim().is_empty()) {
+                    fields += row.len();
+                    rows.push(row);
+                }
             }
-            _ if letter == separator => row.push(std::mem::take(&mut field)),
+            _ if letter == separator => {
+                row.push(std::mem::take(&mut field));
+                if fields + row.len() > MOST_FIELDS {
+                    return Err(too_wide());
+                }
+            }
             _ => field.push(letter),
         }
     }
@@ -180,7 +207,7 @@ mod tests {
     use super::*;
 
     fn table(text: &str) -> Table {
-        Table::read(text, |_| false).unwrap()
+        Table::read(text, |_, _| false).unwrap()
     }
 
     #[test]
@@ -199,12 +226,23 @@ mod tests {
 
     #[test]
     fn columns_with_no_name_or_the_same_one_are_told_apart() {
-        assert_eq!(table("Title,,Tag,Tag\na,b,c,d,e").header, ["Title", "Column 2", "Tag", "Tag 4", "Column 5"]);
+        assert_eq!(table("Title,,Tag,tag\na,b,c,d,e").header, ["Title", "Column 2", "Tag", "tag 4", "Column 5"]);
+        assert_eq!(table("Tag 2,Tag,TAG,Tag 3").header, ["Tag 2", "Tag", "TAG 3", "Tag 3 4"]);
+    }
+
+    #[test]
+    fn a_table_wider_than_any_task_list_is_refused_before_it_takes_memory() {
+        let commas = ",".repeat(MOST_FIELDS + 1);
+        // One wide row makes every other as wide.
+        let wide = format!("Title,Notes\n{}x\n{}", ",".repeat(MOST_FIELDS / 100), "Buy\n".repeat(200));
+        for text in [commas, wide] {
+            assert!(Table::read(&text, |_, _| false).is_err_and(|refused| refused.to_string().contains("fields")));
+        }
     }
 
     #[test]
     fn a_quotation_mark_never_closed_is_refused_with_its_line() {
-        let refused = Table::read("Title\nOne\n\"Two\nThree", |_| false).unwrap_err();
+        let refused = Table::read("Title\nOne\n\"Two\nThree", |_, _| false).unwrap_err();
         assert!(refused.to_string().contains("line 3"), "{refused}");
     }
 

@@ -158,7 +158,8 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     private fun handle(intent: Intent?) {
-        val app = core.getOrNull()?.app ?: return
+        val core = core.getOrNull() ?: return
+        val app = core.app
         when (val reminded = Reminders.opened(this, intent)?.reminded) {
             is Reminded.Task -> shell?.openTask(reminded.id)
             is Reminded.Block -> reminded.on?.let { shell?.openDay(ShellEvent.ShowBlock(it.series, it.date)) }
@@ -167,7 +168,7 @@ class MainActivity : ComponentActivity(), Host {
             is Reminded.Launch -> app.send(ShellEvent.Launch(reminded.id))
             null -> {}
         }
-        Launching.id(intent)?.let { app.send(ShellEvent.Launch(it)) }
+        Launching.id(intent)?.let { dev.emassey0135.lumenna.Opened.launch(this, core, it) }
         // Brought to the front by a reminder going off: said as its dialog once the app holds it.
         dev.emassey0135.lumenna.Ringing.of(intent)?.let { ringing ->
             dev.emassey0135.lumenna.Ringing.heard(intent)

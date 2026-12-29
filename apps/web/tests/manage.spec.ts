@@ -147,7 +147,7 @@ test("a command acts on the details' task while focus is in the details, and on 
   await main.getByRole("row", { name: /^Water plants/ }).click();
   // By way of the places, whose row is then the last one held.
   await places(page).getByRole("row", { name: /^Tasks/ }).focus();
-  await details.getByRole("button", { name: "Save" }).focus();
+  await details.getByRole("button", { name: "Save", exact: true }).focus();
   await page.keyboard.press("Alt+Shift+KeyK");
   await expect(main.getByRole("row", { name: /^Water plants/ })).toHaveCount(0);
 
@@ -178,7 +178,7 @@ test("an emoji is drawn beside a project's and a task's name, and never in what 
   await task.click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await details.getByRole("textbox", { name: "Emoji" }).fill("🫘");
-  await details.getByRole("button", { name: "Save" }).click();
+  await details.getByRole("button", { name: "Save", exact: true }).click();
   await expect(task.locator(".emoji")).toHaveText("🫘");
   await expect(task.locator(".emoji")).toHaveAttribute("aria-hidden", "true");
   await expect(task).not.toHaveAccessibleName(/🫘/u);
@@ -191,7 +191,7 @@ test("a field of one's own given to a task is a line of its form, and a block's 
   await page.getByRole("main").getByRole("row", { name: /^Send the bill/ }).click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await details.getByRole("combobox", { name: "Another field" }).fill("Client=Acme");
-  await details.getByRole("button", { name: "Save" }).click();
+  await details.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("contentinfo")).toContainText("Set Client to Acme on Send the bill");
   const client = details.getByRole("textbox", { name: "Client" });
   await expect(client).toHaveValue("Acme");
@@ -199,7 +199,7 @@ test("a field of one's own given to a task is a line of its form, and a block's 
   await client.click();
   await client.pressSequentially(" Corp");
   await expect(client).toHaveValue("Acme Corp");
-  await details.getByRole("button", { name: "Save" }).click();
+  await details.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("contentinfo")).toContainText("Set Client to Acme Corp");
   await axe(page);
 });
@@ -244,7 +244,7 @@ test("a task's form offers its project's sections, and a section is a heading ov
   await details.getByRole("button", { name: /Section/ }).click();
   await expect(page.getByRole("option")).toHaveText([/^No section$/i, "Drafts"]);
   await page.getByRole("option", { name: "Drafts" }).click();
-  await details.getByRole("button", { name: "Save" }).click();
+  await details.getByRole("button", { name: "Save", exact: true }).click();
   // The section's row is a heading, as the core marks it, below the list's own; its task is not.
   await expect(main.getByRole("heading", { name: /^Drafts/, level: 3 })).toBeVisible();
   await expect(main.getByRole("heading", { name: /^Outline the essay/ })).toHaveCount(0);
@@ -340,7 +340,8 @@ test("a planning setting applies when its field is left, and says so", async ({ 
   await open(page);
   await page.getByRole("button", { name: "Settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await expect(settings.getByRole("tab", { name: "Planning" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  await settings.getByRole("tab", { name: "Planning" }).click();
   await axe(page);
   // Each setting as the core describes it: its name, its control, what it can be.
   await expect(settings.getByRole("checkbox", { name: "Completing a task completes its subtasks" })).toBeVisible();
@@ -353,6 +354,7 @@ test("a planning setting applies when its field is left, and says so", async ({ 
   await expect(page.locator('[aria-live="polite"]')).toContainText("21:30");
   await settings.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await expect(page.getByRole("textbox", { name: "Day ends" })).toHaveValue("21:30");
 });
 
@@ -360,12 +362,14 @@ test("a time setting has the browser's clock beside it, in a group named for it,
   await open(page);
   await page.getByRole("button", { name: "Settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Planning" }).click();
   const dayEnds = settings.getByRole("group", { name: "Day ends" });
   await dayEnds.getByLabel("Choose a time").fill("20:45");
   await expect(dayEnds.getByRole("textbox", { name: "Day ends" })).toHaveValue("20:45");
   await expect(page.locator('[aria-live="polite"]')).toContainText("20:45");
   await settings.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await expect(page.getByRole("textbox", { name: "Day ends" })).toHaveValue("20:45");
 });
 

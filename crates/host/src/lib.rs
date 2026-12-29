@@ -37,6 +37,7 @@ mod assist;
 pub mod day;
 mod durability;
 mod energy;
+mod events;
 mod fields_ops;
 #[cfg(feature = "link")]
 mod devices;

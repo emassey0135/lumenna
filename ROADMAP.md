@@ -73,15 +73,14 @@ the Apple apps meanwhile.
     Microsoft's sign-in (6).
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
-- **An `.ics` file opened in Lumenna** (an invitation's attachment, any calendar file) is made an
-  event block keyed by its UID, which a later file with that UID updates.
 
 ## 3. Calendars and views
 
 - **Calendar import**, read-only first (so the planner knows about real meetings); `lum calendar
   add|list|rm`. In this order:
-  - Importing a whole `.ics` file (one event's opens already: 2), which Google Calendar exports
-    and which needs no API.
+  - A whole `.ics` file imports already (`crates/import`'s `ics`), but its fixtures are written by
+    hand: check one Google Calendar exported, an invitation of Outlook's and of Apple's, and one
+    called off.
   - Subscribed calendars, by their address (holidays, a team's published calendar).
   - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
   - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit

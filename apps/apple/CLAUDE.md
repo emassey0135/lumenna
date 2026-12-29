@@ -767,7 +767,8 @@ each embedded in its app.
   disconnects lets go (`Launches.letGo`), and a launch waits for the next.
 - **A widget tapped opens Today, the core's launch** (`widgetURL` of `LaunchURL.of("today")`,
   `lumenna://open/<id>`, a link into Lumenna, `records::links`, whose scheme each app registers;
-  another app's link comes the same way): the app sends `ShellEvent.launch`
+  another app's link comes the same way, and a calendar file opened with the app, read there and
+  handed over as `ShellEvent.openFile`): the app sends `ShellEvent.launch`
   and follows the place the app left (`PlaceFollowing` on the iPhone's tabs and the iPad's
   columns, the Mac's window by itself, the watch pushing it), so where a launch goes is the
   core's.

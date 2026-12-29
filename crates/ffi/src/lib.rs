@@ -60,6 +60,25 @@ pub use lumenna_app::ShellEvent;
 /// before opening it: the Windows app's.
 pub use lumenna_host::profile;
 
+/// The event for a way in from outside (`profile::Arguments::launch`): a file by its whole path, read
+/// here, or anything the app knows by itself (`ShellEvent::Launch`). For an app linked as Rust.
+///
+/// # Errors
+///
+/// Why the file could not be read, as it is said.
+pub fn from_outside(launch: String) -> Result<ShellEvent, String> {
+    let path = std::path::Path::new(&launch);
+    // No launch and no link is a whole path.
+    if !path.is_absolute() {
+        return Ok(ShellEvent::Launch(launch));
+    }
+    let name = path.file_name().map_or_else(|| launch.clone(), |name| name.to_string_lossy().into_owned());
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(ShellEvent::OpenFile { name, bytes }),
+        Err(error) => Err(lumenna_app::words::could_not_read(&name, &format!("{error}."))),
+    }
+}
+
 /// What the shell's locale writes: a time of day and a date. Saying a day — "Today",
 /// "Tomorrow" — and joining a line are the core's.
 #[export]

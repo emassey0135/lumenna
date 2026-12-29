@@ -178,10 +178,12 @@ fn task(found: &mut Found, line: &Line<'_>, clock: &Clock, under: bool, over: bo
     }
     let noon = |date: Date| clock.instant(&date.to_string());
     let mut task = FoundTask {
-        known: match (line.ours, line.created) {
-            (Some(id), _) => Known::Ours(id),
-            (None, Some(date)) => Known::NameAnd(date.to_string()),
-            (None, None) => Known::Name,
+        known: match (line.ours, line.created, line.more.iter().find(|(key, _)| *key == "id").map(|(_, id)| Known::by(id))) {
+            (Some(id), ..) => Known::Ours(id),
+            // A short one is as likely this file's own numbers, made anew each time.
+            (None, _, Some(known @ Known::Theirs(_))) => known,
+            (None, Some(date), _) => Known::NameAnd(date.to_string()),
+            (None, None, _) => Known::Name,
         },
         title,
         created: line.created.and_then(noon),
@@ -234,7 +236,11 @@ fn task(found: &mut Found, line: &Line<'_>, clock: &Clock, under: bool, over: bo
         Some('A') => Priority::P1,
         Some('B') => Priority::P2,
         Some('C') => Priority::P3,
-        _ => Priority::P4,
+        Some(other) => {
+            task.keep("Priority", &other.to_string());
+            Priority::P4
+        }
+        None => Priority::P4,
     };
     match &mut task.due {
         Some(due) => {

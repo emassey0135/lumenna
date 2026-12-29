@@ -4,7 +4,7 @@
 //! is the package's too (`profile::default_directory`), and with it the one-instance lock and
 //! the pipe named from its path.
 
-use windows::ApplicationModel::Activation::{ActivationKind, LaunchActivatedEventArgs, ProtocolActivatedEventArgs, ShareTargetActivatedEventArgs};
+use windows::ApplicationModel::Activation::{ActivationKind, FileActivatedEventArgs, LaunchActivatedEventArgs, ProtocolActivatedEventArgs, ShareTargetActivatedEventArgs};
 use windows::ApplicationModel::DataTransfer::StandardDataFormats;
 use windows::ApplicationModel::{AppInstance, StartupTask, StartupTaskState};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -30,7 +30,8 @@ pub fn started_at_sign_in() -> bool {
 }
 
 /// What a package's app was started with by Windows rather than on a command line: a Jump
-/// List item's arguments (`--launch <id>`), a link into Lumenna, or what another app shared, made one.
+/// List item's arguments (`--launch <id>`), a link into Lumenna, a file to open, or what another app
+/// shared, made one of those.
 pub fn launched_with() -> Vec<String> {
     if !packaged() {
         return Vec::new();
@@ -38,6 +39,9 @@ pub fn launched_with() -> Vec<String> {
     let Ok(activated) = AppInstance::GetActivatedEventArgs() else { return Vec::new() };
     if let Ok(link) = activated.cast::<ProtocolActivatedEventArgs>().and_then(|link| link.Uri()).and_then(|uri| uri.RawUri()) {
         return vec![link.to_string_lossy()];
+    }
+    if let Ok(file) = activated.cast::<FileActivatedEventArgs>().and_then(|opened| opened.Files()).and_then(|files| files.GetAt(0)?.Path()) {
+        return vec![file.to_string_lossy()];
     }
     if let Ok(shared) = activated.cast::<ShareTargetActivatedEventArgs>() {
         // Waited for on a thread of its own: this one has the window, and what is shared may come
@@ -51,13 +55,18 @@ pub fn launched_with() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What another app shared from the Share sheet, as the link that opens quick add on it.
+/// What another app shared from the Share sheet, as the link that opens quick add on it; a file's path.
 fn shared_link(shared: &ShareTargetActivatedEventArgs) -> windows::core::Result<String> {
     let _apartment = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let operation = shared.ShareOperation()?;
     let data = operation.Data()?;
     let title = data.Properties()?.Title()?.to_string_lossy();
     let holds = |format: windows::core::Result<HSTRING>| format.and_then(|format| data.Contains(&format)).unwrap_or(false);
+    if holds(StandardDataFormats::StorageItems()) {
+        let file = data.GetStorageItemsAsync()?.join()?.GetAt(0)?.Path()?.to_string_lossy();
+        operation.ReportCompleted()?;
+        return Ok(file);
+    }
     let text = if holds(StandardDataFormats::Text()) { data.GetTextAsync()?.join()?.to_string_lossy() } else { String::new() };
     let address = if holds(StandardDataFormats::WebLink()) { data.GetWebLinkAsync()?.join()?.RawUri()?.to_string_lossy() } else { String::new() };
     // Read whole: the app it came from may go on.

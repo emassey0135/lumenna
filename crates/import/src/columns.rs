@@ -186,6 +186,9 @@ fn matched(table: &Table, answers: &[String]) -> Result<Result<Vec<Field>, Asks>
         let (name, word) = answer.rsplit_once('=').ok_or_else(|| Refusal::new(format!("'{answer}' does not say what a column is: write the column, = and one of {}", words())))?;
         let field = Field::from_word(word).ok_or_else(|| Refusal::new(format!("'{word}' is not something a column can be: it is one of {}", words())))?;
         if name.trim() == THE_REST {
+            if !field.shared() {
+                return Err(Refusal::new(format!("only one of its columns can be the {}, so not every one left", field.word())));
+            }
             rest = Some(field);
             continue;
         }
@@ -364,13 +367,7 @@ pub(crate) fn read(path: &str, table: &Table, clock: &Clock, answers: &[String])
         if task.parent.is_none() && !text(Field::Section).is_empty() {
             task.section = Some(found.section(&text(Field::Section), task.project));
         }
-        let id = text(Field::Id);
-        task.known = match id.chars().count() {
-            0 => Known::Name,
-            // Numbers from one are every file's: only a long one is its app's own.
-            1..=7 => Known::NameAnd(id),
-            _ => Known::Theirs(id),
-        };
+        task.known = Known::by(&text(Field::Id));
         for (at, field) in fields.iter().enumerate() {
             let text = row[at].trim();
             match field {

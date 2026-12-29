@@ -48,6 +48,18 @@ async function launchFromAddress(): Promise<void> {
   void send({ tag: "Launch", value0: launch ?? (await core.captureLink(title ?? "", text ?? "", link ?? "")) });
 }
 
+/** Hands the app each file the installed app is opened with (the manifest's `file_handlers`), where the
+ * browser has them: every time, since a window already open may be given another. */
+function openFiles(): void {
+  const { launchQueue } = window as { launchQueue?: { setConsumer(consumer: (launched: { files: readonly FileSystemFileHandle[] }) => void): void } };
+  launchQueue?.setConsumer(async ({ files }) => {
+    for (const handle of files) {
+      const file = await handle.getFile();
+      void send({ tag: "OpenFile", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+    }
+  });
+}
+
 /** What another app shared with this one, as the manifest's `share_target` names each. */
 const SHARED = ["shared-title", "shared-text", "shared-url"];
 
@@ -110,6 +122,7 @@ export function App() {
           setFailure(undefined);
           setReady(true);
           void launchFromAddress();
+          openFiles();
           void kept.then((kept) => !kept && setNotice(words().storageMayBeCleared), () => undefined);
         }),
       (error: Error) => setFailure(error.message),

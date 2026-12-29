@@ -316,6 +316,14 @@ pub enum Event {
     /// The app does what it says the same on every platform. Or a link into Lumenna, whole
     /// (`lumenna_records::links`).
     Launch(String),
+    /// A file opened in Lumenna from outside it, read back and asked about before it is taken in.
+    OpenFile {
+        /// Its name.
+        name: String,
+        /// Its contents.
+        #[serde(with = "serde_bytes")]
+        bytes: Vec<u8>,
+    },
     /// Undo the last change.
     Undo,
     /// Redo what was undone.
@@ -860,6 +868,11 @@ impl Lumenna {
                 self.open_place(place, model)
             }
             Event::Launch(id) => self.launch(&id, model),
+            Event::OpenFile { name, bytes } => {
+                model.open = None;
+                let file = Importing { name, bytes: std::sync::Arc::new(bytes), answers: Vec::new(), opened: true };
+                render().and(host(HostRequest::Opened(file, model.style.unwrap_or(proposal::default_style()))))
+            }
             Event::Home => self.home(model),
             Event::Focus(key) => {
                 model.hold(&key);
