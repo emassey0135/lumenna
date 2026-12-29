@@ -193,7 +193,7 @@ fn answering(profile: &Profile) -> Option<String> {
 
 /// `lum sync-daemon`: holds the endpoint and keeps this device in sync until stopped,
 /// serving the command surface at the profile's address while it does.
-pub(crate) fn daemon(profile: &Profile, local_only: bool) -> Result<()> {
+pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>) -> Result<()> {
     // A second daemon is refused, by a lock of the daemons' own: one still waiting its turn for
     // the endpoint serves nothing that could be asked. An app holding the endpoint is waited
     // for instead, and taken over from when it quits.
@@ -206,6 +206,12 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool) -> Result<()> {
         eprintln!("lum: syncing as {}", profile.sync_status()?.this_device);
     } else {
         eprintln!("lum: another process is syncing this profile; this daemon takes over when it stops");
+    }
+
+    if let Some(file) = pair_token_file {
+        let token = std::fs::read_to_string(file)
+            .map_err(|error| CliError::Message(format!("could not read the pairing token in {}: {error}", file.display())))?;
+        pair_by(token, profile.shared(), network(local_only));
     }
 
     let host = lumenna_host::rpc::Host {
@@ -238,6 +244,20 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool) -> Result<()> {
     endpoint.stop();
     service.stop();
     Ok(())
+}
+
+/// Pairs with `token` on a thread of its own, beside the daemon, which syncs with the device as soon as
+/// it is listed. What stops it is the process ending.
+fn pair_by(token: String, lumenna: Arc<lumenna_host::Lumenna>, reach: Reach) {
+    std::thread::spawn(move || {
+        let me = (default_name(), platform().to_owned());
+        let failed = |why: &str| eprintln!("lum: waiting to be paired: {why}");
+        match lumenna.pair_by_token(&token, reach, me, &PairingAnswers::default(), failed) {
+            Ok(Some(paired)) => eprintln!("lum: {}", paired.announcement),
+            Ok(None) => {}
+            Err(error) => eprintln!("lum: could not pair by the token: {error}"),
+        }
+    });
 }
 
 /// Leaves the console this process was started in, on Windows, sending what it says to

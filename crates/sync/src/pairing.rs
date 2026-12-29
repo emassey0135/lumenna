@@ -108,6 +108,9 @@ const MOST: usize = 16 * 1024;
 const LETTERS: usize = 24;
 const GROUP: usize = 4;
 
+/// How many a token has: long, since it stands in a file for as long as a device takes to be started.
+const TOKEN_LETTERS: usize = 48;
+
 /// What a code is written in. Letters alone, since a digit costs a braille display a sign before
 /// it. No vowel, so that none spells a word; no `l`, which looks like a one; and no `h` or `s`,
 /// which make contractions with their neighbours (`ch`, `st`) that a braille display may write as
@@ -123,7 +126,9 @@ const SHORT_FORMS: [&str; 17] =
     ["cd", "fr", "gd", "pd", "qk", "td", "tm", "tn", "wd", "xf", "yr", "dc", "rc", "grt", "myf", "rjc", "tgr"];
 
 /// The code one device shows and the other is given: some 96 bits nobody else has, good for one
-/// session.
+/// session. Or a token, twice as long, put on a device with nobody at it before it is first started
+/// and given to another: either end of a connection that proves it has one is the person's, so there
+/// are no words to compare.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Code(String);
 
@@ -164,8 +169,33 @@ impl Code {
     ///
     /// If there is no randomness to be had.
     pub fn fresh() -> Result<Self> {
+        Self::of(LETTERS)
+    }
+
+    /// A new token.
+    ///
+    /// # Errors
+    ///
+    /// If there is no randomness to be had.
+    pub fn token() -> Result<Self> {
+        Self::of(TOKEN_LETTERS)
+    }
+
+    /// Whether it is a token, which stands in place of the words.
+    #[must_use]
+    pub fn is_token(&self) -> bool {
+        self.0.len() == TOKEN_LETTERS
+    }
+
+    /// What tells it from another without giving it away, to be kept once it has been used.
+    #[must_use]
+    pub fn fingerprint(&self) -> [u8; 32] {
+        blake3::derive_key("lumenna pairing fingerprint v1", self.0.as_bytes())
+    }
+
+    fn of(length: usize) -> Result<Self> {
         loop {
-            let letters = Self::letters()?;
+            let letters = Self::letters(length)?;
             if !SHORT_FORMS.iter().any(|form| letters.contains(form)) {
                 return Ok(Self(letters));
             }
@@ -173,15 +203,15 @@ impl Code {
     }
 
     /// The letters of one, none twice running.
-    fn letters() -> Result<String> {
-        let mut code = String::with_capacity(LETTERS);
-        while code.len() < LETTERS {
+    fn letters(length: usize) -> Result<String> {
+        let mut code = String::with_capacity(length);
+        while code.len() < length {
             for byte in nonce()? {
                 let byte = usize::from(byte);
                 let letter = char::from(ALPHABET[byte % ALPHABET.len()]);
                 // Past the last whole run of the alphabet, its first letters would come up more.
                 let fair = byte < 256 - 256 % ALPHABET.len();
-                if fair && !code.ends_with(letter) && code.len() < LETTERS {
+                if fair && !code.ends_with(letter) && code.len() < length {
                     code.push(letter);
                 }
             }
@@ -198,7 +228,7 @@ impl Code {
         {
             return Some(Typed::Older(id));
         }
-        let reads = bare.len() == LETTERS && bare.bytes().all(|letter| ALPHABET.contains(&letter));
+        let reads = [LETTERS, TOKEN_LETTERS].contains(&bare.len()) && bare.bytes().all(|letter| ALPHABET.contains(&letter));
         reads.then_some(Typed::Code(Self(bare)))
     }
 

@@ -78,12 +78,6 @@ impl<N: EffectMiddleware<Op = NetworkRequest> + 'static> Session<N> {
         self.settled(Vec::new())
     }
 
-    /// A sync says something changed ([`Store::news`]).
-    fn news(&self) -> Vec<Shell> {
-        self.store.news();
-        self.settled(Vec::new())
-    }
-
     /// What the app has left for the shell since, once it is still: after the network answered.
     fn settle(&self) -> Vec<Shell> {
         self.settled(Vec::new())
@@ -5643,9 +5637,18 @@ fn how_syncing_with_a_device_goes_is_shown_as_it_changes_though_no_document_did(
     let mut app = App::new();
     app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
     app.network();
-    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
-    lumenna.store().record_peer(&"ab".repeat(32), None).unwrap();
-    assert!(app.session.tick().is_empty(), "a tick looks at the documents and the minute alone");
-    assert!(app.session.news().contains(&Shell::Render));
-    assert!(app.network().iter().any(|(_, request)| matches!(request, NetworkRequest::Status)), "and asks how syncing goes again");
+    // Written by whichever process holds the endpoint, as `lum sync-daemon` beside an app.
+    let holder = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let peer = "ab".repeat(32);
+    let changes: [&dyn Fn(); 3] = [
+        &|| holder.store().set_local_value("connected", peer.as_bytes()).unwrap(),
+        &|| holder.store().record_peer(&peer, Some("could not reach it")).unwrap(),
+        &|| holder.store().record_peer(&peer, None).unwrap(),
+    ];
+    for change in changes {
+        assert!(app.session.tick().is_empty(), "nothing moved");
+        change();
+        assert!(app.session.tick().contains(&Shell::Render));
+        assert!(app.network().iter().any(|(_, request)| matches!(request, NetworkRequest::Status)), "and asks how syncing goes again");
+    }
 }

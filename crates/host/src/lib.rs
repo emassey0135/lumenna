@@ -82,6 +82,7 @@ pub use lumenna_records::{
     task_form,
 };
 pub use lumenna_records::{TaskHistory, UrgencyTerm};
+pub use devices::SyncStands;
 pub use dayplan::{DayPins, DayPlan, DayPlanned, ProposedSitting};
 pub use replan::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, Replanned, TimeStyle};
 pub use reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView};
@@ -98,7 +99,7 @@ pub use link::PhoneLink;
 #[cfg(feature = "sync")]
 pub use sync::{PairingAnswers, PairingStep, SyncListener, SyncLoop};
 #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
-pub use sync::{LinkStream, SyncService};
+pub use sync::{LinkStream, SyncService, pairing_token};
 pub use types::*;
 
 /// The version of the shapes in [`types`], as `--json` and `lum rpc` carry them: a
@@ -218,6 +219,11 @@ impl Lumenna {
         // identifier everywhere. A store from before that minted its own, which is
         // folded into the shared one here, once.
         let adopt = edit::adopt_inbox(&repaired(&mut store));
+        // One session alone has a browser's store open, so what the last left is over: a tab closed
+        // had no chance to take it away, and there is no endpoint's lock to tell by.
+        if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+            store.remove_local_value(devices::CONNECTED)?;
+        }
         if !adopt.is_empty() {
             store.apply(&adopt)?;
         }

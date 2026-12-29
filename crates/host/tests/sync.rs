@@ -166,6 +166,37 @@ fn words_the_other_person_refuses_first_are_taken_back_and_it_goes_on_waiting() 
 }
 
 #[test]
+fn a_device_nobody_is_at_is_paired_by_its_token_without_words_and_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Arc::new(Lumenna::open_at(&dir.path().join("server")).unwrap());
+    let phone = Lumenna::open_at(&dir.path().join("phone")).unwrap();
+    let by_token = |server: &Lumenna, token: &str| {
+        server.pair_by_token(token, Reach::LocalOnly, ("server".into(), "linux".into()), &PairingAnswers::default(), |why| panic!("{why}"))
+    };
+    let given_to = |phone: &Lumenna, token: &str| {
+        pair_as(phone, PairBy::Join(token.to_owned()), ("phone", "ios"), None, |_| panic!("no words are shown"), |_| {})
+    };
+    let token = lumenna_host::pairing_token().unwrap();
+    // A code's worth of it is no token, since a code is only ever good with the words.
+    assert!(by_token(&server, &token[..29]).unwrap_err().message().contains("not a pairing token"));
+
+    let waiting = {
+        let (server, token) = (Arc::clone(&server), token.clone());
+        std::thread::spawn(move || by_token(&server, &token))
+    };
+    assert!(given_to(&phone, &lumenna_host::pairing_token().unwrap()).is_err(), "another token finds nobody");
+    assert_eq!(given_to(&phone, &token).unwrap().name, "server");
+    assert_eq!(waiting.join().unwrap().unwrap().expect("it was paired").name, "phone");
+    for store in [&*server, &phone] {
+        assert_eq!(store.devices().unwrap().devices.len(), 2);
+    }
+
+    assert!(by_token(&server, &token).unwrap().is_none(), "it has a device by now");
+    server.unpair_device("phone").unwrap();
+    assert!(by_token(&server, &token).unwrap().is_none(), "one unpaired since is not let in again by the same file");
+}
+
+#[test]
 fn giving_up_while_the_words_are_asked_about_ends_the_pairing_on_both() {
     let (_dir, a, b, code, waiting) = waiting(vec![None]);
     drop(waiting);

@@ -270,7 +270,15 @@ impl Invitation {
     ///
     /// If the endpoint cannot bind.
     pub async fn wait(network: Network) -> Result<Self> {
-        let code = Code::fresh()?;
+        Self::wait_with(network, Code::fresh()?).await
+    }
+
+    /// Opens a session that waits for a device with `code`: a token's, made elsewhere.
+    ///
+    /// # Errors
+    ///
+    /// If the endpoint cannot bind.
+    pub async fn wait_with(network: Network, code: Code) -> Result<Self> {
         Self::open(code.key(), network, PAIRING_SERVICE, Announce::Session(Pairing::Code), Way::Wait(code)).await
     }
 
@@ -330,6 +338,12 @@ impl Invitation {
     #[must_use]
     pub fn addr(&self) -> EndpointAddr {
         self.endpoint.addr()
+    }
+
+    /// Whether both devices prove a token before any words, so that there are none to compare.
+    #[must_use]
+    pub fn by_token(&self) -> bool {
+        matches!(&self.way, Way::Wait(code) | Way::Join(code, _) if code.is_token())
     }
 
     /// Meets the other device and works out the words, each session in its own way. Asked again

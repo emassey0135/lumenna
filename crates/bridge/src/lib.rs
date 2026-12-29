@@ -28,7 +28,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
 use lumenna_app::{Arrival, Effect, HostAnswer, HostRequest, NetworkRequest, Watch};
-use lumenna_host::Lumenna;
+use lumenna_host::{Lumenna, SyncStands};
 use lumenna_records::words::spoken;
 use lumenna_store::ChangeHash;
 
@@ -241,8 +241,6 @@ enum Job {
     Host(Box<HostRequest>, EffectResolver<HostAnswer>),
     Watch(EffectResolver<Arrival>),
     Tick,
-    /// As a tick, and something beside the documents changed: how syncing with a device goes.
-    News,
 }
 
 /// The way to the store worker, shared by both middlewares and whoever says the store may have
@@ -284,12 +282,6 @@ impl Store {
         self.send(Job::Tick);
     }
 
-    /// A sync said something arrived or changed: the app is told, whether or not the store moved,
-    /// since how syncing with a device goes is no part of it.
-    pub fn news(&self) {
-        self.send(Job::News);
-    }
-
     fn send(&self, job: Job) {
         self.busy.start();
         if self.jobs.unbounded_send(job).is_err() {
@@ -320,14 +312,23 @@ impl EffectMiddleware for Writing {
     }
 }
 
+/// What the app is shown, by what moves it: the documents, the minute, and how syncing with each
+/// device goes, which whichever process holds the endpoint writes down, and is in no document.
+#[derive(PartialEq)]
+struct Sent {
+    heads: Vec<ChangeHash>,
+    minute: i8,
+    syncing: SyncStands,
+}
+
 /// Answers the store's jobs in the order they came, one at a time.
 pub struct StoreWorker {
     lumenna: Arc<Lumenna>,
     inbox: UnboundedReceiver<Job>,
     /// Every watch the app holds open, answered whenever the store moves.
     watching: Vec<EffectResolver<Arrival>>,
-    /// The heads last sent, and the minute: a tick sends again only when either moved.
-    sent: Option<(Vec<ChangeHash>, i8)>,
+    /// What was last sent stood at: a tick sends again only when that moved.
+    sent: Option<Sent>,
     busy: Busy,
     steps: Steps,
 }
@@ -341,33 +342,34 @@ impl StoreWorker {
         }
     }
 
+    fn stands(&self, heads: Vec<ChangeHash>, minute: i8) -> Sent {
+        Sent { heads, minute, syncing: self.lumenna.syncing_stands().unwrap_or_default() }
+    }
+
     fn answer(&mut self, job: Job) {
         match job {
             Job::Host(request, mut resolver) => {
                 let (found, heads) = answer_at(&self.lumenna, *request);
                 if let Some(heads) = heads {
                     // The app has the store as this write left it.
-                    self.sent = Some((heads, ZonedDateTime::now().minute()));
+                    self.sent = Some(self.stands(heads, ZonedDateTime::now().minute()));
                 }
                 self.steps.step(|| resolver.resolve(found));
             }
             Job::Watch(mut resolver) => {
                 if let Ok((arrival, heads)) = arrival(&self.lumenna) {
-                    self.sent = Some((heads, arrival.now.minute()));
+                    self.sent = Some(self.stands(heads, arrival.now.minute()));
                     self.steps.step(|| resolver.resolve(arrival));
                 }
                 self.watching.push(resolver);
             }
-            Job::Tick | Job::News => {
-                if matches!(job, Job::News) {
-                    self.sent = None;
-                }
+            Job::Tick => {
                 let Ok((arrival, heads)) = arrival(&self.lumenna) else { return };
-                let minute = arrival.now.minute();
-                if self.sent.as_ref().is_some_and(|(sent, at)| *sent == heads && *at == minute) {
+                let now = self.stands(heads, arrival.now.minute());
+                if self.sent.as_ref() == Some(&now) {
                     return;
                 }
-                self.sent = Some((heads, minute));
+                self.sent = Some(now);
                 for resolver in &mut self.watching {
                     self.steps.step(|| resolver.resolve(arrival.clone()));
                 }

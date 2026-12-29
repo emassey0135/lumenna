@@ -277,6 +277,11 @@ pub(crate) enum Command {
         /// looking for one on this network.
         #[arg(long, conflicts_with = "code")]
         wait: bool,
+        /// Only make a token, and print it: put on a device nobody is at before it is first started
+        /// (`lum sync-daemon --pair-token-file`) and given to another as its code, it pairs the two with
+        /// no words to compare. Whoever has it can do the same, so keep it as you would a password.
+        #[arg(long, conflicts_with_all = ["code", "wait", "local_only"])]
+        new_token: bool,
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]
         local_only: bool,
@@ -303,6 +308,11 @@ pub(crate) enum Command {
         /// profile instead: what the logon task asks, so closing that window does not stop it.
         #[arg(long, hide = true)]
         detach: bool,
+        /// Pair with the token in this file, if this device is paired with none: for one nobody is at.
+        /// Make the token with `lum pair --new-token`, and give the same one to another device in place
+        /// of a code. It pairs once.
+        #[arg(long, value_name = "FILE", env = "LUMENNA_PAIR_TOKEN_FILE")]
+        pair_token_file: Option<PathBuf>,
     },
 
     /// Your paired devices.
@@ -1239,6 +1249,11 @@ pub(crate) enum DaemonCommand {
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]
         local_only: bool,
+        /// Pair with the token in this file, if this device is paired with none: for one nobody is at.
+        /// Make the token with `lum pair --new-token`, and give the same one to another device in place
+        /// of a code. It pairs once.
+        #[arg(long, value_name = "FILE")]
+        pair_token_file: Option<PathBuf>,
     },
     /// Stop the service and remove it.
     Uninstall,
@@ -1340,6 +1355,11 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
         return Ok(());
     }
 
+    if let Command::Pair { new_token: true, .. } = &cli.command {
+        println!("{}", lumenna_host::pairing_token()?);
+        return Ok(());
+    }
+
     let profile = Profile::open(cli.profile.as_deref())?;
     if matches!(cli.command, Command::Rpc) {
         return network::serve_rpc(&profile);
@@ -1356,12 +1376,12 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
             }
         };
     }
-    if let Command::SyncDaemon { local_only, detach } = cli.command {
-        if detach {
+    if let Command::SyncDaemon { local_only, detach, pair_token_file } = &cli.command {
+        if *detach {
             network::detach(&profile);
         }
         durability::back_up_if_due(&profile);
-        return network::daemon(&profile, local_only);
+        return network::daemon(&profile, *local_only, pair_token_file.as_deref());
     }
 
     // Every client backs up opportunistically, because a schedule only exists where
@@ -1665,7 +1685,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Config(ConfigCommand::Set { key, value }) => {
             Response::new(profile.set_setting(key, value)?)
         }
-        Command::Pair { code, wait, local_only } => {
+        Command::Pair { code, wait, local_only, new_token: _ } => {
             let by = match code {
                 Some(code) => PairBy::Join(code.clone()),
                 None if *wait => PairBy::Wait,
@@ -1675,8 +1695,8 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         }
         Command::Sync { what: None, local_only } => return network::sync_once(profile, *local_only),
         Command::Sync { what: Some(SyncCommand::Status), .. } => return network::status(profile),
-        Command::Daemon(DaemonCommand::Install { local_only }) => {
-            return service::install(profile, *local_only);
+        Command::Daemon(DaemonCommand::Install { local_only, pair_token_file }) => {
+            return service::install(profile, *local_only, pair_token_file.as_deref());
         }
         Command::Daemon(DaemonCommand::Uninstall) => return service::uninstall(profile),
         Command::Daemon(DaemonCommand::Start) => return service::start_or_stop(profile, true),

@@ -25,7 +25,8 @@ its own.
 - **Automerge is the source of truth**, stored as change chunks in SQLite. Any SQLite read
   model is a rebuildable index, never truth.
 - **Peer-to-peer sync over Iroh.** No server sees the data. Pairing is one mechanism, word
-  comparison on both devices, for everything a person does.
+  comparison on both devices, for everything a person does; a token made ahead stands in place of the
+  words only for a device nobody is at.
 - **Accessibility is architectural, not a pass at the end.**
 - **No platform is a cut-down version of another** because it shipped later.
 

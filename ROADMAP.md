@@ -117,8 +117,6 @@ the Apple apps meanwhile.
   nightly with `-Zbuild-std`). On 2026-12-28 the whole app was built for them with no change but the
   deployment target and the Rust target; run on none. No simulator runs that processor, so it is
   tried on a real one in the beta, through TestFlight.
-- **Unattended provisioning**: a long pre-shared token in a headless device's config file in
-  place of the words. Everything a person does still goes through the words.
 - **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
   `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
   a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM

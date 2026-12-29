@@ -33,6 +33,8 @@ pub(crate) struct Service {
     pub profile: PathBuf,
     /// Whether it stays off the relays and the lookup service.
     pub local_only: bool,
+    /// The file with the token it pairs by, absolute.
+    pub pair_token_file: Option<PathBuf>,
     /// A short tag for a profile other than the default, so its service has a name of its
     /// own; `None` for the default profile.
     pub tag: Option<String>,
@@ -40,12 +42,13 @@ pub(crate) struct Service {
 
 impl Service {
     /// The service for this profile, started from the running binary.
-    pub(crate) fn for_profile(profile: &Profile, local_only: bool) -> Result<Self> {
+    pub(crate) fn for_profile(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>) -> Result<Self> {
         let exe = std::env::current_exe()?.canonicalize()?;
         let directory = profile.directory().canonicalize()?;
         let default = default_directory().and_then(|d| d.canonicalize().ok());
         let tag = (default.as_deref() != Some(directory.as_path())).then(|| tag_for(&directory));
-        Ok(Self { exe, profile: directory, local_only, tag })
+        let pair_token_file = pair_token_file.map(Path::canonicalize).transpose()?;
+        Ok(Self { exe, profile: directory, local_only, pair_token_file, tag })
     }
 
     /// What the service runs: `lum --profile <dir> sync-daemon [--local-only]`.
@@ -58,6 +61,9 @@ impl Service {
         ];
         if self.local_only {
             args.push("--local-only".to_owned());
+        }
+        if let Some(file) = &self.pair_token_file {
+            args.extend(["--pair-token-file".to_owned(), file.display().to_string()]);
         }
         args
     }
@@ -161,6 +167,9 @@ impl Service {
         ];
         if self.local_only {
             args.push("--local-only".to_owned());
+        }
+        if let Some(file) = &self.pair_token_file {
+            args.extend(["--pair-token-file".to_owned(), plain_windows_path(&file.display().to_string())]);
         }
         args.push("--detach".to_owned());
         args.iter().map(|a| windows_quote(a)).collect::<Vec<_>>().join(" ")
@@ -314,8 +323,8 @@ fn launchd_domain() -> Result<String> {
 // ---------------------------------------------------------------------------------------
 
 /// `lum daemon install`.
-pub(crate) fn install(profile: &Profile, local_only: bool) -> Result<Response> {
-    let service = Service::for_profile(profile, local_only)?;
+pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>) -> Result<Response> {
+    let service = Service::for_profile(profile, local_only, pair_token_file)?;
     let mut notes = Vec::new();
     let where_ = match platform() {
         Platform::LinuxUser => {
@@ -377,7 +386,7 @@ pub(crate) fn install(profile: &Profile, local_only: bool) -> Result<Response> {
 
 /// `lum daemon uninstall`.
 pub(crate) fn uninstall(profile: &Profile) -> Result<Response> {
-    let service = Service::for_profile(profile, false)?;
+    let service = Service::for_profile(profile, false, None)?;
     let removed = match platform() {
         Platform::LinuxUser => {
             let path = user_unit_path(&service)?;
@@ -414,7 +423,7 @@ pub(crate) fn uninstall(profile: &Profile) -> Result<Response> {
 
 /// `lum daemon start` and `lum daemon stop`.
 pub(crate) fn start_or_stop(profile: &Profile, start: bool) -> Result<Response> {
-    let service = Service::for_profile(profile, false)?;
+    let service = Service::for_profile(profile, false, None)?;
     let verb = if start { "start" } else { "stop" };
     match platform() {
         Platform::LinuxUser => {
@@ -444,7 +453,7 @@ pub(crate) fn start_or_stop(profile: &Profile, start: bool) -> Result<Response> 
 /// `lum daemon status`: whether the service is installed, and whether anything holds the
 /// endpoint.
 pub(crate) fn status(profile: &Profile) -> Result<Response> {
-    let service = Service::for_profile(profile, false)?;
+    let service = Service::for_profile(profile, false, None)?;
     let installed = match platform() {
         Platform::LinuxUser => user_unit_path(&service)?.exists(),
         Platform::MacOs => plist_path(&service)?.exists(),
@@ -478,6 +487,7 @@ mod tests {
             exe: PathBuf::from("/usr/local/bin/lum"),
             profile: PathBuf::from("/home/pi/.local/share/my tasks"),
             local_only: true,
+            pair_token_file: None,
             tag: Some("0a1b2c3d".to_owned()),
         }
     }
@@ -490,6 +500,15 @@ mod tests {
         ), "{unit}");
         assert!(unit.contains("WantedBy=default.target"));
         assert!(!unit.contains("User="), "a user unit, on a BTSpeak too");
+    }
+
+    #[test]
+    fn a_service_is_told_where_its_token_is_on_every_platform() {
+        let mut service = service();
+        service.pair_token_file = Some(PathBuf::from("/etc/lumenna token"));
+        assert!(service.systemd_unit().contains("\"--local-only\" \"--pair-token-file\" \"/etc/lumenna token\""));
+        assert!(service.launchd_plist().contains("<string>--pair-token-file</string>\n        <string>/etc/lumenna token</string>"));
+        assert!(service.windows_command_line().ends_with("--pair-token-file \"/etc/lumenna token\" --detach"));
     }
 
     #[test]

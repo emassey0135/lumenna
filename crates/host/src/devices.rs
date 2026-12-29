@@ -10,13 +10,26 @@ use lumenna_core::id::NodeId;
 use lumenna_core::model::Device;
 
 use crate::error::{LumennaError, Result};
+use crate::words::count_line;
+use crate::{Lumenna, named, repaired};
 use crate::tasks::record_or;
 use crate::types::{Announced, Change, DeviceList, DeviceView};
 
 /// What the device list says with nothing paired yet.
 pub(crate) const NO_DEVICES: &str = "No devices are paired yet. Pair one to sync with it.";
-use crate::words::count_line;
-use crate::{Lumenna, named, repaired};
+
+/// The local value naming the devices connected now, a line each: whoever holds the endpoint keeps
+/// it there for every process that lists them. It is taken away as syncing stops; one a crash left is
+/// told by nobody holding the endpoint.
+pub(crate) const CONNECTED: &str = "connected";
+
+/// How syncing with the other devices stands, to be compared with how it stood before.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncStands {
+    connected: Option<Vec<u8>>,
+    /// Each device synced with, when that last went through, and why it has not since.
+    peers: Vec<(String, Option<i64>, Option<String>)>,
+}
 
 impl Lumenna {
     /// The paired devices, this one first.
@@ -87,6 +100,18 @@ impl Lumenna {
 }
 
 impl Lumenna {
+    /// What a device's row says beside the documents, which whichever process holds the endpoint
+    /// writes: one that shows the devices looks for a change of it, since no document moves with it.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read.
+    pub fn syncing_stands(&self) -> Result<SyncStands> {
+        let store = self.store();
+        let peers = store.peers()?.into_iter().map(|peer| (peer.node_id, peer.last_success, peer.last_error)).collect();
+        Ok(SyncStands { connected: store.local_value(CONNECTED)?, peers })
+    }
+
     /// This device's identity among the paired, or none where there is no Iroh endpoint.
     fn this_device(&self) -> Result<Option<NodeId>> {
         #[cfg(feature = "sync")]

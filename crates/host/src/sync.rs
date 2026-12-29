@@ -29,8 +29,8 @@
 use std::fs::File;
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use std::path::Path;
-use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::collections::BTreeSet;
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use std::sync::{Mutex, Weak};
 use std::time::Duration;
@@ -44,6 +44,7 @@ use lumenna_sync::pairing::{Code, Typed};
 use lumenna_sync::{SharedStore, SyncError};
 use n0_future::time::Instant;
 
+use crate::devices::CONNECTED;
 use crate::error::{LumennaError, Result};
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use crate::types::LinkSynced;
@@ -77,10 +78,36 @@ fn slept(ran: Duration, passed: jiff::SignedDuration) -> bool {
     Duration::try_from(passed).is_ok_and(|passed| passed.saturating_sub(ran) > SLEPT)
 }
 
-/// The local value naming the devices connected now, a line each: whoever holds the endpoint keeps
-/// it there for every process that lists them. It is taken away as syncing stops; one a crash left is
-/// told by nobody holding the endpoint.
-const CONNECTED: &str = "connected";
+/// The local value holding the fingerprint of the pairing token that has served this device
+/// ([`Lumenna::pair_by_token`]).
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+const TOKEN_USED: &str = "pairing token used";
+
+/// How a pairing meets the other device.
+enum Way {
+    /// As a person chose.
+    By(PairBy),
+    /// Waiting for one with this token.
+    #[cfg_attr(all(target_family = "wasm", target_os = "unknown"), expect(dead_code, reason = "somebody is always at a browser"))]
+    Token(Code),
+}
+
+impl From<PairBy> for Way {
+    fn from(by: PairBy) -> Self {
+        Self::By(by)
+    }
+}
+
+/// A new pairing token: put on a device with nobody at it before it is first started, and given to
+/// another in place of a code.
+///
+/// # Errors
+///
+/// If there is no randomness to be had.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+pub fn pairing_token() -> Result<String> {
+    Ok(Code::token()?.to_string())
+}
 
 /// The sync crate's network for a client's reach.
 fn network(reach: Reach) -> Network {
@@ -148,6 +175,12 @@ impl PairingAnswers {
     /// Gives the pairing up, if both people have not said yes by now.
     pub fn give_up(&self) {
         self.0.send_modify(|now| now.given_up = true);
+    }
+
+    /// Whether it was given up.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    fn gave_up(&self) -> bool {
+        self.0.borrow().given_up
     }
 
     /// Asks a new question, and says its number.
@@ -337,6 +370,59 @@ impl Lumenna {
         runtime()?.block_on(self.pair_async(by, reach, name, platform, answers, tell))
     }
 
+    /// Pairs this device, which nobody is at, with one that is given `token` ([`pairing_token`]) in
+    /// place of a code, waiting until that happens: the token stands in place of the words, on both.
+    /// `None` where it is not for this device any more: it has served it once, or the device is paired
+    /// already, so that one unpaired since stays so, whoever reads the file the token is in. And `None`
+    /// once given up ([`PairingAnswers::give_up`]).
+    ///
+    /// `failed` hears why each try came to nothing, where another comes after.
+    ///
+    /// # Errors
+    ///
+    /// If `token` is not one, or the store cannot be read or written.
+    pub fn pair_by_token(
+        &self,
+        token: &str,
+        reach: Reach,
+        (name, platform): (String, String),
+        answers: &PairingAnswers,
+        mut failed: impl FnMut(&str),
+    ) -> Result<Option<PairedWith>> {
+        let Some(Typed::Code(code)) = Code::read(token).filter(|read| matches!(read, Typed::Code(code) if code.is_token())) else {
+            return Err(LumennaError::new("that is not a pairing token"));
+        };
+        let used = code.fingerprint();
+        if self.store().local_value(TOKEN_USED)?.as_deref() == Some(&used[..]) {
+            return Ok(None);
+        }
+        let mut said = None;
+        while self.devices()?.devices.iter().all(|device| device.this_device) {
+            let way = Way::Token(code.clone());
+            let me = (name.clone(), platform.clone());
+            // Opened again each time, since the network may have changed under it.
+            let paired = runtime()?.block_on(self.pair_waiting(PAIR_WAIT, way, network(reach), me, answers, |_| {}));
+            match paired {
+                Ok(paired) => {
+                    self.store().set_local_value(TOKEN_USED, &used)?;
+                    return Ok(Some(paired));
+                }
+                Err(_) if answers.gave_up() => return Ok(None),
+                Err(error) => {
+                    let why = error.message().to_owned();
+                    if said.as_ref() != Some(&why) {
+                        failed(&why);
+                        said = Some(why);
+                    }
+                    // One that failed at once, with no network, is not tried without end.
+                    std::thread::sleep(FIRST_RETRY);
+                }
+            }
+        }
+        self.store().set_local_value(TOKEN_USED, &used)?;
+        Ok(None)
+    }
+
     /// Syncs with every paired device now.
     ///
     /// The round runs on this store's [`SyncService`] if one is running, and otherwise on an
@@ -454,7 +540,7 @@ impl Lumenna {
         answers: &PairingAnswers,
         tell: impl FnMut(PairingStep),
     ) -> Result<PairedWith> {
-        self.pair_waiting(PAIR_WAIT, by, network(reach), (name, platform), answers, tell).await
+        self.pair_waiting(PAIR_WAIT, by.into(), network(reach), (name, platform), answers, tell).await
     }
 
     /// [`pair_async`](Self::pair_async), each thing waited for given up after `wait`: ten minutes, but
@@ -462,7 +548,7 @@ impl Lumenna {
     async fn pair_waiting(
         &self,
         wait: Duration,
-        by: PairBy,
+        by: Way,
         network: Network,
         (name, platform): (String, String),
         answers: &PairingAnswers,
@@ -470,7 +556,7 @@ impl Lumenna {
     ) -> Result<PairedWith> {
         let cancelled = || SyncError::NotPaired("pairing was cancelled".to_owned());
         let code = match &by {
-            PairBy::Join(typed) => match Code::read(typed) {
+            Way::By(PairBy::Join(typed)) => match Code::read(typed) {
                 Some(Typed::Code(code)) => Some(code),
                 Some(Typed::Older(id)) => tokio::select! {
                     never = Invitation::older(network, id) => match never? {},
@@ -482,19 +568,24 @@ impl Lumenna {
                     )));
                 }
             },
-            PairBy::Find | PairBy::Wait => None,
+            Way::Token(code) => Some(code.clone()),
+            Way::By(PairBy::Find | PairBy::Wait) => None,
         };
+        let joins = matches!(by, Way::By(PairBy::Join(_)));
         let store = self.shared();
         let me = this_node(&store)?;
         let known = repaired(&mut self.store()).devices.get(&me).map(|d| d.name.clone());
         let me = identity(&store, &known.unwrap_or(name), &platform)?;
 
         let session = match (&by, code) {
+            (Way::Token(_), Some(token)) => Invitation::wait_with(network, token).await?,
             (_, Some(code)) => Invitation::join(network, code).await?,
-            (PairBy::Find, None) => Invitation::look().await?,
+            (Way::By(PairBy::Find), None) => Invitation::look().await?,
             _ => Invitation::wait(network).await?,
         };
-        if let Some(code) = session.code() {
+        if let Some(code) = session.code()
+            && !session.by_token()
+        {
             tell(PairingStep::Code(code));
         }
         let late = |what: &str| SyncError::NotPaired(format!("{what} in ten minutes"));
@@ -511,15 +602,20 @@ impl Lumenna {
                 });
                 let met = n0_future::time::timeout(until.saturating_duration_since(Instant::now()), meeting).await;
                 let mut met = met.map_err(|_| late("no other device turned up"))??;
-                let number = answers.ask();
-                tell(PairingStep::Words { number, words: met.words.clone() });
-                let answer = tokio::select! {
-                    matched = answers.answered() => Ok(matched),
-                    // Said no there first, or gone: nothing is left to compare with.
-                    why = session.ended(&met) => Err(why),
-                    () = n0_future::time::sleep(wait) => return Err(late("nobody said here whether the words match")),
+                let answer = if session.by_token() {
+                    Ok(true)
+                } else {
+                    let number = answers.ask();
+                    tell(PairingStep::Words { number, words: met.words.clone() });
+                    let answer = tokio::select! {
+                        matched = answers.answered() => Ok(matched),
+                        // Said no there first, or gone: nothing is left to compare with.
+                        why = session.ended(&met) => Err(why),
+                        () = n0_future::time::sleep(wait) => return Err(late("nobody said here whether the words match")),
+                    };
+                    answers.take_back();
+                    answer
                 };
-                answers.take_back();
                 if answer.is_ok() {
                     until = Instant::now() + wait;
                 }
@@ -529,7 +625,7 @@ impl Lumenna {
                         .map_err(|_| late("the other device did not answer"))?,
                     Ok(false) => {
                         session.refuse(met);
-                        if matches!(by, PairBy::Join(_)) {
+                        if joins {
                             return Err(SyncError::NotPaired("you said the words did not match, so nothing was paired".to_owned()));
                         }
                         tell(PairingStep::Note(PairingNote::Refused));
@@ -541,7 +637,7 @@ impl Lumenna {
                 // costs the person's own device nothing.
                 match agreed {
                     Ok(peer) => return Ok((met, peer)),
-                    Err(error @ (SyncError::NotPaired(_) | SyncError::Protocol(_))) if !matches!(by, PairBy::Join(_)) => {
+                    Err(error @ (SyncError::NotPaired(_) | SyncError::Protocol(_))) if !joins => {
                         tell(PairingStep::Note(PairingNote::Again(error.to_string())));
                     }
                     Err(error) => return Err(error),
@@ -1160,7 +1256,7 @@ mod tests {
         let (tell, mut asked) = tokio::sync::mpsc::unbounded_channel();
         let pairing = lumenna.pair_waiting(
             Duration::from_secs(10),
-            PairBy::Wait,
+            Way::By(PairBy::Wait),
             Network::LocalOnly,
             ("mine".to_owned(), "test".to_owned()),
             &answers,

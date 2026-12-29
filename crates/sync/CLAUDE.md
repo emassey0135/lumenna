@@ -32,13 +32,20 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
 - **Which devices can be reached now is whether a connection is open** (`Node::connected`), which the
   loop keeps in the store's local values (`CONNECTED`) for every process that lists devices, and says
   as it changes: "connected now", "not connected now". It means nothing while nobody holds the
-  endpoint, as after a crash. `Device::last_seen` is written at pairing and never again.
+  endpoint, as after a crash. A screen of the devices is told of it, whoever holds the endpoint, by
+  comparing `Lumenna::syncing_stands` at each tick (`crates/bridge`), since no document moves with
+  it. `Device::last_seen` is written at pairing and never again.
 - **A session is timed by silence, not by length** (`moving.rs`): given up once no byte has
   moved either way for its limit, so a device catching up on months over a slow relay finishes.
   Reaching a device is bounded as a whole.
 - **Pairing never uses the device key.** It runs on a key of that one pairing, so it needs no
   daemon and no IPC; device keys are exchanged only after the words are confirmed. The exchange
   is written out below.
+- **A token stands in place of the words, for a device nobody is at** (`Code::token`,
+  `Lumenna::pair_by_token`): a code twice as long, made ahead (`lum pair --new-token`), put in a file
+  the headless daemon reads (`lum sync-daemon --pair-token-file`) and given to any app or `lum pair` as
+  a code is. Both ends of the connection prove they have it, so there are no words. It works once, and
+  only on a device paired with none, so a file left behind never lets back in one unpaired since.
 - **The words** come from the connection's TLS exporter secret plus a commit-then-reveal
   nonce exchange: three PGP words. Without the commitment, 24 bits could be ground offline.
 - **One endpoint per device**, decided by an advisory lock on `<profile>/sync.lock`. A

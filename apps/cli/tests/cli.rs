@@ -894,6 +894,29 @@ fn an_unpaired_device_says_so_everywhere() {
     assert!(lum.fails(&["pair", "not-a-code"]).contains("is not a pairing code"));
 }
 
+#[test]
+fn a_daemon_nobody_is_at_pairs_once_by_the_token_in_its_file_with_no_words_to_compare() {
+    let (headless, desk) = (Lum::new(), Lum::new());
+    let token = desk.ok(&["pair", "--new-token"]);
+    let file = headless.path().join("token");
+    std::fs::write(&file, &token).unwrap();
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_lum"))
+        .args(["sync-daemon", "--local-only"])
+        .env("LUMENNA_PAIR_TOKEN_FILE", &file)
+        .env("LUMENNA_PROFILE", headless.path())
+        .env("LUMENNA_BACKUP_DIR", headless.path().join("backups"))
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    headless.ok(&["task", "add", "written with nobody there"]);
+    // Until the daemon's session is heard.
+    let paired = (0..5).any(|_| desk.run(&["pair", token.trim(), "--local-only"]).ok);
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    assert!(paired);
+    assert!(desk.ok(&["task", "list"]).contains("written with nobody there"));
+}
+
 #[cfg(unix)]
 #[test]
 fn the_daemon_serves_the_command_surface_and_takes_sync_requests_on_its_socket() {

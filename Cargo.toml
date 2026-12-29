@@ -27,7 +27,7 @@ package_id = "dev.emassey0135.lumenna"
 automerge = "0.12"
 anstream = "1"
 anstyle = "1"
-clap = { version = "4", features = ["derive", "wrap_help"] }
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
 directories = "6"
 serde = { version = "1", features = ["derive"] }
