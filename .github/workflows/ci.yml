@@ -25,9 +25,9 @@ on:
   # does the release workflow, which nothing here runs: a change to it alone held a Mac for
   # master's full suites while every branch waited.
   push:
-    paths-ignore: ["**/CLAUDE.md", "AGENTS.md", "**/README.md", "ROADMAP.md", ".github/workflows/release.yml"]
+    paths-ignore: ["**/CLAUDE.md", "AGENTS.md", "**/README.md", "ROADMAP.md", ".github/workflows/release*.yml"]
   pull_request:
-    paths-ignore: ["**/CLAUDE.md", "AGENTS.md", "**/README.md", "ROADMAP.md", ".github/workflows/release.yml"]
+    paths-ignore: ["**/CLAUDE.md", "AGENTS.md", "**/README.md", "ROADMAP.md", ".github/workflows/release*.yml"]
   # A run asked for tests everything (`changes`).
   workflow_dispatch:
   # Each night, everything, on master, at 2:23 in the morning US Central (3:23 in summer). Not on

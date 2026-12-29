@@ -1,7 +1,7 @@
 # Release builds of every app, unsigned, kept as artifacts: what only a release build shows
 # (R8's shrinking, fat LTO, a statically linked core, the ARM64 Windows build) is found as it
 # is made rather than at publishing, and these are what packaging and publishing build on.
-# Signing, packages and the stores come later (ROADMAP.md, Before others use it).
+# Signing, packages and the stores come later (ROADMAP.md, Before the beta).
 #
 # Apart from CI (ci.yml), which tests every push: whole-program builds take long, and the Apple
 # ones hold a Mac, so these run each night on master, on a version tag, and when asked.

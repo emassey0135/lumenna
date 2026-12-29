@@ -7,112 +7,55 @@ beside what they still lack.
 
 Every client gets every feature. A platform may get it later, never a smaller version of it.
 
-The order, and why:
+The order (decided 2026-12-28): what other things rest on first, then what rests on it, and the
+easier before the harder. A change that reaches every app is made in all of them at once, so
+what touches the same forms and rows is grouped.
 
-1. **Safeguards**: what CI still lacks, with packaging.
-2. **Reminders**: what waits on hooks and on the encrypted store.
-3. **Smaller gaps**, between the larger pieces.
-4. **The watches**: what only a real watch can show.
-5. **Integrations**, once reminders and the planner exist for them to expose.
-6. **The timeline and calendars**: the day drawn to scale, and weeks, months and years.
-7. **Before others use it**: packaging, the manual, a relay of our own, installing the web client.
-8. **The encrypted store and accounts**, which the web's reminders and syncing alone wait on.
-9. **Only when needed**: performance and network extras.
-10. **After the first public release**: a trial of the shells as a library for other apps.
+1. **Foundations**: what blocks lack, records that come from elsewhere, and one place for sign-ins.
+2. **Small features**, each a thin adapter over what is there.
+3. **Calendars and views**: calendars read, then weeks, months and the timeline.
+4. **Larger features that need no server**: hooks, several windows, the app inside an assistant.
+5. **Servers**: a relay of our own, `lum mcp` at a public address, and the encrypted store.
+6. **Two-way connections**: calendars, then the tools employers use.
+7. **Before the beta**: a full review, the manual, packages, and what only a hand can check.
+8. **The beta and the release.**
 
-## 1. Safeguards
+Everything through 6 that is possible without waiting on another company's approval is built before
+the beta, so that the beta tests it. **Alongside all of it**, since they take others' time and not
+ours: the store accounts and their verification, the domain, and signing (Packaging, under 7).
+TestFlight builds, good for 90 days each, serve for trying the Apple apps meanwhile.
 
-- **Signing and publishing** from the release builds (`release.yml`), under Packaging (Before
-  others use it).
+## 1. Foundations
 
-## 2. Reminders and time events
+- **What a calendar has that blocks lack**, none of it needing a server. First, since builds of
+  different versions sync for good, and one from before these cannot show them as they are:
+  - All-day blocks, and blocks over several days: a day or days with no start or end, taking
+    no time on the timeline, listed before the day's timed blocks as calendars show all-day
+    events. One can hold sittings as any block does, which is "today, any time" (what a list
+    of the day's own, such as To Do's My Day, would be), so a task is never given a day of its
+    own beside its start date, due date and sittings. Plan the Day weighs one against the
+    day's free time outside its timed blocks, or a length the person gives it.
+  - A location, opened in the platform's maps.
+  - Travel time before a block, kept free as a buffer the planner respects, with a reminder to
+    leave at the block's start less its travel time. Always entered by the person, never worked
+    out from a route: it varies too widely with how they go (driving, walking, a bus, a ride
+    they book) and how well they know the way, and a route planner's walking time is often too
+    short for someone walking with a cane, so for a blind person a guess is worse than none.
+    The form may offer the times entered before for the same place.
+  - A meeting link, opened rather than hosted.
+- **Records that come from somewhere else**, through `ExternalRef` (EventKit, CalDAV, Exchange, an
+  ICS address), which exists in the model only. What every calendar, import and employer's tool
+  rests on: a record keyed by its source's identifier, so two devices fetching the same thing make
+  one; what the source owns written through `put` against the version last fetched, so the
+  person's own fields are never touched; and read-only enforced on edit, where the source is not
+  written back.
+- **One place for sign-ins, tokens and private addresses**, on each device and never synced: the
+  platform's own keychain where it has one. A token a person copies (Todoist), a secret address
+  (Canvas), and signing in through the browser (PKCE, for an app that cannot keep a secret) with its
+  renewal, so that no import or calendar brings its own.
 
-- **Hooks' time events on the same scheduler**, once hooks exist (Integrations). The
-  planner's overrun warning already runs on it.
-- **The web's reminders** wait on the encrypted store (below); today one open tab delivers.
+## 2. Small features
 
-## 3. Smaller gaps
-
-A day or less each, for between the larger pieces, except the first.
-
-- **More than one window**, each with a place of its own: the Crux app already holds screens
-  (`Event::On(screen, event)`, `Views::screen`, `App::send_on`, `close_screen`), each with its
-  own place, row in hand, folding, filter and question, and Emacs uses a screen per buffer; every
-  native shell still uses screen 0 alone. A New Window command on the Mac, Windows and GTK; the
-  iPad's and the Mac's scenes (and a place opened in a new window from its context menu);
-  Android's multi-window and a phone's split screen where it allows. Not the web client: one tab
-  owns the store (a Web Lock), so a second tab is a Crux app of its own with no store to show. What a screen announces goes to its own window's live region; what the device
-  holds alike (the store, the clock, reminders) is already shared between screens.
-
-### Completion
-
-- **BTSpeak**: Control-L (dots 7-8 with L) inside the input dialog completes at the cursor,
-  through the dialog's own `hotkeys` (no subclass needed); no dialog or device key claims it.
-  Tested against the stub only: try it on the device, in computer and in literary braille.
-
-### Each app
-
-- **iPad**, found by its UI tests:
-  - In the simulator, the first tap on a button of an alert with an untouched text field
-    only ends editing (Skip when assigning a task). Try it on a real iPad; VoiceOver, which
-    activates rather than taps, is not affected.
-  - ⌘F never reaches the app in the simulator; try it on a real iPad too.
-  - On the 11-inch iPad simulator in portrait, the first ⌘, after launch opens the system's
-    Settings app instead of ours (the menu bar does replace that item); try a real iPad.
-  - Since the lists became SwiftUI, a test under load (CI, or three simulators at once) now
-    and then tapped a sidebar place a second after showing the sidebar, and the app never said
-    its animations were done: every step after waited a minute. The app was idle (a spindump
-    showed no work). UI tests now launch with animations off (`LUMENNA_NO_ANIMATIONS`), and the
-    first full run after had no stall; what was left animating was never found, and is worth
-    finding if anyone sees the sidebar misbehave.
-- **Android**: pairing on the local network untried on a real phone (the emulator's NAT
-  passes no multicast): `LumennaTest#pairingOnTheLocalNetworkNeedsNoCode` with
-  `INSTRUMENT_ARGS="PAIR_LOCAL=1"` beside a `lum pair` on the same network. The keyboard
-  commands and the wide layout are tested in the emulator, not yet with TalkBack and a real
-  keyboard.
-- **GTK**: "expanded" said twice on first focus of a row with subtasks; the shortcuts' X11 grab
-  unchecked with Orca under a real X11 window manager.
-- **Braille apart from speech on Windows**, only if braille users there ask: only through JAWS
-  scripts or an NVDA add-on, since UI Automation gives a control one name.
-- **Screen readers not yet tried by a person**: JAWS, Narrator, ChromeVox, Emacspeak and
-  speechd-el. NVDA (Windows and the web), Orca, VoiceOver on the Mac and iPhone, TalkBack,
-  Emacsvox and the BTSpeak have been.
-
-## 4. The watches and the braille devices
-
-- **watchOS**, in this order:
-  - **On a real watch**: TN3135 is not enforced in the simulator, nor is memory, and
-    Automerge loads whole documents.
-  - **Later, if it matters**: syncing far from the phone through a relay of our own that the
-    watch polls over plain HTTPS, the one networking watchOS allows.
-- **Wear OS**, on a real watch: rotary scrolling with TalkBack, and pairing over the network.
-- **Toolchain**: unpinned.
-- **The Orbit Speak and the Orbit Player**, tried by hand: CI has no Orbit, and all of it rests
-  on unofficial behaviour that an Orbit update, or Orbit's own SDK (promised with no date), may
-  change.
-  - Syncing over Iroh on Wi-Fi.
-  - Whether DuraSpeed keeps Lumenna's background use allowed once set on its page in Android's
-    settings (DuraSpeed's own list is closed to other apps; every alarm is held back while it is off).
-  - A backup into a folder chosen once all-files access is allowed; and why the File Manager
-    lists no folders under Documents as one is chosen on the Speak.
-- **Orbit's Strata**, which has cells: its output API is unknown.
-- **The BrailleSense 7**, tried by a person at the device, since CI has none:
-  - The F-keys and routing keys, read so far only from the shell's injection.
-  - A 32-cell (H732B) or 20-cell display: measured from the service, and its line laid out again
-    once it is; tried on 40 cells alone.
-  - Syncing over Iroh on Wi-Fi.
-
-## 5. Integrations
-
-Each is a thin adapter over the command surface.
-
-- **Apple's controls, tried as a person gets them** (`apps/apple/CLAUDE.md`), on a signed build
-  and a device, since CI cannot: each added from the gallery under the core's names; the Timer
-  pressed on and off and with nothing to start (dimmed, saying why), on the store in the group
-  (the iPhone, iPad, App Store edition and watch) and handed to the app in the direct download;
-  New Task opening quick add on each, from a cold start too; the complication on a face opening
-  quick add; a press on the watch reaching the phone once the watch app next runs; and
-  VoiceOver on each.
 - **A URL scheme**, `lumenna://`, on every platform, for Drafts, Scriptable, Keyboard Maestro,
   Alfred and any app's x-callback-url:
   - **Where:** Android's intent filter, Windows' protocol handler (the installer's and the
@@ -132,50 +75,152 @@ Each is a thin adapter over the command surface.
   - **Why a token:** x-callback-url names no caller (iOS does not say which other developer's app
     opened one), so a token is the only way to tell one apart, as Things and Bear do, and
     `x-success` sends results wherever the caller says.
-- **Gemini through App Functions**: every assistant operation is an App Function
-  (`apps/android/CLAUDE.md`), but Gemini calls only the apps in Google's early access programme
-  (a private preview with trusted testers as of May 2026). Register interest; until then a
-  function is checked by `adb shell cmd app_function`, not through Gemini.
-- **Widgets, tried as a person gets them**, since CI cannot: Apple's on a
-  signed build (the group's glance read, Mark Done in the widget on the iPhone and the App Store
-  edition, and for the direct download handed to the app through the group's `requests/`,
-  taken within a second while it runs and at its next start otherwise, a complication on a face
-  and in the Smart Stack), the Windows board drawing the cards and pressing Mark Done (`apps/windows/CLAUDE.md`),
-  and VoiceOver, TalkBack and Narrator on each.
-- **The PowerShell module, shipped** (`apps/powershell`), since it is only in the repository
-  now: the Windows installer and the MSIX putting it where PowerShell finds it (beside `lum`, which it looks for
-  first); `release.yml` keeping it as an artifact; and publishing it to the PowerShell Gallery
-  from a version tag, its `ModuleVersion` the release's.
-- **`lum mcp` without a command line**, so a person who never opens a terminal can add it: for Claude Desktop, a bundle (under Packaging); and for Claude on the web
-  and phone and Meta's Muse, which reach a server from their own cloud, an HTTPS address and
-  OAuth (a bearer token cannot be typed in there), each client approved by the person. Two
-  ways, decided, neither letting whoever runs them read the store:
-  - **Forwarded to the person's own device**, for someone with one always on: a relay at
-    `lumenna.app` gives each person an address and forwards the connection by its name, still
-    encrypted, to `lum mcp --listen` on their device, which holds the certificate and is its own
-    authorization server. The relay sees that connections happen and how much passes, never what.
-    A tunnel of their own (Tailscale Funnel) works too.
-  - **Confidential computing**, for someone with none: `lum mcp` in an attested confidential
-    VM (AMD SEV-SNP or Intel TDX, or AWS Nitro Enclaves), its memory unreadable to the operator
-    and the host, its build reproducible and its measurement published. The person's own app
-    checks the attestation before it hands the enclave the key to their store, so only that
-    published code ever reads it. It is a device that syncs like any other, and keeps nothing
-    once stopped but what syncs. Claude's or Meta's cloud cannot check the attestation itself, so
-    what protects the person is that their app did. The assistant sees what it asks for, as with
-    any cloud assistant.
+- **Capture from other apps**: an iOS and Mac share extension and an Android share target
+  that take a page's or a selection's text as a quick-add line (read back before it is added,
+  as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
+  "Only when needed".
+- **Imports from other systems**, each from what that system can actually export:
+  - **Todoist** first, through its public API and a personal API token the person copies from
+    Todoist's settings, so nothing needs registering (check the current API version when
+    building; its priority 4 is P1); its CSV backups (a ZIP of a CSV per project, completed
+    tasks left out) for someone without a token.
+  - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
+    annotations into notes, its user-defined attributes kept in the notes as `name: value`
+    rather than dropped.
+  - **OmniFocus**, from its CSV or its plain-text (TaskPaper-style) export: defer dates to the
+    start date, contexts and tags to labels, projects with their folders.
+  - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
+    and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` kept in
+    the notes), and export one, so Lumenna's tasks reach any plain-text tool and back.
+  - **VantagePM** (Aaron Linson's, for accessible project management in teams), two ways:
+    - Its CSV export imported: status (To Do, In Progress, Done, or a custom one) to done or
+      not, priority (High, Medium, Low) to P1-P3, its projects, due dates and recurrence; its
+      assignee, progress, comments and the time it logged kept in the notes, since Lumenna has
+      no team to give them to.
+    - The tasks the team's file assigns to the person, read through `ExternalRef` from its
+      Google Drive file (`accesspm-data.json`), so they are planned into blocks and done in
+      VantagePM: read-only, never written, since its sync writes the whole file back and either
+      would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
+      documented export from VantagePM is worth asking for first.
+  - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
+    would read another app's private data; revisit if Cultured Code ships one.
+- **One event block shared** as an `.ics` file, through the platform's share sheet or email:
+  every calendar (Google's, Outlook's, Apple's, Fantastical) adds it, and sent again after a
+  change, the same UID updates it there rather than adding another. An `.ics` file opened in
+  Lumenna (an invitation's attachment, any calendar file) is made an event block keyed by its
+  UID, which a later file with that UID updates.
+- **Templates for blocks** (an appointment, a class), beside the open question of templates for
+  tasks and projects.
+- **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
+  `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
+  a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM
+  runs the x64 one). It opens the default profile, the apps' own. Its "Allow changes" check box
+  reaches `lum mcp` as an environment variable (`LUMENNA_MCP_WRITES`), since the format passes a
+  setting's value but cannot add a flag only when one is set. The Mac and Windows apps' "Add to
+  Claude Desktop" makes one that runs the `lum` they ship, so it updates with the app; the
+  bundle carrying its own is for someone without the app, and updates only when reinstalled.
+- **The PowerShell module, shipped** (`apps/powershell`), since it is only in the repository now:
+  the Windows installer and the MSIX putting it where PowerShell finds it (beside `lum`, which it
+  looks for first); `release.yml` keeping it as an artifact; and publishing it to the PowerShell
+  Gallery from a version tag, its `ModuleVersion` the release's.
 
-    Call it the *enclave peer*. Being a device that is always awake, it is more than an MCP
-    server: it is the always-on peer for someone without one (section 7), the sender of
-    the web client's reminder wake-ups, at the moment each is due (section 8), and a peer every
-    device can reach to sync without two of the person's own being awake at once. It keeps its
-    copy of the store in the encrypted store, so a stopped or moved enclave loses nothing and
-    the operator still holds only ciphertext.
+## 3. Calendars and views
 
-    Alexa+ reaches either the same way, as an MCP client from Amazon's cloud, once its MCP
-    Toolkit is open to more than chosen partners (in preview for partners alone, in the United
-    States, as of July 2026). It asks a round trip under 500 ms, which the enclave meets more
-    surely than a forwarded home connection. No classic Alexa skill: Amazon's new tools are all for
-    Alexa+, where a skill is invoked directly only if Amazon picks it after an evaluation form.
+- **Calendar import**, read-only first (so the planner knows about real meetings); `lum calendar
+  add|list|rm`. In this order:
+  - Importing a whole `.ics` file (one event's opens already: 2), which Google Calendar exports
+    and which needs no API.
+  - Subscribed calendars, by their address (holidays, a team's published calendar).
+  - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
+  - CalDAV, Google and Exchange accounts, each device signing in itself. Google Calendar's API is
+    open to any project, but its scopes are sensitive: an app used by the public needs Google's
+    OAuth verification (no paid audit), and an unverified one is limited to 100 people and warns
+    them.
+- **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
+  subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
+  a personal token (as good as the password, and some schools forbid putting one in an app)
+  or a developer key from each school. What Canvas writes (`app/models/calendar_event.rb`):
+  - Each entry's UID names its kind: `event-assignment-<id>`, `event-assignment-override-<id>`
+    (a date of its own for some students) and `event-sub-assignment-<id>` are assignments, made
+    tasks with a due date and time; `event-calendar-event-<id>` is an event, made an event block
+    (anchored, taking no tasks), all-day where Canvas writes a date alone. Any other feed's
+    entries go by the standard: a `VTODO` is a task, a `VEVENT` an event block.
+  - Each title ends in its course's code (`Lab report 3 [BIOS 101]`): cut from the title, it
+    names a project made the first time it is seen, which the person may rename.
+  - Times come in UTC.
+
+  Each record is keyed by its UID (`ExternalRef`), so two devices fetching the feed at once
+  make one task. Canvas owns only what it says (an assignment's title and due date, an event's
+  time), which a fetch updates through `put` with the version last fetched as `before`; the
+  person's own fields (priority, estimate, sittings, notes, energy, labels) are never touched,
+  and an imported event block is read-only. Done is the person's: the feed says nothing of
+  submissions, and a fetch never undoes it. The feed keeps only 30 days back, so an entry gone
+  from the past is left alone, and one gone from the future goes to the trash, never erased.
+  The address is a secret, kept as a credential and shown only in its own setting. Moodle has
+  a calendar export of the same kind; Blackboard and D2L Brightspace are unchecked.
+- **Birthdays and anniversaries** from the platform's own contacts, as a read-only calendar of
+  all-day events, where the platform keeps contacts (Apple's, Android's, GNOME's through
+  Evolution's address book).
+- **Sets of calendars**, shown or hidden together, as filters over blocks and imported events.
+- **Week, month, quarter and year views**, with week numbers where the person turns them on
+  (counted from the `week_start` setting): listings of days, each row the core's summary of a day
+  ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved
+  through by day, week and month in words. A platform that draws grids draws one, each cell
+  one stop saying its row; a screen reader is read the listing, as an agenda, which is what
+  blind users of Google Calendar and Thunderbird are pointed to.
+- **A visual, proportional timeline** on every platform, Tiimo or Structured style: the day
+  drawn to scale beside the list every day view is now, perhaps the most valuable addition for
+  people with ADHD. A second way to see the day, never in place of the list: a screen reader
+  and the keyboard move through the same rows either way. The layout is the core's, as
+  records (where each block starts and ends as a share of the day, lanes beside each other
+  where blocks overlap, the line for now), so a platform only draws it: SwiftUI's and Compose's
+  own layouts or a canvas, CSS positioning on the web, a custom GTK 4 widget, a Direct2D window
+  on Windows (which already draws emoji with it), a watch's narrow bar, and in Emacs a text
+  timeline of a line per quarter or half hour. A block is moved and resized on it by pointer
+  as well, which is the same Move and Length the keyboard's actions are.
+- **Printing** a day, a week or a month, in print and as a braille-ready file.
+- **Invitations** themselves (attendees, accepting and declining, an organiser's calendar
+  collecting the answers: iTIP, by email as iMIP) are two-way calendar sync's (6),
+  since they need the person's calendar account. Until then an invitation is accepted in
+  the account's own app, and read-only import shows it beside the blocks.
+
+Calendar export stays decided against: Lumenna's blocks are not mirrored onto a calendar.
+What goes out is one meeting the person shares, or an event block they write through
+two-way sync to a calendar they chose.
+
+## 4. Larger features that need no server
+
+- **Hooks**, `lum hook add|list|test|rm`:
+  - **Reactive, never interceptive**: a change can arrive already committed from an
+    unreachable device, and convergence cannot be vetoed. Hooks fire after a change is
+    durable, see before and after, may make further changes, and cannot report failure to
+    the person who made the change (log it; show it in sync status).
+  - Change events: task created, completed, uncompleted, updated, deleted; assignment
+    created, removed; timer started, stopped; block edited. Time events, from the scheduler:
+    block started, ended, upcoming(offset); day start, end; task due. A time event past its
+    hook's maximum lateness (a few minutes by default) is dropped and logged: Do Not Disturb
+    40 minutes late is wrong.
+  - `Hook { event, filter, action, max_lateness_secs }`, the filter in the filter language.
+  - **Local only, never synced**: a hook running `ssh` belongs to one machine, and synced
+    hooks would be remote code execution for anyone who can write the document. On one
+    machine only the sync-lock holder runs them.
+  - The event is JSON on stdin in `lum --json`'s shape, common fields in the environment.
+    argv is run directly, without a shell unless asked. Windows: `pwsh -NoProfile
+    -ExecutionPolicy Bypass -File` (without Bypass, unsigned scripts fail silently).
+    Android: a broadcast, `com.lumenna.EVENT`, for Tasker and the like.
+  - With nothing resident, hooks run late over the backlog; there is no ordering across
+    devices; an always-on peer is the best host.
+  - The time events run on the scheduler reminders use, where the planner's overrun warning runs
+    already.
+- **More than one window**, each with a place of its own: the Crux app already holds screens
+  (`Event::On(screen, event)`, `Views::screen`, `App::send_on`, `close_screen`), each with its own
+  place, row in hand, folding, filter and question, and Emacs uses a screen per buffer; every
+  native shell still uses screen 0 alone. A New Window command on the Mac, Windows and GTK; the
+  iPad's and the Mac's scenes (and a place opened in a new window from its context menu);
+  Android's multi-window and a phone's split screen where it allows. Not the web client: one tab
+  owns the store (a Web Lock), so a second tab is a Crux app of its own with no store to show.
+  What a screen announces goes to its own window's live region; what the device holds alike (the
+  store, the clock, reminders) is already shared between screens.
 - **MCP Apps** (the extension, official since January 2026; Claude and ChatGPT draw them): the
   whole app inside the assistant's conversation, so a person who asked for today sees the day
   and acts on it there. Decided:
@@ -202,325 +247,35 @@ Each is a thin adapter over the command surface.
   screen's turn when shown and on a slow timer. Through cloud MCP every event crosses the
   assistant's cloud, so moving through a list stays in the page and only a write or a new
   place makes a round trip.
-- **Hooks**, `lum hook add|list|test|rm`:
-  - **Reactive, never interceptive**: a change can arrive already committed from an
-    unreachable device, and convergence cannot be vetoed. Hooks fire after a change is
-    durable, see before and after, may make further changes, and cannot report failure to
-    the person who made the change (log it; show it in sync status).
-  - Change events: task created, completed, uncompleted, updated, deleted; assignment
-    created, removed; timer started, stopped; block edited. Time events, from the scheduler:
-    block started, ended, upcoming(offset); day start, end; task due. A time event past its
-    hook's maximum lateness (a few minutes by default) is dropped and logged: Do Not Disturb
-    40 minutes late is wrong.
-  - `Hook { event, filter, action, max_lateness_secs }`, the filter in the filter language.
-  - **Local only, never synced**: a hook running `ssh` belongs to one machine, and synced
-    hooks would be remote code execution for anyone who can write the document. On one
-    machine only the sync-lock holder runs them.
-  - The event is JSON on stdin in `lum --json`'s shape, common fields in the environment.
-    argv is run directly, without a shell unless asked. Windows: `pwsh -NoProfile
-    -ExecutionPolicy Bypass -File` (without Bypass, unsigned scripts fail silently).
-    Android: a broadcast, `com.lumenna.EVENT`, for Tasker and the like.
-  - With nothing resident, hooks run late over the backlog; there is no ordering across
-    devices; an always-on peer is the best host.
-- **Calendar import**, read-only first (so the planner knows about real meetings), through
-  `ExternalRef` (EventKit, CalDAV, Exchange, ICS URL), which exists in the model only; `lum
-  calendar add|list|rm`. Read-only must be enforced on edit. Importing an `.ics` file first,
-  which Google Calendar exports and which needs no API. Google Calendar's API is open to any
-  project, but its scopes are sensitive: an app used by the public needs Google's OAuth
-  verification (no paid audit), and an unverified one is limited to 100 people and warns them.
-  PKCE serves a desktop app that cannot keep a secret.
-- **Two-way calendar sync**, after read-only import, on the same accounts: the person's events
-  edited in Lumenna and written back, invitations accepted or declined, and an event block made
-  in Lumenna written to a calendar the person chooses (never every block: calendar export stays
-  decided against). What makes it a project of its own:
-  - **Where the platform syncs, it is the platform's**: EventKit on Apple's devices and Android's
-    calendar provider hand over every account the device already has, protocol, sign-in and
-    invitations included, so those come first. Elsewhere (Windows, GTK, `lum`) each account is
-    three protocols: CalDAV with its scheduling extension (iCloud, Fastmail, Nextcloud), Google
-    Calendar's API and Microsoft Graph, each with its own sign-in (Google's verification above;
-    Microsoft's app registration, which some organisations' administrators must approve).
-  - **Two sources of truth**: the server keeps whole events, last writer winning by ETag, where
-    Lumenna merges field by field. Every device of the person's could talk to the server, so
-    each event is keyed by its UID and the occurrence it changes (`RECURRENCE-ID`), and what a
-    device fetched is written with `put` against the version it fetched before, so two devices
-    syncing at once agree; a server's refusal of a stale ETag is fetched again, never forced.
-  - **Repetition**: an RRULE with exceptions and changed occurrences maps onto a series and
-    its `BlockException`s, but "this and later ones" splits a series in two, time zones and
-    all-day dates must round-trip exactly, and Graph's repetition cannot say every RRULE, so
-    one it cannot is kept read-only and said so.
-  - **Fields each side lacks**: what Lumenna has (kind, accepting tasks, the task filter,
-    energy then, sittings) stays Lumenna's, or rides in the server's own extension fields;
-    what the server has and Lumenna does not (attendees, organiser, alarms, conference data,
-    attachments, free or busy, tentative) is kept untouched and written back as it came, as
-    Lumenna never drops what it cannot read.
-  - **Invitations**: an event the person does not organise is only answered, never changed; one
-    they organise sends its updates through the server (Google's and Graph's own, CalDAV's
-    scheduling extension), not through Lumenna.
-  - **Knowing what changed**: sync tokens (Google's, Graph's delta, CalDAV's `sync-collection`),
-    over a window of time (the past month and the year ahead) rather than every event ever.
-    Polled at first; once the encrypted store exists, it is the public address Google's watch
-    channels and Graph's change notifications call (answering Graph's validation, the device
-    renewing Graph's subscriptions, which last about three days), passing each on as a wake-up
-    with no content. Neither carries an event, only that a calendar changed, which the store
-    learns of its own syncing anyway. CalDAV has no push of its own, so it stays polled.
-  - **Verification**, the one step that is not implementation. Google: Calendar's scopes are
-    sensitive, not restricted, so no paid security assessment, only Google's review (3 to 5
-    working days, as it says): `lumenna.app` verified as ours, a homepage and a privacy policy
-    on it, each scope's need explained, and an unlisted video of the sign-in and of what each
-    scope is used for; and again whenever a scope is added. Microsoft: an app registration,
-    and publisher verification (free, through a Partner Center account whose email is on
-    `lumenna.app`), without which most organisations' people cannot consent to it themselves.
-    That account is a business's: Partner Center verifies a legally registered business from
-    its formation documents, and Microsoft documents no path for an individual, so work and
-    school accounts wait on Lumenna having one; a personal Microsoft account (Outlook.com)
-    consents to an unverified app, and an organisation's administrator can approve one for
-    everyone there. An organisation that blocks outside apps blocks Lumenna too, as it would
-    any.
-  - Undo of a synced change writes the other side back to the server like any edit; erasing
-    permanently erases Lumenna's copy and offers to delete the server's.
-- **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
-  subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
-  a personal token (as good as the password, and some schools forbid putting one in an app)
-  or a developer key from each school. What Canvas writes (`app/models/calendar_event.rb`):
-  - Each entry's UID names its kind: `event-assignment-<id>`, `event-assignment-override-<id>`
-    (a date of its own for some students) and `event-sub-assignment-<id>` are assignments, made
-    tasks with a due date and time; `event-calendar-event-<id>` is an event, made an event block
-    (anchored, taking no tasks), all-day where Canvas writes a date alone. Any other feed's
-    entries go by the standard: a `VTODO` is a task, a `VEVENT` an event block.
-  - Each title ends in its course's code (`Lab report 3 [BIOS 101]`): cut from the title, it
-    names a project made the first time it is seen, which the person may rename.
-  - Times come in UTC.
 
-  Each record is keyed by its UID (`ExternalRef`), so two devices fetching the feed at once
-  make one task. Canvas owns only what it says (an assignment's title and due date, an event's
-  time), which a fetch updates through `put` with the version last fetched as `before`; the
-  person's own fields (priority, estimate, sittings, notes, energy, labels) are never touched,
-  and an imported event block is read-only. Done is the person's: the feed says nothing of
-  submissions, and a fetch never undoes it. The feed keeps only 30 days back, so an entry gone
-  from the past is left alone, and one gone from the future goes to the trash, never erased.
-  The address is a secret, kept as a credential and shown only in its own setting. Moodle has
-  a calendar export of the same kind; Blackboard and D2L Brightspace are unchecked.
-- **Imports from other systems**, each from what that system can actually export:
-  - **Todoist** first, through its public API and a personal API token the person copies from
-    Todoist's settings, so nothing needs registering (check the current API version when
-    building; its priority 4 is P1); its CSV backups (a ZIP of a CSV per project, completed
-    tasks left out) for someone without a token.
-  - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
-    annotations into notes, its user-defined attributes kept in the notes as `name: value`
-    rather than dropped.
-  - **OmniFocus**, from its CSV or its plain-text (TaskPaper-style) export: defer dates to the
-    start date, contexts and tags to labels, projects with their folders.
-  - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
-    and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` kept in
-    the notes), and export one, so Lumenna's tasks reach any plain-text tool and back.
-  - **VantagePM** (Aaron Linson's, for accessible project management in teams), two ways:
-    - Its CSV export imported: status (To Do, In Progress, Done, or a custom one) to done or
-      not, priority (High, Medium, Low) to P1-P3, its projects, due dates and recurrence; its
-      assignee, progress, comments and the time it logged kept in the notes, since Lumenna has
-      no team to give them to.
-    - The tasks the team's file assigns to the person, read through `ExternalRef` from its
-      Google Drive file (`accesspm-data.json`), so they are planned into blocks and done in
-      VantagePM: read-only, never written, since its sync writes the whole file back and either
-      would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
-      documented export from VantagePM is worth asking for first.
-  - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
-    would read another app's private data; revisit if Cultured Code ships one.
-- **Two-way with the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
-  which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
-  chose, and its accessibility is the trouble, so this reaches more people than any team tool
-  of Lumenna's would: the tasks assigned to the person come in and are planned into blocks, and
-  done, or a status the tool has, goes back. Only what the tool owns is written back; Lumenna's
-  own fields (estimate, sittings, energy) stay Lumenna's. Each through its own API and the
-  person's own sign-in (OAuth, or a token where the tool gives one), from the device that
-  holds the sign-in; a record keyed by the tool's identifier, so devices agree.
-- **Capture from other apps**: an iOS and Mac share extension and an Android share target
-  that take a page's or a selection's text as a quick-add line (read back before it is added,
-  as quick add always is), and Windows' share target for the MSIX. Email to a task stays under
-  "Only when needed".
+## 5. Servers
 
-## 6. The timeline and calendars
+All of it is made to run on one small server (the site and the web client on Cloudflare Pages, free),
+and none of it can read anyone's tasks.
 
-- **A visual, proportional timeline** on every platform, Tiimo or Structured style: the day
-  drawn to scale beside the list every day view is now, perhaps the most valuable addition for
-  people with ADHD. A second way to see the day, never in place of the list: a screen reader
-  and the keyboard move through the same rows either way. The layout is the core's, as
-  records (where each block starts and ends as a share of the day, lanes beside each other
-  where blocks overlap, the line for now), so a platform only draws it: SwiftUI's and Compose's
-  own layouts or a canvas, CSS positioning on the web, a custom GTK 4 widget, a Direct2D window
-  on Windows (which already draws emoji with it), a watch's narrow bar, and in Emacs a text
-  timeline of a line per quarter or half hour. A block is moved and resized on it by pointer
-  as well, which is the same Move and Length the keyboard's actions are.
-- **Week, month, quarter and year views**, with week numbers where the person turns them on
-  (counted from the `week_start` setting): listings of days, each row the core's summary of a day
-  ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved
-  through by day, week and month in words. A platform that draws grids draws one, each cell
-  one stop saying its row; a screen reader is read the listing, as an agenda, which is what
-  blind users of Google Calendar and Thunderbird are pointed to.
-- **What a calendar has that blocks lack**, none of it needing a server:
-  - All-day blocks, and blocks over several days: a day or days with no start or end, taking
-    no time on the timeline, listed before the day's timed blocks as calendars show all-day
-    events. One can hold sittings as any block does, which is "today, any time" (what a list
-    of the day's own, such as To Do's My Day, would be), so a task is never given a day of its
-    own beside its start date, due date and sittings. Plan the Day weighs one against the
-    day's free time outside its timed blocks, or a length the person gives it.
-  - A location, opened in the platform's maps.
-  - Travel time before a block, kept free as a buffer the planner respects, with a reminder to
-    leave at the block's start less its travel time. Always entered by the person, never worked
-    out from a route: it varies too widely with how they go (driving, walking, a bus, a ride
-    they book) and how well they know the way, and a route planner's walking time is often too
-    short for someone walking with a cane, so for a blind person a guess is worse than none.
-    The form may offer the times entered before for the same place.
-  - A meeting link, opened rather than hosted.
-  - Templates for blocks (an appointment, a class), beside the open question of templates for
-    tasks and projects.
-  - Birthdays and anniversaries from the platform's own contacts, as a read-only calendar of
-    all-day events, where the platform keeps contacts (Apple's, Android's, GNOME's through
-    Evolution's address book).
-  - Printing a day, a week or a month, in print and as a braille-ready file.
-  - Sets of calendars, shown or hidden together, as filters over blocks and imported events.
-  - Subscribed calendars (holidays, a team's published calendar) and read-only CalDAV, Google
-    and Exchange accounts, through calendar import (Integrations), each device logging in itself.
-  - One event block shared as an `.ics` file, through the platform's share sheet or email:
-    every calendar (Google's, Outlook's, Apple's, Fantastical) adds it, and sent again after a
-    change, the same UID updates it there rather than adding another. An `.ics` file opened in
-    Lumenna (an invitation's attachment, any calendar file) is made an event block keyed by its
-    UID, which a later file with that UID updates.
-  - Invitations themselves (attendees, accepting and declining, an organiser's calendar
-    collecting the answers: iTIP, by email as iMIP) are two-way calendar sync's (Integrations),
-    since they need the person's calendar account. Until then an invitation is accepted in
-    the account's own app, and read-only import shows it beside the blocks.
-
-  Calendar export stays decided against: Lumenna's blocks are not mirrored onto a calendar.
-  What goes out is one meeting the person shares, or an event block they write through
-  two-way sync to a calendar they chose.
-
-## 7. Before others use it
-
-- **The manual**: every feature and every platform, written once as Markdown topics (one per
-  file, linked as BTSpeak's help already is), built in CI with Pandoc into each platform's own
-  help, platform passages marked as Pandoc's fenced divs. Every key and command table is made
-  from the core's own (`keys::MENUS`, `key_help`, `ShellWords`), never written by hand, and a
-  test holds the manual to them. Where each goes:
-  - HTML pages in the app, opened in the browser by F1 or Help, on Windows (not CHM: unmaintained,
-    and locked down until its contents break) and GTK (not Mallard and Yelp, which GNOME no
-    longer maintains), and from the web client's Help.
-  - The Mac's own help window over the same HTML (not a Help Book, which now opens in the Tips
-    app, reported barely usable with VoiceOver), and a web view inside the app on the iPhone,
-    the iPad and Android; a watch hands off to its phone.
-  - An Info manual through Texinfo for Emacs (`C-h i`), `man lum` for `lum`, and
-    `about_Lumenna.help.txt` for the PowerShell module.
-  - BTSpeak's help topics (H-Chord); the Orbit devices, the BrailleSense and the braille readers
-    show the same topics as lines.
-  - EPUB 3, and braille-ready BRF through liblouis, to download.
-
-- **Packaging**, platform by platform. `release.yml` builds every app unsigned, each checked
-  as a person would get it; nothing is signed or published yet. A command-line user has no app
-  to prompt for updates, so packages matter most for `lum`.
-  - **For all of them**: a version tag making a GitHub Release that carries the builds; the
-    domain, `lumenna.app` (its DNS on Cloudflare), with the site and the web client on
-    Cloudflare Pages; one appcast there (`lumenna.app/updates/…`), each entry signed with an
-    EdDSA key, read by Sparkle, WinSparkle and the AppImage's updater; a `lumenna` alias for
-    `lum`.
-  - **Windows.** Built, for x64 and arm64: the Inno Setup installer (per user, `lum` on the
-    path, an uninstaller that asks whether to delete the data), an MSIX (a profile of its own,
-    opening at sign-in through a startup task, `lum` through an alias) installed and tested in
-    CI, and `lum` alone as a zip. Still to come: winget manifests, one for the installer and one
-    for `lum` alone; WinSparkle in the installed app; the Store, with Partner Center's identity
-    in place of CI's stand-in (`MSIX_*` variables) and a submission; signing the installer and
-    `lum` (Artifact Signing), without which SmartScreen warns; once signing exists, a package
-    with an external location (a sparse package, signed, registered by the installer) giving the
-    installed app the identity the Widgets board needs, which only the MSIX has now; and trying by
-    hand what CI cannot: the packaged app's startup task, toasts and widget on the board (drawn
-    in both sizes, kept up to date, Mark Done), the Jump List in both installs, the packaged and
-    installed apps side by side, and the uninstaller's question.
-  - **macOS.** Built: the app for both architectures on a disk image, `lum` inside it, and `lum`
-    universal alone as a tarball. Still to come: Developer ID signing and notarization, with the
-    paid account, without which the app opens only once allowed in System Settings; Sparkle; a
-    Homebrew tap, a cask for the app linking the `lum` inside it, and a formula for `lum` alone
-    (`brew services start lum`); and trying the login item by hand.
-
-    Two editions, decided: the **direct download** (Developer ID, Sparkle) as it is now,
-    unsandboxed, its store in `~/Library/Application Support/lumenna` shared with the `lum`
-    inside it and with Emacs over its socket; and a **Mac App Store** edition, sandboxed, its
-    store in its App Group container, with no `lum` inside (a sandboxed `lum` could not open the
-    files named to it, nor be put on the path by the app). Someone using the App Store edition
-    installs `lum` apart (Homebrew, the tarball) and pairs it with the app like another device,
-    so the two sync on the Mac rather than share a file; Emacs goes through that `lum`. The
-    App Store edition updates through the store, needs the sandbox's network entitlements for
-    Iroh and discovery, and its global shortcuts and login item checked under the sandbox.
-    Widgets read the glance file every Apple app writes to its App Group, in either edition
-    (Integrations). Built: the App Store edition as a configuration of the Mac target (scheme
-    `LumennaMacAppStore`, `apps/apple/CLAUDE.md`), its entitlements, store, socket and backup
-    folder bookmark. Still to come: signing it with a provisioning profile for its group,
-    trying it signed under the sandbox (pairing, discovery, the socket, the login item, the
-    shortcuts, a chosen backup folder after a restart), App Store Connect and the review.
-  - **iPhone and Apple Watch.** Built: the iPhone app with its watch app, for devices,
-    unsigned. Still to come, with the paid account: signing, App Store Connect, TestFlight, the
-    privacy manifest and the export-compliance answer.
-  - **Android and Wear OS.** Built: App Bundles and APKs, unsigned. Still to come: an upload
-    key and Play App Signing; the Play Console account and the closed test a new personal
-    account runs before production; the Wear app in the same listing.
-  - **Linux.** Built, for x86_64 and arm64: the GTK app as an AppImage, GTK and libadwaita
-    inside it (glibc 2.39 or newer), and as a Flatpak bundle (GNOME 51, opening at sign-in
-    through the Background portal), the AppImage offering once to add itself to the applications
-    menu, its entry following it when it moves; and `lum` alone as a tarball, built on Debian 12. Still to come: the Flatpak from a repository of our own, signed with the
-    project's GPG key (Flatter, on GitHub Pages) and offered by `.flatpakrepo` and
-    `.flatpakref` files, so updates come through `flatpak update` and the software centres;
-    not Flathub, which refuses manifests a language model wrote and asks that generated code be
-    disclosed; the metainfo's release entries and screenshots; the AppImage's own updater; the AUR; and trying on a real desktop what CI
-    cannot: the portal's question, the tray, the shortcuts, Orca, and finding devices from
-    inside the sandbox.
-  - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
-    come: the App Store's package, below.
-  - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
-    linted and checked to hold the readers' ARM hard-float program. Still to come: a feed opkg
-    finds it in, so a reader updates it with `opkg upgrade` rather than from a copied file.
-  - **The web client.** Built: the static site. Still to come: serving it, from Cloudflare Pages.
-- **BTSpeak's App Store**, Blazie's, once it ships (nothing of it was in `btspeak-dev` on
-  2026-10-23): an ordinary Debian package for arm64 (`Section: btspeak-apps`), named
-  `lumenna`. `/opt/lumenna` holds the app, its core and `lum`, the background service's unit
-  among them; the manifest is `/usr/share/btspeak/apps/lumenna.app` (`Self-Voice: yes`, its
-  `Help` the app's own topics); the profile stays in `~/.local/share/lumenna`, and nothing goes
-  under `/BTSpeak`. Built in CI on the oldest Debian release the devices run, since the core
-  is an extension for that release's Python and links its glibc. Submitted to Blazie with the
-  catalogue's note (Title, Category, `Uses: network`); updates then reach every device that
-  has it. Not BT Code's Code Store: that is for source anyone with BT Code can change and send
-  back, and a core built for one Python breaks when a release moves to another.
 - **A relay of Lumenna's own**, or n0's paid ones (shared or dedicated relays through Iroh
   Services). n0's public relays are for development and hobby use, rate-limited by limits it
   does not publish, and every device away from its own network syncs through a relay, every
   browser always. `node.rs` uses n0's: a relay of our own (`iroh-relay`, which sees only
   encrypted traffic) needs a name of its own and TLS, and a device on an older build, which
   knows only n0's relays, must still reach one on a newer build.
-- **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
-  `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
-  a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM
-  runs the x64 one). It opens the default profile, the apps' own. Its "Allow changes" check box
-  reaches `lum mcp` as an environment variable (`LUMENNA_MCP_WRITES`), since the format passes a
-  setting's value but cannot add a flag only when one is set. The Mac and Windows apps' "Add to
-  Claude Desktop" makes one that runs the `lum` they ship, so it updates with the app; the
-  bundle carrying its own is for someone without the app, and updates only when reinstalled.
+- **`lum mcp` without a command line** or a bundle, for Claude on the web and phone and Meta's
+  Muse, which reach a server from their own cloud: an HTTPS address and OAuth (a bearer token
+  cannot be typed in there), each client approved by the person. Muse has no button for adding
+  one; asked in words, it adds a server by its address and goes through its sign-in.
+  - **Forwarded to the person's own device**, one always on: a relay at
+    `lumenna.app` gives each person an address and forwards the connection by its name, still
+    encrypted, to `lum mcp --listen` on their device, which holds the certificate and is its own
+    authorization server. The relay sees that connections happen and how much passes, never what.
+    A tunnel of their own (Tailscale Funnel) works too.
+  - Someone with no device always on is what the enclave peer would be for (10).
 - **An always-on peer**, documented: `lum daemon` on hardware the person controls. A VPS
   works, but say the provider can read the data, and make no encryption claim: unattended
   boot and provider-proof encryption conflict. What resolves that conflict is attestation, not
-  encryption at rest: the enclave peer (under Integrations) is the always-on peer for someone
+  encryption at rest: the enclave peer (10) is the always-on peer for someone
   with no hardware of their own.
-- **Background Sync for the web client**, once the encrypted store exists. A service worker
-  cannot open the store (OPFS's synchronous handles, which `sahpool` needs, are a dedicated
-  worker's alone, and a service worker can start none), and Iroh needs a peer awake at the same
-  moment. The encrypted store needs neither: syncing with it is plain HTTPS to something always
-  there. So the store's worker writes each change, encrypted as it commits, to an outbox in
-  IndexedDB; on a `sync` event the service worker sends the outbox with `fetch` and fetches what
-  is new into an inbox, which the store takes in the next time a tab opens. The account key is a
-  non-extractable WebCrypto key in IndexedDB, which a service worker can use. Working out a
-  reminder in the service worker (the push wake-up below) further needs the store readable
-  there: OPFS's asynchronous API, which a service worker has, into an in-memory copy. The
-  enclave peer changes none of this: it is always awake, but the service worker still cannot
-  hold an Iroh session, so it reaches what the enclave wrote through the encrypted store.
-- **An IndexedDB fallback for the web client**, only for a browser without sync access handles
-  someone needs: Chromium, Firefox and WebKit all run the suite in CI.
 
-## 8. The encrypted store and accounts
+### The encrypted store and accounts
 
 Storage for change chunks that are encrypted before they leave a device, addressed by hash
 and served on request. It never runs Automerge and never holds a key, so it is encrypted at
@@ -587,27 +342,260 @@ six days to guess"), never a coloured bar. Rate-limit wrapper fetches per accoun
 protection. "We cannot read your tasks" is true; "we learn nothing" is not (identity, chunk
 counts and sizes, timing, which devices connect when).
 
-**Beside the enclave peer**, it stays: the two do different work. The encrypted store holds;
-it trusts no hardware, runs no code over the data, and costs little per person, so it is what
-everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders, being
-awake), costs a running VM per person, and asks the person to trust the attestation chain of
-AMD, Intel or AWS. It keeps its state in the encrypted store and gets the account key only
-after its attestation checks. Someone who wants nothing in the cloud that can read their tasks
-uses the store and no enclave.
-
 What the web client gains from it:
 
 - **Reminders**: only as an installed PWA, through a classic service-worker push (not
   Declarative Web Push, which needs plaintext at the sender). The wake-up carries no
   content: the service worker syncs, works out what is due, and shows it, within Chrome's
   budget for pushes that show nothing. The sender is an awake peer that can decrypt (the
-  person's own, or the enclave peer, which works out from the store when each reminder is due
-  and wakes the browser then), or, for someone with neither, the encrypted store sending a
+  person's own), or, for someone with none, the encrypted store sending a
   content-free wake-up on a schedule the person chose to give it (off by default, the
   trade-off stated: the schedule tells the operator when reminders fall).
 - **Keys**: the account key as a non-extractable WebCrypto key.
 - **Verifiability**: subresource integrity and a published bundle hash, and a one-time plain
   notice at sign-in that a web client is harder to verify than a native one.
+- **Background Sync for the web client**. A service worker
+  cannot open the store (OPFS's synchronous handles, which `sahpool` needs, are a dedicated
+  worker's alone, and a service worker can start none), and Iroh needs a peer awake at the same
+  moment. The encrypted store needs neither: syncing with it is plain HTTPS to something always
+  there. So the store's worker writes each change, encrypted as it commits, to an outbox in
+  IndexedDB; on a `sync` event the service worker sends the outbox with `fetch` and fetches what
+  is new into an inbox, which the store takes in the next time a tab opens. The account key is a
+  non-extractable WebCrypto key in IndexedDB, which a service worker can use. Working out a
+  reminder in the service worker (the push wake-up below) further needs the store readable
+  there: OPFS's asynchronous API, which a service worker has, into an in-memory copy.
+
+## 6. Two-way connections
+
+The hardest, resting on the records from elsewhere and the sign-ins (1), the calendars read (3), and
+the encrypted store's public address for being told of changes (5).
+
+- **Two-way calendar sync**, after read-only import, on the same accounts: the person's events
+  edited in Lumenna and written back, invitations accepted or declined, and an event block made
+  in Lumenna written to a calendar the person chooses (never every block: calendar export stays
+  decided against). What makes it a project of its own:
+  - **Where the platform syncs, it is the platform's**: EventKit on Apple's devices and Android's
+    calendar provider hand over every account the device already has, protocol, sign-in and
+    invitations included, so those come first. Elsewhere (Windows, GTK, `lum`) each account is
+    three protocols: CalDAV with its scheduling extension (iCloud, Fastmail, Nextcloud), Google
+    Calendar's API and Microsoft Graph, each with its own sign-in (Google's verification above;
+    Microsoft's app registration, which some organisations' administrators must approve).
+  - **Two sources of truth**: the server keeps whole events, last writer winning by ETag, where
+    Lumenna merges field by field. Every device of the person's could talk to the server, so
+    each event is keyed by its UID and the occurrence it changes (`RECURRENCE-ID`), and what a
+    device fetched is written with `put` against the version it fetched before, so two devices
+    syncing at once agree; a server's refusal of a stale ETag is fetched again, never forced.
+  - **Repetition**: an RRULE with exceptions and changed occurrences maps onto a series and
+    its `BlockException`s, but "this and later ones" splits a series in two, time zones and
+    all-day dates must round-trip exactly, and Graph's repetition cannot say every RRULE, so
+    one it cannot is kept read-only and said so.
+  - **Fields each side lacks**: what Lumenna has (kind, accepting tasks, the task filter,
+    energy then, sittings) stays Lumenna's, or rides in the server's own extension fields;
+    what the server has and Lumenna does not (attendees, organiser, alarms, conference data,
+    attachments, free or busy, tentative) is kept untouched and written back as it came, as
+    Lumenna never drops what it cannot read.
+  - **Invitations**: an event the person does not organise is only answered, never changed; one
+    they organise sends its updates through the server (Google's and Graph's own, CalDAV's
+    scheduling extension), not through Lumenna.
+  - **Knowing what changed**: sync tokens (Google's, Graph's delta, CalDAV's `sync-collection`),
+    over a window of time (the past month and the year ahead) rather than every event ever.
+    Polled at first; once the encrypted store exists, it is the public address Google's watch
+    channels and Graph's change notifications call (answering Graph's validation, the device
+    renewing Graph's subscriptions, which last about three days), passing each on as a wake-up
+    with no content. Neither carries an event, only that a calendar changed, which the store
+    learns of its own syncing anyway. CalDAV has no push of its own, so it stays polled.
+  - **Verification**, the one step that is not implementation. Google: Calendar's scopes are
+    sensitive, not restricted, so no paid security assessment, only Google's review (3 to 5
+    working days, as it says): `lumenna.app` verified as ours, a homepage and a privacy policy
+    on it, each scope's need explained, and an unlisted video of the sign-in and of what each
+    scope is used for; and again whenever a scope is added. Microsoft: an app registration,
+    and publisher verification (free, through a Partner Center account whose email is on
+    `lumenna.app`), without which most organisations' people cannot consent to it themselves.
+    That account is a business's: Partner Center verifies a legally registered business from
+    its formation documents, and Microsoft documents no path for an individual, so work and
+    school accounts wait on Lumenna having one; a personal Microsoft account (Outlook.com)
+    consents to an unverified app, and an organisation's administrator can approve one for
+    everyone there. An organisation that blocks outside apps blocks Lumenna too, as it would
+    any.
+  - Undo of a synced change writes the other side back to the server like any edit; erasing
+    permanently erases Lumenna's copy and offers to delete the server's.
+- **Two-way with the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
+  which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
+  chose, and its accessibility is the trouble, so this reaches more people than any team tool
+  of Lumenna's would: the tasks assigned to the person come in and are planned into blocks, and
+  done, or a status the tool has, goes back. Only what the tool owns is written back; Lumenna's
+  own fields (estimate, sittings, energy) stay Lumenna's. Each through its own API and the
+  person's own sign-in (OAuth, or a token where the tool gives one), from the device that
+  holds the sign-in; a record keyed by the tool's identifier, so devices agree.
+
+## 7. Before the beta
+
+- **One more full review** of every part, as was done in December 2026: correctness, every platform
+  having everything, and what could be simpler.
+- **The manual**: every feature and every platform, written once as Markdown topics (one per
+  file, linked as BTSpeak's help already is), built in CI with Pandoc into each platform's own
+  help, platform passages marked as Pandoc's fenced divs. Every key and command table is made
+  from the core's own (`keys::MENUS`, `key_help`, `ShellWords`), never written by hand, and a
+  test holds the manual to them. Where each goes:
+  - HTML pages in the app, opened in the browser by F1 or Help, on Windows (not CHM: unmaintained,
+    and locked down until its contents break) and GTK (not Mallard and Yelp, which GNOME no
+    longer maintains), and from the web client's Help.
+  - The Mac's own help window over the same HTML (not a Help Book, which now opens in the Tips
+    app, reported barely usable with VoiceOver), and a web view inside the app on the iPhone,
+    the iPad and Android; a watch hands off to its phone.
+  - An Info manual through Texinfo for Emacs (`C-h i`), `man lum` for `lum`, and
+    `about_Lumenna.help.txt` for the PowerShell module.
+  - BTSpeak's help topics (H-Chord); the Orbit devices, the BrailleSense and the braille readers
+    show the same topics as lines.
+  - EPUB 3, and braille-ready BRF through liblouis, to download.
+
+- **Packaging**, platform by platform. `release.yml` builds every app unsigned, each checked
+  as a person would get it; nothing is signed or published yet. A command-line user has no app
+  to prompt for updates, so packages matter most for `lum`.
+  - **For all of them**: a version tag making a GitHub Release that carries the builds; the
+    domain, `lumenna.app` (its DNS on Cloudflare), with the site and the web client on
+    Cloudflare Pages; one appcast there (`lumenna.app/updates/…`), each entry signed with an
+    EdDSA key, read by Sparkle, WinSparkle and the AppImage's updater; a `lumenna` alias for
+    `lum`.
+  - **Windows.** Built, for x64 and arm64: the Inno Setup installer (per user, `lum` on the
+    path, an uninstaller that asks whether to delete the data), an MSIX (a profile of its own,
+    opening at sign-in through a startup task, `lum` through an alias) installed and tested in
+    CI, and `lum` alone as a zip. Still to come: winget manifests, one for the installer and one
+    for `lum` alone; WinSparkle in the installed app; the Store, with Partner Center's identity
+    in place of CI's stand-in (`MSIX_*` variables) and a submission; signing the installer and
+    `lum` (Artifact Signing), without which SmartScreen warns; once signing exists, a package
+    with an external location (a sparse package, signed, registered by the installer) giving the
+    installed app the identity the Widgets board needs, which only the MSIX has now; and trying by
+    hand what CI cannot: the packaged app's startup task, toasts and widget on the board (drawn
+    in both sizes, kept up to date, Mark Done), the Jump List in both installs, the packaged and
+    installed apps side by side, and the uninstaller's question.
+  - **macOS.** Built: the app for both architectures on a disk image, `lum` inside it, and `lum`
+    universal alone as a tarball. Still to come: Developer ID signing and notarization, with the
+    paid account, without which the app opens only once allowed in System Settings; Sparkle; a
+    Homebrew tap, a cask for the app linking the `lum` inside it, and a formula for `lum` alone
+    (`brew services start lum`); and trying the login item by hand.
+
+    Two editions, decided: the **direct download** (Developer ID, Sparkle) as it is now,
+    unsandboxed, its store in `~/Library/Application Support/lumenna` shared with the `lum`
+    inside it and with Emacs over its socket; and a **Mac App Store** edition, sandboxed, its
+    store in its App Group container, with no `lum` inside (a sandboxed `lum` could not open the
+    files named to it, nor be put on the path by the app). Someone using the App Store edition
+    installs `lum` apart (Homebrew, the tarball) and pairs it with the app like another device,
+    so the two sync on the Mac rather than share a file; Emacs goes through that `lum`. The
+    App Store edition updates through the store, needs the sandbox's network entitlements for
+    Iroh and discovery, and its global shortcuts and login item checked under the sandbox.
+    Widgets read the glance file every Apple app writes to its App Group, in either edition.
+    Built: the App Store edition as a configuration of the Mac target (scheme
+    `LumennaMacAppStore`, `apps/apple/CLAUDE.md`), its entitlements, store, socket and backup
+    folder bookmark. Still to come: signing it with a provisioning profile for its group,
+    trying it signed under the sandbox (pairing, discovery, the socket, the login item, the
+    shortcuts, a chosen backup folder after a restart), App Store Connect and the review.
+  - **iPhone and Apple Watch.** Built: the iPhone app with its watch app, for devices,
+    unsigned. Still to come, with the paid account: signing, App Store Connect, TestFlight, the
+    privacy manifest and the export-compliance answer.
+  - **Android and Wear OS.** Built: App Bundles and APKs, unsigned. Still to come: an upload
+    key and Play App Signing; the Play Console account and the closed test a new personal
+    account runs before production; the Wear app in the same listing.
+  - **Linux.** Built, for x86_64 and arm64: the GTK app as an AppImage, GTK and libadwaita inside
+    it (glibc 2.39 or newer), and as a Flatpak bundle (GNOME 51, opening at sign-in through the
+    Background portal), the AppImage offering once to add itself to the applications menu, its
+    entry following it when it moves; and `lum` alone as a tarball, built on Debian 12. Still to
+    come: the Flatpak from a repository of our own, signed with the project's GPG key (Flatter, on
+    GitHub Pages) and offered by `.flatpakrepo` and `.flatpakref` files, so updates come through
+    `flatpak update` and the software centres; not Flathub, which refuses manifests a language
+    model wrote and asks that generated code be disclosed; the metainfo's release entries and
+    screenshots; the AppImage's own updater; the AUR; and trying on a real desktop what CI cannot:
+    the portal's question, the tray, the shortcuts, Orca, and finding devices from inside the
+    sandbox.
+  - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
+    come: the App Store's package, below.
+  - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
+    linted and checked to hold the readers' ARM hard-float program. Still to come: a feed opkg
+    finds it in, so a reader updates it with `opkg upgrade` rather than from a copied file.
+  - **The web client.** Built: the static site. Still to come: serving it, from Cloudflare Pages.
+- **BTSpeak's App Store**, Blazie's, once it ships (nothing of it was in `btspeak-dev` on
+  2026-10-23): an ordinary Debian package for arm64 (`Section: btspeak-apps`), named
+  `lumenna`. `/opt/lumenna` holds the app, its core and `lum`, the background service's unit
+  among them; the manifest is `/usr/share/btspeak/apps/lumenna.app` (`Self-Voice: yes`, its
+  `Help` the app's own topics); the profile stays in `~/.local/share/lumenna`, and nothing goes
+  under `/BTSpeak`. Built in CI on the oldest Debian release the devices run, since the core
+  is an extension for that release's Python and links its glibc. Submitted to Blazie with the
+  catalogue's note (Title, Category, `Uses: network`); updates then reach every device that
+  has it. Not BT Code's Code Store: that is for source anyone with BT Code can change and send
+  back, and a core built for one Python breaks when a release moves to another.
+
+### Tried by hand
+
+What CI cannot check, on real devices and with real screen readers. The beta tries it too.
+
+- **BTSpeak**: Control-L (dots 7-8 with L) inside the input dialog completes at the cursor,
+  through the dialog's own `hotkeys` (no subclass needed); no dialog or device key claims it.
+  Tested against the stub only: try it on the device, in computer and in literary braille.
+- **iPad**, found by its UI tests:
+  - In the simulator, the first tap on a button of an alert with an untouched text field
+    only ends editing (Skip when assigning a task). Try it on a real iPad; VoiceOver, which
+    activates rather than taps, is not affected.
+  - ⌘F never reaches the app in the simulator; try it on a real iPad too.
+  - On the 11-inch iPad simulator in portrait, the first ⌘, after launch opens the system's
+    Settings app instead of ours (the menu bar does replace that item); try a real iPad.
+  - Since the lists became SwiftUI, a test under load (CI, or three simulators at once) now
+    and then tapped a sidebar place a second after showing the sidebar, and the app never said
+    its animations were done: every step after waited a minute. The app was idle (a spindump
+    showed no work). UI tests now launch with animations off (`LUMENNA_NO_ANIMATIONS`), and the
+    first full run after had no stall; what was left animating was never found, and is worth
+    finding if anyone sees the sidebar misbehave.
+- **Android**: pairing on the local network untried on a real phone (the emulator's NAT
+  passes no multicast): `LumennaTest#pairingOnTheLocalNetworkNeedsNoCode` with
+  `INSTRUMENT_ARGS="PAIR_LOCAL=1"` beside a `lum pair` on the same network. The keyboard
+  commands and the wide layout are tested in the emulator, not yet with TalkBack and a real
+  keyboard.
+- **GTK**: "expanded" said twice on first focus of a row with subtasks; the shortcuts' X11 grab
+  unchecked with Orca under a real X11 window manager.
+- **Braille apart from speech on Windows**, only if braille users there ask: only through JAWS
+  scripts or an NVDA add-on, since UI Automation gives a control one name.
+- **Screen readers not yet tried by a person**: JAWS, Narrator, ChromeVox, Emacspeak and
+  speechd-el. NVDA (Windows and the web), Orca, VoiceOver on the Mac and iPhone, TalkBack,
+  Emacsvox and the BTSpeak have been.
+- **watchOS**: TN3135 is not enforced in the simulator, nor is memory, and Automerge loads whole
+  documents.
+- **Wear OS**, on a real watch: rotary scrolling with TalkBack, and pairing over the network.
+- **The Orbit Speak and the Orbit Player**: CI has no Orbit, and all of it rests
+  on unofficial behaviour that an Orbit update, or Orbit's own SDK (promised with no date), may
+  change.
+  - Syncing over Iroh on Wi-Fi.
+  - Whether DuraSpeed keeps Lumenna's background use allowed once set on its page in Android's
+    settings (DuraSpeed's own list is closed to other apps; every alarm is held back while it is
+    off).
+  - A backup into a folder chosen once all-files access is allowed; and why the File Manager
+    lists no folders under Documents as one is chosen on the Speak.
+- **Orbit's Strata**, which has cells: its output API is unknown.
+- **The BrailleSense 7**, which CI has none of:
+  - The F-keys and routing keys, read so far only from the shell's injection.
+  - A 32-cell (H732B) or 20-cell display: measured from the service, and its line laid out again
+    once it is; tried on 40 cells alone.
+  - Syncing over Iroh on Wi-Fi.
+- **Apple's controls, tried as a person gets them** (`apps/apple/CLAUDE.md`), on a signed build
+  and a device, since CI cannot: each added from the gallery under the core's names; the Timer
+  pressed on and off and with nothing to start (dimmed, saying why), on the store in the group
+  (the iPhone, iPad, App Store edition and watch) and handed to the app in the direct download;
+  New Task opening quick add on each, from a cold start too; the complication on a face opening
+  quick add; a press on the watch reaching the phone once the watch app next runs; and
+  VoiceOver on each.
+- **Widgets, tried as a person gets them**, since CI cannot: Apple's on a signed build (the
+  group's glance read, Mark Done in the widget on the iPhone and the App Store edition, and for
+  the direct download handed to the app through the group's `requests/`, taken within a second
+  while it runs and at its next start otherwise, a complication on a face and in the Smart Stack),
+  the Windows board drawing the cards and pressing Mark Done (`apps/windows/CLAUDE.md`), and
+  VoiceOver, TalkBack and Narrator on each.
+
+## 8. The beta and the release
+
+- **One public beta**, on every platform at once: TestFlight, Google Play's closed test, and the
+  other stores and installers marked as beta, its link shared publicly. A new personal Google account
+  must keep 12 testers in a closed test for 14 days running before it may release, so that test is
+  joined from the same link.
+- **What is reported is fixed**, and then the public release, with CI's full run started and
+  finished on the commit that is tagged.
 
 ## 9. Only when needed
 
@@ -634,10 +622,14 @@ What the web client gains from it:
   occurrences for a window), recording the Automerge heads it reflects, filled in the same
   transaction as the changes, producing the same core structs. Filters would then compile
   partly to SQL, with the rest evaluated in memory over what remains.
-
 - **An Outlook add-in** for turning an email into a task, only if email import is wanted.
   Office add-ins are web pages Office loads from a URL and cannot reach the local socket, so
   it would need a localhost endpoint in the desktop apps.
+- **An IndexedDB fallback for the web client**, only for a browser without sync access handles
+  someone needs: Chromium, Firefox and WebKit all run the suite in CI.
+- **Syncing the Apple Watch far from the phone**, if it matters: a relay of our own that the watch
+  polls over plain HTTPS, the one networking watchOS allows.
+- **Pinning the toolchain.**
 
 ## 10. After the first public release
 
@@ -660,10 +652,52 @@ What the web client gains from it:
   - **What is harder than the UI**: one command that sets up building, signing and packaging for
     every platform; services such as audio, downloads, files and notifications on each; and a way
     to write one screen natively where the library cannot describe it.
+- **The enclave peer** (moved here 2026-12-28, since it is the one part that costs a running
+  machine for each person): an always-on peer for someone with no device of their own always on,
+  whose operator still cannot read it. Whoever has one, a computer or a small server of their own,
+  needs none of this: `lum daemon` and `lum mcp --listen` there do all it would.
+  - **What it is**: `lum mcp` in an attested confidential
+    VM (AMD SEV-SNP or Intel TDX, or AWS Nitro Enclaves), its memory unreadable to the operator
+    and the host, its build reproducible and its measurement published. The person's own app
+    checks the attestation before it hands the enclave the key to their store, so only that
+    published code ever reads it. It is a device that syncs like any other, and keeps nothing
+    once stopped but what syncs. Claude's or Meta's cloud cannot check the attestation itself, so
+    what protects the person is that their app did. The assistant sees what it asks for, as with
+    any cloud assistant.
+
+    Being a device that is always awake, it is more than an MCP server: it is the sender of
+    the web client's reminder wake-ups, at the moment each is due, and a peer every
+    device can reach to sync without two of the person's own being awake at once. It keeps its
+    copy of the store in the encrypted store, so a stopped or moved enclave loses nothing and
+    the operator still holds only ciphertext.
+  - **Beside the encrypted store**, which stays: the two do different work. The encrypted store
+    holds; it trusts no hardware, runs no code over the data, and costs little per person, so it
+    is what everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders,
+    being awake), costs a running VM per person, and asks the person to trust the attestation
+    chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the account key
+    only after its attestation checks. Someone who wants nothing in the cloud that can read their
+    tasks uses the store and no enclave.
+
+## Waiting on others
+
+Not built for the beta, and not holding it up.
+
+- **Gemini through App Functions**: every assistant operation is an App Function
+  (`apps/android/CLAUDE.md`), but Gemini calls only the apps in Google's early access programme
+  (a private preview with trusted testers as of May 2026). Register interest; until then a
+  function is checked by `adb shell cmd app_function`, not through Gemini.
+- **Alexa+**, which reaches `lum mcp` at a public address (5) as any cloud assistant does, as an
+  MCP client from Amazon's cloud, once its MCP Toolkit is open to more than chosen partners (in
+  preview for partners alone, in the United States, as of July 2026). It asks a round trip under
+  500 ms, which a server meets more surely than a forwarded home connection. No classic Alexa
+  skill: Amazon's new tools are all for Alexa+, where a skill is invoked directly only if Amazon
+  picks it after an evaluation form.
+- **Work and school Microsoft calendars** in the two-way sync (6), until Lumenna has a registered
+  business to be verified as; a personal Microsoft account needs none.
 
 ## Open questions
 
-- **Rotating `account_key`** after a device is stolen (above).
+- **Rotating `account_key`** after a device is stolen (5).
 - **Project management for one person**, short of a team project manager (decided against):
   which of these make Lumenna a good project tool, as VantagePM is a team's, without assignees
   or roles:
@@ -727,11 +761,11 @@ What the web client gains from it:
 - **A team project manager** (decided 2026-10-25, narrowed 2026-12-14): roles, workload across
   people, reports per member, a project manager of Lumenna's own beside it. Team tools are
   chosen by organisations, which rarely adopt one from a single developer, so a blind worker is
-  reached through the employer's tool (two-way, under Integrations). Shared projects as
+  reached through the employer's tool (two-way, 6). Shared projects as
   Todoist has them are an open question.
 - **Calendar export** (decided 2026-10-25): every block mirrored onto a calendar would bury the
   meetings there, and reminders already do the alerting. Calendar import, for the planner to
-  know real meetings, stays (Integrations), as do sharing one meeting as `.ics` and two-way
+  know real meetings, stays (3), as do sharing one meeting as `.ics` and two-way
   sync of the person's events.
 - **Contexts** (decided 2026-10-25), Taskwarrior's or OmniFocus' focus: one filter applied
   everywhere until switched off. Saved filters are views a person chooses, and a block's task
@@ -750,7 +784,7 @@ What the web client gains from it:
   List covers the ways in Windows offers; revisit if App Content Search reaches Start.
 - **AppleScript, WSH/COM**: Shortcuts, PowerShell and `lum --json` cover scripting.
 - **A hosted MCP endpoint that can read the store**: cloud MCP is forwarded to the person's own
-  device or run in the enclave peer (under Integrations), never on a server its operator reads.
+  device (5) or run in the enclave peer (10), never on a server its operator reads.
 - **Interceptive or synced hooks**, and hooks on iOS, watchOS, Wear OS and the web.
 - **A language model in the planner, optimal packing, a strategy menu, automatic
   carry-forward.**
