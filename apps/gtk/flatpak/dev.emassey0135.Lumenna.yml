@@ -22,6 +22,8 @@ finish-args:
   - --device=dri
   # Finding devices through Avahi, where it runs.
   - --system-talk-name=org.freedesktop.Avahi
+  # The keyring, which seals what this computer signs in with.
+  - --talk-name=org.freedesktop.secrets
   # The tray (`tray.rs` serves it without a well-known name, which a sandbox cannot own).
   - --talk-name=org.kde.StatusNotifierWatcher
 modules:

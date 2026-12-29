@@ -12,7 +12,9 @@ description = "Lumenna's command surface: every operation once, typed, for every
 # with no network code at all.
 # The watch's link to its phone, which needs no network of its own.
 link = ["dep:lumenna-sync", "lumenna-records/sync"]
-sync = ["link", "lumenna-sync/network", "dep:iroh", "dep:tokio", "dep:n0-future", "dep:serde_json"]
+sync = ["link", "lumenna-sync/network", "dep:iroh", "dep:tokio", "dep:n0-future", "dep:serde_json",
+    # What this device signs in with, and signing in (`accounts`).
+    "dep:base64", "dep:getrandom", "dep:reqwest", "dep:ring", "dep:rustls", "dep:security-framework", "dep:url", "dep:webpki-roots", "dep:zbus"]
 # The command surface over JSON-RPC, served on stdio, a Unix socket or a named pipe: by `lum
 # rpc`, the daemon, and the desktop apps while they hold this device's endpoint.
 rpc = ["sync"]
@@ -30,14 +32,34 @@ thiserror.workspace = true
 lumenna-sync = { path = "../sync", optional = true, default-features = false }
 iroh = { version = "1.3", default-features = false, features = ["fast-apple-datapath", "portmapper", "tls-ring"], optional = true }
 n0-future = { version = "0.3", optional = true }
+base64 = { version = "0.23", optional = true }
+getrandom = { version = "0.4", optional = true }
+# As iroh has them, so that nothing is built twice: rustls over ring, and no other backend.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"], optional = true }
+ring = { version = "0.17", optional = true }
+url = { version = "2", optional = true }
 tokio = { version = "1", features = ["sync", "macros"], optional = true }
 
 # The blocking calls' runtime. A browser runs the async parts on its own event loop.
 [target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+# Where the key a device's accounts are sealed with is kept (`accounts::keychain`).
+[target.'cfg(target_vendor = "apple")'.dependencies]
+security-framework = { version = "3", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = { version = "1", optional = true }
+
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Threading"] }
 
 [dev-dependencies]
 serde_json.workspace = true

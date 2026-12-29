@@ -4,6 +4,30 @@ Read when working in `crates/host/`: the command surface's operations, the RPC s
 driving sync (`sync.rs`; the sync crate's own rules are in `crates/sync/CLAUDE.md`). The root
 `CLAUDE.md` holds what every part of Lumenna shares; this is what is easy to get wrong here.
 
+## Accounts
+
+What this device signs in with (`accounts`, the `sync` feature): a token, a private address, or a
+sign-in. No import and no calendar keeps one of its own, or asks a service without
+`account_access`, which renews a sign-in about to run out.
+
+- **They are this device's alone**: local values of the store (`account:<id>`), so never synced,
+  exported or backed up, each sealed under one key kept apart from the file.
+- **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:
+  Apple's, Windows' Credential Manager, the Secret Service), the app's
+  (`keep_accounts_with`, for Android's Keystore and a browser, which only the app's own language
+  reaches; asked only once there is something to seal or open), or the file itself, on a device
+  with none. **Never the file because a keychain is shut or failed**: that is said, and nothing is
+  kept.
+- **A keychain is asked only as an account is added or opened**: a Mac or a desktop may ask the
+  person first, which nothing may cause as Lumenna starts.
+- **Two processes agree on one key** (`replace_local_value`), and one renews a sign-in at a time
+  (`accounts.lock`): a service that gives a new refresh token takes the old one back.
+- **Nothing a service says reaches an error, a log or `Debug`**, and an answer is read no longer than
+  `LONGEST`.
+- **The tests touch no real keychain and no service unless told**: `LUMENNA_TEST_KEYCHAIN=1` (`none`
+  on a machine with none) and `LUMENNA_TEST_ONLINE=1`, in the test machines and containers alone,
+  never on a computer in use.
+
 ## The RPC server
 
 The surface over JSON-RPC (`crates/host/src/rpc`, the `rpc` feature), for Emacs, and for the

@@ -78,6 +78,15 @@ impl lumenna_host::LinkStream for Carried {
     }
 }
 
+/// The platform's own keychain, where only the app's language can reach it: Android's Keystore.
+#[cfg(feature = "network")]
+#[export]
+pub trait AccountsKey: Send + Sync {
+    /// The 32 bytes this device's accounts are sealed with, the same each time: made and kept the
+    /// first time it is asked, and none where the keychain cannot be asked now.
+    fn key(&self) -> Option<Vec<u8>>;
+}
+
 /// This device's store, opened.
 #[export]
 pub struct Device {
@@ -554,6 +563,12 @@ impl Device {
 #[cfg(feature = "network")]
 #[export]
 impl Device {
+    /// Keeps what this device signs in with sealed with `key`'s, which is asked only once there is
+    /// something to seal or open.
+    pub fn keep_accounts_with(&self, key: Arc<dyn AccountsKey>) {
+        self.lumenna.keep_accounts_with(move || key.key());
+    }
+
     /// A round with every paired device now: on the sync service the app started, if it runs.
     pub fn sync_now(&self) -> Result<SyncReport, LumennaError> {
         self.lumenna.sync_now(Reach::Internet)

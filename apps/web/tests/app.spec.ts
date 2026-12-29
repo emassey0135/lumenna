@@ -39,6 +39,30 @@ test("a second tab says the store is open in the first, and opens it once the fi
   await expect(second.getByRole("alert")).toHaveCount(0);
 });
 
+test("the key a browser's accounts are sealed with is kept wrapped, and the same after a reload", async ({ page }) => {
+  await open(page);
+  const kept = () =>
+    page.evaluate(async () => {
+      const done = <T>(asked: IDBRequest<T>) =>
+        new Promise<T>((answer, failed) => {
+          asked.onsuccess = () => answer(asked.result);
+          asked.onerror = () => failed(asked.error);
+        });
+      const db = await done(indexedDB.open("lumenna-accounts"));
+      const held = await done(db.transaction("keys").objectStore("keys").get("wrapped"));
+      db.close();
+      const key = await crypto.subtle.decrypt({ name: "AES-GCM", iv: held.nonce }, held.wrapper, held.key);
+      // Its bytes are not said by a failure: a digest tells two apart as well.
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", key)).join();
+      return { extractable: held.wrapper.extractable, bytes: key.byteLength, digest };
+    });
+  const first = await kept();
+  expect(first).toMatchObject({ extractable: false, bytes: 32 });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lumenna", level: 1 })).toBeVisible({ timeout: 30_000 });
+  expect(await kept()).toEqual(first);
+});
+
 test("a launch shortcut in the address does what it says once, and leaves the address", async ({ page }) => {
   await page.goto("/?launch=new-task");
   const field = page.getByRole("combobox", { name: "Task" });

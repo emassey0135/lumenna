@@ -9,6 +9,7 @@
 // decided here.
 
 import * as Comlink from "comlink";
+import { accountsKey } from "./accountsKey";
 import init, {
   open,
   folderBackupWords,
@@ -117,7 +118,7 @@ async function opened(name: string, waiting?: (why: string) => void): Promise<vo
     void waiting?.(said.openElsewhere);
     await hold(lock, {});
   }
-  app = await open(name);
+  app = await open(name, await accountsKey().catch(() => null));
   // The clock the core's whole sentences say times in: this browser's.
   const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
   void app.send({ tag: "Clock", value0: hour12 ? TimeStyle.TwelveHour : TimeStyle.TwentyFourHour });

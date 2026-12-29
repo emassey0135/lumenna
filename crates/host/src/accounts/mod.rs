@@ -1,0 +1,330 @@
+//! What this device signs in with: a sign-in made in a browser, a token a person copied, an address
+//! that is itself a secret. One place for all of them, so that no import and no calendar keeps its
+//! own.
+//!
+//! They are **this device's alone**: never synced, never in a backup or an export, since a backup is
+//! something a person puts in a shared folder and a paired device can be lost. Each is kept in the
+//! profile's file sealed (AES-256-GCM), under one key that is kept apart from it ([`keychain`]): in the
+//! platform's keychain where there is one, so that a copy of the file is not a copy of what is in it.
+//! Where there is none (a braille reader, a server), the key is in the file too, as the key this device
+//! syncs with is, and is as safe as it.
+//!
+//! What a service says is never put in an error a person or a log is given, and [`Secret`] never
+//! prints what it holds.
+
+mod keychain;
+pub mod signin;
+
+use std::fmt;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use jiff::Timestamp;
+use lumenna_store::Store;
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use serde::{Deserialize, Serialize};
+
+use crate::Lumenna;
+use crate::error::{LumennaError, Result};
+use keychain::Keychain;
+
+/// Where the store keeps which key seals them, and what each account's entry begins with.
+const KEY: &str = "accounts-key";
+const ACCOUNT: &str = "account:";
+
+/// A key that seals what is kept.
+type Key = [u8; 32];
+
+/// One account, address or token kept here, less what is secret about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    /// Its identifier, on this device alone.
+    pub id: String,
+    /// What it is with, as a person calls it: "Todoist".
+    pub service: String,
+    /// Which of that service's it is, to tell two apart: an address signed in with, a course. Not
+    /// a secret one's address: this is shown.
+    pub name: String,
+    /// When it was given.
+    pub since: Timestamp,
+}
+
+/// What is secret about one.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Secret {
+    /// A token a person made and copied, good until they take it back.
+    Token(String),
+    /// An address nobody else is to have: a calendar's private one.
+    Address(String),
+    /// What signing in through a browser gave.
+    SignIn(signin::Grant),
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Token(_) => "Token(..)",
+            Self::Address(_) => "Address(..)",
+            Self::SignIn(_) => "SignIn(..)",
+        })
+    }
+}
+
+/// An account as the store has it.
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    #[serde(flatten)]
+    account: Account,
+    /// The nonce, then its [`Secret`] sealed, in base64.
+    sealed: String,
+}
+
+/// Which key seals them.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Kept {
+    /// One in the platform's keychain, under this name.
+    Keychain(String),
+    /// One the app itself is given by its platform each time it starts
+    /// ([`Lumenna::keep_accounts_with`]).
+    Given,
+    /// This one, where there is no keychain.
+    Here(String),
+}
+
+/// What asks the app for its key.
+pub(crate) type Given = std::sync::Arc<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
+
+/// Why there is no key.
+enum NoKey {
+    /// It is gone, and what it sealed with it: the keychain has none of that name, as on a computer
+    /// the profile was copied to.
+    Gone,
+    /// It cannot be reached now, and may be again: the keychain is locked, or this process may not ask.
+    Shut(String),
+}
+
+impl Lumenna {
+    /// Every account kept on this device, by service and then by when it was given.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read.
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let mut accounts: Vec<Account> = entries(&self.store())?.into_iter().map(|entry| entry.account).collect();
+        accounts.sort_by(|a, b| (&a.service, a.since, &a.id).cmp(&(&b.service, b.since, &b.id)));
+        Ok(accounts)
+    }
+
+    /// Keeps `secret` for `service`, as `name`, and says which account it is.
+    ///
+    /// # Errors
+    ///
+    /// If the platform's keychain refuses, or the store cannot be written.
+    pub fn add_account(&self, service: &str, name: &str, secret: &Secret) -> Result<Account> {
+        let account = Account {
+            id: random_name()?,
+            service: service.trim().to_owned(),
+            name: name.trim().to_owned(),
+            since: lumenna_core::time::now(),
+        };
+        let key = self.key_to_add(keychain::platform())?;
+        self.keep(&account, secret, &key)?;
+        Ok(account)
+    }
+
+    /// What is secret about the account `id`.
+    ///
+    /// # Errors
+    ///
+    /// If there is none of that identifier, or it cannot be opened: the sentence says whether to
+    /// sign in again or that the keychain is shut.
+    pub fn account_secret(&self, id: &str) -> Result<Secret> {
+        self.secret_of(id, keychain::platform())
+    }
+
+    /// Replaces what is secret about the account `id`: a token made again, a sign-in made again or
+    /// renewed. It keeps its name and its identifier, so what uses it goes on.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_account`](Self::add_account), or if there is none of that identifier.
+    pub fn replace_account_secret(&self, id: &str, secret: &Secret) -> Result<()> {
+        let account = entry(&self.store(), id)?.account;
+        let key = self.key_to_add(keychain::platform())?;
+        self.keep(&account, secret, &key)
+    }
+
+    /// Forgets the account `id` on this device. The service is not told: a sign-in is taken back
+    /// there, by the person.
+    ///
+    /// # Errors
+    ///
+    /// If there is none of that identifier, or the store cannot be written.
+    pub fn remove_account(&self, id: &str) -> Result<()> {
+        let mut store = self.store();
+        entry(&store, id)?;
+        Ok(store.remove_local_value(&format!("{ACCOUNT}{id}"))?)
+    }
+
+    /// Says where the key accounts are sealed with comes from, where only the app's own language can
+    /// reach the platform's keychain: Android's Keystore, a browser's. `key` is asked the first time an
+    /// account is added or opened; it makes one of 32 bytes the first time, keeps it there, and gives
+    /// the same one from then on, or none where it cannot now.
+    pub fn keep_accounts_with(&self, key: impl Fn() -> Option<Vec<u8>> + Send + Sync + 'static) {
+        *self.accounts_key.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::sync::Arc::new(key));
+    }
+
+    /// The key the app gives, if it says it has one.
+    fn given_key(&self) -> Option<std::result::Result<Key, NoKey>> {
+        let given = self.accounts_key.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        given.map(|key| key().and_then(|key| key.try_into().ok()).ok_or_else(|| NoKey::Shut(keychain::SHUT.to_owned())))
+    }
+
+    fn secret_of(&self, id: &str, keychain: Option<&dyn Keychain>) -> Result<Secret> {
+        let (entry, kept) = {
+            let store = self.store();
+            (entry(&store, id)?, kept(&store)?)
+        };
+        let again = || LumennaError::new(format!("{} is no longer signed in on this device: sign in again", called(&entry.account)));
+        // Asked with the store let go: a keychain may ask the person first.
+        let key = match kept.map(|kept| self.key_of(&kept, keychain)) {
+            Some(Ok(key)) => key,
+            Some(Err(NoKey::Shut(why))) => return Err(LumennaError::new(why)),
+            Some(Err(NoKey::Gone)) | None => return Err(again()),
+        };
+        open(&entry, &key).ok_or_else(again)
+    }
+
+    /// The key `kept` says.
+    fn key_of(&self, kept: &Kept, keychain: Option<&dyn Keychain>) -> std::result::Result<Key, NoKey> {
+        match kept {
+            Kept::Here(text) => STANDARD.decode(text).ok().and_then(|key| key.try_into().ok()).ok_or(NoKey::Gone),
+            Kept::Given => self.given_key().unwrap_or_else(|| Err(NoKey::Shut(keychain::SHUT.to_owned()))),
+            Kept::Keychain(name) => {
+                let keychain = keychain.ok_or_else(|| NoKey::Shut(keychain::SHUT.to_owned()))?;
+                keychain.key(name).map_err(NoKey::Shut)?.ok_or(NoKey::Gone)
+            }
+        }
+    }
+
+    /// The key to seal a new secret with: the one there is, or a new one where there is none or it is
+    /// gone, which nothing sealed with it can be opened without.
+    fn key_to_add(&self, keychain: Option<&dyn Keychain>) -> Result<Key> {
+        let was = kept(&self.store())?;
+        if let Some(was) = &was {
+            match self.key_of(was, keychain) {
+                Ok(key) => return Ok(key),
+                Err(NoKey::Shut(why)) => return Err(LumennaError::new(why)),
+                Err(NoKey::Gone) => {}
+            }
+        }
+        let failed = |why| match why {
+            NoKey::Shut(why) => LumennaError::new(why),
+            NoKey::Gone => LumennaError::new("the accounts' key went as it was made"),
+        };
+        let (key, new) = if let Some(given) = self.given_key() {
+            (given.map_err(failed)?, Kept::Given)
+        } else {
+            let mut key = Key::default();
+            fill(&mut key)?;
+            match keychain {
+                Some(keychain) => {
+                    let name = random_name()?;
+                    if keychain.keep(&name, &key).map_err(LumennaError::new)? {
+                        (key, Kept::Keychain(name))
+                    } else {
+                        (key, Kept::Here(STANDARD.encode(key)))
+                    }
+                }
+                None => (key, Kept::Here(STANDARD.encode(key))),
+            }
+        };
+        let text = |kept: &Kept| serde_json::to_vec(kept).map_err(|error| LumennaError::new(error.to_string()));
+        let written = {
+            let mut store = self.store();
+            let was = was.as_ref().map(text).transpose()?;
+            store.replace_local_value(KEY, was.as_deref(), &text(&new)?)?
+        };
+        if written {
+            return Ok(key);
+        }
+        // Another process made one meanwhile, which what it kept is sealed with.
+        if let (Kept::Keychain(name), Some(keychain)) = (&new, keychain) {
+            keychain.forget(name);
+        }
+        let theirs = kept(&self.store())?.ok_or_else(|| failed(NoKey::Gone))?;
+        self.key_of(&theirs, keychain).map_err(failed)
+    }
+
+    fn keep(&self, account: &Account, secret: &Secret, key: &Key) -> Result<()> {
+        let entry = Entry { account: account.clone(), sealed: seal(account, secret, key)? };
+        let text = serde_json::to_vec(&entry).map_err(|error| LumennaError::new(error.to_string()))?;
+        Ok(self.store().set_local_value(&format!("{ACCOUNT}{}", account.id), &text)?)
+    }
+}
+
+/// An account as a sentence names it: "Todoist (kim@example.com)".
+fn called(account: &Account) -> String {
+    if account.name.is_empty() { account.service.clone() } else { format!("{} ({})", account.service, account.name) }
+}
+
+fn entries(store: &Store) -> Result<Vec<Entry>> {
+    // One a later build wrote otherwise is left where it is.
+    Ok(store.local_values(ACCOUNT)?.into_iter().filter_map(|(_, value)| serde_json::from_slice(&value).ok()).collect())
+}
+
+fn entry(store: &Store, id: &str) -> Result<Entry> {
+    let found = store.local_value(&format!("{ACCOUNT}{id}"))?;
+    found.and_then(|value| serde_json::from_slice(&value).ok()).ok_or_else(|| LumennaError::new("no such account on this device"))
+}
+
+fn kept(store: &Store) -> Result<Option<Kept>> {
+    let Some(value) = store.local_value(KEY)? else { return Ok(None) };
+    let read = serde_json::from_slice(&value);
+    read.map(Some).map_err(|_| LumennaError::new("a later version of Lumenna keeps this device's accounts: update this one"))
+}
+
+/// What a secret is sealed with besides the key, so that one cannot be put in another's place.
+fn bound(account: &Account) -> Aad<Vec<u8>> {
+    Aad::from(format!("lumenna account\0{}\0{}", account.id, account.service).into_bytes())
+}
+
+fn cipher(key: &Key) -> Option<LessSafeKey> {
+    UnboundKey::new(&AES_256_GCM, key).ok().map(LessSafeKey::new)
+}
+
+fn seal(account: &Account, secret: &Secret, key: &Key) -> Result<String> {
+    let failed = || LumennaError::new("the account could not be sealed");
+    // Fresh each time, and few enough are ever made that two never meet.
+    let mut nonce = [0; 12];
+    fill(&mut nonce)?;
+    let mut text = serde_json::to_vec(secret).map_err(|_| failed())?;
+    let cipher = cipher(key).ok_or_else(failed)?;
+    cipher.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), bound(account), &mut text).map_err(|_| failed())?;
+    Ok(STANDARD.encode([&nonce[..], &text].concat()))
+}
+
+fn open(entry: &Entry, key: &Key) -> Option<Secret> {
+    let sealed = STANDARD.decode(&entry.sealed).ok()?;
+    let (nonce, text) = sealed.split_first_chunk::<12>()?;
+    let mut text = text.to_vec();
+    let opened = cipher(key)?.open_in_place(Nonce::assume_unique_for_key(*nonce), bound(&entry.account), &mut text).ok()?;
+    serde_json::from_slice(opened).ok()
+}
+
+/// Fills `bytes` from the system's randomness.
+fn fill(bytes: &mut [u8]) -> Result<()> {
+    getrandom::fill(bytes).map_err(|error| LumennaError::new(format!("no randomness to be had: {error}")))
+}
+
+/// A name nothing else has.
+fn random_name() -> Result<String> {
+    let mut bytes = [0; 16];
+    fill(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests;

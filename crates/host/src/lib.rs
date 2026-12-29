@@ -28,6 +28,8 @@
 //! git-style. Row numbers are a terminal affordance and the CLI resolves them before it
 //! calls in; here a bare number is refused rather than mistaken for a prefix.
 
+#[cfg(feature = "sync")]
+pub mod accounts;
 mod actions_ops;
 mod assist;
 pub mod day;
@@ -125,6 +127,10 @@ pub struct Lumenna {
     /// The store's generation as last seen, so what follows an erasure is done once
     /// (`follow_erasure`).
     generation_seen: Mutex<Option<String>>,
+    /// What gives the key accounts are sealed with, where the app's own language keeps it
+    /// ([`keep_accounts_with`](Self::keep_accounts_with)).
+    #[cfg(feature = "sync")]
+    accounts_key: Mutex<Option<accounts::Given>>,
 }
 
 impl Lumenna {
@@ -233,6 +239,8 @@ impl Lumenna {
             unsaid: Mutex::new(Vec::new()),
             merged: std::sync::atomic::AtomicBool::new(false),
             generation_seen: Mutex::new(None),
+            #[cfg(feature = "sync")]
+            accounts_key: Mutex::new(None),
         }
     }
 

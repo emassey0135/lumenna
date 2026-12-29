@@ -98,6 +98,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   opens on a thread of its own as the process starts; arming reminders, an alarm going off and a
   notification's buttons run on reminders' own thread, a receiver holding its broadcast open
   (`goAsync`); a backup, an export and an import are off it too.
+- **What the device signs in with is sealed with a key the Keystore wraps** (`KeystoreKey`, handed to
+  the core by `Core`): asked only once there is an account, since the Keystore is slow to answer.
 - **A block's meeting and place are opened by the activity in front** (`AppModel.openings`,
   `Outside.open`): a plain view intent, so a meeting's own app, the browser or the maps the person
   chose takes it, on the Orbit devices and the BrailleSense as on a phone; none that does is found by

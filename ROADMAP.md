@@ -16,7 +16,7 @@ The order (decided 2026-12-28): what other things rest on first, then what rests
 easier before the harder. A change that reaches every app is made in all of them at once, so
 what touches the same forms and rows is grouped.
 
-1. **Foundations**: one place for sign-ins.
+1. **Foundations**: done.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
@@ -32,13 +32,6 @@ the beta, so that the beta tests it. **Alongside all of it**, since they take ot
 ours: the store accounts and their verification, the domain, and signing (Packaging, under 7).
 Builds put on a device of our own from Xcode, good for a year on the paid account, serve for trying
 the Apple apps meanwhile.
-
-## 1. Foundations
-
-- **One place for sign-ins, tokens and private addresses**, on each device and never synced: the
-  platform's own keychain where it has one. A token a person copies (Todoist), a secret address
-  (Canvas), and signing in through the browser (PKCE, for an app that cannot keep a secret) with its
-  renewal, so that no import or calendar brings its own.
 
 ## 2. Small features
 
@@ -66,6 +59,14 @@ the Apple apps meanwhile.
   as quick add always is), and Windows' share target for the MSIX. Email comes in this way or
   through an assistant that reads it, over MCP.
 - **Imports from other systems**, each from what that system can actually export:
+  - **With the first that signs in to anything, what a person sees of accounts**, which are kept and
+    renewed already (`lumenna_host::accounts`): a page of the settings, the core's, that lists what
+    this device signs in with and takes one away, `lum`'s and RPC's beside it, and the sign-in
+    itself on each platform. A token or a private address is a line to type. A sign-in in the
+    browser is `Turn::opening` with a way back: ASWebAuthenticationSession on the Apple apps, a
+    Custom Tab and an intent on Android, a loopback address on the desktops and the BTSpeak, the
+    page itself on the web; a code typed on another device (`WithCode`) on a watch and the braille
+    readers.
   - **Todoist** first, through its public API and a personal API token the person copies from
     Todoist's settings, so nothing needs registering (check the current API version when
     building; its priority 4 is P1); its CSV backups (a ZIP of a CSV per project, completed

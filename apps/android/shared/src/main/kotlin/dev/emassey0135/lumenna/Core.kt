@@ -40,6 +40,7 @@ class Core(
     init {
         directory.mkdirs()
         device = Device(directory.absolutePath)
+        device.keepAccountsWith(KeystoreKey(File(directory, "accounts.key")))
     }
 
     /**

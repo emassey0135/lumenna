@@ -317,10 +317,15 @@ impl Runner {
 /// # Errors
 ///
 /// If the browser's storage, or the profile, cannot be opened.
+///
+/// `accounts_key` is the 32 bytes what this browser signs in with is sealed with, which the page
+/// keeps where nothing but this browser can read them (`accountsKey`), or none where it could not:
+/// only signing in needs them.
 #[export]
-pub async fn open(name: String) -> Result<App, LumennaError> {
+pub async fn open(name: String, accounts_key: Option<Vec<u8>>) -> Result<App, LumennaError> {
     Local(async move {
         let lumenna = Arc::new(crate::open_store(&name).await?);
+        lumenna.keep_accounts_with(move || accounts_key.clone());
         Ok(App { inner: Local(start(&lumenna)), lumenna })
     })
     .await

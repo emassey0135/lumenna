@@ -1455,6 +1455,34 @@ impl Store {
         self.db.set_local_value(key, value)
     }
 
+    /// Every value of this device's own whose key begins with `prefix`, by key.
+    ///
+    /// # Errors
+    ///
+    /// If the read fails.
+    pub fn local_values(&self, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        self.db.local_values(prefix)
+    }
+
+    /// Sets a value of this device's own where it still is `was` (none: where there is none), and says
+    /// whether it was, so that of two processes one alone does it.
+    ///
+    /// # Errors
+    ///
+    /// If the write fails.
+    pub fn replace_local_value(&mut self, key: &str, was: Option<&[u8]>, value: &[u8]) -> Result<bool> {
+        self.db.replace_local_value(key, was, value)
+    }
+
+    /// Takes a value of this device's own away.
+    ///
+    /// # Errors
+    ///
+    /// If the write fails.
+    pub fn remove_local_value(&mut self, key: &str) -> Result<()> {
+        self.db.remove_local_value(key)
+    }
+
     /// Each document synced and its heads, as this device has them: a year not loaded, from
     /// the heads kept as it was last written (`Db::kept_heads`), so asking loads nothing; only a
     /// year whose heads were never kept, or were written since by a build that keeps none, is

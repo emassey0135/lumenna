@@ -888,6 +888,41 @@ impl Db {
         Ok(())
     }
 
+    /// Every local value whose key begins with `prefix`, by key.
+    ///
+    /// # Errors
+    ///
+    /// If the read fails.
+    pub fn local_values(&self, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut found = self.conn.prepare("SELECT key, value FROM local_state WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key")?;
+        let values = found.query_map(params![prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(values.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Sets the local value `key` to `value` where it still is `was` (none: where there is none), and
+    /// says whether it was.
+    ///
+    /// # Errors
+    ///
+    /// If the write fails.
+    pub fn replace_local_value(&mut self, key: &str, was: Option<&[u8]>, value: &[u8]) -> Result<bool> {
+        let changed = match was {
+            Some(was) => self.conn.execute("UPDATE local_state SET value = ?3 WHERE key = ?1 AND value = ?2", params![key, was, value])?,
+            None => self.conn.execute("INSERT OR IGNORE INTO local_state (key, value) VALUES (?1, ?2)", params![key, value])?,
+        };
+        Ok(changed > 0)
+    }
+
+    /// Takes a local value away.
+    ///
+    /// # Errors
+    ///
+    /// If the write fails.
+    pub fn remove_local_value(&mut self, key: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM local_state WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
     /// Records one attempt to sync with a peer.
     ///
     /// # Errors
