@@ -156,9 +156,16 @@ impl Lumenna {
         self.keep(&account, secret, &key)
     }
 
-    /// The account `id` as the store has it, for [`renew_account`](Self::renew_account).
-    fn account_as_kept(&self, id: &str) -> Result<Vec<u8>> {
-        self.store().local_value(&format!("{ACCOUNT}{id}"))?.ok_or_else(none_such)
+    /// What is secret about the account `id`, with the account as the store had it then, for
+    /// [`renew_account`](Self::renew_account): one read, so that neither is another's.
+    fn account_as_kept(&self, id: &str) -> Result<(Vec<u8>, Secret)> {
+        let (text, kept) = {
+            let store = self.store();
+            (store.local_value(&format!("{ACCOUNT}{id}"))?.ok_or_else(none_such)?, kept(&store)?)
+        };
+        let entry = serde_json::from_slice(&text).map_err(|_| none_such())?;
+        let secret = self.opened(&entry, kept, keychain::platform())?;
+        Ok((text, secret))
     }
 
     /// Replaces what is secret about the account `id` where it still is as `was` has it, and says
@@ -201,6 +208,11 @@ impl Lumenna {
             let store = self.store();
             (entry(&store, id)?, kept(&store)?)
         };
+        self.opened(&entry, kept, keychain)
+    }
+
+    /// What is secret in `entry`, sealed with the key `kept` says.
+    fn opened(&self, entry: &Entry, kept: Option<Kept>, keychain: Option<&dyn Keychain>) -> Result<Secret> {
         let again = || LumennaError::new(format!("{} is no longer signed in on this device: sign in again", called(&entry.account)));
         // Asked with the store let go: a keychain may ask the person first.
         let key = match kept.map(|kept| self.key_of(&kept, keychain)) {
@@ -208,7 +220,7 @@ impl Lumenna {
             Some(Err(NoKey::Shut(why))) => return Err(LumennaError::new(why)),
             Some(Err(NoKey::Gone)) | None => return Err(again()),
         };
-        open(&entry, &key).ok_or_else(again)
+        open(entry, &key).ok_or_else(again)
     }
 
     /// The key `kept` says.

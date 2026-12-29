@@ -310,7 +310,8 @@ impl Lumenna {
             // Never asked sooner than the service says, so not at all where the code runs out first.
             let left = Duration::try_from(waiting.until.duration_since(lumenna_core::time::now())).unwrap_or_default();
             n0_future::time::sleep(waiting.every.min(left)).await;
-            if left <= waiting.every {
+            // Slept past it too, as on a device that was itself asleep.
+            if left <= waiting.every || lumenna_core::time::now() >= waiting.until {
                 break;
             }
             let form = [("grant_type", "urn:ietf:params:oauth:grant-type:device_code"), ("device_code", waiting.device_code.as_str())];
@@ -339,15 +340,15 @@ impl Lumenna {
         let ends = |grant: &Grant, ahead| grant.until.is_some_and(|until| until.duration_since(lumenna_core::time::now()) <= ahead);
         let mut turn = None;
         loop {
-            let was = self.account_as_kept(id)?;
-            let grant = match self.account_secret(id)? {
+            let (was, secret) = self.account_as_kept(id)?;
+            let grant = match secret {
                 Secret::Token(token) | Secret::Address(token) => return Ok(token),
                 Secret::SignIn(grant) if !ends(&grant, AHEAD) => return Ok(grant.access),
                 Secret::SignIn(grant) => grant,
             };
             // Good for a moment yet, which is what there is where it cannot be renewed now.
-            let good = !ends(&grant, SignedDuration::ZERO);
-            if good && grant.refresh.is_none() {
+            let good = || !ends(&grant, SignedDuration::ZERO);
+            if good() && grant.refresh.is_none() {
                 return Ok(grant.access);
             }
             if turn.is_none() {
@@ -359,7 +360,7 @@ impl Lumenna {
             let later = || LumennaError::new(format!("{} cannot renew this sign-in now. Try again later.", service.title));
             let refresh = grant.refresh.as_deref().ok_or_else(again)?;
             let answer = match ask(service, &service.token, &[("grant_type", "refresh_token"), ("refresh_token", refresh)]).await {
-                Err(_) if good => return Ok(grant.access),
+                Err(_) if good() => return Ok(grant.access),
                 answer => answer?,
             };
             if answer.error.is_some() {
@@ -367,7 +368,7 @@ impl Lumenna {
                 let over = matches!(answer.error.as_deref(), Some("invalid_grant" | "invalid_client" | "unauthorized_client"));
                 return if over {
                     Err(again())
-                } else if good {
+                } else if good() {
                     Ok(grant.access)
                 } else {
                     Err(later())
