@@ -133,7 +133,7 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
             kind: SearchKind::Block,
             title: series.title.clone(),
             line,
-            keywords: Vec::new(),
+            keywords: series.location.iter().cloned().collect(),
             due: None,
             launch: id,
             fields: Vec::new(),
@@ -159,7 +159,7 @@ pub fn task_documents(snapshot: &Snapshot, ids: &[String], now: &ZonedDateTime) 
 
 /// What a search for `text` finds, most fitting first: the tasks the core's own search finds,
 /// then projects, labels, saved filters and blocks whose names, or
-/// whose own fields, hold it.
+/// whose own fields, hold it, and blocks at a place that does.
 ///
 /// # Errors
 ///
@@ -298,6 +298,17 @@ mod tests {
         let found = results(&snapshot, "acme", &now).unwrap();
         assert_eq!(found.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Send the bill", "Work", "Call"]);
         assert!(found.iter().all(|d| d.fields == ["Client=Acme"]));
+    }
+
+    #[test]
+    fn a_block_is_found_by_where_it_is() {
+        use lumenna_core::model::{BlockKind, BlockSeries};
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let mut snapshot = Snapshot::default();
+        let mut series = BlockSeries::one_off("Lecture", BlockKind::Event, now.date(), jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+        series.location = Some("Smith Hall".to_owned());
+        snapshot.series.insert(series.id, series);
+        assert_eq!(results(&snapshot, "smith", &now).unwrap()[0].title, "Lecture");
     }
 
     #[test]
