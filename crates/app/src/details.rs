@@ -196,10 +196,19 @@ impl Screen {
             let typed = get(&draft.fields, &field.key);
             if typed == get(sent, &field.key) { fields } else { set(fields, &field.key, typed) }
         });
-        // The person's own, each a line where the task still has it.
-        let fields = draft.fields.custom.iter().fold(fields, |fields, field| {
+        // The person's own, one the task no longer has given it again: the save took it off, and what
+        // was typed in its line since is to be kept.
+        let fields = draft.fields.custom.iter().fold(fields, |mut fields, field| {
             let key = custom::key_of(&field.name);
-            if get(sent, &key) == field.text { fields } else { set(fields, &key, field.text.clone()) }
+            if get(sent, &key) == field.text {
+                return fields;
+            }
+            if !field.text.trim().is_empty() && !fields.custom.iter().any(|held| custom::key_of(&held.name) == key) {
+                fields.custom.push(field.clone());
+                // Its line where it was: they come in the order of their names.
+                fields.custom.sort_by_key(|held| custom::key_of(&held.name));
+            }
+            set(fields, &key, field.text.clone())
         });
         if fields != saved {
             // Notes typed on over what was sent, which another device's may have joined since.

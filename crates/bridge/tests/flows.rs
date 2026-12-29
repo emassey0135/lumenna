@@ -4105,6 +4105,24 @@ fn notes_typed_on_after_a_save_keep_what_the_save_was_joined_with() {
 }
 
 #[test]
+fn a_field_of_ones_own_typed_after_a_save_that_takes_it_off_is_given_again() {
+    let mut app = ByHand::new(|store| {
+        store.add_task("Send the bill \"Client\"=Acme").unwrap();
+    });
+    let id = app.id_of("Send the bill");
+    app.send(Event::Focus(id.clone()));
+    app.detail("field:client", "");
+    app.send(Event::Details(DetailsEvent::Save));
+    app.detail("field:client", "Beta");
+    app.answer_all();
+    assert_eq!(app.view().details.unwrap().value("field:client"), "Beta");
+    app.send(Event::Details(DetailsEvent::Save));
+    app.answer_all();
+    let fields = app.lumenna.show_task(&id).unwrap().task.fields;
+    assert_eq!(fields, [lumenna_records::CustomField { name: "Client".to_owned(), text: "Beta".to_owned() }]);
+}
+
+#[test]
 fn typing_after_save_keeps_a_change_made_elsewhere_to_a_field_not_typed_in() {
     let mut app = ByHand::new(|store| {
         store.add_task("Write report").unwrap();
