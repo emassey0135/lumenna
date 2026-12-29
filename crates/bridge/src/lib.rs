@@ -17,7 +17,7 @@
 pub mod network;
 mod order;
 
-pub use order::{after_step, step, update};
+pub use order::{Steps, update};
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
@@ -249,6 +249,7 @@ enum Job {
 pub struct Store {
     jobs: UnboundedSender<Job>,
     busy: Busy,
+    steps: Steps,
 }
 
 impl Store {
@@ -257,9 +258,15 @@ impl Store {
     #[must_use]
     pub fn new(lumenna: Arc<Lumenna>) -> (Self, StoreWorker) {
         let (jobs, inbox) = unbounded();
-        let busy = Busy::default();
-        let worker = StoreWorker { lumenna, inbox, watching: Vec::new(), sent: None, busy: busy.clone() };
-        (Self { jobs, busy }, worker)
+        let (busy, steps) = (Busy::default(), Steps::default());
+        let worker = StoreWorker { lumenna, inbox, watching: Vec::new(), sent: None, busy: busy.clone(), steps: steps.clone() };
+        (Self { jobs, busy, steps }, worker)
+    }
+
+    /// The steps of the app over this store: whoever answers it off the event loop does it in one.
+    #[must_use]
+    pub fn steps(&self) -> &Steps {
+        &self.steps
     }
 
     /// The work under way.
@@ -276,14 +283,10 @@ impl Store {
     }
 
     fn send(&self, job: Job) {
-        // Counted now, though a job the app asks for goes only as its step ends: it is not still.
         self.busy.start();
-        let Self { jobs, busy } = self.clone();
-        after_step(move || {
-            if jobs.unbounded_send(job).is_err() {
-                busy.end();
-            }
-        });
+        if self.jobs.unbounded_send(job).is_err() {
+            self.busy.end();
+        }
     }
 }
 
@@ -318,13 +321,14 @@ pub struct StoreWorker {
     /// The heads last sent, and the minute: a tick sends again only when either moved.
     sent: Option<(Vec<ChangeHash>, i8)>,
     busy: Busy,
+    steps: Steps,
 }
 
 impl StoreWorker {
     /// Answers jobs until every way in has gone.
     pub async fn run(mut self) {
         while let Some(job) = self.inbox.next().await {
-            step(|| self.answer(job));
+            self.answer(job);
             self.busy.end();
         }
     }
@@ -337,12 +341,12 @@ impl StoreWorker {
                     // The app has the store as this write left it.
                     self.sent = Some((heads, ZonedDateTime::now().minute()));
                 }
-                resolver.resolve(found);
+                self.steps.step(|| resolver.resolve(found));
             }
             Job::Watch(mut resolver) => {
                 if let Ok((arrival, heads)) = arrival(&self.lumenna) {
                     self.sent = Some((heads, arrival.now.minute()));
-                    resolver.resolve(arrival);
+                    self.steps.step(|| resolver.resolve(arrival));
                 }
                 self.watching.push(resolver);
             }
@@ -354,7 +358,7 @@ impl StoreWorker {
                 }
                 self.sent = Some((heads, minute));
                 for resolver in &mut self.watching {
-                    resolver.resolve(arrival.clone());
+                    self.steps.step(|| resolver.resolve(arrival.clone()));
                 }
             }
         }

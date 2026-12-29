@@ -14,7 +14,7 @@ use lumenna_app::{NetworkAnswer, NetworkRequest};
 use lumenna_host::{Lumenna, PairingAnswers, PairingStep, Reach, SyncListener, SyncService};
 use lumenna_records::words::spoken;
 
-use crate::{Store, after_step, step};
+use crate::Store;
 
 /// The network, answered on threads over the host's blocking sync.
 pub struct Network(Arc<Inner>);
@@ -132,23 +132,21 @@ impl EffectMiddleware for Network {
 
     fn try_process_effect(&self, request: NetworkRequest, resolver: EffectResolver<NetworkAnswer>) {
         let inner = Arc::clone(&self.0);
-        after_step(move || {
-            // What is said of a pairing is taken here, in the order it is said, and not on its
-            // thread: one that gives a pairing up must not come before the one that begins it.
-            match &request {
-                NetworkRequest::Pair { .. } => {
-                    // One at a time: the last asked for.
-                    std::mem::take(&mut *inner.pairing()).give_up();
-                }
-                NetworkRequest::Confirm { number, matched } => {
-                    inner.pairing().answer(*number, *matched);
-                }
-                NetworkRequest::CancelPairing => inner.pairing().give_up(),
-                _ => {}
+        // What is said of a pairing is taken here, in the order it is said, and not on its thread:
+        // one that gives a pairing up must not come before the one that begins it.
+        match &request {
+            NetworkRequest::Pair { .. } => {
+                // One at a time: the last asked for.
+                std::mem::take(&mut *inner.pairing()).give_up();
             }
-            let answers = Arc::clone(&inner.pairing());
-            std::thread::spawn(move || inner.answer(request, resolver, &answers));
-        });
+            NetworkRequest::Confirm { number, matched } => {
+                inner.pairing().answer(*number, *matched);
+            }
+            NetworkRequest::CancelPairing => inner.pairing().give_up(),
+            _ => {}
+        }
+        let answers = Arc::clone(&inner.pairing());
+        std::thread::spawn(move || inner.answer(request, resolver, &answers));
     }
 }
 
@@ -256,7 +254,7 @@ impl Inner {
                         PairingStep::Words { number, words } => NetworkAnswer::Words { number, words },
                         PairingStep::Note(note) => NetworkAnswer::Note(note),
                     };
-                    step(|| resolver.resolve(answer));
+                    self.store.steps().step(|| resolver.resolve(answer));
                 };
                 NetworkAnswer::Paired(match self.lumenna.pair(by, self.reach, name, self.platform.clone(), answers, tell) {
                     Ok(paired) => Ok(spoken(&paired.announcement, &paired.notices)),
@@ -266,7 +264,7 @@ impl Inner {
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };
-        step(|| resolver.resolve(answer));
+        self.store.steps().step(|| resolver.resolve(answer));
     }
 }
 

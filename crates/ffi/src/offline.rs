@@ -7,19 +7,19 @@ use std::sync::Arc;
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use lumenna_app::{NetworkAnswer, NetworkRequest};
 use lumenna_host::{Lumenna, Reach};
-use lumenna_bridge::{Store, after_step, step};
+use lumenna_bridge::{Steps, Store};
 
 /// What a device without a network of its own says it cannot do: reach another device but the
 /// phone it is linked to.
 const ELSEWHERE: &str = "This device syncs through its phone";
 
 /// No network: every request answered at once.
-pub struct Network;
+pub struct Network(Steps);
 
 impl Network {
-    /// The same arguments as the bridge's, none of them needed.
-    pub fn new(_lumenna: Arc<Lumenna>, _store: Store, _reach: Reach, _platform: String) -> Self {
-        Self
+    /// The same arguments as the bridge's, the store's steps alone needed.
+    pub fn new(_lumenna: Arc<Lumenna>, store: Store, _reach: Reach, _platform: String) -> Self {
+        Self(store.steps().clone())
     }
 
     /// Nothing to tell.
@@ -57,8 +57,7 @@ impl EffectMiddleware for Network {
         };
         // Answered on a thread, as every middleware hands its work on: a resolver must never be
         // called inside `try_process_effect`.
-        after_step(move || {
-            std::thread::spawn(move || step(|| resolver.resolve(answer)));
-        });
+        let steps = self.0.clone();
+        std::thread::spawn(move || steps.step(|| resolver.resolve(answer)));
     }
 }

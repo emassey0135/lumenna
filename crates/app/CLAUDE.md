@@ -11,10 +11,10 @@ contract with every shell; this is how the app keeps it.
   devices (`NetworkRequest`: syncing, pairing) is a third middleware, the platform's, since each
   syncs on its own runtime (`bridge::stack` takes it); a pairing answers its request more than
   once. A resolver must never be called inside `try_process_effect` (Crux asserts it): every
-  middleware hands its work on through a channel. **What a step asks for begins only once what the
-  step left is on its way** (`bridge::order`): a middleware begins work with `after_step`, and
-  whatever sends an event or resolves an answer off the event loop does it in a `step`, or a quick
-  answer is said before what it answers. `Busy` counts the store's work under way, so a
+  middleware hands its work on through a channel. **One step of the app at a time, what it left
+  handed on before the next** (`bridge::Steps`): whatever sends an event (`bridge::update`) or
+  resolves an answer off the event loop does it in a `step`, or a quick answer is said before what it
+  answers. `Busy` counts the store's work under way, so a
   test can wait until the app is still: the flow tests' own `Session` waits on every call.
 - **The app is screens** (`Model::screens`, each a `Screen`): a window, an Emacs buffer, a tab,
   each with its own place, row in hand, folding, filter, question open, forms and landing. An

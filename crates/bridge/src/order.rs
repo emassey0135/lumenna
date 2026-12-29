@@ -2,74 +2,38 @@
 //!
 //! One step of the app, an event or an answer taken in, leaves things for the shell (to draw, to
 //! say) and asks things of the store and the network, and the middleware meets what is asked before
-//! the caller has what was left. Begun there and then, on a thread of its own, it could be answered,
-//! and what its answer led to be handed on, before what the step itself had left: a person was told
-//! what came of their answer first, and then that they had given it. So what a step asks for begins
-//! once the step is over, everything it left on its way.
+//! the caller has what was left. A quick answer, taken in on another thread meanwhile, was handed on
+//! before what the step itself had left: a person was told what came of their answer first, and then
+//! that they had given it. So one step runs at a time, what it leaves handed on before the next.
 
-use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crux_core::middleware::{EffectMiddleware, Layer};
 use lumenna_app::{Effect, Event, NetworkRequest};
 
-use crate::Stack;
+use crate::{Stack, Store};
 
-type Work = Box<dyn FnOnce()>;
+/// One app's steps, taken one at a time ([`Store::steps`]).
+#[derive(Clone, Default)]
+pub struct Steps(Arc<Mutex<()>>);
 
-thread_local! {
-    /// What the step under way on this thread has asked for so far; none outside a step.
-    static ASKED: RefCell<Option<Vec<Work>>> = const { RefCell::new(None) };
-}
-
-/// Ends the step, however it ends: one that panicked begins nothing.
-struct Under;
-
-impl Drop for Under {
-    fn drop(&mut self) {
-        ASKED.take();
+impl Steps {
+    /// Runs one step, once the one under way is over and what it left is on its way. Every event
+    /// sent and every answer resolved off the event loop goes through here, and nothing else does:
+    /// a step never waits for another thread's, nor runs within another.
+    pub fn step<T>(&self, run: impl FnOnce() -> T) -> T {
+        let _one = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        run()
     }
 }
 
-/// Runs one step of the app, handing on what it leaves included, and then begins what it asked for
-/// ([`after_step`]), in order. Every event sent and every answer resolved off the event loop goes
-/// through here. A step within another is part of it.
-pub fn step<T>(run: impl FnOnce() -> T) -> T {
-    if ASKED.with_borrow(Option::is_some) {
-        return run();
-    }
-    ASKED.set(Some(Vec::new()));
-    let under = Under;
-    let done = run();
-    let asked = ASKED.take().unwrap_or_default();
-    drop(under);
-    for work in asked {
-        work();
-    }
-    done
-}
-
-/// Begins `work` once the step under way on this thread is over, or now if none is: how a
-/// middleware hands on what it was asked, where that is answered on another thread.
-pub fn after_step(work: impl FnOnce() + 'static) {
-    let now = ASKED.with_borrow_mut(|asked| match asked {
-        Some(asked) => {
-            asked.push(Box::new(work));
-            None
-        }
-        None => Some(work),
-    });
-    if let Some(work) = now {
-        work();
-    }
-}
-
-/// Runs `event`, and hands on what the app leaves, now and later, in the order it left it.
-pub fn update<N>(stack: &Stack<N>, event: Event, hand: impl Fn(Vec<Effect>) + Send + Sync + 'static)
+/// Runs `event` on the app over `store`, and hands on what it leaves, now and later, in the order it
+/// left it. `hand` only passes it on, and never waits.
+pub fn update<N>(store: &Store, stack: &Stack<N>, event: Event, hand: impl Fn(Vec<Effect>) + Send + Sync + 'static)
 where
     N: EffectMiddleware<Op = NetworkRequest> + 'static,
 {
     let hand = Arc::new(hand);
     let later = Arc::clone(&hand);
-    step(|| hand(stack.update(event, move |effects| later(effects))));
+    store.steps().step(|| hand(stack.update(event, move |effects| later(effects))));
 }

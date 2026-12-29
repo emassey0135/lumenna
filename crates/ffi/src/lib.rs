@@ -293,7 +293,7 @@ impl App {
         // Counted before the app runs, so the app is never still between its answer and the
         // batch it leaves reaching the outbox.
         self.unsent.fetch_add(1, Ordering::SeqCst);
-        lumenna_bridge::update(&self.stack, event, move |effects| {
+        lumenna_bridge::update(&self.store, &self.stack, event, move |effects| {
             counting.fetch_add(1, Ordering::SeqCst);
             if outbox.send(effects).is_err() {
                 counting.fetch_sub(1, Ordering::SeqCst);
