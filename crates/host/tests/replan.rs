@@ -56,6 +56,19 @@ fn an_accepted_replan_is_applied_once_and_a_stale_one_is_refused() {
 }
 
 #[test]
+fn a_block_anchored_since_a_replan_was_proposed_is_not_moved_by_it() {
+    let (_directory, lumenna) = open();
+    block(&lumenna, "Deep work", "work", "09:00", 120);
+    block(&lumenna, "Lunch", "break", "10:30", 30);
+    let proposal = lumenna.replan(TimeStyle::TwentyFourHour, ReplanPins::default(), Some(NOW.to_owned())).unwrap();
+    let lunch = proposal.changes[0].target.clone();
+    let anchor = lumenna_host::BlockEdit { anchored: Some(true), ..Default::default() };
+    lumenna.edit_block(&lunch, anchor, lumenna_host::BlockScope::Series).unwrap();
+    let refused = lumenna.apply_replan(proposal.clone(), proposal.changes, Some(NOW.to_owned())).unwrap_err();
+    assert!(refused.message().contains("changed since"), "{}", refused.message());
+}
+
+#[test]
 fn a_skipped_block_is_said_and_frees_its_time() {
     let (_directory, lumenna) = open();
     block(&lumenna, "Deep work", "work", "09:00", 120);

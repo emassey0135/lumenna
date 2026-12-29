@@ -151,7 +151,7 @@ impl Lumenna {
                         let series_id = resolve::series_id(&snapshot, &change.target)?;
                         let span = spans.iter().find(|span| span.occurrence.series_id == series_id).ok_or_else(stale)?;
                         let occurrence = &span.occurrence;
-                        if !lumenna_core::reflow::may_move(span, now.time_zone()) {
+                        if occurrence.flags.anchored || !lumenna_core::reflow::may_move(span, now.time_zone()) {
                             return Err(stale());
                         }
                         if minutes_of(occurrence.start_time) != change.from_start || occurrence.duration_mins != change.from_mins {
