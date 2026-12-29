@@ -431,7 +431,7 @@ impl Doc {
     pub fn fork(&mut self) -> Self {
         let mut doc = self.doc.fork();
         doc.set_actor(automerge::ActorId::random());
-        Self { id: self.id, doc, revive: BTreeMap::new(), by_word: true }
+        Self { id: self.id, doc, revive: BTreeMap::new(), by_word: self.by_word }
     }
 
     fn check_domain(&self, domain: Domain) -> Result<()> {
@@ -502,7 +502,7 @@ impl Doc {
         if let Some(raw) = self.revive.remove(&(R::COLLECTION.to_owned(), key.clone()))
             && !matches!(self.doc.get(&collection, key.as_str())?, Some((Value::Object(ObjType::Map), _)))
         {
-            self.write_whole(R::COLLECTION, &collection, &key, &raw)?;
+            self.write_whole(R::COLLECTION, &collection, &key, &raw, record.text())?;
             if let Some((_, obj)) = self.doc.get(&collection, key.as_str())? {
                 was = R::hydrate(&Reader::new(&self.doc, obj), record.key());
             }
@@ -514,13 +514,17 @@ impl Doc {
                 None => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
             },
         };
+        if let Some((field, _)) = record.text() {
+            self.text_from_value(R::COLLECTION, &key, &obj, field)?;
+        }
         let mut writer = Writer::new(&mut self.doc, obj).by_word(self.by_word);
         record.write(&mut writer, was.as_ref().or(before))
     }
 
-    /// Writes the record `raw` was, at `key` of `collection`, where there is none.
-    fn write_whole(&mut self, name: &str, collection: &ObjId, key: &str, raw: &Raw) -> Result<()> {
-        self.make_alike(name, key, None)?;
+    /// Writes the record `raw` was, at `key` of `collection`, where there is none, its `text` begun
+    /// as [`make_alike`](Self::make_alike) begins it.
+    fn write_whole(&mut self, name: &str, collection: &ObjId, key: &str, raw: &Raw, text: Option<(&str, &str)>) -> Result<()> {
+        self.make_alike(name, key, text)?;
         raw.write_into(&mut self.doc, collection, key)
     }
 
@@ -551,9 +555,54 @@ impl Doc {
         Ok(None)
     }
 
+    /// Where `field` of `map`, the record from somewhere else at `key`, is one value, as only its
+    /// source set it, makes it the text it is from now on, with what it says: by a change every device
+    /// makes alike, or two that each edit it apart would each make one, and one edit would go.
+    fn text_from_value(&mut self, collection: &str, key: &str, map: &ObjId, field: &str) -> Result<()> {
+        if !is_from_elsewhere(key) {
+            return Ok(());
+        }
+        let Some((Value::Scalar(value), _)) = self.doc.get(map, field)? else { return Ok(()) };
+        let Some(says) = value.as_str().map(ToOwned::to_owned) else { return Ok(()) };
+        for nth in 0.. {
+            let Some(mut made) = Alike::new(self.id, collection, key, nth)? else { return Ok(()) };
+            if made.map != *map {
+                if self.has_change(&made.hash) {
+                    continue;
+                }
+                return Ok(());
+            }
+            // Its source may have had it, and given it back, before.
+            for again in 1.. {
+                let name = format!("{}\0{again}", made.name);
+                let (hash, bytes) = begin_text(&mut made.state.fork(), &name, map, field, &says, self.by_word)?;
+                if !self.has_change(&hash) {
+                    self.doc.delete(map, field)?;
+                    self.doc.load_incremental(&bytes)?;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What the text at `field` of the record `key` was made with, if it has one.
+    fn text_began<R: Record>(&self, key: &R::Key, field: &str) -> Option<String> {
+        let collection = self.collection_for_read(R::COLLECTION)?;
+        let (_, map) = self.doc.get(&collection, R::key_string(key)).ok()??;
+        match self.doc.get(&map, field).ok()?? {
+            (Value::Object(ObjType::Text), text) => first_of(&self.doc, &text),
+            _ => None,
+        }
+    }
+
     /// The records from somewhere else that were made here once and have gone since, by collection
     /// and key.
     fn gone(&mut self) -> Vec<(&'static str, String)> {
+        // Blocks have none: one that is in its document no longer may be in another year's.
+        if self.id != DocId::Core {
+            return Vec::new();
+        }
         // Every change made alike is at time zero, and hardly any other is.
         let alike = self.doc.get_changes(&[]).into_iter().filter(|change| change.timestamp() == 0);
         let keys: std::collections::BTreeSet<String> = alike
@@ -627,15 +676,17 @@ impl Doc {
     }
 
     /// Writes a record copied from elsewhere exactly as it was, then `record` over it with
-    /// only what differs from `before` — so a move keeps what this build cannot read.
+    /// only what differs from `before` — so a move keeps what this build cannot read. `began` is what
+    /// its text was made with where it was, so that two devices moving it apart begin it alike.
     ///
     /// # Errors
     ///
     /// If the record does not belong in this document, or Automerge refuses the write.
-    pub(crate) fn put_moved<R: Record>(&mut self, raw: &Raw, record: &R, before: &R) -> Result<()> {
+    pub(crate) fn put_moved<R: Record>(&mut self, raw: &Raw, record: &R, before: &R, began: Option<&str>) -> Result<()> {
         self.check_domain(R::DOMAIN)?;
         let collection = self.collection_for_write(R::COLLECTION)?;
-        self.write_whole(R::COLLECTION, &collection, &R::key_string(&record.key()), raw)?;
+        let text = before.text().map(|(field, _)| field).zip(began);
+        self.write_whole(R::COLLECTION, &collection, &R::key_string(&record.key()), raw, text)?;
         self.put(record, Some(before))
     }
 
@@ -1264,9 +1315,10 @@ impl Documents {
             Some(was) if was.start_date.year() != year => {
                 let from = was.start_date.year();
                 let raw = self.blocks(from).raw::<BlockSeries>(&was.id);
+                let began = was.text().and_then(|(field, _)| self.blocks(from).text_began::<BlockSeries>(&was.id, field));
                 self.blocks(from).purge::<BlockSeries>(&was.id)?;
                 match raw {
-                    Some(raw) => self.blocks(year).put_moved(&raw, s, was)?,
+                    Some(raw) => self.blocks(year).put_moved(&raw, s, was, began.as_deref())?,
                     None => self.blocks(year).put(s, None)?,
                 }
                 self.move_sittings(was.id, from, year)
@@ -1285,7 +1337,7 @@ impl Documents {
             let raw = self.blocks(from).raw::<BlockAssignment>(&sitting.id);
             self.blocks(from).purge::<BlockAssignment>(&sitting.id)?;
             match raw {
-                Some(raw) => self.blocks(to).put_moved(&raw, sitting, sitting)?,
+                Some(raw) => self.blocks(to).put_moved(&raw, sitting, sitting, None)?,
                 None => self.blocks(to).put(sitting, None)?,
             }
         }
@@ -1595,7 +1647,7 @@ impl Doc {
             fresh.ensure_schema()?;
             return Ok(fresh);
         }
-        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new(), by_word: true })
+        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new(), by_word: self.by_word })
     }
 
     /// Writes everything this document holds now into `to`, a document of the same kind begun
@@ -1743,7 +1795,7 @@ impl Doc {
 const FROM_ELSEWHERE: &[&str] = &["tasks", "projects", SECTIONS];
 
 /// Whether `key` names a record that came from somewhere else.
-fn is_from_elsewhere(key: &str) -> bool {
+pub(crate) fn is_from_elsewhere(key: &str) -> bool {
     key.parse().is_ok_and(|id| lumenna_core::external::is_derived(&id))
 }
 
@@ -1797,10 +1849,16 @@ impl Alike {
 /// `state`, the document as that left it: devices told the same words make one text, whose edits
 /// merge. **Frozen**, as that is.
 fn begin_text(state: &mut AutoCommit, name: &str, map: &ObjId, field: &str, says: &str, by_word: bool) -> Result<(ChangeHash, Vec<u8>)> {
+    let by_word = by_word && crate::texts::of_words(says);
     state.set_actor(actor_named(&format!("{name}\0{field}\0{by_word}\0{says}")));
     let text = state.put_object(map, field, ObjType::Text)?;
     crate::texts::write(state, &text, says, by_word)?;
     committed(state)
+}
+
+/// What the text `obj` of `doc` was made with.
+fn first_of(doc: &AutoCommit, obj: &ObjId) -> Option<String> {
+    doc.text_at(obj, &[doc.hash_for_opid(obj)?]).ok()
 }
 
 /// Commits what `state` was given at time zero, and the change that made.
@@ -1983,6 +2041,10 @@ impl Maker {
     /// Writes `text` at `key` of `obj` as the chain of the texts this device's history gave
     /// it since the base, ending in `text`, into the text already there or one made empty.
     fn text(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, text: &str, at: &Mine<'_>) -> Result<()> {
+        // One value there, as only a source set it, makes way for the text, which would be under it.
+        if let Some((Value::Scalar(_), _)) = doc.get(obj, key)? {
+            doc.delete(obj, key)?;
+        }
         // The text of a record from somewhere else begins as every device that fetches it begins it.
         let begun = self.begin_external(doc, obj, key, at)?;
         let there = doc.get(obj, key)?.map(|(value, id)| (matches!(value, Value::Object(ObjType::Text)), id));
@@ -1994,44 +2056,56 @@ impl Maker {
                 None => return Ok(()),
             },
         };
-        let mut values: Vec<String> = Vec::new();
+        // Each with whether it was kept by words, as this device's history then had it: another
+        // device may have gone no further, and is to make the same links as far as it went.
+        let mut values: Vec<(String, bool)> = Vec::new();
         let mut was = String::new();
+        let mut first = None;
         let mut state = self.base(doc, &target)?;
-        // As this device's history keeps it, or the newer one as it was made, which every device
-        // finds alike.
-        let mut by_word = crate::texts::has_words(&state, &target);
+        // Or as the newer one was made, which every device finds alike.
+        let by_word = crate::texts::has_words(&state, &target);
+        let (mut was_by_word, mut now_by_word) = (by_word, by_word);
         if let Some(mine) = at.child(key).obj {
-            by_word |= crate::texts::has_words(at.doc, &mine);
+            now_by_word |= crate::texts::has_words(at.doc, &mine);
             was = at.doc.text_at(&mine, &self.began).unwrap_or_default();
+            was_by_word |= crate::texts::had_words(at.doc, &mine, &self.began);
             let name = mine.to_string();
             // Two edits made apart meet in no change of their own, so each edit is after what it
             // was made to: a device with only the two gives that as its last.
             for heads in self.within.iter().filter(|(_, objects)| objects.contains(&name)).flat_map(|(heads, _)| heads) {
                 if let Ok(then) = at.doc.text_at(&mine, heads)
-                    && *values.last().unwrap_or(&was) != then
+                    && *values.last().map_or(&was, |(last, _)| last) != then
                 {
-                    values.push(then);
+                    values.push((then, by_word || crate::texts::had_words(at.doc, &mine, heads)));
                 }
+            }
+            // What such a text began with is no edit of this device's, and all it had after is to be
+            // written there.
+            let same = begun.as_ref().map_or(mine == target, |(id, _)| *id == target);
+            if same && let Some(made) = at.doc.hash_for_opid(&mine) {
+                let since = self.within.iter().any(|([_, after], _)| after.contains(&made));
+                first = Some((at.doc.text_at(&mine, &[made])?, since));
             }
         }
         // Into one made empty here goes what it says, though nothing was done to it since the base.
-        if values.last().unwrap_or(&was) != text || (!standing && values.is_empty()) {
-            values.push(text.to_owned());
+        if values.last().map_or(&was, |(last, _)| last) != text || (!standing && values.is_empty()) {
+            values.push((text.to_owned(), now_by_word));
         }
-        // What such a text began with is no edit of this device's, and all it had after is to be
-        // written there.
-        let begun = begun.or_else(|| Some((target.clone(), Self::first_of(at.doc, &at.child(key).obj.filter(|mine| *mine == target)?)?)));
-        if let Some((_, first)) = begun.filter(|(id, _)| *id == target) {
-            values.insert(0, std::mem::replace(&mut was, first));
-            while values.first().is_some_and(|link| link.is_empty() || *link == was) {
-                values.remove(0);
+        if let Some((first, since)) = first {
+            let before = std::mem::replace(&mut was, first);
+            // Made since the base, it is itself the first of them; before that, what it had become
+            // by then is.
+            if since {
+                values = values.into_iter().skip_while(|(link, _)| *link == was).collect();
+            } else if before != was {
+                values.insert(0, (before, was_by_word));
             }
         }
         // What this device's edits are to be made to here: what they were made to there, unless
         // the rebuild had the text otherwise.
         let there = if standing { state.text(&target)? } else { was.clone() };
         let mut before = state.get_heads().first().map(ToString::to_string).unwrap_or_default();
-        for link in values {
+        for (link, by_word) in values {
             let link = &crate::texts::edited(&was, link, &there)?;
             let name = format!(
                 "lumenna-fold-text\0{}\0{}\0{target}\0{before}\0{}",
@@ -2169,19 +2243,15 @@ impl Maker {
         }))
     }
 
-    /// What the text `obj` of `doc` was made with.
-    fn first_of(doc: &AutoCommit, obj: &ObjId) -> Option<String> {
-        doc.text_at(obj, &[doc.hash_for_opid(obj)?]).ok()
-    }
-
     /// Makes the text at `key` of `obj`, where that is the map of a record from somewhere else made
     /// here ([`make_external`](Self::make_external)), as it was made in this device's history: with
     /// what its source said when this device had it first. Which text that is, and what it began with.
     fn begin_external(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, at: &Mine<'_>) -> Result<Option<(ObjId, String)>> {
         let Some(name) = self.external.get(obj).cloned() else { return Ok(None) };
         let Some(mine) = at.child(key).obj else { return Ok(None) };
-        let Some(first) = Self::first_of(at.doc, &mine) else { return Ok(None) };
-        let by_word = crate::texts::has_words(at.doc, &mine);
+        let Some(made) = at.doc.hash_for_opid(&mine) else { return Ok(None) };
+        let first = at.doc.text_at(&mine, &[made])?;
+        let by_word = crate::texts::had_words(at.doc, &mine, &[made]);
         let mut state = self.base(doc, obj)?;
         let (hash, bytes) = begin_text(&mut state, &name, obj, key, &first, by_word)?;
         doc.load_incremental(&bytes)?;
@@ -2618,8 +2688,8 @@ impl Raw {
     }
 
     /// Writes this at `key` of `obj` as [`write_at`](Self::write_at) does, but a map into the
-    /// map already there, field by field, rather than over it: a map two devices each make
-    /// once (a collection, the Inbox) stays the one they share.
+    /// map already there, field by field, rather than over it, and a text into the text: one two
+    /// devices each make once (a collection, the Inbox) stays the one they share.
     fn write_into(&self, doc: &mut AutoCommit, obj: &ObjId, key: &str) -> Result<()> {
         if let Self::Map(fields) = self
             && let Some((Value::Object(ObjType::Map), existing)) = doc.get(obj, key)?
@@ -2628,6 +2698,11 @@ impl Raw {
                 value.write_into(doc, &existing, field)?;
             }
             return Ok(());
+        }
+        if let Self::Text(text) = self
+            && let Some((Value::Object(ObjType::Text), existing)) = doc.get(obj, key)?
+        {
+            return text.write(doc, &existing);
         }
         self.write_at(doc, obj, key)
     }

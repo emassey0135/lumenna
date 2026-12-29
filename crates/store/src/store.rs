@@ -1125,6 +1125,7 @@ impl Store {
             // Each try folds into what was received, never into what a try before it folded.
             let mut newer = staging.docs.fork();
             crate::generation::fold_in(&mut newer, &mut self.docs, &began)?;
+            newer.note_devices();
             let mut erased = crate::generation::erased(&self.docs);
             let theirs = crate::generation::erased(&newer);
             let erased_again = !erased.is_subset(&theirs);
@@ -1379,6 +1380,8 @@ impl Store {
     ///
     /// If the documents cannot be read or written.
     pub fn take_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> Result<lumenna_core::edit::Edit> {
+        // What is fetched is compared with what stands now: fetching it took a while.
+        self.refresh()?;
         // A block is found whichever year it was last in.
         self.load_all_years()?;
         let (snapshot, _) = self.snapshot();
@@ -1763,9 +1766,8 @@ mod tests {
         store.erase(crate::doc::Documents::erased_by(&edit)).unwrap();
     }
 
-    #[test]
-    fn an_older_device_still_listed_is_written_for_after_the_history_begins_again() {
-        let mut store = Store::open_in_memory().unwrap();
+    /// Pairs `store` with a device whose build takes notes in by character.
+    fn pair_an_older(store: &mut Store) {
         let now = lumenna_core::time::now();
         let older = lumenna_core::model::Device {
             node_id: lumenna_core::id::NodeId::from_bytes([7; 32]),
@@ -1776,6 +1778,35 @@ mod tests {
             schema: lumenna_core::model::TEXTS_BY_WORD - 1,
         };
         store.write(|docs| docs.put_device(&older, None)).unwrap();
+    }
+
+    #[test]
+    fn an_older_device_still_listed_is_written_for_when_two_devices_erase_at_once() {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        for store in [&mut a, &mut b] {
+            let secret = add(store, "secret");
+            erase(store, &secret);
+        }
+        pair_an_older(&mut a);
+        let task = add(&mut a, "essay");
+        let before = a.snapshot().0.tasks[&task.id].clone();
+        let after = Task { notes: "Read the sources.".to_owned(), ..before.clone() };
+        a.apply_recorded(&lumenna_core::edit::update_task(before, after)).unwrap();
+        let (a_adopting, documents) = send(&mut b, &mut a);
+        a.finish_adoption(a_adopting, &documents).unwrap();
+        let (b_adopting, documents) = send(&mut a, &mut b);
+        b.finish_adoption(b_adopting, &documents).unwrap();
+        for store in [&mut a, &mut b] {
+            assert!(!store.docs.by_word);
+            let raw = store.docs.core_ref().raw::<Task>(&task.id).unwrap().to_json();
+            assert_eq!(raw["map"]["notes"], serde_json::json!({ "text": "Read the sources." }));
+        }
+    }
+
+    #[test]
+    fn an_older_device_still_listed_is_written_for_after_the_history_begins_again() {
+        let mut store = Store::open_in_memory().unwrap();
+        pair_an_older(&mut store);
         assert!(!store.docs.by_word);
         let secret = add(&mut store, "secret");
         erase(&mut store, &secret);

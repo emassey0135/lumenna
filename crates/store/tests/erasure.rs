@@ -630,6 +630,49 @@ fn notes_one_device_went_further_with_are_taken_whole_not_doubled() {
 }
 
 #[test]
+fn notes_without_spaces_one_device_added_words_to_are_taken_whole_not_doubled() {
+    let (mut a, mut b, mut c, secret) = three_devices();
+    sync_all(&mut a, &mut b, &mut c);
+    erase(&mut b, &secret);
+    // Neither has heard of the erasure, and one goes on from what the other wrote.
+    let task = add(&mut a, "shopping");
+    note(&mut a, &task, "牛乳を買う。");
+    sync(&mut a, &mut c);
+    note(&mut c, &task, "牛乳を買う。 before noon");
+
+    sync(&mut a, &mut b);
+    sync(&mut c, &mut b);
+    sync_all(&mut a, &mut b, &mut c);
+    for store in [&mut a, &mut b, &mut c] {
+        assert_eq!(notes_of(store, &task), "牛乳を買う。 before noon");
+    }
+}
+
+#[test]
+fn notes_edited_on_one_device_and_not_another_go_whole_into_a_history_made_apart() {
+    let mut stores: Vec<Store> = (0..3).map(|_| Store::open_in_memory().unwrap()).collect();
+    let [a, b, c] = stores.as_mut_slice() else { unreachable!() };
+    let task = add(a, "the essay");
+    note(a, &task, "Read the sources.");
+    let secret = add(a, "secret");
+    erase(a, &secret);
+    sync(a, b);
+    note(b, &task, "Read the sources. Draft the outline.");
+    // One that has never met the other two, erasing after.
+    let secret = add(c, "secret");
+    erase(c, &secret);
+    let mut also = Store::open_in_memory().unwrap();
+    sync(c, &mut also);
+    sync(a, c);
+    sync(b, &mut also);
+    sync(c, &mut also);
+    sync_all(a, b, c);
+    for store in [a, b, c] {
+        assert_eq!(notes_of(store, &task), "Read the sources. Draft the outline.");
+    }
+}
+
+#[test]
 fn two_devices_erasing_at_once_keep_what_each_made_before_erasing() {
     for phone_first in [true, false] {
         let mut phone = Store::open_in_memory().unwrap();

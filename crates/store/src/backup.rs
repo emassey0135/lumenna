@@ -124,8 +124,8 @@ pub(crate) fn told_by(doc: &Doc) -> impl Iterator<Item = String> {
     TELLING.into_iter().flat_map(|collection| {
         doc.keys(collection).into_iter().map(move |key| format!("{collection}/{key}"))
     })
-    // Every store's Inbox is the same one.
-    .filter(|key| *key != format!("projects/{}", ProjectId::INBOX))
+    // Every store's Inbox is the same one, as is what two that follow one calendar each have of it.
+    .filter(|key| *key != format!("projects/{}", ProjectId::INBOX) && !key.split_once('/').is_some_and(|(_, id)| crate::doc::is_from_elsewhere(id)))
 }
 
 /// Whether the backup at `path` holds any record `known` has: one of the same store, or of one

@@ -433,6 +433,136 @@ fn a_new_task_goes_to_its_project_made_with_it_and_to_the_inbox_once_that_is_gon
     assert!(store.snapshot().0.tasks.values().all(|task| task.project_id == ProjectId::INBOX));
 }
 
+#[test]
+fn notes_the_person_cleared_stay_cleared_when_the_history_begins_again_elsewhere() {
+    for fetched_there in [false, true] {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        sync(&mut a, &mut b);
+        b.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+        edit(&mut b, |task| task.notes.clear());
+        begin_again(&mut a);
+        if fetched_there {
+            a.take_in(&assigned("Lab report", date(2030, 4, 9)), at(5)).unwrap();
+        }
+        sync_through(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            assert_eq!(only_task(store).notes, "", "fetched there too: {fetched_there}");
+        }
+    }
+}
+
+#[test]
+fn notes_added_to_one_that_came_with_none_are_kept_beside_another_devices_in_a_newer_history() {
+    let bare = |title: &str| {
+        let mut told = assignment(title, date(2030, 4, 9));
+        told.record.notes.clear();
+        Fetched { tasks: vec![told], ..from(false) }
+    };
+    let [mut a, mut b, mut c] = [(); 3].map(|()| Store::open_in_memory().unwrap());
+    sync(&mut a, &mut b);
+    sync(&mut a, &mut c);
+    a.take_in(&bare("Lab report"), at(0)).unwrap();
+    edit(&mut a, |task| task.notes = "x".to_owned());
+    // Both go over to it before either has the other's.
+    begin_again(&mut c);
+    sync_through(&mut b, &mut c);
+    b.take_in(&bare("Lab report"), at(5)).unwrap();
+    edit(&mut b, |task| task.notes = "Call Kim".to_owned());
+    sync(&mut a, &mut c);
+    sync_through(&mut a, &mut b);
+    for store in [&mut a, &mut b] {
+        let notes = only_task(store).notes;
+        assert!(notes.contains('x') && notes.contains("Call Kim"), "{notes:?}");
+    }
+}
+
+/// [`only_block`]'s notes, with `more` after them.
+fn note_block(store: &mut Store, more: &str) {
+    let block = only_block(store);
+    let notes = format!("{}{more}", block.notes);
+    store.apply_recorded(&update_series(block.clone(), BlockSeries { notes, ..block })).unwrap();
+}
+
+#[test]
+fn notes_two_devices_add_to_a_block_each_followed_into_another_year_are_both_kept() {
+    for _ in 0..8 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let told = |day| Fetched { blocks: vec![meeting("Review", day, "Agenda to follow.")], ..from(false) };
+        a.take_in(&told(date(2030, 12, 30)), at(0)).unwrap();
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            store.take_in(&told(date(2031, 1, 2)), at(60)).unwrap();
+        }
+        note_block(&mut a, " Bring slides.");
+        note_block(&mut b, " Ask Sam.");
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            let notes = only_block(store).notes;
+            assert!(notes.contains("Bring slides.") && notes.contains("Ask Sam."), "{notes:?}");
+            assert_eq!(notes.matches("Agenda").count(), 1, "{notes:?}");
+        }
+    }
+}
+
+#[test]
+fn notes_a_source_only_read_gave_are_edited_apart_once_they_are_the_persons() {
+    let told = |read_only| Fetched { blocks: vec![meeting("Review", date(2030, 4, 2), "Agenda to follow.")], ..from(read_only) };
+    // With the history begun again elsewhere meanwhile, or not; and once more after its source had
+    // them back.
+    for (again, twice) in [(false, false), (false, true), (true, false), (true, true)] {
+        for _ in 0..6 {
+            let [mut a, mut b, mut c, mut d] = [(); 4].map(|()| Store::open_in_memory().unwrap());
+            a.take_in(&told(!twice), at(0)).unwrap();
+            a.take_in(&told(true), at(30)).unwrap();
+            for other in [&mut b, &mut c, &mut d] {
+                sync(&mut a, other);
+            }
+            if again {
+                begin_again(&mut c);
+                sync_through(&mut c, &mut d);
+            }
+            a.take_in(&told(false), at(60)).unwrap();
+            sync(&mut a, &mut b);
+            note_block(&mut a, " Bring slides.");
+            note_block(&mut b, " Ask Sam.");
+            // Each goes over to it before either has the other's.
+            sync(&mut a, &mut c);
+            sync(&mut b, &mut d);
+            sync_through(&mut a, &mut b);
+            for store in [&mut a, &mut b] {
+                let notes = only_block(store).notes;
+                assert!(notes.contains("Bring slides.") && notes.contains("Ask Sam."), "{notes:?} {again} {twice}");
+                assert_eq!(notes.matches("Agenda").count(), 1, "{notes:?} {again} {twice}");
+            }
+        }
+    }
+}
+
+#[test]
+fn another_profiles_backups_are_its_own_though_both_follow_one_calendar() {
+    let folder = tempfile::tempdir().unwrap();
+    let policy = lumenna_store::backup::Policy { directory: folder.path().to_path_buf(), shared: true, keep: 5, every: None };
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    for (n, store) in [&mut a, &mut b].into_iter().enumerate() {
+        store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+        store.back_up_to(&policy, at(100 * i64::try_from(n).unwrap())).unwrap();
+    }
+    assert_eq!(a.backups(&policy).unwrap().len(), 1);
+    assert_eq!(b.backups(&policy).unwrap().len(), 1);
+    a.remove_backups(&policy).unwrap();
+    assert_eq!(b.backups(&policy).unwrap().len(), 1);
+}
+
+#[test]
+fn a_fetch_is_compared_with_what_another_process_has_done_meanwhile() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("lumenna.db");
+    let (mut app, mut fetching) = (Store::open(&file).unwrap(), Store::open(&file).unwrap());
+    app.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+    purge(&mut app);
+    assert!(fetching.take_in(&assigned("Lab report", date(2030, 4, 9)), at(60)).unwrap().is_empty());
+}
+
 #[derive(Debug, Clone)]
 enum Act {
     Fetch(usize, usize),

@@ -39,8 +39,14 @@ the record's map, its sets and its first text by changes of their own that every
 for byte (`Alike`: an actor named from the document, collection and key, at time zero); its fields
 are then written as any are. **Frozen**, as the genesis is. The fold makes them the same way in a
 newer generation (`Maker::make_external`, `begin_external`), or two histories would each have one. A
-block that changes year and comes back is brought back into the map it had. Notes only the source
-sets are one plain value, not a text: two devices that each fetched new ones would splice both in.
+block that changes year begins its text there with what it was first made with, and one that comes
+back is made again, the next of its name (`Alike`'s `nth`), so what another device did meanwhile to
+the map it left is lost, as with any block moved. Notes only the source sets are one plain value,
+not a text: two devices that each fetched new ones would splice both in. The person's first edit of
+them, once they are theirs, makes them a text alike too (`Doc::text_from_value`). A text is named
+from what it begins with, so two devices that first fetched one thing on either side of a change to
+its notes have one of the two texts, with what the person had put in it: one shared by both would
+say the notes twice every time that happens, edited or not.
 One deleted from the trash is not made again by the next fetch: the change that made it says it was
 once here (`Documents::once_had`), so a rebuild makes such maps the same way, and a history that
 never had one gone takes it in as gone (`Doc::take_gone`). What was erased permanently is named. `tests/external.rs` holds the random test of it (`PROPTEST_CASES=20000` when any

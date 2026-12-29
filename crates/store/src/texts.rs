@@ -12,7 +12,7 @@
 //! follows words ([`lumenna_core::model::TEXTS_BY_WORD`]).
 
 use automerge::transaction::Transactable;
-use automerge::{ActorId, AutoCommit, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, TextEncoding, Value};
+use automerge::{ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, TextEncoding, Value};
 
 use crate::error::Result;
 
@@ -88,7 +88,21 @@ fn stands<D: ReadDoc>(doc: &D, obj: &ObjId) -> (String, Vec<usize>) {
 
 /// Whether the text at `obj` has any word put in whole.
 pub(crate) fn has_words<D: ReadDoc>(doc: &D, obj: &ObjId) -> bool {
-    doc.values(obj).any(|(value, _)| matches!(value, Value::Scalar(value) if matches!(&*value, ScalarValue::Str(text) if text.chars().nth(1).is_some())))
+    doc.values(obj).any(|(value, _)| is_word(&value))
+}
+
+fn is_word(value: &Value<'_>) -> bool {
+    value.as_str().is_some_and(|text| text.chars().nth(1).is_some())
+}
+
+/// [`has_words`], as the text at `obj` stood at `heads`.
+pub(crate) fn had_words<D: ReadDoc>(doc: &D, obj: &ObjId, heads: &[ChangeHash]) -> bool {
+    doc.values_at(obj, heads).any(|(value, _)| is_word(&value))
+}
+
+/// Whether `text`, put in by words, has any put in whole: one that has none is the same either way.
+pub(crate) fn of_words(text: &str) -> bool {
+    words(text).iter().any(|word| word.chars().nth(1).is_some())
 }
 
 /// Makes the text at `obj` say `now`, changing only what differs: by words where `by_word`, or
