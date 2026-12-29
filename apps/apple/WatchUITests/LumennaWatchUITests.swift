@@ -11,6 +11,10 @@ final class LumennaWatchUITests: XCTestCase {
         // Not synced: the simulator's watch is paired with a phone whose store would arrive.
         app.launchEnvironment["LUMENNA_NO_SYNC"] = "1"
         app.launch()
+        // On a first launch the rows are there a moment before they can be hit, and a tap then
+        // goes nowhere.
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["Today"])
+        _ = XCTWaiter.wait(for: [hittable], timeout: 10)
     }
 
     /// Runs the audit and fails once with every issue it found, each with its element.
