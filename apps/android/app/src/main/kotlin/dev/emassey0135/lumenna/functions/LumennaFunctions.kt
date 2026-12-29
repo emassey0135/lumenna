@@ -300,6 +300,24 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("save_template", Assistant.text("task", task), Assistant.text("project", project), Assistant.text("block", block), Assistant.text("date", date), Assistant.text("name", name), Assistant.flag("replace", replace)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Gives a template another name.")
+    suspend fun renameTemplate(
+        @AppFunctionInstruction("The template's name, as list_templates has it.")
+        template: String,
+        @AppFunctionInstruction("The new name, one no other template has.")
+        name: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("rename_template", Assistant.text("template", template), Assistant.text("name", name)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Deletes a template. What was made from it stays.")
+    suspend fun deleteTemplate(
+        @AppFunctionInstruction("The template's name, as list_templates has it.")
+        template: String,
+    ): ChangeMade =
+        Assistant.changeMade(assist("delete_template", Assistant.text("template", template)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Adds a section to a project, after its others: a heading its tasks can sit under.")
     suspend fun addSection(
         @AppFunctionInstruction("The project, by name.")

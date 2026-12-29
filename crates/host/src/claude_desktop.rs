@@ -57,9 +57,22 @@ pub fn allows_changes(value: Option<&str>) -> bool {
 /// If there is none.
 pub fn installed_lum() -> Result<PathBuf> {
     let name = format!("lum{}", std::env::consts::EXE_SUFFIX);
-    let lum = match crate::profile::package_alias(&name) {
+    lum_of(|running| running.with_file_name(name))
+}
+
+/// [`installed_lum`], for `lum` itself, whatever it was called where it was put.
+///
+/// # Errors
+///
+/// If it will not stay where it is.
+pub fn this_lum() -> Result<PathBuf> {
+    lum_of(|running| running)
+}
+
+fn lum_of(beside: impl FnOnce(PathBuf) -> PathBuf) -> Result<PathBuf> {
+    let lum = match crate::profile::package_alias(&format!("lum{}", std::env::consts::EXE_SUFFIX)) {
         Some(alias) => alias,
-        None => std::env::current_exe().map_err(|error| LumennaError::new(error.to_string()))?.with_file_name(name),
+        None => beside(std::env::current_exe().map_err(|error| LumennaError::new(error.to_string()))?),
     };
     staying(lum)
 }

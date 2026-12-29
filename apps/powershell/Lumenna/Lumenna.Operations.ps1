@@ -34,6 +34,8 @@ $script:Operations = [ordered]@{
     'duplicate' = @{ Cmdlet = 'Copy-LumennaItem'; Switch = $null; Title = 'Duplicate a Task, Project or Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date' } }
     'new_from_template' = @{ Cmdlet = 'New-LumennaItemFromTemplate'; Switch = $null; Title = 'New from Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Date' = 'date'; 'Project' = 'project' } }
     'save_template' = @{ Cmdlet = 'Save-LumennaTemplate'; Switch = $null; Title = 'Save as a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date'; 'Name' = 'name'; 'Replace' = 'replace' } }
+    'rename_template' = @{ Cmdlet = 'Rename-LumennaTemplate'; Switch = $null; Title = 'Rename a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Name' = 'name' } }
+    'delete_template' = @{ Cmdlet = 'Remove-LumennaTemplate'; Switch = $null; Title = 'Delete a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
@@ -1226,6 +1228,85 @@ function Save-LumennaTemplate {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'save_template' $PSBoundParameters
+    }
+}
+
+function Rename-LumennaTemplate {
+    <#
+    .SYNOPSIS
+    Rename a Template
+
+    .DESCRIPTION
+    Gives a template another name.
+
+    .PARAMETER Template
+    The template's name, as list_templates has it.
+
+    .PARAMETER Name
+    The new name, one no other template has.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Rename-LumennaTemplate is the assistant operation rename_template (lum assist rename_template), also found by: template, rename, name.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Template,
+
+        [Parameter(Mandatory = $true, Position = 1)]
+        [string]
+        $Name,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'rename_template' $PSBoundParameters
+    }
+}
+
+function Remove-LumennaTemplate {
+    <#
+    .SYNOPSIS
+    Delete a Template
+
+    .DESCRIPTION
+    Deletes a template. What was made from it stays.
+
+    .PARAMETER Template
+    The template's name, as list_templates has it.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Remove-LumennaTemplate is the assistant operation delete_template (lum assist delete_template), also found by: template, delete, remove.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Template,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'delete_template' $PSBoundParameters
     }
 }
 

@@ -138,15 +138,16 @@ fn plus(date: civil::Date, by: Span) -> Result<civil::Date, EditError> {
 /// its first. A rule that cannot be read, or has no such day, is moved alone.
 fn first_of(rrule: &str, from: civil::Date, days: i64) -> Result<i64, EditError> {
     let to = plus(from, days.days())?;
-    let first = Rule::parse(rrule).ok().and_then(|rule| rule.first_from(to).ok().flatten());
+    // Where it ends goes as far as it does, so it is no part of where it begins.
+    let endless = rrule.split(';').filter(|part| !part.trim_start().to_ascii_uppercase().starts_with("UNTIL=")).collect::<Vec<_>>().join(";");
+    let first = Rule::parse(&endless).ok().and_then(|rule| rule.first_from(to).ok().flatten());
     Ok(first.and_then(|first| from.until(first).ok()).map_or(days, |span| i64::from(span.get_days())))
 }
 
 fn move_due(due: &mut Due, days: i64) -> Result<(), EditError> {
     let mut by = days;
     if let Some(recurrence) = &mut due.recurrence {
-        let ends_later = until_moved(&recurrence.rrule, days);
-        by = first_of(&ends_later, due.date, days)?;
+        by = first_of(&recurrence.rrule, due.date, days)?;
         recurrence.rrule = until_moved(&recurrence.rrule, by);
     }
     due.date = plus(due.date, by.days())?;
@@ -156,8 +157,7 @@ fn move_due(due: &mut Due, days: i64) -> Result<(), EditError> {
 fn move_block(block: &mut BlockSeries, days: i64) -> Result<(), EditError> {
     let mut by = days;
     if let Some(rrule) = &mut block.rrule {
-        let ends_later = until_moved(rrule, days);
-        by = first_of(&ends_later, block.start_date, days)?;
+        by = first_of(rrule, block.start_date, days)?;
         *rrule = until_moved(rrule, by);
     }
     block.start_date = plus(block.start_date, by.days())?;

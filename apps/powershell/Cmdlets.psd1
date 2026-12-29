@@ -37,6 +37,8 @@
     duplicate                = @{ Cmdlet = 'Copy-LumennaItem' }
     new_from_template        = @{ Cmdlet = 'New-LumennaItemFromTemplate' }
     save_template            = @{ Cmdlet = 'Save-LumennaTemplate' }
+    rename_template          = @{ Cmdlet = 'Rename-LumennaTemplate' }
+    delete_template          = @{ Cmdlet = 'Remove-LumennaTemplate' }
     add_section              = @{ Cmdlet = 'Add-LumennaSection' }
     edit_project             = @{ Cmdlet = 'Set-LumennaProject' }
     add_reminder             = @{ Cmdlet = 'Add-LumennaReminder' }

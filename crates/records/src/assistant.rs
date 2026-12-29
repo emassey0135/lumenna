@@ -391,6 +391,13 @@ const OPERATIONS: &[Op] = &[
         Param("name", "Name", K::Text, true, "What to call the template; the task's, project's or block's own name if left out."),
         Param("replace", "Replace", K::Flag, true, "Whether to replace a template of that name; one there is refused otherwise. Ask the person first."),
     ], "Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days."),
+    write("rename_template", "Rename a Template", C::Tasks, &["template", "rename", "name"], &[
+        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+        Param("name", "Name", K::Text, false, "The new name, one no other template has."),
+    ], "Gives a template another name."),
+    write("delete_template", "Delete a Template", C::Tasks, &["template", "delete", "remove"], &[
+        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+    ], "Deletes a template. What was made from it stays."),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),

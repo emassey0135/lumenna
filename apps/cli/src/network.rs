@@ -212,6 +212,9 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
     // same, which spends it: it must let nobody in should this device be unpaired later.
     if let Some(file) = pair_token_file {
         match std::fs::read_to_string(file) {
+            // Asked here, not on the thread that waits: a device already paired spends it by asking,
+            // before anything can unpair it.
+            Ok(token) if !profile.is_pairing_token_good(&token)? => {}
             Ok(token) => pair_by(token, profile.shared(), network(local_only)),
             Err(_) if profile.devices()?.devices.iter().any(|device| !device.this_device) => {}
             Err(error) => {

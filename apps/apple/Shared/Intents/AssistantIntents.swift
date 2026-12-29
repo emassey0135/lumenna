@@ -21,7 +21,8 @@ let assistantIntents: [any OperationIntent.Type] = [
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
-    MoveTaskIntent.self, DuplicateIntent.self, NewFromTemplateIntent.self, SaveTemplateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
+    MoveTaskIntent.self, DuplicateIntent.self, NewFromTemplateIntent.self, SaveTemplateIntent.self,
+    RenameTemplateIntent.self, DeleteTemplateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
     RemoveReminderIntent.self, EditBlockIntent.self, CancelBlockDayIntent.self, RestoreBlockDayIntent.self, AssignIntent.self,
     UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
@@ -420,6 +421,46 @@ struct SaveTemplateIntent: OperationIntent {
             "name": name.map(ArgumentValue.text),
             "replace": replace.map(ArgumentValue.flag),
         ]))
+    }
+}
+
+struct RenameTemplateIntent: OperationIntent {
+    static let persistentIdentifier = "rename_template"
+    static let title: LocalizedStringResource = "Rename a Template"
+    static let description: IntentDescription? = IntentDescription(
+        "Gives a template another name.",
+        categoryName: "Tasks",
+        searchKeywords: ["template", "rename", "name"]
+    )
+
+    @Parameter(title: "Template", description: "The template's name, as list_templates has it.")
+    var template: String
+    @Parameter(title: "Name", description: "The new name, one no other template has.")
+    var name: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["template": .text(template), "name": .text(name)]))
+    }
+}
+
+struct DeleteTemplateIntent: OperationIntent {
+    static let persistentIdentifier = "delete_template"
+    static let title: LocalizedStringResource = "Delete a Template"
+    static let description: IntentDescription? = IntentDescription(
+        "Deletes a template. What was made from it stays.",
+        categoryName: "Tasks",
+        searchKeywords: ["template", "delete", "remove"]
+    )
+
+    @Parameter(title: "Template", description: "The template's name, as list_templates has it.")
+    var template: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["template": .text(template)]))
     }
 }
 

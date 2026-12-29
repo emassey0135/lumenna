@@ -338,6 +338,36 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    let mine = said_yes(reader, writer, me).await?;
+    write_frame(writer, &mine).await?;
+    read_identity(reader, me).await
+}
+
+/// [`agree`], for a side that takes one device and no more: it hears who the other is, then does
+/// `claim`, and only once that is done says who it is itself. The other writes this device down on
+/// hearing that, so one turned away by `claim` has nothing paired on either.
+///
+/// # Errors
+///
+/// As [`agree`], and what `claim` refuses with.
+pub async fn agree_once<R, W>(reader: &mut R, writer: &mut W, me: &Identity, claim: impl FnOnce() -> Result<()>) -> Result<Identity>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mine = said_yes(reader, writer, me).await?;
+    let theirs = read_identity(reader, me).await?;
+    claim()?;
+    write_frame(writer, &mine).await?;
+    Ok(theirs)
+}
+
+/// Says yes and waits for the other's, then gives what says who this device is, for the wire.
+async fn said_yes<R, W>(reader: &mut R, writer: &mut W, me: &Identity) -> Result<Vec<u8>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
     write_frame(writer, YES).await?;
     if read_frame_within(reader, MOST).await? != YES {
         return Err(SyncError::Protocol("something other than whether the words match".to_owned()));
@@ -348,7 +378,10 @@ where
     if mine.len() > MOST {
         return Err(SyncError::Local("this device's name is too long to pair with".to_owned()));
     }
-    write_frame(writer, &mine).await?;
+    Ok(mine)
+}
+
+async fn read_identity<R: AsyncRead + Unpin>(reader: &mut R, me: &Identity) -> Result<Identity> {
     let theirs: Identity = serde_json::from_slice(&read_frame_within(reader, MOST).await?)
         .map_err(|e| SyncError::Protocol(format!("who it is, but it does not read: {e}")))?;
     if theirs.node_id.parse::<lumenna_core::id::NodeId>().is_err() {
@@ -513,6 +546,27 @@ mod tests {
         .await;
         assert_eq!(a.name, "phone");
         assert_eq!(b.name, "laptop");
+    }
+
+    #[tokio::test]
+    async fn one_turned_away_as_the_token_is_claimed_never_hears_who_the_other_is() {
+        for refused in [true, false] {
+            let (left, right) = tokio::io::duplex(1024);
+            let (server, phone) = both(
+                async move {
+                    let (mut r, mut w) = tokio::io::split(left);
+                    let me = Identity { node_id: "cd".repeat(32), ..identity("server") };
+                    let claim = || if refused { Err(SyncError::NotPaired("spent".to_owned())) } else { Ok(()) };
+                    agree_once(&mut r, &mut w, &me, claim).await
+                },
+                async move {
+                    let (mut r, mut w) = tokio::io::split(right);
+                    agree(&mut r, &mut w, &identity("phone")).await
+                },
+            )
+            .await;
+            assert_eq!((server.is_err(), phone.is_err()), (refused, refused));
+        }
     }
 
     #[test]

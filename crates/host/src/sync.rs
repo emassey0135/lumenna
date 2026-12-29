@@ -82,6 +82,22 @@ fn slept(ran: Duration, passed: jiff::SignedDuration) -> bool {
 /// after ([`Lumenna::pair_by_token`]). Each is kept: one used before the last is no better.
 const TOKEN_USED: &str = "pairing token used/";
 
+fn read_token(token: &str) -> Result<Code> {
+    match Code::read(token) {
+        Some(Typed::Code(code)) if code.is_token() => Ok(code),
+        _ => Err(LumennaError::new("that is not a pairing token")),
+    }
+}
+
+fn paired_meanwhile() -> SyncError {
+    SyncError::NotPaired("this device was paired meanwhile".to_owned())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "it is what an error is mapped with")]
+fn local(error: LumennaError) -> SyncError {
+    SyncError::Local(error.message().to_owned())
+}
+
 fn token_flag(token: &Code) -> String {
     let id: String = token.fingerprint().iter().map(|byte| format!("{byte:02x}")).collect();
     format!("{TOKEN_USED}{id}")
@@ -393,9 +409,7 @@ impl Lumenna {
         answers: &PairingAnswers,
         mut failed: impl FnMut(&str),
     ) -> Result<Option<PairedWith>> {
-        let Some(Typed::Code(code)) = Code::read(token).filter(|read| matches!(read, Typed::Code(code) if code.is_token())) else {
-            return Err(LumennaError::new("that is not a pairing token"));
-        };
+        let code = read_token(token)?;
         let mut said = None;
         while self.is_token_good(&code)? {
             let way = Way::Token(code.clone());
@@ -532,6 +546,24 @@ impl Lumenna {
         Ok(!paired && !store.local_flag(&token_flag(token))?)
     }
 
+    /// Whether `token` may still pair this device, as [`Lumenna::pair_by_token`] asks first; one read
+    /// by a device already paired is spent by it.
+    ///
+    /// # Errors
+    ///
+    /// If `token` is not one, or the store cannot be read or written.
+    pub fn is_pairing_token_good(&self, token: &str) -> Result<bool> {
+        self.is_token_good(&read_token(token)?)
+    }
+
+    /// Spends `token` for the one device it lets in: in one step, so of two processes that each have
+    /// another device to let in one does, and before that device is told, so stopping in the middle
+    /// never leaves it good.
+    fn spend(&self, token: &Code) -> std::result::Result<(), SyncError> {
+        let good = self.is_token_good(token).map_err(local)?;
+        if good && self.store().set_local_flag(&token_flag(token))? { Ok(()) } else { Err(paired_meanwhile()) }
+    }
+
     /// Pairing as async code, for a client that runs its own executor — the browser — and
     /// underneath [`Lumenna::pair`] for everyone else, which says what it does.
     ///
@@ -611,8 +643,8 @@ impl Lumenna {
                 let mut met = met.map_err(|_| late("no other device turned up"))??;
                 let answer = if let Way::Token(token) = &by {
                     // Paired another way while it waited, or this token would be a second way in.
-                    if !self.is_token_good(token).map_err(|error| SyncError::Local(error.message().to_owned()))? {
-                        return Err(SyncError::NotPaired("this device was paired meanwhile".to_owned()));
+                    if !self.is_token_good(token).map_err(local)? {
+                        return Err(paired_meanwhile());
                     }
                     Ok(true)
                 } else if session.by_token() {
@@ -633,9 +665,15 @@ impl Lumenna {
                     until = Instant::now() + wait;
                 }
                 let agreed = match answer {
-                    Ok(true) => n0_future::time::timeout(wait, session.agree(&mut met, &me))
-                        .await
-                        .map_err(|_| late("the other device did not answer"))?,
+                    Ok(true) => {
+                        let agree = async {
+                            match &by {
+                                Way::Token(token) => session.agree_once(&mut met, &me, || self.spend(token)).await,
+                                Way::By(_) => session.agree(&mut met, &me).await,
+                            }
+                        };
+                        n0_future::time::timeout(wait, agree).await.map_err(|_| late("the other device did not answer"))?
+                    }
                     Ok(false) => {
                         session.refuse(met);
                         if joins {
@@ -650,6 +688,8 @@ impl Lumenna {
                 // costs the person's own device nothing.
                 match agreed {
                     Ok(peer) => return Ok((met, peer)),
+                    // Spent, or this device paired meanwhile: nobody else can be let in either.
+                    Err(error) if matches!(&by, Way::Token(token) if !self.is_token_good(token).map_err(local)?) => return Err(error),
                     Err(error @ (SyncError::NotPaired(_) | SyncError::Protocol(_))) if !joins => {
                         tell(PairingStep::Note(PairingNote::Again(error.to_string())));
                     }
@@ -664,23 +704,7 @@ impl Lumenna {
         };
         // Agreed on both, so it is no more to be given up.
         let paired = match agreed {
-            Ok((met, peer)) => {
-                // Spent before the other is listed, so that stopping in the middle never leaves it good,
-                // and asked again, since a pairing made here while these two agreed is the one that counts.
-                let first = match &by {
-                    Way::Token(token) => {
-                        let good = self.is_token_good(token)?;
-                        self.store().set_local_flag(&token_flag(token))?;
-                        good
-                    }
-                    Way::By(_) => true,
-                };
-                if first {
-                    session.complete(met, &store, &me, peer).await
-                } else {
-                    Err(SyncError::NotPaired("this device was paired meanwhile".to_owned()))
-                }
-            }
+            Ok((met, peer)) => session.complete(met, &store, &me, peer).await,
             Err(error) => Err(error),
         };
         session.close().await;

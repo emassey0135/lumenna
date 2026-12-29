@@ -467,8 +467,7 @@ impl Lumenna {
             let change = match &date {
                 Some(date) => {
                     let day = resolve::date(Some(date), &now, snapshot.settings.week_start)?;
-                    let of = snapshot.series.get(&series).ok_or(EditError::NotFound { kind: "block" })?;
-                    lumenna_core::copy::duplicate_day(&snapshot, of.reference(day), &now)?
+                    lumenna_core::copy::duplicate_day(&snapshot, resolve::day_of(&snapshot, series, day)?, &now)?
                 }
                 None => lumenna_core::copy::duplicate_block(&snapshot, series, &now)?,
             };

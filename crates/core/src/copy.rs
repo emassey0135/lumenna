@@ -11,7 +11,7 @@ use jiff::{ToSpan as _, ZonedDateTime, civil};
 
 use crate::edit::{Change, Edit, EditError, Transition, descendants, occurrence_of};
 use crate::id::{LabelId, ProjectId, ReminderId, SectionId, SeriesId, TaskId};
-use crate::model::{BlockRef, BlockSeries, Project, Reminder, ReminderAnchor, ReminderTarget, Section, Task};
+use crate::model::{BlockRef, BlockSeries, ExceptionAction, Project, Reminder, ReminderAnchor, ReminderTarget, Section, Task};
 use crate::order::OrderKey;
 use crate::recur::Rule;
 use crate::snapshot::Snapshot;
@@ -99,14 +99,17 @@ impl Contents {
         for series in &mut contents.blocks {
             series.title.clone_from(&day.title);
             series.kind = day.kind;
-            series.flags = day.flags;
+            // The day's own: what a source holds in place is its to hold, and not the copy's.
+            if let Some(ExceptionAction::Modified(change)) = snapshot.exceptions.get(&(series.id, day.date)).map(|e| &e.action) {
+                series.flags = change.flags.unwrap_or(series.flags);
+            }
             if day.days.is_none() {
                 series.start_time = day.start_time;
                 series.duration_mins = day.duration_mins;
                 series.min_duration_mins = series.min_duration_mins.filter(|least| *least <= day.duration_mins);
+                series.travel_mins = day.travel_mins;
             }
             series.location.clone_from(&day.location);
-            series.travel_mins = day.travel_mins.or(series.travel_mins);
             series.link.clone_from(&day.link);
             (series.start_date, series.end_date, series.rrule) = (day.date, Some(day.date), None);
         }

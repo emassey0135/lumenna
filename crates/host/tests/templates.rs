@@ -65,6 +65,7 @@ fn a_name_in_use_is_replaced_only_when_said() {
     assert!(refused.message().contains("a template called Trip already"), "{}", refused.message());
 
     let save = action(&lumenna.actions_of(Subject::Project, "Work").unwrap(), ActionKind::SaveAsTemplate);
+    assert!(lumenna.act(save.clone(), Answer::Yes).is_err(), "a yes to what asks for a name replaces nothing");
     let replace = lumenna_records::templates::replacing(save, "Trip");
     assert!(lumenna.act(replace, Answer::Yes).unwrap().announcement.starts_with("Replaced the template Trip with project Work"));
     let listed = lumenna.list_templates().unwrap();
@@ -125,6 +126,14 @@ fn a_template_is_renamed_and_deleted_and_what_was_made_from_it_stays() {
     assert_eq!(lumenna.list_templates().unwrap().count, 1);
     assert_eq!(due(&lumenna, "Water plants").len(), 2);
     assert!(lumenna.new_from_template("Plants", None, None).unwrap_err().message().contains("no template called 'Plants'"));
+}
+
+#[test]
+fn a_project_with_an_at_in_its_name_is_saved_as_any_is() {
+    let (_directory, lumenna) = open();
+    lumenna.add_project("Work @ Home", None).unwrap();
+    lumenna.save_template(Subject::Project, "Work @ Home", None, None, false).unwrap();
+    assert_eq!(lumenna.list_templates().unwrap().templates[0].name, "Work @ Home");
 }
 
 #[test]

@@ -133,6 +133,13 @@ fn what_repeats_begins_on_its_first_day_from_the_one_chosen_and_happens_as_often
     assert_eq!(made.start_date, date(2027, 1, 12), "the Tuesday after");
     assert_eq!(made.rrule.as_deref(), Some("FREQ=WEEKLY;UNTIL=20270427T000000Z;BYDAY=TU"), "sixteen Tuesdays still");
 
+    // One that ends sooner than the days between where it goes and its first there.
+    class.rrule = Some("FREQ=WEEKLY;UNTIL=20260902T000000Z;BYDAY=TU".to_owned());
+    snapshot.series.insert(id, class.clone());
+    let saved = Contents::of_block(&snapshot, id).unwrap().for_template();
+    let made = blocks(&template::make(&snapshot, "Yoga", saved, Some(date(2027, 1, 7)), None, &now()).unwrap()).remove(0);
+    assert_eq!((made.start_date, made.rrule.as_deref()), (date(2027, 1, 12), Some("FREQ=WEEKLY;UNTIL=20270113T000000Z;BYDAY=TU")));
+
     class.rrule = Some("FREQ=WEEKLY;BYDAY=TU".to_owned());
     class.end_date = Some(date(2026, 12, 15));
     snapshot.series.insert(id, class);

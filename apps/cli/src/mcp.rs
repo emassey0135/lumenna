@@ -88,7 +88,7 @@ pub(crate) fn bundle(file: &Path, carried: Option<(&Path, &Path)>) -> crate::err
     let read = |lum: &Path| std::fs::read(lum).map_err(|e| CliError::Message(format!("cannot read {}: {e}", lum.display())));
     let runs = match carried {
         Some((macos, windows)) => Runs::Carried { macos: read(macos)?, windows: read(windows)? },
-        None => Runs::Installed(claude_desktop::installed_lum()?),
+        None => Runs::Installed(claude_desktop::this_lum()?),
     };
     claude_desktop::write(file, &runs)?;
     println!("Made {}. Open it with Claude Desktop to add Lumenna.", file.display());

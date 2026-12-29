@@ -580,6 +580,22 @@ impl Invitation {
     pub async fn agree(&self, met: &mut Met, me: &Identity) -> Result<Identity> {
         met.is_answered();
         let agreed = pairing::agree(&mut met.recv, &mut met.send, me).await;
+        self.agreed(met, agreed)
+    }
+
+    /// [`agree`](Self::agree), for a device a token lets one other into: `claim` spends it, once the
+    /// other is known and before it is told that it is let in.
+    ///
+    /// # Errors
+    ///
+    /// As [`agree`](Self::agree), and what `claim` refuses with.
+    pub async fn agree_once(&self, met: &mut Met, me: &Identity, claim: impl FnOnce() -> Result<()>) -> Result<Identity> {
+        met.is_answered();
+        let agreed = pairing::agree_once(&mut met.recv, &mut met.send, me, claim).await;
+        self.agreed(met, agreed)
+    }
+
+    fn agreed(&self, met: &Met, agreed: Result<Identity>) -> Result<Identity> {
         agreed.map_err(|error| {
             self.leave(met.conn.remote_id(), REFUSED_FOR);
             let error = ended(&met.conn, error);

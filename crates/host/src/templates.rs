@@ -4,7 +4,6 @@
 
 use jiff::ZonedDateTime;
 use lumenna_core::copy::Contents;
-use lumenna_core::edit::EditError;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::template;
 use lumenna_records::templates::{self as told, Templates};
@@ -18,15 +17,14 @@ use crate::{Lumenna, named, repaired, resolve};
 
 /// What is saved: a task, a project, a block, or a block's one day (`date`, or `<series>@<date>`).
 fn contents(snapshot: &Snapshot, subject: Subject, target: &str, date: Option<String>, now: &ZonedDateTime) -> Result<Contents> {
-    let date = date.or_else(|| target.split_once('@').map(|(_, day)| day.to_owned()));
     let contents = match (subject, date) {
         (Subject::Block | Subject::Series, date) => {
+            let date = date.or_else(|| target.split_once('@').map(|(_, day)| day.to_owned()));
             let series = resolve::series_id(snapshot, target)?;
             match date {
                 Some(date) => {
                     let day = resolve::date(Some(&date), now, snapshot.settings.week_start)?;
-                    let of = snapshot.series.get(&series).ok_or(EditError::NotFound { kind: "block" })?;
-                    Contents::of_day(snapshot, of.reference(day))?
+                    Contents::of_day(snapshot, resolve::day_of(snapshot, series, day)?)?
                 }
                 None => Contents::of_block(snapshot, series)?,
             }

@@ -1,9 +1,10 @@
 //! Turning what a client sent into what core takes: identifiers, names, and phrases.
 
 use jiff::{ZonedDateTime, civil};
+use lumenna_core::edit::EditError;
 use lumenna_core::filter::Expr;
 use lumenna_core::id::{AssignmentId, SeriesId, TaskId};
-use lumenna_core::model::{Due, Label, Project};
+use lumenna_core::model::{BlockRef, Due, Label, Project};
 use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::time::RecurrenceSpec;
@@ -57,6 +58,12 @@ pub fn series_id(snapshot: &Snapshot, input: &str) -> Result<SeriesId> {
     resolve(input, snapshot.series.keys().map(ToString::to_string))?
         .parse()
         .map_err(|_| LumennaError::new(format!("'{input}' is not a block")))
+}
+
+/// The block `series` on `day`, which one that happens once has only its own of.
+pub fn day_of(snapshot: &Snapshot, series: SeriesId, day: civil::Date) -> Result<BlockRef> {
+    let of = snapshot.series.get(&series).ok_or(EditError::NotFound { kind: "block" })?;
+    if of.may_fall_on(day) { Ok(of.reference(day)) } else { Err(EditError::NoOccurrence { date: day }.into()) }
 }
 
 /// The sitting `input` names.

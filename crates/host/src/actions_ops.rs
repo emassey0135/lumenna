@@ -129,7 +129,8 @@ impl Lumenna {
             (S::Block | S::Series, K::Duplicate) => self.duplicate_block(target, None),
             (S::Task | S::Project | S::Block | S::Series, K::SaveAsTemplate) => {
                 // The name typed, or, asked whether to replace the one that has it, that one's.
-                let typed = if answer == Answer::Yes { None } else { Some(answer_text(&answer)?) };
+                let replaces = matches!(action.question, Question::Confirm { .. });
+                let typed = if replaces { None } else { Some(answer_text(&answer)?) };
                 let name = typed.as_deref().or(action.other.as_deref());
                 self.save_template(action.subject, target, None, name, typed.is_none())
             }

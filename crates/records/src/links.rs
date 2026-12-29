@@ -193,9 +193,8 @@ pub fn captured_line(title: &str, text: &str, address: &str) -> String {
     while again(lines.last()) {
         lines.pop();
     }
-    while again(lines.first()) {
-        lines.remove(0);
-    }
+    let said = lines.iter().take_while(|line| again(Some(line))).count();
+    lines.drain(..said);
     let first = if title.is_empty() && !lines.is_empty() { lines.remove(0) } else { title };
     let first = if first.contains(&address) { first } else { format!("{first} {address}") };
     std::iter::once(first.trim().to_owned()).chain(lines).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" // ")
@@ -230,7 +229,8 @@ fn with(address: &str, said: &[(String, String)]) -> Option<String> {
 
 /// `text` with each `%41` as what it stands for. A `+` is a plus, as an address outside a web form has
 /// it: "C++", a phone number.
-fn decoded(text: &str) -> String {
+#[must_use]
+pub fn decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

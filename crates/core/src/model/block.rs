@@ -205,6 +205,13 @@ impl BlockSeries {
         if self.is_recurring() { BlockRef::Occurrence(self.id, date) } else { BlockRef::OneOff(self.id) }
     }
 
+    /// Whether `date` is one it could be named by: any of a repeating block's, and only its own of one
+    /// that happens once.
+    #[must_use]
+    pub fn may_fall_on(&self, date: civil::Date) -> bool {
+        self.is_recurring() || self.start_date == date
+    }
+
     /// [`reference`](Self::reference), and the year whose document such a sitting lives in: its
     /// day's for a repeating block, the block's own for a one-off.
     #[must_use]

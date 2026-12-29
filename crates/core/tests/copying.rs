@@ -206,6 +206,25 @@ fn a_day_of_a_block_is_copied_as_a_block_that_happens_once_after_it_that_day() {
 }
 
 #[test]
+fn a_copy_of_a_day_has_the_way_there_that_day_had_and_may_be_moved() {
+    let (mut snapshot, _) = store();
+    let mut series = focus(&mut snapshot, Some("FREQ=DAILY"));
+    series.travel_mins = Some(20);
+    series.external.as_mut().unwrap().said.insert("start_time".to_owned(), Default::default());
+    snapshot.series.insert(series.id, series.clone());
+    assert!(series.is_anchored() && !series.flags.anchored);
+    let day = date(2026, 5, 6);
+    let of = BlockRef::Occurrence(series.id, day);
+    assert_eq!(blocks(&duplicate_day(&snapshot, of, &now()).unwrap())[0].travel_mins, Some(20));
+
+    let change = DayChange { travel_mins: Some(0), ..DayChange::default() };
+    snapshot.exceptions.insert((series.id, day), BlockException { series_id: series.id, original_date: day, action: ExceptionAction::Modified(change) });
+    let made = &blocks(&duplicate_day(&snapshot, of, &now()).unwrap())[0];
+    assert_eq!(made.travel_mins, None, "none that day");
+    assert!(!made.is_anchored(), "its source held it there, and the copy has none");
+}
+
+#[test]
 fn a_repeating_block_is_copied_with_the_days_it_still_has_to_come_and_one_without_a_time_keeps_its_day() {
     let (mut snapshot, _) = store();
     let series = focus(&mut snapshot, Some("FREQ=WEEKLY"));

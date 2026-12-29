@@ -49,6 +49,16 @@ fn a_project_duplicated_is_another_of_its_name_and_the_inbox_is_not() {
 }
 
 #[test]
+fn a_day_a_block_that_happens_once_is_not_on_is_refused() {
+    let (_directory, lumenna) = open();
+    let new = NewBlock { title: "Call".to_owned(), at: "9am".to_owned(), minutes: 60, kind: "work".to_owned(), date: Some("tomorrow".to_owned()), ..NewBlock::default() };
+    let block = lumenna.add_block(new).unwrap().affected.blocks[0].clone();
+    assert!(lumenna.duplicate_block(&block, Some("in 3 days".to_owned())).is_err());
+    assert!(lumenna.save_template(Subject::Block, &block, Some("in 3 days".to_owned()), None, false).is_err());
+    lumenna.duplicate_block(&block, Some("tomorrow".to_owned())).unwrap();
+}
+
+#[test]
 fn a_blocks_day_duplicated_happens_once_and_its_series_duplicated_repeats() {
     let (_directory, lumenna) = open();
     let block = lumenna

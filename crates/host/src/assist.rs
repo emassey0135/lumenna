@@ -265,6 +265,8 @@ impl Lumenna {
                 let (template, day, project) = (given.required("template")?, given.said("date")?, given.said("project")?);
                 Assisted::Change(self.new_from_template(&template, day.as_deref(), project.as_deref())?)
             }
+            "rename_template" => Assisted::Change(self.rename_template(&given.required("template")?, &given.required("name")?)?),
+            "delete_template" => Assisted::Change(self.delete_template(&given.required("template")?)?),
             "save_template" => {
                 let (subject, target) = given.copied()?;
                 let (date, name, replace) = (given.said("date")?, given.said("name")?, given.flag("replace")?);
