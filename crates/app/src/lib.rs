@@ -61,6 +61,7 @@ pub mod words;
 
 use crux_core::render::render;
 use crux_core::{App, Command};
+use lumenna_records::links::{Link, Linked};
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change};
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,7 @@ pub use typing::{LineView, Typing};
 pub use host::{Arrival, For, HostAnswer, HostRequest, Watch, Writing};
 pub use list::{Asks, Item, Offered};
 pub use proposal::{ProposalEvent, ProposalView};
+use settings::open_back;
 pub use settings::{Abilities, Background, BackgroundEvent, Opening, SaveFile, SettingsEvent, SettingsView};
 pub use due::{Due, DueEvent, Notice};
 pub use network::{DevicesEvent, DevicesView, NetworkAnswer, NetworkRequest, PairEvent};
@@ -311,7 +313,8 @@ pub enum Event {
     QuickAdd(String),
     /// A way in from outside the app was chosen (`lumenna_records::launch`), by its `id`: the
     /// icon's shortcut, the Dock's menu, a Jump List, a desktop action, a manifest's shortcut.
-    /// The app does what it says the same on every platform.
+    /// The app does what it says the same on every platform. Or a link into Lumenna, whole
+    /// (`lumenna_records::links`).
     Launch(String),
     /// Undo the last change.
     Undo,
@@ -342,6 +345,9 @@ pub(crate) fn say(text: impl Into<String>) -> Command<Effect, Event> {
     }
     Command::notify_shell(Announce { text, heading: false, screen: 0, refusal: false }).into()
 }
+
+/// Said when a line comes from outside while another is being typed.
+const QUICK_ADD_OPEN: &str = "Quick add is open already. Add that task or close it, then try again.";
 
 /// [`say`], saying why something was refused: a shell that speaks for itself marks it.
 pub(crate) fn refused(text: impl Into<String>) -> Command<Effect, Event> {
@@ -505,6 +511,12 @@ impl Lumenna {
     /// the tasks, Today the day, What Should I Work On? the day with its question asked. One
     /// this build does not know does nothing.
     fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
+        if lumenna_records::links::is_link(id) {
+            return match lumenna_records::links::read(id) {
+                Ok(link) => self.follow(link, model),
+                Err(error) => refused(error.message()),
+            };
+        }
         model.open = None;
         model.went += 1;
         match id {
@@ -542,10 +554,40 @@ impl Lumenna {
                 // A place, as `Place::id` names it, or by a name an older build kept.
                 _ => match Place::of_id(other) {
                     Some(place) => self.open_place(place, model),
-                    None => Command::done(),
+                    None => refused(lumenna_records::no_longer_here()),
                 },
             },
         }
+    }
+
+    /// Does what a link asks: opening something is the app's, the rest the store's.
+    fn follow(&self, link: Link, model: &mut Screen) -> Command<Effect, Event> {
+        match &link.what {
+            Linked::Open { launch, text } => {
+                let opened = match text {
+                    Some(text) if launch == "new-task" => self.start_line(text.split_whitespace().collect::<Vec<_>>().join(" "), model),
+                    _ => self.launch(launch, model),
+                };
+                opened.and(open_back(link.answer(false, &Ok(Vec::new()))))
+            }
+            // A page can open a web app's address with nothing asked: the person adds it, not the page.
+            Linked::Add { lines, token } if cfg!(target_family = "wasm") && token.is_empty() => match lines.as_slice() {
+                [line] => self.start_line(line.clone(), model),
+                _ => refused("A link that adds several tasks needs this device's link token, which is in Lumenna's settings, under General."),
+            },
+            Linked::Add { .. } | Linked::Run { .. } => host(HostRequest::Follow(link)),
+        }
+    }
+
+    /// Opens quick add, as the New Task shortcut does, on a line begun already.
+    /// One being typed is never replaced: what was to be added is refused, to be sent again.
+    fn start_line(&self, text: String, model: &mut Screen) -> Command<Effect, Event> {
+        if model.line.is_some() {
+            return refused(QUICK_ADD_OPEN);
+        }
+        let opened = self.launch("new-task", model);
+        let cursor = u32::try_from(text.len()).unwrap_or(u32::MAX);
+        opened.and(self.typing(Typing::Text { text, cursor }, model))
     }
 
     /// Opens `place` as the store has it now, or says that its record has gone, staying where the
@@ -732,7 +774,7 @@ impl Lumenna {
         let (before, spot) = (model.focus.clone(), model.spot.clone());
         let place = model.place.clone();
         let reported = matches!(event, Event::Focus(_));
-        let wrote = matches!(event, Event::Wrote(..) | Event::Answered(HostAnswer::Imported(..)));
+        let wrote = matches!(event, Event::Wrote(..) | Event::Answered(HostAnswer::Imported(..) | HostAnswer::Followed(..)));
         // The store answers off the shell's thread, so the person can move on before a write's
         // answer comes back: then the row they moved to stays in hand, not the one the write
         // would have put there.
@@ -853,6 +895,7 @@ impl Lumenna {
             Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
             Event::Answered(HostAnswer::Saved(result)) => self.saved(*result),
             Event::Answered(HostAnswer::Imported(result, store)) => self.imported(*result, store, model),
+            Event::Answered(HostAnswer::Followed(result, back, store)) => self.imported(*result, store, model).and(open_back(back)),
             Event::CloseReminders => {
                 model.reminders = None;
                 render()

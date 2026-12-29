@@ -182,6 +182,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`appimage::program`). Once the AppImage an entry of its own names is gone, a start that is
   not an AppImage (a checkout's build) takes away the entry, KRunner's runner, the service and the
   answer (`forget_if_gone`): the entry hid itself, but KRunner went on starting a missing program.
+- **Links into Lumenna** (`x-scheme-handler/lumenna` in the desktop entry, whose `Exec` takes `%u`)
+  come as an argument by themselves and go the launch shortcuts' way.
 - **The launch shortcuts are the desktop entry's actions** (`data/….desktop`, `Exec=lumenna-gtk
   --launch <id>`, kept as `launch_shortcuts()` says by a test of the core): `--launch <id>`
   (`profile::Arguments::launch`) is sent as `ShellEvent::Launch(id)` with the window shown

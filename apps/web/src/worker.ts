@@ -26,6 +26,7 @@ import init, {
   backingUpTo,
   remindersOnHere,
   remindersOnUntilClosed,
+  captureLink,
   deviceNameLabel,
   lineWithLevel,
   shellWords,
@@ -130,7 +131,7 @@ async function opened(name: string, waiting?: (why: string) => void): Promise<vo
   // What a browser can do that settings depend on: it saves and reads files the person picks,
   // keeps no scheduled backups through the core's folder settings, and has no About of its own,
   // so About is a settings page here; a block's place opens as a map in another tab.
-  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, maps: Maps.Web } });
+  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, links: true, maps: Maps.Web } });
   // Open once the app has the store.
   await app.settled();
 }
@@ -317,6 +318,12 @@ function turned(turn: Turn): Said {
 }
 
 const api = {
+  /** The link that opens quick add on what another app shared. */
+  async captureLink(title: string, text: string, address: string): Promise<string> {
+    await loaded();
+    return captureLink(title, text, address);
+  },
+
   /**
    * Opens the store — one tab at a time. OPFS gives the store one connection, and a device has
    * one sync endpoint, so the first tab holds a lock for as long as it is open; any other is told

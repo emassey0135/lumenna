@@ -87,6 +87,11 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\lumenna.exe"; AppUserModelID: "{
 [Registry]
 ; `lum` on the person's PATH; taken off again on uninstalling (RemoveFromPath, below).
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}'))
+; Links into Lumenna (`lumenna_records::links`), which the app reads as an argument by itself.
+Root: HKCU; Subkey: "Software\Classes\lumenna"; ValueType: string; ValueData: "URL:{#Name}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lumenna"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\lumenna\DefaultIcon"; ValueType: string; ValueData: "{app}\lumenna.exe,0"
+Root: HKCU; Subkey: "Software\Classes\lumenna\shell\open\command"; ValueType: string; ValueData: """{app}\lumenna.exe"" ""%1"""
 ; What the app writes itself, taken away with it: opening at sign-in (settings.rs's Run value, the
 ; usual profile's; every other profile's has a name of its own, which `lumenna.exe --uninstall`
 ; takes away, below) and its notification identity (toast.rs). Written by the app, so created by

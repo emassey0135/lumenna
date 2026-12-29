@@ -113,6 +113,10 @@ pub fn complete(text: &str, cursor: usize, syntax: Syntax, known: &Known) -> Com
     }
     let tokens = words(text);
     let current = word_at(&tokens, cursor);
+    // The notes are read for nothing, so nothing is offered in them.
+    if syntax == Syntax::QuickAdd && tokens.iter().skip(1).any(|word| crate::quickadd::begins_notes(word) && word.end < cursor) {
+        return Completions { replace_span: (cursor, cursor), announcement: announce(&[]), candidates: Vec::new() };
+    }
     if let Some(completions) = field_texts(text, cursor, &tokens, syntax, known) {
         return completions;
     }

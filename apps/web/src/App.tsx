@@ -32,16 +32,24 @@ import { keyOn, keyPressed } from "./actions";
 import { commandTitle, loadWords, words } from "./words";
 import type { Words } from "./words";
 
-/** A launch shortcut the page was opened with (the manifest's `/?launch=<id>`), taken from the
+/** A launch shortcut the page was opened with (the manifest's `/?launch=<id>`), or a link into Lumenna
+ * (its `protocol_handlers`, whole in the same place), taken from the
  * address so a reload or a bookmark does not do it again, and handed to the app, which does it. */
-function launchFromAddress(): void {
+async function launchFromAddress(): Promise<void> {
   const address = new URL(location.href);
-  const id = address.searchParams.get("launch");
-  if (id === null) return;
-  address.searchParams.delete("launch");
+  const taken = ["launch", ...SHARED].map((name) => {
+    const value = address.searchParams.get(name);
+    address.searchParams.delete(name);
+    return value;
+  });
+  if (taken.every((value) => value === null)) return;
   history.replaceState(history.state, "", address);
-  void send({ tag: "Launch", value0: id });
+  const [launch, title, text, link] = taken;
+  void send({ tag: "Launch", value0: launch ?? (await core.captureLink(title ?? "", text ?? "", link ?? "")) });
 }
+
+/** What another app shared with this one, as the manifest's `share_target` names each. */
+const SHARED = ["shared-title", "shared-text", "shared-url"];
 
 /** The shared commands that are the app's whole, whatever place is shown: each goes to it as its key. */
 const APPS_OWN = [
@@ -101,7 +109,7 @@ export function App() {
         Promise.all([start(), read]).then(() => {
           setFailure(undefined);
           setReady(true);
-          launchFromAddress();
+          void launchFromAddress();
           void kept.then((kept) => !kept && setNotice(words().storageMayBeCleared), () => undefined);
         }),
       (error: Error) => setFailure(error.message),

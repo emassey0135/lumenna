@@ -71,6 +71,26 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(window.outlines["The Day"].waitForExistence(timeout: 5))
     }
 
+    /// Lumenna's place in the share menus (`Share/Mac`), chosen as any app's is: the app in front, quick
+    /// add on what was shared, and nothing added until the person adds it.
+    func testWhatAnotherAppSharesOpensQuickAddOnIt() throws {
+        // A person turns it on in System Settings; `test-mac-vm.sh` does it for this.
+        try XCTSkipIf(ProcessInfo.processInfo.environment["SHARES"] == nil, "Lumenna is not turned on in the share menus here")
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let id = "dev.emassey0135.lumenna.share"
+        let items: [Any] = [try XCTUnwrap(URL(string: "https://example.com/a"))]
+        var service: NSSharingService?
+        let offered = expectation(for: NSPredicate { _, _ in
+            service = NSSharingService(named: .init(id))
+            return service?.canPerform(withItems: items) == true
+        }, evaluatedWith: nil)
+        wait(for: [offered], timeout: 20)
+        try XCTUnwrap(service).perform(withItems: items)
+        let field = app.textFields["Task"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "https://example.com/a")
+    }
+
     func testAddingATaskListsItAndSpaceCompletesIt() {
         place("Tasks")
         addTask("buy milk tomorrow")

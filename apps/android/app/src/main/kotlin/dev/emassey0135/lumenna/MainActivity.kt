@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The last launch shortcut asked for (`Launches`: the icon's shortcuts, the Quick Settings
-     * tile, a widget), counted so asking again for the same one does it again.
+     * tile, a widget, another app's link), counted so asking again for the same one does it again.
      */
     private val launched = MutableStateFlow<Pair<Long, String>?>(null)
 
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         Launches.id(intent)?.let { id ->
             launched.value = (launched.value?.first ?: 0L) + 1 to id
-            androidx.core.content.pm.ShortcutManagerCompat.reportShortcutUsed(this, id)
+            if (Launches.shortcut(id) != null) androidx.core.content.pm.ShortcutManagerCompat.reportShortcutUsed(this, id)
         }
         Reminders.opened(this, intent)?.let { opened.value = (opened.value?.first ?: 0L) + 1 to it }
     }

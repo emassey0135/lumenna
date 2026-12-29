@@ -108,7 +108,8 @@ pub enum ShellEvent {
     PlanFrom(Option<String>),
     /// Add a task from a quick-add line.
     QuickAdd(String),
-    /// A way in from outside the app was chosen, by its `id` in `lumenna_records::launch`.
+    /// A way in from outside the app was chosen, by its `id` in `lumenna_records::launch`, or a link
+    /// into Lumenna was opened (`lumenna_records::links`), whole as the platform gave it.
     Launch(String),
     /// Undo the last change.
     Undo,

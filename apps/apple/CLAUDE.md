@@ -762,7 +762,8 @@ each embedded in its app.
   Mac's Dock menu (`applicationDockMenu`), so the screens follow every one. A scene that
   disconnects lets go (`Launches.letGo`), and a launch waits for the next.
 - **A widget tapped opens Today, the core's launch** (`widgetURL` of `LaunchURL.of("today")`,
-  `lumenna://launch/<id>`, the scheme each app registers): the app sends `ShellEvent.launch`
+  `lumenna://open/<id>`, a link into Lumenna, `records::links`, whose scheme each app registers;
+  another app's link comes the same way): the app sends `ShellEvent.launch`
   and follows the place the app left (`PlaceFollowing` on the iPhone's tabs and the iPad's
   columns, the Mac's window by itself, the watch pushing it), so where a launch goes is the
   core's.
@@ -772,6 +773,19 @@ each embedded in its app.
 - **Not checked by CI**, since it builds unsigned with no group: the widgets reading the glance,
   Mark Done in the widget and handed to the direct download's app through the group, the gallery's words, a complication
   on a face, and VoiceOver on each.
+
+## The share menus
+
+`Share/`: an extension each for the iPhone and iPad (`LumennaShareiOS`) and the Mac
+(`LumennaShareMac`), linked to `LumennaApp` as the widgets are. What was shared is read the one way
+(`SharedFromApp`), and the quick-add line made of it is the core's (`capturedLine`, `captureLink`).
+
+- **On the iPhone and iPad it is a form of its own**, since a share extension cannot open its app:
+  the line, read back by `Device.readLine`, over the store in the group, opened for each asking and
+  closed again (`GlanceStore`), as a widget's is. Adding does what the app would have done: the
+  glance written, the reminders armed, and what was added said before the sheet goes.
+- **On the Mac it shows nothing**: it opens the app on the link, whose own quick add it is, in both
+  editions, and holds no App Group.
 
 ## The controls
 
@@ -825,7 +839,7 @@ iPhone's and iPad's and the Mac's are behind `#available`, the watch's always th
 - **The watch's New Task complication** (`NewTaskComplication`, `LaunchComplication`): a widget
   kind of its own, `launch.new-task`, in the circle, the corner and the line, a plus and the
   core's name for the launch shortcut (`launchShortcuts()`), tapped to open the app on
-  `lumenna://launch/new-task`, which goes straight to quick add, its line dictated or typed on the
+  `lumenna://open/new-task`, which goes straight to quick add, its line dictated or typed on the
   system's input screen. It is the launch shortcut's, not a glance, so it is none of
   `glance_widgets()` and reads nothing; `ControlTests` fails if the core's launch shortcuts lose
   New Task.

@@ -36,10 +36,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let shortcut = connectionOptions.shortcutItem {
             DispatchQueue.main.async { [weak self] in _ = self?.perform(shortcut) }
         }
-        // Opened by a widget, on one of the core's launches.
-        if let url = connectionOptions.urlContexts.first?.url {
-            DispatchQueue.main.async { [weak self] in self?.open(url) }
-        }
+        // Opened by a link: a widget's, on one of the core's launches, or another app's.
+        let links = connectionOptions.urlContexts.map(\.url)
+        DispatchQueue.main.async { [weak self] in links.forEach { self?.open($0) } }
         // A control's launch (`NewTaskControlIntent`), a reminder chosen, and any that came before the window did.
         DispatchQueue.main.async { [weak self] in
             Launches.shared.handle { self?.launch($0) }
@@ -47,15 +46,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         core?.backUpIfDue(presentingFrom: window.rootViewController)
     }
 
-    /// A widget tapped while the app was running.
+    /// A widget tapped, or another app's link opened, while the app was running.
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-        if let url = contexts.first?.url { open(url) }
+        contexts.map(\.url).forEach(open)
     }
 
-    /// A launch the URL names (`LaunchURL`).
+    /// What a link into Lumenna asks (`LaunchURL`).
     private func open(_ url: URL) {
-        guard let id = LaunchURL.id(in: url) else { return }
-        Launches.shared.ask(id)
+        if let launch = LaunchURL.launch(in: url) { Launches.shared.ask(launch) }
     }
 
     /// Launch `launch`, which the app does, then the screen showing the place it left, once it is

@@ -84,10 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return menu
     }
 
-    /// A widget tapped: the core's launch it names.
+    /// A widget tapped, or a link into Lumenna opened from another app.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let id = urls.lazy.compactMap(LaunchURL.id(in:)).first else { return }
-        Launches.shared.ask(id)
+        urls.compactMap(LaunchURL.launch(in:)).forEach { Launches.shared.ask($0) }
     }
 
     /// Launch `launch`: the window, on the app's place, which the window follows, with the task it

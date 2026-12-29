@@ -168,6 +168,7 @@ impl Lumenna {
             task.deadline = preview.deadline;
             task.labels = labels;
             task.custom = preview.fields.clone();
+            task.notes = preview.notes.clone();
             let task_id = task.id;
             changes.extend(edit::create_task(task).changes);
 

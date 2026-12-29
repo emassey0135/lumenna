@@ -182,6 +182,13 @@ impl FromStr for NodeId {
     }
 }
 
+/// A text of this device's own that nobody could guess, 122 bits of randomness: a token another app
+/// shows to be let in. Not an identifier, which begins with when it was made.
+#[must_use]
+pub fn secret() -> String {
+    Uuid::new_v4().simple().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

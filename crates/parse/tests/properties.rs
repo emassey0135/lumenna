@@ -32,7 +32,7 @@ const VOCABULARY: &[&str] = &[
     "review", "PR", "milk", "dentist", "café", "3", "May", "p1", "p4", "#Work", "#Home",
     "#Nope", "@laptop", "@brandnew", "tomorrow", "today", "next", "friday", "next friday",
     "in 3 days", "every", "every day", "every mon, wed and fri", "3pm", "at 9am", "45m",
-    "2h", "!", "&", "(", ")", "no date", "overdue", "blocked", "due before:", "search:",
+    "2h", "!", "&", "(", ")", "no date", "overdue", "blocked", "due before:", "search:", "//",
 ];
 
 fn any_line() -> impl Strategy<Value = String> {
@@ -79,6 +79,9 @@ proptest! {
             mark(s.start, s.end);
         }
         if let Some(s) = &parsed.deadline {
+            mark(s.start, s.end);
+        }
+        if let Some(s) = &parsed.notes {
             mark(s.start, s.end);
         }
         if let Some(s) = &parsed.someday {

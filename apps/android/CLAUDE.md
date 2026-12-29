@@ -396,6 +396,10 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   is New Task (`GlancePart.NEW_TASK`): Glance's `FilledButton` with a plus, in the `new-task`
   launch shortcut's sentence and named by it, a TalkBack stop of its own as Mark done is, opening
   the app on quick add as New Task's tile does.
+- **What another app hands over** (a link into Lumenna, the share menu, the menu on selected text)
+  comes to `FromOutsideActivity`, which shows nothing: it makes one link of any of them
+  (`captureLink`) and opens the app on it as on a launch, in Lumenna's own task and not the other
+  app's.
 - **The ways in from outside are the core's** (`Launches`, shared's `Launching`): the icon's
   shortcuts are set at run time from `launch_shortcuts()` (`ShortcutManagerCompat`), and they, the
   Quick Settings tile, a widget, the tile and a complication open the app on a launch `id`, sent

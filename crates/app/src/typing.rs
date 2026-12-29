@@ -2,7 +2,10 @@
 
 use crux_core::Command;
 use crux_core::render::render;
+use jiff::ZonedDateTime;
 use lumenna_core::filter::Named;
+use lumenna_core::snapshot::Snapshot;
+use lumenna_records::proposals::TimeStyle;
 use lumenna_records::types::{Completions, Preview, Syntax};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +57,22 @@ pub struct LineView {
     pub has_errors: bool,
     /// What fits at the cursor, and the span (UTF-8 bytes) it replaces.
     pub offer: Completions,
+}
+
+impl LineView {
+    /// `line` as it reads against `snapshot`, its times said in `style`.
+    #[must_use]
+    pub fn of(line: &Line, snapshot: &Snapshot, now: &ZonedDateTime, style: TimeStyle) -> Self {
+        let blank = line.text.trim().is_empty();
+        let preview = lumenna_records::text::preview_named(snapshot, &line.text, now, style, line.named);
+        Self {
+            text: line.text.clone(),
+            cursor: line.cursor,
+            readback: if blank { String::new() } else { readback(&preview) },
+            has_errors: blank || preview.has_errors,
+            offer: lumenna_records::text::completions(snapshot, &line.text, line.cursor, Syntax::QuickAdd),
+        }
+    }
 }
 
 /// The readback of `preview`: its sentence, then each thing wrong with the line.
@@ -114,6 +133,8 @@ impl Screen {
 impl Lumenna {
     pub(crate) fn typing(&self, event: Typing, model: &mut Screen) -> Command<Effect, Event> {
         match event {
+            // One open already stays as it is: typed in, or begun by a link or by another app.
+            Typing::Open if model.line.is_some() => {}
             Typing::Open => {
                 // From Home, the Inbox: Home is no place, whatever it was opened over.
                 let text = if model.home { String::new() } else { model.place().quick_add_prefix() };

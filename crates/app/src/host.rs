@@ -109,6 +109,8 @@ pub enum HostRequest {
         /// Its contents.
         bytes: Vec<u8>,
     },
+    /// Do what a link into Lumenna asks of the store.
+    Follow(lumenna_records::links::Link),
     /// The paired devices, this one first.
     Devices,
     /// What came due after `since` (RFC 3339) until now.
@@ -148,6 +150,9 @@ pub enum HostAnswer {
     Saved(Box<Result<(crate::SaveFile, String), LumennaError>>),
     /// What an import did, as said, and the store just after it.
     Imported(Box<Result<String, LumennaError>>, Option<Arrival>),
+    /// What came of a link followed, as said; the address its app asked to have opened then; and the
+    /// store just after it.
+    Followed(Box<Result<String, LumennaError>>, Option<String>, Option<Arrival>),
     /// What applying a proposal made, and the store just after it.
     Applied(Box<Result<crate::proposal::Applied, LumennaError>>, Option<Arrival>),
 }
@@ -211,6 +216,7 @@ impl PartialEq for HostAnswer {
             (Self::Listed(a), Self::Listed(b)) => a == b,
             (Self::Saved(a), Self::Saved(b)) => a == b,
             (Self::Imported(a, x), Self::Imported(b, y)) => a == b && x == y,
+            (Self::Followed(a, x, s), Self::Followed(b, y, t)) => a == b && x == y && s == t,
             (Self::Devices(a), Self::Devices(b)) => a == b,
             (Self::Found(a, x), Self::Found(b, y)) => a == b && x == y,
             _ => false,

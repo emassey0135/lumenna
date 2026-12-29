@@ -17,6 +17,7 @@ use lumenna_host::{Lumenna, PhoneLink, ReminderLock};
 use lumenna_host::Reach;
 use lumenna_records::proposals::{DayPins, DayPlan, Replan, ReplanChange, ReplanPins, TimeStyle};
 use lumenna_app::glance::GlanceEntry;
+use lumenna_app::typing::{Line, LineView};
 use lumenna_records::assistant::{Argument, Assisted};
 use lumenna_records::automation::{Automated, AutomationChoice, AutomationGiven};
 use lumenna_records::controls::TimerControl;
@@ -407,6 +408,14 @@ impl Device {
     /// If the store cannot be read.
     pub fn task_documents(&self, ids: Vec<String>) -> Result<Vec<SearchDocument>, LumennaError> {
         self.lumenna.task_documents(&ids)
+    }
+
+    /// A quick-add line read back, as the app's own is, for a form with no app behind it: the share
+    /// sheet's.
+    pub fn read_line(&self, text: String, style: TimeStyle) -> Result<LineView, LumennaError> {
+        let (snapshot, _) = self.lumenna.snapshot()?;
+        let cursor = u32::try_from(text.len()).unwrap_or(u32::MAX);
+        Ok(LineView::of(&Line { text, cursor, ..Line::default() }, &snapshot, &jiff::ZonedDateTime::now(), style))
     }
 
     // What the tests seed and check the store with.

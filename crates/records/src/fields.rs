@@ -535,7 +535,7 @@ mod tests {
     fn a_settings_page_reads_as_its_title_then_its_description_and_heads_its_settings_with_its_caption() {
         let pages = settings_pages(false, true);
         let general = pages.iter().find(|page| page.id == "general").expect("General");
-        assert_eq!(general.line, "General. On this device: running in the background, the clock.");
+        assert_eq!(general.line, "General. On this device: running in the background, the clock, links from other apps.");
         assert_eq!(general.heading, "General. These settings are this device's alone.");
         let devices = pages.iter().find(|page| page.id == "devices").expect("Devices");
         assert_eq!(devices.heading, "Devices and sync", "no caption, the title alone");
@@ -890,7 +890,7 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
         heading: sentences(&[&c(title), caption]),
     };
     vec![
-        page("general", "General", "On this device: running in the background, the clock", "These settings are this device's alone.", keys(&[crate::background::KEY, "clock"]), Vec::new()),
+        page("general", "General", "On this device: running in the background, the clock, links from other apps", "These settings are this device's alone.", keys(&[crate::background::KEY, "clock", "links", "link-token"]), Vec::new()),
         page(
             "planning",
             "Planning",

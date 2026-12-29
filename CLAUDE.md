@@ -172,7 +172,7 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, maps }`; a shell
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps }`; a shell
   that never says can do both): one that saves and picks no files (a watch) lists no exports,
   imports or restores, one with no folder of backups (a browser) none of the backup schedule and
   folder settings. **About is the last page where a device has no About of its own**
@@ -343,6 +343,13 @@ crosses the FFI.
 - **The ways in from outside are the core's** (`records::launch`, `Event::Launch(id)`): the
   icon's shortcuts, the Dock's menu, the Jump List, the desktop entry's actions, the manifest's
   shortcuts, in its order and words; the files written ahead are checked against it.
+- **Links into Lumenna are the core's** (`records::links`: `lumenna://open/<launch>`,
+  `add?text=`, `run/<operation>?…&token=`, x-callback-url's `x-success` and `x-error`), and a
+  platform hands one over whole as it does a launch (`Event::Launch`). Nobody says who opened a
+  link, so what needs no token is what any page may do; running an operation needs the token this
+  device made when the person turned links on (its `links` and `link-token` settings, listed where
+  `Abilities::links`), and none runs an operation that asks first. **What another app shares is
+  a link too** (`capture_link`): quick add opens on it, for the person to read back and add.
 - **Wording stays client-neutral.** Nothing in the surface names a `lum` command or flag;
   the CLI adds those.
 - **Identifiers are text**: a whole UUID or a prefix that names one record. A bare number is

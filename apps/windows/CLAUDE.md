@@ -201,6 +201,11 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   then opens the window's quick add, which draws it. Showing the window with a dialog open brings
   the dialog forward (`GetLastActivePopup`), since the window under it is disabled; and quick add
   asked for while it is open comes forward as it was typed, never a second.
+- **Links into Lumenna** go the Jump List's way: the installer registers the scheme
+  (`lumenna.iss`), whose command is the app with the link as an argument by itself, after which
+  nothing on the line is read (`profile::arguments`), since Windows pastes the link in as it is; a
+  package's manifest declares it, and the link comes with Windows' activation
+  (`package::launched_with`), as does what is shared with a package from the Share sheet, made a link.
 - **Quick add sends its line as it is typed** (`Typing::Text`); its readback and adding are the
   app's (`QuickAdd`), which holds what it added. Completion asks the store at keystroke rate
   (`App::complete`): the view's offer can lag the typing.

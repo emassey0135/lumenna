@@ -1047,8 +1047,9 @@ mod tests {
         assert!(has_line(&project, "preGenCommand: ./metadata.sh"), "XcodeGen writes the Apple apps' metadata first");
         assert!(project.contains("Release: Generated/Metadata.xcconfig"), "the Apple project reads it");
         // XcodeGen writes each plist from its target's `info`, so that is where it is named.
-        assert_eq!(project.matches("CFBundleShortVersionString: $(MARKETING_VERSION)").count(), 6, "every Apple target's version");
-        assert_eq!(project.matches("CFBundleDisplayName: $(LUMENNA_NAME)").count(), 6, "every Apple target's name");
+        let bundles = project.matches("\n    info:\n").count();
+        assert_eq!(project.matches("CFBundleShortVersionString: $(MARKETING_VERSION)").count(), bundles, "every Apple target's version");
+        assert_eq!(project.matches("CFBundleDisplayName: $(LUMENNA_NAME)").count(), bundles, "every Apple target's name");
         assert!(repo_file("apps/apple/metadata.sh").contains("LUMENNA_PACKAGE_ID = $PACKAGE_ID"), "metadata.sh writes the package's identifier");
         // Every bundle and App Group builds on the workspace's identifier, so none says it itself;
         // but the Mac's group, named by its team alone to keep the socket's path short.

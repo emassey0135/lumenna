@@ -49,10 +49,18 @@ pairing=$HOME/Library/Containers/dev.emassey0135.lumenna.mac.uitests.xctrunner/D
   tail -n +1 -f "$pairing/answers" | "$debug/lum" --profile "$(cat "$pairing/store")" pair --wait --local-only 2> "$pairing/said"
 ) < /dev/null > /dev/null 2>&1 &
 export TEST_RUNNER_PAIRS=1
+# Lumenna in the share menus, turned on as System Settings does: the sandboxed runner cannot.
+pluginkit -a "$PWD"/Products/Debug/Lumenna.app/Contents/PlugIns/LumennaShareMac.appex
+pluginkit -e use -i dev.emassey0135.lumenna.share
+pluginkit -m -v -p com.apple.share-services -i dev.emassey0135.lumenna.share
+export TEST_RUNNER_SHARES=1
 xcodebuild test-without-building -xctestrun Products/*.xctestrun -destination 'platform=macOS' \
   -collect-test-diagnostics never -resultBundlePath "$TART_ARTIFACTS/Result.xcresult" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-  -maximum-test-execution-time-allowance 300 "$@"
+  -maximum-test-execution-time-allowance 300 "$@" && ended=0 || ended=$?
+cp ~/Library/Logs/DiagnosticReports/*.ips "$TART_ARTIFACTS" 2> /dev/null || true
+log show --last 5m --predicate 'process CONTAINS "Lumenna" OR eventMessage CONTAINS "lumenna:"' --style compact > "$TART_ARTIFACTS/system.log" 2>&1 || true
+exit $ended
 GUEST
 chmod +x "$payload/run.sh"
 

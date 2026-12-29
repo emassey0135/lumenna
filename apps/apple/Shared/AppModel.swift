@@ -49,11 +49,11 @@ final class AppModel {
         // an About of its own, so About is a settings page. The Mac does all of
         // it, and has its About box. Each opens a block's place in Apple's Maps.
         #if os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, maps: .apple)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple)))
         #elseif os(macOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, maps: .apple)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, maps: .apple)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {
@@ -112,8 +112,8 @@ final class AppModel {
         whenStill { [weak self] in
             guard let self else { return }
             // Shown only if the app found it: one gone since is refused in the core's words.
-            let task = view.details?.task.id
-            then(launch == .core("task:\(task ?? "")") ? task : nil)
+            guard case let .core(asked) = launch, let task = view.details?.task.id else { return then(nil) }
+            then((LumennaApp.linkLaunch(link: asked) ?? asked) == "task:\(task)" ? task : nil)
         }
     }
 

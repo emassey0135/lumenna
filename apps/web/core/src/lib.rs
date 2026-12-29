@@ -42,6 +42,13 @@ async fn open_store(name: &str) -> Result<Lumenna, LumennaError> {
 }
 
 
+/// The link that opens quick add on what another app shared, its `title`, `text` and web `address`
+/// (`lumenna_records::links`), empty for what the platform gave none of.
+#[export]
+pub fn capture_link(title: String, text: String, address: String) -> String {
+    lumenna_records::links::capture_link(&title, &text, &address)
+}
+
 /// What automatic backups to a folder do, in a sentence (`lumenna_host::folder_backup_words`).
 #[export]
 pub fn folder_backup_words() -> String {

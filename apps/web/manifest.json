@@ -10,6 +10,8 @@
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
+  "protocol_handlers": [{ "protocol": "web+lumenna", "url": "/?launch=%s" }],
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "shared-title", "text": "shared-text", "url": "shared-url" } },
   "shortcuts": [
     { "name": "New task", "description": "Add a task with one line", "url": "/?launch=new-task" },
     { "name": "Today", "description": "The day's blocks and what is in them", "url": "/?launch=today" },

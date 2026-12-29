@@ -330,7 +330,7 @@ impl Lumenna {
     /// The device settings' current values.
     fn device_settings(&self) -> Result<Vec<Setting>> {
         let policy = self.backup_policy()?;
-        Ok(vec![
+        let mut settings = vec![
             described("backup-dir", policy.directory.display().to_string()),
             described("backup-keep", policy.keep.to_string()),
             described(
@@ -350,7 +350,12 @@ impl Lumenna {
             // For a client with no clock setting of its own to follow, as a terminal has none.
             described("clock", self.device_setting("clock").unwrap_or_else(|| "24-hour".to_owned())),
             described("reminders", self.device_setting("reminders").unwrap_or_else(|| "true".to_owned())),
-        ])
+        ];
+        // On is having a token, so there is never one without the other.
+        let token = self.device_setting("link-token");
+        settings.push(described("links", token.is_some().to_string()));
+        settings.extend(token.map(|token| described("link-token", token)));
+        Ok(settings)
     }
 
     fn set_device_setting(&self, key: &str, value: &str) -> Result<Change> {
@@ -392,6 +397,28 @@ impl Lumenna {
                     _ => return Err(LumennaError::new("clock is 24-hour or 12-hour")),
                 };
                 self.write_device_setting(key, Some(clock))?;
+            }
+            "links" => match (resolve::yes_or_no(value)?, self.device_setting("link-token")) {
+                (true, None) => self.write_device_setting("link-token", Some(&lumenna_core::id::secret()))?,
+                (true, Some(_)) => {}
+                (false, _) => self.write_device_setting("link-token", None)?,
+            },
+            "link-token" => {
+                if self.device_setting(key).is_none() {
+                    return Err(LumennaError::new("turn on links from other apps first"));
+                }
+                // Emptied for a new one, or typed as the apps have it already.
+                let token = match value.trim() {
+                    "" | "new" => lumenna_core::id::secret(),
+                    typed if typed.len() >= lumenna_records::links::SHORTEST_TOKEN && typed.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) => typed.to_owned(),
+                    _ => {
+                        return Err(LumennaError::new(format!(
+                            "a link token is at least {} letters and digits; leave it empty for a new one",
+                            lumenna_records::links::SHORTEST_TOKEN
+                        )));
+                    }
+                };
+                self.write_device_setting(key, Some(&token))?;
             }
             other => return Err(LumennaError::new(format!("no setting called '{other}'"))),
         }
@@ -538,6 +565,18 @@ fn described(key: &str, value: String) -> Setting {
             K::Line,
             Vec::new(),
             "What each part adds to a task's urgency, which orders suggestions: due (the most, at a week overdue), priority (p1 to p4), age (the most, at a year), started, blocking, blocked, in a block today. A part left out, or the whole line empty, takes its default.",
+        ),
+        "links" => (
+            "Other apps can run commands by link",
+            K::Toggle,
+            options(&[("true", "On"), ("false", "Off")]),
+            "Any app can always open Lumenna or add a task with a link, such as lumenna://add?text=Buy%20milk. On, an app given the link token can run commands too, and read what they answer.",
+        ),
+        "link-token" => (
+            "Link token",
+            K::Line,
+            Vec::new(),
+            "Goes in a link that runs a command, as token=. Whoever has it can read and change your tasks on this device, so give it only to apps you trust. Empty it for a new one, which shuts out the apps that had the old.",
         ),
         "clock" => ("Clock", K::Choice, options(&[("12-hour", "12-hour"), ("24-hour", "24-hour")]), ""),
         "energy-capacity" => (

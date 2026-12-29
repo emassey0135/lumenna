@@ -57,7 +57,7 @@ final class WidgetTests: XCTestCase {
     func testTodaysNewTaskIsNamedByTheCoresLaunchShortcutAndOpensIt() throws {
         let shortcut = try XCTUnwrap(GlanceWidgets.newTask, "the core's launch shortcuts lost New Task")
         XCTAssertEqual(shortcut.title, "New Task")
-        XCTAssertEqual(LaunchURL.id(in: LaunchURL.of(shortcut.id)), "new-task")
+        XCTAssertEqual(LumennaApp.linkLaunch(link: LaunchURL.of(shortcut.id).absoluteString), "new-task")
     }
 
     func testEachMomentIsAnEntryDatedByItsAtInOrder() throws {
@@ -219,9 +219,8 @@ final class WidgetTests: XCTestCase {
     func testAWidgetOpensTheAppOnTheCoresLaunch() throws {
         let today = try XCTUnwrap(LumennaApp.launchShortcuts().first { $0.id == "today" })
         let url = LaunchURL.of(today.id)
-        XCTAssertEqual(url.absoluteString, "lumenna://launch/today")
-        XCTAssertEqual(LaunchURL.id(in: url), "today")
-        XCTAssertNil(LaunchURL.id(in: URL(string: "lumenna://tasks/overdue")!))
+        XCTAssertEqual(url.absoluteString, "lumenna://open/today")
+        XCTAssertEqual(LumennaApp.linkLaunch(link: url.absoluteString), "today")
     }
 
     /// A folder of the test's own, not yet made.

@@ -151,6 +151,10 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
             });
             HostAnswer::Imported(Box::new(done), after())
         }
+        HostRequest::Follow(link) => {
+            let followed = lumenna.follow(&link);
+            HostAnswer::Followed(Box::new(followed.said), followed.back, after())
+        }
         HostRequest::Devices => HostAnswer::Devices(lumenna.devices()),
         HostRequest::RemindersDue { since, now } => HostAnswer::Found(lumenna.reminders_due(since, now), after()),
         HostRequest::AnswerReminder { button, firings } => wrote(lumenna.answer_reminder(&button, &firings)),

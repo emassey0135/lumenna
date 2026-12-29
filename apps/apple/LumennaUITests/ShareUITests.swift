@@ -1,0 +1,42 @@
+import XCTest
+
+/// Lumenna in the share sheet, from Safari: the extension's own form, over the store the app made in
+/// the App Group. The simulator's own store, so never run on a person's device.
+final class ShareUITests: XCTestCase {
+    func testAPageSharedFromSafariIsReadBackAndAdded() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("adds to the device's own store")
+        #endif
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the same form, and Safari's buttons are elsewhere")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["LUMENNA_NO_SYNC"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Tasks"].firstMatch.waitForExistence(timeout: 20))
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.launch()
+        safari.open(try XCTUnwrap(URL(string: "https://example.com/")))
+        // In the page's menu on a phone.
+        let menu = safari.buttons["MoreMenuButton"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 20))
+        if !safari.buttons["Share"].firstMatch.exists { menu.tap() }
+        safari.buttons["Share"].firstMatch.tap()
+        let lumenna = safari.cells["Lumenna"].firstMatch
+        if !lumenna.waitForExistence(timeout: 10) {
+            // Not yet one of the person's favourites.
+            safari.cells["More"].firstMatch.tap()
+            _ = lumenna.waitForExistence(timeout: 10)
+        }
+        lumenna.tap()
+        let line = safari.textFields["Task"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), safari.debugDescription)
+        XCTAssertEqual(line.value as? String, "Example Domain https://example.com/")
+        let add = safari.navigationBars.buttons["Add"].firstMatch
+        wait(for: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: add)], timeout: 10)
+        add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 10))
+        app.activate()
+        app.buttons["Tasks"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Example Domain'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    }
+}

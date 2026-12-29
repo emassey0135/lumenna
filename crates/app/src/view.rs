@@ -396,20 +396,7 @@ fn shown(model: &Screen) -> ViewModel {
         }),
         reminders_heading: None,
         line: model.line.as_ref().map(|line| {
-            let style = model.style.unwrap_or(crate::proposal::default_style());
-            let preview = lumenna_records::text::preview_named(&store.snapshot, &line.text, &store.now, style, line.named);
-            crate::typing::LineView {
-                text: line.text.clone(),
-                cursor: line.cursor,
-                readback: if line.text.trim().is_empty() { String::new() } else { crate::typing::readback(&preview) },
-                has_errors: line.text.trim().is_empty() || preview.has_errors,
-                offer: lumenna_records::text::completions(
-                    &store.snapshot,
-                    &line.text,
-                    line.cursor,
-                    lumenna_records::types::Syntax::QuickAdd,
-                ),
-            }
+            crate::typing::LineView::of(line, &store.snapshot, &store.now, model.style.unwrap_or(crate::proposal::default_style()))
         }),
         place: Some(place),
         list,

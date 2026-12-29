@@ -602,7 +602,7 @@ function Add-LumennaTask {
     Adds a task (or, from a line starting with `block`, a time block) from one quick-add line, and says how it read it.
 
     .PARAMETER Text
-    A quick-add line, read as a person's would be: the title, then any of a due date or time ("tomorrow at 3pm", "every weekday"), a priority (p1 to p4), labels (@calls), a project (#Work, #"Home Office") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is ("3h in 45m sittings"), when it may be begun ("from monday", or "someday"), the day it must be done by ("by friday"), a field of the person's own (client=Acme). A line starting with `block` makes a time block instead ("block Deep work 9-11am weekdays"). The answer says how it was read.
+    A quick-add line, read as a person's would be: the title, then any of a due date or time ("tomorrow at 3pm", "every weekday"), a priority (p1 to p4), labels (@calls), a project (#Work, #"Home Office") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is ("3h in 45m sittings"), when it may be begun ("from monday", or "someday"), the day it must be done by ("by friday"), a field of the person's own (client=Acme), and after a `//` standing alone its notes, each further `//` a new line of them. A line starting with `block` makes a time block instead ("block Deep work 9-11am weekdays"). The answer says how it was read.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.

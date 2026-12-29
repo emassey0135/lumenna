@@ -55,6 +55,19 @@
         <desktop:Extension Category="windows.startupTask" Executable="lumenna.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="LumennaAtSignIn" Enabled="false" DisplayName="@NAME@" />
         </desktop:Extension>
+        <!-- Links into Lumenna (`lumenna_records::links`), read by `win/package.rs`. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="lumenna">
+            <uap:DisplayName>@NAME@</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <!-- The Share sheet: text or a page, opened in quick add (`win/package.rs`). -->
+        <uap:Extension Category="windows.shareTarget">
+          <uap:ShareTarget>
+            <uap:DataFormat>Text</uap:DataFormat>
+            <uap:DataFormat>WebLink</uap:DataFormat>
+          </uap:ShareTarget>
+        </uap:Extension>
         <!-- The Widgets board's provider (`win/widgets`): the app, started with the argument
              below as a COM server of this class, which the widget extension after it names. -->
         <com:Extension Category="windows.comServer">

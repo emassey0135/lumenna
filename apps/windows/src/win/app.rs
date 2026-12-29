@@ -384,6 +384,7 @@ impl App {
         let clock = lumenna_ffi::Locale::time(&Formats, 13, 0);
         // Title Case, as Windows writes its buttons and menus.
         crux.send(ShellEvent::Capitals(Capitals::Title));
+        crux.send(ShellEvent::Abilities(lumenna_app::Abilities { links: true, ..Default::default() }));
         // A task list's rows have the tree's checkboxes, which say a task is done: the app's
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));

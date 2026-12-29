@@ -107,6 +107,8 @@ targetTemplates:
         group: Shared
       - path: Shared/GlanceFile.swift
         group: Shared
+      - path: Shared/GlanceStore.swift
+        group: Shared
       - path: Shared/Clock.swift
         group: Shared
       - path: Shared/Words.swift
@@ -220,6 +222,8 @@ targets:
       - sdk: Network.framework
       # The widgets.
       - target: LumennaWidgetsiOS
+      # The share sheet's form.
+      - target: LumennaShareiOS
       # The Apple Watch app, embedded as every watch app is, and its sync (WatchLink).
       - target: LumennaWatch
       - sdk: WatchConnectivity.framework
@@ -228,8 +232,7 @@ targets:
       properties:
         CFBundleDisplayName: $(LUMENNA_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        # A widget opens the app on one of the core's launches: lumenna://launch/<id>
-        # (Shared/LaunchURL.swift).
+        # Links into Lumenna (Shared/LaunchURL.swift), a widget's among them: lumenna://open/<launch>.
         CFBundleURLTypes:
           - CFBundleURLName: $(LUMENNA_PACKAGE_ID)
             CFBundleURLSchemes:
@@ -328,6 +331,60 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 
+  # What the share sheet offers (Share/, records::links): on the iPhone and iPad a form of its own
+  # over the store in the group, since a share extension cannot open its app.
+  LumennaShareiOS:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+        includes: ["*.swift", "iOS/*.swift"]
+      - path: Shared/AppGroup.swift
+        group: Shared
+      - path: Shared/Instant.swift
+        group: Shared
+      - path: Shared/GlanceFile.swift
+        group: Shared
+      - path: Shared/GlanceStore.swift
+        group: Shared
+      - path: Shared/Clock.swift
+        group: Shared
+      - path: Shared/Words.swift
+        group: Shared
+      - path: Shared/Reminders.swift
+        group: Shared
+    dependencies:
+      - target: LumennaAppiOS
+        embed: false
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Share/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: $(LUMENNA_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        LumennaAppGroup: $(LUMENNA_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            # Text chosen, or a page.
+            NSExtensionActivationRule:
+                NSExtensionActivationSupportsText: true
+                NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMENNA_PACKAGE_ID).share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LUMENNA_WIDGETS
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LUMENNA_APP_GROUP: group.$(LUMENNA_PACKAGE_ID)
+        CODE_SIGN_ENTITLEMENTS: Lumenna/Lumenna.entitlements
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Generated/App/include
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+
   # The Apple Watch app: SwiftUI over a core built without Iroh, since watchOS allows no
   # sockets outside an audio session. It keeps a whole store and syncs it with the iPhone
   # over WatchConnectivity (Watch/PhoneSync.swift, Lumenna/App/WatchLink.swift).
@@ -388,6 +445,8 @@ targets:
         group: Shared
       - path: Shared/GlanceFile.swift
         group: Shared
+      - path: Shared/GlanceStore.swift
+        group: Shared
       # The task, block and settings forms the iPhone and the Mac use, with the watch's
       # differences beside theirs (FormParts.swift).
       - path: Shared/Forms
@@ -417,8 +476,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(LUMENNA_PACKAGE_ID)
-        # A widget opens the app on one of the core's launches: lumenna://launch/<id>
-        # (Shared/LaunchURL.swift).
+        # Links into Lumenna (Shared/LaunchURL.swift), a widget's among them: lumenna://open/<launch>.
         CFBundleURLTypes:
           - CFBundleURLName: $(LUMENNA_PACKAGE_ID)
             CFBundleURLSchemes:
@@ -554,6 +612,7 @@ targets:
       - target: LumennaAppMac
       # The widgets, both editions'.
       - target: LumennaWidgetsMac
+      - target: LumennaShareMac
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
       - sdk: Network.framework
@@ -566,8 +625,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
         NSPrincipalClass: NSApplication
-        # A widget opens the app on one of the core's launches: lumenna://launch/<id>
-        # (Shared/LaunchURL.swift).
+        # Links into Lumenna (Shared/LaunchURL.swift), a widget's among them: lumenna://open/<launch>.
         CFBundleURLTypes:
           - CFBundleURLName: $(LUMENNA_PACKAGE_ID)
             CFBundleURLSchemes:
@@ -638,6 +696,39 @@ targets:
         AppStore:
           CODE_SIGN_ENTITLEMENTS: Widgets/Mac/Widgets.entitlements
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LUMENNA_WIDGETS APP_STORE
+
+  # The Mac's share menus: it only opens the app on what was shared, in both editions.
+  LumennaShareMac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Share
+        includes: ["*.swift", "Mac/*.swift"]
+    dependencies:
+      - target: LumennaAppMac
+        embed: false
+    info:
+      path: Share/Mac/Info.plist
+      properties:
+        CFBundleDisplayName: $(LUMENNA_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareRequest
+          NSExtensionAttributes:
+            # Text chosen, or a page.
+            NSExtensionActivationRule:
+                NSExtensionActivationSupportsText: true
+                NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMENNA_PACKAGE_ID).share
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Share/Mac/Share.entitlements
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Generated/App/include
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks
 
   LumennaMacUITests:
     type: bundle.ui-testing

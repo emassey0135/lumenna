@@ -34,6 +34,17 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(started.returncode, 0, started.stderr)
         self.session.wait_for_window("Today – Lumenna")
 
+    def test_a_link_adds_its_task_whether_the_app_runs_yet_or_not(self):
+        titles = lambda: [row["title"] for row in json.loads(self.session.lum("task", "list", "--json"))["rows"]]
+        self.session = Session(arguments=("lumenna://add?text=Buy%20milk",))
+        pump(1)
+        self.assertEqual(titles(), ["Buy milk"])
+        started = self.session.start_again("lumenna://open/new-task?text=Call%20Sam")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.session.wait_for_window("New Task")
+        self.session.press("Return", wait=1)
+        self.assertEqual(sorted(titles()), ["Buy milk", "Call Sam"])
+
     def test_cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch(self):
         self.session = Session([("task", "add", "Buy milk"), ("task", "add", "Call Sam")])
         for row in json.loads(self.session.lum("task", "list", "--json"))["rows"]:

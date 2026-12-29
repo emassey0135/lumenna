@@ -16,7 +16,8 @@ pub struct Arguments {
     pub no_shortcuts: bool,
     /// `--launch <id>`: a launch shortcut chosen from outside (`lumenna_records::launch`): a
     /// desktop entry's action, a Jump List's task. The app does it as it opens, or a copy already
-    /// running does.
+    /// running does. Or a link into Lumenna (`lumenna_records::links`), as the platform gives one: an
+    /// argument by itself.
     pub launch: Option<String>,
 }
 
@@ -31,6 +32,12 @@ pub fn arguments(args: impl IntoIterator<Item = String>) -> Arguments {
             "--no-shortcuts" => parsed.no_shortcuts = true,
             "--profile" => parsed.profile = args.next().map(PathBuf::from),
             "--launch" => parsed.launch = args.next(),
+            // Whatever a page put in its link, nothing after it is an argument of ours: Windows makes
+            // the command line by pasting the link in, quotation marks and all.
+            link if lumenna_records::links::is_link(link) => {
+                parsed.launch = Some(link.to_owned());
+                break;
+            }
             other => {
                 if let Some(path) = other.strip_prefix("--profile=") {
                     parsed.profile = Some(PathBuf::from(path));
@@ -138,6 +145,9 @@ mod tests {
         assert_eq!(parse(&["--launch", "new-task"]).launch.as_deref(), Some("new-task"));
         assert_eq!(parse(&["--launch=today", "--no-shortcuts"]).launch.as_deref(), Some("today"));
         assert_eq!(parse(&[]).launch, None);
+        let link = parse(&["--background", "lumenna://add?text=Buy", "--profile", "elsewhere"]);
+        assert_eq!((link.launch.as_deref(), link.background), (Some("lumenna://add?text=Buy"), true));
+        assert_eq!(link.profile, None, "a link brings no argument with it");
     }
 
     #[test]

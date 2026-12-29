@@ -43,6 +43,7 @@ pub mod endpoint;
 mod history_ops;
 #[cfg(feature = "link")]
 mod link;
+mod links;
 mod organise;
 mod places_ops;
 mod review_ops;
@@ -83,6 +84,7 @@ pub use lumenna_records::{
 };
 pub use lumenna_records::{TaskHistory, UrgencyTerm};
 pub use devices::SyncStands;
+pub use links::Followed;
 pub use dayplan::{DayPins, DayPlan, DayPlanned, ProposedSitting};
 pub use replan::{Replan, ReplanAlternative, ReplanChange, ReplanFloor, ReplanPins, Replanned, TimeStyle};
 pub use reminders::{DueReminder, DueReminders, ReminderFiring, ReminderList, ReminderView};

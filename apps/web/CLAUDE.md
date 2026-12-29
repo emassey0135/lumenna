@@ -140,6 +140,11 @@ pairing with `lum`.
   sends `Launch(id)` once the app has started (`launchFromAddress` in `App.tsx`), taking `launch`
   out of the address first with `history.replaceState`, so a reload or a bookmark does not do it
   again, and React's development mode, which starts the app twice, finds it gone the second time.
+- **Links into Lumenna and what is shared with it** come the same way: the manifest's
+  `protocol_handlers` (`web+lumenna`, a browser taking only `web+` schemes) puts the link in
+  `launch`, and its `share_target` what was shared in `shared-title`, `-text` and `-url`, which
+  `captureLink` makes one. Any page can open these addresses with nothing asked, so an `add` without
+  the token only opens quick add here (`lumenna_records::links`).
 - **No widgets**: no browser offers a widget a web app could fill worth targeting, so the glance
   (`records::glance`) has no client here; the installed app's badge counts what is due.
 - **Installed, it is a PWA** (`manifest.json`, served as `/manifest.webmanifest`, its name and description the workspace's

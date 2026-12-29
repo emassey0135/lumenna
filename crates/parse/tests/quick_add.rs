@@ -757,3 +757,18 @@ fn a_day_counted_in_the_month_or_in_nothing_is_read_as_before() {
 fn a_new_label_named_twice_in_a_line_is_one_label() {
     assert_eq!(preview("Post letter @shops @Shops").new_labels, ["shops"]);
 }
+
+#[test]
+fn what_follows_two_slashes_alone_is_the_notes_and_is_read_for_nothing_else() {
+    let parsed = parse_quick_add("call the bank tomorrow // ask about the fee by friday #work //  account 12", &Known::default());
+    assert_eq!(parsed.title, "call the bank");
+    assert_eq!(parsed.notes.unwrap().value, "ask about the fee by friday #work\naccount 12");
+    assert!(parsed.project.is_none() && parsed.deadline.is_none());
+
+    let address = parse_quick_add("read https://example.com//a/#b", &Known::default());
+    assert_eq!((address.title.as_str(), address.notes), ("read https://example.com//a/#b", None));
+    let alone = parse_quick_add("// is a comment", &Known::default());
+    assert_eq!((alone.title.as_str(), alone.notes), ("// is a comment", None));
+    let unfinished = parse_quick_add("call the bank //", &Known::default());
+    assert_eq!((unfinished.title.as_str(), unfinished.notes, unfinished.unparsed.len()), ("call the bank //", None, 1));
+}

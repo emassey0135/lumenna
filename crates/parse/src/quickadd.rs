@@ -13,6 +13,9 @@
 //! A `/section` after the project names one of its sections (`#work /errands`); alone, the
 //! section of that name in the Inbox, else in whichever project has one, the task going there.
 //!
+//! What follows a `//` standing alone is the task's notes, as it is typed, each further `//` a new
+//! line of them: `call the bank // ask about the fee // account ending 12`.
+//!
 //! # The preview is the whole point
 //!
 //! A sighted user gets live inline highlighting as they type — each recognised token
@@ -125,6 +128,8 @@ pub struct QuickAdd {
     pub someday: Option<Spanned<()>>,
     /// `by friday`: the day it must be done by, unresolved.
     pub deadline: Option<Spanned<DateSpec>>,
+    /// What follows ` // `: the notes, to the end of the line.
+    pub notes: Option<Spanned<String>>,
     /// `client=Acme`: fields of the person's own, each name with what it says.
     pub fields: Vec<Spanned<(String, String)>>,
     /// A `word=…` naming no field in use, or a field given nothing, left in the title.
@@ -152,6 +157,22 @@ pub fn parse_quick_add(input: &str, known: &Known) -> QuickAdd {
 
     while index < tokens.len() {
         let word = &tokens[index];
+
+        // The rest is the notes, read for nothing else. Before any title it is a word of one.
+        if index > 0 && begins_notes(word) {
+            let notes: Vec<&str> = tokens[index + 1..]
+                .split(begins_notes)
+                .map(|line| line.first().zip(line.last()).and_then(|(first, last)| input.get(first.start..last.end)).unwrap_or_default())
+                .collect();
+            let value = notes.join("\n").trim().to_owned();
+            if value.is_empty() {
+                out.unparsed.push(spanned_text(input, word.start, input.len()));
+            } else {
+                consumed.push((word.start, input.len()));
+                out.notes = Some(Spanned { value, start: word.start, end: input.len() });
+            }
+            break;
+        }
 
         // `client=Acme`: a field, when the name is one in use or is quoted; otherwise a word of
         // the title, said, since a title may hold an `=` of its own.
@@ -340,6 +361,11 @@ pub fn parse_quick_add(input: &str, known: &Known) -> QuickAdd {
     out
 }
 
+/// Whether `word` begins the notes: `//` alone, never an address's.
+pub(crate) fn begins_notes(word: &Word) -> bool {
+    word.is("//")
+}
+
 /// Whether a one-word date phrase is more likely part of the title.
 ///
 /// Two families of word are dates only in context:
@@ -411,6 +437,9 @@ fn spanned_text(input: &str, start: usize, end: usize) -> Spanned<String> {
     Spanned { value: input.get(start..end).unwrap_or_default().to_owned(), start, end }
 }
 
+/// How many characters of the notes the readback says.
+const NOTES_SAID: usize = 80;
+
 /// How much a diagnostic matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -463,6 +492,8 @@ pub struct Preview {
     pub label_names: Vec<String>,
     /// Labels that would be created on confirmation.
     pub new_labels: Vec<String>,
+    /// The notes, if any were given.
+    pub notes: String,
     /// The person's own fields, each name as those in use spell it.
     pub fields: lumenna_core::custom::CustomFields,
     /// The names among them not in use until now.
@@ -565,6 +596,12 @@ impl Preview {
         }
         for name in &self.new_labels {
             parts.push(format!("new label {name}"));
+        }
+        // As much of it as tells it from the title: the rest was typed or taken whole.
+        if !self.notes.is_empty() {
+            let line = self.notes.split_whitespace().collect::<Vec<_>>().join(" ");
+            let shown: String = line.chars().take(NOTES_SAID).collect();
+            parts.push(format!("notes {}{}", shown.trim_end(), if shown.len() < line.len() { "…" } else { "" }));
         }
         parts.join(", ")
     }
@@ -835,6 +872,7 @@ impl QuickAdd {
             labels,
             label_names,
             new_labels,
+            notes: self.notes.as_ref().map(|notes| notes.value.clone()).unwrap_or_default(),
             fields,
             new_fields,
             priority: self.priority.as_ref().map_or(Priority::P4, |p| p.value),

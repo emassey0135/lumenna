@@ -103,6 +103,14 @@ pub struct Opening {
     pub screen: u32,
 }
 
+/// Opens the address another app asked to have opened once its link was followed.
+pub(crate) fn open_back(address: Option<String>) -> Command<Effect, Event> {
+    match address {
+        Some(address) => Command::notify_shell(Opening { addresses: vec![address], unopened: lumenna_records::links::NOT_ANSWERED.to_owned(), screen: 0 }).into(),
+        None => Command::done(),
+    }
+}
+
 impl crux_core::capability::Operation for Opening {
     type Output = ();
 }
@@ -123,14 +131,18 @@ pub struct Abilities {
     /// About as a settings page.
     #[serde(default = "yes")]
     pub own_about: bool,
-    /// The maps it opens a place in.
+    /// Whether links into Lumenna reach it (`lumenna://`), so that other apps running commands by
+    /// them is a setting of this device's. One that never says takes none: a watch, the braille
+    /// devices, Emacs.
     #[serde(default)]
+    pub links: bool,
+    /// The maps it opens a place in.
     pub maps: Maps,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, maps: Maps::Web }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web }
     }
 }
 
@@ -140,6 +152,16 @@ fn yes() -> bool {
 
 /// The settings a shell keeping no backup folder has no use for.
 const BACKUP_FOLDER_SETTINGS: &[&str] = &["backup-every", "backup-keep", "backup-dir"];
+
+/// Those one that takes no links has none for.
+const LINK_SETTINGS: &[&str] = &["links", "link-token"];
+
+impl Abilities {
+    /// Whether a shell that can do this has a use for the setting `key`.
+    fn uses(self, key: &str) -> bool {
+        (self.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key)) && (self.links || !LINK_SETTINGS.contains(&key))
+    }
+}
 
 /// Settings, open.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -238,7 +260,7 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
         .filter_map(|mut page| {
             page.keys.retain(|key| {
                 (key != BACKGROUND || background.is_some())
-                    && (abilities.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key.as_str()))
+                    && abilities.uses(key)
                     && listed.as_ref().is_none_or(|listed| listed.contains(key.as_str()))
             });
             // A button that saves or picks a file is offered where the shell can; Back Up Now where
@@ -278,7 +300,7 @@ pub fn view(
         .flatten()
         .chain(settings.list.is_some().then_some(offered.as_ref()).flatten())
         // What the shell cannot use is not listed: a backup folder where it keeps none.
-        .filter(|setting| abilities.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&setting.key.as_str()))
+        .filter(|setting| abilities.uses(&setting.key))
         .map(|setting| {
             let typed = settings.typed.get(&setting.key).cloned().unwrap_or_else(|| setting.value.clone());
             let named = setting.options.iter().find(|option| option.id == typed).map_or(typed.as_str(), |option| option.title.as_str());
@@ -398,6 +420,7 @@ impl Lumenna {
     }
     }
 
+    /// Takes in the store as an import or a link left it, and says what that did.
     pub(crate) fn imported(&self, result: Result<String, LumennaError>, store: Option<Arrival>, model: &mut Screen) -> Command<Effect, Event> {
         if let Some(store) = store {
             model.take(store);

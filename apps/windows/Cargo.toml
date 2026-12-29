@@ -39,6 +39,9 @@ features = [
     # Run as an MSIX package: its startup task, and how this process was started.
     "ApplicationModel",
     "ApplicationModel_Activation",
+    # What another app shares with the package.
+    "ApplicationModel_DataTransfer",
+    "ApplicationModel_DataTransfer_ShareTarget",
     # Toasts, for reminders: Windows' own notifications, which every screen reader announces
     # and Do Not Disturb holds back.
     "Data_Xml_Dom",

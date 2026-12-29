@@ -425,6 +425,38 @@ pub fn automation_summary(id: String, shown: Vec<AutomationGiven>, sentence: boo
     lumenna_records::automation::summary(&id, shown, sentence)
 }
 
+/// The link that opens what `launch` does (`lumenna_records::links`), for a widget, which opens its app
+/// by one; the app hands it back as `ShellEvent::Launch`.
+#[export]
+#[must_use]
+pub fn launch_link(launch: String) -> String {
+    lumenna_records::links::opening(&launch)
+}
+
+/// The link that opens quick add on what another app shared, its `title`, `text` and web `address`
+/// (`lumenna_records::links`), empty for what the platform gave none of.
+#[export]
+#[must_use]
+pub fn capture_link(title: String, text: String, address: String) -> String {
+    lumenna_records::links::capture_link(&title, &text, &address)
+}
+
+/// The quick-add line made of what another app shared, for a share menu's own form, which cannot open
+/// its app (iOS's).
+#[export]
+#[must_use]
+pub fn captured_line(title: String, text: String, address: String) -> String {
+    lumenna_records::links::captured_line(&title, &text, &address)
+}
+
+/// What a link opens, as a launch has it, for a platform whose screens follow where a launch goes: none
+/// for one that adds, runs or starts a line. The link itself still goes to the app whole.
+#[export]
+#[must_use]
+pub fn link_launch(link: String) -> Option<String> {
+    lumenna_records::links::launched(&link)
+}
+
 /// The ways into Lumenna from outside it (`lumenna_records::launch`): the icon's shortcuts,
 /// the Dock's menu, a Jump List. A platform lists these in this order and these words, and
 /// hands the one chosen back as `ShellEvent::Launch`.

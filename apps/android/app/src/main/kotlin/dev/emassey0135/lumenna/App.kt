@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.Route
+import dev.emassey0135.lumenna.app.linkLaunch
 import dev.emassey0135.lumenna.app.routeId
 import dev.emassey0135.lumenna.app.SidebarGroup
 import dev.emassey0135.lumenna.app.TabKind
@@ -288,7 +289,7 @@ fun LumennaApp(
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     LaunchedEffect(core) {
-        core.app.able(files = true, ownAbout = false)
+        core.app.able(files = true, ownAbout = false, links = true)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
@@ -445,7 +446,7 @@ fun LumennaApp(
             // widget, a search result): the app does what it says, and the screens follow it.
             val launch = launched?.collectAsState()?.value
             val open = { id: String ->
-                launching[0] = id
+                launching[0] = linkLaunch(id) ?: id
                 core.app.send(ShellEvent.Launch(id))
             }
             LaunchedEffect(launch) { launch?.second?.let(open) }

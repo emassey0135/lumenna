@@ -2450,6 +2450,11 @@ fn a_menu_names_what_deletes_as_the_row_in_hand_has_it() {
 #[test]
 fn every_setting_is_on_exactly_one_settings_page() {
     let mut app = App::new();
+    let listed = |app: &App| app.view().settings.unwrap().settings.iter().any(|shown| shown.setting.key.starts_with("link"));
+    app.send(Event::Settings(SettingsEvent::Open));
+    assert!(!listed(&app), "a shell no link reaches is not offered them");
+    app.send(Event::Abilities(lumenna_app::Abilities { links: true, ..Default::default() }));
+    app.send(Event::Settings(SettingsEvent::Set { key: "links".to_owned(), value: "true".to_owned() }));
     app.send(Event::Background(lumenna_app::BackgroundEvent::Offered { kind: lumenna_records::background::BackgroundKind::WindowsSignIn, on: false }));
     app.send(Event::Settings(SettingsEvent::Open));
     let settings = app.view().settings.unwrap();
@@ -5650,4 +5655,105 @@ fn how_syncing_with_a_device_goes_is_shown_as_it_changes_though_no_document_did(
         assert!(app.session.tick().contains(&Shell::Render));
         assert!(app.network().iter().any(|(_, request)| matches!(request, NetworkRequest::Status)), "and asks how syncing goes again");
     }
+}
+
+/// What was said, in order, and what the shell was handed to open.
+fn said_and_opened(left: Vec<Shell>) -> (Vec<String>, Vec<Vec<String>>) {
+    let (mut said, mut opened) = (Vec::new(), Vec::new());
+    for one in left {
+        match one {
+            Shell::Announce(text) => said.push(text),
+            Shell::Open(opening) => opened.push(opening.addresses),
+            _ => {}
+        }
+    }
+    (said, opened)
+}
+
+fn title_of(app: &App) -> Vec<String> {
+    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    lumenna.list_tasks("").unwrap().rows.into_iter().map(|row| row.title).collect()
+}
+
+#[test]
+fn a_link_adds_tasks_and_opens_places_with_no_token() {
+    let mut app = App::new();
+    let (said, opened) = said_and_opened(app.send(Event::Launch("lumenna://add?text=Buy%20milk%20%2F%2F%20oat&x-success=drafts://done".to_owned())));
+    assert_eq!(said, ["Buy milk, notes oat"]);
+    // Only where apps answer each other so.
+    assert_eq!(opened, if cfg!(target_vendor = "apple") { vec![vec!["drafts://done".to_owned()]] } else { Vec::new() });
+    let (said, _) = said_and_opened(app.send(Event::Launch("lumenna://add?text=One%0ATwo".to_owned())));
+    assert_eq!(said, ["Added 2 tasks"]);
+    assert_eq!(title_of(&app).len(), 3);
+
+    app.send(Event::Launch("lumenna://open/tasks".to_owned()));
+    assert_eq!(app.view().place, Some(Place::Tasks));
+    app.send(Event::Launch("lumenna://open/new-task?text=Call%20mum%20%23Nope".to_owned()));
+    let line = app.view().line.expect("quick add is open on it");
+    assert_eq!((line.text.as_str(), line.has_errors), ("Call mum #Nope", true));
+    assert_eq!(title_of(&app).len(), 3, "and nothing is added until the person says so");
+
+    for link in ["lumenna://open/nowhere", "lumenna://erase", "web+lumenna:add"] {
+        let (said, _) = said_and_opened(app.send(Event::Launch(link.to_owned())));
+        assert_eq!(said.len(), 1, "{link}: {said:?}");
+    }
+}
+
+#[test]
+fn what_another_app_shares_opens_quick_add_on_it() {
+    use lumenna_records::links::capture_link;
+    let mut app = App::new();
+    app.send(Event::Launch(capture_link("A page", "a passage", "https://example.com/#top")));
+    let line = app.view().line.unwrap();
+    assert_eq!(line.text, "A page https://example.com/#top // a passage");
+    assert_eq!(line.cursor as usize, line.text.len());
+    assert!(!line.has_errors, "{}", line.readback);
+
+    // A shell opening its quick add finds it so, and nothing from outside takes its place.
+    app.send(Event::Typing(Typing::Open));
+    app.send(Event::Launch("new-task".to_owned()));
+    let (said, _) = said_and_opened(app.send(Event::Launch(capture_link("Another", "", ""))));
+    assert_eq!(said, ["Quick add is open already. Add that task or close it, then try again."]);
+    assert_eq!(app.view().line.unwrap().text, line.text);
+    app.send(Event::Typing(Typing::Close));
+    app.send(Event::Typing(Typing::Open));
+    assert_eq!(app.view().line.unwrap().text, "");
+}
+
+#[test]
+fn a_link_runs_a_command_only_with_this_devices_token() {
+    let mut app = App::new();
+    let run = |token: &str| Event::Launch(format!("lumenna://x-callback-url/run/add_task?text=From%20a%20script&token={token}&x-success=drafts://done&x-error=drafts://oops"));
+    let (said, _) = said_and_opened(app.send(run("")));
+    assert!(said[0].contains("cannot run commands here"), "{said:?}");
+
+    let lumenna = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    let token = |lumenna: &Lumenna| lumenna.settings(Some("link-token".to_owned())).map(|list| list.settings[0].value.clone());
+    assert!(token(&lumenna).is_err(), "none until it is turned on");
+    lumenna.set_setting("links", "on").unwrap();
+    let first = token(&lumenna).unwrap();
+    let (said, _) = said_and_opened(app.send(run("guess")));
+    assert!(said[0].contains("does not have this device's link token"), "{said:?}");
+    assert!(title_of(&app).is_empty());
+
+    let (said, opened) = said_and_opened(app.send(run(&first)));
+    assert_eq!(said, ["From a script"]);
+    assert!(opened[0][0].starts_with("drafts://done?announcement=From%20a%20script&") && opened[0][0].contains("&task_id="), "{opened:?}");
+    let (said, opened) = said_and_opened(app.send(Event::Launch(format!("lumenna://add?text=Another&token={first}&x-success=drafts://done"))));
+    assert_eq!((said, opened), (vec!["Another".to_owned()], vec![vec!["drafts://done".to_owned()]]), "answered wherever it is, having the token");
+    app.send(Event::Launch("lumenna://add?text=A%20third&token=guess".to_owned()));
+    // What asks first is never run by a link.
+    let (said, opened) = said_and_opened(app.send(Event::Launch(format!("lumenna://run/erase_everything_deleted?token={first}&x-error=drafts://oops"))));
+    assert_eq!(said.len(), 1);
+    assert!(opened[0][0].starts_with("drafts://oops?errorCode=1&errorMessage="), "{opened:?}");
+
+    lumenna.set_setting("links", "true").unwrap();
+    assert_eq!(token(&lumenna).unwrap(), first, "on already");
+    lumenna.set_setting("link-token", "").unwrap();
+    assert_ne!(token(&lumenna).unwrap(), first, "a new one");
+    assert!(lumenna.set_setting("link-token", "short").is_err());
+    app.send(run(&first));
+    assert_eq!(title_of(&app).len(), 2, "the old one is out");
+    lumenna.set_setting("links", "off").unwrap();
+    assert!(token(&lumenna).is_err());
 }

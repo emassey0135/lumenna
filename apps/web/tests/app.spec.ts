@@ -84,6 +84,21 @@ test("two tabs that make the key at once have one", async ({ page }) => {
   expect(made).toBe(1);
 });
 
+test("a link into Lumenna, or what another app shares, opens quick add on it for the person to add", async ({ page }) => {
+  const field = page.getByRole("combobox", { name: "Task" });
+  const link = (text: string) => `/?launch=${encodeURIComponent(text)}`;
+  for (const [address, line] of [
+    [link("web+lumenna://open/new-task?text=Call%20mum"), "Call mum"],
+    // Any page can open this address: nothing is added that the person did not add.
+    [link("web+lumenna://add?text=Buy%20milk"), "Buy milk"],
+    ["/?shared-title=A+page&shared-text=https%3A%2F%2Fexample.com%2Fa", "A page https://example.com/a"],
+  ]) {
+    await page.goto(address);
+    await expect(field).toHaveValue(line, { timeout: 30_000 });
+    await expect(page).toHaveURL((url) => url.search === "");
+  }
+});
+
 test("a launch shortcut in the address does what it says once, and leaves the address", async ({ page }) => {
   await page.goto("/?launch=new-task");
   const field = page.getByRole("combobox", { name: "Task" });

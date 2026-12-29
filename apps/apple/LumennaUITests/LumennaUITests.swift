@@ -182,7 +182,7 @@ final class LumennaUITests: XCTestCase {
         app.buttons["Go to Day"].tap()
         let day = app.textFields["Day"]
         XCTAssertTrue(day.waitForExistence(timeout: 5))
-        app.open(try XCTUnwrap(URL(string: "lumenna://launch/energy-today")))
+        app.open(try XCTUnwrap(URL(string: "lumenna://open/energy-today")))
         let low = app.buttons["Low"].firstMatch
         XCTAssertTrue(low.waitForExistence(timeout: 10), "the launch's own question:\n\(app.debugDescription)")
         XCTAssertFalse(day.exists, "the one it replaced is gone")

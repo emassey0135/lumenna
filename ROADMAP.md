@@ -35,29 +35,6 @@ the Apple apps meanwhile.
 
 ## 2. Small features
 
-- **A URL scheme**, `lumenna://`, on every platform, for Drafts, Scriptable, Keyboard Maestro,
-  Alfred and any app's x-callback-url:
-  - **Where:** Android's intent filter, Windows' protocol handler (the installer's and the
-    MSIX's), the desktop entry's `x-scheme-handler/lumenna`, and the web's `web+lumenna`
-    (browsers take only `web+` schemes). What a URL means and does is the core's, a records
-    module beside `launch`, so every platform only hands the URL over; `run/` takes its values as
-    text the way Tasker's actions do (`records::automation`). The Apple apps already
-    answer `lumenna://launch/<id>`, which their widgets open; `open/` takes its place.
-  - **Without a token**, what is harmless and undoable: `open/<launch id>` (the core's launch
-    targets: `today`, `task:<id>`, …) and `add?text=…` (one task per line, in the quick-add
-    grammar), answering `x-success` with no data.
-  - **With a token**, every operation of the assistant table, as `lum mcp` has them
-    (`run/<operation>?<parameter>=…`), its record answered to `x-success`. The token is this
-    device's own, separate from `lum mcp`'s, made, shown and renewed in Settings, and this half
-    is off until it is turned on. An operation that asks first (erasing permanently) is never
-    run by a URL, token or not.
-  - **Why a token:** x-callback-url names no caller (iOS does not say which other developer's app
-    opened one), so a token is the only way to tell one apart, as Things and Bear do, and
-    `x-success` sends results wherever the caller says.
-- **Capture from other apps**: an iOS and Mac share extension and an Android share target
-  that take a page's or a selection's text as a quick-add line (read back before it is added,
-  as quick add always is), and Windows' share target for the MSIX. Email comes in this way or
-  through an assistant that reads it, over MCP.
 - **Imports from other systems**, each from what that system can actually export:
   - **With the first that signs in to anything, what a person sees of accounts**, which are kept and
     renewed already (`lumenna_host::accounts`): a page of the settings, the core's, that lists what

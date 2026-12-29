@@ -24,7 +24,7 @@ use crate::{Lumenna, repaired};
 pub const NOT_ASKED_TO_REPLACE: &str = "replacing it was not asked for";
 
 /// The settings that stay on this device.
-pub const DEVICE_KEYS: &[&str] = &["backup-dir", "backup-keep", "backup-every", "clock", "reminders"];
+pub const DEVICE_KEYS: &[&str] = &["backup-dir", "backup-keep", "backup-every", "clock", "reminders", "links", "link-token"];
 
 /// Which generation of the store's history this device's automatic backups were last taken
 /// of (empty for the first): the store's own record, so every process on the device acts on

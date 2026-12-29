@@ -647,6 +647,24 @@ fn a_jump_lists_new_task_started_again_opens_quick_add_in_the_copy_already_runni
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_link_opened_while_the_app_runs_opens_quick_add_on_its_line() {
+    let app = App::launch(|_| {});
+    // What the registry's command runs, the profile's arguments before the link.
+    let status = Command::new(env!("CARGO_BIN_EXE_lumenna"))
+        .arg("--profile")
+        .arg(app.profile.path())
+        .args(["--no-shortcuts", "lumenna://open/new-task?text=Call%20Sam"])
+        .status()
+        .expect("the second copy starts");
+    assert!(status.success(), "the second copy hands over and leaves");
+    assert!(app.lands(|focus| focus.starts_with("Edit 'Task:'") && focus.contains("value='Call Sam'")), "{}", app.focus());
+    app.post(&["enter"]);
+    assert!(app.says(|s| s.contains("Call Sam")), "{}", app.status());
+    assert!(app.store().list_tasks("").unwrap().rows.iter().any(|t| t.title == "Call Sam"));
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch() {
     let app = App::launch(|lumenna| {
         lumenna.add_project("Garden", None).unwrap();

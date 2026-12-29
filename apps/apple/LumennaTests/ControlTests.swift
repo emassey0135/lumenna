@@ -187,8 +187,8 @@ final class ControlTests: XCTestCase {
         XCTAssertEqual(LaunchComplication.description, shortcut.description)
         XCTAssertEqual(shortcut.icon, "add", "drawn as a plus")
         let url = LaunchURL.of(LaunchComplication.launch)
-        XCTAssertEqual(url.absoluteString, "lumenna://launch/new-task")
-        XCTAssertEqual(LaunchURL.id(in: url), "new-task")
+        XCTAssertEqual(url.absoluteString, "lumenna://open/new-task")
+        XCTAssertEqual(LaunchURL.launch(in: url), url.absoluteString)
     }
 
     func testTheNewTaskComplicationIsAKindOfItsOwnAndNoGlance() {

@@ -110,6 +110,27 @@
                 <action android:name="android.app.appfunctions.AppFunctionService" />
             </intent-filter>
         </service>
+        <!-- Links into Lumenna, and what is shared with it or selected in another app: handed on to
+             the app in its own task, which adds nothing the core would not from any link. -->
+        <activity
+            android:name=".FromOutsideActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lumenna" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- Tasker's action plugin (tasker/): the screen where an action is set up, which is the
              person's consent, and the receiver Tasker fires it through. Both are exported, as
              Tasker must reach them; the receiver runs only what carries a secret made when it was
