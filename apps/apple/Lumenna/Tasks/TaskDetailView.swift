@@ -65,6 +65,11 @@ final class TaskDetailViewController: UIHostingController<TaskDetailView>, TaskF
         return super.canPerformAction(action, withSender: sender)
     }
 
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        command.named(by: core.app.view.details?.commands ?? [])
+    }
+
     @objc func runOnTask(_ command: UICommand) {
         // Move to Trash closes the form once the task has gone.
         command.id == "trash-task" ? model.trash() : model.key(command.id)

@@ -109,7 +109,8 @@ final class VoiceOverUITests: XCTestCase {
         XCTAssertTrue(said.contains("Button"), said)
     }
 
-    /// SwiftUI's picker reached VoiceOver unnamed, its title a separate stop before it.
+    /// The line, then its picker. SwiftUI's picker reached VoiceOver unnamed, its title a separate
+    /// stop before it.
     func testTheBlockFormsStartIsReadAsStartsAt() throws {
         let today = app.tabBars.buttons["Today"]
         if today.exists { today.tap() } else { app.typeKey("1", modifierFlags: .command) }
@@ -125,8 +126,11 @@ final class VoiceOverUITests: XCTestCase {
         }
         let start = heard.first { $0.contains("PM") || $0.contains("AM") }
         XCTAssertNotNil(start, "no time was read: \(heard)")
-        XCTAssertTrue(start?.hasPrefix("Starts at") == true, "the time picker is read as \"\(start ?? "")\"; heard \(heard)")
-        XCTAssertEqual(heard.filter { $0.contains("Starts at") }.count, 1, "said more than once: \(heard)")
+        XCTAssertTrue(start?.hasPrefix("Choose a Time") == true, "the time picker is read as \"\(start ?? "")\"; heard \(heard)")
+        let line = heard.firstIndex { $0.hasPrefix("Starts at") }
+        XCTAssertNotNil(line, "the line it fills: \(heard)")
+        XCTAssertEqual(line.map { $0 + 1 }, heard.firstIndex { $0.hasPrefix("Choose a Time") }, "the picker is next after it: \(heard)")
+        XCTAssertEqual(heard.filter { $0.hasPrefix("Starts at") }.count, 1, "said more than once: \(heard)")
     }
 
     func testTheDayIsReadAsAHeadingThenItsButtons() throws {
@@ -198,7 +202,7 @@ final class VoiceOverUITests: XCTestCase {
         name.tap()
         name.typeText("Deep work")
         let repeats = app.textFields["Repeats"]
-        repeats.tap()
+        repeats.scrolledTo(in: app).tap()
         repeats.typeText("every day")
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].tap()

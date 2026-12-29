@@ -2,66 +2,10 @@ import LumennaApp
 import SwiftUI
 import UIKit
 
-/// A question asking for a day — Go to Day, Another Day's — the app's question, its words the
-/// core's: the day typed, the calendar's, and why the last answer was refused. It stays open
-/// while the app refuses what was given, saying why with the typing kept, and is taken down once
-/// the app has taken an answer (`PhoneAsker.withdraw`).
-final class DayPickerModel: ObservableObject {
-    let label: String
-    let hint: String
-    @Published var typed: String
-    @Published var date: Date
-    /// Why the last day given could not be read, in the core's words.
-    @Published var problem: String?
-    /// Moves each time a day is refused, for VoiceOver to go to why.
-    @Published private(set) var refusals = 0
-    /// Where the answer goes, once: the day typed if there is one, else the calendar's as ISO;
-    /// nil is cancelled.
-    private var answer: ((String?) -> Void)?
-
-    init(label: String, hint: String, typed: String, problem: String?, day: Date, answered: @escaping (String?) -> Void) {
-        self.label = label
-        self.hint = hint
-        self.typed = typed
-        self.problem = problem
-        date = day
-        answer = answered
-    }
-
-    /// Asked again: the app refused the last answer, and says why.
-    func askAgain(problem: String?, answered: @escaping (String?) -> Void) {
-        self.problem = problem
-        answer = answered
-        refusals += 1
-    }
-
-    /// Whether it waits for an answer: false once one is given, until asked again.
-    var waiting: Bool { answer != nil }
-
-    /// Answers with the day typed if there is one, else the calendar's. The app reads it: a day
-    /// it cannot read asks again (`askAgain`), and one it takes takes the sheet down.
-    func goThere() {
-        guard waiting else { return }
-        let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        give(typed.isEmpty ? Clock.isoDay(date) : typed)
-    }
-
-    /// Answers nothing: Cancel, or the sheet swiped away.
-    func cancel() {
-        give(nil)
-    }
-
-    private func give(_ given: String?) {
-        let answer = self.answer
-        self.answer = nil
-        answer?(given)
-    }
-}
-
-/// Choosing a day: a day typed in the core's words ("next friday", "12 October"), or the
-/// system's own calendar, in a sheet.
+/// Choosing a day (`DayAsked`): a line for one in the core's words ("next friday", "12 October"),
+/// and the system's own calendar under it, which fills it, in a sheet.
 struct DayPickerScreen: View {
-    @ObservedObject var model: DayPickerModel
+    @ObservedObject var model: DayAsked
     @AccessibilityFocusState private var refused: Bool
 
     var body: some View {
@@ -79,7 +23,7 @@ struct DayPickerScreen: View {
                         // Return, which a wrapping field takes as a new line, goes there.
                         guard text.contains("\n") else { return }
                         model.typed = text.replacingOccurrences(of: "\n", with: "")
-                        model.goThere()
+                        model.go()
                     }
                 Divider()
                 FormParts.caption(model.hint)
@@ -91,8 +35,7 @@ struct DayPickerScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityFocused($refused)
                 }
-                DatePicker(model.label, selection: $model.date, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
+                LinePicker(.day, line: model.label, text: $model.typed, device: model.device, opensOn: model.opensOn, calendar: true)
                     .tint(Color.lumennaTint)
                     .padding(.top, 8)
             }
@@ -108,10 +51,10 @@ struct DayPickerScreen: View {
 /// A day asked for, as a sheet: the SwiftUI screen under UIKit's bar, with Cancel and the
 /// question's own answer button.
 final class DayPickerViewController: UIHostingController<DayPickerScreen>, UIAdaptivePresentationControllerDelegate {
-    let model: DayPickerModel
+    let model: DayAsked
 
-    init(title: String, label: String, hint: String, typed: String, problem: String?, day: Date, yes: String, answered: @escaping (String?) -> Void) {
-        let model = DayPickerModel(label: label, hint: hint, typed: typed, problem: problem, day: day, answered: answered)
+    init(title: String, label: String, hint: String, typed: String, problem: String?, day: String, device: LumennaApp.Device, yes: String, answered: @escaping (String?) -> Void) {
+        let model = DayAsked(label: label, hint: hint, typed: typed, problem: problem, day: day, device: device, answered: answered)
         self.model = model
         super.init(rootView: DayPickerScreen(model: model))
         self.title = title
@@ -121,7 +64,7 @@ final class DayPickerViewController: UIHostingController<DayPickerScreen>, UIAda
                 self?.dismiss(animated: true)
             }
         )
-        let go = UIBarButtonItem(title: yes, primaryAction: UIAction { [weak model] _ in model?.goThere() })
+        let go = UIBarButtonItem(title: yes, primaryAction: UIAction { [weak model] _ in model?.go() })
         go.style = .done
         navigationItem.rightBarButtonItem = go
     }

@@ -84,7 +84,9 @@ final class QuickAddModel: ObservableObject {
             if let reason = view.addRefused {
                 adding = false
                 refused = reason
-            } else if view.line == nil {
+            } else if view.line == nil, !view.sidebar.isEmpty {
+                // Added. Before the app has read its store its view holds nothing at all, no line
+                // and no places: a line sent then is still on its way.
                 closed = true
                 finished()
                 return

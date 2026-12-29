@@ -135,7 +135,7 @@ extension PhoneAsker: QuestionAsking {
             }
             let picker = DayPickerViewController(
                 title: title, label: label, hint: hint, typed: initial, problem: problem,
-                day: Clock.day(day) ?? .now, yes: yes, answered: answered
+                day: day, device: core.app.device, yes: yes, answered: answered
             )
             dayPicker = picker
             ask(in: UINavigationController(rootViewController: picker)) { answered(nil) }

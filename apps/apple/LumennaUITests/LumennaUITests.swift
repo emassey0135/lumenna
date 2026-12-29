@@ -289,9 +289,7 @@ final class LumennaUITests: XCTestCase {
             XCTFail("no Title field in:\n\(app.debugDescription)")
         }
         filled(title, with: "draft")
-        // A double tap selects the word, so what is typed replaces it wherever the cursor was.
-        title.doubleTap()
-        title.typeText("draft the essay")
+        replace(title, with: "draft the essay")
         app.buttons["Save"].tap()
         goBack()
         XCTAssertTrue(row("draft the essay").waitForExistence(timeout: 5))
@@ -303,9 +301,8 @@ final class LumennaUITests: XCTestCase {
         let title = app.textFields["Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         filled(title, with: "draft")
-        title.doubleTap()
         // Return saves rather than starting a second line.
-        title.typeText("draft the essay\n")
+        replace(title, with: "draft the essay\n")
         XCTAssertEqual(title.value as? String, "draft the essay")
         goBack()
         XCTAssertTrue(row("draft the essay").waitForExistence(timeout: 5))
@@ -538,34 +535,53 @@ final class LumennaUITests: XCTestCase {
     }
 
     /// The start a new block today opens at: the next whole hour, never before the day starts
-    /// (8 AM in a new store) and never past 11 PM, as the device's clock shows it.
+    /// (8 AM in a new store) and never past 11 PM, as its line has it.
     private func nextHour(after now: Date) -> String {
         let hour = max(8, min(Calendar.current.component(.hour, from: now) + 1, 23))
-        let time = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: now) ?? now
-        return time.formatted(date: .omitted, time: .shortened).replacingOccurrences(of: "\u{202F}", with: " ")
+        return String(format: "%02d:00", hour)
     }
 
     func testANewBlockStartsAtTheNextHour() {
         tab("Today")
         let before = Date.now
         app.buttons["New Block"].tap()
-        let picker = app.datePickers["Starts at"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        let shown = (picker.descendants(matching: .any).firstMatch.value as? String)?
-            .replacingOccurrences(of: "\u{202F}", with: " ") ?? ""
+        let start = app.textFields["Starts at"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let shown = start.value as? String ?? ""
         // Either side of the hour, should it turn while the form opens.
         XCTAssertTrue([nextHour(after: before), nextHour(after: .now)].contains(shown), "starts at \(shown)")
+    }
+
+    /// A day and a time are each typed in a line, or chosen in the picker beside it, which shows
+    /// what the line says and fills it.
+    func testABlocksDayAndStartAreTypedOrChosenAndTheLineAndItsPickerAgree() {
+        tab("Today")
+        app.buttons["New Block"].tap()
+        let start = app.textFields["Starts at"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        replace(start, with: "9:30pm")
+        let chosen = app.datePickers["Choose a Time"].firstMatch.descendants(matching: .any).firstMatch
+        XCTAssertTrue(chosen.waitForValue("9:30\u{202F}PM"), "the picker shows it: \(chosen.value ?? "")")
+        setStart((hour: "3", minute: "00", period: "PM"))
+        XCTAssertTrue(start.waitForValue("15:00"), "and fills it")
+        let day = app.textFields["Day"]
+        replace(day, with: "tomorrow")
+        let name = app.textFields["Name"]
+        name.tap()
+        name.typeText("Deep work\n")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        app.buttons["Next Day"].tap()
+        XCTAssertTrue(cell(containing: "Deep work").waitForExistence(timeout: 5), "on the day typed")
     }
 
     func testAnotherDayAsksTheStartAgainUntilTheStartIsSet() {
         tab("Today")
         app.buttons["New Block"].tap()
-        let day = app.datePickers["Day"].firstMatch
+        let day = app.datePickers["Choose a Day"].firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
-        let start = app.datePickers["Starts at"].firstMatch
-        func shown() -> String {
-            (start.descendants(matching: .any).firstMatch.value as? String)?.replacingOccurrences(of: "\u{202F}", with: " ") ?? ""
-        }
+        let start = app.textFields["Starts at"]
+        func shown() -> String { start.value as? String ?? "" }
         // Another day of this month, so the calendar shows it without paging: the 1st, or the
         // 2nd when today is the 1st.
         let calendar = Calendar.current
@@ -579,7 +595,8 @@ final class LumennaUITests: XCTestCase {
         app.navigationBars["New Block"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "the calendar stayed open")
         // Another day starts when the day starts: 8 AM in a new store.
-        XCTAssertEqual(shown(), "8:00 AM", "another day's start")
+        XCTAssertEqual(app.textFields["Day"].value as? String, other.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()), "the line the calendar fills")
+        XCTAssertEqual(shown(), "08:00", "another day's start")
 
         // Set by the person, it stays whatever day is chosen.
         setStart((hour: "3", minute: "00", period: "PM"))
@@ -589,7 +606,7 @@ final class LumennaUITests: XCTestCase {
         today.tap()
         app.navigationBars["New Block"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(today.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(shown(), "3:00 PM", "the start the person set")
+        XCTAssertEqual(shown(), "15:00", "the start the person set")
     }
 
     func testTheDaySaysWhatItHoldsAndShowsFreeTime() throws {
@@ -821,7 +838,8 @@ final class LumennaUITests: XCTestCase {
         try audit(.all, "devices")
 
         app.buttons["Pair a Device"].tap()
-        XCTAssertTrue(app.buttons["Wait for the Other Device"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Find a Device on This Network"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Wait with a Code"].exists)
         try audit(.all, "pairing")
     }
 
@@ -979,8 +997,9 @@ final class LumennaUITests: XCTestCase {
         try audit(.all, "pairing, with a code pasted")
     }
 
-    /// Pairs with a device waiting in `lum pair`, whose code arrives as `PAIR_CODE`
-    /// (`TEST_RUNNER_PAIR_CODE` to xcodebuild). Skipped without one.
+    /// Pairs with a device waiting in `lum pair --wait`, whose code arrives as `PAIR_CODE`
+    /// (`TEST_RUNNER_PAIR_CODE` to xcodebuild). Skipped without one. Finding a device with no code
+    /// is not tested: nothing here can look apart from whatever else looks on this network.
     func testPairingByCodeBringsTheOtherDevicesTasks() throws {
         guard let code = ProcessInfo.processInfo.environment["PAIR_CODE"], !code.isEmpty else {
             throw XCTSkip("no device is waiting to pair")
@@ -1011,27 +1030,6 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(row("written on the mac").waitForExistence(timeout: 30), "the first sync brought nothing")
     }
 
-    /// Pairs with a `lum pair` waiting on this network, with no code: Bonjour finds it.
-    /// Skipped unless `PAIR_LOCAL` is set (`TEST_RUNNER_PAIR_LOCAL` to xcodebuild).
-    func testPairingOnTheLocalNetworkNeedsNoCode() throws {
-        guard ProcessInfo.processInfo.environment["PAIR_LOCAL"] != nil else {
-            throw XCTSkip("no device is waiting on this network")
-        }
-        tab("Settings")
-        cell(containing: "Devices and Sync").tap()
-        app.buttons["Pair a Device"].tap()
-        app.buttons["Wait for the Other Device"].tap()
-
-        let yes = app.alerts.buttons["Yes, They Match"]
-        XCTAssertTrue(yes.waitForExistence(timeout: 60), "the two never found each other")
-        yes.tap()
-
-        let other = app.cells.containing(NSPredicate(format: "value CONTAINS 'not synced yet' OR value CONTAINS 'last synced'"))
-        XCTAssertTrue(other.firstMatch.waitForExistence(timeout: 60), "pairing never finished")
-        tab("Tasks")
-        XCTAssertTrue(row("written on the mac").waitForExistence(timeout: 30))
-    }
-
     // MARK: - Repetition, days and blocks
 
     /// Replaces whatever a field holds: a triple tap selects all of it, so typing replaces it.
@@ -1045,9 +1043,9 @@ final class LumennaUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
     }
 
-    /// Sets the block form's Starts at through its wheels, and closes them.
+    /// Sets the block form's Starts at through the wheels beside it, and closes them.
     private func setStart(_ start: (hour: String, minute: String, period: String)) {
-        let picker = app.datePickers["Starts at"].firstMatch
+        let picker = app.datePickers["Choose a Time"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5), app.debugDescription)
         picker.tap()
         let wheels = app.pickerWheels
@@ -1083,9 +1081,8 @@ final class LumennaUITests: XCTestCase {
         name.typeText(title)
         if let start { setStart(start) }
         if let repeating {
-            let repeats = app.textFields["Repeats"]
-            repeats.tap()
-            repeats.typeText(repeating)
+            app.textFields["Repeats"].scrolledTo(in: app).tap()
+            app.textFields["Repeats"].typeText(repeating)
         }
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].tap()
@@ -1120,7 +1117,7 @@ final class LumennaUITests: XCTestCase {
     // MARK: - Reminders
 
     /// A block's Reminders lists the default, takes a phrase the core reads, asks again with
-    /// the core's reason when it cannot read one, and an own reminder swipes Remove Reminder.
+    /// the core's reason when it cannot read one, and an own reminder swipes Change Time and Remove Reminder.
     func testABlocksRemindersTakeAPhraseAndARefusedOneIsAskedAgainWithTheReason() throws {
         addBlock("Deep work")
         choose("Reminders", fromMenuOf: cell(containing: "Deep work"))
@@ -1141,7 +1138,18 @@ final class LumennaUITests: XCTestCase {
         let own = cell(containing: "10 minutes after it ends")
         XCTAssertTrue(own.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(cell(containing: "5 minutes before it starts").exists, "its own replaces the default")
+        // Its time is changed over its own words, and the list stays.
         reveal(actionsOf: own)
+        app.buttons["Change Time"].tap()
+        let time = app.alerts.textFields.firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), "asked over the list")
+        XCTAssertEqual(time.value as? String, "10m after end", "from what it is set for")
+        time.buttons["Clear text"].tap()
+        time.typeText("at end")
+        press(alertButton: "Save")
+        let changed = cell(containing: "When it ends")
+        XCTAssertTrue(changed.waitForExistence(timeout: 5), app.debugDescription)
+        reveal(actionsOf: changed)
         app.buttons["Remove Reminder"].tap()
         XCTAssertTrue(cell(containing: "5 minutes before it starts").waitForExistence(timeout: 5), "the default again")
     }
@@ -1298,5 +1306,24 @@ final class LumennaUITests: XCTestCase {
         app.buttons["Plan the Ones Checked"].tap()
         XCTAssertTrue(app.navigationBars["Plan the Day"].waitForNonExistence(timeout: 5), "nothing more to plan, so it closes")
         XCTAssertTrue(app.row("write the report").waitForExistence(timeout: 5))
+    }
+}
+
+extension XCUIElement {
+    /// The element, the form under it scrolled up until it is there: an iPad's sheet makes only the
+    /// rows it shows, and the block form's day and start each have a line and a picker.
+    func scrolledTo(in app: XCUIApplication) -> XCUIElement {
+        for _ in 0..<6 where !(exists && isHittable) { app.swipeUp(velocity: .slow) }
+        return self
+    }
+
+    /// Whether the value comes to `value` in time: what fills it is a turn of the app's.
+    func waitForValue(_ value: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if (self.value as? String) == value { return true }
+            usleep(100_000)
+        }
+        return false
     }
 }

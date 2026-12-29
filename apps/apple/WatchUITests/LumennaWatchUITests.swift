@@ -156,7 +156,7 @@ final class LumennaWatchUITests: XCTestCase {
         // picker in focus further down.
         type("Deep work", into: name)
         // Each picker's name above it, and its parts still named for what each sets.
-        for (picker, part) in [("Day", "Month"), ("Starts at", "Hour")] {
+        for (picker, part) in [("Choose a Day", "Month"), ("Choose a Time", "Hour")] {
             let row = app.cells.containing(.staticText, identifier: picker).containing(NSPredicate(format: "label BEGINSWITH %@", part)).firstMatch
             XCTAssertTrue(row.exists || reveal(row, form: true).exists, "no \(picker) picker: \(app.debugDescription)")
         }
@@ -200,6 +200,9 @@ final class LumennaWatchUITests: XCTestCase {
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         type("Writing", into: name)
+        // The day shown, which the picker beneath it once overwrote with its own as it appeared.
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        XCTAssertEqual(reveal(app.textFields["Day"], form: true).value as? String, tomorrow.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()))
         reveal(app.buttons["blockForm.save"], form: true).tap()
         let heading = app.buttons["day.heading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 5) || reveal(heading, upward: true).exists)
@@ -240,6 +243,15 @@ final class LumennaWatchUITests: XCTestCase {
         reveal(app.buttons["Add Reminder"], form: true).tap()
         let own = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'when it ends'")).firstMatch
         XCTAssertTrue(own.waitForExistence(timeout: 5) || reveal(own, form: true, upward: true).exists, app.debugDescription)
+        // Tapped, it offers its actions; its time is asked from what it is set for.
+        reveal(own, form: true, upward: true).tap()
+        reveal(app.buttons["Change Time"]).tap()
+        let time = app.textFields.matching(NSPredicate(format: "value == 'at end'")).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
+        type("10m after end", into: time, clearing: "at end".count)
+        reveal(app.buttons["Save"]).tap()
+        let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS '10 minutes after it ends'")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 5) || reveal(changed, form: true, upward: true).exists, app.debugDescription)
     }
 
     func testSettingsShowWhatSyncsAndPassAnAudit() throws {
@@ -286,8 +298,10 @@ final class LumennaWatchUITests: XCTestCase {
         }
         XCTAssertNotNil(answer, "the question answers with Rename")
         answer?.tap()
+        XCTAssertTrue(app.navigationBars["Yard"].waitForExistence(timeout: 5), "its list stays, by its new name: \(app.debugDescription)")
+        back()
         let yard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yard'")).firstMatch
-        XCTAssertTrue(reveal(yard).exists, "renamed, and back among the places")
+        XCTAssertTrue(reveal(yard).exists, "and so among the places")
     }
 
     /// Adds a section to the project shown, by its New Section at the foot of the list.
@@ -354,7 +368,7 @@ final class LumennaWatchUITests: XCTestCase {
         // the rows on screen.
         XCTAssertTrue(app.textFields["Day"].waitForExistence(timeout: 5))
         // The picker's name above it, and its parts still named for what each sets.
-        let picker = app.cells.containing(.staticText, identifier: "Day").containing(NSPredicate(format: "label BEGINSWITH 'Month'")).firstMatch
+        let picker = app.cells.containing(.staticText, identifier: "Choose a Day").containing(NSPredicate(format: "label BEGINSWITH 'Month'")).firstMatch
         XCTAssertTrue(picker.exists || reveal(picker).exists, "the day's picker is unnamed: \(app.debugDescription)")
         try audit("go to day")
         reveal(app.buttons["Go"]).tap()

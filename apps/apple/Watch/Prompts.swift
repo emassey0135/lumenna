@@ -129,9 +129,13 @@ final class Asked: Identifiable {
     let view: AnyView
     /// What its closing without an answer means, if anything.
     var gone: (() -> Void)?
+    /// Whether it is a screen the app has open (a reminder list, a form), which a question asked
+    /// from it only covers, rather than a question itself.
+    let stays: Bool
 
-    init(_ view: some View, gone: (() -> Void)? = nil) {
+    init(_ view: some View, stays: Bool = false, gone: (() -> Void)? = nil) {
         self.view = AnyView(view)
+        self.stays = stays
         self.gone = gone
     }
 }

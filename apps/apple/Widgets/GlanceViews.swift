@@ -96,6 +96,65 @@ struct GlanceView: View {
     #endif
 }
 
+#if os(watchOS)
+/// The Timer complication: the task the timer runs on and its count, down to where its planned
+/// length runs out or up from its start, or with none running the core's words for that. VoiceOver
+/// hears the task, then what is left as Now says it.
+struct TimerComplicationView: View {
+    let entry: GlanceTimelineEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        face
+            .glanceElement(entry, saying: line.title)
+            .containerBackground(.clear, for: .widget)
+            .widgetURL(LaunchURL.of("today"))
+    }
+
+    private var line: LumennaApp.Line { TimerComplication.line(entry) }
+    /// The task, its emoji before it, which is drawn and never said.
+    private var title: String { EmojiMark.before(line.title, entry.glance.moment.timer?.emoji) }
+
+    @ViewBuilder private var face: some View {
+        switch family {
+        case .accessoryInline:
+            if let counts = entry.timerCounts {
+                Text("\(title) \(Text(counts, style: .timer))")
+            } else {
+                Text(title)
+            }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.headline).lineLimit(2).widgetAccentable()
+                if let counts = entry.timerCounts {
+                    Text(counts, style: .timer).font(.body.monospacedDigit())
+                }
+                if let countdown = entry.countdown {
+                    Text(countdown).font(.caption).foregroundStyle(Color.quietLabel).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .accessoryCorner:
+            count.widgetLabel(title)
+        default:
+            ZStack {
+                AccessoryWidgetBackground()
+                count.multilineTextAlignment(.center).padding(4)
+            }
+        }
+    }
+
+    /// The count, or a timer drawn where none runs.
+    @ViewBuilder private var count: some View {
+        if let counts = entry.timerCounts {
+            Text(counts, style: .timer).font(.caption.monospacedDigit()).minimumScaleFactor(0.5)
+        } else {
+            Image(systemName: "timer").font(.title2)
+        }
+    }
+}
+#endif
+
 /// The parts of the glance a size shows, each the core's line.
 private struct Parts: View {
     let entry: GlanceTimelineEntry
@@ -275,10 +334,11 @@ private struct MarkDone: View {
 #endif
 
 private extension View {
-    /// One element for the whole glance, the core's sentence, a running timer as its value: the
-    /// core's words for what is left of its planned length where it has one, else its count.
-    @ViewBuilder func glanceElement(_ entry: GlanceTimelineEntry) -> some View {
-        let element = accessibilityElement(children: .ignore).accessibilityLabel(entry.glance.spoken)
+    /// One element for the whole glance, the core's sentence unless it is `saying` less, a running
+    /// timer as its value: the core's words for what is left of its planned length where it has
+    /// one, else its count.
+    @ViewBuilder func glanceElement(_ entry: GlanceTimelineEntry, saying said: String? = nil) -> some View {
+        let element = accessibilityElement(children: .ignore).accessibilityLabel(said ?? entry.glance.spoken)
         if let countdown = entry.countdown {
             element.accessibilityValue(countdown)
         } else if let start = entry.timerCounts {

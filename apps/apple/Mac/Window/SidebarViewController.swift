@@ -40,16 +40,17 @@ final class SidebarModel: ObservableObject {
             names[item.key] = [item.title, item.spoken].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         }
         if self.names != names { self.names = names }
-        let shown = view.place.map { LumennaApp.sidebarKey(kind: .place($0)) }
+        let shown = view.place?.key
         if self.shown != shown { self.shown = shown }
     }
 
-    /// A place chosen: held in the sidebar's hand, and shown.
+    /// A place chosen: shown, then held in the sidebar's hand, which focus is in still: opening a
+    /// place puts its own list in hand.
     func choose(_ key: String) {
         guard let entry = entries.first(where: { $0.key == key }), case let .place(place) = entry.kind,
-              place != core.app.view.place else { return }
-        core.app.send(.hold(field0: .sidebar, field1: key))
+              !place.isSame(as: core.app.view.place) else { return }
         core.app.send(.open(place))
+        core.app.send(.hold(field0: .sidebar, field1: key))
         // Selected here at once: the app's turn that shows it has yet to come.
         shown = key
     }
@@ -194,6 +195,9 @@ final class SidebarViewController: NSViewController {
     var outline: NSView? { isViewLoaded ? view.firstOutline : nil }
 
     override var preferredFirstResponder: NSView? { outline ?? view }
+
+    /// The row focus is on in it: the place shown, kept selected.
+    var inHand: String? { model.shown }
 
     @objc func newProject() { model.runNew(under: .projects) }
     @objc func newLabel() { model.runNew(under: .labels) }

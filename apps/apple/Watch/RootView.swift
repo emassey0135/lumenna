@@ -43,7 +43,7 @@ final class WatchScreens {
                 asker?.close()
             }
             blockForm = model
-            asker.show(AppBlockForm(model: model).navigationTitle(model.heading), gone: { app.send(.block(.cancel)) })
+            asker.show(AppBlockForm(model: model).navigationTitle(model.heading), stays: true, gone: { app.send(.block(.cancel)) })
         }
         if view.proposal != nil, proposal == nil {
             let model = AppProposalModel(core: core)
@@ -52,7 +52,7 @@ final class WatchScreens {
                 asker?.close()
             }
             proposal = model
-            asker.show(AppProposalForm(model: model).navigationTitle(model.title), gone: { app.send(.proposal(.close)) })
+            asker.show(AppProposalForm(model: model).navigationTitle(model.title), stays: true, gone: { app.send(.proposal(.close)) })
         }
         if view.reminders != nil, reminders == nil {
             let model = RemindersModel(core: core)
@@ -61,7 +61,7 @@ final class WatchScreens {
                 asker?.close()
             }
             reminders = model
-            asker.show(RemindersForm(model: model).navigationTitle(view.remindersTitle ?? ""), gone: { app.send(.closeReminders) })
+            asker.show(RemindersForm(model: model).navigationTitle(view.remindersTitle ?? ""), stays: true, gone: { app.send(.closeReminders) })
         }
     }
 }

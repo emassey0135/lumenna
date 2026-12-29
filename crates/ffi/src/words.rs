@@ -160,6 +160,13 @@ pub fn braille_menu_bar_on_row(place: Option<Place>, main: bool, sentence: bool,
     lumenna_app::braille::menu_bar_on_row(place.as_ref(), main, sentence, Some(lumenna_app::braille::RowMenu { title: &title, offered: &offered }))
 }
 
+/// The time typed in a line ("9am"), `HH:MM`, for the picker beside it to show; none where it
+/// says none. The day typed in one is `Device::day_typed`.
+#[export]
+pub fn time_typed(text: String) -> Option<String> {
+    lumenna_records::fields::time_typed(&text)
+}
+
 /// `bar` without the commands done to a row (`braille::off_the_rows`): for a menu opened with the
 /// cursor on one of the screen's own actions, as Home lists them. What is picked from it is sent
 /// with `ActingOn::ScreenAction`.

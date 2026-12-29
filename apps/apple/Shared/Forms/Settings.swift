@@ -110,22 +110,6 @@ final class SettingsModel: NSObject, ObservableObject {
         Binding(get: { self.values[key] ?? "" }, set: { self.set(key, $0) })
     }
 
-    /// A time setting as a `Date` for a picker, written back as `HH:MM`.
-    func time(_ key: String) -> Binding<Date> {
-        Binding(
-            get: {
-                let parts = (self.values[key] ?? "08:00").split(separator: ":").compactMap { Int($0) }
-                return Calendar.current.date(
-                    bySettingHour: parts.first ?? 8, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: .now
-                ) ?? .now
-            },
-            set: { date in
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                self.set(key, String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
-            }
-        )
-    }
-
     /// A backup now, beside the automatic ones, in this device's backup folder.
     func backUpNow() {
         core.backUpNow { [weak self] failed in self?.failure = failed }
@@ -185,13 +169,14 @@ struct SettingControl: View {
         control.modifier(SettingHint(text: hint))
     }
 
-    /// Not a choice's, said under its section, nor on a phone a folder's, which says what a line
+    /// Not a choice's, said under its section, nor a time's, its line's alone (`LineSetting`), whose
+    /// picker is another control beside it, nor on a phone a folder's, which says what a line
     /// left empty means where there is a button for it.
     private var hint: String {
         #if os(iOS)
-        [.choice, .folder].contains(setting.kind) ? "" : setting.hint
+        [.choice, .time, .folder].contains(setting.kind) ? "" : setting.hint
         #else
-        setting.kind == .choice ? "" : setting.hint
+        [.choice, .time].contains(setting.kind) ? "" : setting.hint
         #endif
     }
 
@@ -204,8 +189,6 @@ struct SettingControl: View {
                     set: { model.set(setting.key, $0 ? "true" : "false") }
                 ))
             }
-        case .time:
-            NamedDatePicker(setting.title, selection: model.time(setting.key), displayedComponents: .hourAndMinute)
         case .number:
             let number = Binding(
                 get: { Int(model.values[setting.key] ?? "") ?? 1 },
@@ -246,7 +229,7 @@ struct SettingControl: View {
             // A watch has no folder to choose, and lists no such setting (`Abilities`).
             EmptyView()
             #endif
-        case .line:
+        case .line, .time:
             LineSetting(model: model, setting: setting)
         case .choice:
             ChoiceSection(
@@ -284,7 +267,8 @@ private struct SettingHint: ViewModifier {
     }
 }
 
-/// A line the core reads, such as the default reminders' phrases: saved when it is committed
+/// A line the core reads, such as the default reminders' phrases, or a time ("8am") with the
+/// platform's picker under it, which fills the line and saves it: a line typed is saved when it is committed
 /// (Return, or leaving the field), never on each keystroke, which would send what is half
 /// typed. A refusal stays with its field, in the core's words, and is said.
 struct LineSetting: View {
@@ -304,6 +288,21 @@ struct LineSetting: View {
     private var long: Bool { (model.values[setting.key] ?? setting.value).count > 24 }
 
     var body: some View {
+        if setting.kind == .time {
+            line.modifier(SettingHint(text: setting.hint))
+            LinePicker(.time, line: setting.title, text: Binding(get: { text }, set: { chosen in
+                text = chosen
+                #if !os(watchOS)
+                // Chosen, it is said whole; a watch's line commits whatever arrives in it.
+                commit()
+                #endif
+            }), device: model.core.app.device)
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         VStack(alignment: .leading, spacing: 4) {
             Named(setting.title, above: long) {
                 field
@@ -339,7 +338,7 @@ struct LineSetting: View {
     /// placeholder left the iPad's audit an empty, unnamed text element whose size is fixed.
     @ViewBuilder private var field: some View {
         #if os(macOS)
-        TextField(setting.title, text: $text, prompt: Text(Wording.none))
+        TextField(setting.title, text: $text, prompt: Text(empty))
         #elseif os(iOS)
         // It wraps, so a large text size shows all of it (a one-line field scrolls sideways
         // and is clipped); so Return arrives as a line break, and commits instead.
@@ -348,12 +347,15 @@ struct LineSetting: View {
             text = typed.split(whereSeparator: \.isNewline).joined(separator: " ")
             // Leaving the field commits it.
             focused = false
-        }), prompt: example(Wording.none), axis: .vertical)
+        }), prompt: example(empty), axis: .vertical)
         .multilineTextAlignment(long ? .leading : .trailing)
         #else
-        TextField("", text: $text, prompt: example(Wording.none))
+        TextField("", text: $text, prompt: example(empty))
         #endif
     }
+
+    /// What an empty line shows: what it means, or for a time an example of one.
+    private var empty: String { setting.kind == .time ? model.words.timeExample : Wording.none }
 
     private func commit() {
         guard text != model.values[setting.key] else { return }

@@ -134,8 +134,8 @@ struct TaskEntity: AppEntity {
 /// Shortcuts' Find Tasks: each comparison it offers is a query in the filter language, so what
 /// matches is the core's (`list_tasks`). A comparison the filter language has no form for is
 /// not offered: a title alone (`search:` reads notes too), a priority above or below another,
-/// a due date between two, an estimate, its energy, the states besides done. A due date or project
-/// left empty is the filter language's `no date` or `no project`; it has none for a section left
+/// a due date between two, an estimate, the states besides done. A due date, project or
+/// energy left empty is the filter language's `no date`, `no project` or `no energy`; it has none for a section left
 /// empty, which it refuses, saying why.
 /// Names are quoted as the filter language reads a quoted name; a name holding a quotation mark
 /// cannot be.
@@ -158,6 +158,10 @@ extension TaskQuery: EntityPropertyQuery {
             EqualToComparator { inSection($0) }
             NotEqualToComparator { "!" + inSection($0) }
         }
+        Property(\TaskEntity.$energy) {
+            EqualToComparator { takingEnergy($0) }
+            NotEqualToComparator { "!" + takingEnergy($0) }
+        }
         Property(\TaskEntity.$labels) {
             ContainsComparator { "@\"\($0)\"" }
         }
@@ -169,6 +173,11 @@ extension TaskQuery: EntityPropertyQuery {
     /// Under a section of this name, in whichever project.
     static func inSection(_ name: String?) -> String {
         "/\"\(name ?? "")\""
+    }
+
+    /// Taking this much energy, or not rated.
+    static func takingEnergy(_ level: String?) -> String {
+        level.map { "energy: \($0)" } ?? "no energy"
     }
 
     static let sortingOptions = SortingOptions {
@@ -269,7 +278,7 @@ struct ProjectEntity: AppEntity {
     init(_ row: LumennaApp.RowView, found documents: [LumennaApp.SearchDocument] = []) {
         id = row.id
         value = row.value
-        document = documents.first { $0.kind == .project && $0.title == row.title }
+        document = documents.first { $0.id == "project:\(row.id)" }
         name = row.title
     }
 
@@ -291,7 +300,12 @@ struct ProjectQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [ProjectEntity] {
-        found(try all(), store, string, .project, by: \.name, \.title)
+        Self.matching(string, try all(), store)
+    }
+
+    /// Those of `all` the core's search finds for `text`.
+    static func matching(_ text: String, _ all: [ProjectEntity], _ store: AssistantStore) -> [ProjectEntity] {
+        found(all, store, text, .project, by: { "project:\($0.id)" }, \.id)
     }
 
     func suggestedEntities() async throws -> [ProjectEntity] {
@@ -312,7 +326,7 @@ struct LabelEntity: AppEntity {
     init(_ row: LumennaApp.RowView, found documents: [LumennaApp.SearchDocument] = []) {
         id = row.id
         value = row.value
-        document = documents.first { $0.kind == .label && $0.title == row.title }
+        document = documents.first { $0.id == "label:\(row.id)" }
         name = row.title
     }
 
@@ -334,7 +348,12 @@ struct LabelQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [LabelEntity] {
-        found(try all(), store, string, .label, by: \.name, \.title)
+        Self.matching(string, try all(), store)
+    }
+
+    /// Those of `all` the core's search finds for `text`.
+    static func matching(_ text: String, _ all: [LabelEntity], _ store: AssistantStore) -> [LabelEntity] {
+        found(all, store, text, .label, by: { "label:\($0.id)" }, \.id)
     }
 
     func suggestedEntities() async throws -> [LabelEntity] {
@@ -355,7 +374,7 @@ struct SavedFilterEntity: AppEntity {
 
     init(_ filter: LumennaApp.FilterView, found documents: [LumennaApp.SearchDocument] = []) {
         id = filter.id
-        document = documents.first { $0.kind == .filter && $0.title == filter.name }
+        document = documents.first { $0.id == "filter:\(filter.id)" }
         name = filter.name
         query = filter.query
     }
@@ -379,7 +398,12 @@ struct SavedFilterQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SavedFilterEntity] {
-        found(try all(), store, string, .filter, by: \.name, \.title)
+        Self.matching(string, try all(), store)
+    }
+
+    /// Those of `all` the core's search finds for `text`.
+    static func matching(_ text: String, _ all: [SavedFilterEntity], _ store: AssistantStore) -> [SavedFilterEntity] {
+        found(all, store, text, .filter, by: { "filter:\($0.id)" }, \.id)
     }
 
     func suggestedEntities() async throws -> [SavedFilterEntity] {
@@ -477,7 +501,8 @@ struct ReminderQuery: EntityQuery {
 
 // MARK: - The day
 
-/// A block on a day, as the day lists it: its identifier is `<series>@<date>`.
+/// A block on a day, as the day lists it: its identifier is `<series>@<date>`, the date the
+/// series' own by the clock it is held to.
 struct BlockEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Block on a Day"
     static let defaultQuery = BlockQuery()
@@ -493,13 +518,15 @@ struct BlockEntity: AppEntity {
     let times: (start: String, end: String)
     let details: [String]
 
-    init(_ block: LumennaApp.PlanBlock, on date: String) {
+    init(_ block: LumennaApp.PlanBlock) {
         id = block.id
         series = block.series
         times = (block.start, block.end)
         details = block.details
         title = block.title
-        let start = moment(date, block.start)
+        // The day it starts here, which is not the one shown for one of last night's, nor always
+        // the one its identifier names, the series' own by the clock it is held to.
+        let start = moment(block.date, block.start)
         self.start = start
         // Its end is its start plus its minutes, across a change of clocks too.
         end = start.map { $0.addingTimeInterval(TimeInterval(block.durationMins) * 60) }
@@ -514,7 +541,7 @@ struct BlockEntity: AppEntity {
 extension LumennaApp.Plan {
     /// Its blocks, as entities.
     var blockEntities: [BlockEntity] {
-        blocks.map { BlockEntity($0, on: date) }
+        blocks.map(BlockEntity.init)
     }
 
     /// Every sitting in its blocks, as entities, in the day's order.
@@ -539,10 +566,7 @@ struct BlockQuery: EntityStringQuery {
     }
 
     func entities(for identifiers: [BlockEntity.ID]) async throws -> [BlockEntity] {
-        // Each on its own day, which its identifier names after the `@`.
-        let days = Set(identifiers.compactMap { $0.split(separator: "@").last.map(String.init) })
-        let found = days.flatMap { day in (try? store.day(day))?.blockEntities ?? [] }
-        return identifiers.compactMap { id in found.first { $0.id == id } }
+        store.blocks(identifiers)
     }
 
     func entities(matching string: String) async throws -> [BlockEntity] {
@@ -701,17 +725,16 @@ struct ProposedSittingEntity: AppEntity {
     @Property(title: "Sitting") var sentence: String
     @Property(title: "Reason") var reason: String?
     let sitting: LumennaApp.ProposedSitting
+    /// The day whose plan proposes it, as an ISO date: its block's identifier names the series'
+    /// own, which for a block held to another place's clock can be the day beside it.
+    let day: String
 
-    init(_ sitting: LumennaApp.ProposedSitting) {
+    init(_ sitting: LumennaApp.ProposedSitting, on day: String) {
         id = [sitting.task, sitting.block, "\(sitting.minutes)"].joined(separator: "|")
         self.sitting = sitting
+        self.day = day
         sentence = sitting.sentence
         reason = sitting.reason
-    }
-
-    /// The day it is proposed for, which its block's identifier names after the `@`.
-    var day: String? {
-        sitting.block.split(separator: "@").last.map(String.init)
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -731,14 +754,49 @@ struct ProposedSittingQuery: EntityQuery {
     #endif
 
     func entities(for identifiers: [ProposedSittingEntity.ID]) async throws -> [ProposedSittingEntity] {
-        // Each day's plan proposed again, the day its block's identifier names.
-        let days = Set(identifiers.compactMap { $0.split(separator: "|").dropFirst().first?.split(separator: "@").last.map(String.init) })
-        let proposed = days.flatMap { day in (try? store.dayPlan(day))?.sittings.map(ProposedSittingEntity.init) ?? [] }
-        return identifiers.compactMap { id in proposed.first { $0.id == id } }
+        store.proposedSittings(identifiers)
     }
 
     /// The sittings proposed now for the day named, or today.
     func suggestedEntities() async throws -> [ProposedSittingEntity] {
-        try store.dayPlan(day)?.sittings.map(ProposedSittingEntity.init) ?? []
+        try store.dayPlan(day)?.sittingEntities ?? []
     }
+}
+
+extension AssistantStore {
+    /// The blocks `ids` name, each as its day lists it.
+    func blocks(_ ids: [BlockEntity.ID]) -> [BlockEntity] {
+        named(ids, onTheDayOf: { $0 }) { (try? day($0))?.blockEntities ?? [] }
+    }
+
+    /// The sittings `ids` name, as their day's plan is proposed now.
+    func proposedSittings(_ ids: [ProposedSittingEntity.ID]) -> [ProposedSittingEntity] {
+        named(ids, onTheDayOf: { $0.split(separator: "|").dropFirst().first.map(String.init) ?? "" }) {
+            (try? dayPlan($0))?.sittingEntities ?? []
+        }
+    }
+
+    /// What each of `ids` names among what `on` finds on a day: the day its block's identifier
+    /// (`<series>@<date>`) has, else the day before or after, which is where a block held to
+    /// another place's clock can fall here.
+    private func named<Entity: AppEntity>(
+        _ ids: [String], onTheDayOf block: (String) -> String, _ on: (String) -> [Entity]
+    ) -> [Entity] where Entity.ID == String {
+        var days: [String: [Entity]] = [:]
+        return ids.compactMap { id in
+            guard let date = block(id).split(separator: "@").last.map(String.init), let day = Clock.day(date) else { return nil }
+            for beside in [0, -1, 1] {
+                guard let near = Calendar.current.date(byAdding: .day, value: beside, to: day).map(Clock.isoDay) else { continue }
+                let found = days[near] ?? on(near)
+                days[near] = found
+                if let entity = found.first(where: { $0.id == id }) { return entity }
+            }
+            return nil
+        }
+    }
+}
+
+extension LumennaApp.DayPlan {
+    /// Its sittings, as entities.
+    var sittingEntities: [ProposedSittingEntity] { sittings.map { ProposedSittingEntity($0, on: date) } }
 }

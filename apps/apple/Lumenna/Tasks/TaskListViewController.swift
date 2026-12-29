@@ -356,6 +356,11 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
         }
     }
 
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if model.inHand != nil { command.named(by: core.app.view.commands) }
+    }
+
     /// The core's command on the row in hand, or the app says why it has none. The key that
     /// deletes is the core's Delete: Move to Trash, or Delete from Trash in the trash, never Erase
     /// Permanently.

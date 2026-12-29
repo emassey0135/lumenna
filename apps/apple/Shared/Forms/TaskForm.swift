@@ -133,7 +133,7 @@ final class TaskDetailModel: NSObject, ObservableObject {
     /// app says why it has none.
     func key(_ id: String) {
         onThisTask()
-        core.app.send(.details(.key(id)))
+        core.app.send(.keyOn(field0: .details, field1: id))
     }
 
     /// Move to Trash, as a key asks; the form leaves once the task has gone.
@@ -353,7 +353,7 @@ struct ProjectChoices: View {
 }
 
 /// A field the core reads, where a capital the keyboard adds by itself is never wanted.
-private struct Lowercase: ViewModifier {
+struct Lowercase: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS) || os(watchOS)
         content.textInputAutocapitalization(.never)

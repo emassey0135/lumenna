@@ -21,7 +21,8 @@ final class TaskListModel: ObservableObject {
     }
 
     let core: Core
-    /// The place this list shows.
+    /// The place this list shows, as it was called when the list was made: compared by its
+    /// identity (`isSame`), since its name can change under it.
     let place: LumennaApp.Place
     var trash: Bool { place == .trash }
     /// Whether this is the Blocks list, every block series, rather than tasks.
@@ -80,7 +81,7 @@ final class TaskListModel: ObservableObject {
     }
 
     /// Whether the app is showing this list's place: only then is its list this one's.
-    var here: Bool { core.app.view.place == place }
+    var here: Bool { place.isSame(as: core.app.view.place) }
 
     /// Makes this list's place the app's, unless it is already. Coming back to it, from a
     /// task's details or another place, finds the row in hand and the filter it was left with:
@@ -91,7 +92,7 @@ final class TaskListModel: ObservableObject {
         // place the app has just gone to (a launch, a task's reminder) is not opened again over
         // what was put in hand, and a pane the Mac's window made for a place the app has since
         // left (the first place, as the window opens on the day) does not pull the app back.
-        if !here, core.app.current.view.place != place {
+        if !here, !place.isSame(as: core.app.current.view.place) {
             core.app.send(.open(place))
             landing = nil
         }
@@ -101,7 +102,7 @@ final class TaskListModel: ObservableObject {
     /// The app's list, while it shows this place.
     private func draw() {
         let view = core.app.view
-        guard view.place == place, let list = view.list else { return }
+        guard place.isSame(as: view.place), let list = view.list else { return }
         let lines = core.app.lines
         let rows = list.items.enumerated().map { index, item in
             Row(
@@ -155,7 +156,7 @@ final class TaskListModel: ObservableObject {
     private func follow() {
         guard left != nil else { return }
         core.app.whenStill { [weak self] in
-            guard let self, let shown = self.core.app.view.place, shown != self.place else { return }
+            guard let self, let shown = self.core.app.view.place, !shown.isSame(as: self.place) else { return }
             self.left?(shown)
         }
     }

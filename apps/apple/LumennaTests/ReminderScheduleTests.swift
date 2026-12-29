@@ -204,7 +204,8 @@ final class ReminderScheduleTests: XCTestCase {
         rearm()
         XCTAssertEqual(centre.takenAway, [], "each is still due")
         // As a sync brings it from the other device.
-        _ = try core.app.device.dismissReminder(key: deep.key, occurrence: deep.occurrence)
+        let firing = try XCTUnwrap(Reminders.firing(Reminders.content(deep).userInfo))
+        _ = try core.app.device.answerReminder(button: "dismiss", firings: [firing])
         rearm()
         XCTAssertEqual(centre.takenAway, [Reminders.identifier(deep)])
     }

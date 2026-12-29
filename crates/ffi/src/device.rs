@@ -502,6 +502,12 @@ impl Device {
         self.lumenna.new_block_start(date)
     }
 
+    /// The day typed in a line, `YYYY-MM-DD`, for the picker beside it to show; none where it says
+    /// none. The time typed in one is `time_typed`.
+    pub fn day_typed(&self, text: String) -> Result<Option<String>, LumennaError> {
+        self.lumenna.day_typed(&text)
+    }
+
     /// Puts a task in a block's occurrence, for `minutes` if given.
     pub fn assign(&self, task: String, block: String, date: Option<String>, minutes: Option<u32>) -> Result<Change, LumennaError> {
         self.lumenna.assign(&task, &block, date, minutes)

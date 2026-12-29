@@ -128,6 +128,31 @@ enum GlanceWidgets {
 
 }
 
+/// The watch's Timer complication, the core's (`watchComplications()`, beside Now): the task the
+/// timer runs on with its count, which SwiftUI keeps by itself, or that none runs.
+enum TimerComplication {
+    /// The core's id for it.
+    static let id = "timer"
+    /// Its WidgetKit kind: apart from the timer's control, which the core calls "timer" too.
+    static let kind = "complication.timer"
+
+    /// The core's complication; `nil` should the core drop it, which `WidgetTests` finds.
+    static var offered: LumennaApp.WatchComplication? {
+        LumennaApp.watchComplications().first { $0.id == id }
+    }
+
+    /// What it shows at the entry's moment (`glanceTimerLine`): the task as its title, else that no
+    /// timer runs; its detail, how long is left or so far, is the count SwiftUI keeps.
+    static func line(_ entry: GlanceTimelineEntry) -> LumennaApp.Line {
+        LumennaApp.glanceTimerLine(entry: entry.glance, now: Instant.rfc3339(entry.date))
+    }
+
+    #if os(watchOS)
+    /// Where it goes on a watch face, as Now does.
+    static let families: [WidgetFamily] = [.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner]
+    #endif
+}
+
 /// The store, as a widget may touch it: opened afresh for one piece of work and let go before it
 /// returns, never held while the widget is suspended (iOS ends a process that is suspended with a
 /// lock on a file in a group, `0xdead10cc`), and never made: one a widget made in the group would

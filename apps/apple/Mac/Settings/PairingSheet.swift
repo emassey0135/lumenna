@@ -14,7 +14,8 @@ final class PairingSheet: NSViewController {
         title = model.words.title
         model.failed = { [weak self] message in self?.view.window?.showFailure(message) }
         model.finished = { [weak self] in self?.endSheet() }
-        model.ask = { [weak self] words, answer in self?.ask(words, answer: answer) }
+        model.put = { [weak self] question in self?.put(question) }
+        model.takeDown = { [weak self] gone in self?.clear(then: gone) ?? gone() }
     }
 
     @available(*, unavailable)
@@ -24,25 +25,43 @@ final class PairingSheet: NSViewController {
         let screen = PairingSheet(core: core)
         let sheet = NSWindow(contentViewController: screen)
         sheet.title = screen.model.words.title
-        window.beginSheet(sheet)
+        // Closed by any way, which gives up.
+        window.beginSheet(sheet) { _ in screen.model.cancel() }
     }
 
     override func loadView() {
         view = FlatHostingView(rootView: PairingScreen(model: model, close: { [weak self] in self?.endSheet() }))
-        model.open()
+        model.begin()
     }
 
-    /// Asks whether the words match. The pairing waits for the answer.
-    private func ask(_ matching: String, answer: @escaping (Bool) -> Void) {
-        guard let window = view.window else { return answer(false) }
-        let alert = NSAlert()
-        let said = model.words
-        alert.messageText = said.matchTitle
-        alert.informativeText = matching
-        // No is first, so the default: a stray Return never pairs.
-        alert.addButton(withTitle: said.matchNo)
-        alert.addButton(withTitle: said.matchYes)
-        alert.beginSheetModal(for: window) { response in answer(response == .alertSecondButtonReturn) }
+    /// Asks whether the words match, once nothing else is over the sheet: a sheet begun over
+    /// another waits behind it, unseen.
+    private func put(_ question: PairingModel.Question) {
+        clear { [weak self] in
+            guard let self, model.isUp(question.number), let window = view.window else { return }
+            let alert = NSAlert()
+            let said = model.words
+            alert.messageText = said.matchTitle
+            alert.informativeText = question.words
+            // No is first, so the default: a stray Return never pairs.
+            alert.addButton(withTitle: said.matchNo)
+            alert.addButton(withTitle: said.matchYes)
+            alert.beginSheetModal(for: window) { [weak self] response in
+                // Taken back, it is ended with neither button's answer.
+                switch response {
+                case .alertFirstButtonReturn: self?.model.answer(question.number, matched: false)
+                case .alertSecondButtonReturn: self?.model.answer(question.number, matched: true)
+                default: break
+                }
+            }
+        }
+    }
+
+    /// Takes down whatever is over the sheet, answering nothing, and goes on once it has gone.
+    private func clear(then: @escaping () -> Void) {
+        guard let window = view.window, let over = window.attachedSheet else { return then() }
+        window.endSheet(over, returnCode: .abort)
+        DispatchQueue.main.async { [weak self] in self?.clear(then: then) ?? then() }
     }
 
     private func endSheet() {

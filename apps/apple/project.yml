@@ -337,6 +337,8 @@ targets:
     sources:
       - path: Watch
       # What the phone and the watch word alike: times, instants, text offsets and errors.
+      - path: Shared/Places.swift
+        group: Shared
       - path: Shared/Clock.swift
         group: Shared
       - path: Shared/Instant.swift

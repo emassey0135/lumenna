@@ -15,7 +15,7 @@ struct TaskListView: View {
     @StateObject private var model: TaskListModel
     @State private var adding = false
     /// Whether one of the place's own actions ran here: when the app then goes on to another
-    /// place — renamed, merged, deleted — this list goes back to the places.
+    /// place — merged, deleted — this list goes back to the places.
     @State private var acted = false
     /// Where a row's action took the app (Upcoming's Show the Day: the day), shown over this list.
     @State private var elsewhere: LumennaApp.Place?
@@ -72,7 +72,7 @@ struct TaskListView: View {
                 model.appear()
             }
             .onChange(of: core.app.view.place) { _, shown in
-                if acted, shown != place {
+                if acted, !place.isSame(as: shown) {
                     acted = false
                     dismiss()
                 }
@@ -171,7 +171,7 @@ private struct PlaceActions: View {
     }
 
     private var entry: LumennaApp.SidebarEntry? {
-        core.app.view.sidebar.first { $0.kind == .place(place) && !$0.offered.isEmpty }
+        core.app.view.sidebar.first { $0.key == place.key && !$0.offered.isEmpty }
     }
 
     /// What the place is, the core's, over its own actions.

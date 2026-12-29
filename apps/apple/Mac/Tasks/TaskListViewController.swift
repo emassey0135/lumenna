@@ -201,6 +201,8 @@ final class TaskListViewController: NSViewController {
     var trash: Bool { model.trash }
     /// Whether the list has a filter to put in hand.
     var filters: Bool { model.filters }
+    /// The row in hand, by its key.
+    var inHand: String? { model.inHand?.id }
 
     init(core: Core, window: MainWindowController, place: LumennaApp.Place) {
         self.core = core

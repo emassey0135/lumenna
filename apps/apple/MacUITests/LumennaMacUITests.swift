@@ -100,11 +100,19 @@ final class LumennaMacUITests: XCTestCase {
         app.typeKey("n", modifierFlags: [.command, .shift])
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        // Its day and start are pickers named for what they set.
-        for picker in ["Day", "Starts at"] {
+        // Its day and start are lines, each with a picker beside it that shows what it says.
+        for (line, picker) in [("Day", "Choose a Day"), ("Starts at", "Choose a Time")] {
+            XCTAssertTrue(app.sheets.textFields[line].exists, "no \(line) line: \(app.debugDescription)")
             XCTAssertTrue(app.datePickers[picker].exists, "no \(picker) picker: \(app.debugDescription)")
         }
+        let start = app.sheets.textFields["Starts at"]
+        enter("quarter past nowhere", into: start)
         enter("Deep work", into: name)
+        app.sheets.buttons["Add"].firstMatch.click()
+        XCTAssertTrue(text(containing: "quarter past nowhere", in: app.sheets.firstMatch).waitForExistence(timeout: 5), "refused, saying why")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(start.waitForValue("quarter past nowhere"), "and kept to be put right")
+        enter("9:30pm", into: start)
         // A new block's form adds, under the app's Add.
         app.buttons["Add"].click()
         let day = window.outlines["The Day"]
@@ -260,14 +268,19 @@ final class LumennaMacUITests: XCTestCase {
     private lazy var sharedStore = FileManager.default.temporaryDirectory
         .appendingPathComponent("lumenna-shared-\(profile)", isDirectory: true)
 
-    /// `lum`, built in this checkout, run against `sharedStore`.
-    private func lum(_ arguments: String...) throws {
+    /// `lum`, built in this checkout.
+    private func lumBinary() throws -> URL {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let binary = root.appendingPathComponent("target/debug/lum")
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: binary.path), "build lum first")
+        return binary
+    }
+
+    /// `lum`, run against `sharedStore`.
+    private func lum(_ arguments: String...) throws {
         let process = Process()
-        process.executableURL = binary
+        process.executableURL = try lumBinary()
         process.arguments = ["--profile", sharedStore.path] + arguments
         process.environment = ["LUMENNA_BACKUP_DIR": backups.path, "PATH": "/usr/bin:/bin"]
         try process.run()
@@ -359,6 +372,75 @@ final class LumennaMacUITests: XCTestCase {
         // Command-V into the field is the way a copied code comes in.
         enter("a pasted code", into: entry)
         sheetButton("Cancel")
+    }
+
+    /// Pairs with `lum pair --wait`, whose person says first that the words differ: this Mac's
+    /// question closes by itself, and entering the code again asks about the next words. By its code
+    /// alone, so no other device on the network is met.
+    func testAQuestionTheOtherDeviceTookBackClosesAndTheNextWordsPairTheTwo() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PAIRS"] != nil, "no `lum` to pair with but in test-mac-vm.sh")
+        try lum("task", "add", "written on the other device")
+        // `lum` waits outside this runner's sandbox, over the store named here (`test-mac-vm.sh`).
+        let pairing = FileManager.default.temporaryDirectory.appendingPathComponent("pairing", isDirectory: true)
+        try FileManager.default.createDirectory(at: pairing, withIntermediateDirectories: true)
+        let (answers, saying) = (pairing.appendingPathComponent("answers"), pairing.appendingPathComponent("said"))
+        try Data().write(to: answers)
+        try Data(sharedStore.path.utf8).write(to: pairing.appendingPathComponent("store"))
+        func said() -> String { (try? String(contentsOf: saying, encoding: .utf8)) ?? "" }
+        func answer(_ text: String) throws {
+            let file = try FileHandle(forWritingTo: answers)
+            try file.seekToEnd()
+            try file.write(contentsOf: Data("\(text)\n".utf8))
+            try file.close()
+        }
+        func heard(_ text: String, times: Int = 1) -> Bool {
+            let end = Date(timeIntervalSinceNow: 40)
+            while Date() < end {
+                if said().components(separatedBy: text).count > times { return true }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+            }
+            return false
+        }
+        XCTAssertTrue(heard("lum pair "), "no code: \(said())")
+        let code = (said().components(separatedBy: "lum pair ").last ?? "").components(separatedBy: .whitespacesAndNewlines)[0]
+
+        // Listening, `lum` and then the app are asked about by macOS, over the window.
+        let prompts = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
+        func allow(within seconds: TimeInterval) {
+            while prompts.buttons["Allow"].firstMatch.waitForExistence(timeout: seconds) { prompts.buttons["Allow"].firstMatch.click() }
+            app.activate()
+        }
+        allow(within: 5)
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "\(app.debugDescription) \(prompts.debugDescription)")
+        settings.toolbars.buttons["Devices and Sync"].click()
+        settings.buttons["Pair a Device…"].click()
+        let entry = app.sheets.textFields["Code from the other device"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.sheets.buttons["Find a Device on This Network"].exists)
+        entry.click()
+        entry.typeText(code)
+        app.sheets.buttons["Pair Using This Code"].firstMatch.click()
+        allow(within: 5)
+
+        let asked = app.staticTexts["Do These Words Match?"]
+        XCTAssertTrue(asked.waitForExistence(timeout: 60), "the words never came: \(app.debugDescription)")
+        XCTAssertTrue(heard("Type yes or no:"))
+        try answer("no")
+        XCTAssertTrue(asked.waitForNonExistence(timeout: 20), "the question stayed after the other device's no")
+
+        let join = app.sheets.buttons["Pair Using This Code"].firstMatch
+        XCTAssertTrue(join.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
+        join.click()
+        XCTAssertTrue(asked.waitForExistence(timeout: 60), "the next words were never asked about: \(app.debugDescription)")
+        XCTAssertTrue(heard("Type yes or no:", times: 2))
+        try answer("yes")
+        app.sheets.buttons["Yes, They Match"].firstMatch.click()
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 60), "pairing never finished: \(app.debugDescription)")
+        app.typeKey("w", modifierFlags: .command)
+        place("Tasks")
+        XCTAssertTrue(window.outlines["Tasks"].staticTexts["written on the other device"].waitForExistence(timeout: 30))
     }
 
     /// What the Devices page says is shown on its status line as well as said: someone
@@ -698,6 +780,64 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
     }
 
+    /// Whether the Task menu's `item`, as it opens, may be chosen; the menu is closed after.
+    private func offers(_ item: String) -> Bool {
+        app.menuBars.menuBarItems["Task"].click()
+        let found = app.menuBars.menuBarItems["Task"].menuItems[item]
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "no \(item): \(app.menuBars.debugDescription)")
+        let enabled = found.isEnabled
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+        return enabled
+    }
+
+    /// The Task menu goes where focus is: the sidebar's place, the list's row, the details' task.
+    func testTheTaskMenuIsThatOfWhatFocusIsOn() {
+        menu(sidebarRow("Projects"), "New Project…")
+        answer("Garden", with: "Add")
+        XCTAssertTrue(sidebarRow("Garden").waitForExistence(timeout: 5))
+        place("Tasks")
+        addTask("weed the beds")
+        let task = window.outlines["Tasks"].staticTexts["weed the beds"]
+        task.click()
+        XCTAssertTrue(offers("Mark Done"), "the task's")
+        sidebarRow("Garden").click()
+        XCTAssertFalse(offers("Mark Done"), "a project has none")
+        XCTAssertTrue(offers("Delete"), "named for the project, which goes to no trash")
+        // Delete is the project's, which asks; the task keeps.
+        app.typeKey(.delete, modifierFlags: .command)
+        sheetButton("Cancel")
+        place("Tasks")
+        XCTAssertTrue(task.waitForExistence(timeout: 5), "the task beside it was never deleted")
+        task.click()
+        let due = window.textFields["Due"]
+        XCTAssertTrue(due.waitForExistence(timeout: 5))
+        due.click()
+        XCTAssertTrue(offers("Mark Done"), "the details' task's")
+        app.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(task.waitForNonExistence(timeout: 5), "done from its details")
+    }
+
+    /// A sitting's row has no Mark Done of its own: the command is its task's, from the list.
+    func testMarkDoneWithASittingInHandCompletesItsTask() {
+        place("Tasks")
+        addTask("write")
+        place("Today")
+        addBlock("Writing")
+        let day = window.outlines["The Day"]
+        menu(text(containing: "Writing", in: day), "Assign a Task…")
+        pick("write", with: "Assign")
+        XCTAssertTrue(app.sheets.textFields["Planned length"].waitForExistence(timeout: 5))
+        sheetButton("Save")
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        day.staticTexts["write"].click()
+        XCTAssertTrue(offers("Mark Done"))
+        app.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(offers("Mark Not Done"), "done, and named for what it would do now")
+        place("Tasks")
+        XCTAssertTrue(window.outlines["Tasks"].staticTexts["write"].waitForNonExistence(timeout: 5), "done")
+    }
+
     // MARK: - Reminders
 
     /// A block's Reminders is a sheet listing the default; a phrase the core reads adds one
@@ -721,7 +861,15 @@ final class LumennaMacUITests: XCTestCase {
         sheet.buttons["Add Reminder"].click()
         XCTAssertTrue(text(containing: "When it ends", in: sheet).waitForExistence(timeout: 5))
         XCTAssertFalse(text(containing: "is not a reminder", in: sheet).exists)
-        sheet.buttons["Remove Reminder, When it ends"].click()
+        // Its time is asked over the sheet, from what it is set for, and the sheet stays.
+        sheet.buttons["Change Time, When it ends"].click()
+        let time = app.sheets.sheets.textFields.firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(time.value as? String, "at end")
+        enter("10m after end", into: time)
+        time.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(text(containing: "10 minutes after it ends", in: sheet).waitForExistence(timeout: 5), app.debugDescription)
+        sheet.buttons["Remove Reminder, 10 minutes after it ends"].click()
         XCTAssertTrue(text(containing: "5 minutes before it starts", in: sheet).waitForExistence(timeout: 5), "the default again")
         sheetButton("Close")
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))

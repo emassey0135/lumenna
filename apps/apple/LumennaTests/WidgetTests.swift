@@ -138,6 +138,20 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(GlanceWidgets.counted(quiet, from: now).map(\.date), quiet.map(\.date))
     }
 
+    /// The watch's Timer complication, the core's beside Now: every one the core offers has one.
+    func testTheTimerComplicationIsTheCoresAndShowsTheTaskOrThatNoTimerRuns() throws {
+        XCTAssertEqual(LumennaApp.watchComplications().map(\.id), ["now", TimerComplication.id])
+        let offered = try XCTUnwrap(TimerComplication.offered)
+        XCTAssertEqual([offered.name, offered.description], ["Timer", "The task the timer runs on, and how long is left"])
+        XCTAssertFalse((LumennaApp.controls().map(\.id) + LumennaApp.glanceWidgets().map(\.id)).contains(TimerComplication.kind))
+        let running = GlanceTimelineEntry(date: try XCTUnwrap(Instant.parse("2026-10-25T09:12:30Z")), glance: try countingDown())
+        let line = TimerComplication.line(running)
+        XCTAssertEqual([line.title, line.detail], ["Essay", "13 minutes left"])
+        XCTAssertEqual(running.countdown, line.detail, "said beside the task, as the core says it")
+        let none = TimerComplication.line(GlanceTimelineEntry(date: running.date, glance: LumennaApp.glanceEmpty(locale: Writing())))
+        XCTAssertEqual([none.title, none.detail], ["No timer running", ""])
+    }
+
     func testABlockUnderWayIsWorthShowingAndFillsFromItsStartToItsEnd() throws {
         var entry = LumennaApp.glanceEmpty(locale: Writing())
         entry.moment.current = LumennaApp.GlanceBlock(

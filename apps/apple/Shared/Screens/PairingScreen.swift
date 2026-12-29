@@ -19,10 +19,10 @@ struct PairingScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 status.accessibilityFocused($onStatus)
-                filled(model.words.wait) { model.wait() }
+                ways
                 code
                 entry
-                filled(model.words.join) { model.join() }
+                filled(model.words.join) { model.join() }.disabled(!model.open)
             }
             .padding()
         }
@@ -33,14 +33,15 @@ struct PairingScreen: View {
         #else
         VStack(alignment: .leading, spacing: 12) {
             status
-            Button(model.words.wait) { model.wait() }
+            ways
             code
             Named(model.words.theirCode) {
                 // Pasted with Command-V, or typed.
                 TextField(model.words.theirCode, text: $model.entered)
                     .onSubmit { model.join() }
             }
-            Button(model.words.join) { model.join() }
+            .disabled(!model.open)
+            Button(model.words.join) { model.join() }.disabled(!model.open)
             HStack {
                 Spacer()
                 Button(Wording.cancel) {
@@ -52,8 +53,23 @@ struct PairingScreen: View {
         }
         .padding(20)
         .frame(width: 480)
-        // A problem, or a code to give, said as it comes.
-        .onChange(of: model.newsworthy) { _, _ in Announcer.say(model.status) }
+        #endif
+    }
+
+    /// The two ways that need nothing typed: looking on this network, where this device can, first.
+    @ViewBuilder private var ways: some View {
+        Group {
+            if let find = model.words.find { way(find) { model.find() } }
+            way(model.words.wait) { model.wait() }
+        }
+        .disabled(!model.open)
+    }
+
+    private func way(_ title: String, action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        filled(title, action: action)
+        #else
+        Button(title, action: action)
         #endif
     }
 
@@ -93,9 +109,9 @@ struct PairingScreen: View {
             // Shown for sight; VoiceOver hears the name on the field.
             Text(model.words.theirCode).accessibilityHidden(true)
             if size.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) { field; paste }
+                VStack(alignment: .leading, spacing: 8) { field; paste }.disabled(!model.open)
             } else {
-                HStack(spacing: 8) { field; paste }
+                HStack(spacing: 8) { field; paste }.disabled(!model.open)
             }
         }
     }

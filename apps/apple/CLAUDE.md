@@ -108,7 +108,12 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **A question that asks for a day** (`Asking::day`: Go to Day, Another Day) is asked with the
   platform's calendar beside the line, open on the app's day (`QuestionAsking.text`'s `day`): on
   iOS a sheet (`DayPickerViewController`), on the Mac the alert with an `NSDatePicker`, on the
-  watch a sheet with its picker. A refused day is asked again in the sheet still up, its typing
+  watch a sheet with its picker. **The line is first, and the picker beside it fills it**
+  (`LinePicker`, `DayAsked`, the Mac's `DayFilling`): it shows the day or time typed as the core
+  reads it (`Device.dayTyped`, `timeTyped`), moves nothing while the line reads as none, and one
+  chosen is written in the line (ISO, `HH:MM`), which alone is sent. The block form's Day and
+  Starts at and a time setting are the same; the picker's name is the core's (`pickerWords`),
+  its hint the line's label. A refused day is asked again in the sheet still up, its typing
   kept, so the iPhone's and the watch's sheet stays until the app takes an answer. Go to Day is
   the app's own question (`Day(DayMove::Ask)`), never asked by a shell for itself.
 - **A screen opens its place only where neither the last turn drawn nor the app as it is now
@@ -263,8 +268,14 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   (`RemindersViewController`), whose Add Reminder in the bar asks the app's Text question,
   again with the reason when refused, and whose own reminders swipe Change Time and Remove Reminder.
 - **Pairing follows the app's pairing once for every Apple app** (`Shared/Screens/PairingModel`):
-  the status, this device's code, and the three words, asked in the platform's own alert,
-  whose safe answer, No, is the one a stray Return gives. One SwiftUI screen draws it for all
+  the status, Find a Device on This Network then Wait with a Code (open only while the app may
+  go over to them), this device's code, and the three words, asked in the platform's own alert,
+  whose safe answer, No, is the one a stray Return gives. The model puts each question up once by
+  its number and answers with that; one the app takes back is closed answering nothing, the next
+  put up only once it has gone (UIKit drops an alert put up over another, or while one moves), and
+  what the app says meanwhile waits for that (`Announcer.hold`), since the closing cuts it off.
+  The screen is left by any way, another tab too, as `PairingModel.cancel`. No test finds a device
+  without a code: nothing here looks apart from the real network's. One SwiftUI screen draws it for all
   three (`PairingScreen`), the iPhone's with SwiftUI's `PasteButton` beside the code field
   (UIKit's `UIPasteControl` hosted in SwiftUI gets the tap and never pastes). Its frame is
   drawn 34 points tall at every control size, but Apple's hit-region audit, which knows the
@@ -306,16 +317,21 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   as it appears, unless text is being edited. ⌘Z in a field with typing to undo undoes
   the typing. Row commands act on the row with keyboard focus, else VoiceOver's (found
   through its containers when VoiceOver's element is not a view, as the iPad's is:
-  `UIAccessibility.voiceOverView`), else the one open beside the list; the task open beside a
-  list answers them itself. **New Task (⌘N) adds to the place shown** where the core offers New
+  `UIAccessibility.voiceOverView`), Today's rows as any list's, else on the task open beside the
+  list, where the list holds no row (`IPadRoot.runOnTask`); the task open beside a list answers
+  them itself while focus is in it (`ActingOn.details`). An item is named by
+  `ViewModel.commands`, or `DetailsView.commands` for the open task (`UICommand.named(by:)`), and
+  never dimmed: a key whose item is dimmed does nothing, where it should have the core say why. **New Task (⌘N) adds to the place shown** where the core offers New
   Task there (a project, a label), else in Tasks, and Filter Tasks (⌘F) goes to its filter the
   same way. **A place still being opened counts as shown**
   (`TaskListViewController.inFront(offering:)`): judged by the window alone, a key pressed as a
   project slid in left it for Tasks. **Every command is the core's by its id** (`Event::Key`, and
   `DetailsEvent::Key` for the task the details show: "mark-done", "put-in-block", "plan-day"),
   on every Apple app, a row's tap and Return ("open") and the Mac's menus included: what an id
-  runs, and why a row has none, are the core's, so no app keeps a list of action kinds. The
-  Mac's Mark Done takes its name from `ViewModel.commands` (Mark Not Done on a done task).
+  runs, and why a row has none, are the core's, so no app keeps a list of action kinds. **On the
+  Mac a command goes where focus is** (`MainWindowController.actingOn`, from the window's first
+  responder): the sidebar's place, the list's row, or the details' task, and with focus nowhere
+  of the kind, what the app has in hand; focus entering a list tells the app (`Hold`, `Focus`).
 - **Settings are the core's pages** (`SettingsView.pages`, `settingsPages`): the Mac's tabs, the
   iPhone's and iPad's list and the watch's, each page the shared `SettingsPageForm` (its
   settings in order, a choice a section of its own, a folder by its name with a button that opens
@@ -362,7 +378,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   literals, and `AssistantIntentTests` compares every intent with the table at run time: a new
   operation fails it until its intent is written. A task, project, labels, a block, a sitting, a reminder or
   a choice is an entity (`AssistantEntities.swift`) built from the record the core answers with
-  and given back by its identifier (a project or label by name). An erasure asks first: the
+  and given back by its identifier (a place by what search names it, `project:<id>`, so two of
+  one name are two; a block by `<series>@<date>`, looked for on the days beside that date too,
+  where one held to another place's clock is here). An erasure asks first: the
   task's own Erase Permanently question, else the core's unconfirmed refusal, then runs with
   `confirm`. Apply a Replan and Apply a Day Plan propose afresh, say the proposal's sentences
   and ask before applying; what is accepted defaults to every change. Pause and Stop left
@@ -469,6 +487,9 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
 - **The window opens on the day, deliberately**, as the iPad's columns do and the iPhone's first
   tab is Today: the core's first place, Tasks, is only its default for a shell that names none.
   `testTheAppOpensOnTheDay` holds it.
+- **A place is compared by its key** (`Place.key`, `isSame(as:)`, `Shared/Places.swift`, on every
+  Apple app), never by its whole value, which holds its name: a project renamed is the same place,
+  and two projects of one name are two.
 - **The window follows the app**: the middle pane shows the app's place, so a place renamed,
   merged or deleted takes the window with it, and a command that goes somewhere and then acts
   there waits for the pane (`MainWindowController.go(_:then:)`, run once `follow` has shown it), and the right pane the details of the task in
@@ -511,12 +532,15 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   once through `UNUserNotificationCenter` with the iPhone's category, the missed summary as one
   of its own. Without notification permission it lets the right go, for a process that can say
   them. The Reminders list is the shared SwiftUI form (`Shared/Forms/ReminderList.swift`) in a
-  sheet, shared with the watch: its Add Reminder answers the app's question itself, a refusal
+  sheet, shared with the watch (where a question asked from it, such as Change Time's, takes its
+  sheet's place and gives it back once answered: `WatchAsker.under`): its Add Reminder answers the app's question itself, a refusal
   kept in its field with the app's reason.
 - **A menu item is the core's command, run by its id** (`MainMenu.command`,
   `AppDelegate.run`): what the window has a part in (a place, a settings page, quick add's sheet)
-  is done there, the day's go to Today first, and every other is `Event::Key`. None is dimmed for
-  what the row in hand lacks: chosen, the core says why. The day's own actions are also a Day
+  is done there, the day's go to Today first, and every other is `Event::Key`. One that would do
+  nothing to what it goes to is dimmed, and named as it stands (`ViewModel.commands`, or the
+  details' while focus is there), but **only while the menu bar is open** (`menuOpen`): AppKit
+  validates an item for its key too, and a dimmed one's key does nothing, where the core says why. The day's own actions are also a Day
   Actions menu beside the day's buttons. The proposal screen is a `HostedForm` sheet with its own Cancel and default
   button. A picker sheet's reason is its row's second line and VoiceOver help, and an item's level is said
   where it changes among those shown (`levels`), in its row's label: the table hands on no value.
@@ -796,6 +820,9 @@ iPhone's and iPad's and the Mac's are behind `#available`, the watch's always th
 - **Every write reloads the controls** (`GlanceFile.reload`, `ControlCenter.reloadAllControls`),
   as it reloads the widgets' timelines: after the app's `Core.changed`, after a press, and after a
   widget's Mark Done.
+- **The watch's Timer complication** (`TimerComplicationWidget`, `TimerComplication`) is the
+  core's (`watchComplications()`), from the glance Now shows: `glanceTimerLine`'s words, and the
+  count SwiftUI keeps by itself. Its kind is not the core's "timer", which is the control's.
 - **The watch's New Task complication** (`NewTaskComplication`, `LaunchComplication`): a widget
   kind of its own, `launch.new-task`, in the circle, the corner and the line, a plus and the
   core's name for the launch shortcut (`launchShortcuts()`), tapped to open the app on

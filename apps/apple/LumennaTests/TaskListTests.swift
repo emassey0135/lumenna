@@ -46,6 +46,14 @@ final class TaskListTests: XCTestCase {
         return tasks
     }
 
+    /// The project called `name`, as the app's sidebar has it.
+    private func projectCalled(_ name: String) throws -> LumennaApp.Place {
+        core.app.tick()
+        settle()
+        for case let .place(.project(id, title)) in core.app.view.sidebar.map(\.kind) where title == name { return .project(id: id, name: title) }
+        return try XCTUnwrap(nil, "no project called \(name)")
+    }
+
     /// The app's rows shown, not folded away.
     private var shownItems: [LumennaApp.Item] { (core.app.view.list?.items ?? []).filter { !$0.hidden } }
 
@@ -272,7 +280,7 @@ final class TaskListTests: XCTestCase {
         _ = try core.app.device.addProject(name: "Garden", parent: nil)
         _ = try AssistantStore(device: core.app.device).assist("add_section", ["project": .text("Garden"), "name": .text("Beds")])
         _ = try core.app.device.addTask(text: "weed #Garden /Beds")
-        let garden = shownTasks(.project("Garden"))
+        let garden = shownTasks(try projectCalled("Garden"))
         settle { garden.shown.contains { $0.row.title == "weed" } }
         let beds = try XCTUnwrap(garden.shown.first { $0.row.title == "Beds" }, "\(garden.shown.map(\.row.title))")
         XCTAssertTrue(beds.item.heading, "the app marks a section's heading, which the row's trait follows")
@@ -286,7 +294,7 @@ final class TaskListTests: XCTestCase {
         _ = try assistant.assist("add_section", ["project": .text("Garden"), "name": .text("Beds")])
         _ = try assistant.assist("add_section", ["project": .text("Garden"), "name": .text("Pond")])
         _ = try core.app.device.addTask(text: "weed #Garden /Beds")
-        let garden = shownTasks(.project("Garden"))
+        let garden = shownTasks(try projectCalled("Garden"))
         func hint(_ title: String) throws -> String {
             let row = try XCTUnwrap(garden.shown.first { $0.row.title == title }, "\(garden.shown.map(\.row.title))")
             return TaskListScreen.hint(of: row, in: garden.place)
@@ -315,5 +323,59 @@ final class TaskListTests: XCTestCase {
             kind: .openProject, subject: .project, title: "Open Project", sentence: "Open project", destructive: false, primary: true, other: nil, asks: .nothing
         )
         XCTAssertEqual(TaskListScreen.hint(of: TaskListModel.Row(item: item, line: nil, actions: [open]), in: .review), "Open Project")
+    }
+
+    /// Renamed here or on another device, a project is the same place: its list went on showing
+    /// what it had, its place compared name and all.
+    func testAProjectRenamedKeepsItsListAndTakesItsNewName() throws {
+        let garden = try core.app.device.projectPlace("Garden")
+        _ = try core.app.device.addTask(text: "weed #Garden")
+        let list = shownTasks(garden)
+        let entry = try XCTUnwrap(core.app.view.sidebar.first { $0.title == "Garden" })
+        core.app.run(try XCTUnwrap(entry.offered.first { $0.kind == .rename }), on: entry.key, side: .sidebar)
+        settle { core.app.view.asking != nil }
+        core.app.send(.answer(.text(text: "Allotment")))
+        settle { core.app.view.title == "Allotment" }
+        _ = try core.app.device.addTask(text: "mow #Allotment")
+        core.app.tick()
+        settle { core.app.view.list?.items.count == 2 }
+        XCTAssertTrue(list.here)
+        XCTAssertEqual(list.title, "Allotment")
+        XCTAssertEqual(list.shown.map(\.row.title), ["weed", "mow"])
+        let mow = try XCTUnwrap(list.shown.last)
+        list.key("mark-done", on: mow)
+        settle { list.shown.count == 1 }
+        XCTAssertEqual(try core.app.device.listTasks(query: "").rows.map(\.title), ["weed"])
+    }
+
+    /// Two devices can each make a project, a label or a filter of one name, and both stay.
+    func testTwoPlacesOfOneNameEachShowAndActOnTheirOwn() throws {
+        let twins = core.app.seedTwins()
+        settle { core.app.view.sidebar.filter { $0.title == "Work" }.count == 2 }
+        for (place, title) in zip(twins.projects, ["ours", "theirs"]) {
+            let list = shownTasks(place)
+            core.app.key("new-task")
+            settle { core.app.view.line != nil }
+            core.app.send(.quickAdd((core.app.view.line?.text ?? "") + title))
+            settle { list.shown.map(\.row.title) == [title] }
+        }
+        let ours = shownTasks(twins.projects[0])
+        XCTAssertEqual(ours.shown.map(\.row.title), ["ours"])
+        // The first one's list is not the second's, though each is called Work.
+        let theirs = shownTasks(twins.projects[1])
+        XCTAssertFalse(ours.here)
+        XCTAssertEqual(theirs.shown.map(\.row.title), ["theirs"])
+        // And an action on one's row in the sidebar is done to it alone.
+        let keys = core.app.view.sidebar.filter { $0.title == "Work" }.map(\.key)
+        XCTAssertEqual(keys, twins.projects.map(\.key))
+        let entry = try XCTUnwrap(core.app.sidebarEntry(keys[1]))
+        core.app.run(try XCTUnwrap(entry.offered.first { $0.kind == .archive }), on: entry.key, side: .sidebar)
+        let archived = { (key: String) in self.core.app.sidebarEntry(key)?.offered.contains { $0.kind == .unarchive } }
+        settle { archived(keys[1]) == true }
+        XCTAssertEqual(archived(keys[0]), false)
+        for place in twins.labels + twins.filters {
+            _ = shownTasks(place)
+            XCTAssertEqual(core.app.view.place?.key, place.key)
+        }
     }
 }
