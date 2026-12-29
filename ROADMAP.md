@@ -132,7 +132,7 @@ the Apple apps meanwhile.
   - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit
     hands over reminders too, with a permission of their own: lists to projects, notes, priority,
     due dates, how they repeat and what is done. An import, not a sync: the person's tasks are
-    copied once and are Lumenna's from then on, on every device. Expect no subtasks, sections or
+    copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect no subtasks, sections or
     tags, which EventKit is not known to give; check when building, and say what is left out.
   - What a source sets is refused when changed and offered by no action (`core::external`), but
     the forms still show it as theirs to change: the task and block forms leave out what
@@ -457,6 +457,27 @@ of the person's on, an address for one that is), and to support the work. One pr
 The hardest, resting on the records from elsewhere and the sign-ins (1), the calendars read (3), and
 the encrypted store's public address for being told of changes (5).
 
+- **Lists kept in step** (decided 2026-12-29), with one engine under them and the calendars. Each list
+  or project is copied once, as the imports do, or kept in step, for one shared with someone or
+  still used elsewhere: the other app does the sharing, and Lumenna plans the person's own time
+  around it. In this order: Apple Reminders, the engine's first use since nobody is invited and no
+  single day differs; the calendars; Microsoft To Do; and a shared Todoist project with the
+  employer's tools, all below.
+  - **What is common to all**: records matched across devices, the person's change told from the
+    source's, and only what the person changed written back. Each source adds how its fields are
+    read and written.
+  - **Apple Reminders**, through EventKit, so what is done on another platform reaches the list when
+    Lumenna next runs on the person's iPhone, iPad or Mac, which is said as it is set up. EventKit
+    does not say whom a reminder is assigned to, so the whole list comes in.
+  - **Default reminders for shared tasks are a setting of their own**, beside those for tasks and for
+    blocks, the same as other tasks' until changed. Lumenna is never silent for them by a rule: the
+    person may want another time than the other app's, or be away from the device it is on.
+  - **Deleting from a shared list asks first**, since it goes for everyone in it.
+  - **A repeating task is moved on by one side alone** when it is done, or it would skip one.
+  - **A task made in Lumenna is made there once**, though two devices sync at the same moment. Where
+    the source lets a record's identifier be chosen, it is worked out from the task's; EventKit does
+    not, so that needs working out.
+  - What the source has no place for (energy, estimates, sittings) stays Lumenna's.
 - **Two-way calendar sync**, after read-only import, on the same accounts: the person's events
   edited in Lumenna and written back, invitations accepted or declined, and an event block made
   in Lumenna written to a calendar the person chooses (never every block: calendar export stays
@@ -511,9 +532,9 @@ the encrypted store's public address for being told of changes (5).
     any.
   - Undo of a synced change writes the other side back to the server like any edit; erasing
     permanently erases Lumenna's copy and offers to delete the server's.
-- **Microsoft To Do imported** (decided 2026-12-29), through Microsoft Graph with the sign-in the
-  calendars use, since it has no export of its own: lists to projects, notes, importance, due dates,
-  how they repeat, steps to subtasks and what is done. Copied once, as every import is.
+- **Microsoft To Do** (decided 2026-12-29), through Microsoft Graph with the sign-in the calendars
+  use, since it has no export of its own: lists to projects, notes, importance, due dates, how they
+  repeat, steps to subtasks and what is done. Copied once or kept in step, list by list.
 - **Tasks from the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
   which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
   chose, and its accessibility is the trouble, so this reaches more people than any team tool
@@ -521,7 +542,8 @@ the encrypted store's public address for being told of changes (5).
   that one is done goes back, nothing else (decided 2026-12-28). Lumenna's own fields (estimate,
   sittings, energy) stay Lumenna's. Each through its own API and the
   person's own sign-in (OAuth, or a token where the tool gives one), from the device that
-  holds the sign-in; a record keyed by the tool's identifier, so devices agree.
+  holds the sign-in; a record keyed by the tool's identifier, so devices agree. **A shared Todoist
+  project** is the same: the tasks assigned to the person come in, and that one is done goes back.
 
 ## 7. Before the beta
 
