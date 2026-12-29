@@ -231,6 +231,25 @@ fn how_long_a_day_went_on_and_the_way_there_stay_the_persons_whatever_its_source
 }
 
 #[test]
+fn a_day_whose_source_says_only_how_long_it_is_goes_back_once_the_person_has_it_otherwise() {
+    let mut store = Store::open_in_memory().unwrap();
+    let day = date(2030, 4, 3);
+    let mut told = repeating("Standup");
+    told.days.insert(day, ExceptionAction::Modified(DayChange { duration_mins: Some(30), ..DayChange::default() }));
+    store.take_in(&met(told), at(0)).unwrap();
+    let restore = |store: &mut Store| {
+        let id = only_block(store).id;
+        let edit = lumenna_core::edit::restore_occurrence(&store.snapshot().0, id, day).unwrap();
+        store.apply_recorded(&edit)
+    };
+    let refused = restore(&mut store).unwrap_err().to_string();
+    assert!(refused.ends_with("change its day there"), "as its source has it, the next fetch would only bring it back: {refused}");
+    change_day(&mut store, day, |change| change.duration_mins = Some(45)).unwrap();
+    restore(&mut store).unwrap();
+    assert_eq!(the_day(&mut store, day), None);
+}
+
+#[test]
 fn what_a_source_only_read_says_of_a_block_is_not_the_persons_to_change_for_one_day() {
     let mut store = Store::open_in_memory().unwrap();
     let mut told = repeating("Standup");

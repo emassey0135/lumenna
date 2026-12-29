@@ -281,14 +281,20 @@ pub fn held_of(task: &Task) -> Vec<&'static str> {
 }
 
 /// Whether the source of `series`, only read, is what has the day of `held` otherwise, so that a
-/// person cannot put it back.
+/// person cannot put it back. Where all it says of the day is how long it goes on, one the person has
+/// at another length is theirs.
 #[must_use]
 pub fn holds_day(series: &BlockSeries, held: &BlockException) -> bool {
     let external = series.external.as_ref();
     let key = day_key(held.original_date);
     let says = |field: &str| external.is_some_and(|external| external.said.contains_key(field));
     holds(external, &key)
-        && external.and_then(|external| external.said.get(&key)).is_some_and(|said| said_of_day(said).0 == hashed(&sources(&held.action, says).said()))
+        && external.and_then(|external| external.said.get(&key)).is_some_and(|said| {
+            let (day, length) = said_of_day(said);
+            let theirs = sources(&held.action, says);
+            day == hashed(&theirs.said())
+                && (theirs != ExceptionAction::Modified(DayChange::default()) || length == hashed(&length_of(&held.action).said()))
+        })
 }
 
 /// How the day `date` of a repeating block is kept in [`ExternalRef::said`].
@@ -315,11 +321,15 @@ fn sources(action: &ExceptionAction, says: impl Fn(&str) -> bool) -> ExceptionAc
 /// What a source says of one day, as [`ExternalRef::said`] keeps it: what it changes, then how long it
 /// goes on, a hash of each.
 fn day_said(action: &ExceptionAction, says: impl Fn(&str) -> bool) -> String {
-    let length = match action {
+    format!("{} {}", hashed(&sources(action, says).said()), hashed(&length_of(action).said()))
+}
+
+/// How long `action` has its day go on, where it says.
+const fn length_of(action: &ExceptionAction) -> Option<u32> {
+    match action {
         ExceptionAction::Cancelled => None,
         ExceptionAction::Modified(change) => change.duration_mins,
-    };
-    format!("{} {}", hashed(&sources(action, says).said()), hashed(&length.said()))
+    }
 }
 
 /// [`day_said`]'s two hashes.
