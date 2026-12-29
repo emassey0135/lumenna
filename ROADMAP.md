@@ -5,6 +5,11 @@ to be done. What is built is not listed: the code says how it works, and `CLAUDE
 what is easy to get wrong. Packaging is the exception: each platform's packages are said
 beside what they still lack.
 
+**What Lumenna is for** (decided 2026-12-28): one person's time, managed better than anything else
+does it. A feature belongs if it helps that person decide what to do and when, and get it done.
+Managing projects among people, keeping notes and keeping a journal are other apps' work: Lumenna
+takes from them what a plan needs, and links to the rest.
+
 Every client gets every feature. A platform may get it later, never a smaller version of it.
 
 The order (decided 2026-12-28): what other things rest on first, then what rests on it, and the
@@ -16,7 +21,7 @@ what touches the same forms and rows is grouped.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
-   project tools.
+   looking ahead.
 5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, the
    enclave peer, and the subscription that pays for them.
 6. **Two-way connections**: calendars, then the tools employers use.
@@ -49,7 +54,8 @@ the Apple apps meanwhile.
   - A meeting link, opened rather than hosted.
 - **Custom fields** on tasks, blocks and projects (decided 2026-12-28): a name and a line of text,
   as many as a person wants (a client, an invoice number), for what Lumenna only keeps, shows and
-  filters by. What it acts on stays a field of its own, as those above: a name spelled two ways
+  filters by: text alone, with no kinds, sums or rules, so that they never grow into a database.
+  What it acts on stays a field of its own, as those above: a name spelled two ways
   would quietly stop the planner heeding it.
   - Each is inline in its record, keyed by its name, so two devices adding the same one make one.
   - The form's line for each, names already in use offered as they are typed, and in the details;
@@ -122,6 +128,7 @@ the Apple apps meanwhile.
       VantagePM: read-only, never written, since its sync writes the whole file back and either
       would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
       documented export from VantagePM is worth asking for first.
+  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields.
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
 - **One event block shared** as an `.ics` file, through the platform's share sheet or email:
@@ -209,9 +216,8 @@ the Apple apps meanwhile.
   timeline of a line per quarter or half hour. A block is moved and resized on it by pointer
   as well, which is the same Move and Length the keyboard's actions are.
 - **Printing** a day, a week or a month, in print and as a braille-ready file.
-- **Invitations** themselves (attendees, accepting and declining, an organiser's calendar
-  collecting the answers: iTIP, by email as iMIP) are two-way calendar sync's (6),
-  since they need the person's calendar account. Until then an invitation is accepted in
+- **Invitations**, shown and answered, are two-way calendar sync's (6), since they need the
+  person's calendar account. Until then an invitation is accepted in
   the account's own app, and read-only import shows it beside the blocks.
 
 Calendar export stays decided against: Lumenna's blocks are not mirrored onto a calendar.
@@ -277,16 +283,9 @@ two-way sync to a calendar they chose.
   screen's turn when shown and on a slow timer. Through cloud MCP every event crosses the
   assistant's cloud, so moving through a list stays in the page and only a write or a new
   place makes a round trip.
-- **Project tools for one person** (decided 2026-12-28), short of a team project manager (decided
-  against): what makes Lumenna a good project tool, as VantagePM is a team's, without assignees
-  or roles:
-  - Milestones, dated markers inside a project.
-  - Start dates and durations, with the schedule and its critical path said in words in place
-    of a Gantt chart, built on the "waits for" a task already has.
-  - A project's status and health: how much is done, what is overdue, the next milestone.
-  - CSV import and export.
+- **Looking ahead** (decided 2026-12-28), what a project's planning comes to for one person's time:
   - A daily briefing, beside the glance and Energy Today.
-  - The person's own workload: hours booked in blocks against hours free.
+  - Workload: hours booked in blocks against hours free.
   - Looking forward across weeks: with the blocks as they are, when a project or a task with
     its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
     that admits them and what each waits for, said with the tasks that hold the finish back.
@@ -296,9 +295,8 @@ two-way sync to a calendar they chose.
       done ("not before about 24 February, after Order Part") and told, never stored as its
       start date, which would go stale when the other slips.
     - A gap after a wait ("5 days after Order Part is done"), for what passes without the
-      person's work (a delivery, a reply, paint drying), which a start date cannot say. Such
-      gaps are where a critical path means something to one person, who works one thing at a
-      time: the forecast names the chain of them that holds the finish back.
+      person's work (a delivery, a reply, paint drying), which a start date cannot say. The
+      forecast names the chain of such gaps that holds the finish back.
 
 ## 5. Servers
 
@@ -517,9 +515,10 @@ the encrypted store's public address for being told of changes (5).
     what the server has and Lumenna does not (attendees, organiser, alarms, conference data,
     attachments, free or busy, tentative) is kept untouched and written back as it came, as
     Lumenna never drops what it cannot read.
-  - **Invitations**: an event the person does not organise is only answered, never changed; one
-    they organise sends its updates through the server (Google's and Graph's own, CalDAV's
-    scheduling extension), not through Lumenna.
+  - **Invitations** are shown with who else is asked, and answered. An event someone else organises
+    is only answered, never changed. Inviting people and collecting their answers is the calendar
+    app's (decided 2026-12-28); a change to one the person organises there reaches the others
+    through the server, never through Lumenna.
   - **Knowing what changed**: sync tokens (Google's, Graph's delta, CalDAV's `sync-collection`),
     over a window of time (the past month and the year ahead) rather than every event ever.
     Polled at first; once the encrypted store exists, it is the public address Google's watch
@@ -542,12 +541,12 @@ the encrypted store's public address for being told of changes (5).
     any.
   - Undo of a synced change writes the other side back to the server like any edit; erasing
     permanently erases Lumenna's copy and offers to delete the server's.
-- **Two-way with the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
+- **Tasks from the tool an employer uses**: Jira, Asana, Linear, GitHub and Microsoft Planner,
   which `ExternalRef` was shaped for. A blind worker uses the project manager the employer
   chose, and its accessibility is the trouble, so this reaches more people than any team tool
   of Lumenna's would: the tasks assigned to the person come in and are planned into blocks, and
-  done, or a status the tool has, goes back. Only what the tool owns is written back; Lumenna's
-  own fields (estimate, sittings, energy) stay Lumenna's. Each through its own API and the
+  that one is done goes back, nothing else (decided 2026-12-28). Lumenna's own fields (estimate,
+  sittings, energy) stay Lumenna's. Each through its own API and the
   person's own sign-in (OAuth, or a token where the tool gives one), from the device that
   holds the sign-in; a record keyed by the tool's identifier, so devices agree.
 
@@ -764,32 +763,14 @@ Not built for the beta, and not holding it up.
 - **Work and school Microsoft calendars** in the two-way sync (6), until Lumenna has a registered
   business to be verified as; a personal Microsoft account needs none.
 
-## Open questions
-
-- **Shared projects, as Todoist has them** (assignees and comments, nothing more), for a
-  household, a partner or a small group, after release and after the encrypted store, which
-  members who are rarely awake together sync through. Lumenna is one person's tasks on that
-  person's devices, and the device list, erasure and the planner assume it, so each would
-  change:
-  - A shared project is an Automerge document of its own, synced with its members' devices
-    alone, its own key wrapped for each member; the person's own documents never leave them.
-  - People, not devices, are its members, each with their devices under one identity, invited
-    by the words compared as pairing compares them.
-  - An event block belonging to a shared project (the household's plumber visit) is in its
-    document and shared with it; a day's plan never is: which tasks are in which blocks, the
-    sittings and energy stay in each person's own documents. A meeting with anyone outside
-    Lumenna goes as `.ics` or through two-way calendar sync, not as a shared project.
-  - Removing a member moves what is written after to a new key; what they held stays theirs,
-    as in any end-to-end encrypted system (the group form of rotating `account_key`, above).
-  - Who may change what is checked by every device, from signed changes, since no server can
-    read to enforce it (Ink & Switch's research on access control for Automerge is the work to
-    look at first).
-  - Erasing permanently reaches only the person's own copies; a task assigned to someone
-    appears in their lists and plans into their blocks; telling someone of an assignment needs
-    something awake to send it, a member's device or the enclave peer.
-
 ## Decided against
 
+- **Notes and a journal** (decided 2026-12-28), linked and tagged as Obsidian's or a day's as Day
+  One's: other apps' work, and an accessible one where there is none is an app of its own.
+- **Shared projects** (decided 2026-12-28), for a household or a small group, with assignees and
+  comments: Lumenna is one person's, and its device list, erasure and planner all assume it.
+- **Milestones, a project's status and health, and a critical path** (decided 2026-12-28): managing
+  a project, where Looking ahead (4) is managing the time it takes.
 - **Location reminders** (decided 2026-12-28): phones alone could have them, against no platform
   being a lesser one, and Google allows location in the background only where an app's core needs it.
 - **Attachments** (decided 2026-12-28): the files would have to be hosted, growing without end, and
@@ -806,8 +787,7 @@ Not built for the beta, and not holding it up.
 - **A team project manager** (decided 2026-10-25, narrowed 2026-12-14): roles, workload across
   people, reports per member, a project manager of Lumenna's own beside it. Team tools are
   chosen by organisations, which rarely adopt one from a single developer, so a blind worker is
-  reached through the employer's tool (two-way, 6). Shared projects as
-  Todoist has them are an open question.
+  reached through the employer's tool (6).
 - **Calendar export** (decided 2026-10-25): every block mirrored onto a calendar would bury the
   meetings there, and reminders already do the alerting. Calendar import, for the planner to
   know real meetings, stays (3), as do sharing one meeting as `.ics` and two-way
