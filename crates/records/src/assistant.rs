@@ -133,6 +133,9 @@ pub enum ParameterKind {
     Project,
     /// Labels, each by name.
     Labels,
+    /// Fields of the person's own, each its name and what it says, `Client=Acme`, or nothing after
+    /// the `=` to take it off.
+    Fields,
     /// One of What Should I Work On?'s choices, by identifier.
     Choice,
     /// A replan, as it was proposed.
@@ -291,7 +294,7 @@ const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only onc
 
 const OPERATIONS: &[Op] = &[
     read("list_tasks", "List Tasks", C::Tasks, &["tasks", "to do", "overdue", "due"], &[
-        Param("query", "Filter", K::Query, true, "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task."),
+        Param("query", "Filter", K::Query, true, "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, `client=Acme` (a field of the person's own), or `search: words`; empty for every open task."),
     ], "Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits."),
     read("search_tasks", "Search Tasks", C::Tasks, &["find", "search"], &[
         Param("text", "Words", K::Text, false, "Words to search titles and notes for."),
@@ -323,7 +326,7 @@ const OPERATIONS: &[Op] = &[
     read("propose_day_plan", "Propose a Plan for a Day", C::Planning, &["plan the day", "fill", "schedule"], &[DAY],
         "Proposes which tasks to put in each of a day's work blocks still to come, each with why. Nothing changes until `apply_day_plan` is given the sittings the person accepted."),
     write("add_task", "Add a Task", C::Tasks, &["new", "create", "remember", "capture", "remind"], &[
-        Param("text", "Line", K::Line, false, "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read."),
+        Param("text", "Line", K::Line, false, "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"), a field of the person's own (client=Acme). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read."),
     ], "Adds a task (or, from a line starting with `block`, a time block) from one quick-add line, and says how it read it."),
     write("edit_task", "Edit a Task", C::Tasks, &["change", "rename", "reschedule", "due date"], &[
         ID,
@@ -337,6 +340,7 @@ const OPERATIONS: &[Op] = &[
         Param("deadline", "Deadline", K::Date, true, "The day it must be done by (\"friday\"), or `none`."),
         Param("energy", "Energy", K::Text, true, "What it takes of the person's energy: `low`, `medium` or `high`, or `none` for not rated. Planning puts demanding work in their best hours and plans less on a day they are low."),
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its title (\"🎯\"), never read aloud, or `none` to take it off."),
+        Param("fields", "Fields", K::Fields, true, "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off."),
         Param("notes", "Notes", K::Text, true, "Its notes, whole."),
         Param("project", "Project", K::Project, true, "The project to move it to, by name."),
         Param("labels", "Labels", K::Labels, true, "Its labels, all of them, by name."),
@@ -370,7 +374,8 @@ const OPERATIONS: &[Op] = &[
         Param("name", "Name", K::Text, true, "A new name."),
         COLOUR,
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off."),
-    ], "Changes a project's name, colour or emoji: only those given."),
+        Param("fields", "Fields", K::Fields, true, "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off."),
+    ], "Changes a project's name, colour, emoji or fields of the person's own: only those given."),
     write("add_reminder", "Add a Reminder", C::Tasks, &["remind", "alert", "notify", "reminder"], &[
         Param("when", "When", K::Text, false, "When it goes off: counted from a task's due time (\"30m before\", \"at due\", \"1h after\") or a block's start or end (\"5m before start\", \"at end\"), or a day and a time (\"tomorrow at 9am\"), the only kind for a task with no due date."),
         REMINDED_TASK,
@@ -396,7 +401,8 @@ const OPERATIONS: &[Op] = &[
         Param("every_day", "Every Day", K::Flag, true, "For a block that repeats: true to change every day it happens."),
         COLOUR,
         Param("emoji", "Emoji", K::Text, true, "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off."),
-    ], "Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's."),
+        Param("fields", "Fields", K::Fields, true, "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off."),
+    ], "Changes a block's title, start time, length, place, link, colour, emoji or fields of the person's own: only those given. For a block that repeats, all but its colour, its emoji, its fields and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those are always every day's."),
     write("cancel_block_day", "Cancel a Day of a Block", C::Day, &["cancel", "skip", "day off", "block"], &[
         BLOCK,
         Param("date", "Day", K::Date, false, "The day to cancel, as a person says it (\"friday\", \"2026-11-03\")."),
@@ -552,15 +558,16 @@ pub fn entities() -> Vec<AssistantEntity> {
                 ("energy", "Energy"),
                 ("repeats", "Repeats"),
                 ("streak", "Streak"),
+                ("fields", "Fields"),
                 ("states", "States"),
                 ("added", "Added"),
             ],
             Some("Open Task"),
         ),
-        entity("project", "Project", &[("name", "Name")], Some("Open Project")),
+        entity("project", "Project", &[("name", "Name"), ("fields", "Fields")], Some("Open Project")),
         entity("label", "Label", &[("name", "Name")], Some("Open Label")),
         entity("saved_filter", "Saved Filter", &[("name", "Name"), ("query", "Query")], Some("Open Saved Filter")),
-        entity("block", "Block", &[("title", "Title")], Some("Open Block")),
+        entity("block", "Block", &[("title", "Title"), ("fields", "Fields")], Some("Open Block")),
         entity("block_on_day", "Block on a Day", &[
             ("title", "Title"),
             ("start", "Starts"),

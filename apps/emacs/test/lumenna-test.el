@@ -1762,6 +1762,34 @@ Its id."
       (goto-char (point-min))
       (should-not (search-forward "🫘" nil t)))))
 
+(ert-deftest lumenna-a-task-is-given-a-field-of-ones-own-in-its-buffer-which-shows-it ()
+  (lumenna-test--with-store
+    (let ((id (plist-get (plist-get (lumenna-test--seed "task.add" :text "send the bill") :task) :id)))
+      (lumenna-task-show id)
+      (goto-char (point-min))
+      (lumenna-test--answering ("Another field" "Client=Acme")
+        (lumenna-task-edit))
+      (should (member "Client: Acme" (lumenna-test--lines)))
+      (goto-char (point-min))
+      (lumenna-test--answering ("Client" "Acme Corp")
+        (lumenna-task-edit))
+      (should (member "Client: Acme Corp" (lumenna-test--lines))))))
+
+(ert-deftest lumenna-a-projects-field-is-picked-then-asked-what-it-says ()
+  (should (eq (keymap-lookup lumenna-projects-mode-map "F") #'lumenna-act-fields))
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Garden")
+    (lumenna-projects)
+    (lumenna-test--goto "Garden")
+    (lumenna-test--answering ("New Field" "Budget=500")
+      (lumenna-act-fields))
+    (should (equal (plist-get (aref (plist-get (seq-find (lambda (p) (equal (plist-get p :title) "Garden"))
+                                                         (append (plist-get (lumenna-call "project.list") :rows) nil))
+                                               :fields)
+                                    0)
+                              :text)
+                   "500"))))
+
 (ert-deftest lumenna-an-export-is-one-the-app-offers-saved-where-the-person-says ()
   (lumenna-test--with-store
     (lumenna-test--seed "task.add" :text "exported")

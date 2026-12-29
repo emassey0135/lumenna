@@ -157,6 +157,119 @@ pub(crate) fn sigil_name(input: &str, tokens: &[Word], at: usize, known: &[Strin
     best
 }
 
+/// A field of the person's own as a line writes it, `client=Acme`, found at a word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FieldAt {
+    /// Its name, as typed.
+    pub name: String,
+    /// Whether the name was quoted, which says it is one whether or not it is in use.
+    pub quoted: bool,
+    /// Whether the name is one of those in use.
+    pub known: bool,
+    /// What it is given, exactly as typed; empty where nothing is.
+    pub text: String,
+    /// Byte offset just past it.
+    pub end: usize,
+}
+
+/// The field at the byte `start`, which begins a word: `client=Acme`, `"Invoice number"="12 b"`,
+/// or `Invoice number=12` where that name is in use. The text runs to the next space, or, `strict`,
+/// to whatever ends a word of a filter, `)` or `&` too; quoted, to the closing quote.
+///
+/// `None` where no field's name stands before an `=`: what is there says something else, a web
+/// address (`https://x.com/?a=b`) or a sum (`a==b`).
+pub(crate) fn field_at(input: &str, start: usize, known: &[(String, Vec<String>)], strict: bool) -> Option<FieldAt> {
+    use lumenna_core::custom;
+    let rest = input.get(start..)?;
+    let (name, after, quoted) = match rest.strip_prefix('"') {
+        Some(inner) => {
+            let (name, after) = inner.split_once('"')?;
+            (name, after.strip_prefix('=')?, true)
+        }
+        None => rest.split_once('=').map(|(name, after)| (name, after, false))?,
+    };
+    // Glued on, on both sides: a space there is a sentence's.
+    if name.ends_with(char::is_whitespace) || after.starts_with('=') {
+        return None;
+    }
+    let name = custom::read_name(name).ok()?;
+    let is_known = known.iter().any(|(other, _)| custom::folded(other) == custom::folded(&name));
+    // One word alone, unless quoted or a name in use, and none that is a key of a filter's.
+    if !is_known && !quoted && !name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
+    let from = input.len() - after.len();
+    let ends = |c: char| c.is_whitespace() || (strict && SEPARATORS.contains(&c));
+    let (text, end) = match after.strip_prefix('"') {
+        Some(inner) => {
+            let (text, taken) = quoted_text(inner);
+            (text, from + 1 + taken)
+        }
+        None => {
+            let to = after.find(ends).unwrap_or(after.len());
+            (after[..to].to_owned(), from + to)
+        }
+    };
+    Some(FieldAt { name, quoted, known: is_known, text, end })
+}
+
+/// What `inner`, past an opening quotation mark, says up to the closing one, and how many bytes that
+/// took. A mark inside is written twice, as [`in_quotes`] writes it; one typed once with a word
+/// after it is taken as it stands (`"5"x7 prints"`), and one never closed runs to the end.
+fn quoted_text(inner: &str) -> (String, usize) {
+    let mut text = String::new();
+    let mut chars = inner.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if c == '"' {
+            match chars.peek() {
+                Some((_, '"')) => {
+                    chars.next();
+                }
+                Some((_, next)) if !next.is_whitespace() && !SEPARATORS.contains(next) => {}
+                _ => return (text, at + 1),
+            }
+        }
+        text.push(c);
+    }
+    (text, inner.len())
+}
+
+/// `text` in quotation marks, those it holds each written twice.
+fn in_quotes(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+/// What the rest of a line that is all one field says (a form's, an edit's), which needs no
+/// quotation marks: those around the whole of it are taken off, as quick add takes them.
+#[must_use]
+pub fn rest_read(text: &str) -> String {
+    let text = text.trim();
+    match text.strip_prefix('"').and_then(|inner| inner.strip_suffix('"')) {
+        Some(inner) => inner.replace("\"\"", "\""),
+        None => text.to_owned(),
+    }
+}
+
+/// `text` as [`rest_read`] reads it back.
+#[must_use]
+pub fn rest_written(text: &str) -> String {
+    let text = text.trim();
+    if rest_read(text) == text { text.to_owned() } else { in_quotes(text) }
+}
+
+/// A field as a line writes it, `Client=Acme`, each side quoted where it has to be: what
+/// [`field_at`] reads back.
+#[must_use]
+pub fn field_written(name: &str, text: &str) -> String {
+    let side = |part: &str| {
+        let plain = !part.is_empty() && !part.starts_with(['"', '=']) && !part.contains(|c: char| c.is_whitespace() || SEPARATORS.contains(&c));
+        if plain { part.to_owned() } else { in_quotes(part) }
+    };
+    // What a name holds beside letters and digits has to be quoted to be one before it is in use.
+    let name = if name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') { name.to_owned() } else { format!("\"{name}\"") };
+    format!("{name}={}", side(text))
+}
+
 /// A length glued into one word: `45m`, `90min`, `45minutes`, `2h`, `1hour`, `1h30m`, `1h30`.
 ///
 /// The one reading of a length, for a task's estimate and a block line's `for 2h` alike;

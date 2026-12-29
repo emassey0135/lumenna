@@ -227,17 +227,17 @@ field of the form in turn."
   "Bound while a new block is asked every field of its form.
 Else it is asked its essentials alone.")
 
-(defun lumenna--block-value (form key)
-  "What FORM, the app's block form, holds for field KEY, as text."
-  (if (equal key "date")
+(defun lumenna--block-value (form field)
+  "What FORM, the app's block form, holds for FIELD, as text."
+  (if (equal (plist-get field :key) "date")
       (plist-get form :date)
-    (let ((value (plist-get (plist-get form :values) (intern (concat ":" key)))))
+    (let ((value (or (lumenna--own-field field (plist-get form :values))
+                     (plist-get (plist-get form :values) (intern (concat ":" (plist-get field :key)))))))
       (cond ((eq value t) "true") ((eq value :json-false) "false") ((null value) "") (t (format "%s" value))))))
 
 (defun lumenna--read-block-field (form field)
   "Read FIELD of FORM, the app's block form, in its words: its hint, then its name."
-  (let* ((key (plist-get field :key))
-         (now (lumenna--block-value form key))
+  (let* ((now (lumenna--block-value form field))
          (prompt (lumenna--prompt (plist-get field :hint) (plist-get field :label)))
          (example (plist-get field :example)))
     (pcase (plist-get field :kind)

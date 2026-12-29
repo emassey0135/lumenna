@@ -151,6 +151,7 @@ fun TaskScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
             }
             if (field.kind != FieldKind.CHOICE) {
                 item { TextFieldButton(field.label, details.value(field.key), field.example, emoji = field.key == "emoji", to = AnswerTo(AnswerTo.What.FIELD, screen.id, field.key)) { set(field.key, it) } }
+                field.syntax?.let { syntax -> completions(finishing(app, details.value(field.key), syntax)) { set(field.key, it) } }
                 // What the field takes, the core's words beneath it, as the phone shows them.
                 if (field.hint.isNotEmpty()) item { Text(field.hint) }
                 return@forEach

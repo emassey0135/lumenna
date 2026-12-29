@@ -30,7 +30,7 @@ class SearchIndexTest {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val core = Core(directory)
         val task = core.device.addTask("Renew the passport tomorrow @errands").task ?: error("the change names its task")
-        core.device.editTask(task.id, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, "low", null))
+        core.device.editTask(task.id, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, "low", null, null))
         val document = core.device.searchDocuments().first { it.id == "task:${task.id}" }
         val session = SearchIndex.indexNow(context, core)
         val ids = listOf(document.id)

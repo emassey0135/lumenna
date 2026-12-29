@@ -133,6 +133,7 @@ impl Lumenna {
                     colour: block.colour.as_deref(),
                     hours: block.hours.as_deref(),
                     emoji: block.emoji.as_deref(),
+                    fields: block.fields.as_deref(),
                 },
                 &now,
             )?;
@@ -249,6 +250,7 @@ impl Lumenna {
                             colour: edit.colour.as_deref(),
                             hours: edit.hours.as_deref(),
                             emoji: edit.emoji.as_deref(),
+                            fields: edit.fields.as_deref(),
                         },
                         &now,
                     )?;
@@ -272,10 +274,11 @@ impl Lumenna {
                         || edit.colour.is_some()
                         || edit.hours.is_some()
                         || edit.emoji.is_some()
+                        || edit.fields.is_some()
                     {
                         return Err(LumennaError::new(
                             "notes, how many days it lasts, a task filter, a shortest length, a last day, a colour, an \
-                             emoji and its hours belong to every occurrence; change every occurrence to change them",
+                             emoji, its hours and your own fields belong to every occurrence; change every occurrence to change them",
                         ));
                     }
                     if before.days.is_some() && (start.is_some() || edit.minutes.is_some() || edit.travel_minutes.is_some()) {
@@ -759,6 +762,7 @@ struct Extras<'a> {
     colour: Option<&'a str>,
     hours: Option<&'a str>,
     emoji: Option<&'a str>,
+    fields: Option<&'a [String]>,
 }
 
 /// Sets what `extras` gives on `series`, after its kind, so a flag given here overrides the
@@ -846,6 +850,9 @@ fn apply_extras(snapshot: &Snapshot, series: &mut BlockSeries, extras: &Extras<'
     }
     if let Some(emoji) = extras.emoji {
         series.emoji = lumenna_records::colours::emoji_given(emoji)?;
+    }
+    if let Some(fields) = extras.fields {
+        series.custom = lumenna_records::custom::given(snapshot, &series.custom, fields)?;
     }
     Ok(())
 }

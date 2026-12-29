@@ -1504,6 +1504,7 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         // A place is a listing: the project's own.
         K::OpenProject => &[&["task", "list", "#Home"]],
         K::Energy => &[&["task", "edit", "{essay}", "--energy", "high"], &["task", "edit", "{essay}", "--energy", "none"]],
+        K::Fields => &[&["project", "field", "Home", "Client=Acme"], &["project", "field", "Home", "Client="]],
         K::CheckIn => &[&["energy", "low"], &["energy"]],
         K::CancelDay => &[&["block", "cancel", "{daily}", "--date", "tomorrow"]],
         K::RestoreDay => &[&["block", "cancel", "{daily}", "--date", "tomorrow"], &["block", "restore", "{daily}", "--date", "tomorrow"]],

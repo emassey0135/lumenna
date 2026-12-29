@@ -240,20 +240,9 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
                             typed[field.key] = text
                             set(field.key, text)
                         }
-                        val syntax = field.syntax
-                        if (syntax != null) key(field.key) {
-                            // Tasks from is the filter language, which completes. The field keeps
-                            // its own cursor, taking the app's text only when it differs.
-                            var typing by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-                            if (typing.text != value) typing = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
-                            CompletingField(
-                                core = core, syntax = syntax, label = field.label, example = field.example,
-                                value = typing,
-                                onValueChange = { typing = it; change(it.text) },
-                                onSubmit = {},
-                            )
-                            help?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
-                        } else BlockField(
+                        // Tasks from is the filter language, which completes, as adding a field does.
+                        if (field.syntax != null) CompletingFormField(core, field, value, changed = change)
+                        else BlockField(
                             field.label, value, field.example, help,
                             number = number,
                             prose = isProse(field.key),

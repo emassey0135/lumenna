@@ -46,7 +46,7 @@ final class AppBlockFormModel: ObservableObject {
         let form = core.app.view.blockForm
         let values = form?.values ?? LumennaApp.BlockFields(
             title: "", start: "09:00", minutes: "60", allDay: false, days: "", dayMinutes: "", kind: "work", acceptsTasks: true,
-            countsCapacity: true, anchored: false, location: "", travelMinutes: "", link: "", repeat: "", until: "", minMinutes: "", taskFilter: "", colour: "", hours: "", emoji: "", notes: ""
+            countsCapacity: true, anchored: false, location: "", travelMinutes: "", link: "", repeat: "", until: "", minMinutes: "", taskFilter: "", colour: "", hours: "", emoji: "", custom: [], anotherField: "", notes: ""
         )
         fields = values
         start = values.start
@@ -68,6 +68,14 @@ final class AppBlockFormModel: ObservableObject {
     }
 
     func shows(_ key: String) -> Bool { field(key) != nil }
+
+    /// What the person's own field on the line `key` says.
+    func own(_ key: String) -> Binding<String> {
+        Binding(get: { LumennaApp.blockFieldValue(fields: self.fields, date: "", key: key) }) { [weak self] text in
+            guard let self, let name = self.field(key)?.label, let at = self.fields.custom.firstIndex(where: { $0.name == name }) else { return }
+            self.fields.custom[at].text = text
+        }
+    }
 
     /// The kind, which brings its own flags with it, the app's.
     var kind: String {
@@ -204,31 +212,29 @@ struct AppBlockForm: View {
                 Section {
                     text("until", $model.fields.until)
                     text("min_minutes", $model.fields.minMinutes)
-                    #if os(watchOS)
-                    text("task_filter", $model.fields.taskFilter)
-                    if let field = model.field("task_filter") {
-                        CompletionOffer(text: $model.fields.taskFilter, syntax: field.syntax ?? .filter, inSection: true)
-                    }
-                    #else
                     // Tasks from is the filter language, which completes.
                     if let field = model.field("task_filter") {
-                        CompletingLine(app: model.core.app, syntax: field.syntax ?? .filter, text: $model.fields.taskFilter) {
-                            namedField(field.label, text: $model.fields.taskFilter, example: field.example).modifier(FieldHint(field.hint))
-                        }
+                        CompletedField(core: model.core, field: field, text: $model.fields.taskFilter)
                     }
-                    #endif
                     colour
                     hours
                     // Beside the colour, the other thing drawn beside its name and never said:
                     // the platform's own picker fills it.
                     text("emoji", $model.fields.emoji)
                     text("notes", $model.fields.notes, axis: .vertical)
+                    // The person's own, a line each, then the one that adds another.
+                    ForEach(model.shown.filter { $0.key.hasPrefix("field:") }, id: \.key) { field in
+                        text(field.key, model.own(field.key))
+                    }
+                    if let field = model.field("another_field") {
+                        CompletedField(core: model.core, field: field, text: $model.fields.anotherField)
+                    }
                 } header: {
                     FormParts.heading(Wording.more)
                 } footer: {
                     // What the fields take, seen as well as heard: the core's sentences, in
                     // the fields' order.
-                    hints(["until", "min_minutes", "task_filter"])
+                    hints(["until", "min_minutes", "task_filter", "another_field"])
                 }
                 .autocorrectionDisabled()
             }
@@ -265,7 +271,7 @@ struct AppBlockForm: View {
     }
 
     /// The fields under More.
-    private let more = ["until", "min_minutes", "task_filter", "colour", "hours", "emoji", "notes"]
+    private let more = ["until", "min_minutes", "task_filter", "colour", "hours", "emoji", "notes", "another_field"]
 
     /// A text field for one of the app's fields, if the form shows it.
     @ViewBuilder private func text(_ key: String, _ value: Binding<String>, axis: Axis = .horizontal) -> some View {

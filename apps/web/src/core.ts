@@ -43,6 +43,7 @@ export type {
   SidebarEntry,
   HeldView,
   ExportChoice,
+  CustomField,
   FormField,
   PairingWords,
   PickerWords,

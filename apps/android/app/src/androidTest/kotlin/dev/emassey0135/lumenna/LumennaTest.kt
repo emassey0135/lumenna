@@ -192,7 +192,7 @@ class LumennaTest {
             device.addTask("Essay in 3 days")
             device.addTask("Email in 3 days")
             val essay = device.listTasks("").rows.first { it.title == "Essay" }.id
-            device.editTask(essay, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null))
+            device.editTask(essay, TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null, null))
         }
         tab("Browse")
         row("Upcoming").performClick()
@@ -410,7 +410,7 @@ class LumennaTest {
         rule.waitForIdle()
         replace("Title", "draft the report")
         // Another device moves the date while the title is being typed.
-        seed { it.editTask(id, TaskEdit(null, "friday", null, null, null, null, null, null, null, null, null, null, null, null, null)) }
+        seed { it.editTask(id, TaskEdit(null, "friday", null, null, null, null, null, null, null, null, null, null, null, null, null, null)) }
         press("Save")
         val task = core.device.showTask(id).task
         assertEquals("draft the report", task.title)
@@ -426,6 +426,21 @@ class LumennaTest {
         type("Labels", "calls, @errands")
         press("Save")
         assertEquals(listOf("calls", "errands"), core.device.listTasks("").rows.single().let { core.device.showTask(it.id).task.labels })
+    }
+
+    @Test
+    fun aFieldOfOnesOwnIsALineOfTheTasksForm() {
+        seed { it.addTask("send the bill") }
+        tab("Tasks")
+        row("send the bill").performClick()
+        rule.waitForIdle()
+        type("Another field", "Client=Acme")
+        press("Save")
+        type("Client", " Corp")
+        press("Save")
+        val id = core.device.listTasks("").rows.single().id
+        assertEquals("Client", core.device.showTask(id).task.fields.single().name)
+        assertTrue(core.device.showTask(id).task.fields.single().text.contains("Corp"))
     }
 
     @Test

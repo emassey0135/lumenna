@@ -79,7 +79,7 @@ pub struct FormField {
     pub one_day: bool,
 }
 
-fn field(key: &str, label: &str, kind: FieldKind, hint: &str, example: &str) -> FormField {
+pub(crate) fn field(key: &str, label: &str, kind: FieldKind, hint: &str, example: &str) -> FormField {
     FormField {
         key: key.to_owned(),
         label: label.to_owned(),
@@ -96,13 +96,14 @@ fn field(key: &str, label: &str, kind: FieldKind, hint: &str, example: &str) -> 
 /// What the task form's Section field says beneath it.
 pub const SECTION_HINT: &str = "Which of its project's headings it sits under. A subtask put under one leaves its parent.";
 
-/// The task form for a task whose form holds `project` (by name): [`task_form`] with the
+/// The task form for a task whose form holds `fields`: [`task_form`] with a line for each of the
+/// person's own fields it has (`custom::in_form`), and the
 /// Section field offering that project's sections (`tree::section_options`), or without the
 /// field where the project has none. What a form for one task shows.
 #[must_use]
-pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, project: &str) -> Vec<FormField> {
-    let sections = crate::tree::section_options(snapshot, project);
-    task_form()
+pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, fields: &crate::form::TaskFields) -> Vec<FormField> {
+    let sections = crate::tree::section_options(snapshot, &fields.project);
+    crate::custom::in_form(task_form(), &fields.custom)
         .into_iter()
         .filter_map(|field| match field.key.as_str() {
             "section" if sections.is_empty() => None,
@@ -177,6 +178,7 @@ pub fn task_form() -> Vec<FormField> {
         field("labels", "Labels", K::Line, "Names separated by commas. A new name becomes a label.", "calls, errands"),
         // Last but the notes: it is only ever seen.
         field("emoji", "Emoji", K::Line, crate::actions::EMOJI, ""),
+        crate::custom::another_field(),
         field("notes", "Notes", K::Lines, "", ""),
     ]
 }
@@ -238,6 +240,7 @@ pub fn block_form() -> Vec<FormField> {
         FormField { options: crate::colours::colour_choices(None), ..field("colour", "Colour", K::Choice, crate::actions::COLOUR, "") },
         // Beside the colour, the other thing drawn beside its name.
         field("emoji", "Emoji", K::Line, crate::actions::EMOJI, ""),
+        crate::custom::another_field(),
         FormField { options: crate::energy::hours_choices(), ..field("hours", "Energy then", K::Choice, crate::energy::HOURS_HINT, "") },
         field("notes", "Notes", K::Lines, "", ""),
     ]
@@ -540,14 +543,15 @@ mod tests {
 
     #[test]
     fn every_task_field_and_block_field_has_a_form_field() {
+        // The person's own fields are a line each, which `custom::in_form` puts in.
         let task = serde_json::to_value(crate::TaskFields::default()).unwrap();
         let named: Vec<String> = task_form().into_iter().map(|f| f.key).collect();
-        for key in task.as_object().unwrap().keys() {
+        for key in task.as_object().unwrap().keys().filter(|key| *key != "custom") {
             assert!(named.contains(key), "the task form says nothing of {key}");
         }
         let block = serde_json::to_value(crate::BlockFields::default()).unwrap();
         let named: Vec<String> = block_form().into_iter().map(|f| f.key).collect();
-        for key in block.as_object().unwrap().keys() {
+        for key in block.as_object().unwrap().keys().filter(|key| *key != "custom") {
             assert!(named.contains(key), "the block form says nothing of {key}");
         }
     }

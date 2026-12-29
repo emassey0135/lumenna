@@ -57,6 +57,8 @@ struct TaskEntity: AppEntity {
     @Property(title: "Repeats") var repeats: String?
     /// A repeating task's streak, in the core's words ("done 12 times running").
     @Property(title: "Streak") var streak: String?
+    /// The person's own fields it has, each as an edit takes it: "Client=Acme".
+    @Property(title: "Fields") var fields: [String]
     /// Its states, as the filter language names them: overdue, blocked, recurring, …
     @Property(title: "States") var states: [String]
     @Property(title: "Added") var added: Date?
@@ -91,6 +93,7 @@ struct TaskEntity: AppEntity {
         energy = task.energy
         repeats = task.repetition
         streak = task.streak
+        fields = document.fields
         states = task.states
         added = Instant.parse(task.createdAt)
     }
@@ -122,6 +125,7 @@ struct TaskEntity: AppEntity {
         energy = nil
         repeats = nil
         streak = nil
+        fields = []
         states = []
         added = nil
     }
@@ -270,6 +274,8 @@ struct ProjectEntity: AppEntity {
 
     let id: String
     @Property(title: "Name") var name: String
+    /// The person's own fields it has, each as an edit takes it: "Client=Acme".
+    @Property(title: "Fields") var fields: [String]
     /// What the core says beside its name: how many tasks are in it.
     let value: String?
     /// What a platform's search has of it, the core's.
@@ -278,8 +284,10 @@ struct ProjectEntity: AppEntity {
     init(_ row: LumennaApp.RowView, found documents: [LumennaApp.SearchDocument] = []) {
         id = row.id
         value = row.value
-        document = documents.first { $0.id == "project:\(row.id)" }
+        let document = documents.first { $0.id == "project:\(row.id)" }
+        self.document = document
         name = row.title
+        fields = document?.fields ?? []
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -420,12 +428,15 @@ struct BlockSeriesEntity: AppEntity {
     /// Its search document's: `block:<series>`.
     let id: String
     @Property(title: "Title") var title: String
+    /// The person's own fields it has, each as an edit takes it: "Client=Acme".
+    @Property(title: "Fields") var fields: [String]
     let document: LumennaApp.SearchDocument
 
     init(_ document: LumennaApp.SearchDocument) {
         id = document.id
         self.document = document
         title = document.title
+        fields = document.fields
     }
 
     /// The block's own identifier, which an operation takes: its document's without `block:`.

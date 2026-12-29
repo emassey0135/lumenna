@@ -37,6 +37,10 @@ The name always shows too.")
   "Give the project at point an emoji, or take it off.
 Drawn beside its name by the apps that show pictures, and never said: no
 line here shows it.")
+(lumenna-define-action lumenna-act-fields ("fields")
+  "Give the project at point a field of your own, change one or take one off.
+Asks which, then what it says; a new one is its name, an equals sign and
+what it says, as in Client=Acme.")
 (lumenna-define-action lumenna-act-change-query ("change_query")
   "Change the query of the saved filter at point.")
 
@@ -179,6 +183,7 @@ A filter is kept as typed, so \"today\" means today whenever it is opened.
    ("A" (kinds "archive" "unarchive") lumenna-act-archive)
    ("C" (kinds "colour") lumenna-act-colour)
    ("E" (kinds "emoji") lumenna-act-emoji)
+   ("F" (kinds "fields") lumenna-act-fields)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (lumenna-define-keys lumenna-labels-mode

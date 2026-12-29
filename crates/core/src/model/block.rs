@@ -65,6 +65,8 @@ pub struct BlockSeries {
     /// One emoji drawn beside its title, chosen to be seen and never said or brailled
     /// ([`crate::emoji`]).
     pub emoji: Option<String>,
+    /// The person's own fields ([`crate::custom`]).
+    pub custom: crate::custom::CustomFields,
     /// A filter expression scoping which tasks the core will suggest here — "this is my
     /// `#work` block, don't offer me personal errands".
     ///
@@ -140,6 +142,7 @@ impl BlockSeries {
             timezone: None,
             color: None,
             emoji: None,
+            custom: crate::custom::CustomFields::default(),
             task_filter: None,
             hours: None,
             external: None,

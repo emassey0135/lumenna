@@ -51,7 +51,7 @@ const APP_METHODS: &[&str] = &[
 ];
 
 /// What a block's add and edit take beyond their own.
-const EXTRAS: [&str; 14] = [
+const EXTRAS: [&str; 15] = [
     "days",
     "day_minutes",
     "location",
@@ -66,6 +66,7 @@ const EXTRAS: [&str; 14] = [
     "until",
     "colour",
     "emoji",
+    "fields",
 ];
 
 /// The parameters each method takes, every method but the app's. A name a method does not take is refused, as `assist` refuses one: a
@@ -78,7 +79,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("task.show", &["id"]),
     ("task.history", &["id"]),
     ("task.reconsider", &["id", "answer"]),
-    ("task.edit", &["id", "title", "due", "repeat", "priority", "estimate", "notes", "notes_from", "project", "section", "labels", "sittings", "start", "deadline", "energy", "emoji"]),
+    ("task.edit", &["id", "title", "due", "repeat", "priority", "estimate", "notes", "notes_from", "project", "section", "labels", "sittings", "start", "deadline", "energy", "emoji", "fields"]),
     ("task.done", &["id"]),
     ("task.undone", &["id"]),
     ("task.rm", &["id"]),
@@ -104,6 +105,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("project.review_every", &["name", "every"]),
     ("project.colour", &["name", "colour"]),
     ("project.emoji", &["name", "emoji"]),
+    ("project.fields", &["name", "fields"]),
     ("section.add", &["project", "name"]),
     ("section.list", &["project"]),
     ("section.rename", &["section", "to"]),
@@ -624,25 +626,13 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             notes_from: maybe_text(params, "notes_from")?,
             project: maybe_text(params, "project")?,
             section: maybe_text(params, "section")?,
-            labels: match params.get("labels") {
-                None | Some(Value::Null) => None,
-                Some(Value::Array(names)) => Some(
-                    names
-                        .iter()
-                        .map(|n| n.as_str().map(|n| n.trim().to_owned()))
-                        .collect::<Option<Vec<_>>>()
-                        .ok_or_else(|| invalid("'labels' has to be an array of names"))?
-                        .into_iter()
-                        .filter(|n| !n.is_empty())
-                        .collect(),
-                ),
-                Some(_) => return Err(invalid("'labels' has to be an array of names")),
-            },
+            labels: maybe_texts(params, "labels", "names")?,
             sittings: maybe_text(params, "sittings")?,
             start: maybe_text(params, "start")?,
             deadline: maybe_text(params, "deadline")?,
             energy: maybe_text(params, "energy")?,
             emoji: maybe_text(params, "emoji")?,
+            fields: maybe_texts(params, "fields", FIELDS)?,
         })?),
         "task.done" => Response::new(l.complete_task(&id()?)?),
         "task.undone" => Response::new(l.uncomplete_task(&id()?)?),
@@ -697,6 +687,10 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "project.order" => Response::new(l.reorder_project(&name()?, way(params)?)?),
         "project.colour" => Response::new(l.recolour_project(&name()?, colour(params)?)?),
         "project.emoji" => Response::new(l.set_project_emoji(&name()?, &maybe_text(params, "emoji")?.unwrap_or_default())?),
+        "project.fields" => {
+            let fields = maybe_texts(params, "fields", FIELDS)?.ok_or_else(|| invalid("'fields' is required"))?;
+            Response::new(l.edit_project(&name()?, None, None, None, Some(&fields))?)
+        }
         "project.reviewed" => Response::new(l.mark_reviewed(&name()?)?),
         "project.review_every" => Response::new(l.review_every(&name()?, &text_of(params, "every")?)?),
         "project.weight" => {
@@ -763,6 +757,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 colour: extras.colour,
                 hours: maybe_text(params, "hours")?,
                 emoji: extras.emoji,
+                fields: extras.fields,
             })?)
         }
         "block.list" => Response::new(l.list_blocks()?),
@@ -794,6 +789,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
                 colour: extras.colour,
                 hours: maybe_text(params, "hours")?,
                 emoji: extras.emoji,
+                fields: extras.fields,
             }, scope)?)
         }
         "block.cancel" => Response::new(l.cancel_occurrence(&id()?, &text_of(params, "date")?)?),
@@ -1124,6 +1120,7 @@ struct Extras {
     until: Option<String>,
     colour: Option<String>,
     emoji: Option<String>,
+    fields: Option<Vec<String>>,
 }
 
 fn extras(params: &Value) -> std::result::Result<Extras, RpcError> {
@@ -1141,7 +1138,25 @@ fn extras(params: &Value) -> std::result::Result<Extras, RpcError> {
         until: maybe_text(params, "until")?,
         colour: maybe_text(params, "colour")?,
         emoji: maybe_text(params, "emoji")?,
+        fields: maybe_texts(params, "fields", FIELDS)?,
     })
+}
+
+/// What `fields` holds, as a refusal says it.
+const FIELDS: &str = "fields, such as Client=Acme";
+
+/// The texts of the array `key`, the blank ones left out: `what` it holds, for refusing anything
+/// else.
+fn maybe_texts(params: &Value, key: &str, what: &str) -> std::result::Result<Option<Vec<String>>, RpcError> {
+    let wrong = || invalid(format!("'{key}' has to be an array of {what}"));
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(texts)) => {
+            let texts: Option<Vec<&str>> = texts.iter().map(|text| text.as_str().map(str::trim)).collect();
+            Ok(Some(texts.ok_or_else(wrong)?.into_iter().filter(|text| !text.is_empty()).map(ToOwned::to_owned).collect()))
+        }
+        Some(_) => Err(wrong()),
+    }
 }
 
 // ---------------------------------------------------------------------------------------

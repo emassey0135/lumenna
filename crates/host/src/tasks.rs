@@ -167,6 +167,7 @@ impl Lumenna {
             task.start = preview.start;
             task.deadline = preview.deadline;
             task.labels = labels;
+            task.custom = preview.fields.clone();
             let task_id = task.id;
             changes.extend(edit::create_task(task).changes);
 
@@ -417,6 +418,9 @@ impl Lumenna {
             }
             if let Some(emoji) = &edit.emoji {
                 after.emoji = lumenna_records::colours::emoji_given(emoji)?;
+            }
+            if let Some(fields) = &edit.fields {
+                after.custom = lumenna_records::custom::given(&snapshot, &after.custom, fields)?;
             }
             if let Some(start) = &edit.start {
                 after.start = resolve::start(start, &now, snapshot.settings.week_start)?;

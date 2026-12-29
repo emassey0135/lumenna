@@ -573,6 +573,10 @@ pub(crate) enum TaskCommand {
         /// One emoji the apps draw beside its title, or `none`. `lum` shows none.
         #[arg(long)]
         emoji: Option<String>,
+        /// A field of your own, such as `--field Client=Acme`; `--field Client=` takes it off.
+        /// Given again for another.
+        #[arg(long = "field", value_name = "NAME=TEXT")]
+        fields: Vec<String>,
     },
 
     /// Mark a task done.
@@ -800,6 +804,15 @@ pub(crate) enum ProjectCommand {
         name: String,
         /// One emoji, or `none`.
         emoji: String,
+    },
+    /// Give a project a field of your own, change one or take it off.
+    Field {
+        /// The project.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        name: String,
+        /// The field's name and what it says, such as `Client=Acme`; `Client=` takes it off.
+        #[arg(required = true, value_name = "NAME=TEXT")]
+        fields: Vec<String>,
     },
 }
 
@@ -1080,6 +1093,10 @@ pub(crate) struct BlockExtras {
     /// One emoji the apps draw beside its title; empty or `none` clears it. `lum` shows none.
     #[arg(long)]
     emoji: Option<String>,
+    /// A field of your own, such as `--field Client=Acme`; `--field Client=` takes it off. Given
+    /// again for another.
+    #[arg(long = "field", value_name = "NAME=TEXT")]
+    fields: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1486,6 +1503,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     colour: extras.colour.clone(),
                     hours: extras.hours.clone(),
                     emoji: extras.emoji.clone(),
+                    fields: given(&extras.fields),
                 })?)
             }
             BlockCommand::List => Response::new(profile.list_blocks()?),
@@ -1515,6 +1533,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     colour: extras.colour.clone(),
                     hours: extras.hours.clone(),
                     emoji: extras.emoji.clone(),
+                    fields: given(&extras.fields),
                 };
                 Response::new(profile.edit_block(&id, edit, scope)?)
             }
@@ -1753,7 +1772,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
         }
         TaskCommand::List { query } => Response::new(profile.list_tasks(&query.join(" "))?),
         TaskCommand::Show { id: input } => Response::new(profile.show_task(&id(input)?)?),
-        TaskCommand::Edit { id: input, title, due, repeat, priority, estimate, notes, project, section, labels, sittings, start, deadline, energy, emoji } => {
+        TaskCommand::Edit { id: input, title, due, repeat, priority, estimate, notes, project, section, labels, sittings, start, deadline, energy, emoji, fields } => {
             Response::new(profile.edit_task(&id(input)?, TaskEdit {
                 title: title.clone(),
                 due: due.clone(),
@@ -1772,6 +1791,7 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
                 deadline: deadline.clone(),
                 energy: energy.clone(),
                 emoji: emoji.clone(),
+                fields: given(fields),
             })?)
         }
         TaskCommand::Done { id: input } => Response::new(profile.complete_task(&id(input)?)?),
@@ -1869,7 +1889,13 @@ fn project(profile: &Profile, command: &ProjectCommand) -> Result<Response> {
         }
         ProjectCommand::Colour { name, colour } => profile.recolour_project(name, colour_given(colour))?,
         ProjectCommand::Emoji { name, emoji } => profile.set_project_emoji(name, emoji)?,
+        ProjectCommand::Field { name, fields } => profile.edit_project(name, None, None, None, Some(fields))?,
     }))
+}
+
+/// The fields given, if any were.
+fn given(fields: &[String]) -> Option<Vec<String>> {
+    (!fields.is_empty()).then(|| fields.to_vec())
 }
 
 /// A listing's rows, as `(kind, identifier)`.

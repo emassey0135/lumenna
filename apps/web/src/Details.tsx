@@ -22,10 +22,11 @@ import {
 } from "react-aria-components";
 import { actOn } from "./actions";
 import { useCommand } from "./commands";
+import { CompletingField } from "./Completing";
 import type { FormField, Screen, ShellEvent, TaskFields } from "./core";
 import { FieldKind } from "./core";
 import { send } from "./session";
-import { useTyped } from "./typed";
+import { held, holding, useTyped } from "./typed";
 import { words } from "./words";
 
 export interface DetailsHandle {
@@ -57,8 +58,8 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
   }
   const { task, projects, projectLines, form } = details;
 
-  const set = (key: keyof TaskFields, value: string | number) => {
-    void type((now) => now && { ...now, [key]: value }, send({ tag: "Details", value0: { tag: "Field", key, value: String(value) } }));
+  const set = (field: FormField, value: string | number) => {
+    void type((now) => now && holding(now, field, value), send({ tag: "Details", value0: { tag: "Field", key: field.key, value: String(value) } }));
   };
 
   // Each field as the core describes it. The title is one line, so Enter saves; the project
@@ -66,7 +67,8 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
   // level of its own in ARIA, so one says the core's level in its name where it changes, after
   // the title, as the desktop apps' rows do; it is indented to be seen.
   const control = (field: FormField) => {
-    const key = field.key as keyof TaskFields;
+    const key = field.key;
+    const value = held(fields, field);
     const help = field.hint && (
       <Text slot="description" className="quiet">
         {field.hint}
@@ -88,7 +90,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
               said: option.title,
             }));
       return (
-        <Select key={field.key} className="field" value={fields[key]} onChange={(chosen) => set(key, key === "priority" ? Number(chosen) : String(chosen))}>
+        <Select key={field.key} className="field" value={value as string | number} onChange={(chosen) => set(field, key === "priority" ? Number(chosen) : String(chosen))}>
           <Label>{field.label}</Label>
           <Button>
             <SelectValue />
@@ -111,9 +113,14 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
         </Select>
       );
     }
+    if (field.syntax != null) {
+      return (
+        <CompletingField key={field.key} label={field.label} value={String(value)} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
+      );
+    }
     const multiline = field.kind === FieldKind.Lines;
     return (
-      <TextField key={field.key} className="field" value={String(fields[key])} onChange={(text) => set(key, text)}>
+      <TextField key={field.key} className="field" value={String(value)} onChange={(text) => set(field, text)}>
         <Label>{field.label}</Label>
         {multiline ? (
           <TextArea rows={4} placeholder={field.example || undefined} />

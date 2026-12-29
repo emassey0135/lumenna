@@ -36,7 +36,7 @@ use lumenna_core::suggest;
 use lumenna_core::time::{DateSpec, DueSpec, RecurrenceSpec};
 
 use crate::date::parse_when;
-use crate::words::{Word, minutes_of, position, priority_of, sigil_name, words};
+use crate::words::{Word, field_at, minutes_of, position, priority_of, sigil_name, words};
 
 /// Something recognised, and where it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +63,8 @@ pub struct Known {
     pub labels: Vec<String>,
     /// Section names, of every project.
     pub sections: Vec<String>,
+    /// The person's own fields in use, on anything: each name with what it has said.
+    pub fields: Vec<(String, Vec<String>)>,
 }
 
 impl Known {
@@ -88,6 +90,7 @@ impl Known {
                 .filter(|s| s.deleted_at.is_none())
                 .map(|s| s.name.clone())
                 .collect(),
+            fields: snapshot.field_names(),
         }
     }
 }
@@ -122,6 +125,10 @@ pub struct QuickAdd {
     pub someday: Option<Spanned<()>>,
     /// `by friday`: the day it must be done by, unresolved.
     pub deadline: Option<Spanned<DateSpec>>,
+    /// `client=Acme`: fields of the person's own, each name with what it says.
+    pub fields: Vec<Spanned<(String, String)>>,
+    /// A `word=…` naming no field in use, or a field given nothing, left in the title.
+    pub not_fields: Vec<Spanned<String>>,
     /// Phrases that looked like they were going somewhere and were not understood.
     pub unparsed: Vec<Spanned<String>>,
     /// A `#` or `@` with no name after it, left in the title.
@@ -145,6 +152,23 @@ pub fn parse_quick_add(input: &str, known: &Known) -> QuickAdd {
 
     while index < tokens.len() {
         let word = &tokens[index];
+
+        // `client=Acme`: a field, when the name is one in use or is quoted; otherwise a word of
+        // the title, said, since a title may hold an `=` of its own.
+        if let Some(field) = field_at(input, word.start, &known.fields, false) {
+            let used = tokens[index..].iter().take_while(|w| w.start < field.end).count();
+            let already = out.fields.iter().any(|f| lumenna_core::custom::folded(&f.value.0) == lumenna_core::custom::folded(&field.name));
+            if !(field.known || field.quoted) || field.text.trim().is_empty() {
+                out.not_fields.push(spanned_text(input, word.start, field.end));
+            } else if already {
+                out.duplicates.push(spanned_text(input, word.start, field.end));
+            } else {
+                consumed.push((word.start, field.end));
+                out.fields.push(Spanned { value: (field.name, field.text), start: word.start, end: field.end });
+            }
+            index += used;
+            continue;
+        }
 
         // A `#` or `@` alone names nothing: it stays in the title, and is said, rather than
         // being read as a project or label called nothing.
@@ -439,6 +463,10 @@ pub struct Preview {
     pub label_names: Vec<String>,
     /// Labels that would be created on confirmation.
     pub new_labels: Vec<String>,
+    /// The person's own fields, each name as those in use spell it.
+    pub fields: lumenna_core::custom::CustomFields,
+    /// The names among them not in use until now.
+    pub new_fields: Vec<String>,
     /// The priority, defaulting to none.
     pub priority: Priority,
     /// The estimate in minutes, if one was given.
@@ -530,6 +558,10 @@ impl Preview {
         }
         if let Some(minutes) = self.sitting_mins {
             parts.push(format!("in sittings of {}", minutes_words(minutes)));
+        }
+        for field in self.fields.iter() {
+            let new = if self.new_fields.contains(&field.name) { "new field " } else { "" };
+            parts.push(format!("{new}{} {}", field.name, field.text));
         }
         for name in &self.new_labels {
             parts.push(format!("new label {name}"));
@@ -659,6 +691,41 @@ impl QuickAdd {
             }
         }
 
+        let mut fields = lumenna_core::custom::CustomFields::default();
+        let mut new_fields: Vec<String> = Vec::new();
+        let in_use: Vec<String> = if self.fields.is_empty() { Vec::new() } else { snapshot.field_names().into_iter().map(|(name, _)| name).collect() };
+        for spanned in &self.fields {
+            let (name, text) = &spanned.value;
+            let at = position(&self.input, spanned.start);
+            let mut say = |severity, message| diagnostics.push(Diagnostic { severity, start: spanned.start, end: spanned.end, message });
+            let name = match in_use.iter().find(|other| lumenna_core::custom::folded(other) == lumenna_core::custom::folded(name)) {
+                Some(spelled) => spelled.clone(),
+                None => {
+                    // The readback says it is new; what it may have been meant for is said here.
+                    if let Some(near) = suggest::nearest(name, in_use.iter().map(String::as_str)) {
+                        say(Severity::Notice, format!("new field '{name}' at position {at}; did you mean '{near}'?"));
+                    }
+                    new_fields.push(name.clone());
+                    name.clone()
+                }
+            };
+            match lumenna_core::custom::read_text(text) {
+                Ok(text) => fields.set(&name, text),
+                Err(why) => say(Severity::Error, format!("{why}, at position {at}")),
+            }
+        }
+        for spanned in &self.not_fields {
+            let at = position(&self.input, spanned.start);
+            let (name, text) = spanned.value.split_once('=').unwrap_or((&spanned.value, ""));
+            let name = name.trim_matches('"');
+            let message = if text.trim_matches('"').trim().is_empty() {
+                format!("'{}' at position {at} says nothing after the =; it stayed in the title", spanned.value)
+            } else {
+                format!("'{}' at position {at} names no field in use; it stayed in the title. Write \"{name}\"= to make one", spanned.value)
+            };
+            diagnostics.push(Diagnostic { severity: Severity::Notice, start: spanned.start, end: spanned.end, message });
+        }
+
         let mut due_phrase = None;
         let mut repetition = None;
         let due = self.due.as_ref().and_then(|spanned| {
@@ -768,6 +835,8 @@ impl QuickAdd {
             labels,
             label_names,
             new_labels,
+            fields,
+            new_fields,
             priority: self.priority.as_ref().map_or(Priority::P4, |p| p.value),
             estimate_mins: self.estimate_mins.as_ref().map(|e| e.value),
             sitting_mins: self.sitting_mins.as_ref().map(|e| e.value),

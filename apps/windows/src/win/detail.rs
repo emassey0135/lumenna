@@ -18,8 +18,9 @@ use lumenna_app::details::DetailsEvent;
 use lumenna_app::lines::Lines;
 use lumenna_app::{ActingOn, DetailsView, ViewModel};
 use lumenna_ffi::ShellEvent;
+use lumenna_records::custom::ANOTHER;
 use lumenna_records::fields::DetailsWords;
-use lumenna_records::{ActionKind, Choice, Offered, TaskDetail, priorities, task_form};
+use lumenna_records::{ActionKind, Choice, FormField, Offered, Syntax, TaskDetail, priorities, task_form};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{WC_BUTTONW, WC_COMBOBOXW, WC_EDITW, WC_LISTBOXW, WC_STATICW};
@@ -34,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::HSTRING;
 
-use super::{a11y, dark};
+use super::{a11y, completion, dark};
 use super::app::App;
 use super::controls::{self, rect};
 use super::view::Metrics;
@@ -57,6 +58,7 @@ const DEADLINE: u16 = 312;
 const ENERGY: u16 = 313;
 const SECTION: u16 = 314;
 const EMOJI: u16 = 315;
+const ANOTHER_FIELD: u16 = 316;
 
 /// Where a field sits: across the pane, or in one of its two columns.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,6 +99,10 @@ pub struct Detail {
     labels: HWND,
     emoji: HWND,
     notes: HWND,
+    /// The line that adds a field of the person's own.
+    another: HWND,
+    /// Those the task has, a line each before it, as the app's form has them now.
+    own: RefCell<Vec<(FormField, Field)>>,
     waits: HWND,
     /// Wait for Another Task and Stop Waiting for the Selected Task, under the list of what it
     /// waits for.
@@ -187,6 +193,9 @@ impl Detail {
         let multiline = (ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0;
         let (label, hint) = named("notes", 'N');
         let notes = field(&label, WC_EDITW, multiline, NOTES, Column::Full, 4, &hint);
+        // Every letter of "Another field" is another field's or a menu's.
+        let (label, hint) = named(ANOTHER, '\0');
+        let another = field(&label, WC_EDITW, line, ANOTHER_FIELD, Column::Full, 1, &hint);
         let waits_style = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_VSCROLL.0;
         let waits = field(&format!("{}:", devices::marked(&words.waits, 'W', '&')), WC_LISTBOXW, waits_style, WAITS, Column::Full, 3, &words.waits_hint);
         let button = |text: &str| controls::create(pane, WC_BUTTONW, text, BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, 0);
@@ -200,11 +209,13 @@ impl Detail {
         let more = button(&format!("{}...", devices::marked(&words.actions, 'A', '&')));
 
         // An example of what each line takes, greyed while it is empty.
-        for (key, edit) in [("title", title), ("due", due), ("start", start), ("deadline", deadline), ("repeat", repeat), ("estimate", estimate), ("sittings", sittings), ("labels", labels)] {
+        for (key, edit) in [("title", title), ("due", due), ("start", start), ("deadline", deadline), ("repeat", repeat), ("estimate", estimate), ("sittings", sittings), ("labels", labels), (ANOTHER, another)] {
             if let Some(field) = form.iter().find(|f| f.key == key) {
                 controls::cue(edit, &field.example);
             }
         }
+        // The names in use, and what each has said, are offered as it is typed.
+        completion::attach(another, Syntax::Field);
         for choice in priorities() {
             let text = HSTRING::from(choice.title);
             controls::send(priority, CB_ADDSTRING, 0, text.as_ptr() as isize);
@@ -237,6 +248,8 @@ impl Detail {
             labels,
             emoji,
             notes,
+            another,
+            own: RefCell::default(),
             waits,
             add_wait,
             stop_wait,
@@ -267,6 +280,10 @@ impl Detail {
 
     fn show_fields(&self, visible: bool) {
         controls::show(self.placeholder, !visible);
+        for (_, field) in self.own.borrow().iter() {
+            controls::show(field.label, visible);
+            controls::show(field.control, visible);
+        }
         for field in &self.fields {
             let visible = visible && self.offers(field);
             controls::show(field.label, visible);
@@ -282,6 +299,51 @@ impl Detail {
     /// form has it.
     fn offers(&self, field: &Field) -> bool {
         field.control != self.section || self.sections.borrow().is_some()
+    }
+
+    /// The person's own fields as the app's form has them, made again only when they are others;
+    /// focus on one that goes moves to the line that adds one, which outlasts them.
+    fn draw_own(&self, form: &[FormField]) {
+        if let Some(another) = form.iter().find(|field| field.key == ANOTHER) {
+            a11y::set_description(self.another, &another.hint);
+        }
+        let now: Vec<&FormField> = form.iter().filter(|field| field.key.starts_with("field:")).collect();
+        let same = {
+            let had = self.own.borrow();
+            had.len() == now.len() && had.iter().zip(&now).all(|((field, _), now)| field.key == now.key && field.label == now.label)
+        };
+        if same {
+            return;
+        }
+        let old: Vec<(FormField, Field)> = self.own.borrow_mut().drain(..).collect();
+        if old.iter().any(|(_, field)| field.control == controls::focused()) {
+            controls::focus(self.another);
+        }
+        for window in old.iter().flat_map(|(_, field)| [field.label, field.control]) {
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+        }
+        let font = controls::send(self.save, WM_GETFONT, 0, 0);
+        let mut after = self.notes;
+        let mut made = Vec::new();
+        for field in now {
+            let label = controls::create(self.pane, WC_STATICW, &format!("{}:", devices::marked(&field.label, '\0', '&')), 0, 0, 0);
+            let control = controls::create(self.pane, WC_EDITW, "", ES_AUTOHSCROLL as u32 | WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, 0);
+            a11y::set_description(control, &field.hint);
+            // In Tab's order after the notes, each with the label that names it just before it.
+            for window in [label, control] {
+                controls::send(window, WM_SETFONT, font as usize, 0);
+                unsafe {
+                    let _ = SetWindowPos(window, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+                after = window;
+            }
+            made.push((field.clone(), Field { label, control, column: Column::Full, lines: 1 }));
+        }
+        *self.own.borrow_mut() = made;
+        dark::controls_in(self.pane);
+        self.lay_out_again();
     }
 
     /// The buttons after Save: the task's primary actions as it offers them now, made again
@@ -345,7 +407,7 @@ impl Detail {
         let Some(details) = &view.details else {
             // Never hide the control that has focus: focus would go nowhere, and the task stays
             // shown, as it was, until focus leaves.
-            if self.fields.iter().any(|f| f.control == controls::focused()) {
+            if self.typed().iter().any(|(control, _)| *control == controls::focused()) || self.fields.iter().any(|f| f.control == controls::focused()) {
                 return false;
             }
             if self.shown.replace(None).is_some() {
@@ -374,9 +436,10 @@ impl Detail {
     fn fill(&self, details: &DetailsView, lines: &Lines, still: bool) -> bool {
         let mut held = false;
         let task = &details.task;
+        self.draw_own(&details.form);
         for (control, key) in self.typed() {
             // An edit control's lines end in CR LF.
-            let value = details.value(key).replace("\r\n", "\n").replace('\n', "\r\n");
+            let value = details.value(&key).replace("\r\n", "\n").replace('\n', "\r\n");
             held |= controls::write_typed(control, &value, still);
         }
         choose(self.priority, priorities().iter().position(|p| p.id == details.value("priority")));
@@ -471,8 +534,8 @@ impl Detail {
     }
 
     /// The fields typed into, each with its key in the core's form.
-    fn typed(&self) -> [(HWND, &'static str); 10] {
-        [
+    fn typed(&self) -> Vec<(HWND, String)> {
+        let lines = [
             (self.title, "title"),
             (self.due, "due"),
             (self.start, "start"),
@@ -483,7 +546,11 @@ impl Detail {
             (self.labels, "labels"),
             (self.emoji, "emoji"),
             (self.notes, "notes"),
-        ]
+            (self.another, ANOTHER),
+        ];
+        let own = self.own.borrow();
+        let own = own.iter().map(|(field, line)| (line.control, field.key.clone()));
+        lines.into_iter().map(|(control, key)| (control, key.to_owned())).chain(own).collect()
     }
 
     /// Has the details keep the task they show through what is about to be done to it here, which
@@ -506,10 +573,10 @@ impl Detail {
     pub fn command(&self, app: &App, control: HWND, _id: u16, code: u16) -> bool {
         let code = u32::from(code);
         // Typing and choosing, as it happens: the app keeps it until it is saved.
-        if let Some((_, key)) = self.typed().iter().find(|(edit, _)| *edit == control) {
+        if let Some((_, key)) = self.typed().into_iter().find(|(edit, _)| *edit == control) {
             if code == EN_CHANGE && !self.filling.get() {
                 let value = controls::text(control).replace("\r\n", "\n");
-                app.crux.send(ShellEvent::Details(DetailsEvent::Field { key: (*key).to_owned(), value }));
+                app.crux.send(ShellEvent::Details(DetailsEvent::Field { key, value }));
             }
             return true;
         }
@@ -592,7 +659,11 @@ impl Detail {
         let inner = width - 2 * gap;
         let half = (inner - gap) / 2;
         let mut y = gap - up;
-        for field in self.fields.iter().filter(|field| self.offers(field)) {
+        let own = self.own.borrow();
+        // The person's own before the line that adds one, as the app's form has them.
+        let fields = self.fields.iter().filter(|field| self.offers(field));
+        let fields = fields.flat_map(|field| own.iter().map(|(_, own)| own).filter(move |_| field.control == self.another).chain(std::iter::once(field)));
+        for field in fields {
             let (x, w) = match field.column {
                 Column::Full => (gap, inner),
                 Column::Left => (gap, half),

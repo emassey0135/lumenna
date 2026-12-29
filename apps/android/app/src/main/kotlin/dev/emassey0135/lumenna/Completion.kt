@@ -1,6 +1,7 @@
 package dev.emassey0135.lumenna
 
 import dev.emassey0135.lumenna.app.Candidate
+import dev.emassey0135.lumenna.app.FormField
 import dev.emassey0135.lumenna.app.Syntax
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -43,6 +44,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+
+/**
+ * A form's [field] written in a syntax that completes: a block's Tasks from, adding a field of one's
+ * own. It keeps its own cursor, taking the app's text only when it differs.
+ */
+@Composable
+fun CompletingFormField(core: Core, field: FormField, value: String, onSubmit: () -> Unit = {}, changed: (String) -> Unit) = androidx.compose.runtime.key(field.key) {
+    val whole = TextFieldValue(value, TextRange(value.length))
+    var typing by remember { mutableStateOf(whole) }
+    if (typing.text != value) typing = whole
+    CompletingField(
+        core = core, syntax = field.syntax ?: Syntax.FILTER, label = field.label, example = field.example, value = typing,
+        onValueChange = { typing = it; changed(it.text) }, onSubmit = onSubmit, hint = field.hint.ifEmpty { null },
+    )
+}
 
 /**
  * A line in the quick-add or filter language, with what could go at the cursor offered two

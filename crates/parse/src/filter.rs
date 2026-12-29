@@ -28,7 +28,7 @@ use lumenna_core::time::DateSpec;
 
 use crate::date::parse_date;
 use crate::quickadd::Known;
-use crate::words::{Word, position, priority_of, quoted_from, sigil_name, words};
+use crate::words::{Word, field_at, position, priority_of, quoted_from, sigil_name, words};
 
 /// What could have appeared at the position where parsing stopped.
 ///
@@ -180,6 +180,9 @@ pub fn parse_query(input: &str, known: &Known) -> Result<(Expr, Option<Sort>), P
     Ok((parse_filter(&input[..word.start], known)?, Some(sort)))
 }
 
+/// The words a filter follows with a colon.
+const KEYS: &[&str] = &["due", "starts", "deadline", "assigned", "energy", "search", "sort"];
+
 struct Cursor<'a> {
     input: &'a str,
     tokens: &'a [Word],
@@ -287,6 +290,10 @@ impl<'a> Cursor<'a> {
         };
         let word = word.clone();
 
+        // Before the keys: a field of the person's own may be called what one is.
+        if let Some(field) = self.field(&word)? {
+            return Ok(field);
+        }
         if word.lower.starts_with("##") {
             let name = self.sigil_name(&self.known.projects, Expected::Project)?;
             return Ok(Expr::Predicate(Predicate::Project {
@@ -389,6 +396,24 @@ impl<'a> Cursor<'a> {
             ),
             vec![Expected::Project, Expected::Label, Expected::Priority, Expected::Keyword],
         ))
+    }
+
+    /// `client=acme`, a field of the person's own, `*` standing for anything.
+    fn field(&mut self, word: &Word) -> Result<Option<Expr>, ParseError> {
+        let Some(field) = field_at(self.input, word.start, &self.known.fields, true) else { return Ok(None) };
+        // `due=friday` is the due date mistyped, unless there is such a field.
+        let key = KEYS.contains(&field.name.to_lowercase().as_str()) && !field.known && !field.quoted;
+        let refused = match (key, field.text.trim().is_empty()) {
+            (true, _) => Some((format!("'{}' takes a colon: {}:", field.name, field.name), Expected::Keyword)),
+            (_, true) => Some((format!("'{}=' needs what it says after it, or * for anything", field.name), Expected::Text)),
+            _ => None,
+        };
+        if let Some((why, expected)) = refused {
+            let message = format!("at position {}, {why}", position(self.input, word.start));
+            return Err(ParseError { start: word.start, end: field.end, message, expected: vec![expected] });
+        }
+        self.at += self.tokens[self.at..].iter().take_while(|w| w.start < field.end).count();
+        Ok(Some(Expr::Predicate(Predicate::Field { name: field.name, text: field.text.trim().to_owned() })))
     }
 
     /// A condition on a date, `key` naming which: the due date, the start or the deadline.

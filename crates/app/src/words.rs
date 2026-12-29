@@ -744,6 +744,7 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::Energy => "Energy",
         K::CheckIn => lumenna_records::energy::CHECK_IN,
         K::Emoji => "Emoji",
+        K::Fields => "Fields",
         K::OpenPlace => "Open in Maps",
         K::Join => "Join Meeting",
     };
@@ -763,7 +764,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone, K::ErasePermanently,
         K::EraseEverythingDeleted, K::ShowDay, K::MarkReviewed, K::ReviewEvery, K::Reconsider, K::OpenProject,
         K::Energy, K::CheckIn,
-        K::Emoji, K::OpenPlace, K::Join,
+        K::Emoji, K::Fields, K::OpenPlace, K::Join,
     ]
 };
 

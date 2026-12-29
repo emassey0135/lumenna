@@ -311,6 +311,18 @@ crosses the FFI.
   and the Today widget's `GlancePart::Energy`), whose answered low opens Replan from Now where it
   has something to lighten. Its daily reminder is `kind` `day` with `DueReminder::low` (I'm Low
   Today, `Device::check_in_energy`), opened as the `energy-today` launch. A platform words none of it.
+- **A field of the person's own is text the planner never reads** (`core::custom`,
+  `records::custom`): a task, a block or a project has as many as they give it, each a name and a
+  line of text, for what Lumenna only keeps, shows, finds and filters by; what it acts on is a field
+  of its own in the model. `client=Acme` everywhere: quick add (a name not in use yet only in
+  quotation marks, `"Client"=Acme`, or it stays in the title and a notice says why), the filter
+  language (`client=*` for any), an edit's `fields` (each a line, nothing after the `=` taking it
+  off), the forms, `lum`'s `--field`. A name is one however it is cased, spelled as most spell it.
+  The task and block forms list a line for each, keyed `field:<name>`, labelled with the name as
+  typed, then the one that adds another (`another_field`, `Syntax::Field`, which completes): a
+  shell that lays its form out by hand draws them between its own fields and that line, and holds
+  no list of them. A project's are its Fields action, a pick then what it says. No row says one;
+  the details do, and `task_field_value` reads one.
 - **The time report is a place** (`Place::Report`, `records::report`, `lum report`, the
   assistants' `report`): headings By Week, By Project and By Label over their sums, each row
   "<what>, <logged>, <estimated>", read as any listing is.

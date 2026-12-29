@@ -43,6 +43,7 @@ fn full_task(project: ProjectId) -> Task {
     task.sitting_mins = Some(45);
     task.energy = Some(lumenna_core::energy::Energy::Low);
     task.emoji = Some("🇬🇧".to_owned());
+    task.custom.set("Invoice number", Some("12=a".to_owned()));
     task.start = Some(lumenna_core::model::Start::Someday);
     task.deadline = Some(date(2026, 9, 11));
     task.external = Some(ExternalRef {
@@ -181,6 +182,7 @@ fn every_block_record_round_trips() {
         hours: Some(lumenna_core::energy::Hours::Worst),
         timezone: Some(TzName::new("Europe/London")),
         emoji: Some("🧠".to_owned()),
+        custom: [lumenna_core::custom::Field { name: "Client".to_owned(), text: "Acme".to_owned() }].into_iter().collect(),
         days: Some(2),
         day_mins: Some(120),
         location: Some("Library".to_owned()),

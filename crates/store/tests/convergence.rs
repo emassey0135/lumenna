@@ -47,6 +47,8 @@ enum Op {
     /// A start that is a day or Someday, and a deadline, put off and cleared on several devices:
     /// one field each, which must merge to one value on every replica.
     PutOff(usize, u8),
+    /// A field of the person's own, one of two names however it is cased, given and taken off.
+    Field(usize, u8),
 }
 
 fn op_strategy() -> impl Strategy<Value = Op> {
@@ -60,7 +62,8 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         i.clone().prop_map(Op::Note),
         (i.clone(), 1u8..5).prop_map(|(a, b)| Op::Priority(a, b)),
         i.clone().prop_map(Op::ToggleTrash),
-        (i, 0u8..4).prop_map(|(a, b)| Op::PutOff(a, b)),
+        (i.clone(), 0u8..4).prop_map(|(a, b)| Op::PutOff(a, b)),
+        (i, 0u8..5).prop_map(|(a, b)| Op::Field(a, b)),
     ]
 }
 
@@ -111,7 +114,8 @@ fn apply(docs: &mut Documents, cast: &Cast, op: Op, replica: usize, step: usize)
         | Op::Note(i)
         | Op::Priority(i, _)
         | Op::ToggleTrash(i)
-        | Op::PutOff(i, _) => i,
+        | Op::PutOff(i, _)
+        | Op::Field(i, _) => i,
     }) else {
         return;
     };
@@ -151,6 +155,10 @@ fn apply(docs: &mut Documents, cast: &Cast, op: Op, replica: usize, step: usize)
                 2 => after.deadline = Some(day),
                 _ => (after.start, after.deadline) = (None, None),
             }
+        }
+        Op::Field(_, how) => {
+            let name = ["Client", "client", "Budget", "CLIENT", "budget"][usize::from(how)];
+            after.custom.set(name, (how < 3).then(|| format!("{replica}:{step}")));
         }
         Op::ToggleTrash(_) => {
             after.deleted_at = if after.deleted_at.is_some() { None } else { Some(time::now()) };
@@ -453,6 +461,37 @@ fn edits_to_different_fields_of_one_occurrence_both_survive() {
     assert_eq!(change.duration_mins, Some(45));
     assert_eq!(change.start_time, Some(time(10, 0, 0, 0)));
     assert_eq!(change.title.as_deref(), Some("Review"));
+}
+
+#[test]
+fn fields_two_devices_add_to_one_record_are_all_kept_and_one_of_a_name_is_one() {
+    let (mut alice, cast) = genesis();
+    let mut bob = alice.fork();
+    let give = |docs: &mut Documents, name: &str, text: Option<&str>| {
+        let before = docs.snapshot().0.tasks[&cast.tasks[0]].clone();
+        let mut after = before.clone();
+        after.custom.set(name, text.map(str::to_owned));
+        docs.put_task(&after, Some(&before)).unwrap();
+    };
+    give(&mut alice, "Client", Some("Acme"));
+    give(&mut alice, "Budget", Some("500"));
+    give(&mut bob, "client", Some("Beta"));
+    give(&mut bob, "Invoice number", Some("12=b"));
+    alice.merge(&mut bob).unwrap();
+    bob.merge(&mut alice).unwrap();
+    let fields = |docs: &Documents| docs.snapshot().0.tasks[&cast.tasks[0]].custom.clone();
+    let names: Vec<String> = fields(&alice).iter().map(|f| f.name.to_lowercase()).collect();
+    assert_eq!(names, ["budget", "client", "invoice number"], "both devices' fields, one Client");
+    assert_eq!(fields(&alice), fields(&bob));
+    let client = fields(&alice).get("CLIENT").cloned().unwrap();
+    assert!([("Client", "Acme"), ("client", "Beta")].contains(&(client.name.as_str(), client.text.as_str())), "one device's, whole: {client:?}");
+
+    // Taken off on one device while the other gives another: the one goes, the other comes.
+    give(&mut alice, "client", None);
+    give(&mut bob, "Budget", Some("600"));
+    alice.merge(&mut bob).unwrap();
+    assert_eq!(fields(&alice).get("client"), None);
+    assert_eq!(fields(&alice).get("budget").unwrap().text, "600");
 }
 
 #[test]

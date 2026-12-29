@@ -21,6 +21,8 @@ pub struct Project {
     /// One emoji drawn beside its name, chosen to be seen and never said or brailled
     /// ([`crate::emoji`]).
     pub emoji: Option<String>,
+    /// The person's own fields ([`crate::custom`]).
+    pub custom: crate::custom::CustomFields,
     /// Position among siblings.
     pub order: OrderKey,
     /// Archived projects keep their tasks but leave the active views.
@@ -75,6 +77,7 @@ impl Project {
             parent_id: None,
             color: None,
             emoji: None,
+            custom: crate::custom::CustomFields::default(),
             order,
             archived: false,
             is_inbox: false,

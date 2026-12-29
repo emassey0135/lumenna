@@ -197,6 +197,18 @@ struct TaskDetailView: View {
             } header: {
                 FormParts.heading(words["notes"].label)
             }
+            // The person's own fields, a line each, then the one that adds another.
+            Section {
+                ForEach(model.form.filter { $0.key.hasPrefix("field:") }, id: \.key) { field in
+                    namedField(field, text: model.binding(field.key))
+                }
+                if let field = model.form.first(where: { $0.key == "another_field" }) {
+                    CompletedField(core: model.core, field: field, text: model.binding(field.key))
+                }
+            } footer: {
+                FormParts.caption(words["another_field"].hint)
+            }
+            .autocorrectionDisabled()
             // What the details list besides the fields, the app's lines in its words: the state,
             // the rule it repeats by, what it waits for, and its past, on its own screen only.
             Section {

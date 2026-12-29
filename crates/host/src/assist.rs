@@ -79,6 +79,16 @@ impl Given {
         }
     }
 
+    /// Fields of the person's own, each a line: one alone may come as words.
+    fn fields(&mut self) -> Result<Option<Vec<String>>> {
+        match self.take("fields") {
+            None => Ok(None),
+            Some(ArgumentValue::Texts(lines)) => Ok(Some(lines)),
+            Some(ArgumentValue::Text(line)) => Ok(Some(line.lines().map(ToOwned::to_owned).collect())),
+            Some(_) => Err(self.wrong("fields", "fields, such as Client=Acme")),
+        }
+    }
+
     fn wrong(&self, name: &str, what: &str) -> LumennaError {
         LumennaError::new(format!("{}'s {name} takes {what}", self.id))
     }
@@ -157,6 +167,7 @@ impl Lumenna {
                     deadline: given.text("deadline")?,
                     energy: given.text("energy")?,
                     emoji: given.text("emoji")?,
+                    fields: given.fields()?,
                 };
                 Assisted::Change(self.edit_task(&task, edit)?)
             }
@@ -196,7 +207,8 @@ impl Lumenna {
             "edit_project" => {
                 let project = given.required("project")?;
                 let (name, colour, emoji) = (given.text("name")?, given.text("colour")?, given.text("emoji")?);
-                Assisted::Change(self.edit_project(&project, name.as_deref(), colour.as_deref(), emoji.as_deref())?)
+                let fields = given.fields()?;
+                Assisted::Change(self.edit_project(&project, name.as_deref(), colour.as_deref(), emoji.as_deref(), fields.as_deref())?)
             }
             "edit_block" => {
                 let block = given.required("block")?;
@@ -210,6 +222,7 @@ impl Lumenna {
                     link: given.text("link")?,
                     colour: given.text("colour")?,
                     emoji: given.text("emoji")?,
+                    fields: given.fields()?,
                     ..BlockEdit::default()
                 };
                 let (date, every_day) = (given.said("date")?, given.flag("every_day")?);
@@ -218,7 +231,7 @@ impl Lumenna {
                 }
                 // Which days a repeating block's change is for is asked, never guessed; the rest
                 // can only be every day's.
-                let every_days = BlockEdit { days: edit.days, colour: edit.colour.clone(), emoji: edit.emoji.clone(), ..BlockEdit::default() };
+                let every_days = BlockEdit { days: edit.days, colour: edit.colour.clone(), emoji: edit.emoji.clone(), fields: edit.fields.clone(), ..BlockEdit::default() };
                 let asks = date.is_some() || edit != every_days;
                 let scope = if asks { self.block_scope(&block, date, every_day, "date, or every_day")? } else { BlockScope::Series };
                 Assisted::Change(self.edit_block(&block, edit, scope)?)
@@ -391,6 +404,31 @@ mod tests {
         lumenna.undo().unwrap();
         assert_eq!(row("Job").unwrap().emoji.as_deref(), Some("💼"));
         assert!(row("Office").is_none());
+    }
+
+    #[test]
+    fn a_task_a_project_and_a_block_are_given_fields_of_the_persons_own() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        lumenna.add_project("Work", None).unwrap();
+        let task = lumenna.add_task("Call them").unwrap().task.unwrap().id;
+        let block = lumenna.add_block(crate::NewBlock { title: "Gym".to_owned(), at: "9am".to_owned(), minutes: 60, kind: "work".to_owned(), repeat: Some("every day".to_owned()), ..Default::default() }).unwrap();
+        let block = block.affected.blocks[0].clone();
+        let fields = |lines: &[&str]| Argument { name: "fields".to_owned(), value: ArgumentValue::Texts(lines.iter().map(|l| (*l).to_owned()).collect()) };
+        let given = lumenna.assist("edit_task", vec![text("id", &task), fields(&["Client=Acme, of Leeds", "Invoice number=12"])]).unwrap();
+        assert_eq!(given.announcement(), "Edited Call them");
+        // Every day's, so it is not asked which.
+        assert_eq!(lumenna.assist("edit_block", vec![text("block", &block), fields(&["client=Beta"])]).unwrap().announcement(), "Set Client to Beta on block Gym");
+        assert_eq!(lumenna.assist("edit_project", vec![text("project", "Work"), text("fields", "Client=Gamma")]).unwrap().announcement(), "Set Client to Gamma on project Work");
+        assert_eq!(lumenna.assist("edit_task", vec![text("id", &task), fields(&["Invoice number="])]).unwrap().announcement(), "Took Invoice number off Call them");
+        let shown = |fields: Vec<lumenna_records::CustomField>| fields.into_iter().map(|f| format!("{}={}", f.name, f.text)).collect::<Vec<_>>();
+        assert_eq!(shown(lumenna.show_task(&task).unwrap().task.fields), ["Client=Acme, of Leeds"]);
+        assert_eq!(shown(lumenna.show_block(&block).unwrap().fields), ["Client=Beta"]);
+        assert_eq!(shown(lumenna.list_projects().unwrap().rows.into_iter().find(|r| r.title == "Work").unwrap().fields), ["Client=Gamma"]);
+        assert_eq!(lumenna.list_tasks("client=acme*").unwrap().rows.len(), 1);
+        for wrong in ["Client", "=x", "#a=b"] {
+            assert!(lumenna.assist("edit_task", vec![text("id", &task), fields(&[wrong])]).is_err(), "{wrong}");
+        }
     }
 
     #[test]

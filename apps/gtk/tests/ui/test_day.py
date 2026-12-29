@@ -253,6 +253,13 @@ class DayTest(unittest.TestCase):
         self.session.press("Alt+o", wait=1)
         self.assertEqual(self.session.focus(), "[text] 'Emoji'")
 
+    def test_a_blocks_own_field_is_a_line_of_its_form(self):
+        self.session.lum("block", "edit", self.block, "--field", "Trainer=Sam")
+        self.session.press("Shift", wait=1.5)
+        self.edit_block()
+        self.assertEqual(Atspi.Text.get_text(self.session.find("text", "Trainer"), 0, -1), "Sam")
+        self.assertTrue(self.session.find("text", "Another field"))
+
     def test_delete_on_a_sitting_takes_it_out_of_the_block(self):
         self.session.press("Down", "Delete")
         self.assertIn("nothing assigned", self.session.focus())

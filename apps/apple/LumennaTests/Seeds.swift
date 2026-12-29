@@ -9,7 +9,7 @@ func newBlock(title: String, at: String, minutes: UInt32, date: String?, kind: S
         title: title, at: at, minutes: minutes, days: nil, dayMinutes: nil, location: nil, travelMinutes: nil, link: nil,
         date: date, kind: kind, repeat: repeating, notes: nil, acceptsTasks: nil,
         countsCapacity: nil, anchored: nil, minMinutes: nil, taskFilter: nil, until: nil, colour: nil, hours: nil,
-        emoji: emoji
+        emoji: emoji, fields: nil
     )
 }
 

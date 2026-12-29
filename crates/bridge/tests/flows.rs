@@ -3164,6 +3164,132 @@ fn an_emoji_typed_in_the_task_form_is_drawn_on_its_row_and_said_in_no_line() {
     assert!(!details.field_lines.iter().any(|line| line.contains('🪴')), "the details read aloud leave it out: {:?}", details.field_lines);
 }
 
+/// Presses the task form's Save.
+fn save_task_form(app: &mut App) -> Vec<Shell> {
+    let save = control(&task_form_now(app), "save");
+    work(app, &save, "", ControlMove::Pressed)
+}
+
+/// Sets the open dialog's control `key`, or presses it given nothing.
+fn work_open(app: &mut App, key: &str, value: &str) -> Vec<Shell> {
+    let found = control(&open_dialog(app), key);
+    work(app, &found, value, if value.is_empty() { ControlMove::Pressed } else { ControlMove::Set })
+}
+
+/// The task form of the task in hand.
+fn task_form_now(app: &App) -> lumenna_app::dialog::DialogShown {
+    let view = app.view();
+    lumenna_app::dialog::task_form(&view, &lumenna_app::lines::lines(&view, &PlainClock)).expect("the task in hand")
+}
+
+#[test]
+fn a_field_of_ones_own_added_in_the_task_form_is_a_line_of_it_and_goes_when_emptied() {
+    let mut app = App::new();
+    app.add("Send the bill");
+    let another = control(&task_form_now(&app), "field:another_field");
+    assert_eq!((another.kind, another.label.as_str(), another.example.as_str()), (ControlType::Line, "Another field", "Client=Acme"));
+    assert_eq!(another.syntax, Some(lumenna_records::Syntax::Field), "the names in use are offered as it is typed");
+    work(&mut app, &another, "Client", ControlMove::Typed { cursor: 6 });
+    let shell = save_task_form(&mut app);
+    assert!(said(&shell).iter().any(|s| s.contains("'Client' is not a field: write its name, an equals sign")), "{shell:?}");
+    work(&mut app, &another, "Client = Acme Corp, of Leeds", ControlMove::Typed { cursor: 28 });
+    let shell = save_task_form(&mut app);
+    assert!(said(&shell).iter().any(|s| s.contains("Set Client to Acme Corp, of Leeds on Send the bill")), "{shell:?}");
+
+    let form = task_form_now(&app);
+    let client = control(&form, "field:field:client");
+    assert_eq!((client.label.as_str(), client.value.as_str()), ("Client", "Acme Corp, of Leeds"));
+    assert_eq!(control(&form, "field:another_field").value, "", "taken in");
+    let details = app.view().details.unwrap();
+    assert!(details.field_lines.contains(&"Client: Acme Corp, of Leeds".to_owned()), "{:?}", details.field_lines);
+    assert_eq!(app.view().list.unwrap().items[0].row.title, "Send the bill");
+    let lines = lumenna_app::lines::lines(&app.view(), &PlainClock);
+    assert_eq!(lines.list[0].text(), "Send the bill", "a row says none");
+
+    // Another task is offered the name, and takes it as it is spelled.
+    app.add("Call them client=Beta");
+    assert_eq!(app.view().details.unwrap().task.fields[0], lumenna_records::CustomField { name: "Client".to_owned(), text: "Beta".to_owned() });
+
+    app.send(Event::Focus(app.id_of("Send the bill")));
+    work(&mut app, &client, " ", ControlMove::Typed { cursor: 1 });
+    let shell = save_task_form(&mut app);
+    assert!(said(&shell).iter().any(|s| s.contains("Took Client off Send the bill")), "{shell:?}");
+    assert!(app.view().details.unwrap().task.fields.is_empty());
+    let shell = app.send(Event::Key("undo".to_owned()));
+    assert!(!app.view().details.unwrap().task.fields.is_empty(), "{shell:?}");
+}
+
+#[test]
+fn a_field_typed_while_a_save_is_on_its_way_is_kept_over_what_was_saved() {
+    let mut app = App::new();
+    app.add("Send the bill \"Client\"=Acme");
+    let id = app.id_of("Send the bill");
+    // Another device gives it a field and changes nothing else.
+    app.send(Event::Details(DetailsEvent::Field { key: "field:client".to_owned(), value: "Acme Corp".to_owned() }));
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.edit_task(&id, lumenna_host::TaskEdit { fields: Some(vec!["Budget=500".to_owned()]), ..Default::default() }).unwrap();
+    app.session.tick();
+    app.send(Event::Details(DetailsEvent::Save));
+    let fields = app.view().details.unwrap().task.fields;
+    assert_eq!(fields.iter().map(|f| format!("{}={}", f.name, f.text)).collect::<Vec<_>>(), ["Budget=500", "Client=Acme Corp"]);
+}
+
+#[test]
+fn a_projects_fields_are_picked_then_asked_what_they_say() {
+    let mut app = App::new();
+    let store = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    store.add_project("Work", None).unwrap();
+    store.add_task("Call them \"Client\"=Beta").unwrap();
+    app.session.tick();
+    let entry = app.view().sidebar.into_iter().find(|entry| entry.title == "Work").unwrap();
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, entry.key));
+    app.send(Event::Letter("f".to_owned()));
+    let offered = |app: &App| app.view().asking.unwrap().choices.unwrap().choices.iter().map(|c| (c.title.clone(), c.detail.clone())).collect::<Vec<_>>();
+    assert_eq!(offered(&app), [("Client".to_owned(), None), ("New Field".to_owned(), None)]);
+    // A name in use is only asked what it says.
+    app.send(Event::Answer(Answer::Picked { id: "Client".to_owned(), length: None }));
+    let asking = app.view().asking.unwrap();
+    assert!(asking.lengths.is_empty(), "no length is asked");
+    let Question::Text { title, label, initial, .. } = &asking.question else { panic!("{:?}", asking.question) };
+    assert_eq!((title.as_str(), label.as_str(), initial.as_str()), ("Client", "Client", ""));
+    let shell = app.send(Event::Answer(Answer::Text { text: "\"Acme\"".to_owned() }));
+    assert!(said(&shell).contains(&"Set Client to \"Acme\" on project Work"), "exactly as typed: {shell:?}");
+    assert!(app.view().asking.is_none());
+
+    app.send(Event::Letter("f".to_owned()));
+    assert_eq!(offered(&app)[0], ("Client".to_owned(), Some("\"Acme\"".to_owned())));
+    app.send(Event::Answer(Answer::Picked { id: lumenna_records::custom::NEW_FIELD.to_owned(), length: None }));
+    app.send(Event::Answer(Answer::Text { text: "Budget".to_owned() }));
+    assert!(app.view().asking.unwrap().refusal.unwrap().contains("is not a field"), "it stays open with why");
+    app.send(Event::Answer(Answer::Text { text: "Budget=500".to_owned() }));
+    app.send(Event::Letter("f".to_owned()));
+    app.send(Event::Answer(Answer::Picked { id: "Client".to_owned(), length: None }));
+    let shell = app.send(Event::Answer(Answer::Text { text: String::new() }));
+    assert!(said(&shell).contains(&"Took Client off project Work"), "{shell:?}");
+    let row = store.list_projects().unwrap().rows.into_iter().find(|row| row.title == "Work").unwrap();
+    assert_eq!(row.fields, [lumenna_records::CustomField { name: "Budget".to_owned(), text: "500".to_owned() }]);
+}
+
+#[test]
+fn a_block_has_fields_of_ones_own_in_its_form_but_not_in_one_days() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Today));
+    app.send(Event::Key("new-block".to_owned()));
+    work_open(&mut app, "field:title", "Gym");
+    work_open(&mut app, "field:repeat", "every day");
+    work_open(&mut app, "field:another_field", "Trainer=Sam");
+    work_open(&mut app, "save", "");
+    app.send(Event::Open(Place::Blocks));
+    app.send(Event::Key("open".to_owned()));
+    let trainer = control(&open_dialog(&app), "field:field:trainer");
+    assert_eq!((trainer.label.as_str(), trainer.value.as_str()), ("Trainer", "Sam"));
+    work(&mut app, &trainer, "Ada", ControlMove::Set);
+    let shell = work_open(&mut app, "save", "");
+    assert!(said(&shell).contains(&"Set Trainer to Ada on block Gym"), "{shell:?}");
+    let one_day = lumenna_records::block_form().into_iter().find(|field| field.key == "another_field").unwrap().one_day;
+    assert!(!one_day);
+}
+
 #[test]
 fn the_task_form_is_its_fields_then_save_and_cancel_and_comes_up_for_enter() {
     let mut app = App::new();

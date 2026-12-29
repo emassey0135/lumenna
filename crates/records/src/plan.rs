@@ -237,6 +237,7 @@ pub fn block_shown(snapshot: &Snapshot, id: &str) -> Result<BlockShown> {
         colour: series.color.clone(),
         hours: series.hours.map(|h| h.as_str().to_owned()),
         emoji: series.emoji.clone(),
+        fields: crate::custom::custom_fields(&series.custom),
     })
 }
 

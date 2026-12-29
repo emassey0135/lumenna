@@ -98,6 +98,7 @@ $types = @{
     priority          = '[ValidateRange(1, 4)] [int]'
     flag              = '[switch]'
     labels            = '[string[]]'
+    fields            = '[string[]]'
     replan            = '[psobject]'
     day_plan          = '[psobject]'
     replan_changes    = '[psobject[]]'

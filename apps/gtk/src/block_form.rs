@@ -52,11 +52,11 @@ fn mnemonic(key: &str) -> char {
     }
 }
 
-/// A field's description: the core's hint, and for a line in the filter language how to have
+/// A field's description: the core's hint, and for a line that completes how to have
 /// it completed.
-fn described(field: &lumenna_records::FormField) -> String {
+pub fn described(field: &lumenna_records::FormField) -> String {
     match field.syntax {
-        Some(lumenna_records::Syntax::Filter) => format!("{} {}", field.hint, crate::words().completion_hint).trim().to_owned(),
+        Some(_) => format!("{} {}", field.hint, crate::words().completion_hint).trim().to_owned(),
         _ => field.hint.clone(),
     }
 }
@@ -151,7 +151,12 @@ fn fill(open: &Rc<Open>, view: &BlockFormView, refusals: u32, still: bool) -> bo
 
 fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
     let adding = view.fields.iter().any(|field| field.key == "date");
-    let form = lumenna_records::block_form();
+    // With the person's own fields it has, a line each where the app's form has them.
+    let own = view.fields.iter().filter(|field| field.key.starts_with("field:"));
+    let mut form = lumenna_records::block_form();
+    if let Some(at) = form.iter().position(|field| field.key == lumenna_records::custom::ANOTHER) {
+        form.splice(at..at, own.cloned());
+    }
     let marked = |key: &str, label: &str| lumenna_app::devices::marked(label, mnemonic(key), '_');
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -191,8 +196,8 @@ fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
             widget.update_property(&[gtk::accessible::Property::Description(&self::described(described))]);
         }
         // Tasks from is the filter language: it completes as the list's filter does.
-        if let (Control::Line(entry), Some(lumenna_records::Syntax::Filter)) = (&*control, &described.syntax) {
-            crate::completion::attach(entry, crate::completion::Source::Filter);
+        if let (Control::Line(entry), Some(syntax)) = (&*control, described.syntax) {
+            crate::completion::attach(entry, crate::completion::Source::Text(syntax));
         }
         match &*control {
             Control::Notes(notes) => {

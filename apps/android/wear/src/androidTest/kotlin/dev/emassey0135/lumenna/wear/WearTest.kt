@@ -103,7 +103,7 @@ class WearTest {
                 core.changed()
                 core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Open(dev.emassey0135.lumenna.app.Place.Today))
             }
-            rule.waitUntil(5_000) { core.app.view.value?.focus?.startsWith(core.device.plan(null).blocks.single().id) == true }
+            rule.waitUntil(5_000) { core.app.view.value?.focus == "block:${core.device.plan(null).blocks.single().id}" }
             rule.runOnIdle { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Letter("j")) }
             rule.waitUntil(15_000) { said.any { it == "Nothing on this device can open https://example.com/join." } }
         } finally {
@@ -156,7 +156,7 @@ class WearTest {
     fun aTaskOnTwoDaysOfUpcomingIsARowOnEachAndTheOneOpenedIsTheOneInHand() {
         core.device.addTask("Essay in 3 days")
         val id = core.device.listTasks("").rows.single().id
-        core.device.editTask(id, dev.emassey0135.lumenna.app.TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null))
+        core.device.editTask(id, dev.emassey0135.lumenna.app.TaskEdit(null, null, null, null, null, null, null, null, null, null, null, "tomorrow", null, null, null, null))
         rule.runOnIdle { core.changed() }
         rule.waitForIdle()
         press("Upcoming", substring = true)

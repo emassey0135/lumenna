@@ -346,7 +346,7 @@ fn input_schema(op: &AssistantOperation) -> JsonObject {
             K::Minutes | K::Number => json!({ "type": "integer", "minimum": 0 }),
             K::Priority => json!({ "type": "integer", "minimum": 1, "maximum": 4 }),
             K::Flag => json!({ "type": "boolean" }),
-            K::Labels => json!({ "type": "array", "items": { "type": "string" } }),
+            K::Labels | K::Fields => json!({ "type": "array", "items": { "type": "string" } }),
             K::Replan | K::DayPlan => json!({ "type": "object" }),
             K::ReplanChanges | K::DayPlanSittings => json!({ "type": "array", "items": { "type": "object" } }),
             _ => json!({ "type": "string" }),

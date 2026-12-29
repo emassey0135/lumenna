@@ -23,22 +23,14 @@ import {
   TextArea,
   TextField,
 } from "react-aria-components";
-import type { BlockFields, BlockFormView, FormField } from "./core";
+import type { BlockFormView, FormField } from "./core";
 import { FieldKind } from "./core";
 import { CompletingField } from "./Completing";
 import { DayPicker, TimePicker } from "./Pickers";
 import { send } from "./session";
 import { SwatchMark } from "./Swatch";
-import { useTyped } from "./typed";
+import { held, holding, useTyped } from "./typed";
 import { words } from "./words";
-
-/**
- * A field's place in the form's values. A field is named as the core names it ("accepts_tasks"),
- * which is what its edit sends back; the values record is typed as BoltFFI writes its fields.
- */
-function fieldOf(key: string): string {
-  return key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
-}
 
 /** Where the block form is shown: rendered once, in the app, while the app has one open. */
 export function BlockForms(props: { form: BlockFormView | null; refusals: number }) {
@@ -58,8 +50,8 @@ function Form(props: { form: BlockFormView; refusals: number }) {
   // brings.
   const [values, type] = useTyped(valuesOf(form), (screen) => (screen.blockForm ? valuesOf(screen.blockForm) : undefined));
 
-  const set = (key: string, value: string | boolean) => {
-    void type((now) => ({ ...now, [fieldOf(key)]: value }), send({ tag: "Block", value0: { tag: "Field", key, value: String(value) } }));
+  const set = (field: FormField, value: string | boolean) => {
+    void type((now) => holding(now, field, value), send({ tag: "Block", value0: { tag: "Field", key: field.key, value: String(value) } }));
   };
 
   // Saved, the form closes, focus goes to the block and it is said, as every turn is; refused,
@@ -70,7 +62,7 @@ function Form(props: { form: BlockFormView; refusals: number }) {
   };
 
   const control = (field: FormField, first: boolean) => {
-    const key = fieldOf(field.key) as keyof BlockFields | "date";
+    const value = held(values, field);
     const help = field.hint && (
       <Text slot="description" className="quiet">
         {field.hint}
@@ -79,14 +71,14 @@ function Form(props: { form: BlockFormView; refusals: number }) {
     switch (field.kind) {
       case FieldKind.Toggle:
         return (
-          <Checkbox key={field.key} className="check" isSelected={Boolean(values[key])} onChange={(on) => set(field.key, on)}>
+          <Checkbox key={field.key} className="check" isSelected={Boolean(value)} onChange={(on) => set(field, on)}>
             <span className="box" aria-hidden="true" />
             {field.label}
           </Checkbox>
         );
       case FieldKind.Choice:
         return (
-          <Select key={field.key} className="field" value={String(values[key])} onChange={(chosen) => set(field.key, String(chosen))}>
+          <Select key={field.key} className="field" value={String(value)} onChange={(chosen) => set(field, String(chosen))}>
             <Label>{field.label}</Label>
             <Button>
               <SelectValue />
@@ -104,22 +96,22 @@ function Form(props: { form: BlockFormView; refusals: number }) {
         );
       case FieldKind.Lines:
         return (
-          <TextField key={field.key} className="field" value={String(values[key])} onChange={(text) => set(field.key, text)}>
+          <TextField key={field.key} className="field" value={String(value)} onChange={(text) => set(field, text)}>
             <Label>{field.label}</Label>
             <TextArea rows={3} placeholder={field.example || undefined} />
             {help}
           </TextField>
         );
       default: {
-        const line = String(values[key]);
+        const line = String(value);
         // A block's Tasks from is the filter language, which completes.
         if (field.syntax != null) {
           return (
-            <CompletingField key={field.key} label={field.label} value={line} onChange={(text) => set(field.key, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
+            <CompletingField key={field.key} label={field.label} value={line} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
           );
         }
         const typed = (
-          <TextField key={field.key} className="field" value={line} onChange={(text) => set(field.key, text)} autoFocus={first}>
+          <TextField key={field.key} className="field" value={line} onChange={(text) => set(field, text)} autoFocus={first}>
             <Label>{field.label}</Label>
             <Input placeholder={field.example || undefined} />
             {help}
@@ -130,7 +122,7 @@ function Form(props: { form: BlockFormView; refusals: number }) {
           return (
             <div key={field.key}>
               {typed}
-              <DayPicker line={line} onPick={(day) => set(field.key, day)} />
+              <DayPicker line={line} onPick={(day) => set(field, day)} />
             </div>
           );
         }
@@ -138,7 +130,7 @@ function Form(props: { form: BlockFormView; refusals: number }) {
           return (
             <div key={field.key}>
               {typed}
-              <TimePicker line={line} onPick={(time) => set(field.key, time)} />
+              <TimePicker line={line} onPick={(time) => set(field, time)} />
             </div>
           );
         }

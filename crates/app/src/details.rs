@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use crux_core::Command;
 use crux_core::render::render;
+use lumenna_records::custom;
 use lumenna_records::fields::DetailsLine;
 use lumenna_records::types::TaskDetail;
 use lumenna_records::{ActionKind, Choice, FormField, TaskFields};
@@ -111,7 +112,8 @@ pub fn get(fields: &TaskFields, key: &str) -> String {
         "deadline" => fields.deadline.clone(),
         "energy" => fields.energy.clone(),
         "emoji" => fields.emoji.clone(),
-        _ => String::new(),
+        custom::ANOTHER => fields.another_field.clone(),
+        key => custom::get(&fields.custom, key).unwrap_or_default(),
     }
 }
 
@@ -158,7 +160,8 @@ pub fn set(mut fields: TaskFields, key: &str, value: String) -> TaskFields {
         "deadline" => fields.deadline = value,
         "energy" => fields.energy = value,
         "emoji" => fields.emoji = value,
-        _ => {}
+        custom::ANOTHER => fields.another_field = value,
+        key => custom::set(&mut fields.custom, key, value),
     }
     fields
 }
@@ -192,6 +195,11 @@ impl Screen {
         let fields = lumenna_records::fields::task_form().iter().fold(saved.clone(), |fields, field| {
             let typed = get(&draft.fields, &field.key);
             if typed == get(sent, &field.key) { fields } else { set(fields, &field.key, typed) }
+        });
+        // The person's own, each a line where the task still has it.
+        let fields = draft.fields.custom.iter().fold(fields, |fields, field| {
+            let key = custom::key_of(&field.name);
+            if get(sent, &key) == field.text { fields } else { set(fields, &key, field.text.clone()) }
         });
         if fields != saved {
             // Notes typed on over what was sent, which another device's may have joined since.

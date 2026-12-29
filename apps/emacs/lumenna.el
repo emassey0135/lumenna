@@ -1474,7 +1474,7 @@ list a person is reading."
 (defvar lumenna-filter-history nil "Filters typed before.")
 
 (defun lumenna-read-line (prompt syntax &optional initial history example)
-  "Read a line in SYNTAX, \"quick-add\" or \"filter\", asking PROMPT.
+  "Read a line in SYNTAX, \"quick-add\", \"filter\" or \"field\", asking PROMPT.
 The core completes it and reads it back.  INITIAL starts the line; HISTORY
 is the history variable; EXAMPLE is what \\<minibuffer-local-map>\\[next-history-element] brings in."
   (let ((lumenna--reading-for (and lumenna--screen (current-buffer))))

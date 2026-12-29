@@ -114,6 +114,10 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                     ProjectField(field.label, value, details.projects.map(::option)) { set(field.key, it) }
                     return@forEach
                 }
+                if (field.syntax != null) {
+                    CompletingFormField(core, field, value, onSubmit = { save() }) { set(field.key, it) }
+                    return@forEach
+                }
                 if (field.kind != FieldKind.CHOICE) {
                     // Prose is corrected as it is typed; a date, a duration or a name is not.
                     val prose = isProse(field.key)

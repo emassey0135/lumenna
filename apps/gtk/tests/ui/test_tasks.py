@@ -123,6 +123,25 @@ class TaskListTest(unittest.TestCase):
         self.session.press("Return")
         self.assertIn("Buy milk today", self.session.lum("task", "list"))
 
+    def test_a_field_of_ones_own_added_in_the_details_is_a_line_of_them(self):
+        self.session.press("Return")
+        for _ in range(20):
+            if self.session.focus() == "[text] 'Another field'":
+                break
+            self.session.press("Tab")
+        self.session.type("Client=Acme")
+        self.session.press("Return", wait=1)
+        self.assertEqual(self.session.said(), ["Set Client to Acme on Buy milk"])
+        self.assertEqual(self.session.focus(), "[text] 'Another field'")
+        client = self.session.find("text", "Client")
+        self.assertEqual(Atspi.Text.get_text(client, 0, -1), "Acme")
+        self.session.press("Shift+Tab")
+        self.assertEqual(self.session.focus(), "[text] 'Client'")
+        self.session.press("End")
+        self.session.type(" Corp")
+        self.session.press("Return", wait=1)
+        self.assertEqual(self.session.said(), ["Set Client to Acme Corp on Buy milk"])
+
     def title(self):
         return Atspi.Text.get_text(self.session.find("text", "Title"), 0, -1)
 

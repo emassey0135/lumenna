@@ -21,6 +21,7 @@ pub fn completions(snapshot: &Snapshot, text: &str, cursor: u32, syntax: Syntax)
     let syntax = match syntax {
         Syntax::QuickAdd => complete::Syntax::QuickAdd,
         Syntax::Filter => complete::Syntax::Filter,
+        Syntax::Field => complete::Syntax::Field,
     };
     Completions::of(&complete(text, cursor, syntax, &Known::from_snapshot(snapshot)))
 }

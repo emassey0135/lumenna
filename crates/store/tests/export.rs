@@ -35,6 +35,7 @@ fn populated() -> Populated {
     let mut work = Project::new("Work", OrderKey::middle());
     work.color = Some("#336699".to_owned());
     work.emoji = Some("💼".to_owned());
+    work.custom.set("Client", Some("Acme, of work".to_owned()));
     work.weight = Some(1.5);
     let mut backend = Project::new("Backend", OrderKey::after(&work.order));
     backend.parent_id = Some(work.id);
@@ -77,6 +78,7 @@ fn populated() -> Populated {
     parent.sitting_mins = Some(45);
     parent.energy = Some(lumenna_core::energy::Energy::High);
     parent.emoji = Some("👨‍👩‍👧".to_owned());
+    parent.custom.set("Client", Some("Acme, of parent".to_owned()));
     parent.start = Some(lumenna_core::model::Start::On(date(2026, 9, 3)));
     parent.deadline = Some(date(2026, 9, 11));
     parent.kept_at = Some(now());
@@ -121,6 +123,7 @@ fn populated() -> Populated {
     series.timezone = Some(TzName::new("Europe/London"));
     series.color = Some("#00ff00".to_owned());
     series.emoji = Some("🎯".to_owned());
+    series.custom.set("Client", Some("Acme, of series".to_owned()));
     series.task_filter = Some("#Work".to_owned());
     series.hours = Some(lumenna_core::energy::Hours::Best);
     series.flags.anchored = true;

@@ -80,6 +80,39 @@ final class TaskFormTests: XCTestCase {
         XCTAssertEqual(saved.priority, 2, "what was not typed stays")
     }
 
+    func testAFieldOfOnesOwnIsALineOfATasksFormAndOfABlocks() throws {
+        let model = try form("send the bill")
+        model["another_field"] = "Client=Acme"
+        settle()
+        model.save()
+        settle { model.form.contains { $0.key == "field:client" } && model["another_field"].isEmpty }
+        XCTAssertEqual(model["field:client"], "Acme")
+        XCTAssertEqual(model.form.first { $0.key == "field:client" }?.label, "Client")
+        model["field:client"] = "Acme Corp"
+        settle()
+        model.save()
+        settle()
+        let id = try XCTUnwrap(model.task?.id)
+        XCTAssertEqual(try core.app.device.showTask(id: id).task.fields.map(\.text), ["Acme Corp"])
+
+        let block = try XCTUnwrap(try core.app.device.addBlock(block: newBlock(title: "Gym", at: "09:00", minutes: 60, date: nil)).affected.blocks.first)
+        _ = try AssistantStore(device: core.app.device).assist("edit_block", ["block": .text(block), "fields": .texts(["Trainer=Sam"])])
+        core.app.tick()
+        settle()
+        core.app.send(.open(.blocks))
+        core.app.send(.key("open"))
+        settle { core.app.view.blockForm != nil }
+        let gym = AppBlockFormModel(core: core)
+        XCTAssertEqual(gym.own("field:trainer").wrappedValue, "Sam")
+        gym.own("field:trainer").wrappedValue = "Ada"
+        settle()
+        gym.save()
+        settle { core.app.view.blockForm == nil }
+        core.app.send(.key("open"))
+        settle { core.app.view.blockForm != nil }
+        XCTAssertEqual(core.app.view.blockForm?.values.custom.map(\.text), ["Ada"])
+    }
+
     /// The iPad's third column holds a task's form while VoiceOver passes over the list beside it.
     func testWhatIsDoneInAnOpenFormIsDoneToItsTaskWhateverRowIsInHandBesideIt() throws {
         core.app.send(.open(.tasks))

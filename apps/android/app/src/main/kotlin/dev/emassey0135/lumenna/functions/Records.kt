@@ -40,6 +40,8 @@ data class TaskWhole(
     val priority: Int,
     /** Its labels, by name. */
     val labels: List<String>,
+    /** The person's own fields it has. */
+    val fields: List<FieldKept>,
     /** The titles of the tasks it waits for. */
     val waitsFor: List<String>,
     /** When it is due, in words without the time ("due tomorrow"). */
@@ -66,6 +68,15 @@ data class TaskWhole(
     val streak: String?,
     /** The planner's question about it, in full, when it has one; `reconsider_task` answers it. */
     val asking: String?,
+)
+
+/** One of the person's own fields. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class FieldKept(
+    /** Its name: "Client". */
+    val name: String,
+    /** What it says: "Acme". */
+    val text: String,
 )
 
 /** One task, whole, with the sentence to say. */

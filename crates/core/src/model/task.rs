@@ -63,6 +63,8 @@ pub struct Task {
     /// One emoji drawn beside its title, chosen to be seen and never said or brailled
     /// ([`crate::emoji`]).
     pub emoji: Option<String>,
+    /// The person's own fields ([`crate::custom`]).
+    pub custom: crate::custom::CustomFields,
     /// When the person last kept it, answering the planner's question about it
     /// ([`crate::review`]): it is not asked about as stale again for
     /// [`crate::review::STALE_DAYS`].
@@ -102,6 +104,7 @@ impl Task {
             sitting_mins: None,
             energy: None,
             emoji: None,
+            custom: crate::custom::CustomFields::default(),
             kept_at: None,
             kept_put_off: None,
             order,

@@ -120,6 +120,15 @@ impl<'a, D: ReadDoc> Reader<'a, D> {
         }
     }
 
+    /// Every string whose key starts with `prefix`, in key order: of an ordinary map only.
+    pub(crate) fn strings_under(&self, prefix: &str) -> impl Iterator<Item = String> {
+        debug_assert!(self.prefix.is_none(), "an inline record's keys are its own already");
+        self.doc.map_range(&self.obj, prefix.to_owned()..format!("{prefix}\u{10FFFF}")).filter_map(|item| match item.value {
+            automerge::ValueRef::Scalar(automerge::ScalarValueRef::Str(s)) => Some(s.to_string()),
+            _ => None,
+        })
+    }
+
     pub(crate) fn string(&self, key: &str) -> Option<String> {
         match self.scalar(key)? {
             ScalarValue::Str(s) => Some(s.to_string()),

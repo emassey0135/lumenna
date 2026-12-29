@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use lumenna_app::{BlockEvent, BlockFormView, ViewModel};
 use lumenna_ffi::ShellEvent;
-use lumenna_records::{Choice, FieldKind, FormField, block_form};
+use lumenna_records::{Choice, FieldKind, FormField, block_form, custom};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE,
@@ -55,6 +55,9 @@ const START_PICKER: u16 = 120;
 const DATE_PICKER: u16 = 121;
 const TRAVEL: u16 = 122;
 const LINK: u16 = 123;
+const ANOTHER_FIELD: u16 = 124;
+/// The first of the person's own fields the block has, the rest after it.
+const OWN: u16 = 200;
 
 /// The fields a picker fills, beside them: its key, the field, the picker and what it picks.
 const PICKERS: [(&str, u16, u16, picker::Kind); 2] =
@@ -66,7 +69,7 @@ const PICKER: i16 = 80;
 /// Each field's control, by the key the core's `block_form()` names it by, with the letter
 /// that is its access key here: the words are the core's, the keys this dialog's. A letter is used
 /// twice only by two fields never shown together.
-const FIELDS: [(&str, u16, char); 22] = [
+const FIELDS: [(&str, u16, char); 23] = [
     ("title", TITLE, 'N'),
     ("all_day", ALL_DAY, 's'),
     ("start", START, 'a'),
@@ -89,6 +92,7 @@ const FIELDS: [(&str, u16, char); 22] = [
     ("emoji", EMOJI, 'm'),
     ("hours", HOURS, 'y'),
     ("notes", NOTES, 'e'),
+    (custom::ANOTHER, ANOTHER_FIELD, '\0'),
 ];
 
 /// The fields that are one of the core's choices, each a drop-down list.
@@ -147,6 +151,18 @@ impl Form {
         self.keys.iter().any(|k| k == key)
     }
 
+    /// Each field it can have a control for, by its key, with that control's number: the core's, then
+    /// the person's own.
+    fn controls(&self) -> impl Iterator<Item = (&str, u16)> {
+        FIELDS.iter().map(|(key, id, _)| (*key, *id)).chain(self.own().zip(OWN..).map(|(field, id)| (field.key.as_str(), id)))
+    }
+
+    /// The person's own fields the block had as the form opened: one it is given goes with the save
+    /// that closes it.
+    fn own(&self) -> impl Iterator<Item = &FormField> {
+        self.first.fields.iter().filter(|field| field.key.starts_with("field:"))
+    }
+
     /// The core's words for a field, and whether it is a check box.
     fn field(&self, key: &str) -> Option<FormField> {
         self.first.fields.iter().find(|f| f.key == key).cloned().or_else(|| block_form().into_iter().find(|f| f.key == key))
@@ -185,7 +201,7 @@ impl Form {
     fn fill(&self, hwnd: HWND, view: &BlockFormView, still: bool) -> bool {
         self.filling.set(true);
         let mut typing = false;
-        for (key, id, _) in FIELDS {
+        for (key, id) in self.controls() {
             if !self.has(key) {
                 continue;
             }
@@ -286,7 +302,7 @@ impl Dialog for Form {
         // field, none on a check box.
         let label = |key: &str, colon: bool| {
             let name = self.field(key).map_or_else(|| key.to_owned(), |f| f.label);
-            let letter = FIELDS.iter().find(|(k, _, _)| *k == key).map_or(' ', |(_, _, l)| *l);
+            let letter = FIELDS.iter().find(|(k, _, _)| *k == key).map_or('\0', |(_, _, l)| *l);
             format!("{}{}", devices::marked(&name, letter, '&'), if colon { ":" } else { "" })
         };
         let line = ES_AUTOHSCROLL as u32;
@@ -365,6 +381,13 @@ impl Dialog for Form {
                 .item(Class::Static, &label("notes", true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
                 .item(Class::Edit, "", NOTES, notes | WS_BORDER.0 | WS_TABSTOP.0, RIGHT, y + 10, COLUMN, 40);
             y += 54;
+            // The person's own fields, a line each, then the one that adds another.
+            for (own, id) in self.own().zip(OWN..) {
+                template = field(template, &label(&own.key, true), id, line, RIGHT, y);
+                y += 28;
+            }
+            template = field(template, &label(custom::ANOTHER, true), ANOTHER_FIELD, line, RIGHT, y);
+            y += 28;
             bottom = bottom.max(y);
         }
 
@@ -436,15 +459,15 @@ impl Dialog for Form {
                 Some(0)
             }
             _ => {
-                let (key, _, _) = FIELDS.iter().find(|(_, field, _)| *field == id)?;
-                let changed = match *key {
+                let (key, _) = self.controls().find(|(_, field)| *field == id)?;
+                let changed = match key {
                     key if is_choice(key) => code == CBN_SELCHANGE,
                     key if is_check(key) => code == BN_CLICKED,
                     _ => code == EN_CHANGE,
                 };
                 if changed && !self.filling.get() {
                     let value = self.read(hwnd, key, id);
-                    app::send(ShellEvent::Block(BlockEvent::Field { key: (*key).to_owned(), value }));
+                    app::send(ShellEvent::Block(BlockEvent::Field { key: key.to_owned(), value }));
                 }
                 None
             }
@@ -498,6 +521,9 @@ mod tests {
             let mut used = std::collections::HashSet::new();
             for field in block_form().into_iter().filter(|field| field.shown_while != Some(hidden)) {
                 let (_, _, letter) = FIELDS.into_iter().find(|(key, _, _)| *key == field.key).unwrap();
+                if letter == '\0' {
+                    continue;
+                }
                 assert!(field.label.contains(letter), "{letter} is not in {}", field.label);
                 assert!(used.insert(letter.to_ascii_lowercase()), "{letter} twice, {}", field.key);
             }

@@ -75,9 +75,16 @@ impl Open {
         }
     }
 
+    /// The field picked of a project's Fields, which is then asked what it says.
+    pub(crate) fn picked_field(&self) -> Option<&lumenna_records::Choice> {
+        self.action().filter(|action| action.kind == ActionKind::Fields)?;
+        self.choices.as_ref()?.choices.iter().find(|choice| Some(&choice.id) == self.picked.as_ref())
+    }
+
     /// What to ask now, a question of the app's own in sentence case where `sentence`.
     pub(crate) fn question(&self, sentence: bool) -> Question {
         match &self.purpose {
+            Purpose::Action(_) if let Some(field) = self.picked_field() => lumenna_records::custom::field_question(field),
             Purpose::Action(_) if self.picked.is_some() => lumenna_records::length_question(),
             Purpose::Action(action) => action.question.clone(),
             Purpose::GoToDay | Purpose::PickDay(_) => lumenna_records::go_to_day_question(),

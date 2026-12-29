@@ -364,6 +364,7 @@ mod tests {
             swatch: None,
             // Every row here wears one, so every line below is seen to leave it out.
             emoji: Some("📞".to_owned()),
+            fields: Vec::new(),
             actions: Vec::new(),
         }
     }

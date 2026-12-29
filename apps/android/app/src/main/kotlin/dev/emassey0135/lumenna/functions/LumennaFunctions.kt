@@ -40,7 +40,7 @@ abstract class LumennaFunctions : AppFunctionService() {
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits.")
     suspend fun listTasks(
-        @AppFunctionInstruction("A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.")
+        @AppFunctionInstruction("A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, `client=Acme` (a field of the person's own), or `search: words`; empty for every open task.")
         query: String? = null,
     ): Listing =
         Assistant.listing(assist("list_tasks", Assistant.text("query", query)))
@@ -143,7 +143,7 @@ abstract class LumennaFunctions : AppFunctionService() {
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Adds a task (or, from a line starting with `block`, a time block) from one quick-add line, and says how it read it.")
     suspend fun addTask(
-        @AppFunctionInstruction("A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
+        @AppFunctionInstruction("A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"), a field of the person's own (client=Acme). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
         text: String,
     ): ChangeMade =
         Assistant.changeMade(assist("add_task", Assistant.text("text", text)))
@@ -179,8 +179,10 @@ abstract class LumennaFunctions : AppFunctionService() {
         project: String? = null,
         @AppFunctionInstruction("Its labels, all of them, by name.")
         labels: List<String>? = null,
+        @AppFunctionInstruction("Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+        fields: List<String>? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_task", Assistant.text("id", id), Assistant.text("title", title), Assistant.text("due", due), Assistant.text("repeat", repeat), Assistant.number("priority", priority), Assistant.text("estimate", estimate), Assistant.text("sittings", sittings), Assistant.text("start", start), Assistant.text("deadline", deadline), Assistant.text("energy", energy), Assistant.text("emoji", emoji), Assistant.text("notes", notes), Assistant.text("project", project), Assistant.texts("labels", labels)))
+        Assistant.changeMade(assist("edit_task", Assistant.text("id", id), Assistant.text("title", title), Assistant.text("due", due), Assistant.text("repeat", repeat), Assistant.number("priority", priority), Assistant.text("estimate", estimate), Assistant.text("sittings", sittings), Assistant.text("start", start), Assistant.text("deadline", deadline), Assistant.text("energy", energy), Assistant.text("emoji", emoji), Assistant.text("notes", notes), Assistant.text("project", project), Assistant.texts("labels", labels), Assistant.texts("fields", fields)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Marks a task done. A repeating one moves on to its next date.")
@@ -259,7 +261,7 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("add_section", Assistant.text("project", project), Assistant.text("name", name)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
-    @AppFunctionInstruction("Changes a project's name, colour or emoji: only those given.")
+    @AppFunctionInstruction("Changes a project's name, colour, emoji or fields of the person's own: only those given.")
     suspend fun editProject(
         @AppFunctionInstruction("The project, by name.")
         project: String,
@@ -269,8 +271,10 @@ abstract class LumennaFunctions : AppFunctionService() {
         colour: String? = null,
         @AppFunctionInstruction("One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off.")
         emoji: String? = null,
+        @AppFunctionInstruction("Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+        fields: List<String>? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_project", Assistant.text("project", project), Assistant.text("name", name), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+        Assistant.changeMade(assist("edit_project", Assistant.text("project", project), Assistant.text("name", name), Assistant.text("colour", colour), Assistant.text("emoji", emoji), Assistant.texts("fields", fields)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Gives a task or a block a reminder of its own. The first it has replaces the defaults it took from settings.")
@@ -305,7 +309,7 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.changeMade(assist("remove_reminder", Assistant.text("reminder", reminder)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
-    @AppFunctionInstruction("Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.")
+    @AppFunctionInstruction("Changes a block's title, start time, length, place, link, colour, emoji or fields of the person's own: only those given. For a block that repeats, all but its colour, its emoji, its fields and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those are always every day's.")
     suspend fun editBlock(
         @AppFunctionInstruction("The block's identifier, as the day or the list of blocks names it.")
         block: String,
@@ -331,8 +335,10 @@ abstract class LumennaFunctions : AppFunctionService() {
         colour: String? = null,
         @AppFunctionInstruction("One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
         emoji: String? = null,
+        @AppFunctionInstruction("Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+        fields: List<String>? = null,
     ): ChangeMade =
-        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("at", at), Assistant.number("minutes", minutes), Assistant.number("days", days), Assistant.text("location", location), Assistant.number("travel_minutes", travel_minutes), Assistant.text("link", link), Assistant.text("date", date), Assistant.flag("every_day", every_day), Assistant.text("colour", colour), Assistant.text("emoji", emoji)))
+        Assistant.changeMade(assist("edit_block", Assistant.text("block", block), Assistant.text("title", title), Assistant.text("at", at), Assistant.number("minutes", minutes), Assistant.number("days", days), Assistant.text("location", location), Assistant.number("travel_minutes", travel_minutes), Assistant.text("link", link), Assistant.text("date", date), Assistant.flag("every_day", every_day), Assistant.text("colour", colour), Assistant.text("emoji", emoji), Assistant.texts("fields", fields)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Cancels one day of a block that repeats, every other day staying as it is. `restore_block_day` brings it back.")

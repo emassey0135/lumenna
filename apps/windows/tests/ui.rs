@@ -254,6 +254,29 @@ fn typing_in_the_details_is_kept_through_a_change_elsewhere_and_saving_sends_onl
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_field_of_ones_own_is_a_line_of_the_details_and_of_the_block_form() {
+    let app = App::launch(|lumenna| add(lumenna, "Send the bill"));
+    app.post(&[GO_TASKS, "home", "f6", "focus:Another field:", "text:Client=Acme", "cmd:162"]);
+    assert!(app.says(|s| s == "Set Client to Acme on Send the bill"), "{}", app.status());
+    assert!(app.focus().starts_with("Edit 'Another field:'"), "focus stays: {}", app.focus());
+    app.post(&["focus:Client:"]);
+    assert!(app.focus().starts_with("Edit 'Client:'") && app.focus().contains("value='Acme'"), "{}", app.focus());
+    app.post(&["tab"]);
+    assert!(app.focus().starts_with("Edit 'Another field:'"), "in the form's order: {}", app.focus());
+    app.post(&["focus:Client:", "text:Beta", "cmd:162"]);
+    assert!(app.says(|s| s == "Set Client to Beta on Send the bill"), "{}", app.status());
+
+    app.post(&["cmd:101", "text:Gym", "focus:Another field:", "text:Trainer=Sam", "enter"]);
+    assert!(app.says(|s| s.starts_with("Added")), "{}", app.status());
+    app.post(&["cmd:140", "select:Gym", "enter"]);
+    let form = app.front();
+    assert!(form.iter().any(|l| l.contains("Edit 'Trainer:'") && l.contains("Sam")), "{form:#?}");
+    assert!(unnamed(&form).is_empty(), "{:#?}", unnamed(&form));
+    app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_details_field_with_focus_takes_a_change_made_elsewhere_once_nothing_is_typed() {
     let app = App::launch(|lumenna| add(lumenna, "Buy milk"));
     app.post(&[GO_TASKS, "home", "f6"]);
@@ -814,7 +837,7 @@ fn one_day_of_a_block_with_no_time_of_day_has_no_time_to_change() {
         let block = NewBlock { title: "On call".to_owned(), days: Some(1), kind: "event".to_owned(), repeat: Some("every day".to_owned()), ..NewBlock::default() };
         lumenna.add_block(block).unwrap();
     });
-    app.post(&["cmd:142", "home", "enter"]);
+    app.post(&["cmd:140", "select:On call", "enter"]);
     let asked = automation::wait(Duration::from_secs(5), || app.focus().contains("This Day Only").then_some(()));
     assert!(asked.is_some(), "which days it is for: {} {:#?}", app.focus(), app.front());
     app.post(&["enter"]);

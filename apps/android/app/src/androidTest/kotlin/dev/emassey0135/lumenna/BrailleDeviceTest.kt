@@ -74,7 +74,7 @@ class BrailleDeviceTest {
         app.rowKeys(project, Side.SIDEBAR).key("open")
         val task = until("its task") { view -> view.place is Place.Project && view.list?.items?.size == 1 }.list!!.items.single().row.id
         app.send(ShellEvent.Details(DetailsEvent.Show(task)))
-        core.device.editTask(task, TaskEdit(null, null, null, null, null, null, null, "Inbox", null, null, null, null, null, null, null))
+        core.device.editTask(task, TaskEdit(null, null, null, null, null, null, null, "Inbox", null, null, null, null, null, null, null, null))
         core.changed()
         until("the list empty, the form still open") { it.focus == null && it.details?.task?.id == task }
         app.putDetailsAway(formOpen = true)

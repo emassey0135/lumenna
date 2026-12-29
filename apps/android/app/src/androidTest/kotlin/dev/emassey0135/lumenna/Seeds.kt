@@ -18,7 +18,7 @@ fun newBlock(title: String, at: String, minutes: UInt, date: String?, kind: Stri
         title = title, at = at, minutes = minutes, date = date, kind = kind, repeat = repeat,
         days = null, dayMinutes = null, location = null, travelMinutes = null, link = null,
         notes = null, acceptsTasks = null, countsCapacity = null, anchored = null, minMinutes = null,
-        taskFilter = null, until = null, colour = null, hours = null, emoji = null,
+        taskFilter = null, until = null, colour = null, hours = null, emoji = null, fields = null,
     )
 
 /** No pins: the day proposed as it stands. */

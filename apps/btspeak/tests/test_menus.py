@@ -1250,6 +1250,20 @@ class Menus(unittest.TestCase):
         self.assertEqual(keys[keys.index("colour") + 1], "emoji", keys)
         self.assertEqual(self.call("plan", date="tomorrow")["blocks"][0]["emoji"], runner)
 
+    def test_a_field_of_ones_own_given_in_a_form_is_a_line_of_it_next_time(self):
+        self.call("task.add", text="send the bill")
+        made = self.task("send the bill")["id"]
+        self.run_script(
+            [("context", "send the bill", "Edit"), ("form", {"field:another_field": "Client=Acme"}), ("back",)],
+            lambda: tasks.task_list(self.session),
+        )
+        self.assertEqual(self.call("task.show", id=made)["fields"], [{"name": "Client", "text": "Acme"}])
+        self.run_script(
+            [("context", "send the bill", "Edit"), ("form", {"field:field:client": "Acme Corp"}), ("back",)],
+            lambda: tasks.task_list(self.session),
+        )
+        self.assertEqual(self.call("task.show", id=made)["fields"], [{"name": "Client", "text": "Acme Corp"}])
+
     def sitting_today(self, title: str, minutes: int) -> str:
         """A sitting of a task `title`, planned for `minutes` in a block all of today: its id."""
         self.call("block.add", title="Deep work", at="00:00", minutes=1439, date="today")

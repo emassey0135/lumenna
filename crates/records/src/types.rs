@@ -20,6 +20,7 @@ use lumenna_core::row::{Role, Row, RowId};
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
+use crate::custom::CustomField;
 use crate::words::{count_line, time_text, to_u32};
 
 /// What every result carries: one sentence, and anything else worth saying.
@@ -304,6 +305,7 @@ impl Rows {
                     priority: row.priority,
                     swatch: None,
                     emoji: None,
+                    fields: Vec::new(),
                     actions: Vec::new(),
                 })
                 .collect(),
@@ -416,6 +418,9 @@ pub struct RowView {
     /// reader is never given it, and a client that shows no pictures leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
+    /// A task's, project's or block's own fields. No line says them: the details and the forms do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CustomField>,
     /// What can be done to it, in the order offered ([`crate::actions`]).
     #[serde(default, skip_serializing_if = "none")]
     pub actions: Vec<crate::actions::Action>,
@@ -462,6 +467,7 @@ pub const fn name_kind(kind: NameKind) -> &'static str {
         NameKind::Project => "project",
         NameKind::Label => "label",
         NameKind::Section => "section",
+        NameKind::Field => "field",
     }
 }
 
@@ -535,6 +541,9 @@ pub struct TaskDetail {
     /// Its emoji, which the details may name and a line never says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
+    /// The person's own fields.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CustomField>,
     /// When it may be begun: a day, ISO, or `someday`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
@@ -632,6 +641,7 @@ impl TaskDetail {
             estimate_mins: task.estimate_mins,
             sitting_mins: task.sitting_mins,
             emoji: task.emoji.clone(),
+            fields: crate::custom::custom_fields(&task.custom),
             start: task.start.map(|start| start.to_string()),
             deadline: task.deadline.map(|date| date.to_string()),
             energy: task.energy.map(|e| e.as_str().to_owned()),
@@ -971,6 +981,9 @@ pub struct BlockShown {
     /// Its emoji, as stored, for the form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
+    /// The person's own fields.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CustomField>,
 }
 
 /// A rule in the words the date grammar reads, if it can say it.
@@ -1224,6 +1237,8 @@ pub enum Syntax {
     QuickAdd,
     /// A filter query.
     Filter,
+    /// The forms' line that gives a field of the person's own, `Client=Acme`.
+    Field,
 }
 
 /// What a quick-add line would produce, without producing it.
@@ -1256,6 +1271,9 @@ pub struct Preview {
     pub labels: Vec<String>,
     /// Labels that would be created on confirmation.
     pub new_labels: Vec<String>,
+    /// The person's own fields.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CustomField>,
     /// 1 to 4, where 1 is highest.
     pub priority: u8,
     /// How long it would take.
@@ -1304,6 +1322,7 @@ impl Preview {
                 .map(|label| label.name.clone())
                 .collect(),
             new_labels: preview.new_labels.clone(),
+            fields: crate::custom::custom_fields(&preview.fields),
             priority: preview.priority.as_u8(),
             estimate_mins: preview.estimate_mins,
             has_errors: preview.has_errors(),
@@ -1530,6 +1549,9 @@ pub struct TaskEdit {
     /// One emoji to draw beside its title, or `none` to take it off.
     #[serde(default)]
     pub emoji: Option<String>,
+    /// The person's own fields to change, each `Client=Acme`; nothing after the `=` takes it off.
+    #[serde(default)]
+    pub fields: Option<Vec<String>>,
 }
 
 /// Where to move a task.
@@ -1630,6 +1652,9 @@ pub struct BlockEdit {
     /// One emoji to draw beside its title; empty clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
+    /// The person's own fields to change, each `Client=Acme`; nothing after the `=` takes it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<String>>,
 }
 
 /// Which occurrences a change to a block applies to — asked of a repeating block every
@@ -1722,6 +1747,9 @@ pub struct NewBlock {
     /// One emoji to draw beside its title. Presentation only, and never said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
+    /// The person's own fields to change, each `Client=Acme`; nothing after the `=` takes it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<String>>,
 }
 
 // ---------------------------------------------------------------------------------------

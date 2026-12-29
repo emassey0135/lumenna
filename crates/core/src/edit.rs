@@ -316,6 +316,8 @@ pub fn update_task(before: Task, after: Task) -> Edit {
     }
     let same = Task { emoji: before.emoji.clone(), ..after.clone() } == before;
     let said = emoji_changed("", &after.title, before.emoji.as_deref(), after.emoji.as_deref(), same);
+    let same = Task { custom: before.custom.clone(), ..after.clone() } == before;
+    let said = said.or_else(|| before.custom.changed(&after.custom, &after.title).filter(|_| same));
     let mut builder = Builder::new(said.unwrap_or_else(|| format!("Edited {}", after.title)));
     builder.task(Transition::updated(before, after));
     builder.finish()
@@ -865,8 +867,10 @@ pub fn update_project(before: Project, after: Project) -> Edit {
     let colour = recoloured("project", &after.name, before.color.as_deref(), after.color.as_deref(), same);
     let same = Project { emoji: before.emoji.clone(), ..after.clone() } == before;
     let emoji = emoji_changed("project", &after.name, before.emoji.as_deref(), after.emoji.as_deref(), same);
+    let same = Project { custom: before.custom.clone(), ..after.clone() } == before;
+    let field = before.custom.changed(&after.custom, &format!("project {}", after.name)).filter(|_| same);
     Edit {
-        description: colour.or(emoji).unwrap_or_else(|| format!("Edited project {}", after.name)),
+        description: colour.or(emoji).or(field).unwrap_or_else(|| format!("Edited project {}", after.name)),
         changes: vec![Change::Project(Box::new(Transition::updated(before, after)))],
     }
 }
@@ -1168,8 +1172,8 @@ fn merged(kind: &str, loser: &str, winner: &str) -> String {
 /// One the other is inside takes its place first, so neither ends up inside itself.
 ///
 /// Of two of one name the older is kept, whichever was chosen ([`one_of_a_name`]). It is the
-/// chosen one to anybody looking: its spelling, place, colour, emoji, weight and review, with the
-/// other's colour, emoji, weight and review interval where the chosen one had none.
+/// chosen one to anybody looking: its spelling, place, colour, emoji, fields, weight and review, with
+/// the other's colour, emoji, fields, weight and review interval where the chosen one had none.
 ///
 /// # Errors
 ///
@@ -1191,6 +1195,7 @@ pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> 
             order: place.order.clone(),
             color: winner.color.clone().or_else(|| loser.color.clone()),
             emoji: winner.emoji.clone().or_else(|| loser.emoji.clone()),
+            custom: winner.custom.or(&loser.custom),
             weight: winner.weight.or(loser.weight),
             review_every_days: winner.review_every_days.or(loser.review_every_days),
             deleted_at: kept.deleted_at,
@@ -1198,7 +1203,7 @@ pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> 
         };
         (gone, looks)
     } else {
-        (loser, Project { parent_id: place.parent_id, ..winner.clone() })
+        (loser, Project { parent_id: place.parent_id, custom: winner.custom.or(&loser.custom), ..winner.clone() })
     };
     let (from, into) = (gone.id, after.id);
 
@@ -1351,8 +1356,10 @@ pub fn update_series(before: BlockSeries, after: BlockSeries) -> Edit {
     }
     let same = BlockSeries { emoji: before.emoji.clone(), ..after.clone() } == before;
     let emoji = emoji_changed("block", &after.title, before.emoji.as_deref(), after.emoji.as_deref(), same);
+    let same = BlockSeries { custom: before.custom.clone(), ..after.clone() } == before;
+    let field = before.custom.changed(&after.custom, &format!("block {}", after.title)).filter(|_| same);
     Edit {
-        description: emoji.unwrap_or_else(|| format!("Changed block {}", after.title)),
+        description: emoji.or(field).unwrap_or_else(|| format!("Changed block {}", after.title)),
         changes: vec![Change::Series(Box::new(Transition::updated(before, after)))],
     }
 }

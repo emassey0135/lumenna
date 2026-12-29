@@ -21,6 +21,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 use lumenna_app::{ActingOn, Asks, DetailsEvent, Offered, ViewModel};
 use lumenna_ffi::ShellEvent;
+use lumenna_records::custom::ANOTHER;
 use lumenna_records::fields::DetailsLine;
 use lumenna_records::{ActionKind, Choice, FormField, TaskDetail};
 
@@ -36,6 +37,10 @@ pub struct Detail {
     pub widget: gtk::Stack,
     /// Each field by its key in the core's form, a project before its section.
     fields: Vec<(&'static str, Rc<Control>)>,
+    /// The person's own fields, a line each under the notes: the core's words for each, by whose
+    /// key it is sent, and its line.
+    own: gtk::Box,
+    own_fields: RefCell<Vec<(FormField, Rc<Control>)>>,
     title: gtk::Entry,
     /// The projects to choose from, by identifier, and what each choice says of itself.
     projects: gtk::StringList,
@@ -107,6 +112,15 @@ fn label(text: &str, field: &impl IsA<gtk::Widget>) -> gtk::Label {
     let label = gtk::Label::builder().label(text).use_underline(true).xalign(0.0).build();
     label.set_mnemonic_widget(Some(field));
     label
+}
+
+/// Has Enter in `control`, where it is one line, save the task.
+fn saves_on_enter(control: &Control) {
+    if let Control::Line(entry) = control {
+        entry.connect_activate(|entry| {
+            let _ = entry.activate_action("win.save-task", None);
+        });
+    }
 }
 
 fn describe(widget: &impl IsA<gtk::Accessible>, description: &str) {
@@ -227,11 +241,19 @@ impl Detail {
             .build();
         grid.attach(&named(notes.upcast_ref(), &words("notes", 'N')), 0, 16, 2, 1);
         grid.attach(&notes_scroll, 0, 17, 2, 1);
+        // The person's own fields, a line each as the task has them, then the one that adds another.
+        // Every letter of "Another field" is another field's or a menu's.
+        let own = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
+        grid.attach(&own, 0, 18, 2, 1);
+        let another = gtk::Entry::new();
+        crate::completion::attach(&another, crate::completion::Source::Text(lumenna_records::Syntax::Field));
+        grid.attach(&named(another.upcast_ref(), &words(ANOTHER, '\0')), 0, 19, 2, 1);
+        grid.attach(&another, 0, 20, 2, 1);
         let waits_label = label(&lumenna_app::devices::marked(&said.waits, 'W', '_'), &waits.view);
-        grid.attach(&waits_label, 0, 18, 2, 1);
-        grid.attach(&waits.widget, 0, 19, 2, 1);
-        grid.attach(&add_wait, 0, 20, 1, 1);
-        grid.attach(&stop_waiting, 1, 20, 1, 1);
+        grid.attach(&waits_label, 0, 21, 2, 1);
+        grid.attach(&waits.widget, 0, 22, 2, 1);
+        grid.attach(&add_wait, 0, 23, 1, 1);
+        grid.attach(&stop_waiting, 1, 23, 1, 1);
         // What the core says of the task, a read-only line each, named by its label: Tab
         // reaches them, the arrows read a long one a line at a time.
         let about_heading = gtk::Label::builder()
@@ -242,8 +264,8 @@ impl Detail {
             .build();
         about_heading.add_css_class("heading");
         let about = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
-        grid.attach(&about_heading, 0, 21, 2, 1);
-        grid.attach(&about, 0, 22, 2, 1);
+        grid.attach(&about_heading, 0, 24, 2, 1);
+        grid.attach(&about, 0, 25, 2, 1);
         let buttons = gtk::Box::builder().spacing(6).build();
         let bar = gtk::Box::builder().spacing(6).build();
         bar.append(&save);
@@ -286,10 +308,13 @@ impl Detail {
             ("emoji", line(&emoji)),
             ("energy", energy),
             ("notes", Control::Notes(notes)),
+            (ANOTHER, line(&another)),
         ];
         let detail = Rc::new(Self {
             widget,
             fields: fields.into_iter().map(|(key, control)| (key, Rc::new(control))).collect(),
+            own,
+            own_fields: RefCell::default(),
             title,
             projects,
             choices,
@@ -317,11 +342,7 @@ impl Detail {
     fn connect(self: &Rc<Self>, form: &gtk::Box) {
         // Enter in a one-line field saves, as a form's default button would.
         for (_, control) in &self.fields {
-            if let Control::Line(entry) = &**control {
-                entry.connect_activate(|entry| {
-                    let _ = entry.activate_action("win.save-task", None);
-                });
-            }
+            saves_on_enter(control);
         }
         // Every action the task offers, as its row's menu offers them.
         let weak = Rc::downgrade(self);
@@ -342,14 +363,8 @@ impl Detail {
             }
         });
         // Each field typed or chosen goes to the app, which keeps it until saved.
-        for &(key, ref control) in &self.fields {
-            let weak = Rc::downgrade(self);
-            control.connect_changed(move |value| {
-                let (Some(detail), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
-                if !detail.filling.get() && detail.shown.borrow().is_some() {
-                    app.model.send(ShellEvent::Details(DetailsEvent::Field { key: key.to_owned(), value }));
-                }
-            });
+        for (key, control) in &self.fields {
+            self.send_typing(key, control);
         }
         // Focus coming in keeps this task shown, whatever the list does meanwhile.
         let entering = gtk::EventControllerFocus::new();
@@ -372,6 +387,56 @@ impl Detail {
             glib::Propagation::Proceed
         });
         form.add_controller(escape);
+    }
+
+    /// Sends what is typed or chosen in `control` as the field `key`'s.
+    fn send_typing(self: &Rc<Self>, key: &str, control: &Rc<Control>) {
+        let weak = Rc::downgrade(self);
+        let key = key.to_owned();
+        control.connect_changed(move |value| {
+            let (Some(detail), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
+            if !detail.filling.get() && detail.shown.borrow().is_some() {
+                app.model.send(ShellEvent::Details(DetailsEvent::Field { key: key.clone(), value }));
+            }
+        });
+    }
+
+    /// The person's own fields as the app's form has them, made again only when they are others;
+    /// focus on one that goes moves to the line that adds one, which made or outlasts it.
+    fn draw_own(self: &Rc<Self>, form: &[FormField]) {
+        if let Some(another) = form.iter().find(|field| field.key == ANOTHER)
+            && let Some((_, control)) = self.fields.iter().find(|(key, _)| *key == ANOTHER)
+        {
+            describe(&control.widget(), &crate::block_form::described(another));
+        }
+        let own: Vec<&FormField> = form.iter().filter(|field| field.key.starts_with("field:")).collect();
+        let same = {
+            let had = self.own_fields.borrow();
+            had.len() == own.len() && had.iter().zip(&own).all(|((field, _), now)| field.key == now.key && field.label == now.label)
+        };
+        if same {
+            return;
+        }
+        if within(&self.own) {
+            self.focus_field(ANOTHER);
+        }
+        while let Some(child) = self.own.first_child() {
+            self.own.remove(&child);
+        }
+        let made = own
+            .into_iter()
+            .map(|field| {
+                let entry = gtk::Entry::new();
+                describe(&entry, &field.hint);
+                self.own.append(&label(&lumenna_app::devices::marked(&field.label, '\0', '_'), &entry));
+                self.own.append(&entry);
+                let control = Rc::new(Control::Line(entry));
+                saves_on_enter(&control);
+                self.send_typing(&field.key, &control);
+                (field.clone(), control)
+            })
+            .collect();
+        *self.own_fields.borrow_mut() = made;
     }
 
     /// The task shown, if any.
@@ -411,7 +476,7 @@ impl Detail {
     /// Draws the details in `view`. Another task's fields are all written; the same one's where
     /// they differ from what the app holds, the one being typed in only once the app is `still`
     /// (`fields`). Returns whether it was left as it was, to be written then.
-    pub fn draw(&self, view: &ViewModel, still: bool) -> bool {
+    pub fn draw(self: &Rc<Self>, view: &ViewModel, still: bool) -> bool {
         let details = view.details.as_ref().filter(|_| view.ready);
         self.widget.set_visible_child_name(if details.is_some() { "task" } else { "none" });
         let Some(details) = details else {
@@ -429,9 +494,13 @@ impl Detail {
             self.projects.splice(0, self.projects.n_items(), &ids);
         }
         self.draw_section(details);
+        self.draw_own(&details.form);
         let filling = Filling::new(still || other);
         for (key, control) in &self.fields {
             filling.write(control, &details.value(key));
+        }
+        for (field, control) in self.own_fields.borrow().iter() {
+            filling.write(control, &details.value(&field.key));
         }
         self.filling.set(false);
         let same = self.shown.borrow().as_ref().is_some_and(|shown| shown.depends == task.depends);

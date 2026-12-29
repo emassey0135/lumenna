@@ -395,6 +395,9 @@ fn detail(task: &TaskDetail, clock: Clock) {
     if let Some(asking) = &task.asking {
         fields.push(("asks", asking.clone()));
     }
+    for field in &task.fields {
+        fields.push((&field.name, field.text.clone()));
+    }
     if !task.notes.is_empty() {
         fields.push(("notes", task.notes.clone()));
     }

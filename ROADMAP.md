@@ -36,15 +36,6 @@ the Apple apps meanwhile.
 
 ## 1. Foundations
 
-- **Custom fields** on tasks, blocks and projects (decided 2026-12-28): a name and a line of text,
-  as many as a person wants (a client, an invoice number), for what Lumenna only keeps, shows and
-  filters by: text alone, with no kinds, sums or rules, so that they never grow into a database.
-  What it acts on stays a field of its own, as those above: a name spelled two ways
-  would quietly stop the planner heeding it.
-  - Each is inline in its record, keyed by its name, so two devices adding the same one make one.
-  - The form's line for each, names already in use offered as they are typed, and in the details;
-    a row says none. Quick add, the filter language, the assistants and the export have them too,
-    in a syntax to settle first, since `due:` and the rest are the filter's own.
 - **Records that come from somewhere else**, through `ExternalRef` (EventKit, CalDAV, Exchange, an
   ICS address), which exists in the model only. What every calendar, import and employer's tool
   rests on: a record keyed by its source's identifier, so two devices fetching the same thing make

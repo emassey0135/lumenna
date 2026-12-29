@@ -73,7 +73,8 @@ fn typed(kind: K, name: &str, value: &str) -> Result<Value> {
         K::Replan | K::ReplanChanges | K::DayPlan | K::DayPlanSittings => {
             serde_json::from_str(value).map_err(|e| CliError::Message(format!("{name} is not as it was proposed: {e}")))?
         }
-        K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Choice => {
+        // Fields, a line each: `assist` reads them apart.
+        K::Fields | K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Choice => {
             Value::from(value)
         }
     })

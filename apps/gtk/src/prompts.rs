@@ -315,7 +315,7 @@ pub async fn ask(
     // A line in the filter language completes as the list's filter does.
     let message = match line {
         Line::Filter => {
-            crate::completion::attach(&entry, crate::completion::Source::Filter);
+            crate::completion::attach(&entry, crate::completion::Source::Text(lumenna_records::Syntax::Filter));
             format!("{message} {}", crate::words().completion_hint).trim().to_owned()
         }
         _ => message.to_owned(),

@@ -22,7 +22,7 @@ $script:Operations = [ordered]@{
     'report' = @{ Cmdlet = 'Get-LumennaTimeReport'; Switch = $null; Title = 'Show the Time Report'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'propose_day_plan' = @{ Cmdlet = 'Get-LumennaDayPlan'; Switch = $null; Title = 'Propose a Plan for a Day'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Date' = 'date' } }
     'add_task' = @{ Cmdlet = 'Add-LumennaTask'; Switch = $null; Title = 'Add a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Text'; Names = @{ 'Text' = 'text' } }
-    'edit_task' = @{ Cmdlet = 'Set-LumennaTask'; Switch = $null; Title = 'Edit a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Title' = 'title'; 'Due' = 'due'; 'Repeat' = 'repeat'; 'Priority' = 'priority'; 'Estimate' = 'estimate'; 'Sittings' = 'sittings'; 'Start' = 'start'; 'Deadline' = 'deadline'; 'Energy' = 'energy'; 'Emoji' = 'emoji'; 'Notes' = 'notes'; 'Project' = 'project'; 'Labels' = 'labels' } }
+    'edit_task' = @{ Cmdlet = 'Set-LumennaTask'; Switch = $null; Title = 'Edit a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Title' = 'title'; 'Due' = 'due'; 'Repeat' = 'repeat'; 'Priority' = 'priority'; 'Estimate' = 'estimate'; 'Sittings' = 'sittings'; 'Start' = 'start'; 'Deadline' = 'deadline'; 'Energy' = 'energy'; 'Emoji' = 'emoji'; 'Fields' = 'fields'; 'Notes' = 'notes'; 'Project' = 'project'; 'Labels' = 'labels' } }
     'complete_task' = @{ Cmdlet = 'Complete-LumennaTask'; Switch = $null; Title = 'Complete a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'uncomplete_task' = @{ Cmdlet = 'Undo-LumennaTaskCompletion'; Switch = $null; Title = 'Mark a Task Not Done'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'trash_task' = @{ Cmdlet = 'Remove-LumennaTask'; Switch = $null; Title = 'Move a Task to the Trash'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
@@ -31,11 +31,11 @@ $script:Operations = [ordered]@{
     'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
-    'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
     'edit_reminder' = @{ Cmdlet = 'Set-LumennaReminder'; Switch = $null; Title = 'Change a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder'; 'When' = 'when'; 'Devices' = 'devices' } }
     'remove_reminder' = @{ Cmdlet = 'Remove-LumennaReminder'; Switch = $null; Title = 'Remove a Reminder'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Reminder'; Names = @{ 'Reminder' = 'reminder' } }
-    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Days' = 'days'; 'Location' = 'location'; 'TravelMinutes' = 'travel_minutes'; 'Link' = 'link'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji' } }
+    'edit_block' = @{ Cmdlet = 'Set-LumennaBlock'; Switch = $null; Title = 'Edit a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Title' = 'title'; 'At' = 'at'; 'Minutes' = 'minutes'; 'Days' = 'days'; 'Location' = 'location'; 'TravelMinutes' = 'travel_minutes'; 'Link' = 'link'; 'Date' = 'date'; 'EveryDay' = 'every_day'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'cancel_block_day' = @{ Cmdlet = 'Skip-LumennaBlockDay'; Switch = $null; Title = 'Cancel a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
     'restore_block_day' = @{ Cmdlet = 'Restore-LumennaBlockDay'; Switch = $null; Title = 'Bring Back a Day of a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Block'; Names = @{ 'Block' = 'block'; 'Date' = 'date' } }
     'assign' = @{ Cmdlet = 'Add-LumennaSitting'; Switch = $null; Title = 'Put a Task in a Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block'; 'Date' = 'date'; 'Minutes' = 'minutes' } }
@@ -80,7 +80,7 @@ function Get-LumennaTask {
     Lists tasks: by default every open task, most urgent first, subtasks under their task; or those a filter admits.
 
     .PARAMETER Filter
-    A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.
+    A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, `client=Acme` (a field of the person's own), or `search: words`; empty for every open task.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
@@ -602,7 +602,7 @@ function Add-LumennaTask {
     Adds a task (or, from a line starting with `block`, a time block) from one quick-add line, and says how it read it.
 
     .PARAMETER Text
-    A quick-add line, read as a person's would be: the title, then any of a due date or time ("tomorrow at 3pm", "every weekday"), a priority (p1 to p4), labels (@calls), a project (#Work, #"Home Office") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is ("3h in 45m sittings"), when it may be begun ("from monday", or "someday"), the day it must be done by ("by friday"). A line starting with `block` makes a time block instead ("block Deep work 9-11am weekdays"). The answer says how it was read.
+    A quick-add line, read as a person's would be: the title, then any of a due date or time ("tomorrow at 3pm", "every weekday"), a priority (p1 to p4), labels (@calls), a project (#Work, #"Home Office") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is ("3h in 45m sittings"), when it may be begun ("from monday", or "someday"), the day it must be done by ("by friday"), a field of the person's own (client=Acme). A line starting with `block` makes a time block instead ("block Deep work 9-11am weekdays"). The answer says how it was read.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
@@ -670,6 +670,9 @@ function Set-LumennaTask {
     .PARAMETER Emoji
     One emoji to draw beside its title ("🎯"), never read aloud, or `none` to take it off.
 
+    .PARAMETER Fields
+    Fields of the person's own to give or change, each its name and what it says, "Client=Acme"; with nothing after the =, it is taken off.
+
     .PARAMETER Notes
     Its notes, whole.
 
@@ -733,6 +736,10 @@ function Set-LumennaTask {
         [Parameter()]
         [string]
         $Emoji,
+
+        [Parameter()]
+        [string[]]
+        $Fields,
 
         [Parameter()]
         [string]
@@ -1055,7 +1062,7 @@ function Set-LumennaProject {
     Edit a Project
 
     .DESCRIPTION
-    Changes a project's name, colour or emoji: only those given.
+    Changes a project's name, colour, emoji or fields of the person's own: only those given.
 
     .PARAMETER Project
     The project, by name.
@@ -1068,6 +1075,9 @@ function Set-LumennaProject {
 
     .PARAMETER Emoji
     One emoji to draw beside its name ("📚"), never read aloud, or `none` to take it off.
+
+    .PARAMETER Fields
+    Fields of the person's own to give or change, each its name and what it says, "Client=Acme"; with nothing after the =, it is taken off.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
@@ -1095,6 +1105,10 @@ function Set-LumennaProject {
         [Parameter()]
         [string]
         $Emoji,
+
+        [Parameter()]
+        [string[]]
+        $Fields,
 
         [Parameter()]
         [string]
@@ -1251,7 +1265,7 @@ function Set-LumennaBlock {
     Edit a Block
 
     .DESCRIPTION
-    Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.
+    Changes a block's title, start time, length, place, link, colour, emoji or fields of the person's own: only those given. For a block that repeats, all but its colour, its emoji, its fields and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those are always every day's.
 
     .PARAMETER Block
     The block's identifier, as the day or the list of blocks names it.
@@ -1288,6 +1302,9 @@ function Set-LumennaBlock {
 
     .PARAMETER Emoji
     One emoji to draw beside its title ("☕"), never read aloud, or `none` to take it off.
+
+    .PARAMETER Fields
+    Fields of the person's own to give or change, each its name and what it says, "Client=Acme"; with nothing after the =, it is taken off.
 
     .PARAMETER Profile
     The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
@@ -1348,6 +1365,10 @@ function Set-LumennaBlock {
         [Parameter()]
         [string]
         $Emoji,
+
+        [Parameter()]
+        [string[]]
+        $Fields,
 
         [Parameter()]
         [string]

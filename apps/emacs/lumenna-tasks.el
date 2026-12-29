@@ -199,12 +199,19 @@ The other keys are the task's own actions, wherever point is.
   (seq-find (lambda (field) (equal (plist-get field :key) key))
             (append (plist-get (lumenna--details) :form) nil)))
 
+(defun lumenna--own-field (field fields)
+  "What the person's own FIELD of a form says in FIELDS, nil for one of Lumenna's."
+  (when (string-prefix-p "field:" (plist-get field :key))
+    (plist-get (seq-find (lambda (own) (equal (plist-get own :name) (plist-get field :label)))
+                         (append (plist-get fields :custom) nil))
+               :text)))
+
 (defun lumenna--field-value (field fields)
   "What FIELD of the form holds in FIELDS, as a line says it.
 A choice of its own options (the priority, the section) is its option's words;
 an empty field says so."
   (let* ((key (plist-get field :key))
-         (value (plist-get fields (intern (concat ":" key))))
+         (value (or (lumenna--own-field field fields) (plist-get fields (intern (concat ":" key)))))
          (id (format "%s" (or value ""))))
     (cond
      ;; An empty field is said as the details' own lines say one.
@@ -304,7 +311,7 @@ was."
                   (lumenna--refusal :no_field)))
          (field (lumenna--form-field key))
          (fields (plist-get (lumenna--details) :fields))
-         (now (plist-get fields (intern (concat ":" key)))))
+         (now (or (lumenna--own-field field fields) (plist-get fields (intern (concat ":" key))))))
     (if (equal key "notes")
         (lumenna--edit-notes (lumenna--details-task))
       ;; Refused, asked again with why and the line as it was typed, as a setting is.
@@ -334,7 +341,9 @@ name; after WRONG, why the last answer was refused, if it was."
               (default (car (rassoc (format "%s" (or now "")) choices))))
          (cdr (assoc (completing-read (lumenna--with-default prompt default) choices nil t nil nil default)
                      choices))))
-      (_ (read-from-minibuffer prompt now nil nil nil (and example (not (string-empty-p example)) example))))))
+      (_ (if-let* ((syntax (plist-get field :syntax)))
+             (lumenna-read-line prompt syntax now nil example)
+           (read-from-minibuffer prompt now nil nil nil (and example (not (string-empty-p example)) example)))))))
 
 (defun lumenna--label-names ()
   "Every label's name, from the places."

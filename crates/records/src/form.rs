@@ -10,6 +10,7 @@
 use lumenna_parse::complete::quoted;
 use serde::{Deserialize, Serialize};
 
+use crate::custom::{self, CustomField};
 use crate::error::{LumennaError, Result};
 use crate::types::{BlockEdit, BlockShown, NewBlock, PlanAssignment, PlanBlock, TaskDetail, TaskEdit, Weight};
 use crate::words::duration;
@@ -50,6 +51,10 @@ pub struct TaskFields {
     pub energy: String,
     /// One emoji to draw beside its title, from the platform's own picker. Empty for none.
     pub emoji: String,
+    /// The person's own fields, a line each in the form (`custom::in_form`).
+    pub custom: Vec<CustomField>,
+    /// A field to add, `Client=Acme`. Empty for none.
+    pub another_field: String,
 }
 
 /// A task's fields as a form starts from them.
@@ -70,6 +75,8 @@ pub fn task_fields(task: TaskDetail) -> TaskFields {
         deadline: task.deadline.unwrap_or_default(),
         energy: task.energy.unwrap_or_default(),
         emoji: task.emoji.unwrap_or_default(),
+        custom: task.fields,
+        another_field: String::new(),
     }
 }
 
@@ -100,6 +107,7 @@ pub fn task_edit(task: TaskDetail, fields: TaskFields) -> Option<TaskEdit> {
         // "none" and empty both mean not rated, as the form's choice names it.
         energy: (energy_of(&fields.energy) != energy_of(&before.energy)).then(|| or_none(energy_of(&fields.energy))),
         emoji: changed(&fields.emoji, &before.emoji).then(|| or_none(&fields.emoji)),
+        fields: custom::changes((&before.custom, &before.another_field), (&fields.custom, &fields.another_field)),
         notes: (fields.notes != before.notes).then(|| fields.notes.clone()),
         notes_from: (fields.notes != before.notes).then_some(before.notes),
         project: moved.then(|| fields.project.trim().to_owned()),
@@ -218,6 +226,10 @@ pub struct BlockFields {
     pub hours: String,
     /// One emoji to draw beside its title, from the platform's own picker. Empty for none.
     pub emoji: String,
+    /// The person's own fields, a line each in the form (`custom::in_form`).
+    pub custom: Vec<CustomField>,
+    /// A field to add, `Client=Acme`. Empty for none.
+    pub another_field: String,
     /// The notes, exactly as typed.
     pub notes: String,
 }
@@ -246,6 +258,8 @@ pub fn block_fields(block: BlockShown) -> BlockFields {
         colour: block.colour.unwrap_or_default(),
         hours: block.hours.unwrap_or_default(),
         emoji: block.emoji.unwrap_or_default(),
+        custom: block.fields,
+        another_field: String::new(),
         notes: block.notes,
     }
 }
@@ -332,6 +346,7 @@ pub fn block_edit(before: BlockFields, after: BlockFields) -> Result<Option<Bloc
         colour: text(&after.colour, &before.colour),
         hours: changed(&after.hours, &before.hours).then(|| if after.hours.trim().is_empty() { "none".to_owned() } else { after.hours.trim().to_owned() }),
         emoji: text(&after.emoji, &before.emoji),
+        fields: custom::changes((&before.custom, &before.another_field), (&after.custom, &after.another_field)),
     };
     Ok((edit != BlockEdit::default()).then_some(edit))
 }
@@ -372,6 +387,7 @@ pub fn new_block(fields: BlockFields, date: Option<String>) -> Result<NewBlock> 
         colour: given(&fields.colour),
         hours: given(&fields.hours).filter(|h| !h.eq_ignore_ascii_case("none")),
         emoji: given(&fields.emoji),
+        fields: custom::changes((&[], ""), (&fields.custom, &fields.another_field)),
     })
 }
 
@@ -460,6 +476,7 @@ mod tests {
             estimate_mins: Some(45),
             sitting_mins: None,
             emoji: None,
+            fields: Vec::new(),
             start: None,
             deadline: None,
             energy: None,

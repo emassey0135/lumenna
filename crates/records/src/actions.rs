@@ -159,6 +159,9 @@ pub enum ActionKind {
     /// Give a project an emoji to draw beside its name, or take it off: a line the platform's
     /// own emoji picker fills.
     Emoji,
+    /// Give a project a field of the person's own, change one or take it off: which is picked, then
+    /// what it says ([`crate::custom`]). A task's and a block's are in their forms.
+    Fields,
     /// Show where a block is in the platform's maps ([`Action::other`]): the app's, which hands the
     /// shell the addresses and changes nothing stored.
     OpenPlace,
@@ -853,6 +856,12 @@ pub fn project(snapshot: &Snapshot, project: &Project) -> Vec<Action> {
         EMOJI,
         true,
     )));
+    actions.push(a(K::Fields, "Fields").asking(Question::Pick {
+        title: format!("Fields of {name}"),
+        // What the one picked says, which the app asks as that field's (`custom::field_question`).
+        length: Some("What it says. Empty takes it off.".to_owned()),
+        yes: "Change".to_owned(),
+    }));
     actions.push(crate::review::mark_reviewed_action(project));
     actions.push(crate::review::review_every_action(project));
     actions.push(if project.archived { a(K::Unarchive, "Unarchive") } else { a(K::Archive, "Archive") });
@@ -1165,6 +1174,14 @@ pub fn fill_rows(rows: &mut Rows, snapshot: &Snapshot) {
             Some(RowId::Occurrence(id, _)) => snapshot.series.get(id).and_then(|s| s.emoji.as_deref()),
             _ => None,
         });
+        row.fields = match &id {
+            Some(RowId::Task(id)) => snapshot.tasks.get(id).map(|t| &t.custom),
+            Some(RowId::Project(id)) => snapshot.projects.get(id).map(|p| &p.custom),
+            Some(RowId::Occurrence(id, _)) => snapshot.series.get(id).map(|s| &s.custom),
+            _ => None,
+        }
+        .map(crate::custom::custom_fields)
+        .unwrap_or_default();
         row.actions = match id {
             Some(RowId::Task(id)) => snapshot
                 .tasks

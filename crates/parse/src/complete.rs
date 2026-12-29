@@ -22,7 +22,7 @@ use lumenna_core::state::State;
 
 use crate::filter::{Expected, parse_filter};
 use crate::quickadd::Known;
-use crate::words::{word_at, words};
+use crate::words::{field_at, field_written, rest_written, word_at, words};
 
 /// Which language the field is in.
 ///
@@ -33,6 +33,9 @@ pub enum Syntax {
     QuickAdd,
     /// A filter query.
     Filter,
+    /// The line of a form that gives a field of the person's own: its name, an `=`, and the rest of
+    /// the line what it says, quoted nowhere.
+    Field,
 }
 
 /// What sort of thing a candidate is.
@@ -52,6 +55,8 @@ pub enum CandidateKind {
     Date,
     /// A boolean operator.
     Operator,
+    /// A field of the person's own, or what one says.
+    Field,
 }
 
 impl CandidateKind {
@@ -66,6 +71,7 @@ impl CandidateKind {
             Self::Keyword => "keyword",
             Self::Date => "date",
             Self::Operator => "operator",
+            Self::Field => "field",
         }
     }
 }
@@ -102,8 +108,14 @@ pub struct Completions {
 #[must_use]
 pub fn complete(text: &str, cursor: usize, syntax: Syntax, known: &Known) -> Completions {
     let cursor = cursor.min(text.len());
+    if syntax == Syntax::Field {
+        return field_line(text, cursor, known);
+    }
     let tokens = words(text);
     let current = word_at(&tokens, cursor);
+    if let Some(completions) = field_texts(text, cursor, &tokens, syntax, known) {
+        return completions;
+    }
 
     let (span, prefix) = match current {
         Some((_, word)) => {
@@ -128,6 +140,46 @@ pub fn complete(text: &str, cursor: usize, syntax: Syntax, known: &Known) -> Com
     };
 
     Completions { replace_span: span, announcement: announce(&candidates), candidates }
+}
+
+/// In a form's line that gives a field: the names in use, then past the `=` what that one has said.
+fn field_line(text: &str, cursor: usize, known: &Known) -> Completions {
+    let folded = lumenna_core::custom::folded;
+    let (span, candidates) = match text.find('=').filter(|at| *at < cursor) {
+        Some(at) => {
+            let typed = text[at + 1..cursor].trim_start().to_lowercase();
+            let named = known.fields.iter().find(|(name, _)| folded(name) == folded(&text[..at]));
+            let said = named.into_iter().flat_map(|(name, texts)| texts.iter().map(move |said| (name, said)));
+            let fits = said.filter(|(_, said)| said.to_lowercase().starts_with(&typed));
+            let candidates = fits.map(|(name, said)| Candidate { text: rest_written(said), kind: CandidateKind::Field, label: format!("{name} {said}") }).collect();
+            ((at + 1, text.len()), candidates)
+        }
+        None => {
+            let typed = text[..cursor].trim_start().to_lowercase();
+            let fits = known.fields.iter().filter(|(name, _)| name.to_lowercase().starts_with(&typed));
+            let candidates: Vec<Candidate> = fits.map(|(name, _)| Candidate::new(CandidateKind::Field, format!("{name}="), name)).collect();
+            ((0, text.find('=').map_or(text.len(), |at| at + 1)), candidates)
+        }
+    };
+    Completions { replace_span: span, announcement: announce(&candidates), candidates }
+}
+
+/// Past the `=` of a field the cursor is in, what that field has said, on anything, replacing it
+/// whole.
+fn field_texts(text: &str, cursor: usize, tokens: &[crate::words::Word], syntax: Syntax, known: &Known) -> Option<Completions> {
+    let (start, field) = tokens
+        .iter()
+        .take_while(|word| word.start < cursor)
+        .filter_map(|word| Some((word.start, field_at(text, word.start, &known.fields, syntax == Syntax::Filter)?)))
+        .find(|(_, field)| field.known && cursor <= field.end)?;
+    let typed = text.get(start..cursor)?.rsplit_once('=')?.1.trim_start_matches('"').to_lowercase();
+    let (name, texts) = known.fields.iter().find(|(name, _)| lumenna_core::custom::folded(name) == lumenna_core::custom::folded(&field.name))?;
+    let candidates: Vec<Candidate> = texts
+        .iter()
+        .filter(|said| said.to_lowercase().starts_with(&typed))
+        .map(|said| Candidate { text: field_written(name, said), kind: CandidateKind::Field, label: format!("{name} {said}") })
+        .collect();
+    Some(Completions { replace_span: (start, field.end), announcement: announce(&candidates), candidates })
 }
 
 fn projects(known: &Known, prefix: &str, sigil: &str) -> Vec<Candidate> {
@@ -187,6 +239,7 @@ fn bare(
     let expected = match syntax {
         Syntax::QuickAdd => vec![Expected::Priority, Expected::Date, Expected::Project],
         Syntax::Filter => expected_at(text, cursor, known, word_index),
+        Syntax::Field => Vec::new(),
     };
 
     for kind in &expected {
@@ -234,12 +287,16 @@ fn bare(
                 if !known.sections.is_empty() {
                     out.push(Candidate::new(CandidateKind::Section, "/", "/"));
                 }
+                for (name, _) in &known.fields {
+                    let begun = field_written(name, "x");
+                    out.push(Candidate::new(CandidateKind::Field, begun.trim_end_matches('x'), name));
+                }
             }
             Expected::Label | Expected::Section | Expected::Text | Expected::CloseParen => {}
         }
     }
 
-    out.retain(|c| c.text.to_lowercase().starts_with(prefix));
+    out.retain(|c| c.text.trim_start_matches('"').to_lowercase().starts_with(prefix.trim_start_matches('"')));
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.text.cmp(&b.text)));
     // Once each, under its first kind: "today" is a keyword and a date both, and sorted by
     // kind the two are not side by side for `dedup` to find.

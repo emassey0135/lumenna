@@ -10,9 +10,11 @@
 //! reminders hanging off trashed records, reminder acknowledgements (one device's
 //! housekeeping), and the device roster (pairing, not data).
 
+use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use jiff::{Timestamp, ZonedDateTime, civil};
+use lumenna_core::custom::{self, CustomFields};
 use lumenna_core::id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
     TaskId,
@@ -502,6 +504,21 @@ fn weekday(name: &str) -> Option<civil::Weekday> {
 // Projects, labels, filters
 // ---------------------------------------------------------------------------------------
 
+fn fields_out(fields: &CustomFields) -> BTreeMap<String, String> {
+    fields.iter().map(|field| (field.name.clone(), field.text.clone())).collect()
+}
+
+/// A record's fields, each name and text held to what a person can type: a file is anybody's.
+fn fields_in(record: &str, fields: BTreeMap<String, String>) -> Result<CustomFields> {
+    let mut out = CustomFields::default();
+    for (name, text) in fields {
+        let name = custom::read_name(&name).map_err(|why| StoreError::Unreadable(format!("{record}: {why}")))?;
+        let text = custom::read_text(&text).map_err(|why| StoreError::Unreadable(format!("{record}: {why}")))?;
+        out.set(&name, text);
+    }
+    Ok(out)
+}
+
 #[derive(Serialize, Deserialize)]
 struct ProjectOut {
     id: String,
@@ -512,6 +529,9 @@ struct ProjectOut {
     color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     emoji: Option<String>,
+    /// The person's own fields, each name to what it says.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fields: BTreeMap<String, String>,
     order: String,
     #[serde(default, skip_serializing_if = "is_false")]
     archived: bool,
@@ -533,6 +553,7 @@ impl From<&Project> for ProjectOut {
             parent: p.parent_id.map(|id| id.to_string()),
             color: p.color.clone(),
             emoji: p.emoji.clone(),
+            fields: fields_out(&p.custom),
             order: p.order.to_string(),
             archived: p.archived,
             inbox: p.is_inbox,
@@ -553,6 +574,7 @@ impl ProjectOut {
             name: self.name,
             color: self.color,
             emoji: self.emoji,
+            custom: fields_in(&record, self.fields)?,
             archived: self.archived,
             is_inbox: self.inbox,
             weight: self.weight,
@@ -723,6 +745,9 @@ struct TaskOut {
     energy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     emoji: Option<String>,
+    /// The person's own fields, each name to what it says.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fields: BTreeMap<String, String>,
     /// A day, ISO, or `someday`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     start: Option<String>,
@@ -755,6 +780,7 @@ impl From<&Task> for TaskOut {
             sitting_mins: t.sitting_mins,
             energy: t.energy.map(|e| e.to_string()),
             emoji: t.emoji.clone(),
+            fields: fields_out(&t.custom),
             start: t.start.map(|s| s.to_string()),
             deadline: t.deadline.map(|d| d.to_string()),
             kept_at: t.kept_at.map(|t| t.to_string()),
@@ -790,6 +816,7 @@ impl TaskOut {
             sitting_mins: self.sitting_mins,
             energy: optional(&record, "energy", self.energy.as_ref())?,
             emoji: self.emoji,
+            custom: fields_in(&record, self.fields)?,
             start: optional(&record, "start", self.start.as_ref())?,
             deadline: optional(&record, "date", self.deadline.as_ref())?,
             kept_at: optional(&record, "timestamp", self.kept_at.as_ref())?,
@@ -878,6 +905,9 @@ struct BlockOut {
     color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     emoji: Option<String>,
+    /// The person's own fields, each name to what it says.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fields: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     task_filter: Option<String>,
     /// `best` or `worst`.
@@ -909,6 +939,7 @@ impl From<&BlockSeries> for BlockOut {
             timezone: s.timezone.as_ref().map(ToString::to_string),
             color: s.color.clone(),
             emoji: s.emoji.clone(),
+            fields: fields_out(&s.custom),
             task_filter: s.task_filter.clone(),
             hours: s.hours.map(|h| h.to_string()),
             external: s.external.as_ref().map(ExternalOut::from),
@@ -937,6 +968,7 @@ impl BlockOut {
             timezone: self.timezone.map(TzName::new),
             color: self.color,
             emoji: self.emoji,
+            custom: fields_in(&record, self.fields)?,
             task_filter: self.task_filter,
             hours: optional(&record, "hours", self.hours.as_ref())?,
             external: self.external.map(|e| e.into_model(&record)).transpose()?,

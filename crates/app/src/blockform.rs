@@ -11,6 +11,7 @@ use crux_core::Command;
 use crux_core::render::render;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
+use lumenna_records::custom;
 use lumenna_records::places::Place;
 use lumenna_records::fields::{BlockFormScope, ShownWhile};
 use lumenna_records::{BlockFields, FormField};
@@ -128,9 +129,10 @@ pub fn get(fields: &BlockFields, date: &str, key: &str) -> String {
         "colour" => fields.colour.clone(),
         "hours" => fields.hours.clone(),
         "emoji" => fields.emoji.clone(),
+        custom::ANOTHER => fields.another_field.clone(),
         "notes" => fields.notes.clone(),
         "date" => date.to_owned(),
-        _ => String::new(),
+        key => custom::get(&fields.custom, key).unwrap_or_default(),
     }
 }
 
@@ -265,6 +267,7 @@ impl Form {
             "colour" => fields.colour = value,
             "hours" => fields.hours = value,
             "emoji" => fields.emoji = value,
+            custom::ANOTHER => fields.another_field = value,
             "notes" => fields.notes = value,
             "date" => {
                 // A phrase half typed may not read yet; the start stays until one does.
@@ -278,7 +281,7 @@ impl Form {
                 }
                 self.date = value;
             }
-            _ => {}
+            key => custom::set(&mut fields.custom, key, value),
         }
         self.refusal = None;
     }
@@ -290,7 +293,7 @@ impl Form {
         let once = matches!(self.purpose, Purpose::Occurrence { .. });
         let adding = matches!(self.purpose, Purpose::Add { .. });
         let kept_rule = self.rule.is_some() && self.initial.repeat.is_empty();
-        let fields: Vec<FormField> = lumenna_records::block_form()
+        let fields: Vec<FormField> = custom::in_form(lumenna_records::block_form(), &self.fields.custom)
             .into_iter()
             .filter(|field| field.key != "date" || adding)
             .filter(|field| !once || field.one_day)
@@ -388,13 +391,7 @@ impl Lumenna {
                 let scope = if shown.repeats { BlockFormScope::Every } else { BlockFormScope::Whole };
                 let block = shown.title.clone();
                 let series = shown.id.clone();
-                model.block_form = Some(Form::change(
-                    Purpose::Series(series),
-                    block,
-                    scope,
-                    lumenna_records::block_fields(shown),
-                    rule,
-                ));
+                model.block_form = Some(Form::change(Purpose::Series(series), block, scope, lumenna_records::block_fields(shown), rule));
                 render()
             }
             Err(error) => say(error.message()),

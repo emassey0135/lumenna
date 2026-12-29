@@ -78,6 +78,7 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::OpenProject, "o"),
     // A project's: no row with an Edit offers it.
     (K::Emoji, "e"),
+    (K::Fields, "f"),
     (K::Reconsider, "q"),
     // A task's rating, on rows no screen's own command has a G on; the day's check-in, which
     // nothing else on Today or Home has.

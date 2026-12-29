@@ -59,7 +59,7 @@ impl TaskList {
         let label = gtk::Label::builder().label(lumenna_app::devices::marked(&said.filter, 'r', '_')).use_underline(true).xalign(0.0).build();
         label.set_mnemonic_widget(Some(&filter));
         filter.update_property(&[gtk::accessible::Property::Description(&said.filter_hint)]);
-        crate::completion::attach(&filter, crate::completion::Source::Filter);
+        crate::completion::attach(&filter, crate::completion::Source::Text(lumenna_records::Syntax::Filter));
         let readback = gtk::Label::builder().xalign(0.0).wrap(true).build();
         let tree = Tree::new(&place.title());
         // Shown only where the core offers a filter; New Block and the rest are the toolbar's.

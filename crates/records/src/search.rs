@@ -34,6 +34,8 @@ pub struct SearchDocument {
     pub due: Option<String>,
     /// What opening it hands the app (`Event::Launch`): its `id`.
     pub launch: String,
+    /// The person's own fields it has, each a line as an edit takes it: "Client=Acme".
+    pub fields: Vec<String>,
     /// For a task, the rest of what a platform's entity for it holds; none for anything else.
     pub task: Option<SearchTask>,
 }
@@ -114,7 +116,7 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
         }
     }
     for project in snapshot.projects.values().filter(|p| p.deleted_at.is_none() && !p.archived && !p.is_inbox) {
-        found.push(named(SearchKind::Project, &Place::project(project), "Project"));
+        found.push(with_fields(named(SearchKind::Project, &Place::project(project), "Project"), &project.custom));
     }
     for label in snapshot.labels.values().filter(|l| l.deleted_at.is_none()) {
         found.push(named(SearchKind::Label, &Place::label(label), "Label"));
@@ -126,7 +128,7 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
         let id = format!("block:{}", series.id);
         // How long it runs, which needs no clock: a time of day is the platform's to say.
         let line = crate::plan::lasts(series);
-        found.push(SearchDocument {
+        let document = SearchDocument {
             id: id.clone(),
             kind: SearchKind::Block,
             title: series.title.clone(),
@@ -134,8 +136,10 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
             keywords: Vec::new(),
             due: None,
             launch: id,
+            fields: Vec::new(),
             task: None,
-        });
+        };
+        found.push(with_fields(document, &series.custom));
     }
     Ok(found)
 }
@@ -154,7 +158,8 @@ pub fn task_documents(snapshot: &Snapshot, ids: &[String], now: &ZonedDateTime) 
 }
 
 /// What a search for `text` finds, most fitting first: the tasks the core's own search finds,
-/// then projects, labels, saved filters and blocks whose names hold it.
+/// then projects, labels, saved filters and blocks whose names, or
+/// whose own fields, hold it.
 ///
 /// # Errors
 ///
@@ -175,14 +180,22 @@ pub fn results(snapshot: &Snapshot, text: &str, now: &ZonedDateTime) -> Result<V
     found.extend(
         documents(snapshot, now)?
             .into_iter()
-            .filter(|doc| doc.kind != SearchKind::Task && doc.title.to_lowercase().contains(&wanted)),
+            .filter(|doc| doc.kind != SearchKind::Task)
+            .filter(|doc| std::iter::once(&doc.title).chain(&doc.keywords).any(|text| text.to_lowercase().contains(&wanted))),
     );
     Ok(found)
 }
 
 /// A place's document, named by its record's identifier: a rename leaves it the same document.
 fn named(kind: SearchKind, place: &Place, line: &str) -> SearchDocument {
-    SearchDocument { id: place.id(), kind, title: place.title(), line: line.to_owned(), keywords: Vec::new(), due: None, launch: place.id(), task: None }
+    SearchDocument { id: place.id(), kind, title: place.title(), line: line.to_owned(), keywords: Vec::new(), due: None, launch: place.id(), fields: Vec::new(), task: None }
+}
+
+/// `document` with the person's own `fields`, found by what they say.
+fn with_fields(mut document: SearchDocument, fields: &lumenna_core::custom::CustomFields) -> SearchDocument {
+    document.keywords.extend(fields.iter().map(|field| field.text.clone()));
+    document.fields = fields.iter().map(|field| crate::custom::line(&field.name, &field.text)).collect();
+    document
 }
 
 fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, task: &lumenna_core::model::Task, now: &ZonedDateTime) -> SearchDocument {
@@ -202,7 +215,7 @@ fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, ta
     let repetition = due
         .and_then(|due| due.recurrence.as_ref())
         .and_then(|r| crate::types::repetition_phrase(&r.rrule, r.from_completion));
-    SearchDocument {
+    let document = SearchDocument {
         id: id.clone(),
         kind: SearchKind::Task,
         title: task.title.clone(),
@@ -210,6 +223,7 @@ fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, ta
         keywords,
         due: due.map(|d| d.date.to_string()),
         launch: id,
+        fields: Vec::new(),
         task: Some(SearchTask {
             project,
             section: snapshot.section_of(task).map(|s| s.name.clone()),
@@ -229,7 +243,8 @@ fn task_document(snapshot: &Snapshot, facts: &lumenna_core::state::Facts<'_>, ta
             done: facts.is_completed(task),
             deleted: task.is_deleted(),
         }),
-    }
+    };
+    with_fields(document, &task.custom)
 }
 
 #[cfg(test)]
@@ -264,6 +279,25 @@ mod tests {
         let titles: Vec<&str> = named.iter().map(|d| d.title.as_str()).collect();
         assert_eq!(titles, ["Buy milk", "Call the bank"], "in the order named, done ones too");
         assert!(named[0].task.as_ref().unwrap().done);
+    }
+
+    #[test]
+    fn a_task_a_project_and_a_block_are_found_by_what_their_own_fields_say() {
+        use lumenna_core::model::{BlockKind, BlockSeries};
+        let now: ZonedDateTime = "2026-10-20T09:00:00[UTC]".parse().unwrap();
+        let mut snapshot = Snapshot::default();
+        let mut project = Project::new("Work", OrderKey::middle());
+        let mut task = Task::new(project.id, "Send the bill", OrderKey::middle());
+        let mut series = BlockSeries::one_off("Call", BlockKind::Work, now.date(), jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+        for fields in [&mut project.custom, &mut task.custom, &mut series.custom] {
+            fields.set("Client", Some("Acme".to_owned()));
+        }
+        snapshot.projects.insert(project.id, project);
+        snapshot.tasks.insert(task.id, task);
+        snapshot.series.insert(series.id, series);
+        let found = results(&snapshot, "acme", &now).unwrap();
+        assert_eq!(found.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Send the bill", "Work", "Call"]);
+        assert!(found.iter().all(|d| d.fields == ["Client=Acme"]));
     }
 
     #[test]

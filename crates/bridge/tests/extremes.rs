@@ -9,6 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use jiff::civil::{Date, Time, date, time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
+use lumenna_core::custom::CustomFields;
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, Project,
     Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Start, Task, TaskCompletion, Trigger,
@@ -65,14 +66,29 @@ fn trigger() -> impl Strategy<Value = Trigger> {
     (select(anchors), select(vec![i32::MIN, i32::MIN + 2, -5, 0, 5, i32::MAX])).prop_map(|(anchor, offset_mins)| Trigger { anchor, offset_mins })
 }
 
+/// Fields of the person's own as another build could leave them: named with nothing, with what the
+/// syntax itself is made of, or in letters whose capitals are longer.
+fn custom() -> impl Strategy<Value = CustomFields> {
+    let names = vec!["", " ", "=", "\"", "Client", "client", "ß", "İ", "a=\"b\"\n"];
+    proptest::collection::vec((select(names), select(vec!["", "Acme", "\"", "e\ne"])), 0..3).prop_map(|given| {
+        let mut fields = CustomFields::default();
+        for (name, text) in given {
+            fields.set(name, Some(text.to_owned()));
+        }
+        fields
+    })
+}
+
 fn task() -> impl Strategy<Value = Task> {
     (
+        custom(),
         proptest::option::of((day(), proptest::option::of(clock()), zone(), rule(), any::<bool>())),
         (proptest::option::of(day()), proptest::option::of(day())),
         (proptest::option::of(minutes()), proptest::option::of(minutes()), proptest::option::of(minutes())),
         (moment(), proptest::option::of(moment())),
     )
-        .prop_map(|(due, (start, deadline), (estimate, sitting, put_off), (created_at, kept_at))| Task {
+        .prop_map(|(custom, due, (start, deadline), (estimate, sitting, put_off), (created_at, kept_at))| Task {
+            custom,
             due: due.map(|(date, time, timezone, rule, from_completion)| Due {
                 time,
                 timezone,
@@ -95,12 +111,13 @@ fn block() -> impl Strategy<Value = BlockSeries> {
     let lengths = (minutes(), proptest::option::of(minutes()));
     // Days with no time of day, how much of each, and the way there.
     let whole = prop_oneof![9 => Just(None), 1 => select(vec![0, 1, 3, 366, 367, u32::MAX]).prop_map(Some)];
-    let outside = (whole, proptest::option::of(minutes()), proptest::option::of(minutes()));
+    let outside = (whole, proptest::option::of(minutes()), proptest::option::of(minutes()), custom());
     ((day(), proptest::option::of(day())), clock(), lengths, outside, rule(), zone(), select(kinds)).prop_map(
-        |((start, end), at, (length, least), (days, day_mins, travel_mins), rrule, timezone, kind)| BlockSeries {
+        |((start, end), at, (length, least), (days, day_mins, travel_mins, custom), rrule, timezone, kind)| BlockSeries {
             days,
             day_mins,
             travel_mins,
+            custom,
             // Longer than one may be made: an older build could make it, and it is kept.
             duration_mins: length,
             min_duration_mins: least,
@@ -261,7 +278,7 @@ fn reads(snapshot: &Snapshot) -> Vec<Read<'_>> {
     read!("the history", |now: &ZonedDateTime, _: &TimeZone| records::lists::history(snapshot, now));
     read!("upcoming", |now: &ZonedDateTime, _: &TimeZone| records::lists::upcoming(snapshot, now));
     read!("tasks", |now: &ZonedDateTime, _: &TimeZone| {
-        for query in ["", "all sort by urgency", "overdue", "assigned", "unassigned | started | missed", "deleted"] {
+        for query in ["", "all sort by urgency", "overdue", "assigned", "unassigned | started | missed", "deleted", "client=*", "client=Acme"] {
             let _ = records::lists::tasks(snapshot, query, now);
         }
     });

@@ -138,7 +138,7 @@ internal object Assistant {
 private fun Change.made() = ChangeMade(announcement, notices, changed, task?.whole())
 
 private fun TaskDetail.whole() = TaskWhole(
-    id, title, notes, project, section, parent, priority.toInt(), labels, depends.map { it.title }, due, dueTime, repetition,
+    id, title, notes, project, section, parent, priority.toInt(), labels, fields.map { FieldKept(it.name, it.text) }, depends.map { it.title }, due, dueTime, repetition,
     estimateMins?.toInt(), sittingMins?.toInt(), start, deadline, energy, state, history, streak, asking,
 )
 

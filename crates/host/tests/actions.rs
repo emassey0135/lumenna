@@ -116,7 +116,7 @@ fn the_inbox_is_only_reordered_and_weighed_and_given_sections() {
     let work = rows.iter().find(|r| r.title == "Work").unwrap();
     assert_eq!(
         titles(&work.actions),
-        ["Rename", "New Project Inside", "New Section", "Move Under", "Move Up", "Weight", "Colour", "Emoji", "Mark Reviewed", "Review Every", "Archive", "Delete"]
+        ["Rename", "New Project Inside", "New Section", "Move Under", "Move Up", "Weight", "Colour", "Emoji", "Fields", "Mark Reviewed", "Review Every", "Archive", "Delete"]
     );
 }
 
@@ -647,7 +647,7 @@ fn the_inbox_keeps_its_name_and_place_whichever_way_it_is_asked() {
     lumenna.add_project("Work", None).unwrap();
     let refused = |done: lumenna_host::Result<lumenna_host::Change>| done.unwrap_err().to_string();
     assert_eq!(refused(lumenna.rename_project("Inbox", "Everything")), "the Inbox cannot be renamed");
-    assert_eq!(refused(lumenna.edit_project("Inbox", Some("Everything"), None, None)), "the Inbox cannot be renamed");
+    assert_eq!(refused(lumenna.edit_project("Inbox", Some("Everything"), None, None, None)), "the Inbox cannot be renamed");
     assert_eq!(refused(lumenna.archive_project("Inbox")), "the Inbox cannot be archived");
     assert_eq!(refused(lumenna.move_project("Inbox", Some("Work".to_owned()))), "the Inbox cannot be moved");
 }

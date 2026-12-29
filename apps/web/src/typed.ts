@@ -3,7 +3,7 @@
 // shown in between would undo what was typed since.
 
 import { useEffect, useRef, useState } from "react";
-import type { Said, Screen } from "./core";
+import type { CustomField, FormField, Said, Screen } from "./core";
 
 /**
  * The app's `value` as a form shows it, and how typing goes into it: `type(next, sending)` shows
@@ -32,4 +32,30 @@ export function useTyped<T>(value: T, read: (screen: Screen) => T | undefined, o
     });
   };
   return [shown, type] as const;
+}
+
+/** What the values of a form are kept in: a member for each of Lumenna's fields, the person's own in a list. */
+type Values = { custom: CustomField[] };
+
+/**
+ * A field's place in the form's values. A field is named as the core names it ("accepts_tasks"),
+ * which is what its edit sends back; the values record is typed as BoltFFI writes its fields.
+ */
+const memberOf = (field: FormField) => field.key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
+/** Whether a line of a form is one of the person's own fields, whose label is its name. */
+const isOwn = (field: FormField) => field.key.startsWith("field:");
+
+/** What `values` hold for `field`. */
+export function held(values: Values, field: FormField): unknown {
+  if (isOwn(field)) return values.custom.find((own) => own.name === field.label)?.text ?? "";
+  return (values as unknown as Record<string, unknown>)[memberOf(field)];
+}
+
+/** `values` with `value` for `field`. */
+export function holding<T extends Values>(values: T, field: FormField, value: unknown): T {
+  if (isOwn(field)) {
+    return { ...values, custom: values.custom.map((own) => (own.name === field.label ? { ...own, text: String(value) } : own)) };
+  }
+  return { ...values, [memberOf(field)]: value };
 }

@@ -132,6 +132,10 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
         let choices = crate::colours::colour_choices(current.as_deref());
         return Ok(Choices { announcement: crate::words::count_line(choices.len(), "choice"), notices: Vec::new(), choices });
     }
+    if (action.subject, action.kind) == (Subject::Project, K::Fields) {
+        let choices = crate::custom::choices(snapshot, &resolve::project(snapshot, &action.target)?.custom);
+        return Ok(Choices { announcement: crate::words::count_line(choices.len(), "choice"), notices: Vec::new(), choices });
+    }
     if (action.subject, action.kind) == (Subject::Day, K::WhatNow) {
         return what_now(snapshot, now);
     }

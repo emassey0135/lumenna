@@ -135,7 +135,7 @@ Describe 'The cmdlets are the assistant table''s operations' {
 
     It 'takes each parameter as the type its kind is' {
         $types = @{
-            flag = [switch]; minutes = [int]; priority = [int]; labels = [string[]]
+            flag = [switch]; minutes = [int]; priority = [int]; labels = [string[]]; fields = [string[]]
             replan = [psobject]; day_plan = [psobject]; replan_changes = [psobject[]]; day_plan_sittings = [psobject[]]
         }
         foreach ($op in $table) {
@@ -227,6 +227,15 @@ Describe 'Round trips' {
         $task.title | Should -Be 'review the report'
         Set-LumennaTask $id -Labels 'work' | Out-Null
         @((Get-LumennaTaskDetail $id).labels) | Should -Be @('work')
+    }
+
+    It 'gives a task fields of its own, each as its name and what it says' {
+        $id = (Add-LumennaTask 'send the bill').task.id
+        Set-LumennaTask $id -Fields 'Client=Acme, of Leeds', 'Invoice number=12' | Out-Null
+        @((Get-LumennaTaskDetail $id).fields | ForEach-Object { "$($_.name): $($_.text)" }) | Should -Be @('Client: Acme, of Leeds', 'Invoice number: 12')
+        Set-LumennaTask $id -Fields 'Client=' | Out-Null
+        @((Get-LumennaTaskDetail $id).fields).Count | Should -Be 1
+        @(Get-LumennaTask -Filter '"Invoice number"=12').Count | Should -Be 1
     }
 
     It 'trashes and restores' {

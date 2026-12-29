@@ -358,7 +358,7 @@ fn shown(model: &Screen) -> ViewModel {
             let fields = draft.map_or_else(|| lumenna_records::task_fields(task.clone()), |d| d.fields.clone());
             let projects = projects_for(&task, &store.snapshot);
             // The Section field offers the sections of the project the form holds now.
-            let form = lumenna_records::fields::task_form_in(&store.snapshot, &fields.project);
+            let form = lumenna_records::fields::task_form_in(&store.snapshot, &fields);
             DetailsView {
                 field_lines: crate::details::field_lines(&fields, &form, &projects),
                 commands: commands(&task.actions),
@@ -457,7 +457,7 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
     let question = open.question(model.capitals == crate::Capitals::Sentence);
     debug_assert!(question != Question::Immediate, "an action that asks nothing never opens a question");
     // How long: once a pick that asks it has its choice, or an action whose line is a length.
-    let length = open.picked.is_some()
+    let length = (open.picked.is_some() && open.picked_field().is_none())
         || open.action().is_some_and(|a| matches!(a.kind, lumenna_records::ActionKind::PlannedLength | lumenna_records::ActionKind::LogMinutes));
     let lengths = match &question {
         Question::Text { optional, .. } if length => lumenna_records::fields::usual_lengths(*optional),

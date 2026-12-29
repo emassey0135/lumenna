@@ -94,7 +94,15 @@ pub enum Predicate {
     /// nothing: an unrated task counts as medium to the planner, and `energy: medium` is only
     /// what was rated so.
     Energy(Option<Energy>),
-    /// `search: invoice` — free text over titles and notes.
+    /// `client=acme`: a field of the person's own that says that, ignoring case, `*` standing for
+    /// anything: `client=*` is a task that has one.
+    Field {
+        /// The field's name as typed.
+        name: String,
+        /// What it says.
+        text: String,
+    },
+    /// `search: invoice` — free text over titles, notes and fields.
     Search(String),
 }
 
@@ -225,6 +233,8 @@ pub enum NameKind {
     Label,
     /// A `/section`.
     Section,
+    /// A `field=`.
+    Field,
 }
 
 impl NameKind {
@@ -235,6 +245,7 @@ impl NameKind {
             Self::Project => "project",
             Self::Label => "label",
             Self::Section => "section",
+            Self::Field => "field",
         }
     }
 }
@@ -348,6 +359,10 @@ impl Expr {
                 let live = snapshot.sections.values().filter(|s| s.deleted_at.is_none());
                 out.extend(unresolved(NameKind::Section, name, live.map(|s| s.name.as_str())));
             }
+            Self::Predicate(Predicate::Field { name, .. }) => {
+                let live = snapshot.field_names();
+                out.extend(unresolved(NameKind::Field, name, live.iter().map(|(name, _)| name.as_str())));
+            }
             Self::Predicate(_) => {}
             Self::Not(inner) => inner.collect_unresolved(snapshot, out),
             Self::And(parts) | Self::Or(parts) => {
@@ -447,10 +462,14 @@ impl Predicate {
                 .resolve_in(cx.now, snapshot.settings.week_start)
                 .is_some_and(|date| cx.facts.is_assigned_on(task.id, date)),
             Self::Energy(energy) => task.energy == *energy,
+            Self::Field { name, text } => {
+                task.custom.get(name).is_some_and(|field| fits(&text.to_lowercase(), &field.text.to_lowercase()))
+            }
             Self::Search(needle) => {
                 let needle = needle.to_lowercase();
                 task.title.to_lowercase().contains(&needle)
                     || task.notes.to_lowercase().contains(&needle)
+                    || task.custom.iter().any(|field| field.text.to_lowercase().contains(&needle))
             }
         }
     }
@@ -473,9 +492,24 @@ impl Predicate {
             Self::Assigned(spec) => format!("assigned {spec}"),
             Self::Energy(Some(energy)) => format!("taking {energy} energy"),
             Self::Energy(None) => "with no energy rated".to_owned(),
+            Self::Field { name, text } if text == "*" => format!("with {name} set"),
+            Self::Field { name, text } => format!("with {name} {text}"),
             Self::Search(text) => format!("matching {text:?}"),
         }
     }
+}
+
+/// Whether `text` is `pattern`, a `*` in it standing for anything, nothing too.
+fn fits(pattern: &str, text: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = text.strip_prefix(first) else { return false };
+    let Some(last) = parts.next_back() else { return rest.is_empty() };
+    for part in parts {
+        let Some(at) = rest.find(part) else { return false };
+        rest = &rest[at + part.len()..];
+    }
+    rest.ends_with(last)
 }
 
 impl DueFilter {

@@ -17,8 +17,8 @@ use lumenna_records::Syntax;
 /// Where an entry's completions come from.
 #[derive(Clone, Copy)]
 pub enum Source {
-    /// The filter above a list: asked of the store at keystroke rate (`App::complete`).
-    Filter,
+    /// A line in this syntax: asked of the store at keystroke rate (`App::complete`).
+    Text(Syntax),
     /// The app's quick-add line, whose offer is the app's and whose choice it splices in.
     QuickAdd,
 }
@@ -65,7 +65,7 @@ fn offer(entry: &gtk::Entry, source: Source) {
     let text = entry.text().to_string();
     let cursor = u32::try_from(byte_at(&text, usize::try_from(entry.position()).unwrap_or(0))).unwrap_or(u32::MAX);
     let found = match source {
-        Source::Filter => match app.model.complete(text, cursor, Syntax::Filter) {
+        Source::Text(syntax) => match app.model.complete(text, cursor, syntax) {
             Ok(found) => found,
             Err(_) => return,
         },

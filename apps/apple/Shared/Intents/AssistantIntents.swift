@@ -45,7 +45,7 @@ struct ListTasksIntent: OperationIntent {
         searchKeywords: ["tasks", "to do", "overdue", "due"]
     )
 
-    @Parameter(title: "Filter", description: "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, or `search: words`; empty for every open task.")
+    @Parameter(title: "Filter", description: "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, `client=Acme` (a field of the person's own), or `search: words`; empty for every open task.")
     var query: String?
 
     @AppDependency private var store: AssistantStore
@@ -183,7 +183,7 @@ struct AddTaskIntent: OperationIntent {
         searchKeywords: ["new", "create", "remember", "capture", "remind"]
     )
 
-    @Parameter(title: "Line", description: "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
+    @Parameter(title: "Line", description: "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"), a field of the person's own (client=Acme). A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
     var text: String
 
     @AppDependency private var store: AssistantStore
@@ -231,6 +231,8 @@ struct EditTaskIntent: OperationIntent {
     var project: ProjectEntity?
     @Parameter(title: "Labels", description: "Its labels, all of them, by name.")
     var labels: [LabelEntity]?
+    @Parameter(title: "Fields", description: "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+    var fields: [String]?
 
     @AppDependency private var store: AssistantStore
 
@@ -250,6 +252,7 @@ struct EditTaskIntent: OperationIntent {
             "notes": notes.map(ArgumentValue.text),
             "project": project.map { .text($0.name) },
             "labels": labels.map { .texts($0.map(\.name)) },
+            "fields": fields.map(ArgumentValue.texts),
         ])
         return .result(value: store.entity(changed.task), dialog: IntentDialog(said: changed.said))
     }
@@ -334,7 +337,7 @@ struct EditProjectIntent: OperationIntent {
     static let persistentIdentifier = "edit_project"
     static let title: LocalizedStringResource = "Edit a Project"
     static let description: IntentDescription? = IntentDescription(
-        "Changes a project's name, colour or emoji: only those given.",
+        "Changes a project's name, colour, emoji or fields of the person's own: only those given.",
         categoryName: "Tasks",
         searchKeywords: ["rename", "colour", "color", "emoji", "project"]
     )
@@ -347,6 +350,8 @@ struct EditProjectIntent: OperationIntent {
     var colour: String?
     @Parameter(title: "Emoji", description: "One emoji to draw beside its name (\"📚\"), never read aloud, or `none` to take it off.")
     var emoji: String?
+    @Parameter(title: "Fields", description: "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+    var fields: [String]?
 
     @AppDependency private var store: AssistantStore
 
@@ -356,6 +361,7 @@ struct EditProjectIntent: OperationIntent {
             "name": name.map(ArgumentValue.text),
             "colour": colour.map(ArgumentValue.text),
             "emoji": emoji.map(ArgumentValue.text),
+            "fields": fields.map(ArgumentValue.texts),
         ]))
     }
 }
@@ -623,7 +629,7 @@ struct EditBlockIntent: OperationIntent {
     static let persistentIdentifier = "edit_block"
     static let title: LocalizedStringResource = "Edit a Block"
     static let description: IntentDescription? = IntentDescription(
-        "Changes a block's title, start time, length, place, link, colour or emoji: only those given. For a block that repeats, all but its colour, its emoji and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those three are always every day's.",
+        "Changes a block's title, start time, length, place, link, colour, emoji or fields of the person's own: only those given. For a block that repeats, all but its colour, its emoji, its fields and how many days it lasts need `date`, for that day alone, or `every_day`: ask the person which they mean. Those are always every day's.",
         categoryName: "The Day",
         searchKeywords: ["rename", "time", "length", "longer", "shorter", "all day", "place", "location", "travel", "link", "meeting", "colour", "color", "emoji", "block"]
     )
@@ -653,6 +659,8 @@ struct EditBlockIntent: OperationIntent {
     var colour: String?
     @Parameter(title: "Emoji", description: "One emoji to draw beside its title (\"☕\"), never read aloud, or `none` to take it off.")
     var emoji: String?
+    @Parameter(title: "Fields", description: "Fields of the person's own to give or change, each its name and what it says, \"Client=Acme\"; with nothing after the =, it is taken off.")
+    var fields: [String]?
 
     @AppDependency private var store: AssistantStore
 
@@ -670,6 +678,7 @@ struct EditBlockIntent: OperationIntent {
             "every_day": every_day ? .flag(true) : nil,
             "colour": colour.map(ArgumentValue.text),
             "emoji": emoji.map(ArgumentValue.text),
+            "fields": fields.map(ArgumentValue.texts),
         ]))
     }
 }

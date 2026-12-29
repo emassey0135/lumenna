@@ -234,6 +234,13 @@ impl Lumenna {
                 }
             }
             (S::Project, K::Emoji) => self.set_project_emoji(target, &answer_text(&answer)?),
+            (S::Project, K::Fields) => {
+                let line = match &answer {
+                    Answer::Picked { id, length } => lumenna_records::custom::answered(id, length.as_deref().unwrap_or_default()),
+                    _ => answer_text(&answer)?,
+                };
+                self.edit_project(target, None, None, None, Some(&[line]))
+            }
             (S::Label, K::MoveUp) => self.reorder_label(target, Direction::Up),
             (S::Label, K::MoveDown) => self.reorder_label(target, Direction::Down),
             (S::Label, K::Delete) => self.delete_label(target),

@@ -15,6 +15,27 @@ enum CompletionWords {
     static let nothing = QuickAddText.nothingToComplete
 }
 
+/// A form's line in a syntax that completes (a block's Tasks from, adding a field of one's own):
+/// what fits beneath it, as each app's other lines have it.
+struct CompletedField: View {
+    let core: Core
+    let field: LumennaApp.FormField
+    @Binding var text: String
+
+    var body: some View {
+        #if os(watchOS)
+        line
+        CompletionOffer(text: $text, syntax: field.syntax ?? .filter, inSection: true)
+        #else
+        CompletingLine(app: core.app, syntax: field.syntax ?? .filter, text: $text) { line }
+        #endif
+    }
+
+    private var line: some View {
+        namedField(field.label, text: $text, example: field.example).modifier(FieldHint(field.hint))
+    }
+}
+
 #if !os(watchOS)
 /// A line in the quick-add or filter language, completing two ways (ROADMAP: both, on the phones
 /// and the Mac alike): a strip of what fits beneath it, which changes as one types and is quick to

@@ -459,15 +459,17 @@ impl Lumenna {
     }
 
     /// Changes what of a project is given, as one change to undo: its name (`to`), its colour
-    /// by the palette's name, and its emoji (`none` takes either away). What is not given is
+    /// by the palette's name, its emoji (`none` takes either away), and the person's own
+    /// fields (`custom::given`'s lines). What is not given is
     /// left as it is, so a concurrent change to it elsewhere stands.
     ///
     /// # Errors
     ///
     /// If there is no project by that name, already another by the new one, it is the Inbox and
     /// another name for it is given, no colour of the
-    /// palette's by that name, or what is given as its emoji is not one emoji.
-    pub fn edit_project(&self, name: &str, to: Option<&str>, colour: Option<&str>, emoji: Option<&str>) -> Result<Change> {
+    /// palette's by that name, what is given as its emoji is not one emoji, or a line gives no
+    /// field.
+    pub fn edit_project(&self, name: &str, to: Option<&str>, colour: Option<&str>, emoji: Option<&str>, fields: Option<&[String]>) -> Result<Change> {
         if let Some(to) = to {
             named("project", "a name", to)?;
         }
@@ -489,6 +491,9 @@ impl Lumenna {
             }
             if let Some(emoji) = emoji {
                 after.emoji = emoji;
+            }
+            if let Some(fields) = fields {
+                after.custom = lumenna_records::custom::given(&snapshot, &after.custom, fields)?;
             }
             let renamed_alone = Project { name: before.name.clone(), ..after.clone() } == before && after.name != before.name;
             let change = edit::update_project(before.clone(), after.clone());
