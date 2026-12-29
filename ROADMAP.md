@@ -154,10 +154,10 @@ the Apple apps meanwhile.
     `external::holds`, the block form says where the block comes from, and what only a source
     can do is worked out: ending a one-off meeting early (its length is the source's, though a
     repeating one's day is the person's), and marking done a repeating task whose date is.
-  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others (2). Google Calendar's API is
-    open to any project, but its scopes are sensitive: an app used by the public needs Google's
-    OAuth verification (no paid audit), and an unverified one is limited to 100 people and warns
-    them.
+  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others (2).
+    Google Calendar's API is open to any project, but its scopes are sensitive: an app used by the
+    public needs Google's OAuth verification (no paid audit), and an unverified one is limited to
+    100 people and warns them.
 - **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
   subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
   a personal token (as good as the password, and some schools forbid putting one in an app)
