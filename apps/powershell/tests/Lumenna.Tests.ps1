@@ -135,7 +135,7 @@ Describe 'The cmdlets are the assistant table''s operations' {
 
     It 'takes each parameter as the type its kind is' {
         $types = @{
-            flag = [switch]; minutes = [int]; priority = [int]; labels = [string[]]; fields = [string[]]
+            flag = [switch]; minutes = [int]; number = [int]; priority = [int]; labels = [string[]]; fields = [string[]]
             replan = [psobject]; day_plan = [psobject]; replan_changes = [psobject[]]; day_plan_sittings = [psobject[]]
         }
         foreach ($op in $table) {

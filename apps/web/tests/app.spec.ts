@@ -63,6 +63,27 @@ test("the key a browser's accounts are sealed with is kept wrapped, and the same
   expect(await kept()).toEqual(first);
 });
 
+test("two tabs that make the key at once have one", async ({ page }) => {
+  await page.goto("/");
+  const made = await page.evaluate(async () => {
+    const source = "/src/accountsKey.ts";
+    const { accountsKey } = (await import(source)) as { accountsKey: () => Promise<Uint8Array> };
+    await new Promise((done, failed) => {
+      const clearing = indexedDB.open("lumenna-accounts", 1);
+      clearing.onupgradeneeded = () => clearing.result.createObjectStore("keys");
+      clearing.onerror = failed;
+      clearing.onsuccess = () => {
+        const all = clearing.result.transaction("keys", "readwrite");
+        all.objectStore("keys").clear();
+        all.oncomplete = () => done(clearing.result.close());
+      };
+    });
+    const keys = await Promise.all(Array.from({ length: 6 }, () => accountsKey()));
+    return new Set(keys.map((key) => key.join())).size;
+  });
+  expect(made).toBe(1);
+});
+
 test("a launch shortcut in the address does what it says once, and leaves the address", async ({ page }) => {
   await page.goto("/?launch=new-task");
   const field = page.getByRole("combobox", { name: "Task" });

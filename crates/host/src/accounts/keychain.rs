@@ -186,14 +186,32 @@ mod system {
         HashMap::from([("application", "dev.emassey0135.Lumenna"), ("accounts", name)])
     }
 
-    /// The session's bus where something on it keeps secrets; none on a device with no desktop.
-    async fn bus() -> Option<Connection> {
-        let bus = Connection::session().await.ok()?;
+    /// The session's bus where something on it keeps secrets; none on a device with no desktop, or
+    /// whose desktop has nothing that does. One that is there and does not answer is an error.
+    async fn bus() -> Result<Option<Connection>, String> {
+        let bus = match Connection::session().await {
+            Ok(bus) => bus,
+            Err(_) if !is_a_session() => return Ok(None),
+            Err(error) => return Err(shut(error)),
+        };
+        let names = Proxy::new(&bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus").await.map_err(shut)?;
+        let owned: bool = names.call("NameHasOwner", &(BUS,)).await.map_err(shut)?;
+        if owned {
+            return Ok(Some(bus));
+        }
         // Asked to start it, if it is one the bus starts.
-        let names = Proxy::new(&bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus").await.ok()?;
         let started: zbus::Result<u32> = names.call("StartServiceByName", &(BUS, 0_u32)).await;
-        let owned: zbus::Result<bool> = names.call("NameHasOwner", &(BUS,)).await;
-        (started.is_ok() || owned.unwrap_or(false)).then_some(bus)
+        match started {
+            Ok(_) => Ok(Some(bus)),
+            Err(zbus::Error::FDO(error)) if matches!(*error, zbus::fdo::Error::ServiceUnknown(_)) => Ok(None),
+            Err(error) => Err(shut(error)),
+        }
+    }
+
+    /// Whether there is a session's bus to be on, whether or not it answers.
+    fn is_a_session() -> bool {
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
+            || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|directory| std::path::Path::new(&directory).join("bus").exists())
     }
 
     async fn at<'a>(bus: &Connection, path: impl TryInto<ObjectPath<'a>, Error: Into<zbus::Error>>, interface: &'a str) -> zbus::Result<Proxy<'a>> {
@@ -232,7 +250,7 @@ mod system {
     }
 
     async fn read(name: &str) -> Result<Option<Key>, String> {
-        let bus = bus().await.ok_or_else(|| SHUT.to_owned())?;
+        let bus = bus().await?.ok_or_else(|| SHUT.to_owned())?;
         let Some(item) = found(&bus, name).await.map_err(shut)? else { return Ok(None) };
         if !unlocked(&bus, &item.as_ref()).await.map_err(shut)? {
             return Err(SHUT.to_owned());
@@ -274,7 +292,7 @@ mod system {
 
         fn keep(&self, name: &str, key: &Key) -> Result<bool, String> {
             waited(async {
-                let Some(bus) = bus().await else { return Ok(false) };
+                let Some(bus) = bus().await? else { return Ok(false) };
                 match write(&bus, name, key).await {
                     Ok(true) => Ok(true),
                     Ok(false) => Err(SHUT.to_owned()),
@@ -285,7 +303,7 @@ mod system {
 
         fn forget(&self, name: &str) {
             let _ = waited(async {
-                let bus = bus().await?;
+                let bus = bus().await.ok()??;
                 let item = found(&bus, name).await.ok()??;
                 let item = at(&bus, item.as_ref(), "org.freedesktop.Secret.Item").await.ok()?;
                 item.call::<_, _, OwnedObjectPath>("Delete", &()).await.ok()
@@ -295,13 +313,17 @@ mod system {
 }
 
 /// Asks the real keychain, so only where a test may: `LUMENNA_TEST_KEYCHAIN=1`, in the test machines,
-/// or `none` on one that has none.
+/// `none` on one that has none, or `broken` on one whose own does not start.
 #[cfg(test)]
 #[test]
 fn a_key_kept_in_the_platforms_keychain_comes_back_until_it_is_forgotten() {
     let Ok(there) = std::env::var("LUMENNA_TEST_KEYCHAIN") else { return };
     let keychain = platform().expect("a keychain");
     let (name, key) = (format!("test-{}", std::process::id()), [7; 32]);
+    if there == "broken" {
+        assert!(keychain.keep(&name, &key).is_err() && keychain.key(&name).is_err());
+        return;
+    }
     if there == "none" {
         assert_eq!(keychain.keep(&name, &key), Ok(false));
         return;

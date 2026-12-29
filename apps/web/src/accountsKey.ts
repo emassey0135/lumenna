@@ -26,7 +26,8 @@ async function kept<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =
       const all = db.transaction("keys", mode);
       const asked = work(all.objectStore("keys"));
       all.oncomplete = () => done(asked.result);
-      all.onerror = all.onabort = () => failed(all.error);
+      // Not `onerror`, which comes before the transaction knows why it failed.
+      all.onabort = () => failed(all.error);
     });
   } finally {
     db.close();

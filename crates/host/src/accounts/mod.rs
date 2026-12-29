@@ -156,6 +156,20 @@ impl Lumenna {
         self.keep(&account, secret, &key)
     }
 
+    /// The account `id` as the store has it, for [`renew_account`](Self::renew_account).
+    fn account_as_kept(&self, id: &str) -> Result<Vec<u8>> {
+        self.store().local_value(&format!("{ACCOUNT}{id}"))?.ok_or_else(none_such)
+    }
+
+    /// Replaces what is secret about the account `id` where it still is as `was` has it, and says
+    /// whether it was.
+    fn renew_account(&self, id: &str, was: &[u8], secret: &Secret) -> Result<bool> {
+        let account = entry(&self.store(), id)?.account;
+        let key = self.key_to_add(keychain::platform())?;
+        let text = entry_text(&account, secret, &key)?;
+        Ok(self.store().replace_local_value(&format!("{ACCOUNT}{id}"), Some(was), &text)?)
+    }
+
     /// Forgets the account `id` on this device. The service is not told: a sign-in is taken back
     /// there, by the person.
     ///
@@ -259,10 +273,18 @@ impl Lumenna {
     }
 
     fn keep(&self, account: &Account, secret: &Secret, key: &Key) -> Result<()> {
-        let entry = Entry { account: account.clone(), sealed: seal(account, secret, key)? };
-        let text = serde_json::to_vec(&entry).map_err(|error| LumennaError::new(error.to_string()))?;
+        let text = entry_text(account, secret, key)?;
         Ok(self.store().set_local_value(&format!("{ACCOUNT}{}", account.id), &text)?)
     }
+}
+
+fn entry_text(account: &Account, secret: &Secret, key: &Key) -> Result<Vec<u8>> {
+    let entry = Entry { account: account.clone(), sealed: seal(account, secret, key)? };
+    serde_json::to_vec(&entry).map_err(|error| LumennaError::new(error.to_string()))
+}
+
+fn none_such() -> LumennaError {
+    LumennaError::new("no such account on this device")
 }
 
 /// An account as a sentence names it: "Todoist (kim@example.com)".
@@ -277,7 +299,7 @@ fn entries(store: &Store) -> Result<Vec<Entry>> {
 
 fn entry(store: &Store, id: &str) -> Result<Entry> {
     let found = store.local_value(&format!("{ACCOUNT}{id}"))?;
-    found.and_then(|value| serde_json::from_slice(&value).ok()).ok_or_else(|| LumennaError::new("no such account on this device"))
+    found.and_then(|value| serde_json::from_slice(&value).ok()).ok_or_else(none_such)
 }
 
 fn kept(store: &Store) -> Result<Option<Kept>> {

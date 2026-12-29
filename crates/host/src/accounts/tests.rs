@@ -177,6 +177,8 @@ struct Remembers {
     pending: usize,
     /// Answers with this instead.
     instead: Option<(u16, String)>,
+    /// What happens on the device while it answers.
+    meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// A service on this device: gives a code's sign-in only with its proof, and takes back each refresh
@@ -220,6 +222,9 @@ async fn a_service() -> (Service, Arc<Mutex<Remembers>>) {
 }
 
 fn answered(remembers: &mut Remembers, form: &BTreeMap<String, String>) -> (u16, String) {
+    if let Some(meanwhile) = remembers.meanwhile.take() {
+        meanwhile();
+    }
     if let Some(instead) = &remembers.instead {
         return instead.clone();
     }
@@ -354,6 +359,53 @@ async fn a_sign_in_taken_back_asks_for_another_and_one_not_reached_is_kept() {
     // A token copied by hand has nothing to renew.
     let copied = lumenna.add_account("Todoist", "", &token("t")).unwrap();
     assert_eq!(lumenna.account_access(&copied.id, &service).await.unwrap(), "t");
+}
+
+#[tokio::test]
+async fn a_sign_in_made_again_while_the_old_one_is_renewed_stands() {
+    let (dir, lumenna) = open_store();
+    let (service, remembers) = a_service().await;
+    lumenna.keep_accounts_with(|| Some(vec![1; 32]));
+    let account = lumenna.add_account("Example", "kim", &sign_in(Some("refresh-0"), 1)).unwrap();
+    let other = Lumenna::open(dir.path().to_str().unwrap()).unwrap();
+    other.keep_accounts_with(|| Some(vec![1; 32]));
+    let id = account.id.clone();
+    remembers.lock().unwrap().good.insert("refresh-0".to_owned());
+    remembers.lock().unwrap().meanwhile = Some(Box::new(move || {
+        let until = lumenna_core::time::now() + jiff::SignedDuration::from_hours(1);
+        let made = Grant { access: "made again".to_owned(), refresh: Some("its own".to_owned()), until: Some(until) };
+        other.replace_account_secret(&id, &Secret::SignIn(made)).unwrap();
+    }));
+    assert_eq!(lumenna.account_access(&account.id, &service).await.unwrap(), "made again");
+    let Secret::SignIn(kept) = lumenna.account_secret(&account.id).unwrap() else { panic!("not a sign-in") };
+    assert_eq!(kept.refresh.as_deref(), Some("its own"));
+}
+
+#[tokio::test]
+async fn a_sign_in_is_good_until_it_runs_out_where_it_cannot_be_renewed_before() {
+    let (_dir, lumenna) = open_store();
+    let (service, remembers) = a_service().await;
+    lumenna.keep_accounts_with(|| Some(vec![1; 32]));
+    let alone = lumenna.add_account("Example", "kim", &sign_in(None, 1)).unwrap();
+    assert_eq!(lumenna.account_access(&alone.id, &service).await.unwrap(), "old", "it was given nothing to renew it with");
+    lumenna.replace_account_secret(&alone.id, &sign_in(None, 0)).unwrap();
+    assert!(lumenna.account_access(&alone.id, &service).await.unwrap_err().to_string().ends_with("sign in again."));
+    lumenna.replace_account_secret(&alone.id, &sign_in(Some("refresh-0"), 1)).unwrap();
+    remembers.lock().unwrap().instead = Some((503, "busy".to_owned()));
+    assert_eq!(lumenna.account_access(&alone.id, &service).await.unwrap(), "old", "the service cannot be asked just now");
+}
+
+#[tokio::test]
+async fn a_service_is_never_asked_about_a_code_sooner_than_it_says() {
+    let (_dir, lumenna) = open_store();
+    let (service, remembers) = a_service().await;
+    let code = r#"{"device_code":"d","user_code":"W","verification_uri":"https://example.com","interval":90,"expires_in":1}"#;
+    remembers.lock().unwrap().instead = Some((200, code.to_owned()));
+    let waiting = lumenna.begin_with_code(service).await.unwrap();
+    (remembers.lock().unwrap().instead, remembers.lock().unwrap().pending) = (None, 5);
+    let ran_out = tokio::time::timeout(std::time::Duration::from_secs(10), lumenna.finish_with_code(waiting)).await.unwrap();
+    assert_eq!(ran_out.unwrap_err().to_string(), "The code for Example ran out. Try again.");
+    assert_eq!(remembers.lock().unwrap().pending, 5, "it was not asked");
 }
 
 /// What the account holds, if it still is the sign-in it was given.
