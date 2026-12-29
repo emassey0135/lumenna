@@ -190,12 +190,13 @@ test("a field of one's own given to a task is a line of its form, and a block's 
   await add(page, "Send the bill");
   await page.getByRole("main").getByRole("row", { name: /^Send the bill/ }).click();
   const details = page.getByRole("complementary", { name: "Task details" });
-  await details.getByRole("textbox", { name: "Another field" }).fill("Client=Acme");
+  await details.getByRole("combobox", { name: "Another field" }).fill("Client=Acme");
   await details.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("contentinfo")).toContainText("Set Client to Acme on Send the bill");
   const client = details.getByRole("textbox", { name: "Client" });
   await expect(client).toHaveValue("Acme");
-  await expect(details.getByRole("textbox", { name: "Another field" })).toHaveValue("");
+  await expect(details.getByRole("combobox", { name: "Another field" })).toHaveValue("");
+  await client.click();
   await client.pressSequentially(" Corp");
   await expect(client).toHaveValue("Acme Corp");
   await details.getByRole("button", { name: "Save" }).click();

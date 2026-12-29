@@ -416,10 +416,11 @@ final class LumennaUITests: XCTestCase {
         var issues: [String] = []
         // Once SwiftUI's fades have finished: a task's title just added, in the full text
         // colour, failed contrast as it faded in, on the SE here and on CI's slower iPhone a
-        // second later still. So a contrast finding is looked at again, once, two seconds on:
-        // a fade under way is not what anyone reads, and text that fails at rest fails both.
+        // second later still. So a contrast finding is looked at again, two seconds on and then
+        // five, since three simulators at once are slower yet (the iPad's block form): a fade
+        // under way is not what anyone reads, and text that fails at rest fails every look.
         var lookAgain = true
-        for wait in [1.0, 2.0] {
+        for wait in [1.0, 2.0, 5.0] {
             guard lookAgain else { break }
             issues = []
             lookAgain = false
@@ -477,7 +478,7 @@ final class LumennaUITests: XCTestCase {
                 print("AUDIT \(screen): \(finding)")
                 // A contrast finding on the first look is looked at again before anything
                 // fails: CI's AUDIT_ATTACH failed the test on it at once.
-                if issue.auditType == .contrast, wait == 1.0 {
+                if issue.auditType == .contrast, wait < 5.0 {
                     lookAgain = true
                     return true
                 }
@@ -1172,7 +1173,7 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue((standup.value as? String)?.contains("every day") == true, "\(standup.value ?? "")")
         try audit()
         standup.tap()
-        XCTAssertEqual(app.textFields["Repeats"].value as? String, "every day")
+        XCTAssertEqual(app.textFields["Repeats"].scrolledTo(in: app).value as? String, "every day")
         // The sheet's close button: "Cancel" on iPhone, an X called "Close" on iPad.
         app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch.tap()
         reveal(actionsOf: standup)
@@ -1313,7 +1314,13 @@ extension XCUIElement {
     /// The element, the form under it scrolled up until it is there: an iPad's sheet makes only the
     /// rows it shows, and the block form's day and start each have a line and a picker.
     func scrolledTo(in app: XCUIApplication) -> XCUIElement {
-        for _ in 0..<6 where !(exists && isHittable) { app.swipeUp(velocity: .slow) }
+        // Dragged above where a keyboard stands, and held before it is let go: a flick carries on past
+        // a field, which a list then has no more.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        for _ in 0..<12 where !(exists && isHittable) {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.2)
+        }
         return self
     }
 
