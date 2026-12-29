@@ -78,17 +78,9 @@ the Apple apps meanwhile.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
     and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` to
     custom fields), and export one, so Lumenna's tasks reach any plain-text tool and back.
-  - **VantagePM** (Aaron Linson's, for accessible project management in teams), two ways:
-    - Its CSV export imported: status (To Do, In Progress, Done, or a custom one) to done or
-      not, priority (High, Medium, Low) to P1-P3, its projects, due dates and recurrence; its
-      assignee and progress to custom fields, its comments and the time it logged into the notes,
-      since Lumenna has no team to give them to.
-    - The tasks the team's file assigns to the person, read through `ExternalRef` from its
-      Google Drive file (`accesspm-data.json`), so they are planned into blocks and done in
-      VantagePM: read-only, never written, since its sync writes the whole file back and either
-      would undo the other's edits. Its format is undocumented and versioned (9.0.0), so a
-      documented export from VantagePM is worth asking for first.
-  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields.
+  - **Any CSV**, its columns matched to Lumenna's fields, the rest to custom fields. VantagePM's
+    export (no import of its own, decided 2026-12-29) is one to try it with: to do, in progress and
+    done, High to Low, a project and a due date.
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
     would read another app's private data; revisit if Cultured Code ships one.
 - **One event block shared** as an `.ics` file, through the platform's share sheet or email:
