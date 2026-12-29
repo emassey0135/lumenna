@@ -407,8 +407,8 @@ pub(crate) enum Command {
     /// Read a file into the store: a JSON export, a backup, or what another task manager exported.
     ///
     /// Which it is is told from what it holds: Todoist's CSV or the ZIP its backups are,
-    /// OmniFocus' CSV, TickTick's backup, Google Takeout's tasks, Taskwarrior's `task export`, or
-    /// any other CSV. Importing the same file twice adds nothing the second time, and nothing
+    /// OmniFocus' CSV, TickTick's backup, Google Takeout's tasks, Taskwarrior's `task export`,
+    /// a todo.txt, or any other CSV. Importing the same file twice adds nothing the second time, and nothing
     /// missing from the file is removed.
     Import {
         /// The file.

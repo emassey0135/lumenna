@@ -17,6 +17,8 @@
 //!   a compatibility contract like `--json`: versioned, shaped for readers rather than derived
 //!   from the model, so the model can change underneath it.
 //! - **Markdown and org** ([`markdown`], [`org`]) — tasks, for people.
+//! - **todo.txt** ([`todo_txt`]) — tasks a line each, for other tools, and read back by
+//!   `lumenna-import`, as theirs are.
 //! - **iCalendar** ([`ics`]) — blocks, so a planned day can be read by any calendar.
 //!
 //! Import of our own output is **tested, not assumed**: a recovery path never exercised
@@ -26,7 +28,9 @@
 mod ics;
 mod json;
 mod text;
+mod todotxt;
 
 pub use ics::{ics, ics_event};
 pub use json::{FORMAT, VERSION, Imported, export_json, export_json_keeping, parse_json};
 pub use text::{markdown, org};
+pub use todotxt::todo_txt;

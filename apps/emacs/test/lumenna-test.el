@@ -1840,7 +1840,7 @@ Its id."
         (let ((deadline (+ (float-time) 10)))
           (while (and (not (file-exists-p file)) (< (float-time) deadline))
             (accept-process-output nil 0.05))))
-      (should (equal offered '("json" "markdown" "org" "ics")))
+      (should (equal offered '("json" "markdown" "org" "ics" "todotxt")))
       (with-temp-buffer
         (insert-file-contents file)
         (should (search-forward "exported" nil t))))))

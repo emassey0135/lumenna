@@ -21,6 +21,7 @@ mod table;
 mod taskwarrior;
 mod ticktick;
 mod todoist;
+mod todotxt;
 mod values;
 mod zip;
 
@@ -105,9 +106,11 @@ fn stem(path: &str) -> &str {
 fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
     let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_lowercase()).unwrap_or_default();
     let is_table = matches!(extension.as_str(), "csv" | "tsv" | "tab");
+    // Any plain list, a line a task, is a todo.txt; one is often called no more than "todo".
+    let is_list = extension == "txt" || matches!(stem(name).to_lowercase().as_str(), "todo" | "done");
     if bytes.len() > LARGEST {
         // An export of Lumenna's own is no other app's, and is as big as it is.
-        return if is_table { Err(too_big()) } else { Ok(Read::Unknown) };
+        return if is_table || is_list { Err(too_big()) } else { Ok(Read::Unknown) };
     }
     let Some((text, guessed)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
     if text.trim_start().starts_with(['{', '[']) {
@@ -117,11 +120,11 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     let table = match Table::read(&text, known) {
         Ok(table) => table,
         // Text that is no table has quotation marks where it likes.
-        Err(_) if !is_table => return Ok(Read::Unknown),
+        Err(_) if !is_table => return Ok(if is_list { listed(&text, guessed, clock) } else { Read::Unknown }),
         Err(refused) => return Err(refused),
     };
     if !is_table && !known(&table.header) {
-        return Ok(Read::Unknown);
+        return Ok(if is_list { listed(&text, guessed, clock) } else { Read::Unknown });
     }
     let mut found = if todoist::is_header(&table.header) {
         Found::of_todoist(&[(name.to_owned(), table)], clock)
@@ -139,6 +142,15 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
         found.odd(Odd::Letters);
     }
     Ok(Read::Found(Box::new(found)))
+}
+
+/// Reads a list, a task a line.
+fn listed(text: &str, guessed: bool, clock: &Clock) -> Read {
+    let mut found = todotxt::read(text, clock);
+    if guessed {
+        found.odd(Odd::Letters);
+    }
+    Read::Found(Box::new(found))
 }
 
 /// Reads JSON: Google's tasks, or Taskwarrior's.

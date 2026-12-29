@@ -152,15 +152,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_zip_that_unpacks_to_far_more_than_it_is_is_refused() {
-        let made = zipped(&[("Work.csv", &vec![b'a'; LARGEST + 1])]);
-        assert!(made.len() < LARGEST / 100);
-        assert_eq!(Zip::open(&made).unwrap().read(0).unwrap_err(), crate::too_big());
+        let made = zipped(&[("One.csv", &[b'a'; 600]), ("Two.csv", &[b'a'; 600]), ("Three.csv", &[b'a'; 6000])]);
+        assert!(made.len() < 1000);
+        let limited = || Zip { left: 1000, ..Zip::open(&made).unwrap() };
+        assert_eq!(limited().read(2).unwrap_err(), crate::too_big());
         // Nor many that are each small enough.
-        let half = vec![b'a'; LARGEST / 2 + 1];
-        let both = zipped(&[("One.csv", &half), ("Two.csv", &half)]);
-        let mut zip = Zip::open(&both).unwrap();
+        let mut zip = limited();
         zip.read(0).unwrap();
         assert_eq!(zip.read(1).unwrap_err(), crate::too_big());
+        assert_eq!(Zip::open(&made).unwrap().left, LARGEST);
     }
 
     #[test]

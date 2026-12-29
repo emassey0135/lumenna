@@ -69,9 +69,6 @@ the Apple apps meanwhile.
     Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
     is); Taskwarrior's `task export` with a repeating task part done; and VantagePM's, whose header nobody has published: its columns match only where they have a usual
     name, and are asked about otherwise.
-  - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
-    and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` to
-    custom fields), and export one, so Lumenna's tasks reach any plain-text tool and back.
   - **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with
     Microsoft's sign-in (6).
   - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import

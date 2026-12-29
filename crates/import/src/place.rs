@@ -11,7 +11,7 @@ use lumenna_core::id::{CompletionId, LabelId, ProjectId, SectionId, TaskId};
 use lumenna_core::model::{Label, Project, Section, Task, TaskCompletion};
 use lumenna_core::order::OrderKey;
 
-use crate::found::{Found, FoundTask, Known};
+use crate::found::{Found, FoundTask, Known, System};
 
 /// What a file makes of a store, none of it written: every record is new.
 #[derive(Debug, Clone, Default)]
@@ -77,8 +77,12 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn folded(name: &str) -> String {
+    one_line(name).to_lowercase()
+}
+
 fn same_name(one: &str, other: &str) -> bool {
-    one.trim().to_lowercase() == other.trim().to_lowercase()
+    folded(one) == folded(other)
 }
 
 /// What `found` makes in the store `snapshot` is of, `erased` saying which records, by collection and
@@ -158,6 +162,12 @@ impl Placing<'_> {
         self.placed
     }
 
+    /// `name` with the spaces a todo.txt cannot have in one, for finding what is here by it: "+Home_Office"
+    /// is a project called Home Office.
+    fn spaced(&self, name: &str) -> String {
+        if self.found.system == System::TodoTxt { name.replace('_', " ") } else { name.to_owned() }
+    }
+
     /// What each project of the file is known by: its own identifier, or its name and those it is
     /// inside.
     fn project_keys(&self) -> Vec<String> {
@@ -216,7 +226,7 @@ impl Placing<'_> {
                 Standing::New(id) => {
                     let inside = parent.map(|parent| parent.id);
                     let named = self.snapshot.projects.values().find(|held| {
-                        held.deleted_at.is_none() && !held.archived && !held.is_inbox && held.parent_id == inside && same_name(&held.name, &project.name)
+                        held.deleted_at.is_none() && !held.archived && !held.is_inbox && held.parent_id == inside && (same_name(&held.name, &project.name) || same_name(&held.name, &self.spaced(&project.name)))
                     });
                     match named {
                         Some(held) => Home { id: held.id, new: false, gone: false },
@@ -275,10 +285,13 @@ impl Placing<'_> {
     /// The label each name a new task has is, made where there is none.
     fn labels(&mut self, fresh: &[usize]) -> BTreeMap<String, LabelId> {
         let mut known: BTreeMap<String, LabelId> =
-            self.snapshot.labels.values().rev().filter(|label| label.deleted_at.is_none()).map(|label| (label.name.to_lowercase(), label.id)).collect();
+            self.snapshot.labels.values().rev().filter(|label| label.deleted_at.is_none()).map(|label| (folded(&label.name), label.id)).collect();
         let names = fresh.iter().flat_map(|at| &self.found.tasks[*at].labels).map(|name| one_line(name)).filter(|name| !name.is_empty());
         let mut new: Vec<String> = Vec::new();
         for name in names {
+            if let Some(label) = known.get(&folded(&self.spaced(&name))).copied() {
+                known.entry(folded(&name)).or_insert(label);
+            }
             if !known.contains_key(&name.to_lowercase()) && !new.iter().any(|other| same_name(other, &name)) {
                 new.push(name);
             }

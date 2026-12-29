@@ -1,6 +1,6 @@
 //! Backups and imports as a file's contents rather than a path — what a browser has.
 
-use lumenna_host::{ExportFormat, Imported, Lumenna};
+use lumenna_host::{ExportFormat, Imported, Lumenna, TaskEdit};
 
 fn open() -> (tempfile::TempDir, std::sync::Arc<Lumenna>) {
     let directory = tempfile::tempdir().unwrap();
@@ -142,4 +142,36 @@ fn device_settings_that_cannot_be_read_are_not_written_over() {
     std::fs::write(&file, b"backup-keep\t3\nbackup-dir\t/caf\xe9\n").unwrap();
     assert!(lumenna.set_setting("clock", "12-hour").is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"backup-keep\t3\nbackup-dir\t/caf\xe9\n");
+}
+
+#[test]
+fn a_todo_txt_exported_changes_nothing_here_and_is_the_same_tasks_anywhere_else() {
+    let (_one, here) = open();
+    here.add_project("Home Office", None).unwrap();
+    here.add_task("Write report #\"Home Office\" @deep_work p1 every monday at 9am").unwrap();
+    let add = |text: &str| here.add_task(text).unwrap().affected.tasks[0].clone();
+    let (call, rent) = (add("Call"), add("Pay rent p2 every 3 days"));
+    imported(&here, "todo.txt", b"Pack the bag id:1 due:2030-01-14\nSocks p:1");
+    let bag = here.list_tasks("").unwrap().rows.into_iter().find(|row| row.title == "Pack the bag").unwrap().id;
+    let edit = |id: &str, edit: TaskEdit| here.edit_task(id, edit).unwrap();
+    edit(&bag, TaskEdit { fields: Some(vec!["Client name=Acme_and co".to_owned()]), estimate: Some("90m".to_owned()), start: Some("someday".to_owned()), ..TaskEdit::default() });
+    edit(&call, TaskEdit { title: Some("Call due:never +1234".to_owned()), deadline: Some("2030-02-01".to_owned()), ..TaskEdit::default() });
+    here.complete_task(&call).unwrap();
+    edit(&rent, TaskEdit { project: Some("Home Office".to_owned()), ..TaskEdit::default() });
+    let written = |lumenna: &Lumenna| {
+        let exported = lumenna.export(ExportFormat::TodoTxt, None, false).unwrap();
+        assert!(exported.notices[0].contains("no notes"), "{:?}", exported.notices);
+        exported.content.unwrap()
+    };
+    let list = written(&here);
+    assert_eq!(list.lines().count(), 5, "{list}");
+    assert!(list.contains("+Home_Office") && list.contains(" p:"), "{list}");
+
+    let (said, notices) = imported(&here, "todo.txt", list.as_bytes());
+    assert_eq!((said.as_str(), notices[0].as_str()), ("todo.txt holds nothing new", "5 tasks were here already, and are as they were"));
+    assert_eq!(written(&here), list);
+
+    let (_two, there) = open();
+    imported(&there, "todo.txt", list.as_bytes());
+    assert_eq!(written(&there), list);
 }

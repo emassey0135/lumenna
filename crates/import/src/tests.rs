@@ -180,7 +180,7 @@ fn two_tasks_of_one_name_are_two() {
 #[test]
 fn a_file_of_nothing_known_or_far_too_big_is_not_read() {
     assert!(matches!(read("a.csv", b"\x89PNG\0\0\0\x0d", &clock(), &[]), Ok(Read::Unknown)));
-    assert!(matches!(read("a.zip", &zip::tests::zipped(&[("a.txt", b"x")]), &clock(), &[]), Ok(Read::Unknown)));
+    assert!(matches!(read("a.zip", &zip::tests::zipped(&[("a.html", b"x")]), &clock(), &[]), Ok(Read::Unknown)));
     let mut big = TODOIST.as_bytes().to_vec();
     big.resize(LARGEST + 1, b' ');
     assert_eq!(read("a.csv", &big, &clock(), &[]).unwrap_err(), too_big());
@@ -443,4 +443,44 @@ fn taskwarrior_s_export_keeps_what_each_task_says_and_a_repeating_one_is_one_tas
 fn taskwarrior_s_export_is_read_a_task_a_line_too() {
     let lines = TASKWARRIOR.trim_start_matches("[\n").trim_end_matches("\n]");
     assert_eq!(found("export", lines.as_bytes()).tasks.len(), 6);
+}
+
+#[test]
+fn a_todo_txt_of_any_tool_s_is_read_with_what_its_tools_share() {
+    let list = "(A) 2026-12-01 Call Mum +Family @phone due:2027-01-14\r\n\
+        x (B) 2026-12-20 2026-12-02 Pay rent +Home +Money rec:1m\n\
+        x 2026-12-21 Old one pri:C\n\
+        \n\
+        (E) Water +Home_Office rec:+2w due:2027-01-01 t:2026-12-30 effort:low\n\
+        See https://example.com at 10:30 note: this\n\
+        xylophone lesson (B) rec:5h id:7\n\
+        Trip id:1\n\
+        Pack p:1 due:soon\n";
+    let mut store = empty();
+    let home = Project::new("Home Office", OrderKey::middle());
+    store.projects.insert(home.id, home);
+    let found = found("todo.txt", list.as_bytes());
+    assert_eq!(
+        lines(&with(store.clone(), &placed(&found, &store))),
+        [
+            "Family: Call Mum | p1 | @phone | due 2027-01-14",
+            "Home: Pay rent | p2 | @Money | due 2026-12-29 | done",
+            "Inbox: Old one | p3 | done",
+            "Home Office: Water | from 2026-12-30 | due 2027-01-01 FREQ=WEEKLY;INTERVAL=2 | effort=low",
+            "Inbox: See https://example.com at 10:30 note: this",
+            "Inbox: xylophone lesson (B) | id=7 | notes \"Repeats: 5h\"",
+            "Inbox: Trip",
+            "Inbox/Trip: Pack | notes \"Due: soon\"",
+        ]
+    );
+    assert_eq!(found.odd, BTreeMap::from([(Odd::Date, 1), (Odd::Repeat, 1)]));
+    assert!(matches!(read("todo", b"Dig", &clock(), &[]), Ok(Read::Found(_))));
+    assert!(matches!(read("notes.md", list.as_bytes(), &clock(), &[]), Ok(Read::Unknown)));
+}
+
+#[test]
+fn a_task_moved_to_done_txt_is_the_one_imported_from_todo_txt() {
+    let store = with(empty(), &placed(&found("todo.txt", b"(A) 2026-12-01 Call Mum +Family"), &empty()));
+    let done = placed(&found("done.txt", b"x 2026-12-20 2026-12-01 Call Mum +Family\nx 2026-12-20 2026-12-03 Call Mum +Family"), &store);
+    assert_eq!((done.here, done.tasks.len()), (1, 1));
 }

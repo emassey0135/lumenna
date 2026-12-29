@@ -24,6 +24,9 @@ pub(crate) enum ExportFormat {
     /// Blocks as an iCalendar file, for any calendar.
     #[value(alias = "ical", alias = "icalendar")]
     Ics,
+    /// Tasks as todo.txt, a line each, which `lum import` reads back too.
+    #[value(name = "todotxt", alias = "todo.txt", alias = "txt")]
+    TodoTxt,
 }
 
 impl From<ExportFormat> for lumenna_host::ExportFormat {
@@ -33,6 +36,7 @@ impl From<ExportFormat> for lumenna_host::ExportFormat {
             ExportFormat::Markdown => Self::Markdown,
             ExportFormat::Org => Self::Org,
             ExportFormat::Ics => Self::Ics,
+            ExportFormat::TodoTxt => Self::TodoTxt,
         }
     }
 }
@@ -44,6 +48,7 @@ impl From<lumenna_host::ExportFormat> for ExportFormat {
             lumenna_host::ExportFormat::Markdown => Self::Markdown,
             lumenna_host::ExportFormat::Org => Self::Org,
             lumenna_host::ExportFormat::Ics => Self::Ics,
+            lumenna_host::ExportFormat::TodoTxt => Self::TodoTxt,
         }
     }
 }

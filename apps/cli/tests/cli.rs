@@ -798,6 +798,10 @@ fn export_to_standard_output_is_exactly_the_export() {
     assert!(ics.contains("RRULE:FREQ=DAILY"));
 
     assert!(lum.ok(&["export", "--format", "org"]).contains("* Inbox"));
+
+    let list = lum.run(&["export", "--format", "todo.txt"]);
+    assert!(list.stdout.contains(" write the chapter id:"), "{}", list.stdout);
+    assert!(list.stderr.contains("no notes"), "{}", list.stderr);
     let complaint = lum.fails(&["import", lum.path().join("nope.md").to_str().unwrap()]);
     assert!(complaint.contains("cannot read"), "{complaint}");
 }

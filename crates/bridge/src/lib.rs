@@ -140,7 +140,7 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         }))),
         HostRequest::Export(format) => HostAnswer::Saved(Box::new(lumenna.export(format, None, false).map(|exported| {
             let name = lumenna_records::exports::export_name(format, ZonedDateTime::now().date());
-            let said = format!("Exported as {name}");
+            let said = spoken(&format!("Exported as {name}"), &exported.notices);
             let bytes = exported.content.unwrap_or_default().into_bytes();
             (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), share: false, screen: 0 }, said)
         }))),

@@ -14,17 +14,17 @@ use lumenna_core::snapshot::Snapshot;
 use lumenna_core::state::Facts;
 
 /// The live tasks of one project, as a forest in display order.
-struct Outline<'a> {
+pub(super) struct Outline<'a> {
     snapshot: &'a Snapshot,
-    facts: Facts<'a>,
+    pub(super) facts: Facts<'a>,
     /// Projects in tree order, with their depth.
-    projects: Vec<(&'a Project, usize)>,
+    pub(super) projects: Vec<(&'a Project, usize)>,
     /// Tasks by the project they are in, then by parent within it.
     tasks: BTreeMap<ProjectId, BTreeMap<Option<TaskId>, Vec<&'a Task>>>,
 }
 
 impl<'a> Outline<'a> {
-    fn new(snapshot: &'a Snapshot) -> Self {
+    pub(super) fn new(snapshot: &'a Snapshot) -> Self {
         let live: BTreeSet<ProjectId> = snapshot
             .projects
             .values()
@@ -92,7 +92,7 @@ impl<'a> Outline<'a> {
     /// Every task of `project` with its depth, as the app lists them: those under no section,
     /// then each section's, in the sections' order, each with the section it is under. A
     /// subtask goes where its parent does.
-    fn ordered(&self, project: ProjectId) -> Vec<(Option<&Section>, &Task, usize)> {
+    pub(super) fn ordered(&self, project: ProjectId) -> Vec<(Option<&Section>, &Task, usize)> {
         let mut all = Vec::new();
         self.each_task(project, |task, depth| all.push((task, depth)));
         let mut under: Vec<(Option<&Section>, &Task, usize)> = Vec::new();
@@ -110,7 +110,7 @@ impl<'a> Outline<'a> {
         under
     }
 
-    fn label_names(&self, task: &Task) -> Vec<String> {
+    pub(super) fn label_names(&self, task: &Task) -> Vec<String> {
         self.snapshot.labels_of(task).iter().map(|l| l.name.clone()).collect()
     }
 }

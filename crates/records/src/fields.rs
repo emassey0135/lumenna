@@ -931,7 +931,7 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
         page(
             "export",
             "Export and Import",
-            "JSON, Markdown, org, calendar, other apps' files; erasing what was deleted",
+            "JSON, Markdown, org, calendar, todo.txt, other apps' files; erasing what was deleted",
             &export_caption(),
             Vec::new(),
             vec![button("import", "Import or Restore", true)],
@@ -970,7 +970,7 @@ pub fn export_caption() -> String {
     "An export is what you have now, with nothing from the trash. Importing a JSON export changes what differs here to match \
      it, your settings too. Restoring a backup adds what this device lacks. \
      Importing what another app exported (Todoist's or TickTick's backup, OmniFocus' CSV, Google Takeout's tasks, \
-     Taskwarrior's export, or any CSV of tasks) adds the tasks not here yet. None of them removes anything."
+     Taskwarrior's export, a todo.txt, or any CSV of tasks) adds the tasks not here yet. None of them removes anything."
         .to_owned()
 }
 

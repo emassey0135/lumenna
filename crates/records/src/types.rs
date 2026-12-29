@@ -1418,6 +1418,8 @@ pub enum ExportFormat {
     Org,
     /// Blocks as an iCalendar file, for any calendar.
     Ics,
+    /// Tasks as todo.txt, a line each, for the tools that read it, and back.
+    TodoTxt,
 }
 
 impl ExportFormat {
@@ -1429,6 +1431,16 @@ impl ExportFormat {
             Self::Markdown => "markdown",
             Self::Org => "org",
             Self::Ics => "ics",
+            Self::TodoTxt => "todotxt",
+        }
+    }
+
+    /// What it leaves out that whoever reads it back in might look for, in a sentence.
+    #[must_use]
+    pub const fn leaves_out(self) -> Option<&'static str> {
+        match self {
+            Self::TodoTxt => Some("todo.txt has no notes, blocks, sittings or reminders, nor what waits for what: a JSON export has everything"),
+            Self::Json | Self::Markdown | Self::Org | Self::Ics => None,
         }
     }
 
@@ -1440,6 +1452,7 @@ impl ExportFormat {
             "markdown" | "md" => Some(Self::Markdown),
             "org" => Some(Self::Org),
             "ics" | "ical" | "icalendar" => Some(Self::Ics),
+            "todotxt" | "todo.txt" | "txt" => Some(Self::TodoTxt),
             _ => None,
         }
     }
@@ -1453,7 +1466,7 @@ pub struct Exported {
     /// Anything else worth saying.
     #[serde(default, skip_serializing_if = "none")]
     pub notices: Vec<String>,
-    /// json, markdown, org or ics.
+    /// json, markdown, org, ics or todotxt.
     pub format: String,
     /// The file written, when one was asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]

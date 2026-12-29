@@ -900,7 +900,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             let format = match maybe_text(params, "format")? {
                 None => crate::ExportFormat::Json,
                 Some(word) => crate::ExportFormat::from_word(&word)
-                    .ok_or_else(|| invalid(format!("'{word}' is not a format; use json, markdown, org or ics")))?,
+                    .ok_or_else(|| invalid(format!("'{word}' is not a format; use json, markdown, org, ics or todotxt")))?,
             };
             Response::new(forcing(l.export(format, maybe_path(params, "output")?, flag(params, "force")?))?)
         }

@@ -187,7 +187,8 @@ impl Lumenna {
     /// or returned as [`Exported::content`] when there is none.
     ///
     /// JSON is complete and is what [`import`](Self::import) reads back. Markdown and org
-    /// are task lists for reading; ics is the blocks, for any calendar.
+    /// are task lists for reading; todo.txt is one for other tools, and comes back in; ics is
+    /// the blocks, for any calendar.
     ///
     /// # Errors
     ///
@@ -207,13 +208,15 @@ impl Lumenna {
                 ExportFormat::Markdown => export::markdown(&snapshot, &now),
                 ExportFormat::Org => export::org(&snapshot, &now),
                 ExportFormat::Ics => export::ics(&snapshot, now.timestamp()),
+                ExportFormat::TodoTxt => export::todo_txt(&snapshot, &now),
             })
         })?;
         let word = format.word();
+        let notices: Vec<String> = format.leaves_out().map(str::to_owned).into_iter().collect();
         let Some(path) = path else {
             return Ok(Exported {
                 announcement: format!("Exported as {word}"),
-                notices: Vec::new(),
+                notices,
                 format: word.to_owned(),
                 path: None,
                 content: Some(content),
@@ -223,7 +226,7 @@ impl Lumenna {
         self.write_out(file, &content, replace)?;
         Ok(Exported {
             announcement: format!("Exported as {word} to {}", file.display()),
-            notices: Vec::new(),
+            notices,
             format: word.to_owned(),
             path: Some(file.display().to_string()),
             content: None,

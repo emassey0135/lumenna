@@ -22,6 +22,8 @@ pub enum System {
     GoogleTasks,
     /// Taskwarrior's `task export`.
     Taskwarrior,
+    /// A todo.txt, of any tool's or Lumenna's own.
+    TodoTxt,
     /// A CSV of no known app's, its columns matched by their names or by the person.
     Csv,
 }
@@ -36,6 +38,7 @@ impl System {
             Self::TickTick => Some("TickTick"),
             Self::GoogleTasks => Some("Google Tasks"),
             Self::Taskwarrior => Some("Taskwarrior"),
+            Self::TodoTxt => Some("todo.txt"),
             Self::Csv => None,
         }
     }
@@ -47,7 +50,7 @@ impl System {
             Self::Todoist => Some("Todoist leaves completed tasks out of the file"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
             Self::GoogleTasks => Some("Google leaves how a task repeats out of the file"),
-            Self::TickTick | Self::Taskwarrior | Self::Csv => None,
+            Self::TickTick | Self::Taskwarrior | Self::TodoTxt | Self::Csv => None,
         }
     }
 
@@ -60,6 +63,7 @@ impl System {
             Self::TickTick => "ticktick",
             Self::GoogleTasks => "google-tasks",
             Self::Taskwarrior => "taskwarrior",
+            Self::TodoTxt => "todotxt",
             Self::Csv => "csv",
         }
     }

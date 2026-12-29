@@ -16,7 +16,7 @@ pub struct Export {
 }
 
 /// The exports Settings offers, with what each is for.
-pub const EXPORTS: [Export; 4] = [
+pub const EXPORTS: [Export; 5] = [
     Export {
         format: ExportFormat::Json,
         label: "Export JSON, Complete, Can Be Imported...",
@@ -26,14 +26,15 @@ pub const EXPORTS: [Export; 4] = [
     Export { format: ExportFormat::Markdown, label: "Export a Markdown Checklist...", key: 'M', extension: "md" },
     Export { format: ExportFormat::Org, label: "Export an Org Outline...", key: 'O', extension: "org" },
     Export { format: ExportFormat::Ics, label: "Export a Calendar File of Your Blocks...", key: 'C', extension: "ics" },
+    Export { format: ExportFormat::TodoTxt, label: "Export a todo.txt List...", key: 'L', extension: "txt" },
 ];
 
 /// The extension a backup's file takes, as the store names it, without its dot.
 pub const BACKUP: &str = "lumbak";
 
 /// The extensions of what can be read in: a complete export, a backup, and what other task managers
-/// write (a CSV, or a ZIP of them). What a file is is told from what it holds, never from these.
-pub const IMPORTABLE: [&str; 5] = ["json", BACKUP, "csv", "tsv", "zip"];
+/// write (a CSV, a todo.txt, a ZIP). What a file is is told from what it holds, never from these.
+pub const IMPORTABLE: [&str; 6] = ["json", BACKUP, "csv", "tsv", "txt", "zip"];
 
 /// The name of the file an event is shared as: its title, without what some system's file names cannot
 /// hold and no longer than one likes.
