@@ -202,7 +202,7 @@ final class LumennaWatchUITests: XCTestCase {
         type("Writing", into: name)
         // The day shown, which the picker beneath it once overwrote with its own as it appeared.
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
-        XCTAssertEqual(reveal(app.textFields["Day"], form: true).value as? String, tomorrow.formatted(.iso8601.year().month().day()))
+        XCTAssertEqual(reveal(app.textFields["Day"], form: true).value as? String, tomorrow.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()))
         reveal(app.buttons["blockForm.save"], form: true).tap()
         let heading = app.buttons["day.heading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 5) || reveal(heading, upward: true).exists)
