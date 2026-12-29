@@ -2,6 +2,7 @@ package dev.emassey0135.lumenna.wear
 
 import dev.emassey0135.lumenna.value
 import dev.emassey0135.lumenna.appWords
+import dev.emassey0135.lumenna.app.offersUnasked
 import dev.emassey0135.lumenna.app.completeWith
 import androidx.compose.ui.semantics.semantics
 import dev.emassey0135.lumenna.app.durationWords
@@ -259,7 +260,7 @@ private fun ScalingLazyListScope.choices(options: List<Choice>, chosen: String, 
  * field of one's own is begun with: the rest is a list nobody asked for.
  */
 internal fun finishing(app: AppModel, text: String, syntax: Syntax): List<Pair<Candidate, String>> {
-    if (text.isBlank() && syntax != Syntax.FIELD) return emptyList()
+    if (!offersUnasked(text, syntax)) return emptyList()
     val offer = app.complete(text, TextOffsets.bytes(text.length, text), syntax)
     val span = TextOffsets.utf16(offer.start, text) until TextOffsets.utf16(offer.end, text)
     return offer.candidates.take(appWords.completionsShown.toInt()).map { it to text.replaceRange(span, it.text) }

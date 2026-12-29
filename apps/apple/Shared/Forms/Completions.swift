@@ -64,7 +64,7 @@ struct CompletingLine<Field: View>: View {
                     listing = true
                     return .handled
                 }
-            if let offered, !offered.candidates.isEmpty, CompletionText.shows(beneath: text, of: syntax) {
+            if let offered, !offered.candidates.isEmpty, offersUnasked(text: text, syntax: syntax) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(offered.candidates, id: \.text) { candidate in

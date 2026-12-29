@@ -103,15 +103,8 @@ enum CompletionText {
         let to = min(max(Int(end), from), bytes.count)
         let before = String(decoding: bytes[..<from], as: UTF8.self)
         let after = String(decoding: bytes[to...], as: UTF8.self)
-        let begun = candidate.hasSuffix("=") || ["#", "@", "/"].contains(candidate)
-        let inserted = candidate + (begun || after.hasPrefix(" ") ? "" : " ")
+        let inserted = candidate + (after.hasPrefix(" ") || isBegun(candidate: candidate) ? "" : " ")
         return (before + inserted + after, (before + inserted).utf16.count)
-    }
-
-    /// Whether what fits is shown beneath a line of `syntax` without being asked for: once it holds
-    /// something, and in an empty one what a field of one's own is begun with.
-    static func shows(beneath text: String, of syntax: LumennaApp.Syntax) -> Bool {
-        !text.isEmpty || syntax == .field
     }
 }
 

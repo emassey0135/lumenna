@@ -837,11 +837,19 @@ A menu's item is Title Case; what the minibuffer asks is a sentence."
   (or (plist-get question :sentence) (plist-get question :title)))
 
 (defun lumenna--unique (lines)
-  "LINES, an alist keyed by text, with each repeated key told apart by a number."
-  (let ((seen (make-hash-table :test #'equal)))
+  "LINES, an alist keyed by text, with each repeated key told apart by a number.
+Never one that another line is already called."
+  (let ((taken (mapcar #'car lines))
+        (seen (make-hash-table :test #'equal)))
     (mapcar (lambda (line)
-              (let ((count (puthash (car line) (1+ (gethash (car line) seen 0)) seen)))
-                (if (= count 1) line (cons (format "%s (%d)" (car line) count) (cdr line)))))
+              (let ((key (car line))
+                    (count 1))
+                (when (gethash key seen)
+                  (while (progn (setq count (1+ count)
+                                      key (format "%s (%d)" (car line) count))
+                                (or (gethash key seen) (member key taken)))))
+                (puthash key t seen)
+                (cons key (cdr line))))
             lines)))
 
 (defvar lumenna--forms nil

@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import dev.emassey0135.lumenna.app.offersUnasked
 import dev.emassey0135.lumenna.app.Candidate
 import dev.emassey0135.lumenna.app.FormField
 import dev.emassey0135.lumenna.app.Syntax
@@ -152,7 +153,7 @@ fun CompletingField(
             keyboardActions = KeyboardActions(onDone = { onSubmit() }, onSearch = { onSubmit() }),
         )
         // Beneath a line with nothing in it, only what a field of one's own is begun with.
-        if (candidates.isNotEmpty() && (value.text.isNotBlank() || syntax == Syntax.FIELD)) {
+        if (candidates.isNotEmpty() && offersUnasked(value.text, syntax)) {
             FlowRow(Modifier.padding(top = 4.dp)) {
                 candidates.take(appWords.completionsShown.toInt()).forEach { candidate ->
                     SuggestionChip(

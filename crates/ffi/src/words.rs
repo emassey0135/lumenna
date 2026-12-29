@@ -21,7 +21,7 @@ use lumenna_app::braille::{LetteredMenu, MenuShortcut};
 use lumenna_app::key_help::{KeyDevice, LetterPress};
 use lumenna_records::fields::SettingsPage;
 use lumenna_records::words::PhoneSync;
-use lumenna_records::{ActionKind, BlockFields, Candidate, Completions, Offered, TaskFields};
+use lumenna_records::{ActionKind, BlockFields, Candidate, Completions, Offered, Syntax, TaskFields};
 
 /// `text` in sentence case: for a platform whose convention it is, and for braille.
 #[export]
@@ -566,6 +566,19 @@ pub fn nothing_on_letter(letter: String) -> String {
 #[export]
 pub fn ends_unfinished(text: String, found: Completions) -> bool {
     lumenna_app::typing::ends_unfinished(&text, &found)
+}
+
+/// Whether what is typed next goes straight after `candidate` once it is put in, with no space
+/// between: a name only begun (`Client=`, `#`).
+#[export]
+pub fn is_begun(candidate: String) -> bool {
+    lumenna_app::typing::is_begun(&candidate)
+}
+
+/// Whether what could finish a line of `syntax` is shown beneath it before anyone asks.
+#[export]
+pub fn offers_unasked(text: String, syntax: Syntax) -> bool {
+    lumenna_app::typing::offers_unasked(&text, syntax)
 }
 
 /// `text` with `choice` put in over `start..end` (UTF-8 byte offsets, a completion's span).

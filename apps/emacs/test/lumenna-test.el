@@ -2383,6 +2383,10 @@ Its id."
         (lumenna-task-show (plist-get (lumenna-row) :id))
         (should (string-match-p "Energy: High" (buffer-string)))))))
 
+(ert-deftest lumenna-fields-of-one-name-are-told-apart-from-one-already-numbered ()
+  (should (equal (lumenna--unique '(("Title" . 1) ("Title" . 2) ("Title (2)" . 3) ("Title" . 4) ("Due" . 5)))
+                 '(("Title" . 1) ("Title (3)" . 2) ("Title (2)" . 3) ("Title (4)" . 4) ("Due" . 5)))))
+
 (ert-deftest lumenna-each-sound-is-played-once-by-the-one-table-both-speech-systems-read ()
   (require 'lumenna-voice)
   (let (played)

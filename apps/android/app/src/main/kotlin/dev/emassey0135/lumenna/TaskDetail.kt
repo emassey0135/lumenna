@@ -80,7 +80,7 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
     }
     val save = { app.send(ShellEvent.Details(DetailsEvent.Save)) }
     // A field of one's own taken off by Enter in its line goes as it is saved, and focus, which was
-    // in it, goes on to the line that adds one.
+    // in it, goes on to the line that adds one; not where the person has gone on from it themselves.
     val another = remember { FocusRequester() }
     var entered by remember(screen.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(details?.form) {
@@ -129,7 +129,9 @@ fun TaskDetailScreen(core: Core, navigator: Navigator, screen: Screen.Task) {
                             entered = field.key.takeIf { value.isBlank() }
                             save()
                         }
-                        Field(field.label, value, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) enter else null) {
+                        // Focus goes from one taken off too, which is no going on from it.
+                        val left = { if (entered == field.key && app.view.value?.details?.form.orEmpty().any { it.key == field.key }) entered = null }
+                        Field(field.label, value, field.example, field.hint.ifEmpty { null }, prose, lines = if (line) 1 else 3, onEnter = if (line) enter else null, left = left) {
                             set(field.key, it)
                         }
                     }
@@ -172,6 +174,7 @@ private fun Field(
     prose: Boolean = false,
     lines: Int = 1,
     onEnter: (() -> Unit)? = null,
+    left: () -> Unit = {},
     changed: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -188,7 +191,7 @@ private fun Field(
             imeAction = if (onEnter != null) ImeAction.Done else ImeAction.Default,
         ),
         keyboardActions = KeyboardActions(onDone = { onEnter?.invoke() }),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).onFocusChanged { if (!it.isFocused) left() },
     )
 }
 

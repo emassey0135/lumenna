@@ -3,7 +3,7 @@
 use crux_core::Command;
 use crux_core::render::render;
 use lumenna_core::filter::Named;
-use lumenna_records::types::{Completions, Preview};
+use lumenna_records::types::{Completions, Preview, Syntax};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Screen;
@@ -88,6 +88,21 @@ pub fn ends_unfinished(text: &str, found: &Completions) -> bool {
     !partial.is_empty() && !found.candidates.is_empty() && !found.candidates.iter().any(|candidate| candidate.text.to_lowercase() == partial)
 }
 
+/// Whether what a person types next goes straight after `candidate`, once it is put in, and no space
+/// between: it is only a name begun, a field's (`Client=`, whose own text may end in `=`) or the
+/// sign one begins with.
+#[must_use]
+pub fn is_begun(candidate: &str) -> bool {
+    matches!(candidate, "#" | "@" | "/") || candidate.split_once('=').is_some_and(|(_, text)| text.is_empty())
+}
+
+/// Whether what could finish a line of `syntax` is shown beneath it before anyone asks: once
+/// something is typed, or where a field of one's own is begun, whose names in use are few.
+#[must_use]
+pub fn offers_unasked(text: &str, syntax: Syntax) -> bool {
+    !text.trim().is_empty() || syntax == Syntax::Field
+}
+
 impl Screen {
     /// What a name two records share names in a line typed now: the place shown's own record, but
     /// none from Home, which is no place.
@@ -144,6 +159,22 @@ mod tests {
     fn found(start: u32, end: u32, candidates: &[&str]) -> Completions {
         let candidates = candidates.iter().map(|text| Candidate { text: (*text).to_owned(), kind: "project".to_owned(), label: String::new() }).collect();
         Completions { announcement: String::new(), notices: Vec::new(), start, end, candidates }
+    }
+
+    #[test]
+    fn only_a_name_begun_has_what_comes_next_straight_after_it() {
+        for begun in ["#", "@", "/", "Client=", "\"Client name\"="] {
+            assert!(is_begun(begun), "{begun}");
+        }
+        for whole in ["#Work", "@home", "Client=Acme", "Code=ABC=", "Client=\"a = b\"", "today"] {
+            assert!(!is_begun(whole), "{whole}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_offered_unasked_for_an_empty_line_but_a_field_of_ones_own() {
+        assert!(!offers_unasked(" ", Syntax::Filter) && !offers_unasked("", Syntax::QuickAdd));
+        assert!(offers_unasked("", Syntax::Field) && offers_unasked("#", Syntax::Filter));
     }
 
     #[test]

@@ -350,8 +350,6 @@ final class SharedScreensTests: XCTestCase {
         let task = try XCTUnwrap(core.app.device.addTask(text: "Call the bank").task?.id)
         _ = try AssistantStore(device: core.app.device).assist("edit_task", ["id": .text(task), "fields": .texts(["Client=Acme"])])
         // An empty line has the names in use beneath it; an empty filter nothing nobody asked for.
-        XCTAssertTrue(CompletionText.shows(beneath: "", of: .field))
-        XCTAssertFalse(CompletionText.shows(beneath: "", of: .filter))
         let offered = try core.app.complete("", cursor: 0, syntax: .field)
         XCTAssertEqual(offered.candidates.map(\.text), ["Client="])
         let named = CompletionText.insert(offered.candidates[0].text, into: "", start: offered.start, end: offered.end)

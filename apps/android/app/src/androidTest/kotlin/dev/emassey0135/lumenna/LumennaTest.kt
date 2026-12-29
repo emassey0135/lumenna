@@ -482,6 +482,23 @@ class LumennaTest {
     }
 
     @Test
+    fun aFieldTakenOffLaterLeavesFocusWhereThePersonWentOnTo() {
+        billWithClientInUse("Client=Acme")
+        // Refused for another line, which the person puts right before saving another way.
+        type("Due", "someday soonish")
+        field("Client").performTextClearance()
+        field("Client").performImeAction()
+        rule.waitForIdle()
+        field("Client").assertExists()
+        type("Due", "tomorrow")
+        field("Title").performScrollTo().performClick()
+        rule.runOnIdle { core.app.send(ShellEvent.Details(DetailsEvent.Save)) }
+        rule.waitForIdle()
+        field("Client").assertDoesNotExist()
+        field("Title").assertIsFocused()
+    }
+
+    @Test
     fun aLineKeepsFocusAsAFieldAboveItGoes() {
         val bill = billWithClientInUse("Client=Acme", "Budget=500")
         field("Client").performScrollTo().performClick()
