@@ -341,6 +341,25 @@ final class SharedScreensTests: XCTestCase {
         XCTAssertEqual(entity.times, "All day")
         XCTAssertEqual(entity.start.map(Clock.isoDay), block.date)
         XCTAssertEqual(entity.end, entity.start.flatMap { Calendar.current.date(byAdding: .day, value: 3, to: $0) })
+        // On its second day it starts and ends when it did on its first.
+        let second = BlockEntity(try XCTUnwrap(core.app.device.plan(date: "tomorrow").blocks.first))
+        XCTAssertEqual([second.start, second.end], [entity.start, entity.end])
+    }
+
+    func testAFieldsNameChosenHasWhatItSaysStraightAfterItAndAWholeWordASpace() throws {
+        let task = try XCTUnwrap(core.app.device.addTask(text: "Call the bank").task?.id)
+        _ = try AssistantStore(device: core.app.device).assist("edit_task", ["id": .text(task), "fields": .texts(["Client=Acme"])])
+        // An empty line has the names in use beneath it; an empty filter nothing nobody asked for.
+        XCTAssertTrue(CompletionText.shows(beneath: "", of: .field))
+        XCTAssertFalse(CompletionText.shows(beneath: "", of: .filter))
+        let offered = try core.app.complete("", cursor: 0, syntax: .field)
+        XCTAssertEqual(offered.candidates.map(\.text), ["Client="])
+        let named = CompletionText.insert(offered.candidates[0].text, into: "", start: offered.start, end: offered.end)
+        XCTAssertEqual([named.text, "\(named.cursor)"], ["Client=", "7"])
+        XCTAssertEqual(CompletionText.insert("#Work", into: "call #Wo", start: 5, end: 8).text, "call #Work ")
+        for sigil in ["#", "@", "/"] {
+            XCTAssertEqual(CompletionText.insert(sigil, into: "today & ", start: 8, end: 8).text, "today & \(sigil)")
+        }
     }
 
     func testATimeSettingIsALineTheCoreReadsBack() throws {

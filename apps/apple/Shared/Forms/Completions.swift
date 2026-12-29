@@ -49,8 +49,10 @@ struct CompletingLine<Field: View>: View {
     @ViewBuilder let field: () -> Field
     @State private var listing = false
 
+    /// On an empty line too, since the list is opened on purpose and the core offers the names in
+    /// use there.
     private var offered: LumennaApp.Completions? {
-        text.isEmpty ? nil : try? app.complete(text, cursor: UInt32(text.utf8.count), syntax: syntax)
+        try? app.complete(text, cursor: UInt32(text.utf8.count), syntax: syntax)
     }
 
     var body: some View {
@@ -62,7 +64,7 @@ struct CompletingLine<Field: View>: View {
                     listing = true
                     return .handled
                 }
-            if let offered, !offered.candidates.isEmpty {
+            if let offered, !offered.candidates.isEmpty, CompletionText.shows(beneath: text, of: syntax) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(offered.candidates, id: \.text) { candidate in

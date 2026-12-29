@@ -8,11 +8,11 @@ import LumennaApp
 // record's identifier, which is what the operation is given back.
 
 /// A day and time as the core sends them (`YYYY-MM-DD`, `HH:MM`), as a moment in this
-/// device's time zone, for Shortcuts to compare and format.
-private func moment(_ day: String, _ time: String? = nil) -> Date? {
+/// device's time zone, for Shortcuts to compare and format; `later` days after that day, or before.
+private func moment(_ day: String, _ time: String? = nil, later: Int = 0) -> Date? {
     let date = day.split(separator: "-").compactMap { Int($0) }
     guard date.count == 3 else { return nil }
-    var components = DateComponents(year: date[0], month: date[1], day: date[2])
+    var components = DateComponents(year: date[0], month: date[1], day: date[2] + later)
     if let clock = time?.split(separator: ":").compactMap({ Int($0) }), clock.count == 2 {
         components.hour = clock[0]
         components.minute = clock[1]
@@ -545,14 +545,17 @@ struct BlockEntity: AppEntity {
         travel = block.travelMins.map(Int.init)
         link = block.link.flatMap(URL.init(string:))
         // The day it starts here, which is not the one shown for one of last night's, nor always
-        // the one its identifier names, the series' own by the clock it is held to.
-        let start = moment(block.date, block.start ?? "00:00")
+        // the one its identifier names, the series' own by the clock it is held to. One with no time
+        // of day has the day shown, whichever of its days that is (`day`, from 1).
+        let first = 1 - Int(block.day ?? 1)
+        let start = moment(block.date, block.start ?? "00:00", later: first)
         self.start = start
         // Its end is its start plus its minutes, across a change of clocks too; one with no time of
         // day ends with its last day.
-        end = start.flatMap { start in
-            guard let days = block.days else { return start.addingTimeInterval(TimeInterval(block.durationMins) * 60) }
-            return Calendar.current.date(byAdding: .day, value: Int(days), to: start)
+        end = if let days = block.days {
+            moment(block.date, later: first + Int(days))
+        } else {
+            start?.addingTimeInterval(TimeInterval(block.durationMins) * 60)
         }
     }
 

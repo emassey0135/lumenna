@@ -35,7 +35,7 @@ struct CompletionOffer: View {
     }
 
     private var offered: LumennaApp.Completions? {
-        guard !text.isEmpty else { return nil }
+        guard CompletionText.shows(beneath: text, of: syntax) else { return nil }
         return try? core.app.complete(text, cursor: UInt32(text.utf8.count), syntax: syntax)
     }
 

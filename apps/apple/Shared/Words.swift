@@ -95,15 +95,23 @@ enum TextOffsets {
 /// Putting a completion the core offered in place of what it completes.
 enum CompletionText {
     /// `text` with `candidate` in place of the bytes from `start` to `end` (the core counts
-    /// UTF-8 bytes), and a space after it so the next word can follow.
+    /// UTF-8 bytes), and a space after it so the next word can follow; none after one that is only
+    /// begun, a field's name (`Client=`) or a sigil alone, whose rest comes straight after it.
     static func insert(_ candidate: String, into text: String, start: UInt32, end: UInt32) -> (text: String, cursor: Int) {
         let bytes = Array(text.utf8)
         let from = min(Int(start), bytes.count)
         let to = min(max(Int(end), from), bytes.count)
         let before = String(decoding: bytes[..<from], as: UTF8.self)
         let after = String(decoding: bytes[to...], as: UTF8.self)
-        let inserted = candidate + (after.hasPrefix(" ") ? "" : " ")
+        let begun = candidate.hasSuffix("=") || ["#", "@", "/"].contains(candidate)
+        let inserted = candidate + (begun || after.hasPrefix(" ") ? "" : " ")
         return (before + inserted + after, (before + inserted).utf16.count)
+    }
+
+    /// Whether what fits is shown beneath a line of `syntax` without being asked for: once it holds
+    /// something, and in an empty one what a field of one's own is begun with.
+    static func shows(beneath text: String, of syntax: LumennaApp.Syntax) -> Bool {
+        !text.isEmpty || syntax == .field
     }
 }
 
