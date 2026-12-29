@@ -132,8 +132,9 @@ the Apple apps meanwhile.
   - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit
     hands over reminders too, with a permission of their own: lists to projects, notes, priority,
     due dates, how they repeat and what is done. An import, not a sync: the person's tasks are
-    copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect no subtasks, sections or
-    tags, which EventKit is not known to give; check when building, and say what is left out.
+    copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect
+    no subtasks, sections or tags, which EventKit is not known to give; check when building, and
+    say what is left out.
   - What a source sets is refused when changed and offered by no action (`core::external`), but
     the forms still show it as theirs to change: the task and block forms leave out what
     `external::holds`, the block form says where the block comes from, and what only a source
