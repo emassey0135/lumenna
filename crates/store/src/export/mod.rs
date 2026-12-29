@@ -31,6 +31,6 @@ mod text;
 mod todotxt;
 
 pub use ics::{ics, ics_event};
-pub use json::{FORMAT, VERSION, Imported, export_json, export_json_keeping, parse_json};
+pub use json::{FORMAT, VERSION, Imported, export_json, export_json_keeping, parse_json, template_about, template_contents, template_of};
 pub use text::{markdown, org};
 pub use todotxt::todo_txt;

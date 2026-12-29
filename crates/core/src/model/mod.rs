@@ -59,7 +59,7 @@ pub const GENERATIONS: u32 = 2;
 /// A device that pairs afterwards is not waited for, as with an erasure: builds from before this are
 /// from before the first release.
 pub const TEXTS_BY_WORD: u32 = 3;
-pub use project::{Label, Project, SavedFilter, Section};
+pub use project::{Label, Project, SavedFilter, Section, Template, TemplateAbout, TemplateKind};
 pub use reminder::{
     Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger,
 };

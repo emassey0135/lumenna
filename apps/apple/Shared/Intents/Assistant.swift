@@ -191,6 +191,7 @@ extension LumennaApp.Assisted {
         case let .task(x): (x.announcement, x.notices)
         case let .plan(x): (x.announcement, x.notices)
         case let .filters(x): (x.announcement, x.notices)
+        case let .templates(x): (x.announcement, x.notices)
         case let .reminders(x): (x.announcement, x.notices)
         case let .choices(x): (x.announcement, x.notices)
         case let .replan(x): (x.announcement, x.notices)

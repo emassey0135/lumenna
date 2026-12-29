@@ -110,6 +110,10 @@ id_type!(
     FilterId
 );
 id_type!(
+    /// Identifies a [`Template`](crate::model::Template).
+    TemplateId
+);
+id_type!(
     /// Identifies a [`BlockSeries`](crate::model::BlockSeries).
     SeriesId
 );

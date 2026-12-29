@@ -140,6 +140,8 @@ fn rebase_change(
             .map(|t| Change::Section(Box::new(t))),
         Change::Filter(t) => step(t, d, |r| now.saved_filters.get(&r.id), "filter", k)
             .map(|t| Change::Filter(Box::new(t))),
+        Change::Template(t) => step(t, d, |r| now.templates.get(&r.id), "template", k)
+            .map(|t| Change::Template(Box::new(t))),
         Change::Series(t) => step(t, d, |r| now.series.get(&r.id), "block", k)
             .map(|t| Change::Series(Box::new(t))),
         Change::Exception(t) => step(

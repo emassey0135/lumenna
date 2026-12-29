@@ -19,11 +19,11 @@ use jiff::civil;
 
 use crate::id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
-    TaskId,
+    TaskId, TemplateId,
 };
 use crate::model::{
     BlockAssignment, BlockException, BlockSeries, Device, Label, Project, Reminder,
-    ReminderAck, SavedFilter, Section, Settings, Task, TaskCompletion,
+    ReminderAck, SavedFilter, Section, Settings, Task, TaskCompletion, Template,
 };
 use crate::repair::{break_dependency_cycles, break_tree_cycles};
 
@@ -42,6 +42,8 @@ pub struct Snapshot {
     pub sections: BTreeMap<SectionId, Section>,
     /// From `core`.
     pub saved_filters: BTreeMap<FilterId, SavedFilter>,
+    /// From `core`.
+    pub templates: BTreeMap<TemplateId, Template>,
     /// From the loaded `blocks-<year>` documents.
     pub series: BTreeMap<SeriesId, BlockSeries>,
     /// From the loaded `blocks-<year>` documents, keyed by the occurrence they modify.

@@ -359,6 +359,13 @@ crosses the FFI.
 - **The time report is a place** (`Place::Report`, `records::report`, `lum report`, the
   assistants' `report`): headings By Week, By Project and By Label over their sums, each row
   "<what>, <logged>, <estimated>", read as any listing is.
+- **Templates are managed from New from Template's own pick** (`records::templates`,
+  `core::template`), whose last choice goes on to renaming or deleting one: they have no place in the
+  sidebar. Save as Template is a row's action beside Duplicate and keeps what Duplicate copies
+  (`core::copy`); New from Template is the screen's own (`Key("new-from-template")`), offering what
+  belongs on the place shown, then asking the day the first thing in it is for where anything has
+  one. It is among the screens' own actions only while there is a template; the menu bar and a
+  watch's root list have it always, and with none it says so.
 - **What a platform's search finds is the core's** (`records::search`: `search_documents` for an
   index such as Spotlight's or AppSearch, `search_results(text)` for one that asks as the person
   types, such as GNOME Shell or KRunner): each a `SearchDocument` opened by its `launch`
@@ -449,7 +456,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `ViewModel::home`, `HomeView`): a braille device opens on it, and Emacs may. It is the places
   (the sidebar's entries, folded as the sidebar is, each with its letter: `HomePlace`), then
   Home's own actions (`HomeView::actions`, also `screen_actions` while it is shown): Reminders Due
-  while any are due, New Task, Undo, Redo, What Should I Work On?, Sync Now, Settings, Key Help
+  while any are due, New Task, New from Template while there is one, Undo, Redo, What Should I Work On?, Sync Now, Settings, Key Help
   and About. Its row in hand is the sidebar's (`Hold(Side::Sidebar, key)`); `Key("open")` opens a
   place and folds or unfolds a heading, and a place's letter does the same as Enter on it; an
   action's letter runs it. New Task from Home starts an empty line (the Inbox), whatever place

@@ -75,8 +75,6 @@ the Apple apps meanwhile.
     would read another app's private data; revisit if Cultured Code ships one.
 - **An `.ics` file opened in Lumenna** (an invitation's attachment, any calendar file) is made an
   event block keyed by its UID, which a later file with that UID updates.
-- **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
-  "duplicate this subtree" first, which may be all that tasks need.
 
 ## 3. Calendars and views
 

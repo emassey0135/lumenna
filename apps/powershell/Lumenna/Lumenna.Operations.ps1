@@ -15,6 +15,7 @@ $script:Operations = [ordered]@{
     'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Project'; Names = @{ 'Project' = 'project' } }
     'list_labels' = @{ Cmdlet = 'Get-LumennaLabel'; Switch = $null; Title = 'List Labels'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_filters' = @{ Cmdlet = 'Get-LumennaFilter'; Switch = $null; Title = 'List Saved Filters'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_templates' = @{ Cmdlet = 'Get-LumennaTemplate'; Switch = $null; Title = 'List Templates'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_reminders' = @{ Cmdlet = 'Get-LumennaReminder'; Switch = $null; Title = 'List Reminders'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block' } }
     'what_should_i_work_on' = @{ Cmdlet = 'Get-LumennaChoice'; Switch = $null; Title = 'What Should I Work On?'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'propose_replan' = @{ Cmdlet = 'Get-LumennaReplan'; Switch = $null; Title = 'Propose a Replan of Today'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
@@ -31,6 +32,8 @@ $script:Operations = [ordered]@{
     'restore_task' = @{ Cmdlet = 'Restore-LumennaTask'; Switch = $null; Title = 'Restore a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'move_task' = @{ Cmdlet = 'Move-LumennaTask'; Switch = $null; Title = 'Move a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Parent' = 'parent'; 'Project' = 'project'; 'Top' = 'top'; 'Section' = 'section' } }
     'duplicate' = @{ Cmdlet = 'Copy-LumennaItem'; Switch = $null; Title = 'Duplicate a Task, Project or Block'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date' } }
+    'new_from_template' = @{ Cmdlet = 'New-LumennaItemFromTemplate'; Switch = $null; Title = 'New from Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Date' = 'date'; 'Project' = 'project' } }
+    'save_template' = @{ Cmdlet = 'Save-LumennaTemplate'; Switch = $null; Title = 'Save as a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date'; 'Name' = 'name'; 'Replace' = 'replace' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
@@ -67,6 +70,8 @@ $script:Completed = [ordered]@{
     'Set-LumennaTask/Labels' = 'label'
     'Move-LumennaTask/Project' = 'project'
     'Copy-LumennaItem/Project' = 'project'
+    'New-LumennaItemFromTemplate/Project' = 'project'
+    'Save-LumennaTemplate/Project' = 'project'
     'Add-LumennaSection/Project' = 'project'
     'Set-LumennaProject/Project' = 'project'
     'Complete-LumennaProjectReview/Project' = 'project'
@@ -396,6 +401,35 @@ function Get-LumennaFilter {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'list_filters' $PSBoundParameters
+    }
+}
+
+function Get-LumennaTemplate {
+    <#
+    .SYNOPSIS
+    List Templates
+
+    .DESCRIPTION
+    Every template, each with whether it makes a task, a project or a block.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaTemplate is the assistant operation list_templates (lum assist list_templates), also found by: templates, checklist, routine.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'list_templates' $PSBoundParameters
     }
 }
 
@@ -1070,6 +1104,128 @@ function Copy-LumennaItem {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'duplicate' $PSBoundParameters
+    }
+}
+
+function New-LumennaItemFromTemplate {
+    <#
+    .SYNOPSIS
+    New from Template
+
+    .DESCRIPTION
+    Makes what a template holds: a task with its subtasks, a project with everything in it, or a block.
+
+    .PARAMETER Template
+    The template's name, as list_templates has it.
+
+    .PARAMETER Date
+    The day the first thing in it is for; everything after keeps its distance from that. Today if left out.
+
+    .PARAMETER Project
+    The project what it makes goes in; where it was saved from if left out.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    New-LumennaItemFromTemplate is the assistant operation new_from_template (lum assist new_from_template), also found by: template, new, checklist, routine.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Template,
+
+        [Parameter()]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Project,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'new_from_template' $PSBoundParameters
+    }
+}
+
+function Save-LumennaTemplate {
+    <#
+    .SYNOPSIS
+    Save as a Template
+
+    .DESCRIPTION
+    Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days.
+
+    .PARAMETER Task
+    A task, by identifier. Give one of a task, a project and a block.
+
+    .PARAMETER Project
+    A project, by name. Give one of a task, a project and a block.
+
+    .PARAMETER Block
+    A block, by identifier. Give one of a task, a project and a block.
+
+    .PARAMETER Date
+    Of a block, the one day to save, as a block that happens once; the whole of it if left out.
+
+    .PARAMETER Name
+    What to call the template; the task's, project's or block's own name if left out.
+
+    .PARAMETER Replace
+    Whether to replace a template of that name; one there is refused otherwise. Ask the person first.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Save-LumennaTemplate is the assistant operation save_template (lum assist save_template), also found by: template, save, reuse.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Position = 0, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Id')]
+        [string]
+        $Task,
+
+        [Parameter()]
+        [string]
+        $Project,
+
+        [Parameter()]
+        [string]
+        $Block,
+
+        [Parameter()]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Name,
+
+        [Parameter()]
+        [switch]
+        $Replace,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'save_template' $PSBoundParameters
     }
 }
 

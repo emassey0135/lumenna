@@ -256,6 +256,12 @@ fn text(response: &Response, clock: Clock) {
                 println!("{}", candidate.text);
             }
         }
+        Outcome::Templates(templates) => {
+            println!("{}", response.announcement());
+            for template in &templates.templates {
+                println!("{}  {}  {}", template.row, template.name, template.detail);
+            }
+        }
         Outcome::Filters(filters) => {
             println!("{}", response.announcement());
             for filter in &filters.filters {

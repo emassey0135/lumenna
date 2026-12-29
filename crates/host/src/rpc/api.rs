@@ -12,7 +12,7 @@
 use crate::{
     Announced, BackupDone, Choices, BlockShown, Change, Completions, DeviceList, Exported, Filters, ImportDone,
     Imported, PairedWith, Plan, RestoreDone, SharedEvent, Rows, SettingList, SyncReport, SyncStatus,
-    TaskShown, Timer, announced,
+    TaskShown, Templates, Timer, announced,
 };
 use serde::Serialize;
 
@@ -114,6 +114,8 @@ pub enum Outcome {
     Block(BlockShown),
     /// Saved filters.
     Filters(Filters),
+    /// Templates.
+    Templates(Templates),
     /// Settings.
     Settings(SettingList),
     /// A timer stopped, or minutes logged.
@@ -195,6 +197,7 @@ outcomes!(
     Plan(Plan),
     Block(BlockShown),
     Filters(Filters),
+    Templates(Templates),
     Settings(SettingList),
     Timer(Timer),
     Server(ServerInfo),
@@ -228,6 +231,7 @@ impl From<lumenna_records::assistant::Assisted> for Outcome {
             A::Task(x) => Self::Task(x),
             A::Plan(x) => Self::Plan(x),
             A::Filters(x) => Self::Filters(x),
+            A::Templates(x) => Self::Templates(x),
             A::Reminders(x) => Self::Reminders(x),
             A::Choices(x) => Self::Choices(x),
             A::Replan(x) => Self::Replan(x),

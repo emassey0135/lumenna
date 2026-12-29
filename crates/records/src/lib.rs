@@ -42,6 +42,7 @@ pub mod report;
 pub mod resolve;
 pub mod review;
 pub mod search;
+pub mod templates;
 pub mod text;
 pub mod tree;
 pub mod types;
@@ -58,5 +59,6 @@ pub use fields::{
 };
 pub use form::{parse_minutes, parse_weight, priorities, BlockDefaults, BlockFields, TaskFields, block_defaults, block_edit, block_fields, day_block_fields, new_block, label_reference, project_reference, sitting_status, task_edit, task_fields};
 pub use history::{TaskHistory, UrgencyTerm};
+pub use templates::{TemplateView, Templates};
 pub use types::*;
 

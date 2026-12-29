@@ -294,6 +294,8 @@ pub enum Answers {
     Plan,
     /// The saved filters.
     Filters,
+    /// The templates.
+    Templates,
     /// The reminders a task or a block has.
     Reminders,
     /// What to work on.
@@ -320,6 +322,7 @@ impl Answers {
             Assisted::Task(_) => Answers::Task,
             Assisted::Plan(_) => Answers::Plan,
             Assisted::Filters(_) => Answers::Filters,
+            Assisted::Templates(_) => Answers::Templates,
             Assisted::Reminders(_) => Answers::Reminders,
             Assisted::Choices(_) => Answers::Choices,
             Assisted::Replan(_) => Answers::Replan,
@@ -340,6 +343,7 @@ impl Answers {
             "show_task" => Answers::Task,
             "day" => Answers::Plan,
             "list_filters" => Answers::Filters,
+            "list_templates" => Answers::Templates,
             "list_reminders" => Answers::Reminders,
             "what_should_i_work_on" => Answers::Choices,
             "propose_replan" => Answers::Replan,
@@ -348,7 +352,7 @@ impl Answers {
             "apply_replan" => Answers::Replanned,
             "apply_day_plan" => Answers::DayPlanned,
             "add_task" | "edit_task" | "complete_task" | "uncomplete_task" | "trash_task" | "erase_task_permanently"
-            | "erase_everything_deleted" | "restore_task" | "move_task" | "duplicate" | "add_section" | "edit_project" | "edit_block" | "assign" | "unassign" | "start_timer" | "start_on"
+            | "erase_everything_deleted" | "restore_task" | "move_task" | "duplicate" | "new_from_template" | "save_template" | "add_section" | "edit_project" | "edit_block" | "assign" | "unassign" | "start_timer" | "start_on"
             | "add_reminder" | "edit_reminder" | "remove_reminder" | "cancel_block_day" | "restore_block_day" | "toggle_timer" | "mark_reviewed" | "review_every" | "reconsider_task" | "check_in_energy" | "undo" | "redo" => Answers::Change,
             _ => return None,
         })
@@ -362,6 +366,7 @@ impl Answers {
             Answers::Task => &[TASK_ID, TASK_TITLE],
             Answers::Plan => &[SUMMARY, BLOCK_IDS, BLOCK_TITLES, SITTING_IDS, SITTING_TITLES],
             Answers::Filters => &[IDS, NAMES, QUERIES],
+            Answers::Templates => &[IDS, NAMES, KINDS],
             Answers::Reminders => &[COUNT, IDS, TITLES, TIMES],
             Answers::Choices => &[IDS, TITLES, REASONS],
             Answers::Replan | Answers::DayPlan => &[SENTENCES],
@@ -382,6 +387,7 @@ const IDS: Output = Output("ids", "Identifiers", "Each one's identifier, in the 
 const TITLES: Output = Output("titles", "Titles", "Each one's title, in the order listed.", true);
 const VALUES: Output = Output("values", "Values", "What each one says after its title, in the order listed: a report's time logged and estimated.", true);
 const NAMES: Output = Output("names", "Names", "Each saved filter's name, in the order listed.", true);
+const KINDS: Output = Output("kinds", "Kinds", "What each template makes, in the order listed: a task, a project or a block.", true);
 const QUERIES: Output = Output("queries", "Queries", "Each saved filter's query, in the order listed.", true);
 const TIMES: Output = Output("times", "Times", "When each reminder goes off, in words, in the order listed.", true);
 const REASONS: Output = Output("reasons", "Reasons", "Why each is offered, in the order listed.", true);
@@ -502,6 +508,11 @@ pub fn automated(answer: &Assisted) -> Automated {
                 (&SITTING_TITLES, sittings().map(|s| s.title.clone()).collect()),
             ])
         }
+        Assisted::Templates(x) => (x.notices.clone(), vec![
+            (&IDS, x.templates.iter().map(|t| t.id.clone()).collect()),
+            (&NAMES, x.templates.iter().map(|t| t.name.clone()).collect()),
+            (&KINDS, x.templates.iter().map(|t| t.detail.clone()).collect()),
+        ]),
         Assisted::Filters(x) => (x.notices.clone(), vec![
             (&IDS, x.filters.iter().map(|f| f.id.clone()).collect()),
             (&NAMES, x.filters.iter().map(|f| f.name.clone()).collect()),

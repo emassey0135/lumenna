@@ -166,6 +166,7 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     @objc func backUp() { core.backUpNow { [weak self] failed in self?.showFailure(failed) } }
     /// Time Left: the timer as it is, said, from any place (the core's `time-left`).
     @objc func timeLeft() { core.app.key("time-left") }
+    @objc func newFromTemplate() { core.app.key("new-from-template") }
     @objc func undoChange() { undoInStore(core) }
     @objc func redoChange() { redoInStore(core) }
     @objc func syncNow() { syncAndSay(core) }

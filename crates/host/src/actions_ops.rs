@@ -68,6 +68,7 @@ impl Lumenna {
                 Subject::Label => crate::actions::label(&snapshot, resolve::label(&snapshot, target)?),
                 Subject::Section => crate::actions::section(&snapshot, resolve::section(&snapshot, target, None)?),
                 Subject::Filter => crate::actions::filter(&snapshot, resolve::filter(&snapshot, target)?),
+                Subject::Template => crate::actions::template(resolve::template(&snapshot, target)?),
                 // One day of a block as that day has it.
                 Subject::Block if target.contains('@') => {
                     let (series, date) = split_day(target)?;
@@ -126,6 +127,18 @@ impl Lumenna {
             (S::Task, K::Duplicate) => self.duplicate_task(target),
             (S::Project, K::Duplicate) => self.duplicate_project(target),
             (S::Block | S::Series, K::Duplicate) => self.duplicate_block(target, None),
+            (S::Task | S::Project | S::Block | S::Series, K::SaveAsTemplate) => {
+                // The name typed, or, asked whether to replace the one that has it, that one's.
+                let typed = if answer == Answer::Yes { None } else { Some(answer_text(&answer)?) };
+                let name = typed.as_deref().or(action.other.as_deref());
+                self.save_template(action.subject, target, None, name, typed.is_none())
+            }
+            (S::Template, K::NewFromTemplate) => {
+                let (template, day) = answer_pick(&answer)?;
+                self.new_from_template(&template, day.as_deref(), Some(target).filter(|project| !project.is_empty()))
+            }
+            (S::Template, K::Rename) => self.rename_template(target, &answer_text(&answer)?),
+            (S::Template, K::Delete) => self.delete_template(target),
             (S::Task, K::DeleteForGood) => self.erase_task(target),
             (S::Task, K::ErasePermanently) => self.erase_task_permanently(target),
             (S::Store, K::EraseEverythingDeleted) => self.erase_everything_deleted(),

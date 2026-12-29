@@ -52,7 +52,7 @@ pub struct HomeView {
     /// there, a heading folds or unfolds.
     pub places: Vec<HomePlace>,
     /// What can be done from anywhere, in order, after the places: Reminders Due first while any
-    /// are due, then New Task, Undo, Redo, What Should I Work On?, Sync Now, Settings, Key Help
+    /// are due, then New Task, New from Template while there is one, Undo, Redo, What Should I Work On?, Sync Now, Settings, Key Help
     /// and About. Also `ViewModel::screen_actions` while Home is shown.
     pub actions: Vec<ScreenAction>,
 }
@@ -72,22 +72,22 @@ pub struct HomePlace {
 pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
     match place {
         // What Should I Work On? is the day's own action here (`DayView::offered`), never a second time.
-        Place::Today => &["new-block", "previous-day", "next-day", "go-to-day", "go-to-now", "time-left", "undo", "redo"],
-        Place::Blocks => &["new-block", "undo", "redo"],
+        Place::Today => &["new-block", "new-from-template", "previous-day", "next-day", "go-to-day", "go-to-now", "time-left", "undo", "redo"],
+        Place::Blocks => &["new-block", "new-from-template", "undo", "redo"],
         // A task added here goes to the Inbox; the days ahead are not filtered.
-        Place::Upcoming => &["new-task", "undo", "redo"],
+        Place::Upcoming => &["new-task", "new-from-template", "undo", "redo"],
         // Nothing is added to the trash or the history, and a filter there shows nothing useful.
         Place::Trash | Place::History | Place::Report => &["undo", "redo"],
         // The review lists what is due for a second look; nothing is added to it.
         Place::Review => &["undo", "redo"],
-        Place::Project { .. } => &["new-task", "filter", "new-project-inside", "new-section", "undo", "redo"],
-        _ => &["new-task", "filter", "undo", "redo"],
+        Place::Project { .. } => &["new-task", "filter", "new-project-inside", "new-section", "new-from-template", "undo", "redo"],
+        _ => &["new-task", "filter", "new-from-template", "undo", "redo"],
     }
 }
 
 /// What Home offers of its own, after Reminders Due while any are due.
 pub(crate) const HOME_ACTIONS: &[&str] =
-    &["new-task", "undo", "redo", "what-now", "time-left", "energy-today", "sync-now", "settings", "keyboard-help", "about"];
+    &["new-task", "new-from-template", "undo", "redo", "what-now", "time-left", "energy-today", "sync-now", "settings", "keyboard-help", "about"];
 
 /// What a shell runs itself, of the screens' own actions.
 const SHELLS: &[&str] = &["filter", "keyboard-help", "about", "reminders-due"];
@@ -221,12 +221,16 @@ impl Screen {
             .and_then(|entry| entry.actions.into_iter().find(|action| wanted(action)))
     }
 
-    /// The screen's own actions now: Home's while it is shown, else the place's.
+    /// The screen's own actions now: Home's while it is shown, else the place's. New from Template
+    /// is among them only while there is one, since most people keep none; the menu bar has it
+    /// always, and says how one is made.
     pub(crate) fn screen_actions(&self) -> Vec<ScreenAction> {
         let sentence = self.capitals == crate::Capitals::Sentence;
         let place = self.place();
+        let templates = self.store.as_ref().is_some_and(|store| store.snapshot.templates.values().any(|template| template.deleted_at.is_none()));
         screen_action_ids(Some(&place), self.home, !self.due.is_empty())
             .into_iter()
+            .filter(|id| templates || *id != "new-from-template")
             .map(|id| screen_action(id, sentence, self.action_enabled(id)))
             .collect()
     }

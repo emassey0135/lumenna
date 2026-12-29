@@ -10,6 +10,8 @@ import UIKit
     @objc optional func newProject()
     @objc optional func newLabel()
     @objc optional func newFilter()
+    /// New from Template: the core asks which, and its day, over whatever is in front.
+    @objc optional func newFromTemplate()
     @objc optional func syncNow()
     @objc optional func showSettings()
     /// The settings page a command names (`settingsPageOf`): the devices, a backup to restore from.
@@ -60,6 +62,7 @@ enum KeyboardCommands {
         case "new-project": #selector(CommandActions.newProject)
         case "new-label": #selector(CommandActions.newLabel)
         case "new-filter": #selector(CommandActions.newFilter)
+        case "new-from-template": #selector(CommandActions.newFromTemplate)
         case "sync-now": #selector(CommandActions.syncNow)
         case "back-up": #selector(CommandActions.backUp)
         case "settings": #selector(CommandActions.showSettings)

@@ -1610,6 +1610,18 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
             &["block", "duplicate", "{now}"],
             &["block", "duplicate", "{daily}", "--date", "tomorrow"],
         ],
+        K::SaveAsTemplate => &[
+            &["template", "save", "--task", "{essay}"],
+            &["template", "save", "--project", "Work", "--name", "Client"],
+            &["template", "save", "--block", "{daily}", "--date", "tomorrow", "--name", "Client", "--replace"],
+        ],
+        K::NewFromTemplate => &[
+            &["template", "save", "--task", "{essay}", "--name", "Paper"],
+            &["template", "list"],
+            &["template", "new", "Paper", "--date", "next monday", "--project", "Home"],
+            &["template", "rename", "Paper", "Term paper"],
+            &["template", "delete", "Term paper", "--yes"],
+        ],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],
         K::DeliverOn => &[&["reminder", "deliver", "{reminder}", "all"]],
@@ -1736,6 +1748,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Reminders, K::EndNow, K::Extend, K::EndDay, K::ClearDay, K::CarryForward, K::WhatNow, K::CarryRest,
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
         K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace, K::Duplicate,
+        K::SaveAsTemplate, K::NewFromTemplate,
     ];
     let seeded = Seeded::new();
     for kind in kinds {

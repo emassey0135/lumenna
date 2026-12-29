@@ -436,7 +436,18 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
             ..lumenna_records::Choice::default()
         });
     }
-    let day = matches!(open.purpose, crate::Purpose::GoToDay | crate::Purpose::PickDay(_))
+    // New from Template's ends in going on to rename or delete one.
+    if picking
+        && open.action().is_some_and(|action| action.kind == lumenna_records::ActionKind::NewFromTemplate)
+        && let Some(choices) = &mut choices
+    {
+        choices.choices.push(lumenna_records::Choice {
+            id: lumenna_records::templates::MANAGE.to_owned(),
+            title: lumenna_records::templates::manage_title(),
+            ..lumenna_records::Choice::default()
+        });
+    }
+    let day = matches!(open.purpose, crate::Purpose::GoToDay | crate::Purpose::PickDay(_) | crate::Purpose::TemplateDay(..))
         .then(|| model.day_shown())
         .flatten()
         .map(|day| day.to_string());
@@ -449,7 +460,7 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
     let question = open.question(model.capitals == crate::Capitals::Sentence);
     debug_assert!(question != Question::Immediate, "an action that asks nothing never opens a question");
     // How long: once a pick that asks it has its choice, or an action whose line is a length.
-    let length = (open.picked.is_some() && open.picked_field().is_none())
+    let length = (open.picked.is_some() && open.picked_field().is_none() && !matches!(open.purpose, crate::Purpose::TemplateDay(..)))
         || open.action().is_some_and(|a| matches!(a.kind, lumenna_records::ActionKind::PlannedLength | lumenna_records::ActionKind::LogMinutes));
     let lengths = match &question {
         Question::Text { optional, .. } if length => lumenna_records::fields::usual_lengths(*optional),

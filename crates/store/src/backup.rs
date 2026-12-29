@@ -117,7 +117,7 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded> {
 
 /// The core document's collections whose records are made once, each under an identifier of its
 /// own: what tells one store's history from another's.
-const TELLING: [&str; 5] = ["projects", "tasks", "sections", "labels", "filters"];
+const TELLING: [&str; 6] = ["projects", "tasks", "sections", "labels", "filters", "templates"];
 
 /// What the core document `doc` holds of [`TELLING`], each as `<collection>/<key>`.
 pub(crate) fn told_by(doc: &Doc) -> impl Iterator<Item = String> {

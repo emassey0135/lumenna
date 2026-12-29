@@ -244,6 +244,30 @@ data class SavedFilter(
     val query: String,
 )
 
+/** The templates. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class SavedTemplates(
+    /** What was listed, in one sentence, to say to the person. */
+    val announcement: String,
+    /** Anything else to say. */
+    val notices: List<String>,
+    /** The templates, by name. */
+    val templates: List<SavedTemplate>,
+    /** What to say when there are none. */
+    val empty: String,
+)
+
+/** A template. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class SavedTemplate(
+    /** Its identifier. */
+    val id: String,
+    /** Its name, for New from Template. */
+    val name: String,
+    /** What it makes: a task, a project or a block. */
+    val makes: String,
+)
+
 /** The reminders of a task or a block, or every one set. */
 @AppFunctionSerializable(isDescribedByKDoc = true)
 data class RemindersSet(

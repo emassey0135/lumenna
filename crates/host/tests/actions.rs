@@ -31,7 +31,7 @@ fn a_tasks_actions_come_in_the_order_every_client_offers_them() {
     add(&lumenna, "write report");
     assert_eq!(
         titles(&task_actions(&lumenna, "write report")),
-        ["Mark Done", "Edit Details", "Put in a Block", "Move to Project", "Make Subtask Of", "Wait For", "Energy", "Reminders", "Duplicate", "Move to Trash"]
+        ["Mark Done", "Edit Details", "Put in a Block", "Move to Project", "Make Subtask Of", "Wait For", "Energy", "Reminders", "Duplicate", "Save as Template", "Move to Trash"]
     );
 }
 
@@ -116,7 +116,7 @@ fn the_inbox_is_only_reordered_and_weighed_and_given_sections() {
     let work = rows.iter().find(|r| r.title == "Work").unwrap();
     assert_eq!(
         titles(&work.actions),
-        ["Rename", "New Project Inside", "New Section", "Move Under", "Move Up", "Weight", "Colour", "Emoji", "Fields", "Mark Reviewed", "Review Every", "Duplicate", "Archive", "Delete"]
+        ["Rename", "New Project Inside", "New Section", "Move Under", "Move Up", "Weight", "Colour", "Emoji", "Fields", "Mark Reviewed", "Review Every", "Duplicate", "Save as Template", "Archive", "Delete"]
     );
 }
 
@@ -197,7 +197,7 @@ fn a_repeating_block_skips_a_day_and_the_skipped_day_comes_back() {
     half_day_block(&lumenna, "Deep work", Some("every day"));
     let plan = lumenna.plan(None).unwrap();
     let actions = &plan.blocks[0].actions;
-    assert_eq!(titles(actions), ["Assign a Task", "Edit Block", "End Now", "Add 15 Minutes", "Cancel This Day", "Reminders", "Time Zone", "Duplicate", "Delete Block"]);
+    assert_eq!(titles(actions), ["Assign a Task", "Edit Block", "End Now", "Add 15 Minutes", "Cancel This Day", "Reminders", "Time Zone", "Duplicate", "Save as Template", "Delete Block"]);
     let Question::Confirm { message, .. } = &find(actions, "Delete Block").question else { panic!() };
     assert!(message.starts_with("Every occurrence goes"));
     lumenna.act(find(actions, "Cancel This Day"), Answer::Yes).unwrap();

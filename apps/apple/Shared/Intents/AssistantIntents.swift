@@ -17,11 +17,11 @@ import LumennaApp
 let assistantIntents: [any OperationIntent.Type] = [
     ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self,
     ListBlocksIntent.self, ListProjectsIntent.self, ListSectionsIntent.self, ListLabelsIntent.self, ListSavedFiltersIntent.self,
-    ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
+    ListTemplatesIntent.self, ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
-    MoveTaskIntent.self, DuplicateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
+    MoveTaskIntent.self, DuplicateIntent.self, NewFromTemplateIntent.self, SaveTemplateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
     RemoveReminderIntent.self, EditBlockIntent.self, CancelBlockDayIntent.self, RestoreBlockDayIntent.self, AssignIntent.self,
     UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
@@ -171,6 +171,24 @@ struct ListSavedFiltersIntent: OperationIntent {
         guard case let .filters(filters) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
         let documents = store.searchDocuments()
         return .result(value: filters.filters.map { SavedFilterEntity($0, found: documents) }, dialog: IntentDialog(said: listed.said))
+    }
+}
+
+struct ListTemplatesIntent: OperationIntent {
+    static let persistentIdentifier = "list_templates"
+    static let title: LocalizedStringResource = "List Templates"
+    static let description: IntentDescription? = IntentDescription(
+        "Every template, each with whether it makes a task, a project or a block.",
+        categoryName: "Tasks",
+        searchKeywords: ["templates", "checklist", "routine"]
+    )
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+        let listed = try store.assist(Self.persistentIdentifier)
+        guard case let .templates(templates) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
+        return .result(value: templates.templates.map(\.name), dialog: IntentDialog(said: listed.said))
     }
 }
 
@@ -338,6 +356,69 @@ struct DuplicateIntent: OperationIntent {
             "project": project.map { .text($0.name) },
             "block": block.map { .text($0.series) },
             "date": date.map(ArgumentValue.text),
+        ]))
+    }
+}
+
+struct NewFromTemplateIntent: OperationIntent {
+    static let persistentIdentifier = "new_from_template"
+    static let title: LocalizedStringResource = "New from Template"
+    static let description: IntentDescription? = IntentDescription(
+        "Makes what a template holds: a task with its subtasks, a project with everything in it, or a block.",
+        categoryName: "Tasks",
+        searchKeywords: ["template", "new", "checklist", "routine"]
+    )
+
+    @Parameter(title: "Template", description: "The template's name, as list_templates has it.")
+    var template: String
+    @Parameter(title: "Day", description: "The day the first thing in it is for; everything after keeps its distance from that. Today if left out.")
+    var date: String?
+    @Parameter(title: "Project", description: "The project what it makes goes in; where it was saved from if left out.")
+    var project: ProjectEntity?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "template": .text(template),
+            "date": date.map(ArgumentValue.text),
+            "project": project.map { .text($0.name) },
+        ]))
+    }
+}
+
+struct SaveTemplateIntent: OperationIntent {
+    static let persistentIdentifier = "save_template"
+    static let title: LocalizedStringResource = "Save as a Template"
+    static let description: IntentDescription? = IntentDescription(
+        "Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days.",
+        categoryName: "Tasks",
+        searchKeywords: ["template", "save", "reuse"]
+    )
+
+    @Parameter(title: "Task", description: "A task, by identifier. Give one of a task, a project and a block.")
+    var task: TaskEntity?
+    @Parameter(title: "Project", description: "A project, by name. Give one of a task, a project and a block.")
+    var project: ProjectEntity?
+    @Parameter(title: "Block", description: "A block, by identifier. Give one of a task, a project and a block.")
+    var block: BlockSeriesEntity?
+    @Parameter(title: "Day", description: "Of a block, the one day to save, as a block that happens once; the whole of it if left out.")
+    var date: String?
+    @Parameter(title: "Name", description: "What to call the template; the task's, project's or block's own name if left out.")
+    var name: String?
+    @Parameter(title: "Replace", description: "Whether to replace a template of that name; one there is refused otherwise. Ask the person first.")
+    var replace: Bool?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, [
+            "task": task.map { .text($0.id) },
+            "project": project.map { .text($0.name) },
+            "block": block.map { .text($0.series) },
+            "date": date.map(ArgumentValue.text),
+            "name": name.map(ArgumentValue.text),
+            "replace": replace.map(ArgumentValue.flag),
         ]))
     }
 }

@@ -14,16 +14,17 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use jiff::{Timestamp, ZonedDateTime, civil};
+use lumenna_core::copy::Contents;
 use lumenna_core::custom::{self, CustomFields};
 use lumenna_core::id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
-    TaskId,
+    TaskId, TemplateId,
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
     BlockSeries, Delivery, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
     Project, Recurrence, Reminder, ReminderAnchor, ReminderTarget, SavedFilter, Section, Settings, Task,
-    TaskCompletion, Trigger, TzName, Verbosity,
+    TaskCompletion, Template, TemplateAbout, TemplateKind, Trigger, TzName, Verbosity,
 };
 use lumenna_core::order::OrderKey;
 use lumenna_core::snapshot::Snapshot;
@@ -56,6 +57,8 @@ struct File {
     sections: Vec<SectionOut>,
     #[serde(default)]
     filters: Vec<FilterOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    templates: Vec<TemplateOut>,
     #[serde(default)]
     tasks: Vec<TaskOut>,
     #[serde(default)]
@@ -88,6 +91,8 @@ pub struct Imported {
     pub sections: Vec<Section>,
     /// Saved filters.
     pub filters: Vec<SavedFilter>,
+    /// Templates.
+    pub templates: Vec<Template>,
     /// Tasks.
     pub tasks: Vec<Task>,
     /// Completions.
@@ -113,6 +118,7 @@ impl Imported {
             + self.labels.len()
             + self.sections.len()
             + self.filters.len()
+            + self.templates.len()
             + self.tasks.len()
             + self.completions.len()
             + self.series.len()
@@ -189,6 +195,13 @@ fn file_of(snapshot: &Snapshot, now: Timestamp, docs: Option<&Documents>) -> Fil
             .filter(|f| f.deleted_at.is_none())
             .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(FilterOut::from)
+            .collect(),
+        templates: snapshot
+            .templates
+            .values()
+            .filter(|t| t.deleted_at.is_none())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
+            .map(TemplateOut::from)
             .collect(),
         // A task in the trash is not exported, so nothing exported names it: a subtask whose
         // parent was trashed (one device trashing it while another added the subtask) is
@@ -276,6 +289,7 @@ pub fn parse_json(text: &str) -> Result<Imported> {
         labels: collect(file.labels, LabelOut::into_model)?,
         sections: collect(file.sections, SectionOut::into_model)?,
         filters: collect(file.filters, FilterOut::into_model)?,
+        templates: collect(file.templates, TemplateOut::into_model)?,
         tasks: collect(file.tasks, TaskOut::into_model)?,
         completions: collect(file.completions, CompletionOut::into_model)?,
         series: collect(file.blocks, BlockOut::into_model)?,
@@ -686,6 +700,138 @@ impl FilterOut {
             deleted_at: None,
         })
     }
+}
+
+/// A template as an export has it: what it holds as the text it is stored as, so what a newer build
+/// put in one comes back as it was.
+#[derive(Serialize, Deserialize)]
+struct TemplateOut {
+    id: String,
+    name: String,
+    contents: String,
+}
+
+impl From<&Template> for TemplateOut {
+    fn from(t: &Template) -> Self {
+        Self { id: t.id.to_string(), name: t.name.clone(), contents: t.contents.clone() }
+    }
+}
+
+impl TemplateOut {
+    fn into_model(self) -> Result<Template> {
+        let record = format!("template '{}'", self.name);
+        Ok(Template {
+            id: field::<TemplateId>(&record, "identifier", &self.id)?,
+            about: template_about(&self.contents),
+            name: self.name,
+            contents: self.contents,
+            deleted_at: None,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// What a template holds
+// ---------------------------------------------------------------------------------------
+
+/// What the `format` field of every template's contents says.
+const TEMPLATE_FORMAT: &str = "lumenna-template";
+
+/// The version of what a template holds. Raise it when a build from before the change would make
+/// something else of one than the build that saved it: such a build then says the template was made
+/// by a newer version, rather than leave part of it out unsaid.
+const TEMPLATE_VERSION: u32 = 1;
+
+/// What a template holds, as text: the records as an export has them.
+#[derive(Serialize, Deserialize)]
+struct ContentsOut {
+    format: String,
+    version: u32,
+    kind: TemplateKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_day: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    projects: Vec<ProjectOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<SectionOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tasks: Vec<TaskOut>,
+    /// The labels its tasks wear, each identifier to its name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocks: Vec<BlockOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reminders: Vec<ReminderOut>,
+}
+
+/// As much of [`ContentsOut`] as says what the template is, read of every template there is.
+#[derive(Deserialize)]
+struct ContentsHead {
+    format: String,
+    version: u32,
+    kind: TemplateKind,
+    #[serde(default)]
+    first_day: Option<String>,
+}
+
+/// What the text of a template says of itself; `None` where this build cannot read it.
+#[must_use]
+pub fn template_about(contents: &str) -> Option<TemplateAbout> {
+    let head: ContentsHead = serde_json::from_str(contents).ok()?;
+    (head.format == TEMPLATE_FORMAT && head.version <= TEMPLATE_VERSION).then_some(())?;
+    Some(TemplateAbout { kind: head.kind, first_day: head.first_day.map(|day| day.parse()).transpose().ok()? })
+}
+
+/// A template of `contents` called `name`; `None` where there is nothing in them.
+#[must_use]
+pub fn template_of(name: &str, contents: &Contents) -> Option<Template> {
+    let about = contents.about()?;
+    let out = ContentsOut {
+        format: TEMPLATE_FORMAT.to_owned(),
+        version: TEMPLATE_VERSION,
+        kind: about.kind,
+        first_day: about.first_day.map(|day| day.to_string()),
+        projects: contents.projects.iter().map(ProjectOut::from).collect(),
+        sections: contents.sections.iter().map(SectionOut::from).collect(),
+        tasks: contents.tasks.iter().map(TaskOut::from).collect(),
+        labels: contents.labels.iter().map(|(id, name)| (id.to_string(), name.clone())).collect(),
+        blocks: contents.blocks.iter().map(BlockOut::from).collect(),
+        reminders: contents.reminders.iter().map(ReminderOut::from).collect(),
+    };
+    let contents = serde_json::to_string(&out).ok()?;
+    Some(Template { id: TemplateId::new(), name: name.to_owned(), contents, about: Some(about), deleted_at: None })
+}
+
+/// What `template` holds, read.
+///
+/// # Errors
+///
+/// [`StoreError::Unreadable`] if this build cannot read it: a newer one saved it, or it is damaged.
+pub fn template_contents(template: &Template) -> Result<Contents> {
+    let unreadable = |why: &str| StoreError::Unreadable(format!("the template {} {why}", template.name));
+    let newer = "was made by a newer version of Lumenna; update to use it";
+    if template_about(&template.contents).is_none() {
+        return Err(unreadable(newer));
+    }
+    let read: ContentsOut = serde_json::from_str(&template.contents).map_err(|_| unreadable(newer))?;
+    let record = format!("template '{}'", template.name);
+    let contents = Contents {
+        projects: collect(read.projects, ProjectOut::into_model)?,
+        sections: collect(read.sections, SectionOut::into_model)?,
+        tasks: collect(read.tasks, TaskOut::into_model)?,
+        labels: read
+            .labels
+            .into_iter()
+            .map(|(id, name)| Ok((field::<LabelId>(&record, "label identifier", &id)?, name)))
+            .collect::<Result<_>>()?,
+        blocks: collect(read.blocks, BlockOut::into_model)?,
+        reminders: collect(read.reminders, ReminderOut::into_model)?,
+    };
+    if contents.about().is_none() {
+        return Err(unreadable("holds nothing"));
+    }
+    Ok(contents)
 }
 
 // ---------------------------------------------------------------------------------------

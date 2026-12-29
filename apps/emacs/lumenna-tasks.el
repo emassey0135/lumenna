@@ -170,6 +170,10 @@ A buffer that shows it already is shown again."
   "Copy the row at point right after it, nothing in the copy done or worked on.
 A task with its subtasks, a project with everything in it, a block: of a day,
 that day's alone.")
+(lumenna-define-command lumenna-act-save-as-template "save-as-template"
+  "Keep the row at point as a template, under a name asked for.
+What it keeps is what \\[lumenna-act-duplicate] copies;
+`lumenna-new-from-template' makes it again on another day.")
 (lumenna-define-action lumenna-act-stop-waiting ("stop_waiting")
   "Stop the task at point waiting for one it waits for.")
 
@@ -569,6 +573,7 @@ Each heading folds its totals (TAB); a total has no actions.
    ("W" (command "stop-waiting") lumenna-act-stop-waiting)
    ("R" (kinds "reminders") lumenna-act-reminders)
    ("D" (command "duplicate") lumenna-act-duplicate)
+   ("K" (command "save-as-template") lumenna-act-save-as-template)
    ("d" (command "trash-task") lumenna-act-delete))
   (:this_list
    ("a" :add_task lumenna-add)
@@ -587,6 +592,7 @@ Each heading folds its totals (TAB); a total has no actions.
    ("W" (command "stop-waiting") lumenna-act-stop-waiting)
    ("R" (kinds "reminders") lumenna-act-reminders)
    ("D" (command "duplicate") lumenna-act-duplicate)
+   ("K" (command "save-as-template") lumenna-act-save-as-template)
    ("d" (kinds "delete" "delete_for_good") lumenna-task-delete)))
 
 (lumenna-define-keys lumenna-upcoming-mode

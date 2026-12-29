@@ -195,6 +195,8 @@ pub enum Assisted {
     Plan(Plan),
     /// The saved filters.
     Filters(Filters),
+    /// The templates.
+    Templates(crate::templates::Templates),
     /// The reminders a task or a block has.
     Reminders(ReminderList),
     /// What to work on.
@@ -222,6 +224,7 @@ impl Assisted {
             Self::Task(x) => x.announcement(),
             Self::Plan(x) => x.announcement(),
             Self::Filters(x) => x.announcement(),
+            Self::Templates(x) => x.announcement(),
             Self::Reminders(x) => x.announcement(),
             Self::Choices(x) => x.announcement(),
             Self::Replan(x) => x.announcement(),
@@ -316,6 +319,7 @@ const OPERATIONS: &[Op] = &[
     ], "A project's sections, the headings its tasks sit under, in order, each with how many open tasks it holds."),
     read("list_labels", "List Labels", C::Tasks, &["labels", "tags"], &[], "Every label."),
     read("list_filters", "List Saved Filters", C::Tasks, &["filters", "views"], &[], "Every saved filter, with its query."),
+    read("list_templates", "List Templates", C::Tasks, &["templates", "checklist", "routine"], &[], "Every template, each with whether it makes a task, a project or a block."),
     read("list_reminders", "List Reminders", C::Tasks, &["reminders", "alerts", "notifications"], &[REMINDED_TASK, REMINDED_BLOCK],
         "The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself."),
     read("what_should_i_work_on", "What Should I Work On?", C::Planning, &["next", "focus", "now", "suggest"], &[],
@@ -374,6 +378,19 @@ const OPERATIONS: &[Op] = &[
         COPIED_BLOCK,
         Param("date", "Day", K::Date, true, "Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out."),
     ], "Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on."),
+    write("new_from_template", "New from Template", C::Tasks, &["template", "new", "checklist", "routine"], &[
+        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+        Param("date", "Day", K::Date, true, "The day the first thing in it is for; everything after keeps its distance from that. Today if left out."),
+        Param("project", "Project", K::Project, true, "The project what it makes goes in; where it was saved from if left out."),
+    ], "Makes what a template holds: a task with its subtasks, a project with everything in it, or a block."),
+    write("save_template", "Save as a Template", C::Tasks, &["template", "save", "reuse"], &[
+        COPIED_TASK,
+        COPIED_PROJECT,
+        COPIED_BLOCK,
+        Param("date", "Day", K::Date, true, "Of a block, the one day to save, as a block that happens once; the whole of it if left out."),
+        Param("name", "Name", K::Text, true, "What to call the template; the task's, project's or block's own name if left out."),
+        Param("replace", "Replace", K::Flag, true, "Whether to replace a template of that name; one there is refused otherwise. Ask the person first."),
+    ], "Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days."),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),

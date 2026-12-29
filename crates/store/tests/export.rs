@@ -100,6 +100,18 @@ fn populated() -> Populated {
     child.due = Some(Due::on(date(2026, 9, 1)));
     child.created_at = now();
 
+    let held = lumenna_core::copy::Contents {
+        projects: vec![work.clone()],
+        sections: vec![errands.clone()],
+        tasks: vec![Task { external: None, ..parent.clone() }, child.clone()],
+        labels: [(laptop.id, "laptop".to_owned())].into(),
+        ..Default::default()
+    };
+    let template = lumenna_store::export::template_of("Release", &held).unwrap();
+    assert_eq!(lumenna_store::export::template_contents(&template).unwrap(), held, "a template holds every field too");
+    let mut old_template = lumenna_store::export::template_of("Old template", &held).unwrap();
+    old_template.deleted_at = Some(now());
+
     let mut trashed = Task::new(ProjectId::INBOX, "Something private", OrderKey::middle());
     trashed.deleted_at = Some(now());
     let trashed_task = trashed.id;
@@ -219,6 +231,8 @@ fn populated() -> Populated {
             docs.put_section(&errands, None)?;
             docs.put_section(&gone, None)?;
             docs.put_filter(&filter, None)?;
+            docs.put_template(&template, None)?;
+            docs.put_template(&old_template, None)?;
             for t in [&parent, &child, &trashed] {
                 docs.put_task(t, None)?;
             }
@@ -345,6 +359,9 @@ fn an_export_round_trips_everything_but_the_trash() {
     assert_eq!(rebuilt.sections, expected.sections);
     assert_eq!(rebuilt.sections.len(), 1, "a deleted section stays out, as the trash does");
     assert_eq!(rebuilt.saved_filters, expected.saved_filters);
+    expected.templates.retain(|_, t| t.deleted_at.is_none());
+    assert_eq!(rebuilt.templates, expected.templates);
+    assert_eq!(rebuilt.templates.len(), 1);
     assert_eq!(rebuilt.series, expected.series);
     assert_eq!(rebuilt.exceptions, expected.exceptions);
     assert_eq!(rebuilt.assignments, expected.assignments);

@@ -99,6 +99,11 @@ internal object Assistant {
         return SavedFilters(filters.announcement, filters.notices, filters.filters.map { SavedFilter(it.id, it.name, it.query) }, filters.empty)
     }
 
+    fun savedTemplates(answer: Assisted): SavedTemplates {
+        val templates = (answer as? Assisted.Templates)?.field0 ?: unexpected(answer)
+        return SavedTemplates(templates.announcement, templates.notices, templates.templates.map { SavedTemplate(it.id, it.name, it.detail) }, templates.empty)
+    }
+
     fun remindersSet(answer: Assisted): RemindersSet {
         val list = (answer as? Assisted.Reminders)?.field0 ?: unexpected(answer)
         return RemindersSet(

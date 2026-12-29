@@ -91,6 +91,8 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::Share, "s"),
     // A copy, on a task, a project and a block.
     (K::Duplicate, "k"),
+    // A template of it: no row with a planned length offers one.
+    (K::SaveAsTemplate, "l"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind
@@ -112,6 +114,7 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
     (K::MarkReviewed, "mark-reviewed"),
     (K::Reconsider, "reconsider"),
     (K::Duplicate, "duplicate"),
+    (K::SaveAsTemplate, "save-as-template"),
 ];
 
 /// The letter of each settings page, by `SettingsPage::id`.
@@ -143,6 +146,7 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("go-to-now", "t"),
     ("new-project-inside", "p"),
     ("new-section", "i"),
+    ("new-from-template", "q"),
     // Home.
     ("go-today", "t"),
     ("go-tasks", "k"),

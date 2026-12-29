@@ -1,5 +1,5 @@
 //! What a task, a project or a block is made of, taken out of a store to be made again:
-//! duplicating it.
+//! duplicating it, or keeping it as a template ([`crate::template`]).
 //!
 //! A copy is what was set up, never what became of it: nothing in it is done, no time was logged
 //! on it, no sitting is planned for it, nothing was asked about it, and it comes from nowhere but
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::{ToSpan as _, ZonedDateTime, civil};
 
 use crate::edit::{Change, Edit, EditError, Transition, descendants, occurrence_of};
-use crate::id::{ProjectId, ReminderId, SectionId, SeriesId, TaskId};
+use crate::id::{LabelId, ProjectId, ReminderId, SectionId, SeriesId, TaskId};
 use crate::model::{BlockRef, BlockSeries, Project, Reminder, ReminderAnchor, ReminderTarget, Section, Task};
 use crate::order::OrderKey;
 use crate::recur::Rule;
@@ -30,6 +30,8 @@ pub struct Contents {
     pub blocks: Vec<BlockSeries>,
     /// The reminders of their own.
     pub reminders: Vec<Reminder>,
+    /// What the labels the tasks wear are called, for a template made after one has gone.
+    pub labels: BTreeMap<LabelId, String>,
 }
 
 impl Contents {
@@ -127,6 +129,9 @@ impl Contents {
         for block in &mut self.blocks {
             block.external = None;
         }
+        self.labels = (self.tasks.iter().flat_map(|t| &t.labels))
+            .filter_map(|id| Some((*id, snapshot.labels.get(id)?.name.clone())))
+            .collect();
         self
     }
 
@@ -179,15 +184,18 @@ impl Contents {
         self
     }
 
+    /// Its own name: the project's, the block's or the task's.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        let project = self.projects.first().map(|project| &project.name);
+        project.or_else(|| self.blocks.first().map(|block| &block.title)).or_else(|| self.tasks.first().map(|task| &task.title)).map_or("", String::as_str)
+    }
+
     /// What it is called: "Pack for a trip", "project Trip", "block Deep work".
     #[must_use]
     pub fn called(&self) -> String {
-        match (self.projects.first(), self.blocks.first(), self.tasks.first()) {
-            (Some(project), ..) => format!("project {}", project.name),
-            (None, Some(block), _) => format!("block {}", block.title),
-            (None, None, Some(task)) => task.title.clone(),
-            (None, None, None) => String::new(),
-        }
+        let what = if !self.projects.is_empty() { "project " } else if !self.blocks.is_empty() { "block " } else { "" };
+        format!("{what}{}", self.title())
     }
 
     /// The same with how much came with it: "Pack for a trip with 6 subtasks", "project Trip with
@@ -216,7 +224,7 @@ impl Contents {
     }
 
     /// Without the reminders whose own moment has gone, which would never go off or go off at once.
-    fn without_past_reminders(mut self, now: &ZonedDateTime) -> Self {
+    pub(crate) fn without_past_reminders(mut self, now: &ZonedDateTime) -> Self {
         self.reminders.retain(|r| match &r.trigger.anchor {
             ReminderAnchor::Absolute(at) => at > now,
             _ => true,

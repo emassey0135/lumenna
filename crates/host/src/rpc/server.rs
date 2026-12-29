@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::{
-    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, PairBy, PairingAnswers, PairingStep, Reach, SyncReport,
+    BlockEdit, Lumenna, LumennaError, MoveTarget, NewBlock, PairBy, PairingAnswers, PairingStep, Reach, Subject, SyncReport,
     TaskEdit,
 };
 use serde::Serialize;
@@ -128,6 +128,11 @@ const TAKES: &[(&str, &[&str])] = &[
     ("filter.order", &["name", "direction"]),
     ("filter.colour", &["name", "colour"]),
     ("filter.rm", &["name"]),
+    ("template.list", &[]),
+    ("template.save", &["task", "project", "block", "date", "name", "replace"]),
+    ("template.new", &["name", "date", "project"]),
+    ("template.rename", &["name", "rename"]),
+    ("template.rm", &["name"]),
     ("plan", &["date"]),
     ("block.add", &["title", "at", "minutes", "date", "kind", "repeat", "hours", "+extras"]),
     ("block.list", &[]),
@@ -732,6 +737,25 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "filter.order" => Response::new(l.reorder_filter(&name()?, way(params)?)?),
         "filter.colour" => Response::new(l.recolour_filter(&name()?, colour(params)?)?),
         "filter.rm" => Response::new(l.delete_filter(&name()?)?),
+        "template.list" => Response::new(l.list_templates()?),
+        "template.save" => {
+            let given = [(Subject::Task, "task"), (Subject::Project, "project"), (Subject::Series, "block")];
+            let mut found = Vec::new();
+            for (subject, key) in given {
+                found.extend(maybe_text(params, key)?.map(|target| (subject, target)));
+            }
+            let [(subject, target)] = found.as_slice() else {
+                return Err(invalid("say one task, project or block"));
+            };
+            let name = maybe_text(params, "name")?;
+            Response::new(l.save_template(*subject, target, maybe_text(params, "date")?, name.as_deref(), flag(params, "replace")?)?)
+        }
+        "template.new" => {
+            let (date, project) = (maybe_text(params, "date")?, maybe_text(params, "project")?);
+            Response::new(l.new_from_template(&name()?, date.as_deref(), project.as_deref())?)
+        }
+        "template.rename" => Response::new(l.rename_template(&name()?, &text_of(params, "rename")?)?),
+        "template.rm" => Response::new(l.delete_template(&name()?)?),
 
         "plan" => Response::new(l.plan(maybe_text(params, "date")?.filter(|d| !d.trim().is_empty()))?),
         "block.add" => {

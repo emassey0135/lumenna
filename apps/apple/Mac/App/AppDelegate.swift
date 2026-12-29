@@ -316,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "redo": redoChange()
         case "new-task": newTask()
         // On the day shown, in Blocks into its list, or on today from anywhere else.
-        case "new-block", "go-to-now", "go-to-day":
+        case "new-block", "new-from-template", "go-to-now", "go-to-day":
             showMainWindow(nil)
             core.app.key(id)
         case "new-project": showMainWindow(nil); main?.sidebar.newProject()

@@ -36,6 +36,7 @@ pub mod suggest;
 pub mod suggestions;
 pub mod state;
 pub mod streak;
+pub mod template;
 pub mod time;
 pub mod urgency;
 pub mod when;
@@ -43,7 +44,7 @@ pub mod words;
 
 pub use id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
-    TaskId,
+    TaskId, TemplateId,
 };
 pub use order::OrderKey;
 pub use snapshot::{Repairs, Snapshot};

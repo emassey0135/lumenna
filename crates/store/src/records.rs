@@ -23,13 +23,13 @@ use jiff::civil;
 use lumenna_core::custom::{CustomFields, Field};
 use lumenna_core::id::{
     AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
-    TaskId,
+    TaskId, TemplateId,
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
     BlockSeries, Delivery, Device, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label,
     Priority, Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor,
-    ReminderTarget, SavedFilter, Section, SetFor, Settings, Task, TaskCompletion, Trigger, TzName, Verbosity,
+    ReminderTarget, SavedFilter, Section, SetFor, Settings, Task, TaskCompletion, Template, Trigger, TzName, Verbosity,
 };
 
 use crate::doc::Domain;
@@ -560,6 +560,42 @@ impl Record for Section {
         w.set_str("project_id", was.map(|b| &b.project_id), &self.project_id)?;
         w.set_string("name", was.map(|b| b.name.as_str()), &self.name)?;
         w.set_str("order", was.map(|b| &b.order), &self.order)?;
+        w.set_opt_time("deleted_at", was.map(|b| b.deleted_at.as_ref()), self.deleted_at.as_ref())
+    }
+}
+
+impl Record for Template {
+    const DOMAIN: Domain = Domain::Core;
+    const COLLECTION: &'static str = crate::doc::TEMPLATES;
+    type Key = TemplateId;
+
+    fn key(&self) -> TemplateId {
+        self.id
+    }
+
+    fn key_string(key: &TemplateId) -> String {
+        key.to_string()
+    }
+
+    fn parse_key(text: &str) -> Option<TemplateId> {
+        text.parse().ok()
+    }
+
+    fn hydrate<D: ReadDoc>(r: &Reader<'_, D>, id: TemplateId) -> Option<Self> {
+        let contents = r.string("contents").unwrap_or_default();
+        Some(Self {
+            id,
+            name: r.string("name").unwrap_or_default(),
+            about: crate::export::template_about(&contents),
+            contents,
+            deleted_at: r.timestamp("deleted_at"),
+        })
+    }
+
+    fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, was: Option<&Self>) -> Result<()> {
+        w.set_string("name", was.map(|b| b.name.as_str()), &self.name)?;
+        // One plain value and never a text: two templates saved at once would merge into neither.
+        w.set_string("contents", was.map(|b| b.contents.as_str()), &self.contents)?;
         w.set_opt_time("deleted_at", was.map(|b| b.deleted_at.as_ref()), self.deleted_at.as_ref())
     }
 }

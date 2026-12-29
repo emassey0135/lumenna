@@ -153,6 +153,9 @@ pub struct Affected {
     /// Sections of projects.
     #[serde(default, skip_serializing_if = "none")]
     pub sections: Vec<String>,
+    /// Templates.
+    #[serde(default, skip_serializing_if = "none")]
+    pub templates: Vec<String>,
     /// Saved filters.
     #[serde(default, skip_serializing_if = "none")]
     pub filters: Vec<String>,
@@ -197,6 +200,9 @@ impl Affected {
                 CoreChange::Filter(t) => {
                     push(&mut affected.filters, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
                 }
+                CoreChange::Template(t) => {
+                    push(&mut affected.templates, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
+                }
                 CoreChange::Series(t) => {
                     push(&mut affected.blocks, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
                 }
@@ -229,6 +235,7 @@ impl Affected {
             && self.projects.is_empty()
             && self.labels.is_empty()
             && self.sections.is_empty()
+            && self.templates.is_empty()
             && self.filters.is_empty()
             && self.blocks.is_empty()
             && self.assignments.is_empty()

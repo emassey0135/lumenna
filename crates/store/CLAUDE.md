@@ -65,10 +65,18 @@ for any new record keyed that way.
 creates the root collections; `Doc::ensure_schema` creates the Inbox under the fixed
 `ProjectId::INBOX` and the `series_years` map, then, in a third change on top of that
 one (`core_sections_change`), the `sections` map, since sections came after the genesis's
-collections were fixed. All three are frozen bytes: never edit what they write; add another
-change on top, chained on the last by the genesis actor as the third is (two of that actor's
+collections were fixed, and in a fourth (`core_templates_change`) the `templates` map. All four
+are frozen bytes: never edit what they write; add another
+change on top, chained on the last by the genesis actor as the others are (two of that actor's
 changes on one parent would share a sequence number). Clients never create an Inbox;
 `edit::adopt_inbox` folds a pre-existing one into the shared one.
+
+**A template is one text, written whole** (`export/json.rs`: `template_of`, `template_contents`), in
+the export's own records, so a field added to those reaches templates by itself. Its kind and first
+day are read from that text, never written beside it, so two devices replacing one never leave the
+kind of one with the contents of the other. Raise `TEMPLATE_VERSION` when an older build would make
+something else of a template than the one that saved it: that build still lists, renames and deletes
+it, and says a newer version made it when asked to use it.
 
 **A series lives in its start year's document, and recurs into later ones.**
 A sitting lives in the year of the day it names, and one in a one-off block, which names none,

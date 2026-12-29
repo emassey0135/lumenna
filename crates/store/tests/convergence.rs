@@ -525,6 +525,55 @@ fn two_flags_of_a_block_changed_on_two_devices_both_stay_changed() {
 }
 
 #[test]
+fn templates_two_devices_save_apart_both_survive_a_merge_and_one_saved_over_by_both_is_one_of_them_whole() {
+    use lumenna_core::copy::Contents;
+    use lumenna_core::model::{Due, Task, Template};
+    use lumenna_store::export::{template_contents, template_of};
+    let of = |name: &str, title: &str, due: Option<jiff::civil::Date>| {
+        let mut task = Task::new(ProjectId::INBOX, title, OrderKey::middle());
+        task.due = due.map(Due::on);
+        template_of(name, &Contents { tasks: vec![task], ..Contents::default() }).unwrap()
+    };
+    // Neither store has the templates map yet, as one from before templates.
+    let mut alice = Documents::new();
+    let mut bob = Documents::new();
+    let (pack, call) = (of("Pack", "Pack", None), of("Call", "Call", None));
+    alice.put_template(&pack, None).unwrap();
+    bob.put_template(&call, None).unwrap();
+    alice.merge(&mut bob).unwrap();
+    bob.merge(&mut alice).unwrap();
+    assert_eq!(alice.snapshot().0.templates.len(), 2);
+
+    let over = |title: &str, due| Template { id: pack.id, ..of("Pack", title, due) };
+    let (mine, theirs) = (over("Pack a bag", None), over("Pack the car", Some(jiff::civil::date(2026, 5, 1))));
+    alice.put_template(&mine, Some(&pack)).unwrap();
+    bob.put_template(&theirs, Some(&pack)).unwrap();
+    alice.merge(&mut bob).unwrap();
+    bob.merge(&mut alice).unwrap();
+    let kept = alice.snapshot().0.templates[&pack.id].clone();
+    assert_eq!(kept, bob.snapshot().0.templates[&pack.id]);
+    assert!(kept == mine || kept == theirs, "one of them, what it says of itself included: {kept:?}");
+    assert_eq!(template_contents(&kept).unwrap().about(), kept.about);
+}
+
+#[test]
+fn a_template_a_newer_build_saved_is_carried_and_renamed_as_it_is_and_refused_when_used() {
+    use lumenna_core::model::Template;
+    use lumenna_store::export::template_contents;
+    let contents = r#"{"format":"lumenna-template","version":2,"kind":"habit","habits":[{"every":"moon"}]}"#;
+    let newer = Template { id: lumenna_core::TemplateId::new(), name: "Moon".to_owned(), contents: contents.to_owned(), about: None, deleted_at: None };
+    let mut docs = Documents::new();
+    docs.put_template(&newer, None).unwrap();
+    let read = docs.snapshot().0.templates[&newer.id].clone();
+    assert_eq!(read, newer, "listed, with nothing said of what it is");
+    let error = template_contents(&read).unwrap_err().to_string();
+    assert!(error.contains("the template Moon was made by a newer version of Lumenna"), "{error}");
+    docs.put_template(&Template { name: "Full moon".to_owned(), ..read.clone() }, Some(&read)).unwrap();
+    let read = docs.snapshot().0.templates[&newer.id].clone();
+    assert_eq!((read.name.as_str(), read.contents.as_str()), ("Full moon", contents));
+}
+
+#[test]
 fn sections_two_devices_make_apart_both_survive_a_merge() {
     // Neither store has the sections map yet, as one from before sections: each device's first
     // section brings in the same frozen change rather than a map of its own for merge to drop.

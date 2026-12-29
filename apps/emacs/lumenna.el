@@ -1164,6 +1164,17 @@ would start."
     (lumenna-send (list :Key "time-left"))
     (lumenna--follow)))
 
+;;;###autoload
+(defun lumenna-new-from-template ()
+  "Make what a template holds, from the day asked for.
+Offers the templates that make what this screen lists; the last choice renames
+or deletes one.  `lumenna-act-save-as-template' saves one."
+  (interactive)
+  (lumenna--on-a-screen
+    (setq lumenna--acting nil)
+    (lumenna-send (list :Key "new-from-template"))
+    (lumenna--follow)))
+
 ;;;; A screen's own actions
 
 ;; What a screen offers of its own beside its rows -- New Task, the filter, the
@@ -1712,6 +1723,7 @@ RET opens a place or does an action; ? shows every command."
    ("L" :all_places lumenna))
   (:doing
    ("a" :add_task lumenna-add)
+   ("N" (command "new-from-template") lumenna-new-from-template)
    ("/" :search lumenna-search)
    ("u" (command "undo") lumenna-undo)
    ("y" (command "redo") lumenna-redo)

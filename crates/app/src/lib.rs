@@ -665,6 +665,10 @@ impl Lumenna {
                 "new-project" => new_in(SidebarGroup::Projects).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-label" => new_in(SidebarGroup::Labels).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-filter" => new_in(SidebarGroup::Filters).map_or_else(Command::done, |action| self.perform(action, model)),
+                "new-from-template" => {
+                    let place = (!model.home).then(|| model.place());
+                    self.perform(lumenna_records::templates::new_from(place.as_ref()), model)
+                }
                 "sync-now" => self.devices(DevicesEvent::SyncNow, model),
                 "settings" => self.settings(SettingsEvent::Open, model),
                 "back-up" => self.settings(SettingsEvent::Backup, model),

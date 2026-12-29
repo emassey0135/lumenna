@@ -142,6 +142,7 @@ impl Lumenna {
             "list_sections" => Assisted::Rows(self.list_sections(&given.required("project")?)?),
             "list_labels" => Assisted::Rows(self.list_labels()?),
             "list_filters" => Assisted::Filters(self.list_filters()?),
+            "list_templates" => Assisted::Templates(self.list_templates()?),
             "list_reminders" => Assisted::Reminders(match given.reminded()? {
                 Some(target) => self.reminders_of(target)?,
                 None => self.reminders_set()?,
@@ -260,6 +261,15 @@ impl Lumenna {
                 ((Subject::Project, project), None) => self.duplicate_project(&project)?,
                 ((_, task), None) => self.duplicate_task(&task)?,
             }),
+            "new_from_template" => {
+                let (template, day, project) = (given.required("template")?, given.said("date")?, given.said("project")?);
+                Assisted::Change(self.new_from_template(&template, day.as_deref(), project.as_deref())?)
+            }
+            "save_template" => {
+                let (subject, target) = given.copied()?;
+                let (date, name, replace) = (given.said("date")?, given.said("name")?, given.flag("replace")?);
+                Assisted::Change(self.save_template(subject, &target, date, name.as_deref(), replace)?)
+            }
             "add_reminder" => {
                 let when = given.required("when")?;
                 let target = given.reminded()?.ok_or_else(|| LumennaError::new("say which task or block to remind of"))?;

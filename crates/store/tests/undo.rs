@@ -241,7 +241,18 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
 
     let (p, c, w, f) = (parent.id, child.id, work.id, focus.id);
     let (from, into, o) = (lapto.id, laptop.id, other.id);
+    let held = |s: &Snapshot, id| {
+        let contents = lumenna_core::copy::Contents::of_task(s, id).unwrap().for_template();
+        lumenna_store::export::template_of("Routine", &contents).unwrap()
+    };
     let operations: Vec<Operation> = vec![
+        Box::new(move |s| lumenna_core::template::save(s, held(s, p), "Weekly review")),
+        // In place of the one just saved.
+        Box::new(move |s| lumenna_core::template::save(s, held(s, c), "Clear the inbox")),
+        Box::new(move |s| {
+            let id = *s.templates.keys().next().unwrap();
+            lumenna_core::template::trash(s, id).unwrap()
+        }),
         Box::new(move |s| complete_task(s, p, &now()).unwrap()),
         Box::new(move |s| move_task(s, c, MoveTo::Project(ProjectId::INBOX)).unwrap()),
         Box::new(move |s| merge_labels(s, from, into).unwrap()),

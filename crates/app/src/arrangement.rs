@@ -284,8 +284,8 @@ mod tests {
             assert_eq!(first, 1, "New Task leads, then the places");
             actions
         };
-        assert_eq!(ids(WatchKind::SyncsItself), ["new-task", "undo", "redo", "what-now", "time-left", "energy-today", "sync-now", "settings"]);
-        assert_eq!(ids(WatchKind::ThroughItsPhone), ["new-task", "undo", "redo", "what-now", "time-left", "energy-today", "settings"]);
+        assert_eq!(ids(WatchKind::SyncsItself), ["new-task", "new-from-template", "undo", "redo", "what-now", "time-left", "energy-today", "sync-now", "settings"]);
+        assert_eq!(ids(WatchKind::ThroughItsPhone), ["new-task", "new-from-template", "undo", "redo", "what-now", "time-left", "energy-today", "settings"]);
     }
 
     #[test]

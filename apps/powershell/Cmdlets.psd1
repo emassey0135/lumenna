@@ -18,6 +18,7 @@
     list_sections            = @{ Cmdlet = 'Get-LumennaSection' }
     list_labels              = @{ Cmdlet = 'Get-LumennaLabel' }
     list_filters             = @{ Cmdlet = 'Get-LumennaFilter' }
+    list_templates           = @{ Cmdlet = 'Get-LumennaTemplate' }
     list_reminders           = @{ Cmdlet = 'Get-LumennaReminder' }
     what_should_i_work_on    = @{ Cmdlet = 'Get-LumennaChoice' }
     propose_replan           = @{ Cmdlet = 'Get-LumennaReplan' }
@@ -34,6 +35,8 @@
     restore_task             = @{ Cmdlet = 'Restore-LumennaTask' }
     move_task                = @{ Cmdlet = 'Move-LumennaTask' }
     duplicate                = @{ Cmdlet = 'Copy-LumennaItem' }
+    new_from_template        = @{ Cmdlet = 'New-LumennaItemFromTemplate' }
+    save_template            = @{ Cmdlet = 'Save-LumennaTemplate' }
     add_section              = @{ Cmdlet = 'Add-LumennaSection' }
     edit_project             = @{ Cmdlet = 'Set-LumennaProject' }
     add_reminder             = @{ Cmdlet = 'Add-LumennaReminder' }

@@ -150,6 +150,16 @@ pub fn filter<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a lumenna_core
     })
 }
 
+/// The template whose whole identifier `name` is, else the one called `name`, or a sentence
+/// suggesting the nearest name.
+pub fn template<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a lumenna_core::model::Template> {
+    let live = || snapshot.templates.values().filter(|t| t.deleted_at.is_none());
+    let by_id = name.trim().parse().ok().and_then(|id| snapshot.templates.get(&id)).filter(|t| t.deleted_at.is_none());
+    by_id.or_else(|| lumenna_core::template::named(snapshot, name.trim())).ok_or_else(|| {
+        LumennaError::new(format!("no template called '{name}'{}", hint(name, live().map(|t| t.name.as_str()))))
+    })
+}
+
 /// A date phrase, resolved against now — `today`, `friday`, `2026-03-01`, `next week` from
 /// the week starting on `week_start` — or today when there is none.
 pub fn date(text: Option<&str>, now: &ZonedDateTime, week_start: civil::Weekday) -> Result<civil::Date> {

@@ -5890,3 +5890,165 @@ fn a_copy_is_in_hand_once_made_whatever_it_is_of() {
     assert_ne!(held, key);
     assert!(app.view().sidebar.iter().any(|entry| entry.key == held && entry.title == "Trip"));
 }
+
+// MARK: - Templates
+
+fn text(text: &str) -> Event {
+    Event::Answer(Answer::Text { text: text.to_owned() })
+}
+
+/// Picks the choice called `title` of the pick open.
+fn pick(app: &mut App, title: &str) -> Vec<String> {
+    let choices = app.view().asking.expect("a pick is open").choices.expect("it offers choices").choices;
+    let id = choices.iter().find(|c| c.title == title).unwrap_or_else(|| panic!("{title} among {choices:?}")).id.clone();
+    said(&app.send(Event::Answer(Answer::Picked { id, length: None }))).into_iter().map(ToOwned::to_owned).collect()
+}
+
+fn screen_action_shown(app: &App, id: &str) -> bool {
+    app.view().screen_actions.iter().any(|action| action.id == id)
+}
+
+#[test]
+fn a_task_saved_as_a_template_is_made_again_on_the_day_asked() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    app.add("Pack for a trip tomorrow");
+    assert!(!screen_action_shown(&app, "new-from-template"), "none to make one from yet");
+    let shell = app.send(Event::Key("new-from-template".to_owned()));
+    assert_eq!(said(&shell), ["There are no templates yet. Any task, project or block can be saved as one."]);
+    assert!(app.view().asking.is_none(), "nothing to pick, so nothing asked");
+
+    app.send(Event::Key("save-as-template".to_owned()));
+    let asking = app.view().asking.unwrap();
+    let Question::Text { initial, .. } = &asking.question else { panic!("{asking:?}") };
+    assert_eq!(initial, "Pack for a trip");
+    assert_eq!(said(&app.send(text("Trip"))), ["Saved Pack for a trip as the template Trip"]);
+    assert!(app.view().asking.is_none());
+    assert!(screen_action_shown(&app, "new-from-template"));
+
+    app.send(Event::Key("new-from-template".to_owned()));
+    let choices = app.view().asking.unwrap().choices.unwrap().choices;
+    let offered: Vec<(&str, Option<&str>)> = choices.iter().map(|c| (c.title.as_str(), c.detail.as_deref())).collect();
+    assert_eq!(offered, [("Trip", Some("task")), ("Rename or Delete a Template", None)]);
+    pick(&mut app, "Trip");
+    let asking = app.view().asking.unwrap();
+    let Question::Text { title, initial, .. } = &asking.question else { panic!("{asking:?}") };
+    assert_eq!((title.as_str(), initial.as_str()), ("When does Trip begin?", "today"));
+    assert_eq!(asking.day, Some(jiff::ZonedDateTime::now().date().to_string()), "a day, so a platform's picker can fill it");
+    assert!(asking.lengths.is_empty(), "no length is asked");
+    app.send(text("the twelfth of never"));
+    assert!(app.view().asking.unwrap().refusal.is_some(), "a day it cannot read stays asked");
+    let shell = app.send(text("in 3 days"));
+    let made = said(&shell);
+    assert!(made[0].starts_with("Added Pack for a trip from the template Trip, starting "), "{made:?}");
+    let view = app.view();
+    assert!(view.asking.is_none());
+    let rows = view.list.unwrap().items;
+    assert_eq!(rows.len(), 2);
+    let held = rows.iter().find(|item| Some(&item.key) == view.focus.as_ref()).unwrap();
+    assert_ne!(held.row.due.as_deref(), Some("due tomorrow"), "what was made is in hand");
+}
+
+#[test]
+fn a_template_of_a_name_in_use_is_replaced_only_after_asking() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    for title in ["First", "Second"] {
+        app.add(title);
+        app.send(Event::Key("save-as-template".to_owned()));
+        app.send(text("Thing"));
+    }
+    let asking = app.view().asking.expect("the second asks before it replaces the first");
+    let Question::Confirm { title, yes, .. } = &asking.question else { panic!("{asking:?}") };
+    assert_eq!((title.as_str(), yes.as_str()), ("Replace the template Thing?", "Replace"));
+    assert_eq!(said(&app.send(Event::Answer(Answer::Yes))), ["Replaced the template Thing with Second"]);
+    app.send(Event::Key("new-from-template".to_owned()));
+    assert_eq!(app.view().asking.unwrap().choices.unwrap().choices.len(), 2, "one template, and managing them");
+    let made = pick(&mut app, "Thing");
+    assert_eq!(made, ["Added Second from the template Thing"], "no day in it, so none asked");
+}
+
+#[test]
+fn templates_are_renamed_and_deleted_from_the_picks_last_choice() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    app.add("Water plants");
+    app.send(Event::Key("save-as-template".to_owned()));
+    app.send(text("Plants"));
+    for (action, answer, after) in [("Rename", text("Garden"), "Renamed the template Plants to Garden"), ("Delete", Event::Answer(Answer::Yes), "Deleted the template Garden")] {
+        app.send(Event::Key("new-from-template".to_owned()));
+        pick(&mut app, "Rename or Delete a Template");
+        let only = app.view().asking.unwrap().choices.unwrap().choices[0].title.clone();
+        pick(&mut app, &only);
+        let Question::Choose { answers, .. } = app.view().asking.unwrap().question else { panic!("which of the two") };
+        let id = answers.iter().find(|a| a.title == action).unwrap().id.clone();
+        app.send(Event::Answer(Answer::Picked { id, length: None }));
+        assert_eq!(said(&app.send(answer)), [after]);
+    }
+    assert!(!screen_action_shown(&app, "new-from-template"));
+}
+
+#[test]
+fn a_screen_offers_the_templates_that_belong_on_it_and_what_they_make_goes_there() {
+    let mut app = App::new();
+    block(&mut app, "Class", "09:00", "tomorrow", None);
+    app.send(Event::Day(lumenna_app::DayMove::Next));
+    let class = app.view().day.unwrap().items.iter().find(|i| i.block.as_ref().is_some_and(|b| b.title == "Class")).map(|i| i.key.clone());
+    app.send(Event::Focus(class.unwrap()));
+    app.send(Event::Key("save-as-template".to_owned()));
+    app.send(text("A class"));
+    app.send(Event::Open(Place::Tasks));
+    app.add("Read a paper");
+    app.send(Event::Key("save-as-template".to_owned()));
+    app.send(text("A paper"));
+
+    let offered = |app: &mut App| {
+        app.send(Event::Key("new-from-template".to_owned()));
+        let titles: Vec<String> = app.view().asking.unwrap().choices.unwrap().choices.into_iter().map(|c| c.title).collect();
+        app.send(Event::Cancel);
+        titles
+    };
+    assert_eq!(offered(&mut app), ["A paper", "Rename or Delete a Template"]);
+    app.send(Event::Key("go-today".to_owned()));
+    assert_eq!(offered(&mut app), ["A class", "Rename or Delete a Template"]);
+    app.send(Event::Home);
+    assert_eq!(offered(&mut app), ["A class", "A paper", "Rename or Delete a Template"]);
+
+    // On another day shown, that day is filled in, and the block made is in hand there.
+    let far = jiff::ZonedDateTime::now().date().checked_add(jiff::Span::new().days(20)).unwrap().to_string();
+    app.send(Event::Key("go-to-day".to_owned()));
+    app.send(text(&far));
+    app.send(Event::Key("new-from-template".to_owned()));
+    pick(&mut app, "A class");
+    let Question::Text { initial, .. } = app.view().asking.unwrap().question else { panic!("its day") };
+    assert_eq!(initial, far);
+    app.send(text(&far));
+    let view = app.view();
+    let held = view.day.unwrap().items.into_iter().find(|item| Some(&item.key) == view.focus.as_ref()).expect("a row in hand");
+    assert_eq!(held.block.expect("a block").title, "Class");
+}
+
+#[test]
+fn a_project_from_a_template_is_gone_on_to_inside_the_one_shown() {
+    let mut app = App::new();
+    app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
+    for name in ["Client", "Clients"] {
+        app.send(Event::Key("new-project".to_owned()));
+        app.send(text(name));
+    }
+    let client = sidebar_key(&app, "Client");
+    app.send(Event::Hold(lumenna_app::Side::Sidebar, client));
+    app.send(Event::Key("save-as-template".to_owned()));
+    app.send(text("New client"));
+    let clients = app.view().sidebar.into_iter().find(|entry| entry.title == "Clients").unwrap();
+    let lumenna_records::places::SidebarKind::Place(place) = clients.kind else { panic!("a place") };
+    app.send(Event::Open(place));
+    app.send(Event::Key("new-from-template".to_owned()));
+    let last = app.view().asking.unwrap().choices.unwrap().choices.pop().unwrap();
+    assert_eq!(last.title, "Rename or delete a template", "in the shell's capitals");
+    pick(&mut app, "New client");
+    let view = app.view();
+    assert_eq!(view.title, "Client");
+    let depths: Vec<(String, u32)> = view.sidebar.into_iter().filter(|e| e.title.starts_with("Client")).map(|e| (e.title, e.depth)).collect();
+    assert_eq!(depths, [("Client".to_owned(), 1), ("Clients".to_owned(), 1), ("Client".to_owned(), 2)]);
+}

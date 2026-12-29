@@ -1,8 +1,8 @@
-//! Projects, their sections, labels, and saved filters.
+//! Projects, their sections, labels, saved filters, and templates.
 
-use jiff::Timestamp;
+use jiff::{Timestamp, civil};
 
-use crate::id::{FilterId, LabelId, ProjectId, SectionId};
+use crate::id::{FilterId, LabelId, ProjectId, SectionId, TemplateId};
 use crate::order::OrderKey;
 
 /// An area of work. Tasks belong to exactly one.
@@ -182,6 +182,51 @@ pub struct SavedFilter {
     pub color: Option<String>,
     /// Trash, for undo.
     pub deleted_at: Option<Timestamp>,
+}
+
+/// A task, a project or a block kept to be made again ([`crate::template`]).
+///
+/// What it holds is **one text, whole**: a template is saved over and never edited in place, so
+/// the last device to save one wins all of it, rather than merge putting together something nobody
+/// saved. The text is kept as it was written, whatever wrote it: what a newer build put in one,
+/// this build carries on, renames and deletes without reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Template {
+    /// Identity.
+    pub id: TemplateId,
+    /// What the person calls it, which need not be what it makes.
+    pub name: String,
+    /// What it holds, as the store writes and reads it.
+    pub contents: String,
+    /// What `contents` says of itself, read from it and never written: `None` where this build
+    /// cannot read it.
+    pub about: Option<TemplateAbout>,
+    /// Trash, for undo.
+    pub deleted_at: Option<Timestamp>,
+}
+
+/// What a template makes, and whether it is asked for which day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TemplateAbout {
+    /// What it makes.
+    pub kind: TemplateKind,
+    /// The first day in it, as it was saved; `None` where nothing in it has one.
+    pub first_day: Option<civil::Date>,
+}
+
+/// What a template makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum TemplateKind {
+    /// A task with its subtasks.
+    Task,
+    /// A project with all in it.
+    Project,
+    /// A block, once or repeating.
+    Block,
 }
 
 /// A named heading a project's tasks sit under: Todoist's sections, Things' headings.

@@ -4,7 +4,7 @@
 use crux_core::Command;
 use crux_core::render::render;
 use lumenna_records::places::Place;
-use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered};
+use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered, resolve, templates};
 
 use crate::braille::RowPressed;
 use crate::host::{Arrival, For, HostRequest, Importing};
@@ -28,6 +28,11 @@ pub enum Purpose {
     EditWhich(lumenna_records::types::PlanBlock, String),
     /// Which day's blocks a pick is to offer, its Another Day chosen: the action picking.
     PickDay(Action),
+    /// Which day what a template picked holds begins, asked where something in it has a day: New
+    /// from Template, and that question.
+    TemplateDay(Action, Question),
+    /// Which template to rename or delete, New from Template's last choice.
+    ManageTemplates,
     /// Which of a row's actions of one kind a braille letter runs: Stop Waiting, on a task waiting
     /// on several.
     Which(Vec<Action>),
@@ -73,8 +78,8 @@ impl Open {
     /// The action asking, if it is one.
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
-            Purpose::Action(action) | Purpose::PickDay(action) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) => None,
+            Purpose::Action(action) | Purpose::PickDay(action) | Purpose::TemplateDay(action, _) => Some(action),
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::ManageTemplates => None,
         }
     }
 
@@ -91,6 +96,8 @@ impl Open {
             Purpose::Action(_) if self.picked.is_some() => lumenna_records::length_question(),
             Purpose::Action(action) => action.question.clone(),
             Purpose::GoToDay | Purpose::PickDay(_) => lumenna_records::go_to_day_question(),
+            Purpose::TemplateDay(_, question) => question.clone(),
+            Purpose::ManageTemplates => templates::manage_question(),
             Purpose::NewFilter(name) => {
                 let mut steps = lumenna_records::new_filter_questions();
                 if name.is_some() { steps.swap_remove(1) } else { steps.swap_remove(0) }
@@ -125,8 +132,10 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
     let filter = |id| Place::Filter { id, name: String::new(), query: String::new() };
     match &open.purpose {
         Purpose::NewFilter(Some(_)) => named(filter, change.affected.filters.first()?),
-        Purpose::Action(action) => match (action.subject, action.kind) {
-            (Subject::Project, ActionKind::New | ActionKind::NewInside | ActionKind::Duplicate) => named(project, change.affected.projects.first()?),
+        Purpose::Action(action) | Purpose::TemplateDay(action, _) => match (action.subject, action.kind) {
+            (Subject::Project, ActionKind::New | ActionKind::NewInside | ActionKind::Duplicate) | (Subject::Template, ActionKind::NewFromTemplate) => {
+                named(project, change.affected.projects.first()?)
+            }
             (Subject::Label, ActionKind::New) => named(label, change.affected.labels.first()?),
             (Subject::Project, ActionKind::Rename) => named(project, &action.target),
             (Subject::Label, ActionKind::Rename) => named(label, &action.target),
@@ -412,7 +421,51 @@ impl Lumenna {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 share(action.target, id == lumenna_records::actions::WITH_NOTES, model)
             }
-            Purpose::Action(action) => {
+            Purpose::ManageTemplates => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                let Some(store) = &model.store else { return Command::done() };
+                match resolve::template(&store.snapshot, &id) {
+                    Ok(template) => {
+                        *open = Open::new(Purpose::Which(lumenna_records::actions::template(template)));
+                        render()
+                    }
+                    Err(error) => {
+                        open.refusal = Some(error.message().to_owned());
+                        model.refusals += 1;
+                        render()
+                    }
+                }
+            }
+            Purpose::Action(action) if action.kind == ActionKind::NewFromTemplate && matches!(&answer, Answer::Picked { id, .. } if id == templates::MANAGE) => {
+                let Some(store) = &model.store else { return Command::done() };
+                let choices = templates::all(&store.snapshot);
+                let said = choices.announcement.clone();
+                *open = Open { choices: Some(choices), ..Open::new(Purpose::ManageTemplates) };
+                render().and(say(said))
+            }
+            // The day it begins is asked once a template with a day in it is picked, and both go
+            // together: today, or the day shown, filled in.
+            Purpose::Action(action)
+                if action.kind == ActionKind::NewFromTemplate
+                    && let Answer::Picked { id, length: None } = &answer
+                    && let Some(template) = model.store.as_ref().and_then(|store| resolve::template(&store.snapshot, id).ok())
+                    && templates::is_dated(template) =>
+            {
+                let day = model.day.filter(|_| model.place() == Place::Today).map_or_else(|| "today".to_owned(), |day| day.to_string());
+                let question = templates::day_question(&template.name, &day);
+                model.open = Some(Open { picked: Some(id.clone()), ..Open::new(Purpose::TemplateDay(action, question)) });
+                render()
+            }
+            // A template of the name typed is replaced only once the person says so.
+            Purpose::Action(action)
+                if action.kind == ActionKind::SaveAsTemplate
+                    && let Answer::Text { text } = &answer
+                    && let Some(used) = model.store.as_ref().and_then(|store| lumenna_core::template::named(&store.snapshot, text.trim())) =>
+            {
+                *open = Open::new(Purpose::Action(templates::replacing(action, &used.name)));
+                render()
+            }
+            Purpose::Action(action) | Purpose::TemplateDay(action, _) => {
                 // A pick that asks how long: the length is asked once one is picked, and both
                 // go together.
                 if let (Question::Pick { length: Some(_), .. }, Answer::Picked { id, length: None }, None) =
@@ -486,8 +539,9 @@ impl Lumenna {
                     // making, recolouring) is not opening it.
                     model.follow(place);
                 }
-                // A copy of a block is what is worked on next, as a block made in its form is.
-                if open.action().is_some_and(|action| action.kind == ActionKind::Duplicate) {
+                // A copy of a block, or one from a template, is what is worked on next, as a block
+                // made in its form is.
+                if open.action().is_some_and(|action| matches!(action.kind, ActionKind::Duplicate | ActionKind::NewFromTemplate)) {
                     model.hold_block(change);
                 }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);

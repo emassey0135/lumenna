@@ -103,6 +103,11 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.savedFilters(assist("list_filters"))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Every template, each with whether it makes a task, a project or a block.")
+    suspend fun listTemplates(): SavedTemplates =
+        Assistant.savedTemplates(assist("list_templates"))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself.")
     suspend fun listReminders(
         @AppFunctionInstruction("The task's identifier, for a task's reminders. Give this or `block`, not both.")
@@ -263,6 +268,36 @@ abstract class LumennaFunctions : AppFunctionService() {
         date: String? = null,
     ): ChangeMade =
         Assistant.changeMade(assist("duplicate", Assistant.text("task", task), Assistant.text("project", project), Assistant.text("block", block), Assistant.text("date", date)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Makes what a template holds: a task with its subtasks, a project with everything in it, or a block.")
+    suspend fun newFromTemplate(
+        @AppFunctionInstruction("The template's name, as list_templates has it.")
+        template: String,
+        @AppFunctionInstruction("The day the first thing in it is for; everything after keeps its distance from that. Today if left out.")
+        date: String? = null,
+        @AppFunctionInstruction("The project what it makes goes in; where it was saved from if left out.")
+        project: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("new_from_template", Assistant.text("template", template), Assistant.text("date", date), Assistant.text("project", project)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days.")
+    suspend fun saveTemplate(
+        @AppFunctionInstruction("A task, by identifier. Give one of a task, a project and a block.")
+        task: String? = null,
+        @AppFunctionInstruction("A project, by name. Give one of a task, a project and a block.")
+        project: String? = null,
+        @AppFunctionInstruction("A block, by identifier. Give one of a task, a project and a block.")
+        block: String? = null,
+        @AppFunctionInstruction("Of a block, the one day to save, as a block that happens once; the whole of it if left out.")
+        date: String? = null,
+        @AppFunctionInstruction("What to call the template; the task's, project's or block's own name if left out.")
+        name: String? = null,
+        @AppFunctionInstruction("Whether to replace a template of that name; one there is refused otherwise. Ask the person first.")
+        replace: Boolean? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("save_template", Assistant.text("task", task), Assistant.text("project", project), Assistant.text("block", block), Assistant.text("date", date), Assistant.text("name", name), Assistant.flag("replace", replace)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Adds a section to a project, after its others: a heading its tasks can sit under.")

@@ -144,6 +144,7 @@ pub fn what_runs(id: &str) -> Runs {
         "wait-for" => Runs::Row(&[K::WaitFor]),
         "stop-waiting" => Runs::Row(&[K::StopWaiting]),
         "duplicate" => Runs::Row(&[K::Duplicate]),
+        "save-as-template" => Runs::Row(&[K::SaveAsTemplate]),
         "reconsider" => Runs::Row(&[K::Reconsider]),
         "mark-reviewed" => Runs::Row(&[K::MarkReviewed]),
         "trash-task" => Runs::Row(&[K::Delete]),
@@ -160,7 +161,7 @@ pub fn what_runs(id: &str) -> Runs {
         "energy-today" => Runs::Day(&[K::CheckIn]),
         "end-day" => Runs::Day(&[K::EndDay]),
         "clear-day" => Runs::Day(&[K::ClearDay]),
-        "new-task" | "new-block" | "new-project" | "new-label" | "new-filter" | "sync-now" | "settings" | "undo" | "redo"
+        "new-task" | "new-block" | "new-project" | "new-label" | "new-filter" | "new-from-template" | "sync-now" | "settings" | "undo" | "redo"
         | "go-today" | "go-upcoming" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report"
         | "save-task"
         | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "back-up" | "home" | "new-project-inside"
@@ -221,6 +222,7 @@ pub const COMMANDS: &[Command] = &[
     command("new-project", "New Project", true),
     command("new-label", "New Label", true),
     command("new-filter", "New Saved Filter", true),
+    command("new-from-template", "New from Template", true),
     command("sync-now", "Sync Now", false),
     command("devices", "Devices and Pairing", true),
     command("back-up", "Back Up Now", false),
@@ -254,6 +256,7 @@ pub const COMMANDS: &[Command] = &[
     command("wait-for", "Wait For", true),
     command("stop-waiting", "Stop Waiting", false),
     command("duplicate", "Duplicate", false),
+    command("save-as-template", "Save as Template", true),
     command("reconsider", "Reconsider", true),
     command("mark-reviewed", "Mark Reviewed", false),
     command("trash-task", "Move to Trash", false),
@@ -313,7 +316,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         group: Group::File,
         items: &[
-            "new-task", "new-block", "new-project", "new-label", "new-filter", SEPARATOR, "sync-now", "devices", "back-up",
+            "new-task", "new-block", "new-project", "new-label", "new-filter", "new-from-template", SEPARATOR, "sync-now", "devices", "back-up",
             "restore-backup", "export-import", SEPARATOR, "properties", "settings", SEPARATOR, "close-window", "quit",
         ],
     },
@@ -326,7 +329,7 @@ pub const MENUS: &[Menu] = &[
         group: Group::Task,
         items: &[
             "mark-done", "open-task", "save-task", SEPARATOR, "put-in-block", "move-to-project", "move-to-section", "make-subtask", "move-to-top",
-            "wait-for", SEPARATOR, "duplicate", SEPARATOR, "reconsider", "mark-reviewed", SEPARATOR, "trash-task", "restore-task", "erase-task", "erase-permanently",
+            "wait-for", SEPARATOR, "duplicate", "save-as-template", SEPARATOR, "reconsider", "mark-reviewed", SEPARATOR, "trash-task", "restore-task", "erase-task", "erase-permanently",
         ],
     },
     Menu {

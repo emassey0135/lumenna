@@ -64,6 +64,7 @@ mod settings;
 #[cfg(feature = "sync")]
 mod sync;
 mod tasks;
+mod templates;
 mod text;
 pub use text::Completing;
 
@@ -85,7 +86,7 @@ pub use lumenna_records::{
     unsayable_repeat_note, FieldKind, FormField, PairBy, PairingNote, PairingWords, ProposalWords, block_form, pairing_words, proposal_words, sentence_case,
     task_form,
 };
-pub use lumenna_records::{TaskHistory, UrgencyTerm};
+pub use lumenna_records::{TaskHistory, TemplateView, Templates, UrgencyTerm};
 #[cfg(feature = "link")]
 pub use devices::SyncStands;
 pub use links::Followed;

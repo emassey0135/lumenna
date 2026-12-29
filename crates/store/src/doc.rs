@@ -24,7 +24,7 @@ use jiff::civil;
 use lumenna_core::model::SCHEMA_VERSION;
 use lumenna_core::model::{
     BlockAssignment, BlockException, BlockSeries, Device, Label, Project, Reminder, ReminderAck,
-    SavedFilter, Section, Settings, Task, TaskCompletion,
+    SavedFilter, Section, Settings, Task, TaskCompletion, Template,
 };
 use lumenna_core::edit::{Change, Edit, Transition};
 use lumenna_core::id::ProjectId;
@@ -105,6 +105,33 @@ fn core_sections_change() -> &'static (ChangeHash, Vec<u8>) {
         (change.hash(), change.raw_bytes().to_vec())
     })
 }
+
+/// The root map in `core` that holds every template.
+pub(crate) const TEMPLATES: &str = "templates";
+
+/// `core`'s fourth change, and its hash: the `templates` map, made on top of the third as that is
+/// on the second. **Frozen**, as each of them is. See [`Doc::ensure_schema`].
+fn core_templates_change() -> &'static (ChangeHash, Vec<u8>) {
+    static CHANGE: std::sync::OnceLock<(ChangeHash, Vec<u8>)> = std::sync::OnceLock::new();
+    CHANGE.get_or_init(|| {
+        let mut doc = Doc::new(DocId::Core).doc;
+        doc.load_incremental(&core_schema_change().1).expect("the second change follows the genesis");
+        doc.load_incremental(&core_sections_change().1).expect("the third change follows the second");
+        let before = doc.get_heads();
+        doc.set_actor(ActorId::from(GENESIS_ACTOR));
+        doc.put_object(ROOT, TEMPLATES, ObjType::Map).expect("the root accepts a map");
+        doc.commit_with(CommitOptions::default().with_time(0).with_message("templates"));
+        let change = doc
+            .get_changes(&before)
+            .into_iter()
+            .next()
+            .expect("the change just committed");
+        (change.hash(), change.raw_bytes().to_vec())
+    })
+}
+
+/// The root collections of `core` that came after its genesis, each by a frozen change of its own.
+const LATER: [&str; 2] = [SECTIONS, TEMPLATES];
 
 /// Which document this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -270,7 +297,8 @@ impl Doc {
 
     /// Brings in `core`'s deterministic changes after the genesis, where they are not already
     /// here: the second, then the third ([`core_sections_change`]), which makes the
-    /// **`sections`** map on top of it.
+    /// **`sections`** map on top of it, then the fourth ([`core_templates_change`]), the
+    /// **`templates`** map.
     ///
     /// The genesis creates the root collections; this one creates the two things that have
     /// to exist exactly once in every store and so must never be created by a device on its
@@ -290,7 +318,7 @@ impl Doc {
             return Ok(false);
         }
         let mut applied = false;
-        for (hash, bytes) in [core_schema_change(), core_sections_change()] {
+        for (hash, bytes) in [core_schema_change(), core_sections_change(), core_templates_change()] {
             if self.doc.get_change_meta_by_hash(hash).is_none() {
                 self.doc.load_incremental(bytes)?;
                 applied = true;
@@ -447,7 +475,7 @@ impl Doc {
     /// The collection map at the root, created if this is the first write to it. A map that
     /// came after the genesis is brought in by its own frozen change first, never made here.
     fn collection_for_write(&mut self, name: &str) -> Result<ObjId> {
-        if name == SECTIONS && self.collection_for_read(name).is_none() {
+        if LATER.contains(&name) && self.collection_for_read(name).is_none() {
             self.ensure_schema()?;
         }
         Ok(match self.doc.get(ROOT, name)? {
@@ -855,6 +883,7 @@ impl Doc {
                 self.rehydrate::<Label>(&touched, &mut part.labels, s);
                 self.rehydrate::<Section>(&touched, &mut part.sections, s);
                 self.rehydrate::<SavedFilter>(&touched, &mut part.saved_filters, s);
+                self.rehydrate::<Template>(&touched, &mut part.templates, s);
                 self.rehydrate::<Reminder>(&touched, &mut part.reminders, s);
                 self.rehydrate::<ReminderAck>(&touched, &mut part.acks, s);
                 if touched.contains_key("settings") {
@@ -1117,6 +1146,7 @@ impl Doc {
                 labels: self.hydrate::<Label>(s),
                 sections: self.hydrate::<Section>(s),
                 saved_filters: self.hydrate::<SavedFilter>(s),
+                templates: self.hydrate::<Template>(s),
                 reminders: self.hydrate::<Reminder>(s),
                 acks: self.hydrate::<ReminderAck>(s),
                 settings: self.settings(),
@@ -1144,6 +1174,7 @@ struct KeptRef<'a> {
     labels: Vec<&'a Label>,
     sections: Vec<&'a Section>,
     saved_filters: Vec<&'a SavedFilter>,
+    templates: Vec<&'a Template>,
     reminders: Vec<&'a Reminder>,
     acks: Vec<&'a ReminderAck>,
     settings: &'a lumenna_core::model::Settings,
@@ -1162,6 +1193,8 @@ struct Kept {
     #[serde(default)]
     sections: Vec<Section>,
     saved_filters: Vec<SavedFilter>,
+    #[serde(default)]
+    templates: Vec<Template>,
     reminders: Vec<Reminder>,
     acks: Vec<ReminderAck>,
     settings: lumenna_core::model::Settings,
@@ -1180,6 +1213,7 @@ pub(crate) fn encode_part(part: &Snapshot) -> Vec<u8> {
         labels: part.labels.values().collect(),
         sections: part.sections.values().collect(),
         saved_filters: part.saved_filters.values().collect(),
+        templates: part.templates.values().collect(),
         reminders: part.reminders.values().collect(),
         acks: part.acks.values().collect(),
         settings: &part.settings,
@@ -1204,6 +1238,7 @@ pub(crate) fn decode_part(bytes: &[u8]) -> Option<Snapshot> {
         labels: keyed(kept.labels),
         sections: keyed(kept.sections),
         saved_filters: keyed(kept.saved_filters),
+        templates: keyed(kept.templates),
         reminders: keyed(kept.reminders),
         acks: keyed(kept.acks),
         settings: kept.settings,
@@ -1225,6 +1260,7 @@ pub(crate) fn absorb(snapshot: &mut Snapshot, id: DocId, part: &Snapshot) {
             snapshot.labels.clone_from(&part.labels);
             snapshot.sections.clone_from(&part.sections);
             snapshot.saved_filters.clone_from(&part.saved_filters);
+            snapshot.templates.clone_from(&part.templates);
             snapshot.reminders.clone_from(&part.reminders);
             snapshot.acks.clone_from(&part.acks);
             snapshot.settings.clone_from(&part.settings);
@@ -1294,7 +1330,7 @@ macro_rules! core_methods {
     };
 }
 
-use lumenna_core::id::{CompletionId, FilterId, LabelId, ReminderId, SectionId, TaskId};
+use lumenna_core::id::{CompletionId, FilterId, LabelId, ReminderId, SectionId, TaskId, TemplateId};
 
 core_methods! {
     put_task, purge_task, Task, TaskId, "a task";
@@ -1303,6 +1339,7 @@ core_methods! {
     put_label, purge_label, Label, LabelId, "a label";
     put_section, purge_section, Section, SectionId, "a section";
     put_filter, purge_filter, SavedFilter, FilterId, "a saved filter";
+    put_template, purge_template, Template, TemplateId, "a template";
     put_reminder, purge_reminder, Reminder, ReminderId, "a reminder";
 }
 
@@ -1566,6 +1603,11 @@ impl Documents {
             Change::Filter(t) => match (&t.before, &t.after) {
                 (before, Some(after)) => self.put_filter(after, before.as_ref()),
                 (Some(before), None) => self.purge_filter(&before.id),
+                (None, None) => Ok(()),
+            },
+            Change::Template(t) => match (&t.before, &t.after) {
+                (before, Some(after)) => self.put_template(after, before.as_ref()),
+                (Some(before), None) => self.purge_template(&before.id),
                 (None, None) => Ok(()),
             },
             Change::Reminder(t) => match (&t.before, &t.after) {
@@ -2272,7 +2314,7 @@ impl Maker {
     /// already in the newer history may have fetched into it: by the change that would have made it
     /// there. None for any other.
     fn make_external(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str) -> Result<Option<Option<ObjId>>> {
-        let collection = self.doc.collections().iter().chain([&SECTIONS]).find(|name| {
+        let collection = self.doc.collections().iter().chain(&LATER).find(|name| {
             matches!(doc.get(ROOT, **name), Ok(Some((Value::Object(ObjType::Map), at))) if at == *obj)
         });
         let Some(collection) = collection else { return Ok(None) };
@@ -2434,6 +2476,7 @@ fn removes(change: &Change) -> Option<(DocId, &'static str, String)> {
         Change::Label(t) => at(|_| DocId::Core, t),
         Change::Section(t) => at(|_| DocId::Core, t),
         Change::Filter(t) => at(|_| DocId::Core, t),
+        Change::Template(t) => at(|_| DocId::Core, t),
         Change::Reminder(t) => at(|_| DocId::Core, t),
         Change::Series(t) => at(|series| DocId::Blocks(series.start_date.year()), t),
         Change::Assignment { year, transition } => at(|_| DocId::Blocks(*year), transition),

@@ -29,7 +29,7 @@ use jiff::ZonedDateTime;
 use crate::id::{AssignmentId, FilterId, LabelId, ProjectId, SectionId, TaskId};
 use crate::model::{
     BlockAssignment, BlockException, BlockRef, BlockSeries, Device, ExceptionAction, Label,
-    Project, Reminder, ReminderAck, SavedFilter, Section, Settings, Task, TaskCompletion,
+    Project, Reminder, ReminderAck, SavedFilter, Section, Settings, Task, TaskCompletion, Template,
 };
 use crate::order::OrderKey;
 use crate::recur::{self, Advanced};
@@ -103,6 +103,10 @@ pub enum EditError {
     #[error("there is one Inbox, and no copy of it can be made")]
     OneInbox,
 
+    /// Moving what a template holds to the day chosen would take one of its days off the calendar.
+    #[error("that day is too far from the days in the template")]
+    DayTooFar,
+
     /// Only a sitting not yet started can be skipped: one worked on happened.
     #[error("only a sitting not yet started can be skipped")]
     NotSkippable,
@@ -151,6 +155,8 @@ pub enum Change {
     Section(Box<Transition<Section>>),
     /// A saved filter.
     Filter(Box<Transition<SavedFilter>>),
+    /// A template.
+    Template(Box<Transition<Template>>),
     /// A block series, in the year it starts.
     Series(Box<Transition<BlockSeries>>),
     /// An exception, keyed by the occurrence it modifies.
@@ -218,6 +224,7 @@ impl Change {
             Self::Label(t) => Self::Label(Box::new(t.flip())),
             Self::Section(t) => Self::Section(Box::new(t.flip())),
             Self::Filter(t) => Self::Filter(Box::new(t.flip())),
+            Self::Template(t) => Self::Template(Box::new(t.flip())),
             Self::Series(t) => Self::Series(Box::new(t.flip())),
             Self::Exception(t) => Self::Exception(Box::new(t.flip())),
             Self::Assignment { year, transition } => {

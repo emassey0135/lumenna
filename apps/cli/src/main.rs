@@ -84,6 +84,10 @@ pub(crate) enum Command {
     #[command(subcommand)]
     Filter(FilterCommand),
 
+    /// Work with templates: a task, a project or a block kept to be made again.
+    #[command(subcommand)]
+    Template(TemplateCommand),
+
     /// Work with reminders: a task's or a block's, and what comes up.
     #[command(subcommand)]
     Reminder(ReminderCommand),
@@ -1045,6 +1049,62 @@ pub(crate) enum LabelCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum TemplateCommand {
+    /// List templates.
+    List,
+    /// Save a task with its subtasks, a project with everything in it, or a block, as a template.
+    #[command(group = clap::ArgGroup::new("what").required(true))]
+    Save {
+        /// The task: a row number from the last listing, or a task identifier.
+        #[arg(long, group = "what")]
+        task: Option<String>,
+        /// The project, by name.
+        #[arg(long, group = "what", add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        project: Option<String>,
+        /// The block: a row number from the last listing, or a block identifier.
+        #[arg(long, group = "what")]
+        block: Option<String>,
+        /// Of a block, the one day to save, as a block that happens once.
+        #[arg(long, conflicts_with_all = ["task", "project"])]
+        date: Option<String>,
+        /// What to call the template. The task's, project's or block's own name if left out.
+        #[arg(long)]
+        name: Option<String>,
+        /// Replace a template of that name.
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Make what a template holds.
+    New {
+        /// The template's name.
+        name: String,
+        /// The day the first thing in it is for; the rest keeps its distance from that. Today if
+        /// left out.
+        #[arg(long)]
+        date: Option<String>,
+        /// The project to put a task or a project in. Where it was saved from if left out.
+        #[arg(long, add = clap_complete::ArgValueCompleter::new(complete::projects))]
+        project: Option<String>,
+    },
+    /// Rename a template.
+    Rename {
+        /// Its name.
+        name: String,
+        /// Its new name.
+        to: String,
+    },
+    /// Delete a template. What was made from it stays.
+    #[command(alias = "rm")]
+    Delete {
+        /// Its name.
+        name: String,
+        /// Do not ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum FilterCommand {
     /// Save a filter query under a name.
     Add {
@@ -1571,6 +1631,26 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 Response::new(profile.delete_filter(asked_about(&asked, ActionKind::Delete, name))?)
             }
         },
+        Command::Template(command) => Response::new(match command {
+            TemplateCommand::List => return Ok(Response::new(profile.list_templates()?)),
+            TemplateCommand::Save { task, project, block, date, name, replace } => {
+                let (subject, target) = match (task, project, block) {
+                    (Some(task), ..) => (Subject::Task, profile.row(task, "task")?),
+                    (None, Some(project), _) => (Subject::Project, project.clone()),
+                    (None, None, block) => (Subject::Series, profile.row(block.as_deref().unwrap_or_default(), "block")?),
+                };
+                profile.save_template(subject, &target, date.clone(), name.as_deref(), *replace)?
+            }
+            TemplateCommand::New { name, date, project } => profile.new_from_template(name, date.as_deref(), project.as_deref())?,
+            TemplateCommand::Rename { name, to } => profile.rename_template(name, to)?,
+            TemplateCommand::Delete { name, yes } => {
+                let asked = profile.actions_of(Subject::Template, name)?;
+                if !confirmed(&asked, ActionKind::Delete, *yes, false)? {
+                    return Ok(Response::unchanged("nothing was deleted"));
+                }
+                profile.delete_template(asked_about(&asked, ActionKind::Delete, name))?
+            }
+        }),
         Command::Plan { date } => {
             let date = date.join(" ");
             Response::new(profile.plan(Some(date).filter(|d| !d.trim().is_empty()))?)
@@ -2048,6 +2128,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Task(_)
         | Outcome::Block(_)
         | Outcome::Filters(_)
+        | Outcome::Templates(_)
         | Outcome::Settings(_)
         | Outcome::Timer(_)
         | Outcome::Choices(_)

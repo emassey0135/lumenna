@@ -1922,6 +1922,7 @@ fn a_rows_menu_is_the_cores_and_never_offers_a_task_as_its_own_parent() {
             "Energy...",
             "Reminders...",
             "Duplicate",
+            "Save as Template...",
             "Move to Trash",
             "Collapse"
         ],

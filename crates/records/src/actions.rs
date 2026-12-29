@@ -174,6 +174,14 @@ pub enum ActionKind {
     /// Make a copy of a task with its subtasks, a project with what is in it, or a block, right
     /// after it (`lumenna_core::copy`): of a block on its day, that day's alone.
     Duplicate,
+    /// Keep a task with its subtasks, a project with what is in it, or a block (on its day, that
+    /// day's alone) under a name, to be made again. A name in use asks whether to replace it
+    /// ([`crate::templates::replacing`]), the name then in [`Action::other`].
+    SaveAsTemplate,
+    /// Make what a template holds: the screen's own, never a row's ([`crate::templates::new_from`]),
+    /// in the project in `target`, if any. Its pick answers the template, and in
+    /// [`Answer::Picked::length`] the day the first thing in it is for, where it has one.
+    NewFromTemplate,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -208,6 +216,8 @@ pub enum Subject {
     Day,
     /// The whole store, as Settings offers what is done to it. No target.
     Store,
+    /// A template, by identifier; for New from Template, the project what it makes goes in.
+    Template,
 }
 
 /// An action as a view offers it, in short: what it is called and does, and what it asks in
@@ -664,6 +674,7 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
         actions.push(a(K::Reminders, "Reminders"));
     }
     actions.push(a(K::Duplicate, "Duplicate"));
+    actions.push(save_as_template(Subject::Task, &id, &task.title));
     actions.push(a(K::Delete, "Move to Trash"));
     actions.retain(|action| !changes(action.kind).is_some_and(|field| external::holds(task.external.as_ref(), field)));
     actions
@@ -735,6 +746,7 @@ pub fn block(snapshot: &Snapshot, block: &PlanBlock) -> Vec<Action> {
     actions.push(action(K::Reminders, Subject::Series, "Reminders", block.series.clone()));
     actions.push(time_zone(Subject::Series, &block.series, &block.title, block.timezone.as_deref()));
     actions.push(a(K::Duplicate, "Duplicate"));
+    actions.push(save_as_template(Subject::Block, &block.id, &block.title));
     actions.push(a(K::Delete, "Delete Block").asking(deleting_block(&block.title, block.repeats)));
     left_to_source(&mut actions, series);
     actions
@@ -852,6 +864,7 @@ pub fn series(series: &BlockSeries) -> Vec<Action> {
         action(ActionKind::Reminders, Subject::Series, "Reminders", id.clone()),
         time_zone(Subject::Series, &id, &series.title, series.timezone.as_ref().map(lumenna_core::model::TzName::as_str)),
         action(ActionKind::Duplicate, Subject::Series, "Duplicate", id.clone()),
+        save_as_template(Subject::Series, &id, &series.title),
         action(ActionKind::Delete, Subject::Series, "Delete Block", id)
             .asking(deleting_block(&series.title, series.is_recurring())),
     ]);
@@ -938,6 +951,7 @@ pub fn project(snapshot: &Snapshot, project: &Project) -> Vec<Action> {
     actions.push(crate::review::mark_reviewed_action(project));
     actions.push(crate::review::review_every_action(project));
     actions.push(a(K::Duplicate, "Duplicate"));
+    actions.push(save_as_template(Subject::Project, &target, &name));
     actions.push(if project.archived { a(K::Unarchive, "Unarchive") } else { a(K::Archive, "Archive") });
     actions.push(a(K::Delete, "Delete").asking(Question::Choose {
         title: format!("Delete {name}?"),
@@ -1055,6 +1069,28 @@ pub fn filter(snapshot: &Snapshot, filter: &SavedFilter) -> Vec<Action> {
         "Delete Filter",
     )));
     actions
+}
+
+/// Save as Template, on the task, project or block `target` called `name`.
+fn save_as_template(subject: Subject, target: &str, name: &str) -> Action {
+    let hint = "Everything in it is kept as it is set up, its days as far apart as they are now.";
+    action(ActionKind::SaveAsTemplate, subject, "Save as Template", target)
+        .asking(text(format!("Save {name} as a template"), "Name", name, hint, false))
+}
+
+/// A template's.
+#[must_use]
+pub fn template(template: &lumenna_core::model::Template) -> Vec<Action> {
+    let name = &template.name;
+    let id = template.id.to_string();
+    vec![
+        action(ActionKind::Rename, Subject::Template, "Rename", id.clone()).asking(text(format!("Rename {name}"), "Name", name, "", false)),
+        action(ActionKind::Delete, Subject::Template, "Delete", id).asking(confirm(
+            format!("Delete the template {name}?"),
+            "What was made from it stays.",
+            "Delete Template",
+        )),
+    ]
 }
 
 /// A sidebar heading's: what adds one more of what is under it.
@@ -1211,6 +1247,7 @@ pub fn not_offered(kind: ActionKind, subject: Subject, this_device: bool) -> Str
             "The Inbox is emptied rather than reviewed.".to_owned()
         }
         (Subject::Project, ActionKind::Duplicate) => "There is one Inbox, and no copy of it can be made.".to_owned(),
+        (Subject::Project, ActionKind::SaveAsTemplate) => "There is one Inbox, so it cannot be a template.".to_owned(),
         (Subject::Task, ActionKind::Reconsider) => "The planner has no question about this task.".to_owned(),
         (Subject::Project | Subject::Label | Subject::Filter | Subject::Sitting | Subject::Section, ActionKind::MoveUp) => "It is already first.".to_owned(),
         (Subject::Project | Subject::Label | Subject::Filter | Subject::Sitting | Subject::Section, ActionKind::MoveDown) => "It is already last.".to_owned(),
