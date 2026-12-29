@@ -23,7 +23,8 @@ what touches the same forms and rows is grouped.
 Everything through 6 that is possible without waiting on another company's approval is built before
 the beta, so that the beta tests it. **Alongside all of it**, since they take others' time and not
 ours: the store accounts and their verification, the domain, and signing (Packaging, under 7).
-TestFlight builds, good for 90 days each, serve for trying the Apple apps meanwhile.
+Builds put on a device of our own from Xcode, good for a year on the paid account, serve for trying
+the Apple apps meanwhile.
 
 ## 1. Foundations
 
@@ -457,6 +458,11 @@ the encrypted store's public address for being told of changes (5).
     Cloudflare Pages; one appcast there (`lumenna.app/updates/…`), each entry signed with an
     EdDSA key, read by Sparkle, WinSparkle and the AppImage's updater; a `lumenna` alias for
     `lum`.
+  - **The licence** (decided 2026-12-28) stays the AGPL, with an added permission (its section 7)
+    for the app stores whose terms conflict with it, Apple's first. A sole copyright holder can
+    publish there regardless, but the permission is to be in place before a contribution is accepted
+    from anyone else: added later, it needs every contributor's consent, as VLC's move to a dual
+    licence did. Then a contribution carries it, and no contributor agreement is needed.
   - **Windows.** Built, for x64 and arm64: the Inno Setup installer (per user, `lum` on the
     path, an uninstaller that asks whether to delete the data), an MSIX (a profile of its own,
     opening at sign-in through a startup task, `lum` through an alias) installed and tested in
@@ -652,9 +658,10 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   - **What is harder than the UI**: one command that sets up building, signing and packaging for
     every platform; services such as audio, downloads, files and notifications on each; and a way
     to write one screen natively where the library cannot describe it.
-- **The enclave peer** (moved here 2026-12-28, since it is the one part that costs a running
-  machine for each person): an always-on peer for someone with no device of their own always on,
-  whose operator still cannot read it. Whoever has one, a computer or a small server of their own,
+- **The enclave peer**: an always-on peer for someone with no device of their own always on,
+  whose operator still cannot read it. One confidential VM serves many people, so its cost is one
+  machine's shared among them: about $60 a month for the smallest at list price (December 2026),
+  how many it holds unmeasured. Whoever has one, a computer or a small server of their own,
   needs none of this: `lum daemon` and `lum mcp --listen` there do all it would.
   - **What it is**: `lum mcp` in an attested confidential
     VM (AMD SEV-SNP or Intel TDX, or AWS Nitro Enclaves), its memory unreadable to the operator
@@ -673,10 +680,14 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   - **Beside the encrypted store**, which stays: the two do different work. The encrypted store
     holds; it trusts no hardware, runs no code over the data, and costs little per person, so it
     is what everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders,
-    being awake), costs a running VM per person, and asks the person to trust the attestation
-    chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the account key
+    being awake), costs a running VM shared by everyone on it, and asks the person to trust the
+    attestation chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the account key
     only after its attestation checks. Someone who wants nothing in the cloud that can read their
     tasks uses the store and no enclave.
+  - **To work out, since people share it**: the hardware keeps the operator and the host out, and
+    only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
+    want a process of their own; and how a person's key comes back after a restart or a new build,
+    whose measurement differs, without every person having to be there.
 
 ## Waiting on others
 
@@ -749,12 +760,6 @@ Not built for the beta, and not holding it up.
 - **Templates** for tasks and projects; try "duplicate this subtree" first.
 - **Paid hosting** of an encrypted store, and whether any app is ever paid (decide before an
   App Store launch).
-- **The licence and app stores**, to decide before accepting a contribution from anyone else.
-  Lumenna is AGPL-3.0, and Apple's App Store terms conflict with the GPL family; a sole
-  copyright holder can publish there regardless. With other contributors there are two ways:
-  a contributor agreement, as Signal asks of its contributors to publish its AGPL iOS app, or
-  an added permission for app stores (the AGPL's section 7), which, added later, needs every
-  contributor's consent, as VLC's move to a dual licence did.
 
 ## Decided against
 
