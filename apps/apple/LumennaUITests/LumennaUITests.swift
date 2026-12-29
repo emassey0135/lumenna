@@ -397,17 +397,22 @@ final class LumennaUITests: XCTestCase {
         return cut || underABar
     }
 
-    /// The first text a scroll view's edge cuts through, by its label, if any.
+    /// The first text the edge of the scroll view it is in cuts through, by its label, if any: a row
+    /// that is a button is one, its text its label (the block form's kinds). One a sheet's own list
+    /// only lies over is not cut.
     private func cutText() -> String? {
         let scrolling = app.collectionViews.allElementsBoundByIndex + app.scrollViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
-        return app.staticTexts.allElementsBoundByIndex.first { text in
-            let frame = text.frame
-            return scrolling.contains { view in
-                let visible = view.frame.intersection(frame)
-                return !visible.isNull && visible.height > 0 && visible.height < frame.height - 1
+        for view in scrolling {
+            let edges = view.frame
+            let texts = view.staticTexts.allElementsBoundByIndex + view.buttons.allElementsBoundByIndex
+            let cut = texts.first { text in
+                let visible = edges.intersection(text.frame)
+                return !visible.isNull && visible.height > 0 && visible.height < text.frame.height - 1
             }
-        }?.label
+            if let cut { return cut.label }
+        }
+        return nil
     }
 
     private func audit(
