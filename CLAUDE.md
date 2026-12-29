@@ -689,7 +689,8 @@ bundle, each on both architectures, the iPhone app with
 its watch app for devices, the Mac app for both architectures, `lum` inside it, as a disk image,
 Android's App Bundles and APKs, the braille readers' package (an `.ipk` for Entware's opkg, built by breadpkg and
 cargo-bread), and the web client. Each is checked as a person would get it
-(installed, unpacked or started) before it is kept. A new platform's build goes there too.
+(installed, unpacked or started) before it is kept. A job GitHub found no machine
+for (it is short of Macs) is tried again for some hours the same night by `release-retry.yml`. A new platform's build goes there too.
 
 `[profile.dev]` sets `debug = "line-tables-only"` and `incremental = false` for the BTSpeak's
 small disk. There, `cargo clippy --all-targets` and `cargo test` do not share artifacts, so

@@ -109,7 +109,7 @@ jobs:
               if [ "$cancelled" = 0 ]; then last=${run#*:}; break; fi
             done
             echo "The last full run on master was of ${last:-nothing}"
-            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/release.yml'; then
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude,glob).github/workflows/release*.yml'; then
               echo "Nothing to test has changed since"
               { all false; echo "full=false"; echo "rust=[]"; } >> "$GITHUB_OUTPUT"
               exit 0
