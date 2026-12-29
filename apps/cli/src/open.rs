@@ -1,8 +1,6 @@
 //! Opening something outside Lumenna from the command line: a block's meeting, or where it is.
 //! What may be opened and the addresses that show a place are the core's.
 
-use std::process::{Command, Stdio};
-
 use lumenna_core::outside;
 use lumenna_host::{ActionKind, Subject};
 use lumenna_records::maps::{Maps, map_links, no_map, no_opener};
@@ -47,16 +45,37 @@ const fn maps() -> Maps {
 
 /// Whether the system had something for `address`. Handed over as one argument to the system's own
 /// opener, never through a shell, which would read an address's `&` as its own.
+#[cfg(not(windows))]
 fn outside_opens(address: &str) -> bool {
+    use std::process::{Command, Stdio};
+
     debug_assert!(outside::opens(address) || address.starts_with("maps:"));
-    let mut opener = if cfg!(target_os = "macos") {
-        Command::new("open")
-    } else if cfg!(windows) {
-        let mut handler = Command::new("rundll32");
-        handler.arg("url.dll,FileProtocolHandler");
-        handler
-    } else {
-        Command::new("xdg-open")
-    };
+    let mut opener = Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
     opener.arg(address).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
+}
+
+/// The same of Windows, asked itself: the programs that open an address (`rundll32`, `start`) succeed
+/// whether or not anything took it.
+#[cfg(windows)]
+fn outside_opens(address: &str) -> bool {
+    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    debug_assert!(outside::opens(address));
+    let file: Vec<u16> = address.encode_utf16().chain(Some(0)).collect();
+    let mut asked = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // Done before it returns, since `lum` ends next, and with no message of Windows' own.
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: file.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the address ends in a nul and, like the record holding it, outlives the call. What
+    // opens it may be a COM object, which needs COM on this thread; it stays, as `lum` ends next.
+    unsafe {
+        CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+        ShellExecuteExW(&raw mut asked) != 0
+    }
 }

@@ -17,7 +17,8 @@ use crate::error::{CliError, Result};
 use crate::profile::Profile;
 
 /// Runs `operation` with what it was given: `name=value` pairs, and `json`, one object of
-/// them (`-` reads it from standard input). A name given both ways takes the pair's value.
+/// them (`-` reads it from standard input). A name given both ways takes the pair's value, and one
+/// that takes several, given in several pairs, every one's.
 pub(crate) fn run(profile: &Profile, operation: &str, pairs: &[String], json: Option<&str>) -> Result<Response> {
     let Some(op) = lumenna_records::assistant::operation(operation) else {
         return Err(CliError::Message(format!("there is no operation called {operation}; lum assist --list names them all")));
@@ -39,6 +40,7 @@ pub(crate) fn run(profile: &Profile, operation: &str, pairs: &[String], json: Op
             }
         }
     };
+    let mut paired = Map::new();
     for pair in pairs {
         let Some((name, value)) = pair.split_once('=') else {
             return Err(CliError::Message(format!("{pair} needs a value, as name=value")));
@@ -48,8 +50,14 @@ pub(crate) fn run(profile: &Profile, operation: &str, pairs: &[String], json: Op
             Some(parameter) => typed(parameter.kind, name, value)?,
             None => Value::from(value),
         };
-        given.insert(name.to_owned(), value);
+        match (paired.get_mut(name), value) {
+            (Some(Value::Array(before)), Value::Array(more)) => before.extend(more),
+            (_, value) => {
+                paired.insert(name.to_owned(), value);
+            }
+        }
     }
+    given.extend(paired);
     Ok(Response::new(assist(profile, &op.id, given)?))
 }
 
@@ -59,7 +67,8 @@ pub(crate) fn list() -> Response {
 }
 
 /// A `name=value` pair's value, as its parameter's kind reads it: a flag `true` or `false`,
-/// minutes and a priority a number, labels separated by commas, and a proposal JSON.
+/// minutes and a priority a number, labels separated by commas, fields a line each, and a proposal
+/// JSON.
 fn typed(kind: K, name: &str, value: &str) -> Result<Value> {
     let wrong = |what: &str| CliError::Message(format!("{name} takes {what}, not {value}"));
     Ok(match kind {
@@ -73,8 +82,8 @@ fn typed(kind: K, name: &str, value: &str) -> Result<Value> {
         K::Replan | K::ReplanChanges | K::DayPlan | K::DayPlanSittings => {
             serde_json::from_str(value).map_err(|e| CliError::Message(format!("{name} is not as it was proposed: {e}")))?
         }
-        // Fields, a line each: `assist` reads them apart.
-        K::Fields | K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Choice => {
+        K::Fields => Value::from(value.lines().collect::<Vec<_>>()),
+        K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Choice => {
             Value::from(value)
         }
     })

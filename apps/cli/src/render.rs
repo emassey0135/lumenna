@@ -233,6 +233,9 @@ fn text(response: &Response, clock: Clock) {
             if let Some(hours) = block.hours.as_deref().and_then(|h| h.parse().ok()) {
                 fields.push(("energy then", lumenna_records::energy::hours_phrase(hours).to_owned()));
             }
+            for field in &block.fields {
+                fields.push((&field.name, field.text.clone()));
+            }
             if !block.notes.is_empty() {
                 fields.push(("notes", block.notes.clone()));
             }

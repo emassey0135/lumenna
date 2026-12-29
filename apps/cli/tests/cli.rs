@@ -1308,6 +1308,15 @@ fn the_shell_completes_project_label_and_filter_names_from_the_store() {
     assert!(lum.ok(&["completions", "bash"]).contains("COMPLETE"), "the registration asks lum itself");
 }
 
+#[test]
+fn a_block_shown_says_the_fields_of_ones_own_it_has() {
+    let lum = Lum::new();
+    lum.ok(&["block", "add", "Standup", "--at", "9:00", "--minutes", "15", "--field", "Client=Acme"]);
+    lum.ok(&["block", "list"]);
+    let shown = lum.ok(&["block", "show", "1"]);
+    assert!(shown.lines().any(|line| line.trim() == "Client: Acme"), "{shown}");
+}
+
 // ---------------------------------------------------------------------------------------
 // `lum assist` and `lum complete`
 // ---------------------------------------------------------------------------------------
@@ -1355,6 +1364,18 @@ fn assist_runs_an_operation_with_its_parameters_by_name() {
     let done = lum.ok(&["assist", "complete_task", &format!("id={id}")]);
     assert!(done.contains("call the bank"), "{done}");
     assert!(!lum.ok(&["assist", "list_tasks"]).contains("call the bank"));
+}
+
+#[test]
+fn assist_given_a_parameter_of_several_more_than_once_takes_every_one() {
+    let lum = Lum::new();
+    let added = json(&lum.ok(&["--json", "assist", "add_task", "text=send the bill"]));
+    let id = format!("id={}", added["task"]["id"].as_str().unwrap());
+    lum.ok(&["assist", "edit_task", &id, "fields=Client=Acme", "fields=Budget=500", "labels=calls", "labels=bank"]);
+    let shown = json(&lum.ok(&["--json", "assist", "show_task", &id]));
+    let names: Vec<&str> = shown["fields"].as_array().unwrap().iter().map(|field| field["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Budget", "Client"], "{shown}");
+    assert_eq!(shown["labels"].as_array().unwrap().len(), 2, "{shown}");
 }
 
 #[test]
