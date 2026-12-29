@@ -209,10 +209,11 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
             _ => "you are low today".to_owned(),
         };
         let destination = match now.date().tomorrow() {
+            // One of several days that has today too would lighten nothing.
             Ok(tomorrow) => crate::choices::blocks_for(snapshot, Some(&task.to_string()), Some(&tomorrow.to_string()), Some(7), &now)?
                 .choices
                 .into_iter()
-                .next(),
+                .find(|to| crate::plan::block_named(snapshot, &to.id).is_none_or(|block| !snapshot.is_in(block, now.date(), &now))),
             Err(_) => None,
         };
         let sentence = match &destination {

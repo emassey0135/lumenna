@@ -413,14 +413,15 @@ pub enum Now {
 /// Where `now` falls in its day.
 #[must_use]
 pub fn where_now(snapshot: &Snapshot, now: &ZonedDateTime) -> Now {
-    let day = snapshot.lived(now.date(), now);
-    if let Some(current) = day.iter().find(|span| span.holds(now.timestamp())) {
+    let spans = snapshot.spans(&(now.date()..=now.date()), now.time_zone());
+    if let Some(current) = spans.on(now.date(), now).iter().find(|span| span.holds(now.timestamp())) {
         // A minute begun is still left.
         let left = u64::try_from(current.ends.duration_since(now.timestamp()).as_secs()).unwrap_or(0).div_ceil(60);
         return Now::Block(current.occurrence.clone(), u32::try_from(left).unwrap_or(u32::MAX));
     }
     let at = minutes_of(now.time());
-    let next = day.iter().filter(|span| span.starts > now.timestamp()).min_by_key(|span| span.leaves().unwrap_or(span.starts));
+    // One early tomorrow too, where the way to it begins today.
+    let next = spans.all.iter().filter(|span| span.starts > now.timestamp()).min_by_key(|span| span.leaves().unwrap_or(span.starts));
     if let Some(next) = next.filter(|next| next.leaves().is_some_and(|leaves| leaves <= now.timestamp())) {
         let left = next.starts.duration_since(now.timestamp()).as_mins().max(1);
         return Now::Leaving(next.occurrence.clone(), u32::try_from(left).unwrap_or(u32::MAX));

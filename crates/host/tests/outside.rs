@@ -146,6 +146,21 @@ fn a_block_with_no_time_of_day_never_ends_early_or_runs_longer() {
 }
 
 #[test]
+fn a_low_day_with_only_blocks_of_no_time_of_day_offers_to_be_lightened_while_something_is_in_them() {
+    let (_directory, lumenna) = open();
+    let today = ZonedDateTime::now().date().to_string();
+    lumenna.add_block(all_day("Tax day", 1, &today)).unwrap();
+    let offered = || lumenna.plan(None).unwrap().actions.iter().any(|action| action.kind == ActionKind::Replan);
+    lumenna.check_in_energy("low", None).unwrap();
+    assert!(!offered(), "nothing is in it");
+    let forms = lumenna.add_task("Forms").unwrap().affected.tasks[0].clone();
+    lumenna.assign(&forms, &id_of(&lumenna, "Tax day"), Some(today), Some(30)).unwrap();
+    assert!(offered());
+    lumenna.check_in_energy("medium", None).unwrap();
+    assert!(!offered(), "only a low day is lightened");
+}
+
+#[test]
 fn what_to_work_on_in_free_time_starts_with_what_today_was_given_and_stops_when_it_is_time_to_leave() {
     let (_directory, lumenna) = open();
     lumenna.add_block(all_day("Tax day", 1, "2026-05-06")).unwrap();

@@ -215,9 +215,11 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
                 };
                 // Best first, each with why: the block's own question, "what goes here?"
                 let expr = if filter.trim().is_empty() { None } else { Some(resolve::query(snapshot, &filter)?) };
-                let spans = snapshot.spans(&(day..=day), now.time_zone());
+                // Of a block of several days, today where it is one of them.
+                let on = if snapshot.is_in(occurrence, now.date(), now) { now.date() } else { day };
+                let spans = snapshot.spans(&(on..=on), now.time_zone());
                 let length = match spans.all_day.iter().find(|span| span.block == occurrence) {
-                    Some(span) => lumenna_core::dayplan::all_day_room(snapshot, span, &spans, day.max(now.date()), now),
+                    Some(span) => lumenna_core::dayplan::all_day_room(snapshot, span, &spans, on, now),
                     None => snapshot
                         .day(day)
                         .into_iter()

@@ -274,11 +274,13 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     // Fourteen days, today the last of them: fourteen back from today would be fifteen.
     let since = today.checked_sub(jiff::Span::new().days(HISTORY_DAYS - 1)).unwrap_or(today);
     let zone = now.time_zone().clone();
-    // The latest event per task: when, whether it was a completion, the block it was in.
-    let mut latest: BTreeMap<lumenna_core::id::TaskId, (jiff::civil::DateTime, bool, Option<String>)> = BTreeMap::new();
+    // The latest event per task: when, whether it was a completion, the block it was in and whether
+    // that has a time of day.
+    type Event = (jiff::civil::DateTime, bool, Option<(String, bool)>);
+    let mut latest: BTreeMap<lumenna_core::id::TaskId, Event> = BTreeMap::new();
     // How long each was worked, and in how many sittings.
     let mut worked: BTreeMap<lumenna_core::id::TaskId, (u32, usize)> = BTreeMap::new();
-    let mut note = |task, at: jiff::civil::DateTime, done: bool, block: Option<String>| {
+    let mut note = |task, at: jiff::civil::DateTime, done: bool, block: Option<(String, bool)>| {
         let entry = latest.entry(task).or_insert((at, done, block.clone()));
         if at > entry.0 {
             *entry = (at, done, block);
@@ -302,12 +304,10 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         // The block as it was that day, renamed or moved for it alone or not.
         let change = snapshot.exceptions.get(&(series.id, day)).and_then(lumenna_core::model::BlockException::change);
         let (start, title) = change.map_or((None, None), |change| (change.start_time, change.title.clone()));
-        note(
-            sitting.task_id,
-            day.to_datetime(start.unwrap_or(series.start_time)),
-            false,
-            Some(title.unwrap_or_else(|| series.title.clone())),
-        );
+        let timed = series.days.is_none();
+        // With no time of day, before whatever was done at one.
+        let time = if timed { start.unwrap_or(series.start_time) } else { jiff::civil::Time::midnight() };
+        note(sitting.task_id, day.to_datetime(time), false, Some((title.unwrap_or_else(|| series.title.clone()), timed)));
     }
     let facts = snapshot.facts();
     let mut done: Vec<_> = latest
@@ -322,8 +322,8 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
         .map(|(index, (task, (at, completed, block)))| {
             let (minutes, sittings) = worked.get(&task.id).copied().unwrap_or_default();
             let value = match (completed, block, minutes) {
-                (false, Some(block), m) if sittings > 1 => Some(format!("{} in all, last in {block}", crate::words::duration(m))),
-                (false, Some(block), m) => Some(format!("{} in {block}", crate::words::duration(m))),
+                (false, Some((block, _)), m) if sittings > 1 => Some(format!("{} in all, last in {block}", crate::words::duration(m))),
+                (false, Some((block, _)), m) => Some(format!("{} in {block}", crate::words::duration(m))),
                 (true, _, 0) => None,
                 (true, _, m) => Some(format!("after {} worked", crate::words::duration(m))),
                 (false, None, _) => None,
@@ -332,7 +332,7 @@ pub fn history(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
                 checked: Some(facts.is_completed(task)),
                 // "completed yesterday" or "worked today", said with its time as a due date is.
                 due: Some(format!("{} {}", if *completed { "completed" } else { "worked" }, lumenna_core::time::day_words(at.date(), today))),
-                due_time: Some(at.time()),
+                due_time: block.as_ref().is_none_or(|(_, timed)| *timed).then(|| at.time()),
                 value,
                 ..Row::new(RowId::Task(task.id), Role::Task, index, count, task.title.clone())
             }
@@ -526,5 +526,12 @@ mod tests {
         snapshot.exceptions.insert((afternoon.id, now.date()), exception);
         let row = history(&snapshot, &now).unwrap().rows.remove(0);
         assert_eq!((row.value.as_deref(), row.due_time.as_deref()), (Some("45 minutes in all, last in Library"), Some("16:00")));
+
+        // Its hidden time is not when it was worked.
+        for series in snapshot.series.values_mut() {
+            series.days = Some(1);
+        }
+        let row = history(&snapshot, &now).unwrap().rows.remove(0);
+        assert_eq!((row.due.as_deref(), row.due_time), (Some("worked today"), None));
     }
 }

@@ -62,8 +62,10 @@ pub fn day_actions(plan: &Plan, what_now: bool) -> Vec<Action> {
     if to_fill {
         actions.push(plan_day());
     }
-    // What is left of the day, worked out again from now: a proposal, said before it is done.
-    if current.is_some() || later > 0 {
+    // What is left of the day, worked out again from now: a proposal, said before it is done. A block
+    // with no time of day is moved by none, but a low day is lightened of what is in it.
+    let lightens = || plan.energy.as_deref() == Some("low") && plan.blocks.iter().any(|b| b.days.is_some() && !b.assignments.is_empty());
+    if current.is_some() || later > 0 || lightens() {
         actions.push(Action::new(ActionKind::Replan, Subject::Day, "Replan from Now", plan.date.clone()));
     }
     // How the person's energy is today, for planning to weigh: what they said already marked.

@@ -114,7 +114,7 @@ pub struct GlanceMoment {
     pub all_day: Vec<String>,
     /// The block under way, if one is.
     pub current: Option<GlanceBlock>,
-    /// The next block that day, if there is one.
+    /// The next block that day, if there is one, else one early the next that is left for that day.
     pub next: Option<GlanceBlock>,
     /// The timer running, if one is.
     pub timer: Option<GlanceTimer>,
@@ -296,10 +296,12 @@ fn moment(snapshot: &Snapshot, spans: &Spans, now: &ZonedDateTime) -> Result<Gla
     let day = spans.on(today, now);
     let current = day.iter().find(|span| span.holds(at));
     let upcoming: Vec<&Span> = day.iter().filter(|span| span.starts > at).collect();
+    let leaves_today = |span: &&Span| span.starts > at && span.leaves().is_some_and(|leaves| leaves.to_zoned_datetime(now.time_zone().clone()).date() == today);
+    let next = upcoming.first().copied().or_else(|| spans.all.iter().find(leaves_today));
     let timer = snapshot.assignments.values().find_map(|a| {
         let since = a.running_since?;
         let counting_from = since.saturating_sub(jiff::SignedDuration::from_mins(i64::from(a.accumulated_mins))).ok()?;
-        let in_block = spans.all.iter().find(|span| span.block == a.block_ref);
+        let in_block = spans.all.iter().chain(&spans.all_day).find(|span| span.block == a.block_ref);
         Some(GlanceTimer {
             sitting: a.id.to_string(),
             task: snapshot.tasks.get(&a.task_id).map(|t| t.title.clone()).unwrap_or_default(),
@@ -339,7 +341,7 @@ fn moment(snapshot: &Snapshot, spans: &Spans, now: &ZonedDateTime) -> Result<Gla
         date: today.to_string(),
         all_day: spans.all_day_on(today).iter().map(|span| span.occurrence.title.clone()).collect(),
         current: current.map(|span| shown(snapshot, span, now.time_zone())),
-        next: upcoming.first().map(|span| shown(snapshot, span, now.time_zone())),
+        next: next.map(|span| shown(snapshot, span, now.time_zone())),
         timer,
         due: count(tasks.len()),
         overdue: count(tasks.iter().filter(|t| t.overdue).count()),

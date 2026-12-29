@@ -36,7 +36,8 @@ pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTi
                 .iter()
                 .filter(|a| matches!(a.status, AssignmentStatus::Planned | AssignmentStatus::InProgress))
                 .filter_map(|a| Some((starts(snapshot, a.block_ref, now)?, a.block_ref)))
-                .filter(|(at, _)| at.date() >= today)
+                // One begun on a day gone may be under way yet, last night's or one of several days.
+                .filter(|(at, block)| at.date() >= today || snapshot.block_day(*block, now).is_some_and(|day| day >= today))
                 .collect();
             sittings.sort_by_key(|(at, _)| *at);
             match sittings.first() {

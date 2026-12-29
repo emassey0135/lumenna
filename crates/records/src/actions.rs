@@ -1228,9 +1228,9 @@ pub fn fill_rows(rows: &mut Rows, snapshot: &Snapshot) {
                 .unwrap_or_default(),
             Some(RowId::Project(id)) => snapshot.projects.get(&id).map(|p| project(snapshot, p)).unwrap_or_default(),
             Some(RowId::Label(id)) => snapshot.labels.get(&id).map(|l| label(snapshot, l)).unwrap_or_default(),
-            // A block on a day of its own (a view of the days ahead shows it with its end): shown
-            // on that day first, then what is done to its series.
-            Some(RowId::Occurrence(id, date)) if row.ends.is_some() => std::iter::once(show_day(Subject::Block, &format!("{id}@{date}")))
+            // A block under a day (a view of the days ahead has it so, and the Blocks list under
+            // nothing): shown on its day first, then what is done to its series.
+            Some(RowId::Occurrence(id, date)) if row.depth > 0 => std::iter::once(show_day(Subject::Block, &format!("{id}@{date}")))
                 .chain(snapshot.series.get(&id).map(series).unwrap_or_default())
                 .collect(),
             Some(RowId::Occurrence(id, _)) => snapshot.series.get(&id).map(series).unwrap_or_default(),
