@@ -34,7 +34,9 @@ pub(crate) struct Taking {
     off: Vec<BlockSeries>,
     /// Each day of a repeating event that changes by itself: as it will be, or as it was where it is
     /// called off.
+    /// The first [`FEW`] of them alone, since a block's notes may be long and its days thousands.
     days: Vec<(BlockSeries, bool)>,
+    day_count: usize,
     unchanged: usize,
     skipped: usize,
     notices: Vec<String>,
@@ -126,7 +128,7 @@ impl Taking {
             edit.changes.extend(called_off.changes);
         }
 
-        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, days: Vec::new(), unchanged: 0, skipped: 0, notices: Vec::new() };
+        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, days: Vec::new(), day_count: 0, unchanged: 0, skipped: 0, notices: Vec::new() };
         taking.tell(store, &snapshot, &fetched.blocks, elsewhere);
         if taking.made.is_empty() && taking.changed.is_empty() && taking.off.is_empty() {
             taking.off = gone;
@@ -149,6 +151,12 @@ impl Taking {
     /// Counts what becomes of each of `blocks`, `elsewhere` days being another calendar's already.
     fn tell(&mut self, store: &Store, snapshot: &Snapshot, blocks: &[Told<BlockSeries>], mut elsewhere: usize) {
         let mut touched: BTreeSet<SeriesId> = BTreeSet::new();
+        let mut will_be: BTreeMap<SeriesId, &BlockSeries> = BTreeMap::new();
+        for change in &self.edit.changes {
+            if let Change::Series(change) = change {
+                will_be.extend(change.after.as_ref().map(|after| (after.id, after)));
+            }
+        }
         for change in &self.edit.changes {
             match change {
                 Change::Series(change) => match (&change.before, &change.after) {
@@ -162,7 +170,13 @@ impl Taking {
                     if touched.insert(series.id) {
                         self.changed.push(series.clone());
                     }
+                    self.day_count += 1;
+                    if self.day_count > FEW {
+                        continue;
+                    }
                     let now = change.after.as_ref().map(|after| &after.action);
+                    // As the file leaves its block, where it changes that too.
+                    let series = will_be.get(&series.id).copied().unwrap_or(series);
                     self.days.push((on_day(series, day.original_date, now), matches!(now, Some(ExceptionAction::Cancelled))));
                 }
                 _ => {}
@@ -236,8 +250,8 @@ impl Taking {
 
     /// What becomes of each day that changes by itself, where they are few enough to be heard.
     fn days_said(&self, now: &ZonedDateTime, style: TimeStyle) -> Vec<String> {
-        if self.days.len() > FEW {
-            return vec![format!("{} of repeating events change", count_line(self.days.len(), "day"))];
+        if self.day_count > FEW {
+            return vec![format!("{} of repeating events change", count_line(self.day_count, "day"))];
         }
         let said = |(day, off): &(BlockSeries, bool)| if *off { format!("Off that day: {}", when(day, now, style)) } else { format!("That day alone: {}", when(day, now, style)) };
         self.days.iter().map(said).collect()

@@ -9,7 +9,7 @@
 //! day moved to another day is called off and made a block of its own, and so is a day added to a
 //! repeating event.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::{Offset, TimeZone};
@@ -68,15 +68,14 @@ impl LoneDay {
         let day = self.was.by(zone.as_ref()).date();
         let Some(now) = &self.now else { return (day, ExceptionAction::Cancelled, None) };
         let (action, moved) = change(series, now, day);
-        (day, action, moved.then(|| by_itself(&self.uid, day, now.clone())))
+        (day, action, moved.then(|| by_itself(self.id(Some(series)), now.clone())))
     }
 
     /// That day as an event of its own, where the event it is of is not here; none for one called off.
     #[must_use]
     pub fn alone(&self) -> Option<Told<BlockSeries>> {
         let now = self.now.as_ref()?;
-        let zone = now.timezone.as_ref().and_then(|zone| zone.get().ok());
-        Some(by_itself(&self.uid, self.was.by(zone.as_ref()).date(), now.clone()))
+        Some(by_itself(self.id(None), now.clone()))
     }
 
     /// What the day is known by as an event of its own ([`apart_of`]), by the clock of `series`, or by
@@ -84,7 +83,7 @@ impl LoneDay {
     #[must_use]
     pub fn id(&self, series: Option<&BlockSeries>) -> String {
         let zone = series.or(self.now.as_ref()).and_then(|block| block.timezone.as_ref()?.get().ok());
-        apart_id(&self.uid, self.was.by(zone.as_ref()).date())
+        apart_id(&self.uid, &self.was, zone.as_ref(), series)
     }
 
     /// Whether the day has notes that are not those of `series`, which has one for all its days.
@@ -98,15 +97,22 @@ fn has_own_notes(series: &BlockSeries, day: &BlockSeries) -> bool {
     !day.notes.is_empty() && day.notes != series.notes
 }
 
-fn apart_id(uid: &str, day: Date) -> String {
-    format!("{uid}/{}", day.strftime("%Y%m%d"))
+/// Between an event's `UID` and which of its days one is. Words of Lumenna's own, since a `UID` may be
+/// anything at all.
+const DAY: &str = "#lumenna-day=";
+
+/// What the day `was` of the event `uid` is known by: its date, and its time too where that is not the
+/// time of `series`, so that two of one day are told apart whichever the file says first.
+fn apart_id(uid: &str, was: &At, zone: Option<&TimeZone>, series: Option<&BlockSeries>) -> String {
+    let at = was.by(zone);
+    let own = matches!(was, At::Day(_)) || series.is_none_or(|series| series.days.is_some() || series.start_time == at.time());
+    format!("{uid}{DAY}{}", at.strftime(if own { "%Y%m%d" } else { "%Y%m%dT%H%M" }))
 }
 
 /// The event that `external_id` is a day of, made a block of its own; none where it is no such day.
 #[must_use]
 pub fn apart_of(external_id: &str) -> Option<&str> {
-    let (uid, day) = external_id.rsplit_once('/')?;
-    day.get(..8).is_some_and(|day| day.bytes().all(|byte| byte.is_ascii_digit())).then_some(uid)
+    external_id.rsplit_once(DAY).map(|(uid, _)| uid)
 }
 
 /// What of a calendar's file is not kept as it was.
@@ -477,9 +483,10 @@ impl Events {
 
     /// Refuses `more` than are taken in at once, asked before each is made: a short line can ask for
     /// thousands, each with the event's notes over again.
-    fn few_enough(&mut self, more: usize, copied: usize) -> Result<(), Refusal> {
+    fn few_enough(&mut self, more: usize, uid: &str, copied: &BlockSeries) -> Result<(), Refusal> {
         let count = self.blocks.len() + self.days.len() + more;
-        self.copied = self.copied.saturating_add(copied);
+        let texts = [Some(&copied.title), Some(&copied.notes), copied.location.as_ref(), copied.link.as_ref()];
+        self.copied += uid.len() + texts.into_iter().flatten().map(String::len).sum::<usize>();
         if count > MOST_TASKS || self.copied > MOST_COPIED {
             return Err(Refusal::new(format!("it holds more events than Lumenna takes in at once, which is {MOST_TASKS}, or fewer with long notes")));
         }
@@ -523,7 +530,6 @@ impl Reader<'_> {
         }
         let Some(whole) = whole else {
             for day in days {
-                events.few_enough(1, 0)?;
                 self.lone_day(uid, day, off, events);
             }
             return Ok(());
@@ -538,7 +544,8 @@ impl Reader<'_> {
         };
         let zone = series.timezone.as_ref().and_then(|zone| zone.get().ok());
         let mut told = BTreeMap::new();
-        let mut apart: Vec<(Date, BlockSeries)> = Vec::new();
+        // Its days that are to be blocks of their own, by what each is known by.
+        let mut apart: BTreeMap<String, BlockSeries> = BTreeMap::new();
 
         if let Some(rule) = whole.line("RRULE") {
             match repeats(&rule.value, &series, zone.as_ref()) {
@@ -549,7 +556,7 @@ impl Reader<'_> {
         let first = series.rrule.as_deref().and_then(|rule| Rule::parse(rule).ok()?.first_from(series.start_date).ok());
         if first.is_some_and(|first| first != Some(series.start_date)) {
             // Its first day is one of its days whatever its rule says (RFC 5545, 3.8.5.3).
-            apart.push((series.start_date, alone(&series, series.start_date)));
+            apart.insert(apart_id(uid, &At::Day(series.start_date), None, None), alone(&series, series.start_date));
         }
         for (off, _) in whole.lines("EXDATE").flat_map(|line| self.each(line)).filter(|_| series.is_recurring()) {
             told.insert(off.by(zone.as_ref()).date(), ExceptionAction::Cancelled);
@@ -562,19 +569,27 @@ impl Reader<'_> {
             if (at.date(), time) == (series.start_date, series.start_time) {
                 continue;
             }
-            events.few_enough(apart.len() + 2, series.notes.len())?;
-            apart.push((at.date(), BlockSeries { start_time: time, ..alone(&series, at.date()) }));
+            events.few_enough(apart.len() + 2, uid, &series)?;
+            apart.insert(apart_id(uid, &added, zone.as_ref(), Some(&series)), BlockSeries { start_time: time, ..alone(&series, at.date()) });
         }
         for part in days {
             let Some((was, _)) = part.line("RECURRENCE-ID").and_then(|line| self.at(line)) else { continue };
             let day = was.by(zone.as_ref()).date();
+            let id = apart_id(uid, &was, zone.as_ref(), Some(&series));
             if is_off(part) {
-                told.insert(day, ExceptionAction::Cancelled);
+                // One the file added, else one its rule gives.
+                if apart.remove(&id).is_none() {
+                    told.insert(day, ExceptionAction::Cancelled);
+                }
             } else if let Some(one) = self.block(part, events) {
+                if let Some(added) = apart.get_mut(&id) {
+                    *added = one;
+                    continue;
+                }
                 let (action, moved) = change(&series, &one, day);
                 if moved {
-                    events.few_enough(apart.len() + 2, 0)?;
-                    apart.push((day, one));
+                    events.few_enough(apart.len() + 2, uid, &one)?;
+                    apart.insert(id, one);
                 } else if has_own_notes(&series, &one) {
                     events.odd(EventOdd::Notes);
                 }
@@ -585,18 +600,9 @@ impl Reader<'_> {
             told.clear();
         }
         events.blocks.push(Told { external_id: uid.to_owned(), record: series, says: SAYS, days: told });
-        let mut known = BTreeSet::new();
-        for (day, one) in apart {
-            let mut told = by_itself(uid, day, one);
-            if !known.insert(told.external_id.clone()) {
-                // A second that day, told apart by its time; a third at that time is the same said twice.
-                told.external_id += &told.record.start_time.strftime("T%H%M").to_string();
-                if !known.insert(told.external_id.clone()) {
-                    continue;
-                }
-            }
+        for (id, one) in apart {
             events.odd(EventOdd::Apart);
-            events.blocks.push(told);
+            events.blocks.push(by_itself(id, one));
         }
         Ok(())
     }
@@ -730,9 +736,9 @@ fn alone(series: &BlockSeries, day: Date) -> BlockSeries {
     BlockSeries { start_date: day, end_date: Some(day), rrule: None, ..series.clone() }
 }
 
-/// The day `day` of the event `uid` as a source tells of it by itself.
-fn by_itself(uid: &str, day: Date, record: BlockSeries) -> Told<BlockSeries> {
-    Told { external_id: apart_id(uid, day), record, says: SAYS, days: BTreeMap::new() }
+/// A day of an event as a source tells of it by itself, known by `id` ([`apart_id`]).
+fn by_itself(id: String, record: BlockSeries) -> Told<BlockSeries> {
+    Told { external_id: id, record, says: SAYS, days: BTreeMap::new() }
 }
 
 /// What `one`, the day `day` of `series` as it is to be, changes of it, and whether that is more than a
@@ -845,7 +851,7 @@ mod tests {
         assert_eq!(series.days[&date(2027, 1, 25)], ExceptionAction::Cancelled, "it is on another day");
         assert_eq!(series.days[&date(2027, 2, 1)], ExceptionAction::Cancelled);
         assert_eq!(read.blocks.len(), 2);
-        assert_eq!((read.blocks[1].external_id.as_str(), read.blocks[1].record.start_date), ("a@example.com/20270125", date(2027, 1, 26)));
+        assert_eq!((read.blocks[1].external_id.as_str(), read.blocks[1].record.start_date), ("a@example.com#lumenna-day=20270125", date(2027, 1, 26)));
     }
 
     #[test]
@@ -855,9 +861,19 @@ mod tests {
             event("DTSTART:20270104T090000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=MO\nRDATE:20270102T000000,20270104T090000,20270102T150000,20270102T150000")
         ));
         let apart: Vec<_> = read.blocks[1..].iter().map(|told| (told.external_id.as_str(), told.record.start_time)).collect();
-        assert_eq!(apart, [("a@example.com/20270102", Time::midnight()), ("a@example.com/20270102T1500", time(15, 0, 0, 0))]);
+        assert_eq!(apart, [("a@example.com#lumenna-day=20270102T0000", Time::midnight()), ("a@example.com#lumenna-day=20270102T1500", time(15, 0, 0, 0))]);
         assert_eq!(read.odd.get(&EventOdd::Notes), Some(&1));
-        assert_eq!((apart_of("a@example.com/20270102T1500"), apart_of("a@example.com/x")), (Some("a@example.com"), None));
+        assert_eq!((apart_of("a@example.com#lumenna-day=20270102T1500"), apart_of("a@example.com/20270102")), (Some("a@example.com"), None));
+    }
+
+    #[test]
+    fn an_added_day_that_is_otherwise_is_one_block_as_it_is_now() {
+        let added = event("DTSTART:20270104T090000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=MO\nRDATE:20270102T150000");
+        let otherwise = |lines: &str| events(&format!("{added}\nBEGIN:VEVENT\nUID:a@example.com\nRECURRENCE-ID:20270102T150000\nSUMMARY:Longer\n{lines}\nEND:VEVENT"));
+        let read = otherwise("DTSTART:20270102T160000\nDURATION:PT2H");
+        assert!(read.blocks[0].days.is_empty());
+        assert_eq!((read.blocks.len(), read.blocks[1].record.title.as_str()), (2, "Longer"));
+        assert_eq!(otherwise("DTSTART:20270102T150000\nSTATUS:CANCELLED").blocks.len(), 1);
     }
 
     #[test]
@@ -865,9 +881,9 @@ mod tests {
         let now = "2026-12-29T10:00:00[America/New_York]".parse().unwrap();
         let clock = Clock { now, week_start: jiff::civil::Weekday::Monday, day_first: None };
         let day = |at: usize| Date::constant(2027, 1, 1).saturating_add(jiff::Span::new().days(i64::try_from(at).unwrap())).strftime("%Y%m%d").to_string();
-        for (notes, days) in [(LARGEST / 100, 200), (0, MOST_TASKS + 1)] {
+        for (title, notes, days) in [(0, LARGEST / 100, 200), (LARGEST / 100, 0, 200), (0, 0, MOST_TASKS + 1)] {
             let added = (0..days).map(day).collect::<Vec<_>>().join(",");
-            let text = format!("BEGIN:VCALENDAR\n{}\nEND:VCALENDAR", event(&format!("DTSTART:20260104T090000\nDURATION:PT30M\nDESCRIPTION:{}\nRDATE;VALUE=DATE:{added}", "n".repeat(notes))));
+            let text = format!("BEGIN:VCALENDAR\n{}\nEND:VCALENDAR", event(&format!("DTSTART:20260104T090000\nDURATION:PT30M\nLOCATION:{}\nDESCRIPTION:{}\nRDATE;VALUE=DATE:{added}", "p".repeat(title), "n".repeat(notes))));
             assert!(read(&text, &clock).is_err(), "{days}");
         }
     }
@@ -894,7 +910,7 @@ mod tests {
         let later = DayChange { start_time: Some(time(20, 0, 0, 0)), ..DayChange::default() };
         assert_eq!((day, action), (date(2027, 1, 18), ExceptionAction::Modified(later)));
         assert!(apart.is_none());
-        assert_eq!(read.days[0].alone().unwrap().external_id, "a@example.com/20270118");
+        assert_eq!(read.days[0].alone().unwrap().external_id, "a@example.com#lumenna-day=20270118");
     }
 
     #[test]

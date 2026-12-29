@@ -128,6 +128,10 @@ fn a_day_sent_by_itself_is_read_back_as_that_day_will_be() {
     assert!(done.block.unwrap().ends_with("@2099-01-12"), "it is shown on that day");
     let off = file(&event("a@b", "Review", "RECURRENCE-ID:20990119T090000\r\nDTSTART:20990119T090000\r\nSTATUS:CANCELLED"));
     assert_eq!(asked(&lumenna, &off).1, "It is here already. Off that day: On Monday 19 January 2099 at 9:00 AM, 30 minutes.");
+    // With its event moved too, the day is said at the time it will have.
+    let both = file(&(event("a@b", "Review", &WEEKLY.replace("T09", "T10")) + "\r\n" + &event("a@b", "Review", "RECURRENCE-ID:20990126T100000\r\nDTSTART:20990126T100000\r\nDURATION:PT1H")));
+    let message = asked(&lumenna, &both).1;
+    assert!(message.contains("That day alone: On Monday 26 January 2099 at 10:00 AM, 1 hour"), "{message}");
 }
 
 #[test]
