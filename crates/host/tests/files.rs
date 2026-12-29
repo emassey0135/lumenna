@@ -154,9 +154,13 @@ fn a_todo_txt_exported_changes_nothing_here_and_is_the_same_tasks_anywhere_else(
     imported(&here, "todo.txt", b"Pack the bag id:1 due:2030-01-14\nSocks p:1");
     let bag = here.list_tasks("").unwrap().rows.into_iter().find(|row| row.title == "Pack the bag").unwrap().id;
     let edit = |id: &str, edit: TaskEdit| here.edit_task(id, edit).unwrap();
-    edit(&bag, TaskEdit { fields: Some(vec!["Client name=Acme_and co".to_owned()]), estimate: Some("90m".to_owned()), start: Some("someday".to_owned()), ..TaskEdit::default() });
+    edit(&bag, TaskEdit { fields: Some(vec!["Client name=Acme_and co".to_owned(), "2nd phone=/a: b".to_owned(), "Mark=_x".to_owned(), "Share=//server/a".to_owned()]), estimate: Some("90m".to_owned()), start: Some("someday".to_owned()), ..TaskEdit::default() });
     edit(&call, TaskEdit { title: Some("Call due:never +1234".to_owned()), deadline: Some("2030-02-01".to_owned()), ..TaskEdit::default() });
     here.complete_task(&call).unwrap();
+    let ends = ["see https://example.com/a", "at 10:30", "with _a:b", "in \\x", "of a:", "for @home"];
+    for end in ends {
+        edit(&add("Some title"), TaskEdit { title: Some(format!("A title {end}")), ..TaskEdit::default() });
+    }
     edit(&rent, TaskEdit { project: Some("Home Office".to_owned()), ..TaskEdit::default() });
     let written = |lumenna: &Lumenna| {
         let exported = lumenna.export(ExportFormat::TodoTxt, None, false).unwrap();
@@ -164,14 +168,16 @@ fn a_todo_txt_exported_changes_nothing_here_and_is_the_same_tasks_anywhere_else(
         exported.content.unwrap()
     };
     let list = written(&here);
-    assert_eq!(list.lines().count(), 5, "{list}");
+    assert_eq!(list.lines().count(), 11, "{list}");
     assert!(list.contains("+Home_Office") && list.contains(" p:"), "{list}");
 
     let (said, notices) = imported(&here, "todo.txt", list.as_bytes());
-    assert_eq!((said.as_str(), notices[0].as_str()), ("todo.txt holds nothing new", "5 tasks were here already, and are as they were"));
+    assert_eq!((said.as_str(), notices[0].as_str()), ("todo.txt holds nothing new", "11 tasks were here already, and are as they were"));
     assert_eq!(written(&here), list);
 
     let (_two, there) = open();
     imported(&there, "todo.txt", list.as_bytes());
     assert_eq!(written(&there), list);
+    let titles = titles(&there, "");
+    assert!(ends.iter().all(|end| titles.contains(&format!("A title {end}"))), "{titles:?}");
 }

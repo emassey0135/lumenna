@@ -17,9 +17,16 @@ fn word(name: &str) -> String {
     name.replace('\\', "\\\\").replace('_', "\\_").replace(' ', "_")
 }
 
-/// Whether a word at the end of a title would read as something said of the task.
+/// A field's text as one word, never read as the rest of a web address.
+fn text(field: &str) -> String {
+    let text = word(field);
+    if text.starts_with("//") { format!("\\{text}") } else { text }
+}
+
+/// Whether a word at the end of a title would read as something said of the task: a web address would
+/// not, and stays one other tools open.
 fn reads_as_more(word: &str) -> bool {
-    word.starts_with(['+', '@', '\\']) || word.contains(':')
+    word.starts_with(['+', '@', '\\']) || word.split_once(':').is_some_and(|(key, value)| !key.is_empty() && !value.is_empty() && !value.starts_with("//"))
 }
 
 /// How `due` repeats: `rec:1w` from when it is done, `rec:+1w` from when it was due, as most tools
@@ -85,7 +92,7 @@ pub fn todo_txt(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
             words.extend(task.estimate_mins.map(|minutes| format!("est:{minutes}m")));
             words.extend(priority.filter(|_| done).map(|letter| format!("pri:{letter}")));
             words.extend(section.filter(|_| depth == 0).map(|section| format!("section:{}", word(&section.name))));
-            words.extend(task.custom.iter().map(|field| format!("{}:{}", word(&field.name).replace(':', ""), word(&field.text))));
+            words.extend(task.custom.iter().map(|field| format!("{}:{}", word(&field.name).replace(':', ""), text(&field.text))));
             if depth > 0 {
                 words.extend(task.parent_id.map(|parent| format!("p:{parent}")));
             }
@@ -101,7 +108,7 @@ pub fn todo_txt(snapshot: &Snapshot, now: &ZonedDateTime) -> String {
 fn title(task: &Task) -> String {
     let mut words: Vec<&str> = task.title.split_whitespace().collect();
     let last = words.pop().unwrap_or_default();
-    let marked = if reads_as_more(last) { format!("\\{last}") } else { last.to_owned() };
+    let marked = if reads_as_more(last) { format!("\\:{last}") } else { last.to_owned() };
     words.push(&marked);
     words.join(" ")
 }

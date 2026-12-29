@@ -39,6 +39,19 @@ fn more(word: &str) -> Option<(&str, &str)> {
     (named && !value.is_empty() && !value.starts_with(['/', '\\', ':'])).then_some((key, value))
 }
 
+/// Before the last word of a title in a line Lumenna wrote, where it would be taken for more: as no
+/// name it writes can begin.
+const TITLE: &str = "\\:";
+
+/// The same in a line Lumenna wrote, where everything after the title is said of the task, by any name
+/// and with any text.
+fn ours_more(word: &str) -> Option<(&str, &str)> {
+    if word.starts_with(TITLE) {
+        return None;
+    }
+    more(word).or_else(|| word.split_once(':').filter(|(key, value)| !key.is_empty() && !value.is_empty() && !value.starts_with("//")))
+}
+
 /// A letter in brackets: a priority.
 fn letter(word: &str) -> Option<char> {
     let letter = word.strip_prefix('(')?.strip_suffix(')')?;
@@ -80,7 +93,7 @@ fn taken_apart(text: &str) -> Line<'_> {
     line.ours = words.back().and_then(|word| word.strip_prefix("id:")).and_then(ours);
     if line.ours.is_some() {
         words.pop_back();
-        while let Some(said) = words.back().and_then(|word| more(word)) {
+        while let Some(said) = words.back().and_then(|word| ours_more(word)) {
             line.more.insert(0, said);
             words.pop_back();
         }
@@ -159,8 +172,8 @@ fn task(found: &mut Found, line: &Line<'_>, clock: &Clock, under: bool, over: bo
     if line.ours.is_some() {
         // The last word, marked where it would have read as more.
         let last = title.rfind(' ').map_or(0, |at| at + 1);
-        if title[last..].starts_with('\\') {
-            title.remove(last);
+        if title[last..].starts_with(TITLE) {
+            title.replace_range(last..last + TITLE.len(), "");
         }
     }
     let noon = |date: Date| clock.instant(&date.to_string());
