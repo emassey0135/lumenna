@@ -200,6 +200,7 @@ impl Form {
     /// where it differs, so the caret in a field being typed in stays put.
     fn fill(&self, hwnd: HWND, view: &BlockFormView, still: bool) -> bool {
         self.filling.set(true);
+        self.show_fields(hwnd, view);
         let mut typing = false;
         for (key, id) in self.controls() {
             if !self.has(key) {
@@ -207,21 +208,7 @@ impl Form {
             }
             let control = dialog::item(hwnd, id);
             let shown = view.fields.iter().find(|f| f.key == key);
-            // Until comes and goes as the block repeats or not, and its times as it is all day or
-            // not; never the one with focus, which would leave focus nowhere.
-            let picked = PICKERS.iter().find(|(k, _, _, _)| *k == key).map(|(_, _, picker, kind)| (dialog::item(hwnd, *picker), *kind));
-            if control != controls::focused() || shown.is_some() {
-                for control in [control, label_of(hwnd, control)] {
-                    controls::show(control, shown.is_some());
-                    // A hidden control's access key still works unless it is disabled too.
-                    controls::enable(control, shown.is_some());
-                }
-            }
-            if let Some((picker, _)) = picked
-                && (picker != controls::focused() || shown.is_some())
-            {
-                controls::show(picker, shown.is_some());
-            }
+            let picked = picker_of(hwnd, key);
             // What it takes, read with it: set again only when the app words it otherwise.
             if let Some(field) = shown
                 && !field.hint.is_empty()
@@ -256,6 +243,37 @@ impl Form {
         typing
     }
 
+    /// Shows the fields the app shows and hides the rest: Until comes and goes as the block repeats
+    /// or not, and its times as it is all day or not. Focus in one that goes moves to the next one
+    /// shown before it does, which would leave focus nowhere.
+    fn show_fields(&self, hwnd: HWND, view: &BlockFormView) {
+        let (shown, gone): (Vec<_>, Vec<_>) =
+            self.controls().filter(|(key, _)| self.has(key)).partition(|(key, _)| view.fields.iter().any(|field| field.key == *key));
+        let show = |fields: &[(&str, u16)], shown: bool| {
+            for (key, id) in fields {
+                let control = dialog::item(hwnd, *id);
+                for control in [control, label_of(hwnd, control)] {
+                    controls::show(control, shown);
+                    // A hidden control's access key still works unless it is disabled too.
+                    controls::enable(control, shown);
+                }
+                if let Some((picker, _)) = picker_of(hwnd, key) {
+                    controls::show(picker, shown);
+                }
+            }
+        };
+        show(&shown, true);
+        let focused = controls::focused();
+        let left = gone.iter().find(|(key, id)| dialog::item(hwnd, *id) == focused || picker_of(hwnd, key).is_some_and(|(picker, _)| picker == focused));
+        if let Some((left, _)) = left {
+            let mut after = self.controls().skip_while(|(key, _)| key != left);
+            if let Some((_, id)) = after.find(|field| shown.contains(field)) {
+                controls::focus(dialog::item(hwnd, id));
+            }
+        }
+        show(&gone, false);
+    }
+
     /// What a control now holds, as the app takes it: a flag as `true` or `false`, a choice as
     /// its identifier, the notes with plain line ends.
     fn read(&self, hwnd: HWND, key: &str, id: u16) -> String {
@@ -270,6 +288,11 @@ impl Form {
             _ => controls::text(control).replace("\r\n", "\n"),
         }
     }
+}
+
+/// The picker beside the field `key`, and what it picks, where it has one.
+fn picker_of(hwnd: HWND, key: &str) -> Option<(HWND, picker::Kind)> {
+    PICKERS.iter().find(|(field, _, _, _)| *field == key).map(|(_, _, picker, kind)| (dialog::item(hwnd, *picker), *kind))
 }
 
 /// The static label made just before a control: what names it, shown and hidden with it.

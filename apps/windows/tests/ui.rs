@@ -289,6 +289,28 @@ fn a_field_of_ones_own_is_a_line_of_the_details_and_of_the_block_form() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_field_with_focus_keeps_it_as_another_is_added_elsewhere() {
+    let app = App::launch(|lumenna| add(lumenna, "Send the bill \"Client\"=Acme"));
+    app.post(&[GO_TASKS, "home", "f6", "focus:Client:"]);
+    let store = app.store();
+    let id = store.list_tasks("").unwrap().rows[0].id.clone();
+    let give = |fields: &[&str]| {
+        let fields = fields.iter().map(|&field| field.to_owned()).collect();
+        store.edit_task(&id, lumenna_host::TaskEdit { fields: Some(fields), ..Default::default() }).unwrap();
+    };
+    give(&["Budget=500", "Dose=2"]);
+    let form = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Edit 'Budget:'")).then_some(()));
+    assert!(form.is_some(), "{:#?}", app.front());
+    assert!(app.focus().starts_with("Edit 'Client:'") && app.focus().contains("value='Acme'"), "{}", app.focus());
+    app.post(&["tab"]);
+    assert!(app.focus().starts_with("Edit 'Dose:'"), "in the form's order: {}", app.focus());
+    // The one it is in taken off elsewhere leaves focus on the line that adds one.
+    give(&["Dose="]);
+    assert!(app.lands(|focus| focus.starts_with("Edit 'Another field:'")), "{}", app.focus());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_details_field_with_focus_takes_a_change_made_elsewhere_once_nothing_is_typed() {
     let app = App::launch(|lumenna| add(lumenna, "Buy milk"));
     app.post(&[GO_TASKS, "home", "f6"]);

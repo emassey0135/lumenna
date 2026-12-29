@@ -301,8 +301,9 @@ impl Detail {
         field.control != self.section || self.sections.borrow().is_some()
     }
 
-    /// The person's own fields as the app's form has them, made again only when they are others;
-    /// focus on one that goes moves to the line that adds one, which outlasts them.
+    /// The person's own fields as the app's form has them, changed only when they are others: one
+    /// that stays keeps its line, with focus and the cursor in it, and focus on one that goes moves
+    /// to the line that adds one, which outlasts them.
     fn draw_own(&self, form: &[FormField]) {
         if let Some(another) = form.iter().find(|field| field.key == ANOTHER) {
             a11y::set_description(self.another, &another.hint);
@@ -315,11 +316,12 @@ impl Detail {
         if same {
             return;
         }
-        let old: Vec<(FormField, Field)> = self.own.borrow_mut().drain(..).collect();
-        if old.iter().any(|(_, field)| field.control == controls::focused()) {
+        let had: Vec<(FormField, Field)> = self.own.borrow_mut().drain(..).collect();
+        let (mut kept, gone): (Vec<_>, Vec<_>) = had.into_iter().partition(|(field, _)| now.iter().any(|now| now.key == field.key));
+        if gone.iter().any(|(_, field)| field.control == controls::focused()) {
             controls::focus(self.another);
         }
-        for window in old.iter().flat_map(|(_, field)| [field.label, field.control]) {
+        for window in gone.iter().flat_map(|(_, field)| [field.label, field.control]) {
             unsafe {
                 let _ = DestroyWindow(window);
             }
@@ -328,8 +330,17 @@ impl Detail {
         let mut after = self.notes;
         let mut made = Vec::new();
         for field in now {
-            let label = controls::create(self.pane, WC_STATICW, &format!("{}:", devices::marked(&field.label, '\0', '&')), 0, 0, 0);
-            let control = controls::create(self.pane, WC_EDITW, "", ES_AUTOHSCROLL as u32 | WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, 0);
+            let name = format!("{}:", devices::marked(&field.label, '\0', '&'));
+            let (label, control) = match kept.iter().position(|(had, _)| had.key == field.key).map(|at| kept.swap_remove(at).1) {
+                Some(had) => {
+                    controls::set_text(had.label, &name);
+                    (had.label, had.control)
+                }
+                None => (
+                    controls::create(self.pane, WC_STATICW, &name, 0, 0, 0),
+                    controls::create(self.pane, WC_EDITW, "", ES_AUTOHSCROLL as u32 | WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, 0),
+                ),
+            };
             a11y::set_description(control, &field.hint);
             // In Tab's order after the notes, each with the label that names it just before it.
             for window in [label, control] {
