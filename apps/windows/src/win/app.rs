@@ -35,7 +35,7 @@ use windows::Win32::UI::Controls::{EM_SETSEL, EM_UNDO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use lumenna_app::{ActingOn, Capitals};
+use lumenna_app::{Abilities, ActingOn, Capitals};
 use lumenna_ffi::ShellEvent;
 
 use super::asking;
@@ -388,6 +388,8 @@ impl App {
         // A task list's rows have the tree's checkboxes, which say a task is done: the app's
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));
+        // All of it, as a shell that never says can, and it comes with a `lum` for Claude Desktop.
+        crux.send(ShellEvent::Abilities(Abilities { claude_desktop: true, ..Abilities::default() }));
         // How pairing's sentences call this device; it finds devices on its own network.
         crux.send(ShellEvent::PairingAs { called: super::words().this_device.clone(), nearby: true });
         // Whether it opens at sign-in, the app's setting of keeping Lumenna running.

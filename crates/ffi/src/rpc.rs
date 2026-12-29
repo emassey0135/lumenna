@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
+use boltffi::export;
 use lumenna_app::screen::ScreenChange;
 use lumenna_app::speech::{self, Formats as _};
 use lumenna_host::Lumenna;
@@ -20,6 +21,18 @@ use lumenna_records::proposals::TimeStyle;
 use serde_json::{Value, json};
 
 use crate::{App, Device, Locale, Shell, ShellEvent, Turn};
+
+/// Makes the Claude Desktop extension that runs the `lum` beside this app, and says where it is, for
+/// the shell to open with Claude Desktop (`ShellWords::claude_desktop_opening`, `claude_desktop_unopened`
+/// where nothing took it).
+///
+/// # Errors
+///
+/// If there is no `lum` beside the app, or the extension cannot be written: the sentence to say.
+#[export]
+pub fn claude_desktop_extension() -> Result<String, LumennaError> {
+    lumenna_host::claude_desktop::write_for_the_app().map(|file| file.display().to_string())
+}
 
 /// The app for each client that asks for it.
 pub struct Apps {

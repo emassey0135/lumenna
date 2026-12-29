@@ -17,7 +17,8 @@ sync = ["link", "lumenna-sync/network", "dep:iroh", "dep:tokio", "dep:n0-future"
     "dep:base64", "dep:getrandom", "dep:reqwest", "dep:ring", "dep:rustls", "dep:security-framework", "dep:url", "dep:webpki-roots", "dep:zbus"]
 # The command surface over JSON-RPC, served on stdio, a Unix socket or a named pipe: by `lum
 # rpc`, the daemon, and the desktop apps while they hold this device's endpoint.
-rpc = ["sync"]
+# With it, the Claude Desktop extension that runs `lum mcp` (`claude_desktop`).
+rpc = ["sync", "dep:zip"]
 
 [dependencies]
 directories.workspace = true
@@ -38,6 +39,8 @@ getrandom = { version = "0.4", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"], optional = true }
 ring = { version = "0.17", optional = true }
 url = { version = "2", optional = true }
+# Deflate through zlib-rs, which Automerge already builds.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 tokio = { version = "1", features = ["sync", "macros"], optional = true }
 
 # The blocking calls' runtime. A browser runs the async parts on its own event loop.

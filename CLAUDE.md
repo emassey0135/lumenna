@@ -172,10 +172,11 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps }`; a shell
-  that never says can do both): one that saves and picks no files (a watch) lists no exports,
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop }`; a shell
+  that never says can do all but the last): one that saves and picks no files (a watch) lists no exports,
   imports or restores, one with no folder of backups (a browser) none of the backup schedule and
-  folder settings. **About is the last page where a device has no About of its own**
+  folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
+  Claude Desktop. **About is the last page where a device has no About of its own**
   (`Abilities::own_about` false: a phone, a watch, the iPad, the web): a page of lines alone
   (`SettingsPage::lines`, `ShellWords::about_lines`: name, version, description, website, where to
   report a problem, publisher, licence), with no setting and no button, which a shell draws as
@@ -278,6 +279,11 @@ crosses the FFI.
   draws it before the name, hidden from the screen reader; the CLI, Emacs and BTSpeak show none.
 - **Terse announcements** (the synced `verbosity`, `terse` or `full`) leave out what the person
   knows already, never what the change was. Rows are components either way.
+- **The Claude Desktop extension is made in one place** (`lumenna_host::claude_desktop`, a `.mcpb`):
+  for the apps' button and `lum mcp bundle`, one that runs the `lum` installed, by its whole path;
+  for the release, one that carries `lum`. An app opens the file it is given
+  (`claude_desktop_extension`) with Claude Desktop, which asks, and never touches Claude Desktop's
+  own settings. Its Allow changes box, off at first, reaches `lum mcp` as `LUMENNA_MCP_WRITES`.
 - **Every assistant does what `lum mcp` does, from one table** (`records::assistant`): each
   operation's names, description, category, keywords, parameters and what it does to the
   store, run through one dispatcher (`Lumenna::assist`, over the FFI `Device::assist`). MCP's
@@ -736,7 +742,8 @@ Setup), the MSIX for the Store and a `lum` zip, the GTK app as an AppImage and a
 bundle, each on both architectures, the iPhone app with
 its watch app for devices, the Mac app for both architectures, `lum` inside it, as a disk image,
 Android's App Bundles and APKs, the braille readers' package (an `.ipk` for Entware's opkg, built by breadpkg and
-cargo-bread), and the web client. Each is checked as a person would get it
+cargo-bread), the web client, the PowerShell module, and the Claude Desktop extension carrying the Mac's and
+Windows' `lum`. Each is checked as a person would get it
 (installed, unpacked or started) before it is kept. A job GitHub found no machine
 for (it is short of Macs) is tried again for some hours the same night by `retry.yml`. A new platform's build goes there too.
 

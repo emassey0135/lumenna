@@ -31,6 +31,8 @@
 #[cfg(feature = "sync")]
 pub mod accounts;
 mod actions_ops;
+#[cfg(all(feature = "rpc", any(unix, windows)))]
+pub mod claude_desktop;
 mod assist;
 pub mod day;
 mod durability;

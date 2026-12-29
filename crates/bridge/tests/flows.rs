@@ -3442,6 +3442,19 @@ fn settings_list_only_what_the_shell_can_do_with_files_and_a_backup_folder() {
 }
 
 #[test]
+fn only_a_shell_that_comes_with_lum_offers_to_add_lumenna_to_claude_desktop() {
+    let mut app = App::new();
+    let offered = |app: &mut App| {
+        let pages = app.view().settings.unwrap().pages;
+        pages.into_iter().find(|page| page.buttons.iter().any(|button| button.id == "claude-desktop")).map(|page| page.id)
+    };
+    app.send(Event::Settings(SettingsEvent::Open));
+    assert_eq!(offered(&mut app), None, "none said it can");
+    app.send(Event::Abilities(lumenna_app::Abilities { claude_desktop: true, ..Default::default() }));
+    assert_eq!(offered(&mut app).as_deref(), Some("general"));
+}
+
+#[test]
 fn enter_names_what_it_runs_on_each_row() {
     let mut app = App::new();
     app.add("Buy milk");

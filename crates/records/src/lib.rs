@@ -16,6 +16,7 @@ pub mod assistant;
 pub mod automation;
 pub mod background;
 pub mod choices;
+pub mod claude_desktop;
 pub mod colours;
 pub mod controls;
 pub mod custom;

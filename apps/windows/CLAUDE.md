@@ -177,6 +177,12 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   import by its path, which a profile can do and which holds across updates, `lum` found by its
   alias: `Import-Module "$((Get-AppxPackage dev.emassey0135.Lumenna).InstallLocation)\Modules\Lumenna"`
   (the name the identity's, once Partner Center gives it).
+- **Add to Claude Desktop** (General) hands the core's extension file to Claude Desktop's own
+  program (`system::open_with_claude_desktop`), since neither its package nor its installer
+  registers `.mcpb`: opening the file would show Windows' list of programs and call that done. Packaged, the extension runs `lum` by its alias in the
+  package's own folder of aliases, since the package's files move at each update, and is written
+  where the package's temporary files really are (`profile::package_alias`,
+  `shared_temporary_directory`), since Claude Desktop reads it from outside the package.
 - **The Widgets board's widget is the MSIX's alone** (`win/widgets`): `lumenna.exe --widgets`, a
   COM server of the class the manifest's `windows.comServer` and `com.microsoft.windows.widgets`
   extension name, started by the board. The app in a mode of its own rather than a program of

@@ -403,6 +403,23 @@ fn a_setting_changed_in_settings_is_said_and_kept() {
     assert_eq!(app.store().settings(Some("day-end".to_owned())).unwrap().announcement, "07:30");
 }
 
+/// Where Claude Desktop is not installed, as on a test machine.
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn adding_to_claude_desktop_says_where_it_is_had_when_it_is_not_here() {
+    let here = std::process::Command::new("reg").args(["query", "HKCR\\claude"]).output().unwrap().status.success();
+    if here {
+        eprintln!("skipped: Claude Desktop is here, and would open");
+        return;
+    }
+    let app = App::launch(|_| {});
+    app.post(&[SETTINGS, "select:General", "invoke:Add to Claude Desktop"]);
+    let said = automation::wait(Duration::from_secs(10), || {
+        app.front().iter().any(|l| l.contains("claude.ai/download")).then_some(())
+    });
+    assert!(said.is_some(), "{:#?}", app.front());
+}
+
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 /// A Run key value of a test's own (`LUMENNA_RUN_NAME`), gone again however the test ends.

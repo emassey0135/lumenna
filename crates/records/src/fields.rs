@@ -808,11 +808,12 @@ pub fn another_day() -> String {
     "Another Day".to_owned()
 }
 
-/// A button a settings page offers beside its settings: Back Up Now, Import or Restore.
+/// A button a settings page offers beside its settings: Back Up Now, Import or Restore, Add to
+/// Claude Desktop.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsButton {
-    /// What it does: `back-up`, `restore-backup`, `import`, `sync-now`, `pair`.
+    /// What it does: `back-up`, `restore-backup`, `import`, `sync-now`, `pair`, `claude-desktop`.
     pub id: String,
     /// Its name.
     pub title: String,
@@ -890,7 +891,9 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
         heading: sentences(&[&c(title), caption]),
     };
     vec![
-        page("general", "General", "On this device: running in the background, the clock, links from other apps", "These settings are this device's alone.", keys(&[crate::background::KEY, "clock", "links", "link-token"]), Vec::new()),
+        page("general", "General", "On this device: running in the background, the clock, links from other apps", "These settings are this device's alone.", keys(&[crate::background::KEY, "clock", "links", "link-token"]),
+            // Claude Desktop asks before it adds it, and Lumenna nothing first.
+            vec![button(crate::claude_desktop::BUTTON, crate::claude_desktop::TITLE, false)]),
         page(
             "planning",
             "Planning",

@@ -382,9 +382,7 @@ struct SettingsPageForm: View {
                         ForEach(plain, id: \.key) { setting in
                             SettingControl(model: model, setting: setting)
                         }
-                        ForEach(buttons(page), id: \.id) { button in
-                            Button(named(button)) { press(button) }
-                        }
+                        PageButtons(model: model, buttons: buttons(page))
                     } footer: {
                         if !page.caption.isEmpty, id != "export" { FormParts.caption(page.caption) }
                     }
@@ -399,9 +397,7 @@ struct SettingsPageForm: View {
                         ForEach(model.exports, id: \.name) { choice in
                             Button(choice.label + "…") { model.export(choice.format) }
                         }
-                        ForEach(page.buttons, id: \.id) { button in
-                            Button(named(button)) { press(button) }
-                        }
+                        PageButtons(model: model, buttons: page.buttons)
                     } footer: {
                         FormParts.caption(page.caption)
                     }
@@ -430,6 +426,18 @@ struct SettingsPageForm: View {
         id == "backups" ? page.buttons : []
         #endif
     }
+}
+
+/// A settings page's own buttons, in the core's words, each doing what its `id` says.
+struct PageButtons: View {
+    let model: SettingsModel
+    let buttons: [LumennaApp.SettingsButton]
+
+    var body: some View {
+        ForEach(buttons, id: \.id) { button in
+            Button(named(button)) { press(button) }
+        }
+    }
 
     /// A button's name, ending in "…" on the Mac where it asks something first.
     private func named(_ button: LumennaApp.SettingsButton) -> String {
@@ -445,6 +453,9 @@ struct SettingsPageForm: View {
         switch button.id {
         case "back-up": model.backUpNow()
         case "restore-backup", "import": model.importFile()
+        #if os(macOS) && !APP_STORE
+        case "claude-desktop": model.addToClaudeDesktop()
+        #endif
         default: break
         }
         #endif

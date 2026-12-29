@@ -86,14 +86,6 @@ the Apple apps meanwhile.
   event block keyed by its UID, which a later file with that UID updates.
 - **Templates**, for blocks (an appointment, a class), tasks with their subtasks, and projects;
   "duplicate this subtree" first, which may be all that tasks need.
-- **A Claude Desktop extension** (`.mcpb`), so `lum mcp` is added by opening a file. It carries
-  `lum` itself, run by a path inside the bundle, the format's way: a macOS universal binary and
-  a Windows one in one file (its overrides choose by platform, not processor, so Windows on ARM
-  runs the x64 one). It opens the default profile, the apps' own. Its "Allow changes" check box
-  reaches `lum mcp` as an environment variable (`LUMENNA_MCP_WRITES`), since the format passes a
-  setting's value but cannot add a flag only when one is set. The Mac and Windows apps' "Add to
-  Claude Desktop" makes one that runs the `lum` they ship, so it updates with the app; the
-  bundle carrying its own is for someone without the app, and updates only when reinstalled.
 
 ## 3. Calendars and views
 
@@ -613,6 +605,10 @@ the encrypted store's public address for being told of changes (5).
     carried by the MSIX, which no PowerShell finds by itself, and kept as an artifact. Still to
     come: publishing it to the PowerShell Gallery from a version tag, with a key of the publisher's
     account there, which is also how someone with the Store's Lumenna gets one that is found.
+  - **The Claude Desktop extension.** Built: the one that carries `lum` for macOS (universal) and
+    Windows x64, for someone without the app, updated only when reinstalled. Still to come: the
+    signed `lum` in it, and offering it for download, saying that on Windows it is added from Claude
+    Desktop's own settings (Extensions), which registers no file type there.
   - **BTSpeak.** Built: the app and its core as a tarball, on Debian 12 for arm64. Still to
     come: the App Store's package, below.
   - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
@@ -690,6 +686,10 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   New Task opening quick add on each, from a cold start too; the complication on a face opening
   quick add; a press on the watch reaching the phone once the watch app next runs; and
   VoiceOver on each.
+- **Claude Desktop**, which CI has none of: Add to Claude Desktop in the Mac's direct download, the
+  installed Windows app and the packaged one (whose `lum` is run by its alias), and the extension that
+  carries `lum` opened on each: it asks, is added, answers about today, and changes nothing until
+  Allow changes is on.
 - **Widgets, tried as a person gets them**, since CI cannot: Apple's on a signed build (the
   group's glance read, Mark Done in the widget on the iPhone and the App Store edition, and for
   the direct download handed to the app through the group's `requests/`, taken within a second

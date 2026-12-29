@@ -77,8 +77,29 @@ pub fn default_directory() -> Option<PathBuf> {
 /// another device rather than one fighting this one for a name. `lum`, run through the
 /// package's alias, is in the package too, and opens the same store.
 fn packaged_directory(family: &str) -> Option<PathBuf> {
-    let local = directories::BaseDirs::new()?.data_local_dir().to_path_buf();
-    Some(local.join("Packages").join(family).join("LocalCache").join("Local").join("lumenna").join("data"))
+    Some(packaged_local(family)?.join("lumenna").join("data"))
+}
+
+/// Where a package's writes to the local AppData land, named outright.
+fn packaged_local(family: &str) -> Option<PathBuf> {
+    Some(directories::BaseDirs::new()?.data_local_dir().join("Packages").join(family).join("LocalCache").join("Local"))
+}
+
+/// A folder for a file another program is about to read. The usual temporary one, but in a package
+/// its own, named outright: it writes there anyway, and another program would look for the file
+/// where the package only believes it to be.
+#[must_use]
+pub fn shared_temporary_directory() -> PathBuf {
+    package_family().and_then(|family| packaged_local(&family)).map_or_else(std::env::temp_dir, |local| local.join("Temp"))
+}
+
+/// The alias `name` (`lum.exe`) of the package this process runs in, in the folder that holds that
+/// package's alone, so no other program's of the same name is run for it; `None` for an ordinary
+/// install.
+#[must_use]
+pub fn package_alias(name: &str) -> Option<PathBuf> {
+    let family = package_family()?;
+    Some(directories::BaseDirs::new()?.data_local_dir().join("Microsoft").join("WindowsApps").join(family).join(name))
 }
 
 /// The package this process runs in (an MSIX's, as the Microsoft Store installs), by its family

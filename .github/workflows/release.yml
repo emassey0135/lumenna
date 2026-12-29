@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "What to build: all, or any of debian windows gtk apple android flatpak bread web"
+        description: "What to build: all, or any of debian windows gtk apple android flatpak bread web (debian, windows and apple together make the Claude Desktop extension)"
         type: string
         default: all
 
@@ -428,6 +428,49 @@ jobs:
         with:
           name: lum-macos-universal
           path: ${{ runner.temp }}/lum-dist
+          retention-days: 30
+
+  # The Claude Desktop extension that carries lum, for someone without the app: the programs of the
+  # jobs above, put together by Linux's. Skipped where a run builds only some of them.
+  claude-desktop:
+    name: Claude Desktop extension, macOS and Windows
+    needs: [debian, windows, apple]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: lum-linux-x86_64
+          path: linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: lum-macos-universal
+          path: macos
+      # By system and not processor, as the format chooses, so Windows on ARM runs the x64 one.
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-x64
+          path: windows
+      - name: The extension
+        run: |
+          tar -xJf linux/lum-*.tar.xz -C linux
+          tar -xJf macos/lum-*.tar.xz -C macos
+          unzip -q windows/lum-*-windows-x64.zip -d windows/lum
+          version=$(cargo pkgid -p lumenna-cli | sed 's/.*@//')
+          mkdir dist
+          linux/lum mcp bundle "dist/Lumenna-$version.mcpb" --macos macos/lum --windows windows/lum/lum.exe
+      - name: The format's own tool takes it, and unpacked it holds both programs, ready to run
+        run: |
+          mcpb() { npx --yes @anthropic-ai/mcpb@2.1.2 "$@"; }
+          mcpb unpack dist/*.mcpb unpacked
+          mcpb validate unpacked/manifest.json
+          cmp macos/lum unpacked/server/lum
+          cmp windows/lum/lum.exe unpacked/server/lum.exe
+          test -x unpacked/server/lum
+      - uses: actions/upload-artifact@v7
+        with:
+          name: claude-desktop-extension
+          path: dist/*.mcpb
           retention-days: 30
 
   android:

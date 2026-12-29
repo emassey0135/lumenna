@@ -28,12 +28,17 @@ impl Mcp {
     /// A server whose client speaks `version`; from 2026-07-28 there is no `initialize`, each
     /// request carrying who asks in its `_meta`.
     fn start_on(version: &str, writes: bool) -> Self {
-        let profile = tempfile::tempdir().unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_lum"));
         command.arg("mcp");
         if writes {
             command.arg("--writes");
         }
+        Self::started_by(command, version)
+    }
+
+    /// The server `command` starts, on a profile of its own.
+    fn started_by(mut command: Command, version: &str) -> Self {
+        let profile = tempfile::tempdir().unwrap();
         let mut child = command
             .env("LUMENNA_PROFILE", profile.path())
             .env("LUMENNA_BACKUP_DIR", profile.path().join("backups"))
@@ -399,4 +404,81 @@ fn a_write_given_a_name_it_does_not_take_is_refused_never_run_on_something_else(
     assert!(refused.as_str().unwrap().contains("takes no assigment"), "{refused}");
     let (running, _) = mcp.tool("timer", json!({}));
     assert_eq!(running["running"], true, "{running}");
+}
+
+/// A Claude Desktop extension `lum mcp bundle` made, unpacked as Claude Desktop does: its manifest,
+/// and the folder it is in.
+fn extension(arguments: &[&std::ffi::OsStr]) -> (Value, tempfile::TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Lumenna.mcpb");
+    let made = Command::new(env!("CARGO_BIN_EXE_lum")).args(["mcp", "bundle"]).arg(&file).args(arguments).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).unwrap();
+        let to = folder.path().join(&*entry.name().unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::io::copy(&mut entry, &mut std::fs::File::create(&to).unwrap()).unwrap();
+        // Claude Desktop makes a program of what the zip says is one, and of nothing else.
+        #[cfg(unix)]
+        if entry.unix_mode().is_some_and(|mode| mode & 0o100 != 0) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    let manifest = std::fs::read(folder.path().join("manifest.json")).unwrap();
+    (serde_json::from_slice(&manifest).unwrap(), folder)
+}
+
+/// The command an extension's manifest gives, its variables filled in as Claude Desktop fills them,
+/// with its Allow changes box as `allowed`, or as the manifest leaves it.
+fn run_by_claude(manifest: &Value, folder: &std::path::Path, allowed: Option<bool>) -> Command {
+    let mut config = manifest["server"]["mcp_config"].clone();
+    let system = if cfg!(windows) { "win32" } else { "darwin" };
+    // Each of an override's own takes the place of the whole of what it overrides.
+    for (key, value) in config["platform_overrides"][system].as_object().cloned().unwrap_or_default() {
+        config[key] = value;
+    }
+    let allowed = allowed.unwrap_or_else(|| manifest["user_config"]["allow_changes"]["default"].as_bool().unwrap());
+    let filled = |text: &Value| {
+        text.as_str()
+            .unwrap()
+            .replace("${__dirname}", folder.to_str().unwrap())
+            .replace("${user_config.allow_changes}", if allowed { "true" } else { "false" })
+    };
+    let mut command = Command::new(filled(&config["command"]));
+    command.args(config["args"].as_array().unwrap().iter().map(filled));
+    command.envs(config["env"].as_object().unwrap().iter().map(|(name, value)| (name, filled(value))));
+    command
+}
+
+#[test]
+fn an_extension_runs_this_lum_and_changes_nothing_until_allowed() {
+    let (manifest, folder) = extension(&[]);
+    let command = manifest["server"]["mcp_config"]["command"].as_str().unwrap();
+    assert_eq!(std::path::Path::new(command), std::path::Path::new(env!("CARGO_BIN_EXE_lum")));
+    let mut mcp = Mcp::started_by(run_by_claude(&manifest, folder.path(), None), "2025-06-18");
+    let tools = mcp.tools();
+    let mut named: Vec<&str> = manifest["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+    named.sort_unstable();
+    let mut offered: Vec<&str> = tools.iter().map(String::as_str).collect();
+    offered.sort_unstable();
+    assert_eq!(named, offered, "the manifest names what is offered with nothing allowed");
+    let mut mcp = Mcp::started_by(run_by_claude(&manifest, folder.path(), Some(true)), "2025-06-18");
+    let (added, _) = mcp.tool("add_task", json!({ "text": "call the bank" }));
+    assert_eq!(added["affected"]["tasks"].as_array().map(Vec::len), Some(1), "{added}");
+}
+
+#[test]
+fn an_extension_that_carries_lum_runs_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = folder.path().join("other");
+    std::fs::write(&other, "the other system's").unwrap();
+    let lum = std::ffi::OsStr::new(env!("CARGO_BIN_EXE_lum"));
+    let (macos, windows) = if cfg!(windows) { (other.as_os_str(), lum) } else { (lum, other.as_os_str()) };
+    let (manifest, unpacked) = extension(&["--macos".as_ref(), macos, "--windows".as_ref(), windows]);
+    assert_eq!(manifest["compatibility"]["platforms"], json!(["darwin", "win32"]));
+    let command = run_by_claude(&manifest, unpacked.path(), None);
+    assert!(std::path::Path::new(command.get_program()).starts_with(unpacked.path()), "{command:?}");
+    assert!(Mcp::started_by(command, "2025-06-18").tools().contains(&"list_tasks".to_owned()));
 }

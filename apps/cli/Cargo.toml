@@ -52,6 +52,8 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System
 
 [dev-dependencies]
 tempfile.workspace = true
+# Unpacking a Claude Desktop extension, as Claude Desktop does.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # `lum mcp --listen`'s tests: a real client, and requests a client would not make.
 rmcp = { version = "3.6", features = ["client", "transport-streamable-http-client-reqwest"] }
 reqwest = { version = "0.13", default-features = false }

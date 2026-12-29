@@ -297,6 +297,10 @@ pub struct ShellWords {
     pub policy_off: String,
     /// Why not: the desktop did not allow it.
     pub not_allowed: String,
+    /// Once Claude Desktop is given Lumenna to add: it is opening, and asks first.
+    pub claude_desktop_opening: String,
+    /// When nothing took it: Claude Desktop may not be here.
+    pub claude_desktop_unopened: String,
 
     // A browser's.
     /// What a tab adds to the reminders setting's hint: they come only while it is open.
@@ -1001,6 +1005,8 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
             .to_owned(),
         policy_off: "your organisation's policy turns it off".to_owned(),
         not_allowed: "it was not allowed".to_owned(),
+        claude_desktop_opening: lumenna_records::claude_desktop::opening(),
+        claude_desktop_unopened: lumenna_records::claude_desktop::unopened(this_device),
 
         reminders_while_open: core::reminders_while_open(),
         storage_may_be_cleared: core::storage_may_be_cleared(),

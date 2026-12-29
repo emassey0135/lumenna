@@ -116,7 +116,8 @@ impl crux_core::capability::Operation for Opening {
 }
 
 /// What a shell can do that the core cannot know, said once as it starts (`Event::Abilities`), so
-/// the core lists only what applies there. A shell that never says can do all of it.
+/// the core lists only what applies there. A shell that never says can do all of it but add Lumenna
+/// to Claude Desktop, which only one that comes with `lum` can.
 #[boltffi::data]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Abilities {
@@ -138,11 +139,15 @@ pub struct Abilities {
     pub links: bool,
     /// The maps it opens a place in.
     pub maps: Maps,
+    /// Whether it adds Lumenna to Claude Desktop (Add to Claude Desktop), as one that comes with a
+    /// `lum` for Claude Desktop to run does: the Mac's direct download and Windows.
+    #[serde(default)]
+    pub claude_desktop: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false }
     }
 }
 
@@ -276,6 +281,7 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
             page.buttons.retain(|button| match button.id.as_str() {
                 "back-up" => abilities.files || abilities.backup_folder,
                 "restore-backup" | "import" => abilities.files,
+                lumenna_records::claude_desktop::BUTTON => abilities.claude_desktop,
                 _ => true,
             });
             if background == Some(BackgroundKind::ReaderSync) && page.keys.iter().any(|key| key == BACKGROUND) {

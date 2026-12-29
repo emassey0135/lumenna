@@ -105,6 +105,32 @@ extension SettingsModel {
         settings.first { $0.key == "background" }
     }
 
+    // MARK: - Claude Desktop
+
+    #if !APP_STORE
+    /// Hands Claude Desktop the extension that runs this app's `lum`, which it asks before adding. To
+    /// Claude Desktop by name: other apps say they open any file at all.
+    func addToClaudeDesktop() {
+        let file: URL
+        do {
+            file = URL(fileURLWithPath: try LumennaApp.claudeDesktopExtension())
+        } catch {
+            failure = error.sentence
+            return
+        }
+        let unopened = Wording.claudeDesktopUnopened
+        guard let claude = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") else {
+            failure = unopened
+            return
+        }
+        NSWorkspace.shared.open([file], withApplicationAt: claude, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            DispatchQueue.main.async {
+                if error == nil { Announcer.say(Wording.claudeDesktopOpening) } else { self.failure = unopened }
+            }
+        }
+    }
+    #endif
+
     // MARK: - Files
 
     func chooseBackupFolder() {
@@ -199,6 +225,11 @@ struct GeneralSettings: View {
                 Text(Wording.macHotkeysCaption)
                     .font(.footnote).foregroundStyle(Color.quietLabel)
             }
+            #if !APP_STORE
+            if let buttons = model.page("general")?.buttons, !buttons.isEmpty {
+                Section { PageButtons(model: model, buttons: buttons) }
+            }
+            #endif
         }
         .modifier(SettingsPage(model: model))
     }

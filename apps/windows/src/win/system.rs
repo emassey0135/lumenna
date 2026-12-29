@@ -14,8 +14,9 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog,
-    IFileOpenDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, ShellExecuteW,
+    ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
+    FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog,
+    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
@@ -168,6 +169,31 @@ pub fn open_outside(address: &str) -> bool {
     let done = unsafe { ShellExecuteW(None, w!("open"), &address, None, None, SW_SHOWNORMAL) };
     // Its answer is a handle in name alone: more than 32 is done.
     done.0 as usize > 32
+}
+
+/// Opens `file` with Claude Desktop: whether it is here. By its program, since it registers no file
+/// type: its package's alias, in the folder of that package's alone, or the installed one's, which is
+/// what opens its `claude:` links.
+pub fn open_with_claude_desktop(file: &str) -> bool {
+    let alias = std::env::var_os("LOCALAPPDATA")
+        .map(|local| Path::new(&local).join(r"Microsoft\WindowsApps\Claude_pzs8sxrjxfjjc\claude-desktop.exe"))
+        // A link only Windows reads, so not `exists`, which follows it.
+        .filter(|alias| alias.symlink_metadata().is_ok());
+    let Some(program) = alias.or_else(|| opens_links(w!("claude"))) else { return false };
+    let (program, file) = (HSTRING::from(program.as_path()), HSTRING::from(format!("\"{file}\"")));
+    let done = unsafe { ShellExecuteW(None, w!("open"), &program, &file, None, SW_SHOWNORMAL) };
+    done.0 as usize > 32
+}
+
+/// The program that opens links of `scheme`, if one does.
+fn opens_links(scheme: PCWSTR) -> Option<PathBuf> {
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    let found = unsafe {
+        AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme, w!("open"), Some(PWSTR(path.as_mut_ptr())), &mut length)
+    };
+    // Its length counts the null at its end.
+    found.is_ok().then(|| PathBuf::from(String::from_utf16_lossy(&path[..(length as usize).saturating_sub(1)])))
 }
 
 /// Asks for a folder: where backups go.

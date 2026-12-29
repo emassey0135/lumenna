@@ -646,10 +646,14 @@ What the App Store edition does differently, and why:
 - **No `lum` inside** (`build-core.sh` builds none and Put lum in the app skips): a sandboxed
   `lum` could open nothing named to it, nor be put on the path by the app. Whoever wants `lum`
   installs it apart and pairs it with the app as another device. So nothing that offers it
-  either: no "Add to Claude Desktop" (it writes another app's settings, which the sandbox
-  forbids), and no Sparkle, since the store updates the app. Neither is in the app yet; when
-  they come they go under `#if !APP_STORE`, left out rather than replaced, so nothing needs words
-  in their place.
+  either: no Add to Claude Desktop, whose extension runs the `lum` inside
+  (`Abilities.claudeDesktop` is false), and no Sparkle, since the store updates the app. What is
+  the direct download's alone goes under `#if !APP_STORE`, left out rather than replaced, so
+  nothing needs words in its place.
+- **Add to Claude Desktop** (`SettingsModel.addToClaudeDesktop`, on General) hands the extension to
+  Claude Desktop by its bundle identifier, not to whatever opens the file: some editors say they open
+  any. The core refuses while macOS runs the app from its download (App Translocation), a path
+  gone once the app quits.
 - **A backup folder the person picks is kept as a security-scoped bookmark**
   (`Shared/BackupFolder.swift`, `files.bookmarks.app-scope`; the iPhone and iPad keep theirs the
   same way), taken up again before the first backup: the picker's choice lasts only until the app

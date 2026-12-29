@@ -514,6 +514,21 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "value == 0"), evaluatedWith: toggle)], timeout: 5), .completed, "\(toggle.value ?? "")")
     }
 
+    /// Add to Claude Desktop is on General in the direct download, and where Claude Desktop is not
+    /// installed, as on a test machine, says so and where it is had.
+    func testAddingToClaudeDesktopSaysWhereItIsNotInstalled() throws {
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        try XCTSkipIf(NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") != nil, "it would open")
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.toolbars.buttons["General"].click()
+        let add = settings.buttons["Add to Claude Desktop"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), settings.debugDescription)
+        add.click()
+        XCTAssertTrue(text(containing: "claude.ai/download", in: settings).waitForExistence(timeout: 5), settings.debugDescription)
+    }
+
     /// The filter completes on Down, never by itself: the list opens, and choosing from it fills
     /// the field.
     func testTheFilterCompletesOnDownFromAListAndNeverByItself() throws {

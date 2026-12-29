@@ -547,6 +547,11 @@ impl Page {
             "back-up" => app.back_up(),
             "restore-backup" => import(sheet(page), &super::words().files.restore, &backups()),
             "import" => import(sheet(page), &super::words().files.import, &importable()),
+            "claude-desktop" => match lumenna_ffi::rpc::claude_desktop_extension() {
+                Ok(file) if system::open_with_claude_desktop(&file) => say(page, &super::words().claude_desktop_opening),
+                Ok(_) => prompts::fail(sheet(page), &super::words().claude_desktop_unopened),
+                Err(error) => prompts::fail(sheet(page), &super::core::sentence(&error)),
+            },
             _ => {}
         }
     }

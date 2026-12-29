@@ -77,7 +77,8 @@ real profile.
   (`records::assistant`, its schema and annotations built from it), run through
   `Lumenna::assist` as Siri's and Gemini's are, and answers with its record in the envelope
   `--json` writes; a refusal is a tool error in the core's words. A tool is added there, not here. Read-only unless
-  `--writes`, set where the person configures the client. Resources: today, every open task,
+  `--writes`, or `LUMENNA_MCP_WRITES` holding `true` or `1` and nothing else, set where the person
+  configures the client. Resources: today, every open task,
   the blocks, and templates for a day, a task and a filter (`lumenna://tasks/{query}`,
   escaped). Identifiers, never row numbers. Delete from Trash is not offered (trash and undo
   are); erasing permanently is (`erase_task_permanently`, `erase_everything_deleted`), and
@@ -89,6 +90,11 @@ real profile.
   year's document not loaded here, which the heads alone miss), and only then are the
   subscribed resources read again. Tests drive the real server over stdio
   (`tests/mcp.rs`), another `lum` writing beside it.
+- **`lum mcp bundle [FILE]` writes a Claude Desktop extension** (`lumenna_host::claude_desktop`) that
+  runs this `lum`, or, with `--macos` and `--windows`, carries those two, as `release.yml` makes it.
+  It opens no store. The tests unpack one and start the server from its manifest as Claude Desktop
+  does, where an override's `env` takes the place of the whole, so a `platform_overrides` gives a
+  command alone.
 - **`lum mcp --listen [ADDR]` serves Streamable HTTP at `/mcp`** (127.0.0.1:7341 by default),
   each session a `Server::fresh`: on loopback with no token, rmcp's check answering only a
   loopback `Host` (no rebound name, no tunnel); off loopback, with `--writes` (loopback is every

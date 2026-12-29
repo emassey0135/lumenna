@@ -431,7 +431,8 @@ pub(crate) enum Command {
     Mcp {
         #[command(subcommand)]
         command: Option<McpCommand>,
-        /// Offer the tools that change the store, as well as those that read it.
+        /// Offer the tools that change the store, as well as those that read it. So does
+        /// LUMENNA_MCP_WRITES=true, for a client that can set a variable but not add a flag.
         #[arg(long)]
         writes: bool,
         /// Serve over HTTP instead, at http://ADDR/mcp (127.0.0.1:7341 when no address is
@@ -497,6 +498,22 @@ pub(crate) enum McpCommand {
         /// Replace it, so a client given the old one is refused.
         #[arg(long)]
         new: bool,
+    },
+    /// Make a Claude Desktop extension, a file that adds Lumenna to Claude Desktop once opened with it.
+    ///
+    /// It runs this lum, on your usual profile, and reads alone until you turn on its Allow changes
+    /// setting. With --macos and --windows it carries those programs instead, for a computer with
+    /// no lum.
+    Bundle {
+        /// Where to write it.
+        #[arg(value_name = "FILE", default_value = lumenna_host::claude_desktop::FILE)]
+        file: PathBuf,
+        /// The lum for macOS to carry, universal.
+        #[arg(long, value_name = "LUM", requires = "windows")]
+        macos: Option<PathBuf>,
+        /// The lum.exe for Windows to carry, x64.
+        #[arg(long, value_name = "LUM", requires = "macos")]
+        windows: Option<PathBuf>,
     },
 }
 
@@ -1380,6 +1397,11 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
         return Ok(());
     }
 
+    // It reads no store, so it opens none.
+    if let Command::Mcp { command: Some(McpCommand::Bundle { file, macos, windows }), .. } = &cli.command {
+        return mcp::bundle(file, macos.as_deref().zip(windows.as_deref()));
+    }
+
     let profile = Profile::open(cli.profile.as_deref())?;
     if matches!(cli.command, Command::Rpc) {
         return network::serve_rpc(&profile);
@@ -1390,9 +1412,10 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
                 println!("{}", mcp::token(&profile, *new)?);
                 Ok(())
             }
+            Some(McpCommand::Bundle { .. }) => unreachable!("made above, with no store"),
             None => {
                 let listen = listen.clone().map(|address| mcp::Listen { address, require_token: *require_token });
-                mcp::serve(&profile, *writes, listen)
+                mcp::serve(&profile, *writes || mcp::writes_allowed(), listen)
             }
         };
     }

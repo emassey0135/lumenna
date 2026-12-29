@@ -4,8 +4,8 @@
 //! Each tool calls one `Lumenna` method and answers with its record in the envelope `lum
 //! --json` and `lum rpc` write (`rpc::api::Response`), its `announcement` the core's own
 //! sentence, so a model reads what a person would hear. Nothing here decides anything. The
-//! tools that change the store are offered only with `--writes`, which the person sets in the
-//! client's own configuration, where they choose what an assistant may do. Records are
+//! tools that change the store are offered only with `--writes` (or `LUMENNA_MCP_WRITES`), which
+//! the person sets in the client's own configuration, where they choose what an assistant may do. Records are
 //! addressed by identifier (a whole UUID or a prefix of one), never by row number.
 //!
 //! With `--listen` it is Streamable HTTP instead, for a client that cannot start `lum` itself:
@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,6 +28,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 
+use lumenna_host::claude_desktop::{self, Runs};
 use lumenna_host::rpc::api::{Outcome, Response};
 use lumenna_host::Lumenna;
 use lumenna_records::assistant::AssistantOperation;
@@ -74,6 +75,24 @@ pub(crate) fn serve(profile: &Profile, writes: bool, listen: Option<Listen>) -> 
         running.waiting().await.map_err(|e| CliError::Message(e.to_string()))?;
         Ok(())
     })
+}
+
+/// Whether the environment allows changes, as a Claude Desktop extension's Allow changes does.
+pub(crate) fn writes_allowed() -> bool {
+    claude_desktop::allows_changes(std::env::var(claude_desktop::WRITES).ok().as_deref())
+}
+
+/// Writes a Claude Desktop extension to `file`: one that runs this `lum`, or carries the two given,
+/// macOS's and Windows'.
+pub(crate) fn bundle(file: &Path, carried: Option<(&Path, &Path)>) -> crate::error::Result<()> {
+    let read = |lum: &Path| std::fs::read(lum).map_err(|e| CliError::Message(format!("cannot read {}: {e}", lum.display())));
+    let runs = match carried {
+        Some((macos, windows)) => Runs::Carried { macos: read(macos)?, windows: read(windows)? },
+        None => Runs::Installed(claude_desktop::installed_lum()?),
+    };
+    claude_desktop::write(file, &runs)?;
+    println!("Made {}. Open it with Claude Desktop to add Lumenna.", file.display());
+    Ok(())
 }
 
 /// Where this device's token is kept: in the profile, beside the store, never synced.
