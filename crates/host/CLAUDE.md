@@ -10,8 +10,9 @@ What this device signs in with (`accounts`, the `sync` feature): a token, a priv
 sign-in. No import and no calendar keeps one of its own, or asks a service without
 `account_access`, which renews a sign-in about to run out.
 
-- **They are this device's alone**: local values of the store (`account:<id>`), so never synced,
-  exported or backed up, each sealed under one key kept apart from the file.
+- **They are never in a document, an export or a backup**: local values of the store
+  (`account:<id>`), each sealed under one key kept apart from the file. Handing one to another of the
+  person's devices is still to be built (ROADMAP, 2): over the connection, never through a document.
 - **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:
   Apple's, Windows' Credential Manager, the Secret Service), the app's
   (`keep_accounts_with`, for Android's Keystore and a browser, which only the app's own language

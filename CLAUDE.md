@@ -117,8 +117,10 @@ crosses the FFI.
   record whose source is only read refuses the person's change to what the source sets, in the
   core's words, and offers no action that would make one; everything else about it is theirs. No
   import or calendar writes records of its own.
-- **What a device signs in with is kept in one place** (`lumenna_host::accounts`): this device's
-  alone, never synced, exported or backed up, and sealed under a key the platform's keychain holds.
+- **What a device signs in with is kept in one place** (`lumenna_host::accounts`), sealed under a key
+  the platform's keychain holds: never in a document, whose history is for good, nor in an export or
+  a backup. Another of the person's devices has one only by being handed it, device to device, where
+  the person chose that (not built yet: ROADMAP, 2).
   No import, calendar or tool keeps a token of its own.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those

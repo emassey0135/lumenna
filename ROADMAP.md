@@ -66,7 +66,21 @@ the Apple apps meanwhile.
     browser is `Turn::opening` with a way back: ASWebAuthenticationSession on the Apple apps, a
     Custom Tab and an intent on Android, a loopback address on the desktops and the BTSpeak, the
     page itself on the web; a code typed on another device (`WithCode`) on a watch and the braille
-    readers.
+    readers, where the service allows it. Google does not for calendars (its device flow admits
+    sign-in, Drive's own files and YouTube alone), so there one is handed over:
+  - **A sign-in handed to the person's other devices** (decided 2026-12-29), with the same first
+    import. After signing in, and from the accounts page later, the person chooses which of their
+    devices may use it too: a server with no screen, a watch, a braille reader. What is fetched syncs
+    anyway, so this is for fetching while the device signed in is asleep.
+    - **Device to device, over the connection they sync on, never in a document**: Automerge's
+      history is for good, so a sign-in there would outlive its removal. Each device seals its own
+      copy (`accounts`). It waits until both are awake, and says so.
+    - **Renewed by each on its own**, for services that leave the older one good: Microsoft says it
+      does, and Google's answer to a renewal shows no new one; try both. A service that takes the
+      old one back is signed in to on each device.
+    - **Unpairing cannot take one back**: removing a device that has one says to end Lumenna's access
+      with the service and sign in again, and names which.
+    - A browser is handed one only if chosen by itself, being the least safe place to keep it.
   In this order (decided 2026-12-29), what most people come from first:
   - **Todoist**, through its public API (v1, the one that is left) and a personal API token the
     person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1); its
@@ -140,7 +154,7 @@ the Apple apps meanwhile.
     `external::holds`, the block form says where the block comes from, and what only a source
     can do is worked out: ending a one-off meeting early (its length is the source's, though a
     repeating one's day is the person's), and marking done a repeating task whose date is.
-  - CalDAV, Google and Exchange accounts, each device signing in itself. Google Calendar's API is
+  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others (2). Google Calendar's API is
     open to any project, but its scopes are sensitive: an app used by the public needs Google's
     OAuth verification (no paid audit), and an unverified one is limited to 100 people and warns
     them.
@@ -425,6 +439,9 @@ state in, and is paid for by the hour while it is built, by the month once the b
   attestation chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the
   account key only after its attestation checks. Someone who wants nothing in the cloud that can
   read their tasks uses the store and no enclave.
+- **Sign-ins are handed to it as to any device** (2), each only where the person chooses it and only
+  after their app has checked the attestation, so that calendars are fetched with none of their
+  devices awake. They are kept as the person's key is, and lost with it.
 - **To work out, since people share it**: the hardware keeps the operator and the host out, and
   only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
   want a process of their own; and how a person's key comes back after a restart or a new build,
@@ -542,7 +559,7 @@ the encrypted store's public address for being told of changes (5).
   of Lumenna's would: the tasks assigned to the person come in and are planned into blocks, and
   that one is done goes back, nothing else (decided 2026-12-28). Lumenna's own fields (estimate,
   sittings, energy) stay Lumenna's. Each through its own API and the
-  person's own sign-in (OAuth, or a token where the tool gives one), from the device that
+  person's own sign-in (OAuth, or a token where the tool gives one), from a device that
   holds the sign-in; a record keyed by the tool's identifier, so devices agree. **A shared Todoist
   project** is the same: the tasks assigned to the person come in, and that one is done goes back.
 
