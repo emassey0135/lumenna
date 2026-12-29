@@ -65,12 +65,10 @@ the Apple apps meanwhile.
     of a repeat looks like in it).
   - **Files the apps themselves made, to check the readers against** (`crates/import`), which were
     written from what is published of each: Todoist's backup above; OmniFocus' CSV (what its rows call a folder,
-    a project's status, a repeat); TickTick's (a checklist's marks, the last day of several); and
-    VantagePM's, whose header nobody has published: its columns match only where they have a usual
+    a project's status, a repeat); TickTick's (a checklist's marks, the last day of several);
+    Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
+    is); and VantagePM's, whose header nobody has published: its columns match only where they have a usual
     name, and are asked about otherwise.
-  - **Google Tasks**, from the JSON Google Takeout gives: lists to projects, notes, due dates,
-    subtasks and what is done. It leaves out how a task repeats, which the import says. Not its API,
-    whose sign-in Google would have to verify.
   - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
     annotations into notes, its user-defined attributes to custom fields.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4

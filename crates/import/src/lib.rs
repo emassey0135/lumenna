@@ -14,6 +14,7 @@
 
 mod columns;
 mod found;
+mod google;
 mod omnifocus;
 mod place;
 mod table;
@@ -79,7 +80,7 @@ pub enum Read {
 /// If it is of a kind known here and cannot be read, is far too big, or an answer names no column or
 /// field.
 pub fn read(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
-    let read = if zip::is_zip(bytes) { packed(bytes, clock)? } else { one(name, bytes, clock, answers)? };
+    let read = if zip::is_zip(bytes) { packed(bytes, clock, answers)? } else { one(name, bytes, clock, answers)? };
     match read {
         Read::Found(found) if found.tasks.len() > MOST_TASKS => {
             Err(Refusal::new(format!("it holds {} tasks, more than the {MOST_TASKS} Lumenna takes in at once", found.tasks.len())))
@@ -109,7 +110,7 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     }
     let Some((text, guessed)) = table::text_of(bytes) else { return Ok(Read::Unknown) };
     if text.trim_start().starts_with(['{', '[']) {
-        return Ok(Read::Unknown);
+        return Ok(json(&text, clock));
     }
     let known = |row: &[String]| todoist::is_header(row) || omnifocus::is_header(row) || ticktick::is_header(row) || columns::is_header(row);
     let table = match Table::read(&text, known) {
@@ -139,14 +140,33 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     Ok(Read::Found(Box::new(found)))
 }
 
-/// Reads a ZIP: Todoist's backup, a CSV for each project.
-fn packed(bytes: &[u8], clock: &Clock) -> Result<Read, Refusal> {
+/// Reads JSON: Google's tasks.
+fn json(text: &str, clock: &Clock) -> Read {
+    let Ok(json) = serde_json::from_str(text) else { return Read::Unknown };
+    match google::lists(&json) {
+        Some(lists) => Read::Found(Box::new(google::read(&lists, clock))),
+        None => Read::Unknown,
+    }
+}
+
+/// Reads a ZIP: Todoist's backup, a CSV for each project; what Google Takeout packs, whatever else is
+/// in it; or any other file, packed by itself.
+fn packed(bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Read, Refusal> {
     let mut zip = zip::Zip::open(bytes)?;
+    // What a Mac puts beside each file it packs.
+    zip.entries.retain(|entry| !entry.path.starts_with("__MACOSX/") && !entry.path.ends_with(".DS_Store"));
+    if let [only] = &zip.entries[..] {
+        let path = only.path.clone();
+        return one(&path, &zip.read(0)?, clock, answers);
+    }
+    if let Some(at) = zip.entries.iter().position(|entry| entry.path == "Tasks.json" || entry.path.ends_with("/Tasks.json")) {
+        let path = zip.entries[at].path.clone();
+        return one(&path, &zip.read(at)?, clock, answers);
+    }
     let mut tables = Vec::new();
     for at in 0..zip.entries.len() {
         let path = zip.entries[at].path.clone();
-        // What a Mac puts beside each file it packs.
-        if !path.to_lowercase().ends_with(".csv") || path.starts_with("__MACOSX/") {
+        if !path.to_lowercase().ends_with(".csv") {
             continue;
         }
         let held = zip.read(at)?;

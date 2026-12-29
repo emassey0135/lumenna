@@ -13,6 +13,7 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 jiff.workspace = true
 lumenna-core.workspace = true
 lumenna-parse.workspace = true
+serde_json.workspace = true
 uuid.workspace = true
 
 # In the browser, the clock comes from JavaScript.

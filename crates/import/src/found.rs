@@ -18,6 +18,8 @@ pub enum System {
     OmniFocus,
     /// TickTick's backup, a CSV.
     TickTick,
+    /// Google Tasks, as Google Takeout writes them.
+    GoogleTasks,
     /// A CSV of no known app's, its columns matched by their names or by the person.
     Csv,
 }
@@ -30,6 +32,7 @@ impl System {
             Self::Todoist => Some("Todoist"),
             Self::OmniFocus => Some("OmniFocus"),
             Self::TickTick => Some("TickTick"),
+            Self::GoogleTasks => Some("Google Tasks"),
             Self::Csv => None,
         }
     }
@@ -40,6 +43,7 @@ impl System {
         match self {
             Self::Todoist => Some("Todoist leaves completed tasks out of the file"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
+            Self::GoogleTasks => Some("Google leaves how a task repeats out of the file"),
             Self::TickTick | Self::Csv => None,
         }
     }
@@ -51,6 +55,7 @@ impl System {
             Self::Todoist => "todoist",
             Self::OmniFocus => "omnifocus",
             Self::TickTick => "ticktick",
+            Self::GoogleTasks => "google-tasks",
             Self::Csv => "csv",
         }
     }
@@ -196,6 +201,8 @@ pub enum Odd {
     StartTime,
     /// A reminder.
     Reminder,
+    /// A task deleted there.
+    Deleted,
     /// A note, which is no task.
     Note,
     /// Not of a task, but of the file: its letters are in an old encoding it does not name.
@@ -217,6 +224,7 @@ impl Odd {
             Self::AboutProject => said("left out 1 note on a project or a section, which has none here", "left out {} notes on projects or sections, which have none here"),
             Self::StartTime => said("1 task starts at a time of day, of which only the day was kept", "{} tasks start at a time of day, of which only the day was kept"),
             Self::Reminder => said("left out the reminders of 1 task", "left out the reminders of {} tasks"),
+            Self::Deleted => said("left out 1 task deleted there", "left out {} tasks deleted there"),
             Self::Letters => "the file does not say how its letters are written, and was read as Windows writes them: check any with accents".to_owned(),
             Self::Note => said("1 note came in as a task for someday", "{} notes came in as tasks for someday"),
         }

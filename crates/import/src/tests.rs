@@ -344,3 +344,59 @@ fn a_file_no_app_is_known_to_write_is_no_table_unless_it_is_called_one() {
     }
     assert!(matches!(read("download", b"Title,Due Date\nCall,\n", &clock(), &[]), Ok(Read::Found(_))));
 }
+
+/// As Takeout writes it, a list's `kind` said twice among it.
+const GOOGLE: &str = r#"{
+  "kind": "tasks#taskLists",
+  "items": [
+    { "kind": "tasks#taskList", "id": "L1", "title": "My Tasks", "kind": "tasks#tasks", "items": [
+      { "kind": "tasks#task", "id": "T3", "title": "Book", "position": "00000000000000000002", "parent": "T1", "status": "completed",
+        "completed": "2026-12-20T15:00:00.000Z", "created": "2026-12-01T10:00:00Z" },
+      { "kind": "tasks#task", "id": "T2", "title": "Second", "position": "00000000000000000002", "status": "needsAction", "due": "2027-01-15T05:00:00Z", "starred": true,
+        "links": [{ "type": "email", "description": "A mail", "link": "https://mail.google.com/x" }] },
+      { "kind": "tasks#task", "id": "T1", "title": "Trip", "position": "00000000000000000001", "notes": "By train", "status": "needsAction", "due": "2027-01-14T00:00:00Z" },
+      { "kind": "tasks#task", "id": "T4", "title": "Gone", "status": "needsAction", "deleted": true },
+      { "kind": "tasks#task", "id": "T5", "title": "", "status": "needsAction" }
+    ] },
+    { "kind": "tasks#taskList", "id": "L2", "title": "Work", "items": [
+      { "kind": "tasks#task", "id": "T6", "title": "Meet", "status": "needsAction", "due": "2027-01-15T00:00:00Z",
+        "scheduled_time": [{ "current": true, "start": "2027-01-15T19:30:00Z" }] }
+    ] },
+    { "kind": "tasks#taskList", "id": "L3", "title": "Empty" }
+  ]
+}"#;
+
+#[test]
+fn google_takeout_s_lists_are_projects_with_their_tasks_in_order() {
+    let found = found("Tasks.json", GOOGLE.as_bytes());
+    let placed = placed(&found, &empty());
+    assert_eq!(
+        lines(&with(empty(), &placed)),
+        [
+            "My Tasks: Trip | due 2027-01-14 | notes \"By train\"",
+            "My Tasks/Trip: Book | done",
+            "My Tasks: Second | @Starred | due 2027-01-15 | notes \"A mail https://mail.google.com/x\"",
+            "Work: Meet | due 2027-01-15 14:30",
+        ]
+    );
+    assert_eq!(placed.projects.iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["My Tasks", "Work", "Empty"]);
+    assert_eq!((placed.blank, &found.odd), (1, &BTreeMap::from([(Odd::Deleted, 1)])));
+    assert!(found.system.leaves_out().unwrap().contains("repeats"));
+}
+
+#[test]
+fn a_task_renamed_or_moved_in_google_is_the_one_imported_before() {
+    let store = with(empty(), &placed(&found("Tasks.json", GOOGLE.as_bytes()), &empty()));
+    let changed = GOOGLE.replace("\"Trip\"", "\"The trip\"").replace("\"My Tasks\"", "\"Mine\"");
+    let again = placed(&found("Tasks (1).json", changed.as_bytes()), &store);
+    assert_eq!((again.projects.len(), again.tasks.len(), again.here), (0, 0, 4));
+}
+
+#[test]
+fn takeout_s_zip_is_read_for_its_tasks_whatever_else_it_holds() {
+    let zip = zip::tests::zipped(&[("Takeout/archive_browser.html", b"<html>"), ("Takeout/Tasks/Tasks.json", GOOGLE.as_bytes()), ("Takeout/Keep/a.csv", b"\"")]);
+    assert_eq!(found("takeout.zip", &zip).tasks.len(), 5);
+    // And any file packed by itself is that file.
+    let zip = zip::tests::zipped(&[("__MACOSX/._Garden.csv", b"\0"), ("Garden.csv", b"Task,Done\nDig,no\n")]);
+    assert_eq!(imported("x.zip", &zip), ["Garden: Dig"]);
+}
