@@ -313,8 +313,14 @@ fn is_false(value: &bool) -> bool {
 #[derive(Serialize, Deserialize)]
 struct ExternalOut {
     provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    source: String,
     external_id: String,
     read_only: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    said: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    gone: bool,
     last_synced: String,
 }
 
@@ -322,8 +328,11 @@ impl From<&ExternalRef> for ExternalOut {
     fn from(e: &ExternalRef) -> Self {
         Self {
             provider: e.provider.word().to_owned(),
+            source: e.source.clone(),
             external_id: e.external_id.clone(),
             read_only: e.read_only,
+            said: e.said.clone(),
+            gone: e.gone,
             last_synced: e.last_synced.to_string(),
         }
     }
@@ -333,8 +342,11 @@ impl ExternalOut {
     fn into_model(self, record: &str) -> Result<ExternalRef> {
         Ok(ExternalRef {
             provider: ExternalProvider::read(Some(&self.provider)),
+            source: self.source,
             external_id: self.external_id,
             read_only: self.read_only,
+            said: self.said,
+            gone: self.gone,
             last_synced: field(record, "timestamp", &self.last_synced)?,
         })
     }

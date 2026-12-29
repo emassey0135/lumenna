@@ -185,10 +185,11 @@ impl<'a, D: ReadDoc> Reader<'a, D> {
         self.string(key)?.parse().ok()
     }
 
-    /// Text, character-merged. Absent or wrong-typed reads as empty.
+    /// Text whose edits merge, or one value in its place. Absent or wrong-typed reads as empty.
     pub(crate) fn text(&self, key: &str) -> String {
         self.object(key, ObjType::Text)
             .and_then(|obj| self.doc.text(&obj).ok())
+            .or_else(|| self.string(key))
             .unwrap_or_default()
     }
 

@@ -48,8 +48,11 @@ fn full_task(project: ProjectId) -> Task {
     task.deadline = Some(date(2026, 9, 11));
     task.external = Some(ExternalRef {
         provider: ExternalProvider::CalDav,
+        source: "work".to_owned(),
         external_id: "abc-123".to_owned(),
         read_only: false,
+        said: [("title".to_owned(), "0123456789abcdef".to_owned())].into(),
+        gone: true,
         last_synced: now(),
     });
     task.created_at = now();

@@ -1233,6 +1233,7 @@ impl Store {
         self.generation = Some(generation.to_owned());
         self.persisted = saved.iter().map(|(id, heads, _)| (*id, heads.clone())).collect();
         self.docs = std::mem::take(docs);
+        self.docs.note_devices();
         self.hydrated.clear();
         self.postponed = crate::postponed::Postponed::default();
         self.tallied.clear();
@@ -1278,8 +1279,13 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// If the edit cannot be applied, or it or the history cannot be written; nothing is then.
+    /// If the edit cannot be applied, or it or the history cannot be written; nothing is then. Nor is
+    /// anything where it changes what a source that is only read says
+    /// ([`lumenna_core::external::refused`]).
     pub fn apply_recorded(&mut self, edit: &lumenna_core::edit::Edit) -> Result<()> {
+        if let Some(refused) = lumenna_core::external::refused(edit, |id| self.docs.series(id)) {
+            return Err(refused.into());
+        }
         // What it removes outright, as it stands, before it goes: its undo writes it back.
         let removed = self.docs.removed_by(edit);
         self.record(edit, removed)
@@ -1364,6 +1370,31 @@ impl Store {
             }
         }
         Err(StoreError::Busy)
+    }
+
+    /// Brings in what a source holds ([`lumenna_core::external`]), and says what that changed. It is
+    /// nothing the person did, so it is not in the undo history.
+    ///
+    /// # Errors
+    ///
+    /// If the documents cannot be read or written.
+    pub fn take_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> Result<lumenna_core::edit::Edit> {
+        // A block is found whichever year it was last in.
+        self.load_all_years()?;
+        let (snapshot, _) = self.snapshot();
+        let erased = crate::generation::erased(&self.docs);
+        let erased: std::collections::BTreeSet<&str> = erased.iter().filter_map(|name| Some(name.split_once('/')?.1)).collect();
+        let mut purged = std::collections::BTreeSet::new();
+        for id in lumenna_core::external::missing(&snapshot, fetched) {
+            if erased.contains(id.to_string().as_str()) || self.docs.once_had(&id) {
+                purged.insert(id);
+            }
+        }
+        let edit = lumenna_core::external::take_in(&snapshot, fetched, &purged, now);
+        if !edit.is_empty() {
+            self.apply(&edit)?;
+        }
+        Ok(edit)
     }
 
     /// Applies an [`Edit`] and persists it.
@@ -1702,6 +1733,25 @@ mod tests {
     fn erase(store: &mut Store, task: &Task) {
         let edit = purge_task(&store.snapshot().0, task.id).unwrap();
         store.erase(crate::doc::Documents::erased_by(&edit)).unwrap();
+    }
+
+    #[test]
+    fn an_older_device_still_listed_is_written_for_after_the_history_begins_again() {
+        let mut store = Store::open_in_memory().unwrap();
+        let now = lumenna_core::time::now();
+        let older = lumenna_core::model::Device {
+            node_id: lumenna_core::id::NodeId::from_bytes([7; 32]),
+            name: "laptop".to_owned(),
+            platform: "linux".to_owned(),
+            paired_at: now,
+            last_seen: now,
+            schema: lumenna_core::model::TEXTS_BY_WORD - 1,
+        };
+        store.write(|docs| docs.put_device(&older, None)).unwrap();
+        assert!(!store.docs.by_word);
+        let secret = add(&mut store, "secret");
+        erase(&mut store, &secret);
+        assert!(!store.docs.by_word, "that device takes the new history in, and reads notes by character");
     }
 
     fn titles(store: &mut Store) -> Vec<String> {

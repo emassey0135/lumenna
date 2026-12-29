@@ -22,7 +22,7 @@ use crate::error::Result;
 /// where a word would be a whole paragraph.
 ///
 /// **Frozen**: devices adopting one erasure each make the same changes to a text byte for byte
-/// (`Maker::text`, in `doc.rs`). A new rule needs a new tag in `Raw::to_json`, which names the actor
+/// (`Maker::text`, in `doc.rs`), so which words an edit keeps ([`steps`]) is too. A new rule needs a new tag in `Raw::to_json`, which names the actor
 /// those are made under.
 fn begins(text: &str) -> impl Iterator<Item = usize> {
     #[derive(Clone, Copy, PartialEq)]
@@ -140,9 +140,9 @@ enum Step<'a> {
     Put(&'a [&'a str]),
 }
 
-/// The most words compared with each other in search of those kept: past it, what differs is
-/// replaced whole.
-const COMPARED: usize = 250_000;
+/// The most words that may differ and still be told apart from those kept: past it, all between the
+/// first and the last that differ is replaced.
+const DIFFERING: usize = 1000;
 
 /// From `was` to `now`, keeping the longest run of words both have in order.
 fn steps<'a>(was: &'a [&'a str], now: &'a [&'a str]) -> Vec<Step<'a>> {
@@ -150,44 +150,64 @@ fn steps<'a>(was: &'a [&'a str], now: &'a [&'a str]) -> Vec<Step<'a>> {
     let after = was[before..].iter().rev().zip(now[before..].iter().rev()).take_while(|(a, b)| a == b).count();
     let (old, new) = (&was[before..was.len() - after], &now[before..now.len() - after]);
     let mut steps: Vec<Step<'a>> = was[..before].iter().map(|word| Step::Keep(word)).collect();
-    if old.len().saturating_mul(new.len()) > COMPARED {
-        steps.extend(old.iter().map(|word| Step::Take(word)));
-        steps.push(Step::Put(new));
-    } else {
-        // The longest run kept from each pair of places on.
-        let across = new.len() + 1;
-        let mut longest = vec![0_u32; (old.len() + 1) * across];
-        for i in (0..old.len()).rev() {
-            for j in (0..new.len()).rev() {
-                longest[i * across + j] = if old[i] == new[j] {
-                    longest[(i + 1) * across + j + 1] + 1
-                } else {
-                    longest[(i + 1) * across + j].max(longest[i * across + j + 1])
-                };
-            }
+    let (mut i, mut j) = (0, 0);
+    for (kept, there) in kept(old, new).into_iter().map(|(i, j)| (i, Some(j))).chain([(old.len(), None)]) {
+        steps.extend(old[i..kept].iter().map(|word| Step::Take(word)));
+        let put = &new[j..there.unwrap_or(new.len())];
+        if !put.is_empty() {
+            steps.push(Step::Put(put));
         }
-        let (mut i, mut j) = (0, 0);
-        while i < old.len() || j < new.len() {
-            let from = j;
-            while i < old.len() && !(j < new.len() && old[i] == new[j]) && (j == new.len() || longest[(i + 1) * across + j] >= longest[i * across + j + 1]) {
-                steps.push(Step::Take(old[i]));
-                i += 1;
-            }
-            while j < new.len() && !(i < old.len() && old[i] == new[j]) && (i == old.len() || longest[i * across + j + 1] > longest[(i + 1) * across + j]) {
-                j += 1;
-            }
-            if j > from {
-                steps.push(Step::Put(&new[from..j]));
-            }
-            while i < old.len() && j < new.len() && old[i] == new[j] {
-                steps.push(Step::Keep(old[i]));
-                i += 1;
-                j += 1;
-            }
+        if let Some(there) = there {
+            steps.push(Step::Keep(old[kept]));
+            (i, j) = (kept + 1, there + 1);
         }
     }
     steps.extend(was[was.len() - after..].iter().map(|word| Step::Keep(word)));
     steps
+}
+
+/// The words of `old` that `new` keeps, in order, each with where it is in both: Myers' greedy
+/// search, whose cost grows with how much differs and not with how long the texts are.
+fn kept(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
+    // How far into `old` each number of changes reaches, by how many more words of `old` than of
+    // `new` are behind it: from as many fewer as there are changes to as many more.
+    let mut reached: Vec<Vec<usize>> = Vec::new();
+    for changes in 0..=DIFFERING.min(old.len() + new.len()) {
+        let mut row = vec![0; 2 * changes + 1];
+        for lead in (0..=2 * changes).step_by(2) {
+            let (mut x, _) = path(&reached, changes, lead);
+            let y = |x: usize| (x + changes).wrapping_sub(lead);
+            while x < old.len() && y(x) < new.len() && old[x] == new[y(x)] {
+                x += 1;
+            }
+            row[lead] = x;
+            if x == old.len() && y(x) == new.len() {
+                reached.push(row);
+                return back(&reached, lead);
+            }
+        }
+        reached.push(row);
+    }
+    Vec::new()
+}
+
+/// Where in the old words the furthest path with `changes` and `lead` begins, before what it keeps,
+/// and its lead in the row before, which counts from one fewer.
+fn path(reached: &[Vec<usize>], changes: usize, lead: usize) -> (usize, usize) {
+    let Some(last) = changes.checked_sub(1).map(|last| &reached[last]) else { return (0, 0) };
+    if lead == 0 || (lead < 2 * changes && last[lead - 2] < last[lead]) { (last[lead], lead) } else { (last[lead - 2] + 1, lead - 2) }
+}
+
+/// The words kept along the path that ends at `lead` in the last row of `reached`.
+fn back(reached: &[Vec<usize>], mut lead: usize) -> Vec<(usize, usize)> {
+    let mut kept = Vec::new();
+    for changes in (0..reached.len()).rev() {
+        let (from, came) = path(reached, changes, lead);
+        kept.extend((from..reached[changes][lead]).rev().map(|x| (x, x + changes - lead)));
+        lead = came;
+    }
+    kept.reverse();
+    kept
 }
 
 /// `after`, an edit of a text that was `before`, made to one that is `now`: the same everywhere
@@ -264,6 +284,20 @@ mod tests {
         assert!(["Meet at one two.", "Meet at two one."].contains(&one_word.as_str()), "{one_word}");
         let both_add = merged("Call Bob", "Call Bob at five", "Call Bob about May");
         assert!(["Call Bob at five about May", "Call Bob about May at five"].contains(&both_add.as_str()), "{both_add}");
+    }
+
+    #[test]
+    fn a_long_note_edited_at_both_ends_keeps_what_another_device_did_between() {
+        let word = |n: usize| format!("w{n}");
+        let long: Vec<String> = (0..5000).map(word).collect();
+        let with = |changes: &[(usize, &str)]| {
+            let mut says = long.clone();
+            changes.iter().for_each(|(at, new)| says[*at] = (*new).to_owned());
+            says.join(" ")
+        };
+        let both = merged(&long.join(" "), &with(&[(0, "first"), (4999, "last")]), &with(&[(2500, "middle")]));
+        assert!(both == with(&[(0, "first"), (2500, "middle"), (4999, "last")]), "each once, where it was");
+        assert_eq!(merged("a b c", &long.join(" "), "a b c"), long.join(" "), "one put in the place of another whole");
     }
 
     #[test]

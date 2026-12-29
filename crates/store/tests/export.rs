@@ -85,8 +85,11 @@ fn populated() -> Populated {
     parent.kept_put_off = Some(5);
     parent.external = Some(ExternalRef {
         provider: ExternalProvider::CalDav,
+        source: "work".to_owned(),
         external_id: "abc-123".to_owned(),
         read_only: false,
+        said: [("title".to_owned(), "0123456789abcdef".to_owned())].into(),
+        gone: true,
         last_synced: now(),
     });
     parent.created_at = now();

@@ -406,6 +406,7 @@ pub fn expand<'a>(
 
     let unchanged = DayChange::default();
     let days = series.all_day();
+    let held = crate::external::holds(series.external.as_ref(), "start_time");
     // Emptied for the day alone, it is as a series without one.
     let text = |day: &Option<String>, every: &Option<String>| day.as_ref().or(every.as_ref()).filter(|t| !t.is_empty()).cloned();
     let mut occurrences = Vec::with_capacity(dates.len());
@@ -428,7 +429,10 @@ pub fn expand<'a>(
             min_duration_mins: floor_for(series, kind, duration),
             title: change.title.clone().unwrap_or_else(|| series.title.clone()),
             kind,
-            flags: change.flags.unwrap_or(series.flags),
+            flags: {
+                let flags = change.flags.unwrap_or(series.flags);
+                BlockFlags { anchored: flags.anchored || held, ..flags }
+            },
             days,
             location: text(&change.location, &series.location),
             travel_mins: change.travel_mins.or(series.travel_mins).filter(|mins| *mins > 0 && days.is_none()),

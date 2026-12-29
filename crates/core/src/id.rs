@@ -10,6 +10,10 @@
 //! and a v7 UUID carries its 48-bit millisecond timestamp big-endian in the leading bytes,
 //! so bytewise order and time order coincide. Several repairs in [`crate::repair`] rely on
 //! this to pick "the most recently created" deterministically on every replica.
+//!
+//! A record that came from somewhere else is the exception: its identifier is a UUIDv5 worked out
+//! from its source's ([`crate::external`]), so that every device makes the same one, and says
+//! nothing of when. The repairs are still deterministic over them.
 
 use core::fmt;
 use core::str::FromStr;

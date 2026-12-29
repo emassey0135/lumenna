@@ -16,8 +16,7 @@ The order (decided 2026-12-28): what other things rest on first, then what rests
 easier before the harder. A change that reaches every app is made in all of them at once, so
 what touches the same forms and rows is grouped.
 
-1. **Foundations**: what blocks lack, custom fields, records that come from elsewhere,
-   one place for sign-ins, and a store that opens lightly.
+1. **Foundations**: one place for sign-ins.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
@@ -36,12 +35,6 @@ the Apple apps meanwhile.
 
 ## 1. Foundations
 
-- **Records that come from somewhere else**, through `ExternalRef` (EventKit, CalDAV, Exchange, an
-  ICS address), which exists in the model only. What every calendar, import and employer's tool
-  rests on: a record keyed by its source's identifier, so two devices fetching the same thing make
-  one; what the source owns written through `put` against the version last fetched, so the
-  person's own fields are never touched; and read-only enforced on edit, where the source is not
-  written back.
 - **One place for sign-ins, tokens and private addresses**, on each device and never synced: the
   platform's own keychain where it has one. A token a person copies (Todoist), a secret address
   (Canvas), and signing in through the browser (PKCE, for an app that cannot keep a secret) with its
@@ -135,6 +128,11 @@ the Apple apps meanwhile.
     and which needs no API.
   - Subscribed calendars, by their address (holidays, a team's published calendar).
   - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
+  - What a source sets is refused when changed and offered by no action (`core::external`), but
+    the forms still show it as theirs to change: the task and block forms leave out what
+    `external::holds`, the block form says where the block comes from, and what only a source
+    can do is worked out: ending a one-off meeting early (its length is the source's, though a
+    repeating one's day is the person's), and marking done a repeating task whose date is.
   - CalDAV, Google and Exchange accounts, each device signing in itself. Google Calendar's API is
     open to any project, but its scopes are sensitive: an app used by the public needs Google's
     OAuth verification (no paid audit), and an unverified one is limited to 100 people and warns
@@ -152,13 +150,9 @@ the Apple apps meanwhile.
     names a project made the first time it is seen, which the person may rename.
   - Times come in UTC.
 
-  Each record is keyed by its UID (`ExternalRef`), so two devices fetching the feed at once
-  make one task. Canvas owns only what it says (an assignment's title and due date, an event's
-  time), which a fetch updates through `put` with the version last fetched as `before`; the
-  person's own fields (priority, estimate, sittings, notes, energy, labels) are never touched,
-  and an imported event block is read-only. Done is the person's: the feed says nothing of
-  submissions, and a fetch never undoes it. The feed keeps only 30 days back, so an entry gone
-  from the past is left alone, and one gone from the future goes to the trash, never erased.
+  Taken in through `core::external`: Canvas says an assignment's title and due date and an event's
+  whole, and is only read. Done is the person's: the feed says nothing of submissions. The feed
+  keeps only 30 days back, so what is asked for whole (`Fetched::whole`) begins today.
   The address is a secret, kept as a credential and shown only in its own setting. Moodle has
   a calendar export of the same kind; Blackboard and D2L Brightspace are unchecked.
 - **Birthdays and anniversaries** from the platform's own contacts, as a read-only calendar of

@@ -767,7 +767,7 @@ pub fn details_words(sentence: bool) -> DetailsWords {
 
 /// What the details list of `task` besides its form, in order: its state ("open" when nothing
 /// is worth saying), the section it is under, the rule it repeats by when the Repeats field cannot say it, what it waits
-/// for, and its history. A line with nothing to say is left out, but for the state. Labels in
+/// for, where it comes from, and its history. A line with nothing to say is left out, but for the state. Labels in
 /// sentence case where `sentence`.
 #[must_use]
 pub fn details_lines(task: &crate::types::TaskDetail, sentence: bool) -> Vec<DetailsLine> {
@@ -792,6 +792,9 @@ pub fn details_lines(task: &crate::types::TaskDetail, sentence: bool) -> Vec<Det
     }
     if !task.depends.is_empty() {
         lines.push(line("waits", "Waits For", crate::words::listed(&task.depends.iter().map(|d| d.title.clone()).collect::<Vec<_>>())));
+    }
+    if let Some(source) = &task.source {
+        lines.push(line("source", "Comes From", source.clone()));
     }
     if !task.history.is_empty() {
         lines.push(line("history", "History", task.history.join(", ")));

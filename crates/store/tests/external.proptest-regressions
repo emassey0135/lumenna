@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2d5d1a1dca0c33e5a2df7a8cc4487249c092dd0f0c9d9ec60595dfaf40cdcb5b # shrinks to acts = [Fetch(0, 0), Fetch(1, 2), Sync(1, 1), Fetch(0, 2), Fetch(1, 0)]
+cc f80ea699d7a7f1dd5b8445dc2bb26eeb27679efb4648ed249c8620da534d041a # shrinks to acts = [Sync(1, 2), Trash(1), Priority(0, 1), Priority(1, 3), Trash(1), Note(2, 'j'), Erase(2), Sync(0, 0), Sync(2, 0), Sync(0, 2), Priority(1, 2), Fetch(2, 2), Sync(2, 2), Trash(0), Fetch(1, 3), Sync(1, 0), Note(2, 'q')]
+cc 5892cb0d3aa45d11a6fc308d29d868a03bd3a739ab744438c6207bd017c4165a # shrinks to acts = [Fetch(2, 1), Fetch(0, 3), Fetch(0, 0), Erase(1), Sync(0, 1), Priority(0, 1), Note(2, 'a'), Fetch(2, 3), Fetch(0, 3), Priority(2, 4), Sync(2, 0), Fetch(2, 1), Fetch(1, 0), Sync(1, 0), Priority(2, 2), Erase(1), Sync(2, 0), Priority(2, 4), Fetch(2, 0)]
+cc dad76dc28e603e8f834abfa21e2d400350d11eabe2a707f8f378b738ee4a50ff # shrinks to acts = [Fetch(2, 0), Fetch(1, 0), Note(1, 'a'), Erase(2), Erase(0), Sync(1, 2)]

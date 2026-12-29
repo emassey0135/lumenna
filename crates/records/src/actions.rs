@@ -15,6 +15,7 @@
 
 use std::collections::BTreeSet;
 
+use lumenna_core::external;
 use lumenna_core::model::{BlockSeries, Label, Project, SavedFilter, Section, Task};
 use lumenna_core::row::RowId;
 use lumenna_core::snapshot::Snapshot;
@@ -657,13 +658,43 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
         actions.push(a(K::Reminders, "Reminders"));
     }
     actions.push(a(K::Delete, "Move to Trash"));
+    actions.retain(|action| !changes(action.kind).is_some_and(|field| external::holds(task.external.as_ref(), field)));
     actions
+}
+
+/// The field an action of a task's changes, which one whose source sets it does not offer
+/// ([`external::holds`]).
+const fn changes(kind: ActionKind) -> Option<&'static str> {
+    use ActionKind as K;
+    match kind {
+        K::MoveToProject => Some("project_id"),
+        K::MoveToSection => Some("section_id"),
+        K::MakeSubtaskOf | K::MoveToTopLevel => Some("parent_id"),
+        K::WaitFor | K::StopWaiting => Some("depends"),
+        K::TimeZone => Some("due"),
+        _ => None,
+    }
+}
+
+/// Leaves out of a block's actions what its source, only read, sets.
+fn left_to_source(actions: &mut Vec<Action>, series: Option<&BlockSeries>) {
+    if external::holds(series.and_then(|series| series.external.as_ref()), "timezone") {
+        actions.retain(|action| action.kind != ActionKind::TimeZone);
+    }
+}
+
+/// Whether the day `target` names (`<series>@<date>`) is as its block's source has it, so that a
+/// person cannot restore it.
+fn day_is_theirs(snapshot: &Snapshot, target: &str) -> bool {
+    let day = target.split_once('@').and_then(|(series, date)| Some((series.parse().ok()?, date.parse().ok()?)));
+    day.and_then(|day| Some((snapshot.series.get(&day.0)?, snapshot.exceptions.get(&day)?)))
+        .is_some_and(|(series, held)| external::holds_day(series, held))
 }
 
 /// A block's, on its day: tasks go in one that takes them, a repeating one can skip a day,
 /// and a day changed apart from its series can go back to it.
 #[must_use]
-pub fn block(block: &PlanBlock) -> Vec<Action> {
+pub fn block(snapshot: &Snapshot, block: &PlanBlock) -> Vec<Action> {
     use ActionKind as K;
     let a = |kind, title: &str| action(kind, Subject::Block, title, block.id.clone());
     let mut actions = Vec::new();
@@ -686,12 +717,13 @@ pub fn block(block: &PlanBlock) -> Vec<Action> {
     if block.repeats {
         actions.push(a(K::CancelDay, "Cancel This Day"));
     }
-    if block.changed_for_this_day {
+    if block.changed_for_this_day && !day_is_theirs(snapshot, &block.id) {
         actions.push(a(K::RestoreDay, "Restore This Day"));
     }
     actions.push(action(K::Reminders, Subject::Series, "Reminders", block.series.clone()));
     actions.push(time_zone(Subject::Series, &block.series, &block.title, block.timezone.as_deref()));
     actions.push(a(K::Delete, "Delete Block").asking(deleting_block(&block.title, block.repeats)));
+    left_to_source(&mut actions, block.series.parse().ok().and_then(|id| snapshot.series.get(&id)));
     actions
 }
 
@@ -752,8 +784,8 @@ pub fn sitting(sitting: &PlanAssignment, position: usize, count: usize) -> Vec<A
 
 /// What opens a block's link and its place, where it has them.
 fn opening(subject: Subject, target: &str, location: Option<&str>, link: Option<&str>) -> Vec<Action> {
-    let join = link.filter(|link| lumenna_core::outside::opens(link)).map(|link| {
-        let title = if link.to_ascii_lowercase().starts_with("tel:") { "Call to Join" } else { "Join Meeting" };
+    let join = link.and_then(lumenna_core::outside::address).map(|link| {
+        let title = if link.starts_with("tel:") { "Call to Join" } else { "Join Meeting" };
         action(ActionKind::Join, subject, title, target).with(link)
     });
     let place = location.map(|location| action(ActionKind::OpenPlace, subject, "Open in Maps", target).with(location));
@@ -768,8 +800,13 @@ pub fn free_time(date: &str, start: &str) -> Vec<Action> {
 
 /// A day cancelled from a repeating block's.
 #[must_use]
-pub fn cancelled(block: &CancelledBlock) -> Vec<Action> {
-    vec![action(ActionKind::RestoreDay, Subject::Block, "Restore This Day", format!("{}@{}", block.series, block.date))]
+pub fn cancelled(snapshot: &Snapshot, block: &CancelledBlock) -> Vec<Action> {
+    let day = format!("{}@{}", block.series, block.date);
+    // One called off where it comes from is not on.
+    if day_is_theirs(snapshot, &day) {
+        return Vec::new();
+    }
+    vec![action(ActionKind::RestoreDay, Subject::Block, "Restore This Day", day)]
 }
 
 /// A block series' own, as the Blocks list has it.
@@ -783,6 +820,7 @@ pub fn series(series: &BlockSeries) -> Vec<Action> {
         action(ActionKind::Delete, Subject::Series, "Delete Block", id)
             .asking(deleting_block(&series.title, series.is_recurring())),
     ]);
+    left_to_source(&mut actions, Some(series));
     actions
 }
 
@@ -1230,7 +1268,7 @@ fn rows_ids(rows: &Rows) -> Vec<Option<RowId>> {
 }
 
 /// Gives a day's blocks, sittings, free time and cancelled days their actions.
-pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what_now: bool) {
+pub fn fill_plan(snapshot: &Snapshot, plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what_now: bool) {
     for block in &mut plan.blocks {
         let count = block.assignments.len();
         for (position, sitting) in block.assignments.iter_mut().enumerate() {
@@ -1248,7 +1286,7 @@ pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what
                 sitting.actions.insert(at, carry);
             }
         }
-        block.actions = self::block(block);
+        block.actions = self::block(snapshot, block);
         // What its end offers: the rest of every sitting it left short, each to its next block.
         if block.assignments.iter().filter(|s| carries.contains(&s.id)).count() > 1 {
             let mut all = action(ActionKind::CarryRest, Subject::Block, "Carry the Rest Forward", block.id.clone());
@@ -1264,7 +1302,7 @@ pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what
         }
     }
     for day in &mut plan.cancelled {
-        day.actions = cancelled(day);
+        day.actions = cancelled(snapshot, day);
     }
 }
 
@@ -1272,6 +1310,70 @@ pub fn fill_plan(plan: &mut crate::types::Plan, carries: &BTreeSet<String>, what
 mod tests {
     use super::*;
     use jiff::ZonedDateTime;
+
+    #[test]
+    fn what_only_its_source_sets_is_not_offered_and_the_details_say_where_it_is_changed() {
+        use lumenna_core::external::{Fetched, Source, Told, take_in};
+        use lumenna_core::model::{DayChange, Due, ExceptionAction, ExternalProvider};
+        let now = ZonedDateTime::now();
+        let today = now.date();
+        let noon = jiff::civil::time(12, 0, 0, 0);
+        let assignment = Task {
+            due: Some(Due { time: Some(noon), ..Due::on(today) }),
+            ..Task::new(lumenna_core::ProjectId::INBOX, "Lab report", lumenna_core::order::OrderKey::middle())
+        };
+        let class = BlockSeries {
+            rrule: Some("FREQ=DAILY".to_owned()),
+            end_date: None,
+            ..BlockSeries::one_off("Biology", lumenna_core::model::BlockKind::Event, today, noon, 60).unwrap()
+        };
+        let later = ExceptionAction::Modified(DayChange { title: Some("Biology lab".to_owned()), ..DayChange::default() });
+        let tomorrow = today.tomorrow().unwrap();
+        let fetched = Fetched {
+            source: Source { provider: ExternalProvider::IcsUrl, id: "feed".to_owned(), read_only: true },
+            projects: Vec::new(),
+            sections: Vec::new(),
+            tasks: vec![Told { external_id: "lab".to_owned(), record: assignment, says: &["title", "due"], days: Default::default() }],
+            blocks: vec![Told {
+                external_id: "class".to_owned(),
+                record: class,
+                says: &["title", "start_time", "timezone"],
+                days: [(today, later), (tomorrow, ExceptionAction::Cancelled)].into(),
+            }],
+            whole: None,
+        };
+        let mut snapshot = Snapshot::default();
+        for change in take_in(&snapshot, &fetched, &BTreeSet::new(), now.timestamp()).changes {
+            use lumenna_core::edit::Change;
+            match change {
+                Change::Task(change) => change.after.map(|task| drop(snapshot.tasks.insert(task.id, task))),
+                Change::Series(change) => change.after.map(|series| drop(snapshot.series.insert(series.id, series))),
+                Change::Exception(change) => change.after.map(|day| drop(snapshot.exceptions.insert((day.series_id, day.original_date), day))),
+                other => panic!("{other:?}"),
+            };
+        }
+        let kinds = |actions: &[Action]| actions.iter().map(|action| action.kind).collect::<Vec<_>>();
+        let check = |snapshot: &Snapshot, offered: bool| {
+            let task = snapshot.tasks.values().next().unwrap();
+            assert!(kinds(&self::task(snapshot, task, false, false)).contains(&ActionKind::MoveToProject), "that is the person's");
+            assert_eq!(kinds(&self::task(snapshot, task, false, false)).contains(&ActionKind::TimeZone), offered);
+            let plan = |day| crate::plan::plan(snapshot, day, &now).unwrap();
+            let block = &plan(today).blocks[0];
+            assert!(kinds(&block.actions).contains(&ActionKind::CancelDay), "{:?}", block.actions);
+            assert_eq!(kinds(&block.actions).contains(&ActionKind::TimeZone), offered);
+            assert_eq!(kinds(&block.actions).contains(&ActionKind::RestoreDay), offered);
+            assert_eq!(kinds(&plan(tomorrow).cancelled[0].actions).contains(&ActionKind::RestoreDay), offered);
+        };
+        check(&snapshot, false);
+        let source = |snapshot: &Snapshot| crate::types::TaskDetail::of(snapshot.tasks.values().next().unwrap(), snapshot, &now).source;
+        assert_eq!(source(&snapshot).as_deref(), Some("a subscribed calendar, which sets its title and due date"));
+        // One the person can write to sets nothing.
+        for external in snapshot.tasks.values_mut().map(|t| &mut t.external).chain(snapshot.series.values_mut().map(|s| &mut s.external)) {
+            external.as_mut().unwrap().read_only = false;
+        }
+        check(&snapshot, true);
+        assert_eq!(source(&snapshot).as_deref(), Some("a subscribed calendar"));
+    }
 
     #[test]
     fn block_deletion_names_the_available_recovery_action() {

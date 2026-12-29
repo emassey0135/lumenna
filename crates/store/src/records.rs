@@ -42,6 +42,11 @@ pub(crate) trait Record: Sized {
     /// Which document this record lives in.
     const DOMAIN: Domain;
 
+    /// The field of it that is a text whose edits merge, by its key, and what it says, if any.
+    fn text(&self) -> Option<(&str, &str)> {
+        None
+    }
+
     /// The root key holding this kind of record.
     const COLLECTION: &'static str;
 
@@ -130,8 +135,11 @@ fn write_due<T: Transactable>(w: &mut Writer<'_, T>, due: &Due) -> Result<()> {
 fn read_external<D: ReadDoc>(r: &Reader<'_, D>) -> Option<ExternalRef> {
     Some(ExternalRef {
         provider: ExternalProvider::read(r.string("provider").as_deref()),
+        source: r.string("source").unwrap_or_default(),
         external_id: r.string("external_id")?,
         read_only: r.bool("read_only").unwrap_or(true),
+        said: r.map("said").map(|said| said.keys().into_iter().filter_map(|key| Some((key.clone(), said.string(&key)?))).collect()).unwrap_or_default(),
+        gone: r.bool("gone").unwrap_or(false),
         last_synced: r.timestamp("last_synced")?,
     })
 }
@@ -139,8 +147,21 @@ fn read_external<D: ReadDoc>(r: &Reader<'_, D>) -> Option<ExternalRef> {
 fn write_external<T: Transactable>(w: &mut Writer<'_, T>, ext: &ExternalRef) -> Result<()> {
     w.set_string("provider", None, ext.provider.word())?;
     w.set_string("external_id", None, &ext.external_id)?;
+    w.set_string("source", None, &ext.source)?;
     w.set_bool("read_only", None, ext.read_only)?;
+    let mut said = w.map("said")?;
+    for (field, hash) in &ext.said {
+        said.set_string(field, None, hash)?;
+    }
+    w.set_bool("gone", None, ext.gone)?;
     w.set_time("last_synced", None, &ext.last_synced)
+}
+
+/// A task's or a block's notes: a text, whose edits merge, but where they are a calendar's to say
+/// and no person's, one value. Two devices that each fetched the same new notes would each put the
+/// same words into a text, and it would say them twice.
+fn write_notes<T: Transactable>(w: &mut Writer<'_, T>, was: Option<&str>, now: &str, external: Option<&ExternalRef>) -> Result<()> {
+    if lumenna_core::external::holds(external, "notes") { w.set_string("notes", was, now) } else { w.set_text("notes", was, now) }
 }
 
 fn read_flags<D: ReadDoc>(r: &Reader<'_, D>, kind: BlockKind) -> BlockFlags {
@@ -274,6 +295,10 @@ impl Record for Task {
     const COLLECTION: &'static str = "tasks";
     type Key = TaskId;
 
+    fn text(&self) -> Option<(&str, &str)> {
+        (!lumenna_core::external::holds(self.external.as_ref(), "notes")).then_some(("notes", &self.notes))
+    }
+
     fn key(&self) -> TaskId {
         self.id
     }
@@ -322,7 +347,7 @@ impl Record for Task {
 
     fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, was: Option<&Self>) -> Result<()> {
         w.set_string("title", was.map(|b| b.title.as_str()), &self.title)?;
-        w.set_text("notes", was.map(|b| b.notes.as_str()), &self.notes)?;
+        write_notes(w, was.map(|b| b.notes.as_str()), &self.notes, self.external.as_ref())?;
         w.set_opt_str("parent_id", was.map(|b| b.parent_id.as_ref()), self.parent_id.as_ref())?;
         w.set_str("project_id", was.map(|b| &b.project_id), &self.project_id)?;
         w.set_opt_str("section_id", was.map(|b| b.section_id.as_ref()), self.section_id.as_ref())?;
@@ -587,6 +612,10 @@ impl Record for BlockSeries {
     const COLLECTION: &'static str = "series";
     type Key = SeriesId;
 
+    fn text(&self) -> Option<(&str, &str)> {
+        (!lumenna_core::external::holds(self.external.as_ref(), "notes")).then_some(("notes", &self.notes))
+    }
+
     fn key(&self) -> SeriesId {
         self.id
     }
@@ -632,7 +661,7 @@ impl Record for BlockSeries {
 
     fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, was: Option<&Self>) -> Result<()> {
         w.set_string("title", was.map(|b| b.title.as_str()), &self.title)?;
-        w.set_text("notes", was.map(|b| b.notes.as_str()), &self.notes)?;
+        write_notes(w, was.map(|b| b.notes.as_str()), &self.notes, self.external.as_ref())?;
         w.set_string("kind", was.map(|b| b.kind.word()), self.kind.word())?;
         if was.map(|b| b.flags) != Some(self.flags) {
             let mut flags = w.map("flags")?;

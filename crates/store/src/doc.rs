@@ -502,17 +502,95 @@ impl Doc {
         if let Some(raw) = self.revive.remove(&(R::COLLECTION.to_owned(), key.clone()))
             && !matches!(self.doc.get(&collection, key.as_str())?, Some((Value::Object(ObjType::Map), _)))
         {
-            raw.write_at(&mut self.doc, &collection, &key)?;
+            self.write_whole(R::COLLECTION, &collection, &key, &raw)?;
             if let Some((_, obj)) = self.doc.get(&collection, key.as_str())? {
                 was = R::hydrate(&Reader::new(&self.doc, obj), record.key());
             }
         }
         let obj = match self.doc.get(&collection, key.as_str())? {
             Some((Value::Object(ObjType::Map), id)) => id,
-            _ => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
+            _ => match self.make_alike(R::COLLECTION, &key, record.text())? {
+                Some(id) => id,
+                None => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
+            },
         };
         let mut writer = Writer::new(&mut self.doc, obj).by_word(self.by_word);
         record.write(&mut writer, was.as_ref().or(before))
+    }
+
+    /// Writes the record `raw` was, at `key` of `collection`, where there is none.
+    fn write_whole(&mut self, name: &str, collection: &ObjId, key: &str, raw: &Raw) -> Result<()> {
+        self.make_alike(name, key, None)?;
+        raw.write_into(&mut self.doc, collection, key)
+    }
+
+    /// The map of a record that came from somewhere else ([`lumenna_core::external`]), made by the
+    /// change every device makes alike, and `text`, the field of it that is one, by another: two
+    /// devices that fetch the same thing apart make one record of it, and what is done to it on each
+    /// merges. None for any other record, which only one device makes.
+    fn make_alike(&mut self, collection: &str, key: &str, text: Option<(&str, &str)>) -> Result<Option<ObjId>> {
+        // Made again after it went from this document (a meeting moved to another year and back), it
+        // is the next of that name.
+        for nth in 0.. {
+            let Some(mut made) = Alike::new(self.id, collection, key, nth)? else { return Ok(None) };
+            if self.has_change(&made.hash) {
+                continue;
+            }
+            self.doc.load_incremental(&made.bytes)?;
+            if let Some((field, says)) = text {
+                let (_, bytes) = begin_text(&mut made.state, &made.name, &made.map, field, says, self.by_word)?;
+                self.doc.load_incremental(&bytes)?;
+            }
+            // Where what it is made on is not here, neither is it.
+            let at = self.collection_for_write(collection)?;
+            return Ok(match self.doc.get(&at, key)? {
+                Some((Value::Object(ObjType::Map), id)) => Some(id),
+                _ => None,
+            });
+        }
+        Ok(None)
+    }
+
+    /// The records from somewhere else that were made here once and have gone since, by collection
+    /// and key.
+    fn gone(&mut self) -> Vec<(&'static str, String)> {
+        // Every change made alike is at time zero, and hardly any other is.
+        let alike = self.doc.get_changes(&[]).into_iter().filter(|change| change.timestamp() == 0);
+        let keys: std::collections::BTreeSet<String> = alike
+            .flat_map(|change| change.decode().operations)
+            .filter_map(|op| match op.key {
+                automerge::legacy::Key::Map(key) if is_from_elsewhere(&key) => Some(key.to_string()),
+                _ => None,
+            })
+            .collect();
+        let mut gone = Vec::new();
+        for key in keys {
+            for collection in FROM_ELSEWHERE {
+                let here = self.collection_for_read(collection).is_some_and(|at| matches!(self.doc.get(&at, key.as_str()), Ok(Some(_))));
+                if !here && self.once_had(collection, &key) {
+                    gone.push((*collection, key.clone()));
+                }
+            }
+        }
+        gone
+    }
+
+    /// Makes `gone` here as gone, those this history has never had: the next fetch then knows them as
+    /// it did in the history they went from.
+    fn take_gone(&mut self, gone: Vec<(&'static str, String)>) -> Result<()> {
+        for (collection, key) in gone {
+            if self.once_had(collection, &key) || self.make_alike(collection, &key, None)?.is_none() {
+                continue;
+            }
+            let at = self.collection_for_write(collection)?;
+            self.doc.delete(&at, key.as_str())?;
+        }
+        Ok(())
+    }
+
+    /// Whether the record from somewhere else at `key` of `collection` was ever made here.
+    pub(crate) fn once_had(&mut self, collection: &str, key: &str) -> bool {
+        matches!(Alike::new(self.id, collection, key, 0), Ok(Some(made)) if self.has_change(&made.hash))
     }
 
     /// Keeps `raw` to write back first when the record at `collection` and `key` is next created
@@ -557,7 +635,7 @@ impl Doc {
     pub(crate) fn put_moved<R: Record>(&mut self, raw: &Raw, record: &R, before: &R) -> Result<()> {
         self.check_domain(R::DOMAIN)?;
         let collection = self.collection_for_write(R::COLLECTION)?;
-        raw.write_at(&mut self.doc, &collection, &R::key_string(&record.key()))?;
+        self.write_whole(R::COLLECTION, &collection, &R::key_string(&record.key()), raw)?;
         self.put(record, Some(before))
     }
 
@@ -796,7 +874,7 @@ pub struct Documents {
     devices: Doc,
     blocks: BTreeMap<i16, Doc>,
     /// As each [`Doc`]'s, for the years still to be opened.
-    by_word: bool,
+    pub(crate) by_word: bool,
 }
 
 impl Default for Documents {
@@ -1525,7 +1603,18 @@ impl Doc {
     /// Into the collections and records `to` already has (the genesis's, the Inbox), so
     /// nothing two devices make on their own is made twice. Values a newer build wrote come
     /// across as they stand.
-    pub(crate) fn copy_into(&self, to: &mut Self, keep: Keep<'_>) -> Result<()> {
+    ///
+    /// The maps of records from somewhere else are made first, as every device makes them, so that
+    /// what is written is one change on them all.
+    pub(crate) fn copy_into(&mut self, to: &mut Self, keep: Keep<'_>) -> Result<()> {
+        for collection in FROM_ELSEWHERE.iter().chain(&[BlockSeries::COLLECTION]) {
+            for (key, raw) in self.entries(collection).unwrap_or_default() {
+                if is_from_elsewhere(&key) && keep(collection, &key, &raw) {
+                    to.make_alike(collection, &key, None)?;
+                }
+            }
+        }
+        to.take_gone(self.gone())?;
         for root in self.doc.keys(ROOT) {
             if GENERATION_KEYS.contains(&root.as_str()) {
                 continue;
@@ -1575,6 +1664,7 @@ impl Doc {
         let rebuild = self.rebuild_change().map(|change| change.hash());
         let mut maker = Maker::new(self.id, generation, rebuild, began, &since);
         let roots: std::collections::BTreeSet<String> = base.doc.keys(ROOT).chain(mine.doc.keys(ROOT)).collect();
+        self.take_gone(mine.gone())?;
         for root in roots {
             if GENERATION_KEYS.contains(&root.as_str()) {
                 continue;
@@ -1649,6 +1739,77 @@ impl Doc {
     }
 }
 
+/// The collections of the core document that hold records from somewhere else.
+const FROM_ELSEWHERE: &[&str] = &["tasks", "projects", SECTIONS];
+
+/// Whether `key` names a record that came from somewhere else.
+fn is_from_elsewhere(key: &str) -> bool {
+    key.parse().is_ok_and(|id| lumenna_core::external::is_derived(&id))
+}
+
+/// The change that makes the map of a record that came from somewhere else, the same bytes on every
+/// device: made on the document as it is before anything is in it, by an actor of its own, at time
+/// zero, with the maps inside it that two devices could each make.
+///
+/// **Frozen**, as the genesis is. A map a later build has inside such a record is made by a change of
+/// its own on this one.
+struct Alike {
+    /// The document as this change leaves it, with nothing else in it.
+    state: AutoCommit,
+    /// What its actor is named, and so what a change made on it is named from.
+    name: String,
+    /// The record's map.
+    map: ObjId,
+    hash: ChangeHash,
+    bytes: Vec<u8>,
+}
+
+impl Alike {
+    /// The `nth` made at `key` of `collection`; none for a record a device made for itself.
+    fn new(doc: DocId, collection: &str, key: &str, nth: u32) -> Result<Option<Self>> {
+        if !is_from_elsewhere(key) {
+            return Ok(None);
+        }
+        let mut state = Doc::new(doc);
+        let at = state.collection_for_write(collection)?;
+        let mut state = state.doc;
+        let name = format!("lumenna-external\0{}\0{collection}\0{key}\0{nth}", doc.name());
+        state.set_actor(actor_named(&name));
+        let map = state.put_object(&at, key, ObjType::Map)?;
+        for inside in Self::inside(collection) {
+            state.put_object(&map, *inside, ObjType::Map)?;
+        }
+        let (hash, bytes) = committed(&mut state)?;
+        Ok(Some(Self { state, name, map, hash, bytes }))
+    }
+
+    /// The maps a record of `collection` has inside it, whose keys are written one by one.
+    fn inside(collection: &str) -> &'static [&'static str] {
+        match collection {
+            "tasks" => &["labels", "depends"],
+            "series" => &["flags"],
+            _ => &[],
+        }
+    }
+}
+
+/// The change that puts the text `says` at `field` of `map`, a record [`Alike`] called `name`, on
+/// `state`, the document as that left it: devices told the same words make one text, whose edits
+/// merge. **Frozen**, as that is.
+fn begin_text(state: &mut AutoCommit, name: &str, map: &ObjId, field: &str, says: &str, by_word: bool) -> Result<(ChangeHash, Vec<u8>)> {
+    state.set_actor(actor_named(&format!("{name}\0{field}\0{by_word}\0{says}")));
+    let text = state.put_object(map, field, ObjType::Text)?;
+    crate::texts::write(state, &text, says, by_word)?;
+    committed(state)
+}
+
+/// Commits what `state` was given at time zero, and the change that made.
+fn committed(state: &mut AutoCommit) -> Result<(ChangeHash, Vec<u8>)> {
+    let made = state.commit_with(CommitOptions::default().with_time(0)).and_then(|hash| state.get_change_by_hash(&hash));
+    let change = made.ok_or_else(|| StoreError::Unreadable("a change made alike came to nothing".to_owned()))?;
+    Ok((change.hash(), change.raw_bytes().to_vec()))
+}
+
 /// Where a value being folded stands in this device's own document: the object holding it
 /// there, so its history can be found.
 struct Mine<'a> {
@@ -1708,10 +1869,10 @@ struct Maker {
     within: Vec<([Vec<ChangeHash>; 2], std::collections::BTreeSet<String>)>,
     /// The change that made each object this has made.
     made: BTreeMap<ObjId, ChangeHash>,
+    /// The maps of records from somewhere else this has made, each with its [`Alike::name`].
+    external: BTreeMap<ObjId, String>,
     /// The document as it stood at each change built on.
     states: BTreeMap<ChangeHash, AutoCommit>,
-    /// Which change made which operations, by actor and range, read once when first needed.
-    made_by: Option<Vec<(ActorId, u64, u64, ChangeHash)>>,
 }
 
 impl Maker {
@@ -1736,8 +1897,8 @@ impl Maker {
             history,
             within,
             made: BTreeMap::new(),
+            external: BTreeMap::new(),
             states: BTreeMap::new(),
-            made_by: None,
         }
     }
 
@@ -1822,10 +1983,12 @@ impl Maker {
     /// Writes `text` at `key` of `obj` as the chain of the texts this device's history gave
     /// it since the base, ending in `text`, into the text already there or one made empty.
     fn text(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, text: &str, at: &Mine<'_>) -> Result<()> {
-        let there = doc.get(obj, key)?;
-        let standing = matches!(there, Some((Value::Object(ObjType::Text), _)));
+        // The text of a record from somewhere else begins as every device that fetches it begins it.
+        let begun = self.begin_external(doc, obj, key, at)?;
+        let there = doc.get(obj, key)?.map(|(value, id)| (matches!(value, Value::Object(ObjType::Text)), id));
+        let standing = matches!(there, Some((true, _)));
         let target = match there {
-            Some((Value::Object(ObjType::Text), id)) => id,
+            Some((true, id)) => id,
             _ => match self.make(doc, obj, key, Some(&Raw::Text(RawText { says: String::new(), by_word: false })))? {
                 Some(id) => id,
                 None => return Ok(()),
@@ -1851,8 +2014,18 @@ impl Maker {
                 }
             }
         }
-        if values.last().unwrap_or(&was) != text {
+        // Into one made empty here goes what it says, though nothing was done to it since the base.
+        if values.last().unwrap_or(&was) != text || (!standing && values.is_empty()) {
             values.push(text.to_owned());
+        }
+        // What such a text began with is no edit of this device's, and all it had after is to be
+        // written there.
+        let begun = begun.or_else(|| Some((target.clone(), Self::first_of(at.doc, &at.child(key).obj.filter(|mine| *mine == target)?)?)));
+        if let Some((_, first)) = begun.filter(|(id, _)| *id == target) {
+            values.insert(0, std::mem::replace(&mut was, first));
+            while values.first().is_some_and(|link| link.is_empty() || *link == was) {
+                values.remove(0);
+            }
         }
         // What this device's edits are to be made to here: what they were made to there, unless
         // the rebuild had the text otherwise.
@@ -1931,6 +2104,11 @@ impl Maker {
     /// after; nothing where another device had made it there already and it has been taken away
     /// since, which is how the newer history has it.
     fn make(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, whole: Option<&Raw>) -> Result<Option<ObjId>> {
+        if whole.is_none()
+            && let Some(made) = self.make_external(doc, obj, key)?
+        {
+            return Ok(made);
+        }
         let mut state = self.base(doc, obj)?;
         let mut name = format!("lumenna-fold\0{}\0{}\0{obj}\0{key}", self.generation, self.doc.name());
         if let Some(raw) = whole {
@@ -1964,6 +2142,55 @@ impl Maker {
         }
     }
 
+    /// [`make`](Self::make) for the map of a record that came from somewhere else, which a device
+    /// already in the newer history may have fetched into it: by the change that would have made it
+    /// there. None for any other.
+    fn make_external(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str) -> Result<Option<Option<ObjId>>> {
+        let collection = self.doc.collections().iter().chain([&SECTIONS]).find(|name| {
+            matches!(doc.get(ROOT, **name), Ok(Some((Value::Object(ObjType::Map), at))) if at == *obj)
+        });
+        let Some(collection) = collection else { return Ok(None) };
+        let Some(made) = Alike::new(self.doc, collection, key, 0)? else { return Ok(None) };
+        if doc.get_change_meta_by_hash(&made.hash).is_none() {
+            doc.load_incremental(&made.bytes)?;
+        }
+        for inside in Alike::inside(collection) {
+            if let Some((Value::Object(_), id)) = made.state.get(&made.map, *inside)? {
+                self.made.insert(id, made.hash);
+            }
+        }
+        self.external.insert(made.map.clone(), made.name);
+        self.made.insert(made.map, made.hash);
+        self.states.insert(made.hash, made.state);
+        // Nothing where it has been taken away there since.
+        Ok(Some(match doc.get(obj, key)? {
+            Some((Value::Object(_), id)) => Some(id),
+            _ => None,
+        }))
+    }
+
+    /// What the text `obj` of `doc` was made with.
+    fn first_of(doc: &AutoCommit, obj: &ObjId) -> Option<String> {
+        doc.text_at(obj, &[doc.hash_for_opid(obj)?]).ok()
+    }
+
+    /// Makes the text at `key` of `obj`, where that is the map of a record from somewhere else made
+    /// here ([`make_external`](Self::make_external)), as it was made in this device's history: with
+    /// what its source said when this device had it first. Which text that is, and what it began with.
+    fn begin_external(&mut self, doc: &mut AutoCommit, obj: &ObjId, key: &str, at: &Mine<'_>) -> Result<Option<(ObjId, String)>> {
+        let Some(name) = self.external.get(obj).cloned() else { return Ok(None) };
+        let Some(mine) = at.child(key).obj else { return Ok(None) };
+        let Some(first) = Self::first_of(at.doc, &mine) else { return Ok(None) };
+        let by_word = crate::texts::has_words(at.doc, &mine);
+        let mut state = self.base(doc, obj)?;
+        let (hash, bytes) = begin_text(&mut state, &name, obj, key, &first, by_word)?;
+        doc.load_incremental(&bytes)?;
+        let Some((Value::Object(_), id)) = state.get(obj, key)?.map(|(value, id)| (value.into_owned(), id)) else { return Ok(None) };
+        self.made.insert(id.clone(), hash);
+        self.states.insert(hash, state);
+        Ok(Some((id, first)))
+    }
+
     /// Commits what `state` was given, at time zero, and takes the change into `doc`; and whether
     /// `doc` held it already.
     fn take(&self, doc: &mut AutoCommit, state: &mut AutoCommit, key: &str) -> Result<(ChangeHash, bool)> {
@@ -1983,20 +2210,9 @@ impl Maker {
     fn base(&mut self, doc: &mut AutoCommit, obj: &ObjId) -> Result<AutoCommit> {
         let hash = match obj {
             ObjId::Root => Doc::new(self.doc).heads().first().copied(),
-            ObjId::Id(counter, actor, _) => match self.made.get(obj) {
+            ObjId::Id(..) => match self.made.get(obj) {
                 Some(hash) => Some(*hash),
-                None => {
-                    let made_by = self.made_by.get_or_insert_with(|| {
-                        doc.get_changes(&[])
-                            .iter()
-                            .map(|change| (change.actor_id().clone(), change.start_op().get(), change.max_op(), change.hash()))
-                            .collect()
-                    });
-                    made_by
-                        .iter()
-                        .find(|(by, start, end, _)| by == actor && start <= counter && counter <= end)
-                        .map(|(.., hash)| *hash)
-                }
+                None => doc.hash_for_opid(obj),
             },
         };
         let Some(hash) = hash else {
@@ -2005,12 +2221,12 @@ impl Maker {
         self.stood(doc, hash)
     }
 
-    /// Where a value of `obj` is built on: as [`base`](Self::base), but in what the genesis made,
-    /// where a rebuild has its own beside this, on the rebuild. Built before it, the first link
-    /// would stand beside that value and not over it, and so would every device's last.
+    /// Where a value of `obj` is built on: as [`base`](Self::base), but on the rebuild where that
+    /// had `obj`, though the genesis or a change every device makes alike made it. Built before it,
+    /// the first link would stand beside the rebuild's own value and not over it, and so would every
+    /// device's last.
     fn value_base(&mut self, doc: &mut AutoCommit, obj: &ObjId) -> Result<AutoCommit> {
-        let by_genesis = matches!(obj, ObjId::Id(_, by, _) if *by == ActorId::from(GENESIS_ACTOR));
-        if let Some(rebuild) = self.rebuild.filter(|_| by_genesis) {
+        if let Some(rebuild) = self.rebuild {
             let state = self.stood(doc, rebuild)?;
             if state.object_type(obj).is_ok() {
                 return Ok(state);
@@ -2150,6 +2366,23 @@ impl Documents {
             Some(Removed { doc, collection: collection.to_owned(), raw: self.get(doc)?.raw_at(collection, &key)?, key })
         };
         edit.changes.iter().filter_map(removes).filter_map(taken).collect()
+    }
+
+    /// The block `id` names, in whichever year loaded it is.
+    pub(crate) fn series(&self, id: lumenna_core::id::SeriesId) -> Option<BlockSeries> {
+        self.blocks.values().find_map(|year| {
+            let collection = year.collection_for_read(BlockSeries::COLLECTION)?;
+            BlockSeries::hydrate(&Reader::new(&year.doc, collection).map(&id.to_string())?, id)
+        })
+    }
+
+    /// Whether the task, project or section from somewhere else that `id` names was made here once: one
+    /// no longer here was deleted from the trash. Not a block: only a real erasure removes one, which
+    /// keeps a list, and one can be in no year at all after two devices moved it two ways across a new
+    /// year, each taking it out of the year the other put it in. The next fetch has it again.
+    pub(crate) fn once_had(&mut self, id: &uuid::Uuid) -> bool {
+        let key = id.to_string();
+        FROM_ELSEWHERE.iter().any(|collection| self.core.once_had(collection, &key))
     }
 
     /// Every record `edit` removes outright, as `<collection>/<key>`: what erasing it for good

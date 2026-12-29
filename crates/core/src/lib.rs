@@ -14,6 +14,7 @@ pub mod custom;
 pub mod edit;
 pub mod energy;
 pub mod emoji;
+pub mod external;
 pub mod filter;
 pub mod history;
 pub mod id;

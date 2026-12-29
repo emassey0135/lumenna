@@ -486,6 +486,7 @@ mod tests {
             history: Vec::new(),
             streak: None,
             asking: None,
+            source: None,
         }
     }
 

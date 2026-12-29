@@ -28,6 +28,10 @@ pub enum StoreError {
         detail: String,
     },
 
+    /// A person's edit that cannot be made, for what the record is.
+    #[error(transparent)]
+    Refused(#[from] lumenna_core::edit::EditError),
+
     /// A file offered as a backup or an export is not one this version can read.
     #[error("{0}")]
     Unreadable(String),

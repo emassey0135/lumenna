@@ -113,11 +113,15 @@ crosses the FFI.
   gone (`no_longer_here`). A `Form` one is opened by the shell for the row's own record. A shell
   cannot send `Perform` (`ShellEvent` leaves it out): a whole action is the app's own, so
   nothing a shell holds can run against a record as it was.
+- **What comes from somewhere else is taken in one way** (`core::external`, `Store::take_in`): a
+  record whose source is only read refuses the person's change to what the source sets, in the
+  core's words, and offers no action that would make one; everything else about it is theirs. No
+  import or calendar writes records of its own.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
   others, each with what tells it apart; a label always does, one of its own name first
   (`merge_projects`, `merge_labels`). **Of two of one name the older identifier is kept, whichever
-  was chosen**, so two devices merging the pair each way retire the same one, and it looks as the
+  was chosen** (but one from somewhere else over one made here, or the next fetch would make it again), so two devices merging the pair each way retire the same one, and it looks as the
   chosen one did (name, place, colour, emoji, weight, review), with what only the other had; an app
   goes on to the one still there, never to the one picked. It is a row's action, not a line of the Review: two projects
   under different parents may share a name and mean it, and a line would ask again for good.

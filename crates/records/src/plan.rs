@@ -188,7 +188,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
     };
     let carries = crate::day::carries(snapshot, &plan, now);
     let what_now = what_now_offered(snapshot, now);
-    crate::actions::fill_plan(&mut plan, &carries, what_now);
+    crate::actions::fill_plan(snapshot, &mut plan, &carries, what_now);
     Ok(plan)
 }
 

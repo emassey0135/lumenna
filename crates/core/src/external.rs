@@ -1,0 +1,671 @@
+//! Records that come from somewhere else: a calendar, another task manager, an employer's tool.
+//!
+//! A source says what a few fields of a record are ([`Told::says`]) and nothing of the rest, which
+//! stay the person's: an assignment's title and due date are the course's, its priority and its
+//! sittings are not. A fetch ([`take_in`]) writes only what the source says otherwise than it did
+//! at the last one, which [`ExternalRef::said`] keeps a short hash of, so what the person changed
+//! since stands until the source itself moves on. Where the source is read and never written
+//! ([`ExternalRef::read_only`]), a person's edit of a field it says is refused ([`refused`]): it
+//! would be put back at the next fetch, and be wrong until then.
+//!
+//! **Two devices that fetch the same thing make one record.** Its identifier is worked out from the
+//! source's own ([`task_id`], [`series_id`]), and the store makes a record of such an identifier by a
+//! change every device makes alike (`crates/store/CLAUDE.md`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
+
+use jiff::{Timestamp, civil};
+use uuid::Uuid;
+
+use crate::edit::{Change, Edit, EditError, Transition};
+use crate::id::{ProjectId, SectionId, SeriesId, TaskId};
+use crate::model::{
+    BlockException, BlockFlags, BlockKind, BlockSeries, DayChange, Due, ExceptionAction, ExternalProvider, ExternalRef,
+    Priority, Project, Section, Start, Task, TzName,
+};
+use crate::snapshot::Snapshot;
+use crate::state::Facts;
+
+/// One place records are read from: a calendar, a feed, an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// The system it is.
+    pub provider: ExternalProvider,
+    /// Which of that system's, the same on every device: a calendar's own identifier, a feed's.
+    /// Never its address, which can be a secret, since every device and backup holds it.
+    pub id: String,
+    /// Whether it is read and never written, so that what it says is not the person's to change.
+    pub read_only: bool,
+}
+
+/// A record as a source has it.
+#[derive(Debug, Clone)]
+pub struct Told<R> {
+    /// The source's own identifier for it.
+    pub external_id: String,
+    /// The record, whole: what it is made as where it is new. Its identifier and its
+    /// [`ExternalRef`] are given it here.
+    pub record: R,
+    /// The fields the source says, by name, whether or not it has anything in them.
+    pub says: &'static [&'static str],
+    /// The days of a repeating block it says are otherwise.
+    pub days: BTreeMap<civil::Date, ExceptionAction>,
+}
+
+/// What a source held when it was asked.
+#[derive(Debug, Clone)]
+pub struct Fetched {
+    /// Where from.
+    pub source: Source,
+    /// Projects to make where they are not here yet, under identifiers from [`project_id`]. The
+    /// person's from then on, name and all.
+    pub projects: Vec<Project>,
+    /// Sections, as [`projects`](Self::projects).
+    pub sections: Vec<Section>,
+    /// Tasks.
+    pub tasks: Vec<Told<Task>>,
+    /// Blocks.
+    pub blocks: Vec<Told<BlockSeries>>,
+    /// The days it was asked for whole, if any: what it had there and no longer has is gone from
+    /// it. Outside them, a record it does not mention is one it was not asked about.
+    pub whole: Option<RangeInclusive<civil::Date>>,
+}
+
+/// An identifier worked out from a source's own: the same on every device, and for ever. Calendars
+/// name an event alike whichever of them it is read from (an iCalendar UID is one name anywhere),
+/// so a meeting in two of them is one block.
+fn derived(kind: &str, provider: ExternalProvider, external_id: &str) -> Uuid {
+    let space = match provider {
+        ExternalProvider::EventKit | ExternalProvider::CalDav | ExternalProvider::IcsUrl => "icalendar",
+    };
+    Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0{kind}\0{space}\0{external_id}").as_bytes())
+}
+
+/// The task `external_id` of `provider` is.
+#[must_use]
+pub fn task_id(provider: ExternalProvider, external_id: &str) -> TaskId {
+    TaskId::from_uuid(derived("task", provider, external_id))
+}
+
+/// The block `external_id` of `provider` is.
+#[must_use]
+pub fn series_id(provider: ExternalProvider, external_id: &str) -> SeriesId {
+    SeriesId::from_uuid(derived("series", provider, external_id))
+}
+
+/// The project `external_id` of `provider` is: a course, a list.
+#[must_use]
+pub fn project_id(provider: ExternalProvider, external_id: &str) -> ProjectId {
+    ProjectId::from_uuid(derived("project", provider, external_id))
+}
+
+/// The section `external_id` of `provider` is.
+#[must_use]
+pub fn section_id(provider: ExternalProvider, external_id: &str) -> SectionId {
+    SectionId::from_uuid(derived("section", provider, external_id))
+}
+
+/// Whether an identifier was worked out from a source's, rather than made by a device.
+#[must_use]
+pub fn is_derived(id: &Uuid) -> bool {
+    id.get_version_num() == 5
+}
+
+/// A value as text, for telling whether a source says the same as before. **Frozen**: every device
+/// compares what another kept, so one written otherwise would read as the source having moved on.
+trait Said {
+    fn said(&self) -> String;
+}
+
+macro_rules! said_as_shown {
+    ($($type:ty),*) => {
+        $(impl Said for $type {
+            fn said(&self) -> String {
+                self.to_string()
+            }
+        })*
+    };
+}
+
+said_as_shown!(String, bool, u32, civil::Date, civil::Time, TzName, Start, TaskId, ProjectId, SectionId, crate::id::LabelId);
+
+impl Said for Priority {
+    fn said(&self) -> String {
+        self.as_u8().to_string()
+    }
+}
+
+impl Said for BlockKind {
+    fn said(&self) -> String {
+        self.abbreviation().to_owned()
+    }
+}
+
+impl Said for BlockFlags {
+    fn said(&self) -> String {
+        format!("{} {} {}", self.accepts_tasks, self.counts_capacity, self.anchored)
+    }
+}
+
+/// Nothing is said as nothing at all, so a field gone empty is unlike any it could hold.
+impl<T: Said> Said for Option<T> {
+    fn said(&self) -> String {
+        self.as_ref().map_or_else(String::new, |value| format!("={}", value.said()))
+    }
+}
+
+impl<T: Said> Said for BTreeSet<T> {
+    fn said(&self) -> String {
+        self.iter().map(Said::said).collect::<Vec<_>>().join(" ")
+    }
+}
+
+impl Said for Due {
+    fn said(&self) -> String {
+        let (rule, from_done) = self.recurrence.as_ref().map(|r| (r.rrule.clone(), r.from_completion)).unzip();
+        [self.date.said(), self.time.said(), self.timezone.said(), rule.said(), from_done.said()].join(" ")
+    }
+}
+
+impl Said for ExceptionAction {
+    fn said(&self) -> String {
+        match self {
+            Self::Cancelled => "cancelled".to_owned(),
+            Self::Modified(change) => [
+                change.start_time.said(),
+                change.duration_mins.said(),
+                change.title.said(),
+                change.kind.said(),
+                change.flags.said(),
+                change.location.said(),
+                change.travel_mins.said(),
+                change.link.said(),
+            ]
+            .join("\0"),
+        }
+    }
+}
+
+/// A short hash of what was said: FNV-1a, defined to the bit.
+fn hashed(said: &str) -> String {
+    let hash = said.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// One field a source can say.
+struct Field<R: 'static> {
+    /// Its name, as [`ExternalRef::said`] keeps it.
+    name: &'static str,
+    /// What a person calls it.
+    called: &'static str,
+    said: fn(&R) -> String,
+    take: fn(&mut R, &R),
+}
+
+/// A record a source can say things of.
+trait Sourced: Clone + PartialEq + 'static {
+    const FIELDS: &'static [Field<Self>];
+    fn external(&self) -> Option<&ExternalRef>;
+    fn external_mut(&mut self) -> &mut Option<ExternalRef>;
+    fn deleted(&mut self) -> &mut Option<Timestamp>;
+}
+
+macro_rules! sourced {
+    ($type:ty: $($field:ident = $called:literal),* $(,)?) => {
+        impl Sourced for $type {
+            const FIELDS: &'static [Field<Self>] = &[$(Field {
+                name: stringify!($field),
+                called: $called,
+                said: |record| record.$field.said(),
+                take: |record, told| record.$field = told.$field.clone(),
+            }),*];
+
+            fn external(&self) -> Option<&ExternalRef> {
+                self.external.as_ref()
+            }
+
+            fn external_mut(&mut self) -> &mut Option<ExternalRef> {
+                &mut self.external
+            }
+
+            fn deleted(&mut self) -> &mut Option<Timestamp> {
+                &mut self.deleted_at
+            }
+        }
+    };
+}
+
+sourced!(Task:
+    title = "title",
+    notes = "notes",
+    parent_id = "parent task",
+    project_id = "project",
+    section_id = "section",
+    priority = "priority",
+    labels = "labels",
+    depends = "tasks it waits for",
+    due = "due date",
+    start = "start date",
+    deadline = "deadline",
+    estimate_mins = "estimate",
+);
+
+sourced!(BlockSeries:
+    title = "title",
+    notes = "notes",
+    kind = "kind",
+    flags = "settings",
+    start_time = "time",
+    duration_mins = "length",
+    days = "number of days",
+    start_date = "day",
+    end_date = "last day",
+    rrule = "repetition",
+    timezone = "time zone",
+    location = "place",
+    link = "link",
+);
+
+/// Whether the source of `external` says what `field` is, and is only read: a person cannot
+/// change it here.
+#[must_use]
+pub fn holds(external: Option<&ExternalRef>, field: &str) -> bool {
+    external.is_some_and(|external| external.read_only && !external.gone && external.said.contains_key(field))
+}
+
+/// What the source of `task` alone sets of it, as a person calls each: "title", "due date".
+#[must_use]
+pub fn held_of(task: &Task) -> Vec<&'static str> {
+    Task::FIELDS.iter().filter(|field| holds(task.external(), field.name)).map(|field| field.called).collect()
+}
+
+/// Whether the source of `series`, only read, is what has the day of `held` otherwise, so that a
+/// person cannot put it back.
+#[must_use]
+pub fn holds_day(series: &BlockSeries, held: &BlockException) -> bool {
+    let external = series.external.as_ref();
+    let key = day_key(held.original_date);
+    holds(external, &key) && external.and_then(|external| external.said.get(&key)) == Some(&hashed(&held.action.said()))
+}
+
+/// How the day `date` of a repeating block is kept in [`ExternalRef::said`].
+fn day_key(date: civil::Date) -> String {
+    format!("on:{date}")
+}
+
+/// `held` as it is once `told` is taken in, or none where that changes nothing.
+fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp) -> Option<R> {
+    let was = held.external()?;
+    // Another record altogether, as only two names made to clash could be; or one the person has
+    // from another source, which goes on saying what it is until it no longer has it.
+    if was.external_id != told.external_id || (was.source != source.id && !was.gone) {
+        return None;
+    }
+    let mut after = held.clone();
+    if was.gone {
+        *after.deleted() = None;
+    } else if after.deleted().is_some() {
+        // The person put it in the trash.
+        return None;
+    }
+    let mut said = BTreeMap::new();
+    for field in R::FIELDS.iter().filter(|field| told.says.contains(&field.name)) {
+        let says = (field.said)(&told.record);
+        let new = hashed(&says);
+        let here = (field.said)(held);
+        let take = match was.said.get(field.name) {
+            Some(old) => *old != new || (source.read_only && here != says),
+            // It said nothing of this until now: what the person has there stands, unless it is
+            // the source's alone.
+            None => source.read_only || here.is_empty(),
+        };
+        if take {
+            (field.take)(&mut after, &told.record);
+        }
+        said.insert(field.name.to_owned(), new);
+    }
+    said.extend(told.days.iter().map(|(date, action)| (day_key(*date), hashed(&action.said()))));
+    let is = ExternalRef { source: source.id.clone(), said, gone: false, read_only: source.read_only, provider: source.provider, ..was.clone() };
+    if *was != is {
+        *after.external_mut() = Some(is);
+    }
+    if after == *held {
+        return None;
+    }
+    if let Some(external) = after.external_mut() {
+        external.last_synced = now;
+    }
+    Some(after)
+}
+
+/// `told` as a record of its own, new here.
+fn made<R: Sourced>(told: &Told<R>, source: &Source, now: Timestamp) -> R {
+    let mut record = told.record.clone();
+    let fields = R::FIELDS.iter().filter(|field| told.says.contains(&field.name));
+    let said = fields.map(|field| (field.name.to_owned(), hashed(&(field.said)(&told.record))));
+    let days = told.days.iter().map(|(date, action)| (day_key(*date), hashed(&action.said())));
+    *record.external_mut() = Some(ExternalRef {
+        provider: source.provider,
+        source: source.id.clone(),
+        external_id: told.external_id.clone(),
+        read_only: source.read_only,
+        said: said.chain(days).collect(),
+        gone: false,
+        last_synced: now,
+    });
+    record
+}
+
+/// `held` in the trash since its source no longer has it, where it was that source's.
+fn left<R: Sourced>(held: &R, source: &Source, now: Timestamp) -> Option<R> {
+    let was = held.external().filter(|was| was.provider == source.provider && was.source == source.id && !was.gone)?;
+    let gone = ExternalRef { gone: true, last_synced: now, ..was.clone() };
+    let mut after = held.clone();
+    if after.deleted().is_some() {
+        return None;
+    }
+    *after.deleted() = Some(now);
+    *after.external_mut() = Some(gone);
+    Some(after)
+}
+
+/// The identifiers of what `fetched` holds that is not here: what is to be made, but for what was
+/// here once and has been erased, which only the store can tell.
+#[must_use]
+pub fn missing(snapshot: &Snapshot, fetched: &Fetched) -> Vec<Uuid> {
+    let provider = fetched.source.provider;
+    let projects = fetched.projects.iter().filter(|p| !snapshot.projects.contains_key(&p.id)).map(|p| *p.id.as_uuid());
+    let sections = fetched.sections.iter().filter(|s| !snapshot.sections.contains_key(&s.id)).map(|s| *s.id.as_uuid());
+    let tasks = fetched.tasks.iter().map(|told| task_id(provider, &told.external_id));
+    let blocks = fetched.blocks.iter().map(|told| series_id(provider, &told.external_id));
+    projects
+        .chain(sections)
+        .chain(tasks.filter(|id| !snapshot.tasks.contains_key(id)).map(|id| *id.as_uuid()))
+        .chain(blocks.filter(|id| !snapshot.series.contains_key(id)).map(|id| *id.as_uuid()))
+        .collect()
+}
+
+/// The edit that brings what a source holds in. `purged` is those of [`missing`] that were once here
+/// and have been erased since, which a source still having them does not bring back.
+///
+/// It is not the person's, so it is applied without going in their undo history, and says nothing.
+#[must_use]
+pub fn take_in(snapshot: &Snapshot, fetched: &Fetched, purged: &BTreeSet<Uuid>, now: Timestamp) -> Edit {
+    let source = &fetched.source;
+    let mut changes = Vec::new();
+    for project in fetched.projects.iter().filter(|p| !snapshot.projects.contains_key(&p.id) && !purged.contains(p.id.as_uuid())) {
+        changes.push(Change::Project(Box::new(Transition { before: None, after: Some(project.clone()) })));
+    }
+    for section in fetched.sections.iter().filter(|s| !snapshot.sections.contains_key(&s.id) && !purged.contains(s.id.as_uuid())) {
+        changes.push(Change::Section(Box::new(Transition { before: None, after: Some(section.clone()) })));
+    }
+
+    let mut here = BTreeSet::new();
+    for told in &fetched.tasks {
+        let id = task_id(source.provider, &told.external_id);
+        // Said twice in one answer, the first stands.
+        if !here.insert(*id.as_uuid()) {
+            continue;
+        }
+        let transition = match snapshot.tasks.get(&id) {
+            Some(held) => settled(held, told, source, now).map(|after| Transition { before: Some(held.clone()), after: Some(after) }),
+            None if purged.contains(id.as_uuid()) => None,
+            None => {
+                let mut task = Task { id, ..made(told, source, now) };
+                // Its project merged into another since, or put in the trash with what was in it.
+                if snapshot.projects.get(&task.project_id).map_or(!fetched.projects.iter().any(|p| p.id == task.project_id), |p| p.deleted_at.is_some()) {
+                    task.project_id = ProjectId::INBOX;
+                    task.section_id = None;
+                }
+                Some(Transition { before: None, after: Some(task) })
+            }
+        };
+        changes.extend(transition.map(|transition| Change::Task(Box::new(transition))));
+    }
+    for told in &fetched.blocks {
+        let id = series_id(source.provider, &told.external_id);
+        if !here.insert(*id.as_uuid()) {
+            continue;
+        }
+        let held = snapshot.series.get(&id);
+        let (transition, theirs) = match held {
+            Some(held) => {
+                let theirs = held.external.as_ref().is_some_and(|was| {
+                    was.external_id == told.external_id && (was.gone || (was.source == source.id && held.deleted_at.is_none()))
+                });
+                (settled(held, told, source, now).map(|after| Transition { before: Some(held.clone()), after: Some(after) }), theirs)
+            }
+            None if purged.contains(id.as_uuid()) => (None, false),
+            None => (Some(Transition { before: None, after: Some(BlockSeries { id, ..made(told, source, now) }) }), true),
+        };
+        match transition {
+            // A sitting names a repeating block's day and not a one-off's.
+            Some(Transition { before: Some(before), after: Some(after) }) => changes.extend(crate::edit::change_series(snapshot, before, after).changes),
+            Some(transition) => changes.push(Change::Series(Box::new(transition))),
+            None => {}
+        }
+        if theirs {
+            let said = held.and_then(|held| held.external.as_ref()).map(|was| &was.said);
+            changes.extend(days(snapshot, id, told, said, source.read_only));
+        }
+    }
+
+    if let Some(whole) = &fetched.whole {
+        let facts = Facts::new(snapshot);
+        for task in snapshot.tasks.values().filter(|task| !here.contains(task.id.as_uuid())) {
+            // One done is what the person did, whatever becomes of it there.
+            if task.due.as_ref().is_some_and(|due| whole.contains(&due.date)) && !facts.is_completed(task) {
+                let after = left(task, source, now);
+                changes.extend(after.map(|after| Change::Task(Box::new(Transition { before: Some(task.clone()), after: Some(after) }))));
+            }
+        }
+        for series in snapshot.series.values().filter(|series| !here.contains(series.id.as_uuid())) {
+            let Some(after) = left(series, source, now) else { continue };
+            // One that cannot be read says nothing of its days.
+            if crate::recur::expand(series, |_| None, whole).is_ok_and(|days| !days.is_empty()) {
+                changes.push(Change::Series(Box::new(Transition { before: Some(series.clone()), after: Some(after) })));
+            }
+        }
+    }
+    Edit { description: String::new(), changes }
+}
+
+/// What a fetch does to the single days of a repeating block: those its source says are otherwise,
+/// and those it said were and no longer does.
+fn days(snapshot: &Snapshot, id: SeriesId, told: &Told<BlockSeries>, said: Option<&BTreeMap<String, String>>, read_only: bool) -> Vec<Change> {
+    let mut changes = Vec::new();
+    let mut change = |before: Option<&BlockException>, after: Option<BlockException>| {
+        if before != after.as_ref() {
+            changes.push(Change::Exception(Box::new(Transition { before: before.cloned(), after })));
+        }
+    };
+    let old = |date: civil::Date| said.and_then(|said| said.get(&day_key(date)));
+    for (date, action) in &told.days {
+        let held = snapshot.exceptions.get(&(id, *date));
+        let moved_on = old(*date) != Some(&hashed(&action.said()));
+        // A day the person calls off stays off until the source says something new of it.
+        let changed_here = read_only && held.is_none_or(|held| held.action != *action && held.action != ExceptionAction::Cancelled);
+        if moved_on || changed_here {
+            change(held, Some(BlockException { series_id: id, original_date: *date, action: action.clone() }));
+        }
+    }
+    for held in snapshot.exceptions.values().filter(|held| held.series_id == id && !told.days.contains_key(&held.original_date)) {
+        if old(held.original_date) == Some(&hashed(&held.action.said())) {
+            change(Some(held), None);
+        }
+    }
+    changes
+}
+
+/// Why a person's `edit` cannot be made, if it changes what a source that is only read says.
+/// `series` finds a block by its identifier.
+#[must_use]
+pub fn refused(edit: &Edit, series: impl Fn(SeriesId) -> Option<BlockSeries>) -> Option<EditError> {
+    edit.changes.iter().find_map(|change| match change {
+        Change::Task(change) => field_refused(change, |task| &task.title),
+        Change::Series(change) => field_refused(change, |series| &series.title),
+        Change::Exception(change) => {
+            let either = change.after.as_ref().or(change.before.as_ref())?;
+            let series = series(either.series_id)?;
+            day_refused(&series, change.before.as_ref(), change.after.as_ref())
+                .map(|field| refusal(&series.title, field, series.external.as_ref()))
+        }
+        _ => None,
+    })
+}
+
+fn refusal(title: &str, field: &'static str, external: Option<&ExternalRef>) -> EditError {
+    EditError::ReadOnly { title: title.to_owned(), field, from: external.map_or("somewhere else", |external| external.provider.called()) }
+}
+
+fn field_refused<R: Sourced>(change: &Transition<R>, title: fn(&R) -> &String) -> Option<EditError> {
+    let (before, after) = (change.before.as_ref()?, change.after.as_ref()?);
+    let external = before.external();
+    let field = R::FIELDS.iter().find(|field| holds(external, field.name) && (field.said)(before) != (field.said)(after))?;
+    Some(refusal(title(before), field.called, external))
+}
+
+/// The field of a day of `series` that a change of that day alone would have otherwise than its
+/// source has it, if any. Calling a day off is the person's, and so is how long it went on.
+fn day_refused(series: &BlockSeries, before: Option<&BlockException>, after: Option<&BlockException>) -> Option<&'static str> {
+    let external = series.external.as_ref();
+    let Some(after) = after else {
+        return before.filter(|before| holds_day(series, before)).map(|_| "day");
+    };
+    let none = DayChange::default();
+    let now = after.change()?;
+    let was = before.map_or(&none, |before| before.change().unwrap_or(&none));
+    if before.is_some_and(|before| before.action == ExceptionAction::Cancelled && holds_day(series, before)) {
+        return Some("day");
+    }
+    let changed = [
+        ("start_time", "time", was.start_time != now.start_time),
+        ("title", "title", was.title != now.title),
+        ("location", "place", was.location != now.location),
+        ("link", "link", was.link != now.link),
+    ];
+    changed.into_iter().find(|(field, _, changed)| *changed && holds(external, field)).map(|(_, called, _)| called)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::order::OrderKey;
+    use jiff::civil::{date, time};
+
+    const NOW: Timestamp = Timestamp::UNIX_EPOCH;
+
+    fn feed(id: &str, read_only: bool) -> Fetched {
+        let source = Source { provider: ExternalProvider::IcsUrl, id: id.to_owned(), read_only };
+        Fetched { source, projects: Vec::new(), sections: Vec::new(), tasks: Vec::new(), blocks: Vec::new(), whole: None }
+    }
+
+    fn told(title: &str) -> Told<Task> {
+        let record = Task { due: Some(Due::on(date(2030, 4, 9))), ..Task::new(ProjectId::INBOX, title, OrderKey::middle()) };
+        Told { external_id: "a".to_owned(), record, says: &["title", "due"], days: BTreeMap::new() }
+    }
+
+    fn having(from: Fetched, tasks: Vec<Told<Task>>) -> Fetched {
+        Fetched { tasks, ..from }
+    }
+
+    fn after(snapshot: &Snapshot, fetched: &Fetched) -> Snapshot {
+        let mut snapshot = snapshot.clone();
+        for change in take_in(&snapshot, fetched, &BTreeSet::new(), NOW).changes {
+            match change {
+                Change::Task(change) => {
+                    let task = change.after.unwrap();
+                    snapshot.tasks.insert(task.id, task);
+                }
+                Change::Series(change) => {
+                    let series = change.after.unwrap();
+                    snapshot.series.insert(series.id, series);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        snapshot
+    }
+
+    fn only(snapshot: &Snapshot) -> &Task {
+        assert_eq!(snapshot.tasks.len(), 1);
+        snapshot.tasks.values().next().unwrap()
+    }
+
+    /// Kept in every store, and worked out again by every device: neither may ever come out otherwise.
+    #[test]
+    fn identifiers_and_what_was_said_are_worked_out_as_they_always_were() {
+        assert_eq!(task_id(ExternalProvider::IcsUrl, "a").to_string(), "316fc23d-dbb4-5b63-90c9-aad242ca68e2");
+        assert_eq!(series_id(ExternalProvider::IcsUrl, "a").to_string(), "0ee45e3f-5408-5c5c-b60f-03b0216ddfbf");
+        assert_eq!(series_id(ExternalProvider::EventKit, "a"), series_id(ExternalProvider::CalDav, "a"), "a meeting is one in any calendar");
+        assert_eq!(hashed(""), "cbf29ce484222325");
+        assert_eq!(hashed("a"), "af63dc4c8601ec8c", "FNV-1a's own test vector");
+        assert_eq!(Due::on(date(2030, 4, 9)).said(), "2030-04-09    ");
+        let moved = ExceptionAction::Modified(DayChange { start_time: Some(time(11, 0, 0, 0)), ..DayChange::default() });
+        assert_eq!(moved.said(), "=11:00:00\0\0\0\0\0\0\0");
+    }
+
+    #[test]
+    fn a_thing_another_source_has_is_left_to_it_until_it_is_gone_from_there() {
+        let held = after(&Snapshot::default(), &having(feed("one", true), vec![told("Lab")]));
+        let other = having(feed("two", true), vec![told("Lab, as the other has it")]);
+        assert!(take_in(&held, &other, &BTreeSet::new(), NOW).is_empty());
+        let gone = after(&held, &Fetched { whole: Some(date(2030, 1, 1)..=date(2030, 12, 31)), ..feed("one", true) });
+        assert!(only(&gone).is_deleted());
+        let taken = after(&gone, &other);
+        let task = only(&taken);
+        assert_eq!((task.title.as_str(), task.is_deleted()), ("Lab, as the other has it", false));
+        assert_eq!(task.external.as_ref().unwrap().source, "two");
+    }
+
+    #[test]
+    fn a_thing_said_twice_in_one_answer_is_taken_as_first_said() {
+        let held = after(&Snapshot::default(), &having(feed("one", true), vec![told("First"), told("Second")]));
+        assert_eq!(only(&held).title, "First");
+    }
+
+    #[test]
+    fn a_task_done_stays_done_when_its_source_drops_it() {
+        let mut held = after(&Snapshot::default(), &having(feed("one", true), vec![told("Lab")]));
+        let id = only(&held).id;
+        let now = NOW.in_tz("UTC").unwrap();
+        for change in crate::edit::complete_task(&held, id, &now).unwrap().changes {
+            if let Change::Completion(change) = change {
+                let done = change.after.unwrap();
+                held.completions.insert(done.id, done);
+            }
+        }
+        let nothing = Fetched { whole: Some(date(2030, 1, 1)..=date(2030, 12, 31)), ..feed("one", true) };
+        assert!(take_in(&held, &nothing, &BTreeSet::new(), NOW).is_empty());
+    }
+
+    #[test]
+    fn a_source_that_comes_to_say_more_leaves_what_the_person_gave_unless_it_alone_says() {
+        for read_only in [false, true] {
+            let mut held = after(&Snapshot::default(), &having(feed("one", read_only), vec![told("Lab")]));
+            held.tasks.values_mut().next().unwrap().estimate_mins = Some(30);
+            let mut more = told("Lab");
+            more.says = &["title", "due", "estimate_mins"];
+            more.record.estimate_mins = Some(60);
+            let held = after(&held, &having(feed("one", read_only), vec![more]));
+            assert_eq!(only(&held).estimate_mins, Some(if read_only { 60 } else { 30 }));
+        }
+    }
+
+    #[test]
+    fn a_task_whose_date_its_source_moves_is_not_asked_about_as_put_off() {
+        let mut held = after(&Snapshot::default(), &having(feed("one", true), vec![told("Lab")]));
+        let id = only(&held).id;
+        held.postponed.insert(id, 50);
+        let now = NOW.in_tz("UTC").unwrap();
+        let asked = |held: &Snapshot| {
+            let facts = held.facts();
+            let counts = crate::review::Counts::new(held, &facts, &now);
+            crate::review::reconsider(held, &facts, &counts, only(held), &now)
+        };
+        assert!(!matches!(asked(&held), Some(crate::review::Reconsider::PutOff { .. })));
+        held.tasks.values_mut().next().unwrap().external = None;
+        assert!(matches!(asked(&held), Some(crate::review::Reconsider::PutOff { .. })));
+    }
+}

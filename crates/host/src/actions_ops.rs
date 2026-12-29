@@ -76,7 +76,7 @@ impl Lumenna {
                     let now = ZonedDateTime::now();
                     let day = crate::plan::starts_on(&snapshot, &named, &now).ok_or_else(|| LumennaError::new("no such block"))?;
                     let block = crate::plan::plan(&snapshot, day, &now)?.blocks.into_iter().find(|block| block.id == named);
-                    crate::actions::block(&block.ok_or_else(|| LumennaError::new("that block does not happen that day"))?)
+                    crate::actions::block(&snapshot, &block.ok_or_else(|| LumennaError::new("that block does not happen that day"))?)
                 }
                 Subject::Series | Subject::Block => {
                     let id = resolve::series_id(&snapshot, target)?;

@@ -112,7 +112,9 @@ pub fn reconsider(snapshot: &Snapshot, facts: &Facts<'_>, counts: &Counts, task:
         return None;
     }
     let times = counts.put_off(snapshot, task.id);
-    if times >= task.kept_put_off.unwrap_or(0).saturating_add(PUT_OFF_TIMES) {
+    // A date its source sets is the source's to put off, and the count does not say who moved it.
+    let theirs = task.external.as_ref().is_some_and(|external| external.said.contains_key("due"));
+    if !theirs && times >= task.kept_put_off.unwrap_or(0).saturating_add(PUT_OFF_TIMES) {
         let less_often = task.due.as_ref().and_then(|d| d.recurrence.as_ref()).and_then(less_often);
         return Some(Reconsider::PutOff { times, less_often });
     }

@@ -10,9 +10,10 @@ use jiff::civil::{Date, Time, date, time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use lumenna_core::custom::CustomFields;
+use lumenna_core::external::{self, Fetched, Source, Told};
 use lumenna_core::model::{
-    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, Project,
-    Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Start, Task, TaskCompletion, Trigger,
+    AssignmentStatus, BlockAssignment, BlockException, BlockKind, BlockRef, BlockSeries, Due, DayChange, ExceptionAction, ExternalProvider,
+    ExternalRef, Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, Start, Task, TaskCompletion, Trigger,
     TzName,
 };
 use lumenna_core::order::OrderKey;
@@ -79,16 +80,33 @@ fn custom() -> impl Strategy<Value = CustomFields> {
     })
 }
 
+/// Where a record comes from, if anywhere: a source only read or not, that says a few of its fields,
+/// one no build has heard of among them, and a day.
+fn outside() -> impl Strategy<Value = Option<ExternalRef>> {
+    let said = vec!["title", "due", "start_time", "timezone", "parent_id", "weather", "on:2026-05-06", "on:never"];
+    let external = (any::<bool>(), any::<bool>(), proptest::sample::subsequence(said, 0..5), moment()).prop_map(|(read_only, gone, said, last_synced)| ExternalRef {
+        provider: ExternalProvider::IcsUrl,
+        source: "feed".to_owned(),
+        external_id: String::new(),
+        read_only,
+        said: said.into_iter().map(|field| (field.to_owned(), "0".to_owned())).collect(),
+        gone,
+        last_synced,
+    });
+    proptest::option::of(external)
+}
+
 fn task() -> impl Strategy<Value = Task> {
     (
-        custom(),
+        (custom(), outside()),
         proptest::option::of((day(), proptest::option::of(clock()), zone(), rule(), any::<bool>())),
         (proptest::option::of(day()), proptest::option::of(day())),
         (proptest::option::of(minutes()), proptest::option::of(minutes()), proptest::option::of(minutes())),
         (moment(), proptest::option::of(moment())),
     )
-        .prop_map(|(custom, due, (start, deadline), (estimate, sitting, put_off), (created_at, kept_at))| Task {
+        .prop_map(|((custom, external), due, (start, deadline), (estimate, sitting, put_off), (created_at, kept_at))| Task {
             custom,
+            external,
             due: due.map(|(date, time, timezone, rule, from_completion)| Due {
                 time,
                 timezone,
@@ -111,13 +129,14 @@ fn block() -> impl Strategy<Value = BlockSeries> {
     let lengths = (minutes(), proptest::option::of(minutes()));
     // Days with no time of day, how much of each, and the way there.
     let whole = prop_oneof![9 => Just(None), 1 => select(vec![0, 1, 3, 366, 367, u32::MAX]).prop_map(Some)];
-    let outside = (whole, proptest::option::of(minutes()), proptest::option::of(minutes()), custom());
+    let outside = (whole, proptest::option::of(minutes()), proptest::option::of(minutes()), custom(), self::outside());
     ((day(), proptest::option::of(day())), clock(), lengths, outside, rule(), zone(), select(kinds)).prop_map(
-        |((start, end), at, (length, least), (days, day_mins, travel_mins, custom), rrule, timezone, kind)| BlockSeries {
+        |((start, end), at, (length, least), (days, day_mins, travel_mins, custom, external), rrule, timezone, kind)| BlockSeries {
             days,
             day_mins,
             travel_mins,
             custom,
+            external,
             // Longer than one may be made: an older build could make it, and it is kept.
             duration_mins: length,
             min_duration_mins: least,
@@ -290,6 +309,25 @@ fn reads(snapshot: &Snapshot) -> Vec<Read<'_>> {
             let _ = records::review::streak_of(snapshot, task, now);
             let _ = records::review::asked_of(snapshot, task, now);
             let _ = facts.states_of(task, now);
+        }
+    });
+    read!("a fetch", |now: &ZonedDateTime, _: &TimeZone| {
+        let day = now.date();
+        for whole in [None, Some(day..=day), Some(Date::MIN..=Date::MIN), Some(Date::MAX..=Date::MAX), Some(day..=Date::MIN)] {
+            let source = Source { provider: ExternalProvider::IcsUrl, id: "feed".to_owned(), read_only: true };
+            let days = snapshot.exceptions.values().map(|held| (held.original_date, held.action.clone())).collect();
+            let task = |t: &Task| Told { external_id: t.id.to_string(), record: t.clone(), says: &["title", "due"], days: Default::default() };
+            let block = |b: &BlockSeries| Told { external_id: b.id.to_string(), record: b.clone(), says: &["title", "rrule"], days: std::clone::Clone::clone(&days) };
+            let fetched = Fetched {
+                source,
+                projects: snapshot.projects.values().cloned().collect(),
+                sections: Vec::new(),
+                tasks: snapshot.tasks.values().map(task).collect(),
+                blocks: snapshot.series.values().map(block).collect(),
+                whole,
+            };
+            let edit = external::take_in(snapshot, &fetched, &BTreeSet::new(), now.timestamp());
+            let _ = external::refused(&edit, |id| snapshot.series.get(&id).cloned());
         }
     });
     read!("the sidebar", |now: &ZonedDateTime, _: &TimeZone| records::places::sidebar(snapshot, now));

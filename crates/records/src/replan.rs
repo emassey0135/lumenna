@@ -239,7 +239,7 @@ pub fn propose(snapshot: &Snapshot, style: TimeStyle, pins: ReplanPins, now: &Zo
         .map(|series| {
             let name = title(snapshot, *series);
             // An anchored or kept block cannot move, nor one held to another place's clock, so only what is under way is in its way.
-            let fixed = snapshot.series.get(series).is_some_and(|b| b.flags.anchored)
+            let fixed = snapshot.series.get(series).is_some_and(lumenna_core::model::BlockSeries::is_anchored)
                 || keep.iter().any(|k| series.to_string().starts_with(k.as_str()));
             match starts.get(series) {
                 Some((start, movable)) if fixed || !movable => format!(

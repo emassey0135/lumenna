@@ -32,6 +32,20 @@ finds where what is there may be cut from how it was put in, but the rule for a 
 (`texts::begins` says why). Whole sentences were tried and lost:
 two devices adding a word each to one sentence had that sentence twice.
 
+**A record from somewhere else is made alike by every device that fetches it**
+(`core::external`, `Store::take_in`). Its identifier is worked out from its source's (UUIDv5,
+`external::is_derived`), so two devices fetching one meeting name one record, and the store makes
+the record's map, its sets and its first text by changes of their own that every device makes byte
+for byte (`Alike`: an actor named from the document, collection and key, at time zero); its fields
+are then written as any are. **Frozen**, as the genesis is. The fold makes them the same way in a
+newer generation (`Maker::make_external`, `begin_external`), or two histories would each have one. A
+block that changes year and comes back is brought back into the map it had. Notes only the source
+sets are one plain value, not a text: two devices that each fetched new ones would splice both in.
+One deleted from the trash is not made again by the next fetch: the change that made it says it was
+once here (`Documents::once_had`), so a rebuild makes such maps the same way, and a history that
+never had one gone takes it in as gone (`Doc::take_gone`). What was erased permanently is named. `tests/external.rs` holds the random test of it (`PROPTEST_CASES=20000` when any
+of this changes).
+
 **A record keyed by something two devices can produce on their own is inline.** Exceptions
 (series and date) and reminder acks (reminder and date) store each field as its own key,
 `<record>/<field>`, so nothing is created for merge to choose between. Set `Record::INLINE`

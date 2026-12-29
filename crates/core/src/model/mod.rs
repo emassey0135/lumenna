@@ -56,6 +56,8 @@ pub const GENERATIONS: u32 = 2;
 
 /// The first version that follows a note kept word by word: one before it takes characters out of a
 /// text one at a time, which a word put in whole does not allow, so its edit of such a note fails.
+/// A device that pairs afterwards is not waited for, as with an erasure: builds from before this are
+/// from before the first release.
 pub const TEXTS_BY_WORD: u32 = 3;
 pub use project::{Label, Project, SavedFilter, Section};
 pub use reminder::{
@@ -149,12 +151,21 @@ impl FromStr for TzName {
 pub struct ExternalRef {
     /// Which system it came from.
     pub provider: ExternalProvider,
+    /// Which of that system's calendars, feeds or accounts ([`crate::external::Source::id`]).
+    /// Empty in one from before this was kept.
+    pub source: String,
     /// That system's identifier for it.
     pub external_id: String,
     /// Whether local edits are permitted. Import is read-only first; two-way sync is a
     /// separate project.
     pub read_only: bool,
-    /// When it was last reconciled with the source.
+    /// What the source said of each field it says anything of, when it was last asked: a short hash
+    /// by the field's name. The rest of the record is the person's ([`crate::external`]).
+    pub said: std::collections::BTreeMap<String, String>,
+    /// Whether it is in the trash because the source no longer has it, rather than by the person's
+    /// doing: a source that has it again brings it back.
+    pub gone: bool,
+    /// When it last took anything new from the source.
     pub last_synced: Timestamp,
 }
 
@@ -168,4 +179,16 @@ pub enum ExternalProvider {
     CalDav,
     /// A subscribed `.ics` URL.
     IcsUrl,
+}
+
+impl ExternalProvider {
+    /// What a person is told a record of it comes from.
+    #[must_use]
+    pub const fn called(self) -> &'static str {
+        match self {
+            Self::EventKit => "Apple Calendar",
+            Self::CalDav => "a calendar account",
+            Self::IcsUrl => "a subscribed calendar",
+        }
+    }
 }

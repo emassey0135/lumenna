@@ -2,6 +2,8 @@
 //! takes in, keeping what it did that the rebuild never saw, and which nothing older can
 //! bring back.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use lumenna_core::ProjectId;
@@ -9,6 +11,7 @@ use lumenna_core::edit::{create_task, purge_task, update_task};
 use lumenna_core::model::Task;
 use lumenna_core::order::OrderKey;
 use lumenna_store::{Adoption, Documents, Store, SyncName, SyncState};
+use common::{sync, sync_only, sync_through};
 use proptest::prelude::*;
 
 fn add(store: &mut Store, title: &str) -> Task {
@@ -32,41 +35,6 @@ fn titles(store: &mut Store) -> Vec<String> {
     let mut titles: Vec<String> = store.snapshot().0.tasks.values().map(|t| t.title.clone()).collect();
     titles.sort();
     titles
-}
-
-/// Syncs two stores as a session does: every document of the newest generation either holds,
-/// then each takes in a newer one it was sent.
-fn sync(a: &mut Store, b: &mut Store) {
-    sync_only(a, b, |_| true);
-}
-
-/// [`sync`], but only the documents `only` picks are carried, as when a session is cut short:
-/// each side still names every document it holds.
-fn sync_only(a: &mut Store, b: &mut Store, only: impl Fn(&SyncName) -> bool) {
-    let names: Vec<SyncName> = a.sync_documents().unwrap().into_iter().chain(b.sync_documents().unwrap()).collect();
-    let newest = names.iter().map(|n| n.generation.clone()).max().unwrap();
-    let mut documents: Vec<SyncName> = names.into_iter().filter(|n| n.generation == newest).collect();
-    documents.sort();
-    documents.dedup();
-    let (mut a_adopting, mut b_adopting) = (Adoption::default(), Adoption::default());
-    for name in documents.iter().filter(|name| only(name)) {
-        let (mut to_b, mut to_a) = (SyncState::new(), SyncState::new());
-        for _ in 0..100 {
-            let from_a = a.sync_message(name, &mut to_b, &mut a_adopting).unwrap();
-            let from_b = b.sync_message(name, &mut to_a, &mut b_adopting).unwrap();
-            if from_a.is_none() && from_b.is_none() {
-                break;
-            }
-            if let Some(message) = from_a {
-                b.receive_sync_message(name, &mut to_a, &mut b_adopting, &message).unwrap();
-            }
-            if let Some(message) = from_b {
-                a.receive_sync_message(name, &mut to_b, &mut a_adopting, &message).unwrap();
-            }
-        }
-    }
-    a.finish_adoption(a_adopting, &documents).unwrap();
-    b.finish_adoption(b_adopting, &documents).unwrap();
 }
 
 /// Whether any change in any document of `store`'s backup, its whole history, writes `text`.
@@ -621,6 +589,28 @@ fn two_devices_taking_in_one_erasure_with_notes_edited_apart_keep_both_edits() {
 }
 
 #[test]
+fn notes_taken_through_two_erasures_made_apart_are_not_emptied() {
+    let mut stores: Vec<Store> = (0..3).map(|_| Store::open_in_memory().unwrap()).collect();
+    let [a, b, c] = stores.as_mut_slice() else { unreachable!() };
+    let task = add(a, "the essay");
+    note(a, &task, "Read the sources.");
+    sync(a, b);
+    note(b, &task, "Read the sources. Draft the outline.");
+    let secret = add(a, "secret");
+    erase(a, &secret);
+    // One that has never met the other two, erasing after.
+    let secret = add(c, "secret");
+    erase(c, &secret);
+    sync(a, b);
+    // Nothing was done to the notes here since that erasure, so only what they said is there to take.
+    sync(c, b);
+    sync_all(a, b, c);
+    for store in [a, b, c] {
+        assert_eq!(notes_of(store, &task), "Read the sources. Draft the outline.");
+    }
+}
+
+#[test]
 fn notes_one_device_went_further_with_are_taken_whole_not_doubled() {
     for _ in 0..12 {
         let (mut a, mut b, mut c, secret) = three_devices();
@@ -1054,17 +1044,6 @@ impl Writes {
             })
         })
     }
-}
-
-/// Syncs `a` and `b` until neither has anything for the other.
-fn sync_through(a: &mut Store, b: &mut Store) {
-    for _ in 0..6 {
-        sync(a, b);
-        if a.generation() == b.generation() && a.sync_heads().unwrap() == b.sync_heads().unwrap() {
-            return;
-        }
-    }
-    panic!("the two never have the same");
 }
 
 /// Every text the store's file holds outside its documents, and every one its documents' history

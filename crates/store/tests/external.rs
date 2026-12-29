@@ -1,0 +1,439 @@
+//! Records from somewhere else: what a fetch brings in, what it leaves to the person, and two
+//! devices fetching the same thing apart.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use common::{sync, sync_through};
+use jiff::Timestamp;
+use jiff::civil::{Date, date, time};
+use lumenna_core::ProjectId;
+use lumenna_core::edit::{purge_task, trash_task, update_series, update_task};
+use lumenna_core::external::{self, Fetched, Source, Told};
+use lumenna_core::model::{
+    BlockException, BlockKind, BlockSeries, DayChange, Due, ExceptionAction, ExternalProvider, Priority, Project, Task,
+};
+use lumenna_core::order::OrderKey;
+use lumenna_store::{Documents, Store};
+use proptest::prelude::*;
+
+const SAYS_OF_TASKS: &[&str] = &["title", "due"];
+const SAYS_OF_BLOCKS: &[&str] = &["title", "notes", "start_time", "duration_mins", "start_date", "end_date", "rrule", "location"];
+
+fn at(second: i64) -> Timestamp {
+    Timestamp::from_second(1_900_000_000 + second).unwrap()
+}
+
+fn from(read_only: bool) -> Fetched {
+    Fetched {
+        source: Source { provider: ExternalProvider::IcsUrl, id: "canvas".to_owned(), read_only },
+        projects: Vec::new(),
+        sections: Vec::new(),
+        tasks: Vec::new(),
+        blocks: Vec::new(),
+        whole: None,
+    }
+}
+
+/// An assignment as a course's feed has it.
+fn assignment(title: &str, due: Date) -> Told<Task> {
+    let record = Task { notes: "Bring a calculator.".to_owned(), due: Some(Due::on(due)), ..Task::new(ProjectId::INBOX, title, OrderKey::middle()) };
+    Told { external_id: "event-assignment-7".to_owned(), record, says: SAYS_OF_TASKS, days: BTreeMap::new() }
+}
+
+fn assigned(title: &str, due: Date) -> Fetched {
+    Fetched { tasks: vec![assignment(title, due)], ..from(false) }
+}
+
+fn meeting(title: &str, day: Date, notes: &str) -> Told<BlockSeries> {
+    let record = BlockSeries {
+        notes: notes.to_owned(),
+        location: Some("Room 4".to_owned()),
+        ..BlockSeries::one_off(title, BlockKind::Event, day, time(9, 0, 0, 0), 60).unwrap()
+    };
+    Told { external_id: "standup@example.com".to_owned(), record, says: SAYS_OF_BLOCKS, days: BTreeMap::new() }
+}
+
+fn repeating(title: &str) -> Told<BlockSeries> {
+    let mut told = meeting(title, date(2030, 4, 1), "");
+    told.record.rrule = Some("FREQ=DAILY".to_owned());
+    told.record.end_date = None;
+    told
+}
+
+fn met(told: Told<BlockSeries>) -> Fetched {
+    Fetched { blocks: vec![told], ..from(true) }
+}
+
+fn only_task(store: &mut Store) -> Task {
+    let tasks = store.snapshot().0.tasks;
+    assert_eq!(tasks.len(), 1, "{tasks:#?}");
+    tasks.into_values().next().unwrap()
+}
+
+fn only_block(store: &mut Store) -> BlockSeries {
+    store.load_all_years().unwrap();
+    let series = store.snapshot().0.series;
+    assert_eq!(series.len(), 1, "{series:#?}");
+    series.into_values().next().unwrap()
+}
+
+fn edit(store: &mut Store, change: impl FnOnce(&mut Task)) {
+    let before = only_task(store);
+    let mut after = before.clone();
+    change(&mut after);
+    store.apply_recorded(&update_task(before, after)).unwrap();
+}
+
+#[test]
+fn two_devices_fetching_one_thing_apart_have_one_and_what_is_done_to_it_on_each() {
+    for _ in 0..12 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        a.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+        b.take_in(&assigned("Lab report", date(2030, 4, 9)), at(5)).unwrap();
+        edit(&mut a, |task| {
+            task.priority = Priority::P1;
+            task.notes = "Bring a calculator. And goggles.".to_owned();
+        });
+        let label = lumenna_core::LabelId::new();
+        edit(&mut b, |task| {
+            task.estimate_mins = Some(90);
+            task.notes = "Bring a good calculator.".to_owned();
+            task.labels.insert(label);
+        });
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            let task = only_task(store);
+            assert_eq!((task.priority, task.estimate_mins, task.labels.contains(&label)), (Priority::P1, Some(90), true));
+            assert_eq!(task.notes, "Bring a good calculator. And goggles.");
+        }
+    }
+}
+
+#[test]
+fn a_fetch_changes_only_what_the_source_says_otherwise_than_before() {
+    let mut store = Store::open_in_memory().unwrap();
+    let edited = store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+    assert_eq!(edited.changes.len(), 1);
+    let version = store.version();
+    assert!(store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(60)).unwrap().is_empty());
+    assert_eq!(store.version(), version, "nothing new is nothing written");
+
+    edit(&mut store, |task| {
+        task.title = "Lab 3 for Kim".to_owned();
+        task.priority = Priority::P2;
+    });
+    store.take_in(&assigned("Lab report", date(2030, 4, 16)), at(120)).unwrap();
+    let task = only_task(&mut store);
+    assert_eq!((task.title.as_str(), task.priority), ("Lab 3 for Kim", Priority::P2), "the person's stands");
+    assert_eq!(task.due.unwrap().date, date(2030, 4, 16), "what the course moved has moved");
+    store.take_in(&assigned("Lab report 3", date(2030, 4, 16)), at(180)).unwrap();
+    assert_eq!(only_task(&mut store).title, "Lab report 3", "until the source says something new of it");
+}
+
+#[test]
+fn a_fetch_is_not_the_persons_to_undo() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+    assert!(!matches!(store.undo().unwrap(), lumenna_store::undo::Step::Done(_)));
+    assert_eq!(only_task(&mut store).title, "Lab report");
+}
+
+#[test]
+fn what_a_source_only_read_says_is_not_the_persons_to_change_and_the_rest_is() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.take_in(&met(repeating("Standup")), at(0)).unwrap();
+    let block = only_block(&mut store);
+    let refused = |store: &mut Store, edit: &lumenna_core::edit::Edit| store.apply_recorded(edit).unwrap_err().to_string();
+    let moved = update_series(block.clone(), BlockSeries { start_time: time(10, 0, 0, 0), ..block.clone() });
+    assert_eq!(refused(&mut store, &moved), "Standup comes from a subscribed calendar: change its time there");
+    store.apply_recorded(&update_series(block.clone(), BlockSeries { travel_mins: Some(15), ..block.clone() })).unwrap();
+    assert!(only_block(&mut store).is_anchored(), "and nothing moves it to make room");
+
+    let day = |store: &mut Store, on: Date, action: ExceptionAction| {
+        let before = store.snapshot().0.exceptions.get(&(block.id, on)).cloned();
+        let after = Some(BlockException { series_id: block.id, original_date: on, action });
+        let change = lumenna_core::edit::Change::Exception(Box::new(lumenna_core::edit::Transition { before, after }));
+        store.apply_recorded(&lumenna_core::edit::Edit { description: String::new(), changes: vec![change] })
+    };
+    let later = ExceptionAction::Modified(DayChange { start_time: Some(time(11, 0, 0, 0)), ..DayChange::default() });
+    let refusal = day(&mut store, date(2030, 4, 2), later).unwrap_err().to_string();
+    assert_eq!(refusal, "Standup comes from a subscribed calendar: change its time there");
+    let short = ExceptionAction::Modified(DayChange { duration_mins: Some(20), ..DayChange::default() });
+    day(&mut store, date(2030, 4, 2), short.clone()).unwrap();
+    day(&mut store, date(2030, 4, 3), ExceptionAction::Cancelled).unwrap();
+    // Neither is anything a fetch takes back.
+    store.take_in(&met(repeating("Standup")), at(60)).unwrap();
+    let days = store.snapshot().0.exceptions;
+    assert_eq!(days[&(block.id, date(2030, 4, 2))].action, short);
+    assert_eq!(days[&(block.id, date(2030, 4, 3))].action, ExceptionAction::Cancelled);
+    assert_eq!(only_block(&mut store).travel_mins, Some(15));
+}
+
+#[test]
+fn a_day_its_source_changes_follows_it_and_goes_back_when_it_says_so_no_more() {
+    let mut store = Store::open_in_memory().unwrap();
+    let later = ExceptionAction::Modified(DayChange { start_time: Some(time(11, 0, 0, 0)), ..DayChange::default() });
+    let with = |days: &[(Date, ExceptionAction)]| met(Told { days: days.iter().cloned().collect(), ..repeating("Standup") });
+    store.take_in(&with(&[(date(2030, 4, 2), later.clone()), (date(2030, 4, 3), ExceptionAction::Cancelled)]), at(0)).unwrap();
+    let held = |store: &mut Store| store.snapshot().0.exceptions.into_values().map(|e| (e.original_date, e.action)).collect::<Vec<_>>();
+    assert_eq!(held(&mut store), [(date(2030, 4, 2), later.clone()), (date(2030, 4, 3), ExceptionAction::Cancelled)]);
+    store.take_in(&with(&[(date(2030, 4, 2), later.clone())]), at(60)).unwrap();
+    assert_eq!(held(&mut store), [(date(2030, 4, 2), later)]);
+}
+
+#[test]
+fn what_leaves_its_source_goes_to_the_trash_and_comes_back_with_it_but_what_the_person_deleted_does_not() {
+    let mut store = Store::open_in_memory().unwrap();
+    let nothing = Fetched { whole: Some(date(2030, 4, 1)..=date(2030, 6, 1)), ..from(false) };
+    store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+    let before = Fetched { whole: Some(date(2030, 5, 1)..=date(2030, 6, 1)), ..from(false) };
+    assert!(store.take_in(&before, at(30)).unwrap().is_empty(), "it was not asked about those days");
+    let other = Fetched { source: Source { id: "other".to_owned(), ..nothing.source.clone() }, ..nothing.clone() };
+    assert!(store.take_in(&other, at(30)).unwrap().is_empty(), "nor is it another feed's to take away");
+    store.take_in(&nothing, at(60)).unwrap();
+    assert!(only_task(&mut store).is_deleted());
+    store.take_in(&assigned("Lab report", date(2030, 4, 12)), at(90)).unwrap();
+    let back = only_task(&mut store);
+    assert!(!back.is_deleted() && back.due.unwrap().date == date(2030, 4, 12));
+
+    let trashed = trash_task(&store.snapshot().0, back.id).unwrap();
+    store.apply_recorded(&trashed).unwrap();
+    store.take_in(&assigned("Lab report 2", date(2030, 4, 13)), at(120)).unwrap();
+    assert!(only_task(&mut store).is_deleted());
+    // Nor what was deleted from the trash, whether or not the history went with it.
+    for for_good in [false, true] {
+        let mut store = Store::open_in_memory().unwrap();
+        store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+        let trashed = trash_task(&store.snapshot().0, back.id).unwrap();
+        store.apply_recorded(&trashed).unwrap();
+        let purge = purge_task(&store.snapshot().0, back.id).unwrap();
+        if for_good {
+            store.erase(Documents::erased_by(&purge)).unwrap();
+        } else {
+            store.apply_recorded(&purge).unwrap();
+        }
+        assert!(store.take_in(&assigned("Lab report", date(2030, 4, 9)), at(60)).unwrap().is_empty());
+        assert!(store.snapshot().0.tasks.is_empty());
+    }
+}
+
+/// Something of this device's own erased for good, so that the history begins again.
+fn begin_again(store: &mut Store) {
+    let own = Task::new(ProjectId::INBOX, "secret", OrderKey::middle());
+    store.apply_recorded(&lumenna_core::edit::create_task(own.clone())).unwrap();
+    let purge = purge_task(&store.snapshot().0, own.id).unwrap();
+    store.erase(Documents::erased_by(&purge)).unwrap();
+}
+
+fn purge(store: &mut Store) {
+    let snapshot = store.snapshot().0;
+    let task = external::task_id(ExternalProvider::IcsUrl, "event-assignment-7");
+    store.apply_recorded(&trash_task(&snapshot, task).unwrap()).unwrap();
+    let purge = purge_task(&store.snapshot().0, task).unwrap();
+    store.apply_recorded(&purge).unwrap();
+}
+
+#[test]
+fn what_the_person_deleted_stays_deleted_whenever_the_history_begins_again() {
+    let fetched = assigned("Lab report", date(2030, 4, 9));
+    for before in [false, true] {
+        let mut store = Store::open_in_memory().unwrap();
+        store.take_in(&fetched, at(0)).unwrap();
+        if before {
+            begin_again(&mut store);
+        }
+        purge(&mut store);
+        if !before {
+            begin_again(&mut store);
+        }
+        assert!(store.take_in(&fetched, at(60)).unwrap().is_empty(), "the history begun again before it: {before}");
+        begin_again(&mut store);
+        assert!(store.take_in(&fetched, at(60)).unwrap().is_empty(), "and once more");
+    }
+    // By another device, which never had it.
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    a.take_in(&fetched, at(0)).unwrap();
+    purge(&mut a);
+    begin_again(&mut b);
+    sync_through(&mut a, &mut b);
+    for store in [&mut a, &mut b] {
+        assert!(store.take_in(&fetched, at(60)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_meeting_two_devices_each_follow_into_another_year_and_back_is_one() {
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let moves = [date(2030, 12, 30), date(2031, 1, 2), date(2030, 12, 31), date(2031, 1, 3)];
+    for (n, day) in moves.into_iter().enumerate() {
+        for store in [&mut a, &mut b] {
+            store.take_in(&met(meeting("Review", day, "Agenda to follow.")), at(i64::try_from(n).unwrap())).unwrap();
+        }
+        // What the person sets on each goes with it.
+        let mins = u32::try_from(n).unwrap() + 5;
+        let block = only_block(&mut a);
+        a.apply_recorded(&update_series(block.clone(), BlockSeries { travel_mins: Some(mins), ..block })).unwrap();
+        let block = only_block(&mut b);
+        b.apply_recorded(&update_series(block.clone(), BlockSeries { color: Some(format!("c{n}")), ..block })).unwrap();
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            let block = only_block(store);
+            assert_eq!((block.start_date, block.travel_mins, block.color), (day, Some(mins), Some(format!("c{n}"))));
+        }
+    }
+}
+
+#[test]
+fn notes_a_source_changes_are_not_said_twice_by_two_devices_that_each_fetch_them() {
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let day = date(2030, 4, 2);
+    a.take_in(&met(meeting("Review", day, "Agenda to follow.")), at(0)).unwrap();
+    sync(&mut a, &mut b);
+    for store in [&mut a, &mut b] {
+        store.take_in(&met(meeting("Review", day, "Budget, then hiring.")), at(60)).unwrap();
+    }
+    sync(&mut a, &mut b);
+    assert_eq!(only_block(&mut a).notes, "Budget, then hiring.");
+    assert_eq!(only_block(&mut b).notes, "Budget, then hiring.");
+}
+
+#[test]
+fn a_new_task_goes_to_its_project_made_with_it_and_to_the_inbox_once_that_is_gone() {
+    let mut store = Store::open_in_memory().unwrap();
+    let course = Project { id: external::project_id(ExternalProvider::IcsUrl, "BIOS 101"), ..Project::new("BIOS 101", OrderKey::middle()) };
+    let with = |n: usize| {
+        let mut told = assignment(&format!("Lab {n}"), date(2030, 4, 9));
+        told.external_id = format!("event-assignment-{n}");
+        told.record.project_id = course.id;
+        Fetched { projects: vec![course.clone()], tasks: vec![told], ..from(false) }
+    };
+    store.take_in(&with(1), at(0)).unwrap();
+    assert_eq!(only_task(&mut store).project_id, course.id);
+    let gone = lumenna_core::edit::trash_project(&store.snapshot().0, course.id, lumenna_core::edit::ProjectDeletion::MoveTasksToInbox).unwrap();
+    store.apply_recorded(&gone).unwrap();
+    store.take_in(&with(2), at(60)).unwrap();
+    assert!(store.snapshot().0.tasks.values().all(|task| task.project_id == ProjectId::INBOX));
+}
+
+#[derive(Debug, Clone)]
+enum Act {
+    Fetch(usize, usize),
+    Priority(usize, u8),
+    Note(usize, char),
+    Trash(usize),
+    Erase(usize),
+    Sync(usize, usize),
+}
+
+fn act() -> impl Strategy<Value = Act> {
+    let device = 0..3_usize;
+    prop_oneof![
+        4 => (device.clone(), 0..4_usize).prop_map(|(d, v)| Act::Fetch(d, v)),
+        2 => (device.clone(), 1..5_u8).prop_map(|(d, p)| Act::Priority(d, p)),
+        3 => (device.clone(), proptest::char::range('a', 'z')).prop_map(|(d, c)| Act::Note(d, c)),
+        1 => device.clone().prop_map(Act::Trash),
+        1 => device.clone().prop_map(Act::Erase),
+        4 => (device.clone(), device).prop_map(|(a, b)| Act::Sync(a, b)),
+    ]
+}
+
+/// The feed at each of its versions: an assignment, renamed, moved, and beside a meeting.
+fn version(n: usize) -> Fetched {
+    let title = ["Lab report", "Lab report 3", "Lab report 3", "Lab 3"][n];
+    let day = [date(2030, 12, 30), date(2030, 12, 30), date(2031, 1, 2), date(2031, 1, 2)][n];
+    Fetched { tasks: vec![assignment(title, day)], blocks: vec![meeting(title, day, title)], ..from(true) }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
+
+    /// Whatever order devices fetch, edit, erase something else and sync in, they end alike, with one
+    /// of each thing, and no note a person put in it is lost.
+    #[test]
+    fn devices_fetching_editing_and_syncing_apart_agree_and_have_one_of_each(acts in proptest::collection::vec(act(), 1..24)) {
+        let mut stores: Vec<Store> = (0..3).map(|_| Store::open_in_memory().unwrap()).collect();
+        let task = external::task_id(ExternalProvider::IcsUrl, "event-assignment-7");
+        let mut noted: Vec<String> = Vec::new();
+        // The erasures each device has heard of, and whether any was made without hearing of another:
+        // which change to a record both had then stands is not promised (`tests/erasure.rs`).
+        let mut heard = vec![BTreeSet::new(); 3];
+        let (mut erased, mut apart) = (0, false);
+        for (step, act) in acts.into_iter().enumerate() {
+            let now = at(i64::try_from(step).unwrap());
+            match act {
+                Act::Fetch(d, v) => { stores[d].take_in(&version(v), now).unwrap(); }
+                Act::Priority(d, p) => {
+                    if let Some(held) = stores[d].snapshot().0.tasks.get(&task).cloned() {
+                        let after = Task { priority: Priority::from_u8(p), ..held.clone() };
+                        stores[d].apply_recorded(&update_task(held, after)).unwrap();
+                    }
+                }
+                Act::Note(d, c) => {
+                    if let Some(held) = stores[d].snapshot().0.tasks.get(&task).cloned() {
+                        let word = format!("{c}{step}");
+                        let after = Task { notes: format!("{} {word}", held.notes), ..held.clone() };
+                        stores[d].apply_recorded(&update_task(held, after)).unwrap();
+                        noted.push(word);
+                    }
+                }
+                Act::Trash(d) => {
+                    let snapshot = stores[d].snapshot().0;
+                    if snapshot.tasks.contains_key(&task) {
+                        stores[d].apply_recorded(&trash_task(&snapshot, task).unwrap()).unwrap();
+                    }
+                }
+                Act::Erase(d) => {
+                    begin_again(&mut stores[d]);
+                    apart |= heard[d].len() < erased;
+                    heard[d].insert(erased);
+                    erased += 1;
+                }
+                Act::Sync(a, b) if a != b => {
+                    let [first, second] = stores.get_disjoint_mut([a, b]).unwrap();
+                    sync_through(first, second);
+                    let both: BTreeSet<usize> = heard[a].union(&heard[b]).copied().collect();
+                    heard[a].clone_from(&both);
+                    heard[b] = both;
+                }
+                Act::Sync(..) => {}
+            }
+        }
+        for _ in 0..3 {
+            for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+                let [first, second] = stores.get_disjoint_mut([a, b]).unwrap();
+                sync(first, second);
+            }
+        }
+        // Then each hears the same last word from the feed.
+        for store in &mut stores {
+            store.take_in(&version(3), at(1000)).unwrap();
+        }
+        for _ in 0..2 {
+            for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+                let [first, second] = stores.get_disjoint_mut([a, b]).unwrap();
+                sync(first, second);
+            }
+        }
+        let shown: Vec<_> = stores.iter_mut().map(|store| {
+            store.load_all_years().unwrap();
+            let snapshot = store.snapshot().0;
+            (snapshot.tasks.get(&task).cloned(), snapshot.series.clone())
+        }).collect();
+        prop_assert_eq!(&shown[0], &shown[1]);
+        prop_assert_eq!(&shown[0], &shown[2]);
+        let (held, blocks) = &shown[0];
+        prop_assert_eq!(blocks.len(), 1);
+        let block = blocks.values().next().unwrap();
+        prop_assert_eq!((block.title.as_str(), block.notes.as_str(), block.start_date), ("Lab 3", "Lab 3", date(2031, 1, 2)));
+        let held = held.as_ref().unwrap();
+        if !held.is_deleted() {
+            prop_assert_eq!((held.title.as_str(), held.due.as_ref().unwrap().date), ("Lab 3", date(2031, 1, 2)));
+        }
+        for word in &noted {
+            prop_assert!(apart || held.notes.contains(word.as_str()), "{} is not in {:?}", word, held.notes);
+        }
+        prop_assert!(erased > 0 || held.notes.matches("calculator").count() == 1, "{:?}", held.notes);
+    }
+}

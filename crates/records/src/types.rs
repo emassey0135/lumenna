@@ -565,6 +565,10 @@ pub struct TaskDetail {
     /// A repeating task's streak, in words: "done 12 times running", "missed Tuesday".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streak: Option<String>,
+    /// Where it comes from, when that is somewhere else, and what of it is only changed there: "a
+    /// subscribed calendar, which sets its title and due date".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// The planner's question about it, in full, when it has one ([`crate::review`]); its
     /// answer is the Reconsider among `actions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -600,6 +604,11 @@ impl TaskDetail {
         });
         Self {
             streak: crate::review::streak_of(snapshot, task, now),
+            source: task.external.as_ref().filter(|external| !external.gone).map(|external| {
+                let held: Vec<String> = lumenna_core::external::held_of(task).into_iter().map(str::to_owned).collect();
+                let sets = if held.is_empty() { String::new() } else { format!(", which sets its {}", crate::words::listed(&held)) };
+                format!("{}{sets}", external.provider.called())
+            }),
             asking,
             offered: Vec::new(),
             id: task.id.to_string(),

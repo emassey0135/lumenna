@@ -182,6 +182,13 @@ impl BlockSeries {
         self.days.map(|days| days.clamp(1, Self::LONGEST_DAYS))
     }
 
+    /// Whether nothing may move it: it is anchored, or its time is a calendar's to say
+    /// ([`crate::external`]).
+    #[must_use]
+    pub fn is_anchored(&self) -> bool {
+        self.flags.anchored || crate::external::holds(self.external.as_ref(), "start_time")
+    }
+
     /// Whether the block repeats.
     #[must_use]
     pub const fn is_recurring(&self) -> bool {

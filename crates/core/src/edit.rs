@@ -107,6 +107,18 @@ pub enum EditError {
     #[error("that sitting is not skipped")]
     NotSkipped,
 
+    /// What would change is said by where the record comes from, which is read and never written
+    /// ([`crate::external`]).
+    #[error("{title} comes from {from}: change its {field} there")]
+    ReadOnly {
+        /// The task or the block.
+        title: String,
+        /// What a person calls what would change.
+        field: &'static str,
+        /// What it comes from.
+        from: &'static str,
+    },
+
     /// A stored recurrence rule could not be used.
     #[error(transparent)]
     Recurrence(#[from] recur::RecurError),
@@ -1123,7 +1135,7 @@ pub fn merge_labels(snapshot: &Snapshot, from: LabelId, into: LabelId) -> Result
 
     let mut builder = Builder::new(merged("label", &loser.name, &winner.name));
     let namesakes = crate::suggest::same_name(&loser.name, &winner.name);
-    let (gone, kept) = if namesakes { one_of_a_name(loser, winner, |l| l.id) } else { (loser, winner) };
+    let (gone, kept) = if namesakes { one_of_a_name(loser, winner, |l| *l.id.as_uuid()) } else { (loser, winner) };
     for task in snapshot.tasks.values() {
         if !task.labels.contains(&gone.id) {
             continue;
@@ -1153,8 +1165,12 @@ pub fn merge_labels(snapshot: &Snapshot, from: LabelId, into: LabelId) -> Result
 /// of them was chosen, so two devices that each merge the pair, one each way, retire the same one
 /// and lose nothing. Kept as chosen, each would retire what the other had moved everything to. It
 /// is also the one the name alone already finds, on a device yet to hear of the merge.
-fn one_of_a_name<'a, T, K: Ord>(loser: &'a T, winner: &'a T, id: fn(&T) -> K) -> (&'a T, &'a T) {
-    if id(loser) < id(winner) { (winner, loser) } else { (loser, winner) }
+///
+/// One made for somewhere else's (a course, [`crate::external`]) is kept over one made here, since
+/// what comes from there next is put in it.
+fn one_of_a_name<'a, T>(loser: &'a T, winner: &'a T, id: fn(&T) -> uuid::Uuid) -> (&'a T, &'a T) {
+    let first = |one: &T| (!crate::external::is_derived(&id(one)), id(one));
+    if first(loser) < first(winner) { (winner, loser) } else { (loser, winner) }
 }
 
 /// What a merge is said as: of two of one name, which is kept is the other.
@@ -1188,7 +1204,7 @@ pub fn merge_projects(snapshot: &Snapshot, from: ProjectId, into: ProjectId) -> 
     // Where what is kept goes: the chosen one's place, or the other's where it was inside that.
     let place = if snapshot.is_within(into, from) { loser } else { winner };
     let (gone, after) = if crate::suggest::same_name(&loser.name, &winner.name) {
-        let (gone, kept) = one_of_a_name(loser, winner, |p| p.id);
+        let (gone, kept) = one_of_a_name(loser, winner, |p| *p.id.as_uuid());
         let looks = Project {
             id: kept.id,
             parent_id: place.parent_id,

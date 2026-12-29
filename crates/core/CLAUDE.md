@@ -35,6 +35,29 @@ writes nothing, so every rule is testable against plain structs.
 - Every operation returns `Edit::nothing()` when nothing differs, so the undo stack does not
   fill with entries that appear to do nothing.
 
+## Records from somewhere else
+
+`core::external` takes in what a calendar, a feed or an employer's tool holds, and is the one way
+any of them does: a source gives `Fetched`, and `take_in` gives the edit, which `Store::take_in`
+applies outside the undo history.
+
+- **A source sets only the fields it says** (`Told::says`), and only when what it says of one is
+  not what it said last (`ExternalRef::said`, a hash of each): the rest is the person's, and so is
+  one they changed until the source moves on. The hashes and the identifiers are kept in every
+  store, so how each is worked out never changes (its test pins both).
+- **What a source that is only read says is refused to the person** (`external::refused`, asked by
+  `Store::apply_recorded`, so by every client): "X comes from Y: change its Z there". A row leaves
+  out an action that would only be refused, and a task's details say what its source sets
+  (`TaskDetail::source`). Cancelling a day of a read-only block and how long it lasted that day
+  stay the person's, and so does the trash.
+- **Nothing moves a block whose time its source sets** (`BlockSeries::is_anchored`): ask that and
+  never `flags.anchored`.
+- **What its source no longer has goes to the trash and comes back with it** (`gone`), only among
+  the days asked for whole (`Fetched::whole`); what the person deleted stays deleted, and a task
+  done is left alone.
+- **Two devices may hold what a source said at different moments**: the later fetch stands, and a
+  record another source has too is the first's until it is gone from there.
+
 ## Lengths and dates
 
 **A length, an offset or a day can be anything its field holds**: nothing validates what merge or
