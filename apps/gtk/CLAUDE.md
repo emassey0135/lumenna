@@ -325,6 +325,11 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   `--no-shortcuts` leaves the shortcuts from anywhere to another copy; the UI tests pass it.
 - **First focus on an expandable row says "expanded" twice**: GTK reports the new
   accessible object's initial state as a change.
+- **An address is opened only once the desktop is known to have something for it**
+  (`window::something_opens`): GTK opens through the portal wherever there is one, sandbox or not,
+  and the portal puts up a window of its own for an address nothing takes, so trying one and going
+  on to the next never gets to the next. The tests' desktop has one app for addresses, a browser
+  that writes down what it was opened with (`headless.sh`).
 - **The global shortcuts go through the GlobalShortcuts portal**, which knows an
   unsandboxed app only by an installed desktop entry (`install.sh`, or the AppImage's own), so it is always asked
   under the app's own identifier. Without the portal, on X11 (Xfce, GNOME before 48), the same

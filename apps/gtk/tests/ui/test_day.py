@@ -1,9 +1,11 @@
 """The planner, as a screen reader is given it."""
 
 import json
+import os
 import unittest
+from pathlib import Path
 
-from harness import Atspi, Session
+from harness import Atspi, Session, pump
 
 # A block over the whole day is happening now whenever the tests run.
 SEED = [
@@ -243,17 +245,38 @@ class DayTest(unittest.TestCase):
         self.session.press("Alt+s", wait=1)
         self.assertEqual(self.session.focus(), "[text] 'Lasts, in days'")
 
-    def test_a_meeting_nothing_here_opens_says_so_with_its_address(self):
-        self.session.lum("block", "edit", self.block, "--link", "meet.example.com/abc")
+    def run_on_block(self, action, *edit):
+        """Edits the block, then picks `action` from its row's menu; what was said of it."""
+        self.session.lum("block", "edit", self.block, *edit)
         self.session.press("Shift", wait=1.5)
         self.session.said()
         self.session.press("Shift+F10")
         for _ in range(20):
-            if self.session.menu_item() == "Join Meeting":
+            if self.session.menu_item() == action:
                 break
             self.session.press("Down")
         self.session.press("Return", wait=1.5)
-        self.assertEqual(self.session.said(), ["Nothing on this device can open https://meet.example.com/abc."])
+        return self.session.said()
+
+    def opened(self, address):
+        """Whether the desktop's browser (headless.sh) was opened with `address`."""
+        written = Path(os.environ["LUMENNA_HEADLESS"]) / "opened"
+        for _ in range(50):
+            if written.exists() and address in written.read_text().split():
+                return True
+            pump(0.1)
+        return False
+
+    def test_a_meeting_opens_in_the_browser(self):
+        self.assertEqual(self.run_on_block("Join Meeting", "--link", "meet.example.com/abc"), [])
+        self.assertTrue(self.opened("https://meet.example.com/abc"))
+
+    def test_a_place_opens_in_the_browser_where_there_are_no_maps(self):
+        self.assertEqual(self.run_on_block("Open in Maps", "--location", "Smith Hall"), [])
+        self.assertTrue(self.opened("https://www.google.com/maps/search/?api=1&query=Smith%20Hall"))
+
+    def test_a_number_nothing_here_calls_says_so(self):
+        self.assertEqual(self.run_on_block("Call to Join", "--link", "tel:+15551234"), ["Nothing on this device can open tel:+15551234."])
 
     def test_a_blocks_emoji_is_a_line_of_its_own_after_the_colour(self):
         self.edit_block()

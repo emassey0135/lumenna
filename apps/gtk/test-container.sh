@@ -18,6 +18,7 @@ logs=$root/target/gtk-container
 rm -rf "$logs"
 mkdir -p "$logs"
 
+# The portal, since GTK opens an address through it wherever there is one, as on CI and most desktops.
 # Ubuntu's language packs leave out GNOME's en_US catalogue, whose 12-hour clock a test reads.
 docker build --quiet --tag "$image" - > /dev/null <<'IMAGE'
 FROM ubuntu:26.04
@@ -25,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates curl pkg-config libgtk-4-dev libadwaita-1-dev \
     mutter dbus dbus-x11 at-spi2-core gir1.2-atspi-2.0 gir1.2-gtk-4.0 python3-gi \
     gsettings-desktop-schemas fonts-dejavu-core orca speech-dispatcher locales gettext \
+    xdg-desktop-portal xdg-desktop-portal-gtk \
   && locale-gen en_US.UTF-8 \
   && mkdir -p /usr/share/locale/en_US/LC_MESSAGES \
   && printf "msgid \"'24h'\"\nmsgstr \"'12h'\"\n" \

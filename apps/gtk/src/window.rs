@@ -147,16 +147,34 @@ thread_local! {
     pub static QUIET_FOLD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Opens a meeting or a block's place with the first of its addresses the desktop has something for,
-/// which GTK asks the portal in a sandbox; says so where it has nothing.
+/// Opens a meeting or a block's place with the first of its addresses the desktop has something for;
+/// says so where it has nothing. Which that is is asked first: GTK opens through the portal wherever
+/// there is one, and the portal asks the person about an address nothing takes, rather than refuse it.
 async fn open_outside(opening: lumenna_app::Opening) {
     let Some(app) = app() else { return };
-    for address in &opening.addresses {
-        if gtk::UriLauncher::new(address).launch_future(Some(&app.window)).await.is_ok() {
-            return;
+    for (at, address) in opening.addresses.iter().enumerate() {
+        if !something_opens(address).await.unwrap_or(at + 1 == opening.addresses.len()) {
+            continue;
+        }
+        match gtk::UriLauncher::new(address).launch_future(Some(&app.window)).await {
+            Ok(()) => return,
+            // The desktop asked which app, and the person chose none.
+            Err(error) if error.matches(gtk::DialogError::Dismissed) => return,
+            Err(_) => {}
         }
     }
     app.say(&opening.unopened);
+}
+
+/// Whether the desktop has something for `address`, by its scheme. A sandbox sees none of the
+/// desktop's apps, so the portal is asked there: `None` where it is too old to say.
+async fn something_opens(address: &str) -> Option<bool> {
+    let scheme = glib::Uri::peek_scheme(address)?;
+    if !crate::sandboxed() {
+        return Some(gio::AppInfo::default_for_uri_scheme(&scheme).is_some());
+    }
+    let portal = ashpd::desktop::open_uri::OpenURIProxy::new().await.ok()?;
+    portal.scheme_supported(&scheme, Default::default()).await.ok()
 }
 
 /// A turn the app left, now on the main thread: drawn, then said.
