@@ -365,6 +365,15 @@ class Session:
         """What has focus, described."""
         return describe(self.focused())
 
+    def open_menu(self, across):
+        """Opens the menu bar's menu this many across, focus on its first item. Since GTK 4.24,
+        F10 and Right go along the bar with every menu shut, and Down opens one; before that, the
+        menu gone to is open."""
+        self.press("F10", *["Right"] * across, wait=0.7)
+        item = self.focused()
+        if item and item.get_parent().get_role() == Atspi.Role.MENU_BAR:
+            self.press("Down", wait=0.7)
+
     def menu_item(self):
         """The words of the popover menu item with focus: its own name since GTK 4.24.2, and
         before that none, Orca reading the label it is labelled by."""

@@ -181,7 +181,7 @@ class SidebarTest(Places):
         self.session.press("Shift+F6", wait=1)
         self.assertIn("'Work, 1 open task'", self.session.focus())
         # File, Edit, View, Task, whose Move to Trash is Delete there, as a project has it.
-        self.session.press("F10", *["Right"] * 3, wait=0.7)
+        self.session.open_menu(3)
         self.assertEqual(self.session.menu_item(), "Mark Done")
         for _ in range(20):
             if self.session.menu_item() == "Delete":

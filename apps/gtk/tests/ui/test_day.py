@@ -240,7 +240,7 @@ class DayTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[text] 'Title'")
         self.session.said()
         # File, Edit, View, Task.
-        self.session.press("F10", *["Right"] * 3, wait=0.7)
+        self.session.open_menu(3)
         self.assertEqual(self.session.menu_item(), "Mark Not Done")
         self.session.press("Return", wait=1)
         self.assertEqual(self.session.said(), ["Uncompleted Write the report"])
