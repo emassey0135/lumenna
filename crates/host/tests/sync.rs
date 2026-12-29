@@ -191,9 +191,33 @@ fn a_device_nobody_is_at_is_paired_by_its_token_without_words_and_only_once() {
         assert_eq!(store.devices().unwrap().devices.len(), 2);
     }
 
-    assert!(by_token(&server, &token).unwrap().is_none(), "it has a device by now");
+    let later = lumenna_host::pairing_token().unwrap();
+    assert!(by_token(&server, &later).unwrap().is_none(), "it has a device by now");
     server.unpair_device("phone").unwrap();
-    assert!(by_token(&server, &token).unwrap().is_none(), "one unpaired since is not let in again by the same file");
+    for spent in [&token, &later] {
+        assert!(by_token(&server, spent).unwrap().is_none(), "one unpaired since is not let in again by an old file");
+    }
+}
+
+#[test]
+fn a_token_lets_nobody_in_once_the_device_was_paired_another_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = |name: &str| Lumenna::open_at(&dir.path().join(name)).unwrap();
+    let (server, late) = (Arc::new(store("server")), store("late"));
+    let token = lumenna_host::pairing_token().unwrap();
+    let waiting = {
+        let (server, token) = (Arc::clone(&server), token.clone());
+        std::thread::spawn(move || {
+            server.pair_by_token(&token, Reach::LocalOnly, ("server".into(), "linux".into()), &PairingAnswers::default(), |_| {})
+        })
+    };
+    // As pairing it from a terminal meanwhile would.
+    server.store().write(|docs| docs.put_device(&other_device(), None)).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(pair_as(&late, PairBy::Join(token), ("phone", "ios"), None, |_| None, |_| {}).is_err());
+    assert!(waiting.join().unwrap().unwrap().is_none());
+    assert_eq!(server.devices().unwrap().devices.len(), 1);
+    assert_eq!(late.devices().unwrap().devices.len(), 0, "nor is it listed there");
 }
 
 #[test]
@@ -448,18 +472,22 @@ fn a_daemon_receiving_an_erasure_removes_its_old_automatic_backups_without_anoth
     service_b.stop();
 }
 
-#[test]
-fn an_edit_made_while_a_round_waits_for_a_device_that_is_off_goes_out_as_the_round_ends() {
-    let (_dir, a, b) = paired();
-    // A third device, paired and never up.
-    let off = lumenna_core::model::Device {
+/// A device paired and never up.
+fn other_device() -> lumenna_core::model::Device {
+    lumenna_core::model::Device {
         node_id: "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".parse().unwrap(),
         name: "the old laptop".to_owned(),
         platform: "linux".to_owned(),
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: lumenna_core::model::SCHEMA_VERSION,
-    };
+    }
+}
+
+#[test]
+fn an_edit_made_while_a_round_waits_for_a_device_that_is_off_goes_out_as_the_round_ends() {
+    let (_dir, a, b) = paired();
+    let off = other_device();
     b.store().write(|docs| docs.put_device(&off, None)).unwrap();
     let service_a = a.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
     let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();

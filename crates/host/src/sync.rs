@@ -78,10 +78,14 @@ fn slept(ran: Duration, passed: jiff::SignedDuration) -> bool {
     Duration::try_from(passed).is_ok_and(|passed| passed.saturating_sub(ran) > SLEPT)
 }
 
-/// The local value holding the fingerprint of the pairing token that has served this device
-/// ([`Lumenna::pair_by_token`]).
-#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-const TOKEN_USED: &str = "pairing token used";
+/// What the local flag begins with that says a pairing token has served this device, its fingerprint
+/// after ([`Lumenna::pair_by_token`]). Each is kept: one used before the last is no better.
+const TOKEN_USED: &str = "pairing token used/";
+
+fn token_flag(token: &Code) -> String {
+    let id: String = token.fingerprint().iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{TOKEN_USED}{id}")
+}
 
 /// How a pairing meets the other device.
 enum Way {
@@ -392,21 +396,14 @@ impl Lumenna {
         let Some(Typed::Code(code)) = Code::read(token).filter(|read| matches!(read, Typed::Code(code) if code.is_token())) else {
             return Err(LumennaError::new("that is not a pairing token"));
         };
-        let used = code.fingerprint();
-        if self.store().local_value(TOKEN_USED)?.as_deref() == Some(&used[..]) {
-            return Ok(None);
-        }
         let mut said = None;
-        while self.devices()?.devices.iter().all(|device| device.this_device) {
+        while self.is_token_good(&code)? {
             let way = Way::Token(code.clone());
             let me = (name.clone(), platform.clone());
             // Opened again each time, since the network may have changed under it.
             let paired = runtime()?.block_on(self.pair_waiting(PAIR_WAIT, way, network(reach), me, answers, |_| {}));
             match paired {
-                Ok(paired) => {
-                    self.store().set_local_value(TOKEN_USED, &used)?;
-                    return Ok(Some(paired));
-                }
+                Ok(paired) => return Ok(Some(paired)),
                 Err(_) if answers.gave_up() => return Ok(None),
                 Err(error) => {
                     let why = error.message().to_owned();
@@ -419,7 +416,6 @@ impl Lumenna {
                 }
             }
         }
-        self.store().set_local_value(TOKEN_USED, &used)?;
         Ok(None)
     }
 
@@ -525,6 +521,17 @@ impl Lumenna {
 }
 
 impl Lumenna {
+    /// Whether this device may still be paired by `token`: it is paired with none, and never was by
+    /// this one. Once paired, the token is spent, whichever way that came about.
+    fn is_token_good(&self, token: &Code) -> Result<bool> {
+        let paired = self.devices()?.devices.iter().any(|device| !device.this_device);
+        let mut store = self.store();
+        if paired {
+            store.set_local_flag(&token_flag(token))?;
+        }
+        Ok(!paired && !store.local_flag(&token_flag(token))?)
+    }
+
     /// Pairing as async code, for a client that runs its own executor — the browser — and
     /// underneath [`Lumenna::pair`] for everyone else, which says what it does.
     ///
@@ -602,7 +609,13 @@ impl Lumenna {
                 });
                 let met = n0_future::time::timeout(until.saturating_duration_since(Instant::now()), meeting).await;
                 let mut met = met.map_err(|_| late("no other device turned up"))??;
-                let answer = if session.by_token() {
+                let answer = if let Way::Token(token) = &by {
+                    // Paired another way while it waited, or this token would be a second way in.
+                    if !self.is_token_good(token).map_err(|error| SyncError::Local(error.message().to_owned()))? {
+                        return Err(SyncError::NotPaired("this device was paired meanwhile".to_owned()));
+                    }
+                    Ok(true)
+                } else if session.by_token() {
                     Ok(true)
                 } else {
                     let number = answers.ask();
@@ -651,7 +664,13 @@ impl Lumenna {
         };
         // Agreed on both, so it is no more to be given up.
         let paired = match agreed {
-            Ok((met, peer)) => session.complete(met, &store, &me, peer).await,
+            Ok((met, peer)) => {
+                // Spent before either is listed, so that stopping in the middle never leaves it good.
+                if let Way::Token(token) = &by {
+                    self.store().set_local_flag(&token_flag(token))?;
+                }
+                session.complete(met, &store, &me, peer).await
+            }
             Err(error) => Err(error),
         };
         session.close().await;

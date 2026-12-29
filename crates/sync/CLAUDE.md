@@ -45,7 +45,9 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   `Lumenna::pair_by_token`): a code twice as long, made ahead (`lum pair --new-token`), put in a file
   the headless daemon reads (`lum sync-daemon --pair-token-file`) and given to any app or `lum pair` as
   a code is. Both ends of the connection prove they have it, so there are no words. It works once, and
-  only on a device paired with none, so a file left behind never lets back in one unpaired since.
+  only on a device paired with none, so a file left behind never lets back in one unpaired since: it
+  is spent as the devices agree, before either is listed, and every one spent is remembered. Only `lum`
+  makes one, as only `lum` runs where nobody is.
 - **The words** come from the connection's TLS exporter secret plus a commit-then-reveal
   nonce exchange: three PGP words. Without the commitment, 24 bits could be ground offline.
 - **One endpoint per device**, decided by an advisory lock on `<profile>/sync.lock`. A

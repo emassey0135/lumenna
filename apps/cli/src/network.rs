@@ -208,7 +208,10 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
         eprintln!("lum: another process is syncing this profile; this daemon takes over when it stops");
     }
 
-    if let Some(file) = pair_token_file {
+    // Once paired the file is of no more use, and may have been deleted.
+    if let Some(file) = pair_token_file
+        && profile.devices()?.devices.iter().all(|device| device.this_device)
+    {
         let token = std::fs::read_to_string(file)
             .map_err(|error| CliError::Message(format!("could not read the pairing token in {}: {error}", file.display())))?;
         pair_by(token, profile.shared(), network(local_only));

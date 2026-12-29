@@ -26,7 +26,7 @@ pub(crate) const CONNECTED: &str = "connected";
 /// How syncing with the other devices stands, to be compared with how it stood before.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncStands {
-    connected: Option<Vec<u8>>,
+    connected: Option<std::collections::BTreeSet<NodeId>>,
     /// Each device synced with, when that last went through, and why it has not since.
     peers: Vec<(String, Option<i64>, Option<String>)>,
 }
@@ -107,9 +107,9 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn syncing_stands(&self) -> Result<SyncStands> {
-        let store = self.store();
-        let peers = store.peers()?.into_iter().map(|peer| (peer.node_id, peer.last_success, peer.last_error)).collect();
-        Ok(SyncStands { connected: store.local_value(CONNECTED)?, peers })
+        let connected = self.connected()?;
+        let peers = self.store().peers()?.into_iter().map(|peer| (peer.node_id, peer.last_success, peer.last_error)).collect();
+        Ok(SyncStands { connected, peers })
     }
 
     /// This device's identity among the paired, or none where there is no Iroh endpoint.

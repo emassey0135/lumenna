@@ -5640,8 +5640,7 @@ fn how_syncing_with_a_device_goes_is_shown_as_it_changes_though_no_document_did(
     // Written by whichever process holds the endpoint, as `lum sync-daemon` beside an app.
     let holder = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let peer = "ab".repeat(32);
-    let changes: [&dyn Fn(); 3] = [
-        &|| holder.store().set_local_value("connected", peer.as_bytes()).unwrap(),
+    let changes: [&dyn Fn(); 2] = [
         &|| holder.store().record_peer(&peer, Some("could not reach it")).unwrap(),
         &|| holder.store().record_peer(&peer, None).unwrap(),
     ];
