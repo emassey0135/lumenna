@@ -11,8 +11,8 @@ The order (decided 2026-12-28): what other things rest on first, then what rests
 easier before the harder. A change that reaches every app is made in all of them at once, so
 what touches the same forms and rows is grouped.
 
-1. **Foundations**: what blocks lack, records that come from elsewhere, one place for sign-ins, and
-   a store that opens lightly.
+1. **Foundations**: what blocks lack, custom fields, records that come from elsewhere,
+   one place for sign-ins, and a store that opens lightly.
 2. **Small features**, each a thin adapter over what is there.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
@@ -47,6 +47,14 @@ the Apple apps meanwhile.
     short for someone walking with a cane, so for a blind person a guess is worse than none.
     The form may offer the times entered before for the same place.
   - A meeting link, opened rather than hosted.
+- **Custom fields** on tasks, blocks and projects (decided 2026-12-28): a name and a line of text,
+  as many as a person wants (a client, an invoice number), for what Lumenna only keeps, shows and
+  filters by. What it acts on stays a field of its own, as those above: a name spelled two ways
+  would quietly stop the planner heeding it.
+  - Each is inline in its record, keyed by its name, so two devices adding the same one make one.
+  - The form's line for each, names already in use offered as they are typed, and in the details;
+    a row says none. Quick add, the filter language, the assistants and the export have them too,
+    in a syntax to settle first, since `due:` and the rest are the filter's own.
 - **Records that come from somewhere else**, through `ExternalRef` (EventKit, CalDAV, Exchange, an
   ICS address), which exists in the model only. What every calendar, import and employer's tool
   rests on: a record keyed by its source's identifier, so two devices fetching the same thing make
@@ -98,18 +106,17 @@ the Apple apps meanwhile.
     building; its priority 4 is P1); its CSV backups (a ZIP of a CSV per project, completed
     tasks left out) for someone without a token.
   - **Taskwarrior**, from `task export`'s JSON: `wait` and `scheduled` to the start date,
-    annotations into notes, its user-defined attributes kept in the notes as `name: value`
-    rather than dropped.
+    annotations into notes, its user-defined attributes to custom fields.
   - **OmniFocus**, from its CSV or its plain-text (TaskPaper-style) export: defer dates to the
     start date, contexts and tags to labels, projects with their folders.
   - **todo.txt**, both ways: import a `todo.txt` and `done.txt` (priority `(A)`-`(D)` to P1-P4
-    and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` kept in
-    the notes), and export one, so Lumenna's tasks reach any plain-text tool and back.
+    and lower ones to P4, `+project`, `@context` to labels, `due:`, other `key:value` to
+    custom fields), and export one, so Lumenna's tasks reach any plain-text tool and back.
   - **VantagePM** (Aaron Linson's, for accessible project management in teams), two ways:
     - Its CSV export imported: status (To Do, In Progress, Done, or a custom one) to done or
       not, priority (High, Medium, Low) to P1-P3, its projects, due dates and recurrence; its
-      assignee, progress, comments and the time it logged kept in the notes, since Lumenna has
-      no team to give them to.
+      assignee and progress to custom fields, its comments and the time it logged into the notes,
+      since Lumenna has no team to give them to.
     - The tasks the team's file assigns to the person, read through `ExternalRef` from its
       Google Drive file (`accesspm-data.json`), so they are planned into blocks and done in
       VantagePM: read-only, never written, since its sync writes the whole file back and either
@@ -471,8 +478,9 @@ of the person's on), and to support the work.
 - **On the web, through a merchant of record**, which is the seller and settles each country's sales
   tax, and takes an individual.
 - **The store learns only that an account is paid for**: who paid stays with the payment processor.
-- **To work out**: who pays while it is a beta, what a lapsed subscription keeps and for how long (a person's devices always hold
-  everything), a free trial, and a yearly price, which loses less to fees fixed per payment.
+- **To work out**: who pays while it is a beta, what a lapsed subscription keeps and for how long
+  (a person's devices always hold everything), a free trial, and a yearly price, which loses less
+  to fees fixed per payment.
 
 ## 6. Two-way connections
 
