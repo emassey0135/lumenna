@@ -149,21 +149,24 @@ final class VoiceOverUITests: XCTestCase {
     /// run that the walk repeats.
     private func actionsOffered() -> [String] {
         var heard: [String] = []
-        for _ in 0..<50 {
+        for _ in 0..<64 {
             app.typeKey(.downArrow, modifierFlags: [.control, .option, .command])
             heard.append(waitForSpeech(after: heard.last))
         }
-        // The first presses can go unheard as VoiceOver takes up the rotor, one lost so that the
-        // name before it is read again, so the round is looked for in what came later.
-        let later = Array(heard.suffix(36))
-        let round = (1...(later.count / 2)).first { length in
-            later.indices.allSatisfy { later[$0] == later[$0 % length] }
+        // The first presses can go unheard as VoiceOver takes up the rotor, and the system may say
+        // something of its own over a name ("Keyboard visible"), so the round is looked for in any
+        // stretch of the walk long enough that a name said twice cannot pass for one.
+        let stretch = 28
+        for length in 1...(stretch / 2) {
+            for start in 0...(heard.count - stretch) {
+                let walk = heard[start..<(start + stretch)]
+                if walk.indices.dropFirst(length).allSatisfy({ walk[$0] == walk[$0 - length] }) {
+                    return Array(walk.prefix(length))
+                }
+            }
         }
-        guard let round else {
-            XCTFail("the actions rotor never came round: \(heard)")
-            return []
-        }
-        return Array(later.prefix(round))
+        XCTFail("the actions rotor never came round: \(heard)")
+        return []
     }
 
     /// What VoiceOver says once it says something other than `previous`.
