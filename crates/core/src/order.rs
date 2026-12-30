@@ -14,6 +14,10 @@
 //! would make two distinct keys compare equal and destroy the strictness the whole scheme
 //! rests on. Every constructor here preserves that invariant.
 //!
+//! A key put first or last is the next number down or up, not half of what is left, so a list
+//! only ever added to at its end has keys of eight characters at ten million, not one more for
+//! every six.
+//!
 //! Two devices inserting between the same neighbours concurrently produce the *same* key.
 //! That is a tie, not a conflict: it is broken by identifier, in [`OrderKey::cmp_with`].
 
@@ -75,33 +79,40 @@ impl OrderKey {
         {
             return Err(OrderError::NotAscending { before: a.clone(), after: b.clone() });
         }
-        let lower = before.map_or("", |k| k.0.as_str());
-        let upper = after.map(|k| k.0.as_str());
-        Ok(Self(midpoint(lower, upper)))
+        Ok(match (before, after) {
+            (Some(last), None) => Self::after(last),
+            (None, Some(first)) => Self::before(first),
+            (before, after) => Self(midpoint(before.map_or("", Self::as_str), after.map(Self::as_str))),
+        })
     }
 
     /// A key that sorts before every existing sibling.
     #[must_use]
     pub fn before(first: &Self) -> Self {
-        Self::between(None, Some(first)).expect("zero is below every valid key")
+        Self(beside(&first.0, |digits| {
+            let place = digits.iter().rposition(|digit| *digit > 0)?;
+            digits[place] -= 1;
+            digits[place + 1..].fill(BASE - 1);
+            // Nothing is below all lowest digits.
+            digits.iter().any(|digit| *digit > 0).then_some(())
+        }))
     }
 
     /// A key that sorts after every existing sibling.
     #[must_use]
     pub fn after(last: &Self) -> Self {
-        Self::between(Some(last), None).expect("one is above every valid key")
+        Self(beside(&last.0, |digits| {
+            let place = digits.iter().rposition(|digit| *digit < BASE - 1)?;
+            digits[place] += 1;
+            digits[place + 1..].fill(0);
+            Some(())
+        }))
     }
 
-    /// `count` keys in order, each after `last`, for many put at the end at once: all of one length,
-    /// where [`after`](Self::after) asked of each in turn grows without end.
+    /// `count` keys in order, each after `last`, for many put at the end at once.
     pub fn run(last: Option<&Self>, count: usize) -> impl Iterator<Item = Self> {
-        let from = Self::between(last, None).expect("one is above every valid key").0;
-        let width = (1..).find(|width| BASE.checked_pow(*width).is_none_or(|room| room >= count)).unwrap_or(1);
-        (0..count).map(move |at| {
-            let digits = (0..width).rev().map(|place| char::from(ALPHABET[at / BASE.pow(place) % BASE]));
-            // The last is never the lowest digit, which no key ends in.
-            Self(from.chars().chain(digits).chain(['V']).collect())
-        })
+        let first = last.map_or_else(Self::middle, Self::after);
+        core::iter::successors(Some(first), |key| Some(Self::after(key))).take(count)
     }
 
     /// The key as stored.
@@ -139,6 +150,22 @@ impl FromStr for OrderKey {
 
 fn digit(byte: u8) -> usize {
     ALPHABET.iter().position(|&d| d == byte).unwrap_or(0)
+}
+
+/// The key beside `key` that `step` makes of its first digits, one up or one down: of the first
+/// digit alone where that has room, else of two, four, eight. Doubling is what keeps keys short,
+/// each width holding the square of what the last one did; and what is past the width is let go
+/// of, so a long key makes a short one.
+fn beside(key: &str, step: impl Fn(&mut [usize]) -> Option<()>) -> String {
+    let mut width = 1;
+    loop {
+        let mut digits: Vec<usize> = key.bytes().map(digit).chain(core::iter::repeat(0)).take(width).collect();
+        if step(&mut digits).is_some() {
+            let made: String = digits.iter().map(|digit| char::from(ALPHABET[*digit])).collect();
+            return made.trim_end_matches(char::from(ALPHABET[0])).to_owned();
+        }
+        width *= 2;
+    }
 }
 
 /// Shortest key strictly between the fractions `lower` and `upper`.
@@ -220,12 +247,28 @@ mod tests {
     }
 
     #[test]
+    fn a_list_added_to_at_one_end_keeps_short_keys() {
+        let long = key(&"zV".repeat(40));
+        for from in [OrderKey::middle(), key("z"), key("1"), key("01"), long] {
+            let (mut last, mut first) = (from.clone(), from);
+            for _ in 0..20_000 {
+                let (after, before) = (OrderKey::after(&last), OrderKey::before(&first));
+                assert!(last < after && before < first, "{before} < {first}, {last} < {after}");
+                for made in [&after, &before] {
+                    assert!(made.0.len() <= 8 && made.0.parse::<OrderKey>().is_ok(), "{made}");
+                }
+                (last, first) = (after, before);
+            }
+        }
+    }
+
+    #[test]
     fn a_run_of_keys_is_in_order_after_the_last_and_short() {
         for (last, count) in [(None, 1), (Some(key("z")), 62), (Some(key("V")), 5000)] {
             let keys: Vec<OrderKey> = OrderKey::run(last.as_ref(), count).collect();
             assert_eq!(keys.len(), count);
             assert!(last.iter().chain(&keys).zip(last.iter().chain(&keys).skip(1)).all(|(a, b)| a < b));
-            assert!(keys.iter().all(|key| key.0.len() < 8 && key.0.parse::<OrderKey>().is_ok()));
+            assert!(keys.iter().all(|key| key.0.len() <= 8 && key.0.parse::<OrderKey>().is_ok()));
         }
     }
 
