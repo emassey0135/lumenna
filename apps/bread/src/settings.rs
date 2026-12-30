@@ -176,7 +176,7 @@ pub fn shell_button(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
         "pair" => crate::devices::open(lumenna, ui),
         "import" | "restore-backup" => ui.pick(picker(lumenna, id), |lumenna: &mut Lumenna, ui, picked| {
             let Some(path) = picked.path else { return };
-            match lumenna_ffi::read_file(path.display().to_string()) {
+            match lumenna_ffi::read_path(&path) {
                 Ok(bytes) => {
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     lumenna.send(ShellEvent::Settings(SettingsEvent::Import { name, bytes }));

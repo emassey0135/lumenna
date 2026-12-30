@@ -477,6 +477,7 @@ pub(crate) fn read(text: &str, clock: &Clock) -> Result<Events, Refusal> {
         events.room_for(named.len())?;
         for (uid, parts) in named {
             reader.event(&uid, &parts, off, &mut events)?;
+            events.room_for(0)?;
         }
     }
     Ok(events)
@@ -933,6 +934,11 @@ mod tests {
             let text = format!("BEGIN:VCALENDAR\n{}END:VCALENDAR", (0..=MOST_TASKS).map(one).collect::<String>());
             assert!(read(&text, &clock).is_err(), "{alone}");
         }
+        // Few enough events, but a day added to one makes one too many.
+        let each = |at: usize| format!("BEGIN:VEVENT\nUID:{at}\nDTSTART:20270119\nSUMMARY:{at}\n{}END:VEVENT\n", if at == 0 { "RDATE;VALUE=DATE:20270201\n" } else { "" });
+        let of = |events: usize| read(&format!("BEGIN:VCALENDAR\n{}END:VCALENDAR", (0..events).map(each).collect::<String>()), &clock);
+        assert!(of(MOST_TASKS).is_err());
+        assert_eq!(of(MOST_TASKS - 1).unwrap().blocks.len(), MOST_TASKS);
     }
 
     #[test]

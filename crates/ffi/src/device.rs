@@ -57,7 +57,15 @@ pub fn save_file(path: String, bytes: Vec<u8>) -> Result<(), LumennaError> {
 /// If the file cannot be read, or is too big.
 #[export]
 pub fn read_file(path: String) -> Result<Vec<u8>, LumennaError> {
-    let path = std::path::Path::new(&path);
+    read_path(std::path::Path::new(&path))
+}
+
+/// [`read_file`], for the apps linked as Rust: a path may hold what is not text.
+///
+/// # Errors
+///
+/// As [`read_file`]'s.
+pub fn read_path(path: &std::path::Path) -> Result<Vec<u8>, LumennaError> {
     lumenna_host::read_file(path).map_err(|error| {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         LumennaError::new(lumenna_app::words::could_not_read(&name, &lumenna_records::words::capitalised(&format!("{error}."))))

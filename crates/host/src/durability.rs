@@ -461,8 +461,9 @@ pub fn read_file(file: &Path) -> std::io::Result<Vec<u8>> {
     let size = file.metadata().map_or(0, |about| about.len());
     let mut bytes = Vec::new();
     file.by_ref().take(1024).read_to_end(&mut bytes)?;
-    let written = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes).trim_ascii_start();
-    if backup::is_backup(&bytes) || written.starts_with(b"{") {
+    // An export says it is one as it begins.
+    let ours = lumenna_store::export::FORMAT.as_bytes();
+    if backup::is_backup(&bytes) || bytes.windows(ours.len()).any(|at| at == ours) {
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
@@ -647,7 +648,9 @@ mod tests {
         assert_eq!(of("tasks.csv", b"TYPE,CONTENT", most).unwrap().len() as u64, most);
         let lumenna = crate::Lumenna::open(folder.path().join("profile").to_str().unwrap()).unwrap();
         let backup = lumenna.backup_file().unwrap().bytes;
-        for begins in [&backup[..], b"\xef\xbb\xbf{\"version\":1}", b"PK\x03\x04"] {
+        let export = lumenna.export(ExportFormat::Json, None, false).unwrap().content.unwrap().into_bytes();
+        assert!(of("tasks.json", b"{\"tasks\":[]}", most + 1).is_err());
+        for begins in [&backup[..], &export[..], b"PK\x03\x04"] {
             assert_eq!(of("own", begins, most + 1).unwrap().len() as u64, most + 1);
         }
         assert!(read_file(&folder.path().join("nowhere")).is_err());

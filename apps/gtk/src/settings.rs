@@ -925,8 +925,8 @@ pub async fn import(window: &gtk::Window, title: &str, (kind, extensions): (&str
     let filters = gio::ListStore::from_iter([filter]);
     let dialog = gtk::FileDialog::builder().title(title).modal(true).filters(&filters).build();
     let Some(path) = dialog.open_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
-    let read = path.display().to_string();
-    match crate::off_main(move || lumenna_ffi::read_file(read)).await {
+    let read = path.clone();
+    match crate::off_main(move || lumenna_ffi::read_path(&read)).await {
         Ok(bytes) => {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             send(ShellEvent::Settings(SettingsEvent::Import { name, bytes }));

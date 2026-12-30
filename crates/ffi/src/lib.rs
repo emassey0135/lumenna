@@ -52,7 +52,7 @@ use lumenna_records::glance::{GlanceWidget, WatchComplication};
 use lumenna_records::launch::LaunchShortcut;
 use lumenna_records::{Completions, LumennaError, Syntax};
 
-pub use device::{Device, read_file, save_file};
+pub use device::{Device, read_file, read_path, save_file};
 #[cfg(feature = "network")]
 pub use device::LinkStream;
 pub use lumenna_app::ShellEvent;

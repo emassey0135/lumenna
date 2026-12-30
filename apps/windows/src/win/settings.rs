@@ -161,7 +161,7 @@ pub fn import(owner: HWND, title: &str, types: &[(&str, String)]) {
     let types: Vec<(&str, &str)> = types.iter().map(|(kind, pattern)| (*kind, pattern.as_str())).collect();
     let Some(path) = system::open_file(owner, title, &types) else { return };
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    match lumenna_ffi::read_file(path.display().to_string()) {
+    match lumenna_ffi::read_path(&path) {
         Ok(bytes) => app::send(ShellEvent::Settings(SettingsEvent::Import { name, bytes })),
         Err(error) => prompts::fail(owner, error.message()),
     }
