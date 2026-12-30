@@ -115,12 +115,34 @@ Done, but for what needs files or accounts of other companies' apps:
   people with ADHD. A second way to see the day, never in place of the list: a screen reader
   and the keyboard move through the same rows either way. The layout is the core's, as
   records (where each block starts and ends as a share of the day, lanes beside each other
-  where blocks overlap, the line for now), so a platform only draws it: SwiftUI's and Compose's
-  own layouts or a canvas, CSS positioning on the web, a custom GTK 4 widget, a Direct2D window
-  on Windows (which already draws emoji with it), a watch's narrow bar, and in Emacs a text
-  timeline of a line per quarter or half hour. A block is moved and resized on it by pointer
-  as well, which is the same Move and Length the keyboard's actions are.
-- **Printing** a day, a week or a month, in print and as a braille-ready file.
+  where blocks overlap, the line for now, a month's grid of days), so a platform only draws it,
+  each with its own: SwiftUI's and Compose's layouts or a canvas, CSS positioning on the web, a
+  custom GTK 4 widget, a Direct2D window on Windows (which already draws emoji with it), a
+  watch's narrow bar, and in Emacs a text timeline of a line per quarter or half hour. No
+  renderer is shared (Vello): it would draw rectangles, which every platform does, and leave
+  focus, text and the screen reader to be made again on each. The drawing marks the row in hand.
+  A block is moved and resized on it by pointer as well, which is the same Move and Length the
+  keyboard's actions are.
+- **Printing** a day, a week or a month. The core writes one HTML document, with real headings
+  and tables and the timeline to scale; no script, nothing loaded from anywhere, every word
+  escaped, since an event's are other people's. The platform prints it: the system's web view on
+  Apple and Android (Android's gives no page numbers and takes no landscape from the page), the
+  browser's own print on the web, WebView2's print dialog on Windows, or the browser where a
+  Windows 10 has no WebView2; the browser on GTK, whose own printing is drawn page by page with
+  Cairo. `lum`, Emacs and the braille devices save the file.
+- **The same as braille**, a BRF file laid out for braille and not made from the page: a day is a
+  line per block, its time first, what runs over indented; a week a heading per day; a month a
+  grid of dates (seven columns of five cells, within 40) marking the days that hold something,
+  then those days listed; and, if asked for, a timeline of a line per half hour. Cells in a line,
+  lines on a page (40 and 25 at first) and the braille table are settings. Translated by
+  **louis-rs**, which replaces liblouis (0.4.4, in beta, tried on 2026-12-30): UEB contracted takes
+  23 MB while it is loaded and uncontracted 8, German, French and Japanese up to 30, so it is let
+  go of once the file is made, on the 256 MB readers above all; it loads in a hundredth of a
+  second on a Mac, runs in WebAssembly, and adds some 4 MB with every table, less with only those
+  offered. It is LGPL, which an app whose source is open may link, its notice and licence shown
+  with the app's.
+  Still to try: its memory and speed on a reader itself. Not eBraille (`.ebrl`), which leaves
+  embossing to a later version.
 - **Invitations**, shown and answered, are two-way calendar sync's (6), since they need the
   person's calendar account. Until then an invitation is accepted in
   the account's own app, and read-only import shows it beside the blocks.
