@@ -102,7 +102,8 @@ fn has_own_notes(series: &BlockSeries, day: &BlockSeries) -> bool {
 const DAY: &str = "#lumenna-day=";
 
 /// What the day `was` of the event `uid` is known by: its date, and its time too where that is not the
-/// time of `series`, so that two of one day are told apart whichever the file says first.
+/// time of `series`, so that two of one day are told apart whichever the file says first. Its time
+/// always would give every day moved a new name whenever the event itself moves to another time.
 fn apart_id(uid: &str, was: &At, zone: Option<&TimeZone>, series: Option<&BlockSeries>) -> String {
     let at = was.by(zone);
     let own = matches!(was, At::Day(_)) || series.is_none_or(|series| series.days.is_some() || series.start_time == at.time());
@@ -112,7 +113,11 @@ fn apart_id(uid: &str, was: &At, zone: Option<&TimeZone>, series: Option<&BlockS
 /// The event that `external_id` is a day of, made a block of its own; none where it is no such day.
 #[must_use]
 pub fn apart_of(external_id: &str) -> Option<&str> {
-    external_id.rsplit_once(DAY).map(|(uid, _)| uid)
+    let (uid, day) = external_id.rsplit_once(DAY)?;
+    // A day, with its time where that is not the event's own: anything else is somebody else's name.
+    let (date, time) = day.split_once('T').map_or((day, None), |(date, time)| (date, Some(time)));
+    let digits = |text: &str, count| text.len() == count && text.bytes().all(|c| c.is_ascii_digit());
+    (digits(date, 8) && time.is_none_or(|time| digits(time, 4))).then_some(uid)
 }
 
 /// What of a calendar's file is not kept as it was.
@@ -864,6 +869,9 @@ mod tests {
         assert_eq!(apart, [("a@example.com#lumenna-day=20270102T0000", Time::midnight()), ("a@example.com#lumenna-day=20270102T1500", time(15, 0, 0, 0))]);
         assert_eq!(read.odd.get(&EventOdd::Notes), Some(&1));
         assert_eq!((apart_of("a@example.com#lumenna-day=20270102T1500"), apart_of("a@example.com/20270102")), (Some("a@example.com"), None));
+        for theirs in ["a#lumenna-day=notes", "a#lumenna-day=2027", "a#lumenna-day=20270102T15", "a#lumenna-day="] {
+            assert_eq!(apart_of(theirs), None, "{theirs}");
+        }
     }
 
     #[test]
