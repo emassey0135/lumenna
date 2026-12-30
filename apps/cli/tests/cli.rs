@@ -905,7 +905,7 @@ fn a_daemon_nobody_is_at_pairs_once_by_the_token_in_its_file_with_no_words_to_co
     let file = headless.path().join("token");
     std::fs::write(&file, &token).unwrap();
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_lum"))
-        .args(["sync-daemon", "--local-only"])
+        .args(["daemon", "run", "--local-only"])
         .env("LUMENNA_PAIR_TOKEN_FILE", &file)
         .env("LUMENNA_PROFILE", headless.path())
         .env("LUMENNA_BACKUP_DIR", headless.path().join("backups"))
@@ -928,7 +928,7 @@ fn the_daemon_serves_the_command_surface_and_takes_sync_requests_on_its_socket()
 
     let lum = Lum::new();
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_lum"))
-        .args(["sync-daemon", "--local-only"])
+        .args(["daemon", "run", "--local-only"])
         .env("LUMENNA_PROFILE", lum.path())
         .env("LUMENNA_BACKUP_DIR", lum.path().join("backups"))
         .stderr(std::process::Stdio::null())
@@ -944,7 +944,7 @@ fn the_daemon_serves_the_command_surface_and_takes_sync_requests_on_its_socket()
     assert!(socket.exists(), "the daemon made its socket");
 
     // A second daemon on the same profile is refused: one endpoint per device.
-    assert!(lum.fails(&["sync-daemon", "--local-only"]).contains("already running"));
+    assert!(lum.fails(&["daemon", "run", "--local-only"]).contains("already running"));
     // Running, but with nobody to sync with — which is the thing worth saying.
     assert!(lum.ok(&["sync", "status"]).contains("Not paired with any other device yet"));
 

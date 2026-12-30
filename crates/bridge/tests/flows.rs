@@ -5836,7 +5836,7 @@ fn how_syncing_with_a_device_goes_is_shown_as_it_changes_though_no_document_did(
     let mut app = App::new();
     app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
     app.network();
-    // Written by whichever process holds the endpoint, as `lum sync-daemon` beside an app.
+    // Written by whichever process holds the endpoint, as `lum daemon run` beside an app.
     let holder = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     let peer = "ab".repeat(32);
     let changes: [&dyn Fn(); 2] = [

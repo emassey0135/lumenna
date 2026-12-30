@@ -46,7 +46,7 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   is written out below.
 - **A token stands in place of the words, for a device nobody is at** (`Code::token`,
   `Lumenna::pair_by_token`): a code twice as long, made ahead (`lum pair --new-token`), put in a file
-  the headless daemon reads (`lum sync-daemon --pair-token-file`) and given to any app or `lum pair` as
+  the headless daemon reads (`lum daemon run --pair-token-file`) and given to any app or `lum pair` as
   a code is. Both ends of the connection prove they have it, so there are no words. It works once, and
   only on a device paired with none, so a file left behind never lets back in one unpaired since: it
   is spent in one step, once the other is known and before it is told it is let in (`agree_once`), so of two

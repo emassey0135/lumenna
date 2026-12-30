@@ -59,14 +59,14 @@ real profile.
   {"reason", "kind"}}`.
 - **`lum mcp` and `lum notify` take the automatic backup hourly** (`durability::back_up_hourly`),
   as `lum rpc` does: each stays running.
-- **A logon task runs `lum sync-daemon --detach`** on Windows, which leaves its console as it
-  starts (writing to `sync-daemon.log` in the profile), so the window shown at logon closes and
+- **A logon task runs `lum daemon run --detach`** on Windows, which leaves its console as it
+  starts (writing to `daemon.log` in the profile), so the window shown at logon closes and
   closing it cannot stop the daemon; its paths are written without `\\?\`. A daemon takes
   `daemon.lock` too, so a second is refused even while the first waits its turn for the
   endpoint, serving nothing to ask.
 - **`build.rs` gives `lum` an 8 MiB main-thread stack on Windows**, as Linux and macOS have:
   Windows' 1 MiB overflows in clap's derived parser in a debug build as commands are added.
-- **`lum daemon install` runs `lum sync-daemon` as a service** (`service.rs`), always with
+- **`lum daemon install` runs `lum daemon run` as a service** (`service.rs`), always with
   `--profile`: a systemd user unit on Linux, a LaunchAgent on macOS, a logon task on Windows.
   `--at-boot`, Linux's alone, is for a computer nobody logs in to (`loginctl enable-linger`; a
   BTSpeak, found by `/BTSpeak`, logs its person in at every start and needs none): never done

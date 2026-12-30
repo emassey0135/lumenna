@@ -1315,7 +1315,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
   (skip-unless (not (eq system-type 'windows-nt)))
   (lumenna-test--with-store
     (let ((daemon (start-process "lumenna-daemon" nil lumenna-lum-program
-                                 "--profile" lumenna-profile "sync-daemon" "--local-only")))
+                                 "--profile" lumenna-profile "daemon" "run" "--local-only")))
       (unwind-protect
           (progn
             (with-timeout (20 (ert-fail "the daemon made no socket"))

@@ -250,7 +250,7 @@ the web client on Cloudflare Pages, free), and whoever runs any of it can read n
   - Someone with no device always on is what the enclave peer is for (below).
 - **An always-on peer**, documented: `lum daemon install --at-boot` on hardware the person
   controls, a Raspberry Pi say; and, for a server where Lumenna has an account of its own, an
-  example of a system unit running `lum sync-daemon --pair-token-file`, which no command writes. A VPS
+  example of a system unit running `lum daemon run --pair-token-file`, which no command writes. A VPS
   works, but say the provider can read the data, and make no encryption claim: unattended
   boot and provider-proof encryption conflict. What resolves that conflict is attestation, not
   encryption at rest: the enclave peer (below) is the always-on peer for someone
@@ -599,7 +599,7 @@ the encrypted store's public address for being told of changes (5).
     sandbox.
   - **A Nix flake**, `flake.nix` in this repository, for Linux and macOS: `lum` as a package and an
     app (`nix run github:emassey0135/lumenna`), the GTK app on Linux, a shell with what building
-    Lumenna needs, and modules for NixOS and Home Manager that run `lum sync-daemon`: Home Manager's
+    Lumenna needs, and modules for NixOS and Home Manager that run `lum daemon run`: Home Manager's
     as the person's own service, NixOS's as a system one for a computer nobody is at, under a user
     of its own, paired by a token file. Built in `release.yml` as the other packages are, so a
     dependency it lacks is found there. Updates come with the flake's own (`nix flake update`).

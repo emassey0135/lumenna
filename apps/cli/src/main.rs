@@ -282,7 +282,7 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "code")]
         wait: bool,
         /// Only make a token, and print it: put on a device nobody is at before it is first started
-        /// (`lum sync-daemon --pair-token-file`) and given to another as its code, it pairs the two with
+        /// (`lum daemon run --pair-token-file`) and given to another as its code, it pairs the two with
         /// no words to compare. Whoever has it can do the same, so keep it as you would a password.
         #[arg(long, conflicts_with_all = ["code", "wait", "local_only"])]
         new_token: bool,
@@ -298,25 +298,6 @@ pub(crate) enum Command {
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]
         local_only: bool,
-    },
-
-    /// Stay running and keep this device in sync.
-    ///
-    /// Also serves the command surface on a socket in the profile, which the BTSpeak app
-    /// uses when it is there. Stop it with Control-C.
-    SyncDaemon {
-        /// Use the local network only: no relay, no lookup service.
-        #[arg(long)]
-        local_only: bool,
-        /// On Windows, leave the console it was started in, writing to sync-daemon.log in the
-        /// profile instead: what the logon task asks, so closing that window does not stop it.
-        #[arg(long, hide = true)]
-        detach: bool,
-        /// Pair with the token in this file, if this device is paired with none: for one nobody is at.
-        /// Make the token with `lum pair --new-token`, and give the same one to another device in place
-        /// of a code. It pairs once.
-        #[arg(long, value_name = "FILE", env = "LUMENNA_PAIR_TOKEN_FILE")]
-        pair_token_file: Option<PathBuf>,
     },
 
     /// Your paired devices.
@@ -1375,7 +1356,25 @@ impl From<Way> for Direction {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DaemonCommand {
-    /// Install `lum sync-daemon` as a service that starts at login.
+    /// Stay running and keep this device in sync.
+    ///
+    /// Also serves everything `lum rpc` does on a socket in the profile, for Emacs and other
+    /// programs of yours. Stop it with Control-C.
+    Run {
+        /// Use the local network only: no relay, no lookup service.
+        #[arg(long)]
+        local_only: bool,
+        /// On Windows, leave the console it was started in, writing to daemon.log in the
+        /// profile instead: what the logon task asks, so closing that window does not stop it.
+        #[arg(long, hide = true)]
+        detach: bool,
+        /// Pair with the token in this file, if this device is paired with none: for one nobody is at.
+        /// Make the token with `lum pair --new-token`, and give the same one to another device in place
+        /// of a code. It pairs once.
+        #[arg(long, value_name = "FILE", env = "LUMENNA_PAIR_TOKEN_FILE")]
+        pair_token_file: Option<PathBuf>,
+    },
+    /// Install `lum daemon run` as a service that starts at login.
     ///
     /// A user service on Linux and on a BTSpeak, a LaunchAgent on macOS, a task at logon on
     /// Windows. It syncs this profile, whatever its environment says.
@@ -1555,7 +1554,7 @@ fn run(cli: &Cli, format: Format) -> Result<()> {
             }
         };
     }
-    if let Command::SyncDaemon { local_only, detach, pair_token_file } = &cli.command {
+    if let Command::Daemon(DaemonCommand::Run { local_only, detach, pair_token_file }) = &cli.command {
         if *detach {
             network::detach(&profile);
         }
@@ -1602,7 +1601,7 @@ fn clock(profile: &Profile) -> render::Clock {
 /// the terminal's own affordance — and calls the surface, which does the rest.
 pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response> {
     Ok(match command {
-        Command::Completions { .. } | Command::Rpc | Command::Mcp { .. } | Command::SyncDaemon { .. } => {
+        Command::Completions { .. } | Command::Rpc | Command::Mcp { .. } | Command::Daemon(DaemonCommand::Run { .. }) => {
             unreachable!("handled before dispatch")
         }
         Command::Task(command) => return task(profile, command),

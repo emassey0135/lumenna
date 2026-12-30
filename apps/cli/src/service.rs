@@ -1,4 +1,4 @@
-//! `lum daemon install|uninstall|start|stop|status`: running `lum sync-daemon` as a
+//! `lum daemon install|uninstall|start|stop|status`: running `lum daemon run` as a
 //! service, so nobody hand-writes a service definition.
 //!
 //! CLI-only users have no tray app to hold the sync endpoint all day, and on a BTSpeak nothing
@@ -52,13 +52,14 @@ impl Service {
         Ok(Self { exe, profile: directory, local_only, pair_token_file, tag })
     }
 
-    /// What the service runs: `lum --profile <dir> sync-daemon [--local-only]`.
+    /// What the service runs: `lum --profile <dir> daemon run [--local-only]`.
     fn arguments(&self) -> Vec<String> {
         let mut args = vec![
             self.exe.display().to_string(),
             "--profile".to_owned(),
             self.profile.display().to_string(),
-            "sync-daemon".to_owned(),
+            "daemon".to_owned(),
+            "run".to_owned(),
         ];
         if self.local_only {
             args.push("--local-only".to_owned());
@@ -119,7 +120,7 @@ impl Service {
             .iter()
             .map(|a| format!("        <string>{}</string>\n", xml_escape(a)))
             .collect();
-        let log = xml_escape(&self.profile.join("sync-daemon.log").display().to_string());
+        let log = xml_escape(&self.profile.join("daemon.log").display().to_string());
         format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -162,7 +163,8 @@ impl Service {
             plain_windows_path(&self.exe.display().to_string()),
             "--profile".to_owned(),
             plain_windows_path(&self.profile.display().to_string()),
-            "sync-daemon".to_owned(),
+            "daemon".to_owned(),
+            "run".to_owned(),
         ];
         if self.local_only {
             args.push("--local-only".to_owned());
@@ -285,7 +287,7 @@ fn logs_in_at_start() -> bool {
 
 fn unsupported() -> CliError {
     CliError::Message(
-        "this platform has no service manager `lum` knows how to use; run `lum sync-daemon` \
+        "this platform has no service manager `lum` knows how to use; run `lum daemon run` \
          from whatever starts programs at login"
             .to_owned(),
     )
@@ -373,7 +375,7 @@ pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Opti
             format!(
                 "a LaunchAgent, {}; its log is {}",
                 service.label(),
-                service.profile.join("sync-daemon.log").display()
+                service.profile.join("daemon.log").display()
             )
         }
         Platform::Windows => {
@@ -526,7 +528,7 @@ mod tests {
     fn a_systemd_unit_quotes_its_arguments_and_names_its_profile() {
         let unit = service().systemd_unit();
         assert!(unit.contains(
-            "ExecStart=\"/usr/local/bin/lum\" \"--profile\" \"/home/pi/.local/share/my tasks\" \"sync-daemon\" \"--local-only\""
+            "ExecStart=\"/usr/local/bin/lum\" \"--profile\" \"/home/pi/.local/share/my tasks\" \"daemon\" \"run\" \"--local-only\""
         ), "{unit}");
         assert!(unit.contains("WantedBy=default.target"));
         assert!(!unit.contains("User="), "a user unit, on a BTSpeak too");
@@ -578,7 +580,7 @@ mod tests {
         windows.local_only = false;
         assert_eq!(
             windows.windows_command_line(),
-            r#""C:\Program Files\Lumenna\lum.exe" --profile \\server\share\tasks sync-daemon --detach"#
+            r#""C:\Program Files\Lumenna\lum.exe" --profile \\server\share\tasks daemon run --detach"#
         );
     }
 

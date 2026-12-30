@@ -1,4 +1,4 @@
-//! `lum pair`, `lum sync`, `lum sync-daemon` and `lum device`.
+//! `lum pair`, `lum sync`, `lum daemon run` and `lum device`.
 //!
 //! The protocol is in `lumenna-sync`; what is here is how a person at a terminal drives it,
 //! and how processes on one device share it.
@@ -8,7 +8,7 @@
 //! Every process on a device is the same device — the key lives in the store — but only one of
 //! them may run the endpoint at a time, or two processes would answer for one key. The **sync
 //! lock**, an advisory lock on `sync.lock` in the profile, decides which. `lum
-//! sync-daemon` holds it for as long as it runs; `lum sync` takes it for one round when nothing
+//! daemon run` holds it for as long as it runs; `lum sync` takes it for one round when nothing
 //! else has it, and otherwise asks the daemon over its socket to sync now.
 //!
 //! **Pairing needs no lock.** It runs on an endpoint of its own (`lumenna_sync::invite`), so a
@@ -191,7 +191,7 @@ fn answering(profile: &Profile) -> Option<String> {
     reply.pointer("/result/process").and_then(|p| p.as_str()).map(ToOwned::to_owned)
 }
 
-/// `lum sync-daemon`: holds the endpoint and keeps this device in sync until stopped,
+/// `lum daemon run`: holds the endpoint and keeps this device in sync until stopped,
 /// serving the command surface at the profile's address while it does.
 pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>) -> Result<()> {
     // A second daemon is refused, by a lock of the daemons' own: one still waiting its turn for
@@ -274,7 +274,7 @@ fn pair_by(token: String, lumenna: Arc<lumenna_host::Lumenna>, reach: Reach) {
 }
 
 /// Leaves the console this process was started in, on Windows, sending what it says to
-/// `sync-daemon.log` in the profile: a logon task's console is a window of its own, which
+/// `daemon.log` in the profile: a logon task's console is a window of its own, which
 /// would be shown at every logon and stop the daemon when closed. Elsewhere, nothing.
 pub(crate) fn detach(profile: &Profile) {
     #[cfg(windows)]
@@ -283,7 +283,7 @@ pub(crate) fn detach(profile: &Profile) {
 
         use windows_sys::Win32::System::Console::{FreeConsole, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(profile.directory().join("sync-daemon.log"));
+        let log = std::fs::OpenOptions::new().create(true).append(true).open(profile.directory().join("daemon.log"));
         unsafe { FreeConsole() };
         if let Ok(log) = log {
             // Kept open for the rest of the process, as the console was.

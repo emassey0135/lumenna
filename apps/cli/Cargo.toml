@@ -48,7 +48,7 @@ rpassword = "7"
 rustix = { version = "1.1", features = ["termios"] }
 
 [target.'cfg(windows)'.dependencies]
-# Leaving the logon task's console (`sync-daemon --detach`), the same for what was typed, and opening
+# Leaving the logon task's console (`daemon run --detach`), the same for what was typed, and opening
 # a block's meeting or place.
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Console", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
