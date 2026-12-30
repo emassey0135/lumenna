@@ -38,8 +38,8 @@ struct LinePicker: View {
     let device: LumennaApp.Device
     /// The system's calendar whole, as a sheet that asks for nothing else has it.
     let calendar: Bool
-    /// What the picker shows: what the line said when it last said any.
-    @State private var shown: Date
+    /// What the line said when it last said any, for the picker to show while it says none.
+    @State private var last: Date
 
     init(_ part: LinePart, line: String, text: Binding<String>, device: LumennaApp.Device, opensOn: Date = .now, calendar: Bool = false) {
         self.part = part
@@ -47,21 +47,25 @@ struct LinePicker: View {
         _text = text
         self.device = device
         self.calendar = calendar
-        _shown = State(initialValue: part.plain(text.wrappedValue) ?? opensOn)
+        _last = State(initialValue: part.plain(text.wrappedValue) ?? opensOn)
     }
 
     var body: some View {
         picker.onChange(of: text, initial: true) { _, text in
-            if let said = part.read(text, on: device) { shown = said }
+            if let said = part.read(text, on: device) { last = said }
         }
     }
+
+    /// What the picker shows: what the line says, read from the line itself. Kept only as the line
+    /// changes, it was once left behind by one typed quickly on a slow iPhone, for good.
+    private var shown: Date { part.read(text, on: device) ?? last }
 
     private var chosen: Binding<Date> {
         Binding(get: { shown }, set: { date in
             // The watch's picker gives back the value it opened with, which nobody chose: written in
             // the line, it moved a block begun on tomorrow's day to today.
             guard part.written(date) != part.written(shown) else { return }
-            shown = date
+            last = date
             text = part.written(date)
         })
     }
