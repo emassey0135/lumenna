@@ -248,7 +248,9 @@ the web client on Cloudflare Pages, free), and whoever runs any of it can read n
     an address and forwards the connection by its name, still encrypted, to the person's device.
     The relay sees that connections happen and how much passes, never what.
   - Someone with no device always on is what the enclave peer is for (below).
-- **An always-on peer**, documented: `lum daemon` on hardware the person controls. A VPS
+- **An always-on peer**, documented: `lum daemon install --at-boot` on hardware the person
+  controls, a Raspberry Pi say; and, for a server where Lumenna has an account of its own, an
+  example of a system unit running `lum sync-daemon --pair-token-file`, which no command writes. A VPS
   works, but say the provider can read the data, and make no encryption claim: unattended
   boot and provider-proof encryption conflict. What resolves that conflict is attestation, not
   encryption at rest: the enclave peer (below) is the always-on peer for someone

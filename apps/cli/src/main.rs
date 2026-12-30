@@ -1375,11 +1375,10 @@ impl From<Way> for Direction {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DaemonCommand {
-    /// Install `lum sync-daemon` as a service that starts at login and keeps running.
+    /// Install `lum sync-daemon` as a service that starts at login.
     ///
-    /// A user service on Linux, which keeps running after you log out, and on a BTSpeak; a
-    /// LaunchAgent on macOS; a task at logon on Windows. It syncs this profile, whatever its
-    /// environment says.
+    /// A user service on Linux and on a BTSpeak, a LaunchAgent on macOS, a task at logon on
+    /// Windows. It syncs this profile, whatever its environment says.
     Install {
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]
@@ -1389,6 +1388,11 @@ pub(crate) enum DaemonCommand {
         /// of a code. It pairs once.
         #[arg(long, value_name = "FILE")]
         pair_token_file: Option<PathBuf>,
+        /// On Linux, start it at boot and keep it running with nobody logged in, for a computer
+        /// left on by itself. It turns on lingering for your account, so your other user services
+        /// do the same.
+        #[arg(long)]
+        at_boot: bool,
     },
     /// Stop the service and remove it.
     Uninstall,
@@ -1901,8 +1905,8 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         }
         Command::Sync { what: None, local_only } => return network::sync_once(profile, *local_only),
         Command::Sync { what: Some(SyncCommand::Status), .. } => return network::status(profile),
-        Command::Daemon(DaemonCommand::Install { local_only, pair_token_file }) => {
-            return service::install(profile, *local_only, pair_token_file.as_deref());
+        Command::Daemon(DaemonCommand::Install { local_only, pair_token_file, at_boot }) => {
+            return service::install(profile, *local_only, pair_token_file.as_deref(), *at_boot);
         }
         Command::Daemon(DaemonCommand::Uninstall) => return service::uninstall(profile),
         Command::Daemon(DaemonCommand::Start) => return service::start_or_stop(profile, true),

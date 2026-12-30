@@ -67,9 +67,11 @@ real profile.
 - **`build.rs` gives `lum` an 8 MiB main-thread stack on Windows**, as Linux and macOS have:
   Windows' 1 MiB overflows in clap's derived parser in a debug build as commands are added.
 - **`lum daemon install` runs `lum sync-daemon` as a service** (`service.rs`), always with
-  `--profile`: a systemd user unit plus `loginctl enable-linger` on Linux (on a BTSpeak, found
-  by `/BTSpeak`, no linger, since it logs its person in at every start), a LaunchAgent on macOS,
-  a logon task on Windows. A profile other than the default gets a service name of its own.
+  `--profile`: a systemd user unit on Linux, a LaunchAgent on macOS, a logon task on Windows.
+  `--at-boot`, Linux's alone, is for a computer nobody logs in to (`loginctl enable-linger`; a
+  BTSpeak, found by `/BTSpeak`, logs its person in at every start and needs none): never done
+  unasked, since it makes every user service of the account's do the same, and only said, not
+  undone, by `uninstall`. A profile other than the default gets a service name of its own.
   `lum --json daemon status` carries `service` (`installed`, `running`) in the envelope, which
   Emacs's Sync in the background reads.
 - **`lum mcp` is the surface for an assistant** (`mcp.rs`, the Model Context Protocol over

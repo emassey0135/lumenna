@@ -5,10 +5,11 @@
 //! else is resident at all, so something has to keep sync running. Each platform has its own
 //! way:
 //!
-//! - **Linux** — a `systemctl --user` unit, **plus `loginctl enable-linger`**: without
-//!   lingering the service stops when the last session ends, which defeats the purpose.
-//!   A BTSpeak is the same, less the lingering: the device logs its person in at every start,
-//!   so their units start with it, and nothing needs an administrator.
+//! - **Linux** — a `systemctl --user` unit, which runs while the person is logged in. For a
+//!   computer nobody logs in to, `--at-boot` lets it linger (`loginctl enable-linger`), so it
+//!   starts with the computer. Only when asked: lingering is the whole account's, and every
+//!   other user service of theirs then starts at boot and outlives their logging out too.
+//!   A BTSpeak needs none: it logs its person in at every start, so their units start with it.
 //! - **macOS** — a LaunchAgent in `~/Library/LaunchAgents`.
 //! - **Windows** — a Task Scheduler entry at logon, which needs no administrator rights,
 //!   unlike a real Windows service.
@@ -99,8 +100,6 @@ impl Service {
             "# Written by `lum daemon install`; `lum daemon uninstall` removes it.\n\
              [Unit]\n\
              Description=Lumenna sync daemon for {}\n\
-             Wants=network-online.target\n\
-             After=network-online.target\n\
              \n\
              [Service]\n\
              ExecStart={exec}\n\
@@ -314,6 +313,27 @@ fn current_user() -> Result<String> {
     Ok(run("id", &["-un"])?.trim().to_owned())
 }
 
+/// Whether `user`'s services start at boot and outlive their sessions, as systemd keeps it.
+fn lingers(user: &str) -> bool {
+    Path::new("/var/lib/systemd/linger").join(user).exists()
+}
+
+/// Lets `user`'s services linger, if asked to, and says when the daemon runs.
+fn lingering(user: &str, at_boot: bool) -> String {
+    if at_boot && let Err(error) = run("loginctl", &["enable-linger", user]) {
+        return format!(
+            "the sync daemon runs only while you are logged in: starting it at boot failed ({error}); \
+             `loginctl enable-linger {user}` as an administrator fixes that"
+        );
+    }
+    if lingers(user) {
+        "the sync daemon starts at boot and keeps running after you log out, as your other user services now do".to_owned()
+    } else {
+        "the sync daemon runs while you are logged in; on a computer nobody logs in to, `lum daemon install --at-boot` \
+         keeps it running".to_owned()
+    }
+}
+
 fn launchd_domain() -> Result<String> {
     Ok(format!("gui/{}", run("id", &["-u"])?.trim()))
 }
@@ -323,8 +343,13 @@ fn launchd_domain() -> Result<String> {
 // ---------------------------------------------------------------------------------------
 
 /// `lum daemon install`.
-pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>) -> Result<Response> {
+pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Option<&Path>, at_boot: bool) -> Result<Response> {
     let service = Service::for_profile(profile, local_only, pair_token_file)?;
+    if at_boot && platform() != Platform::LinuxUser {
+        return Err(CliError::Message(
+            "`--at-boot` is for Linux alone; without it the sync daemon starts as you log in".to_owned(),
+        ));
+    }
     let mut notes = Vec::new();
     let where_ = match platform() {
         Platform::LinuxUser => {
@@ -333,16 +358,8 @@ pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Opti
             run("systemctl", &["--user", "daemon-reload"])?;
             let unit = format!("{}.service", service.unit_name());
             run("systemctl", &["--user", "enable", "--now", &unit])?;
-            // Without lingering the service stops with the last session. A BTSpeak logs its
-            // person in at every start and stays logged in, so it needs none.
             if !logs_in_at_start() {
-                let user = current_user()?;
-                if let Err(error) = run("loginctl", &["enable-linger", &user]) {
-                    notes.push(format!(
-                        "could not let it keep running after you log out ({error}); \
-                         `loginctl enable-linger {user}` as an administrator fixes that"
-                    ));
-                }
+                notes.push(lingering(&current_user()?, at_boot));
             }
             format!("a user service, {unit}; `journalctl --user -u {unit}` shows its log")
         }
@@ -387,6 +404,7 @@ pub(crate) fn install(profile: &Profile, local_only: bool, pair_token_file: Opti
 /// `lum daemon uninstall`.
 pub(crate) fn uninstall(profile: &Profile) -> Result<Response> {
     let service = Service::for_profile(profile, false, None)?;
+    let mut note = None;
     let removed = match platform() {
         Platform::LinuxUser => {
             let path = user_unit_path(&service)?;
@@ -397,6 +415,14 @@ pub(crate) fn uninstall(profile: &Profile) -> Result<Response> {
             let _ = run("systemctl", &["--user", "disable", "--now", &unit]);
             std::fs::remove_file(&path)?;
             run("systemctl", &["--user", "daemon-reload"])?;
+            // Left as it is, since something else of theirs may count on it.
+            let user = current_user()?;
+            if lingers(&user) {
+                note = Some(format!(
+                    "your user services still start at boot and keep running after you log out; if nothing else \
+                     needs that, `loginctl disable-linger {user}` turns it off"
+                ));
+            }
             unit
         }
         Platform::MacOs => {
@@ -416,9 +442,13 @@ pub(crate) fn uninstall(profile: &Profile) -> Result<Response> {
         }
         Platform::Other => return Err(unsupported()),
     };
-    Ok(Response::touched(
+    let response = Response::touched(
         format!("Removed the sync daemon service, {removed}; nothing syncs in the background now"),
-    ))
+    );
+    Ok(match note {
+        Some(note) => response.note(note),
+        None => response,
+    })
 }
 
 /// `lum daemon start` and `lum daemon stop`.
@@ -509,6 +539,12 @@ mod tests {
         assert!(service.systemd_unit().contains("\"--local-only\" \"--pair-token-file\" \"/etc/lumenna token\""));
         assert!(service.launchd_plist().contains("<string>--pair-token-file</string>\n        <string>/etc/lumenna token</string>"));
         assert!(service.windows_command_line().ends_with("--pair-token-file \"/etc/lumenna token\" --detach"));
+    }
+
+    #[test]
+    fn starting_at_boot_is_offered_and_never_turned_on_unasked() {
+        let said = lingering("nobody-of-this-name", false);
+        assert!(said.contains("while you are logged in") && said.contains("--at-boot"), "{said}");
     }
 
     #[test]

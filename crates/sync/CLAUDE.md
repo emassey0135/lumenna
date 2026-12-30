@@ -126,10 +126,9 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   them, or a person pairing on this network, would meet. Tests by code need none.
 - Device records are inline (`Record::INLINE`): both sides of a pairing write them.
 - Iroh is built without its default features, metrics among them, which nothing reads.
-- `lum daemon install` (`service.rs`) writes a systemd user unit plus linger on Linux (a
-  BTSpeak the same without linger, since it logs its person in at every start), a LaunchAgent
-  on macOS, a logon task on Windows, always with `--profile`. macOS and Linux have been run
-  for real; Windows' is unit-tested only.
+- `lum daemon install` (`service.rs`) writes a systemd user unit on Linux (lingering only with
+  `--at-boot`), a LaunchAgent on macOS, a logon task on Windows, always with `--profile`. macOS and
+  Linux have been run for real; Windows' is unit-tested only.
 
 ## Pairing's exchange
 
