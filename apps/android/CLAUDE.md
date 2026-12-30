@@ -60,7 +60,7 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   the same package: both compile to one `…Kt` class, and the dex keeps only one.
 - **Gradle builds the core itself**: `buildCore<Variant>` runs `build-core.sh`, which builds each
   ABI's static library alone (`cargo rustc --crate-type staticlib`, for the root's whole-program
-  reason, the NDK's clang at API 28 compiling the C its dependencies bring), then has `boltffi
+  reason, the NDK's clang at API 27 compiling the C its dependencies bring), then has `boltffi
   pack android --no-build` link it with its JNI glue into one library per ABI; only the Kotlin
   beside it is copied. A release library is stripped there, with that NDK's `llvm-strip`:
   BoltFFI's link is past Cargo's `strip`, and the Gradle plugin strips only with the NDK version
@@ -72,7 +72,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   test APK finds missing whatever the app does not use itself, so a release build is checked by
   hand, installed signed with the debug key, opened, and a task added; CI builds it, so R8's
   refusals show. The phone takes Arm64 and x86_64 (Googlebooks have both, and CI's emulator is
-  x86_64), the watch 32-bit ARM too (`abiFilters`); minSdk 28, the watch's 30. Every library is
+  x86_64), the watch 32-bit ARM too (`abiFilters`); the phone's minSdk is 27, for HumanWare's
+  BrailleNote Touch Plus (Android 8.1), the BrailleSense's 28 and the watch's 30. Every library is
   16 KB aligned, which CI checks. `LUMENNA_ANDROID_ABIS` narrows the build.
 - **Espresso is pinned to 3.7**: Compose's test library brings 3.5, which calls an
   `InputManager` method Android 17 removed.

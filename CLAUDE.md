@@ -751,7 +751,7 @@ parallel jobs that share the build. **Two tiers**: the Rust tests, the builds, t
 PowerShell module, the GTK and Windows UI tests and a smoke set of iOS and Android UI tests block; the full iOS and
 Android suites report without blocking, since a slow runner fails them where nothing is wrong.
 A test that has only failed for a reason can join the smoke set. **The full run tests the oldest
-systems too**, reporting: the phone app on Android 9, its minimum, and Wear OS 4, the iPhone app on
+systems too**, reporting: the phone app on Android 8.1, its minimum, and Wear OS 4, the iPhone app on
 iOS 18.5 and the Windows app on Server 2022, each as near its app's minimum as a runner can be had.
 **A push runs no job on
 macOS**, since they are the longest and wait for one of five runners: the Apple apps' builds and

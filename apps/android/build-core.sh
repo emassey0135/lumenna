@@ -74,7 +74,7 @@ clean() {
 # builds an artifact made beside an rlib without whole-program optimization. The C the core's
 # dependencies compile (SQLite, ring, BLAKE3) takes the NDK's clang at the apps' minimum API,
 # as BoltFFI's own build gives it (crates/ffi/boltffi.toml's min_sdk).
-MIN_SDK=28
+MIN_SDK=27
 BIN="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)"
 for abi in $ABIS; do
   case "$abi" in

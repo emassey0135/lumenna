@@ -774,9 +774,10 @@ jobs:
           - { name: "desktop screen and keyboard, every test", profile: desktop_medium, keyboard: true }
           # The Wear OS app, on a round watch.
           - { name: "Wear OS watch, every test", profile: wearos_large_round, keyboard: false, app: wear, target: android-wear-signed }
-          # The oldest Android the app installs on, and the oldest Wear OS with an image a runner
+          # The oldest Android the app installs on (8.1, whose Google images are none a runner can
+          # start, so the plain one), and the oldest Wear OS with an image a runner
           # can start (13; the app allows 11, whose images are 32-bit and ARM alone).
-          - { name: "oldest Android, every test", profile: medium_phone, keyboard: false, api: "28", target: google_apis }
+          - { name: "oldest Android, every test", profile: medium_phone, keyboard: false, api: "27", target: default }
           - { name: "oldest Wear OS, every test", profile: wearos_large_round, keyboard: false, app: wear, api: "33", target: android-wear }
           # The smoke set, which blocks: adding and completing, folding, focus after a
           # change, a keyboard command, no key erasing for good and erasing asking first, and

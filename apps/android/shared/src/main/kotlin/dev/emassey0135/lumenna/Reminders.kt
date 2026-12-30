@@ -742,9 +742,11 @@ object Reminders {
      * DuraSpeed restricts every app not switched on in its own list): its alarms then wait,
      * undelivered, until the app is opened, so no reminder goes off. For the phone and the watch: the
      * Orbit and BrailleSense apps ask their device's SDK (`Background`), which knows its device's pages.
+     * Android before 9 restricts nothing so.
      */
     fun backgroundRestricted(context: Context): Boolean =
-        context.getSystemService(android.app.ActivityManager::class.java)?.isBackgroundRestricted == true
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            context.getSystemService(android.app.ActivityManager::class.java)?.isBackgroundRestricted == true
 
     /**
      * Where the app's background use is allowed: DuraSpeed's own list where another app may open it;

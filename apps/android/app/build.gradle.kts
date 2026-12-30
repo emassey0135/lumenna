@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = rootProject.extra["lumennaPackageId"] as String
-        minSdk = 28
+        minSdk = 27
         targetSdk = 37
         // The workspace's, from its Cargo.toml (the root build script).
         versionCode = rootProject.extra["lumennaVersionCode"] as Int

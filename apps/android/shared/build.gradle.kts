@@ -48,7 +48,7 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        minSdk = 28
+        minSdk = 27
         // What R8 must leave alone in either app that shrinks this (consumer-rules.pro).
         consumerProguardFiles("consumer-rules.pro")
     }

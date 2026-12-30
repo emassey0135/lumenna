@@ -4,7 +4,7 @@
 name = "lumenna-ffi"
 
 [targets.android]
-min_sdk = 28
+min_sdk = 27
 architectures = ["arm64", "x86_64", "armv7"]
 
 [targets.android.kotlin]
