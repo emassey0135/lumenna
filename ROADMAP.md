@@ -238,6 +238,11 @@ two-way sync to a calendar they chose.
 - **The APH Monarch** (planned 2026-12-30): HumanWare's Android tablet with ten lines of 32 cells,
   a grid of 96 by 40 pins, braille keys and a surface that feels taps. The person has one, and
   `monarch-dotpad-emulator` (theirs) already draws on the pins, takes the keys and hears taps.
+  Left until the rest of this phase is done, as the Dot Pad is.
+  - **Samples come first**, before any app or SDK: screens of invented tasks, sent from a computer
+    to the emulator over Bluetooth (its mode with the whole panel for graphics), with nothing new to
+    install. The person feels each and says what works: the list in columns, the two panes, planning
+    by touch and the week, then the rest below.
   - **KeySoft is a screen reader**, unlike what the Orbit devices and the BrailleSense have: it lays
     an ordinary Android screen out over the ten lines, in the person's braille table and voice, and
     takes typing. Forms, questions and settings are such screens, as plain lines to choose rather
@@ -246,7 +251,7 @@ two-way sync to a calendar they chose.
   - **The main screens are laid out in space and drawn by us** (the person's idea, 2026-12-30; no
     app of the Monarch's own does it, and JAWS' split view goes only part of the way): what stays in
     one place is found by hand, not by moving through everything before it. To try, on the device
-    and with more than one braille reader, before any is promised:
+    and with more than one braille reader, before any is promised (the person likes them all):
     - a list in columns (marks, time, title), so a finger goes down the times alone; a tree by
       its indentation;
     - the places on the left and the place shown on the right, or a list and its details, as a mode
