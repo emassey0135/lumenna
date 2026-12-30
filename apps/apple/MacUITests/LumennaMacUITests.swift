@@ -174,13 +174,13 @@ final class LumennaMacUITests: XCTestCase {
                case let saying = NSPredicate(format: "value == %@ OR label == %@", said, said),
                !sheet.staticTexts.matching(saying).firstMatch.exists,
                self.window.staticTexts.matching(saying).firstMatch.exists { return true }
-            // Nor what the open sheet hides: text found in the window right behind it, where the
-            // sheet itself has no such text.
-            if issue.auditType == .contrast, sheet.exists, let element = issue.element, element.elementType == .staticText,
+            // Nor what the open sheet, or the window in front (Settings), hides: text found in the
+            // window right behind it, where it has no such text itself.
+            if issue.auditType == .contrast, let over = sheet.exists ? sheet : front, let element = issue.element, element.elementType == .staticText,
                case let frame = element.frame, case let said = element.value as? String ?? "",
                case let words = said.isEmpty ? element.label : said, !words.isEmpty,
                case let saying = NSPredicate(format: "value == %@ OR label == %@", words, words),
-               !sheet.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame.intersects(frame) }),
+               !over.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame.intersects(frame) }),
                self.app.windows.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame == frame }) { return true }
             // Contrast is judged on a Retina screen. CI's Mac has a 1x display, where the
             // audit failed plain black labels ("Day", "Kind") on the block form's light grey:

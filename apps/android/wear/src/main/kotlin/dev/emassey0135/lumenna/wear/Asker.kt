@@ -52,7 +52,7 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
     }
     val secret = asking?.question as? Question.Text
     if (asking?.secret == true && secret != null) {
-        SecretDialog(asking, secret, dismissed = { app.send(ShellEvent.Cancel) }) { app.send(ShellEvent.Answer(Answer.Text(it))) }
+        SecretDialog(core, asking, secret, dismissed = { app.send(ShellEvent.Cancel) }) { app.send(ShellEvent.Answer(Answer.Text(it))) }
         return
     }
     // Refused again for the same reason, it is asked again all the same.

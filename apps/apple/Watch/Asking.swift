@@ -124,7 +124,7 @@ extension WatchAsker: QuestionAsking {
         }
         let message = [problem, hint.isEmpty ? nil : hint].compactMap { $0 }.joined(separator: " ")
         // A line in the filter language has the core's completions after it.
-        ask(TextPrompt(title, message: message.isEmpty ? nil : message, initial: initial, placeholder: label, action: yes, syntax: syntax, allowsEmpty: true) { text in
+        ask(TextPrompt(title, message: message.isEmpty ? nil : message, initial: initial, placeholder: label, action: yes, syntax: syntax, secret: secret, allowsEmpty: true) { text in
             reply(text)
         }, gone: { reply(nil) })
     }

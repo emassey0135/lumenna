@@ -8,7 +8,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -21,6 +26,7 @@ import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.LocalTextStyle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.app.Asking
 import dev.emassey0135.lumenna.app.Question
 
@@ -30,7 +36,15 @@ import dev.emassey0135.lumenna.app.Question
  * learns from it. A refusal is said in it, and what was typed is kept until it closes and nowhere else.
  */
 @Composable
-fun SecretDialog(asking: Asking, question: Question.Text, dismissed: () -> Unit, answered: (String) -> Unit) {
+fun SecretDialog(core: Core, asking: Asking, question: Question.Text, dismissed: () -> Unit, answered: (String) -> Unit) {
+    val view by core.app.view.collectAsState()
+    // Why it was refused, said each time: focus is on the button that sent it, or gone with the keyboard.
+    val refusals = view?.refusals ?: 0u
+    var refused by remember(asking.number) { mutableStateOf(refusals) }
+    LaunchedEffect(refusals) {
+        if (refusals != refused) asking.refusal?.let(core::say)
+        refused = refusals
+    }
     val typed = remember(asking.number) { TextFieldState() }
     val answer = { answered(typed.text.toString()) }
     Dialog(visible = true, onDismissRequest = dismissed) {

@@ -53,6 +53,8 @@ struct TextPrompt: View {
     var placeholder = ""
     var action = Wording.save
     var syntax: LumennaApp.Syntax?
+    /// Whether it is hidden as it is entered (`Asking.secret`).
+    var secret = false
     /// Whether an empty line is handed on: the core's questions take it, and refuse it
     /// themselves where they must.
     var allowsEmpty = false
@@ -61,8 +63,9 @@ struct TextPrompt: View {
 
     init(
         _ title: String, message: String? = nil, initial: String = "", placeholder: String = "",
-        action: String = Wording.save, syntax: LumennaApp.Syntax? = nil, allowsEmpty: Bool = false, done: @escaping (String) -> Void
+        action: String = Wording.save, syntax: LumennaApp.Syntax? = nil, secret: Bool = false, allowsEmpty: Bool = false, done: @escaping (String) -> Void
     ) {
+        self.secret = secret
         self.allowsEmpty = allowsEmpty
         self.title = title
         self.message = message
@@ -79,9 +82,16 @@ struct TextPrompt: View {
                 Text(message).font(.footnote)
             }
             // Named explicitly: with text in it, a field's title gives way to the text.
-            TextField(title, text: $text, prompt: placeholder.isEmpty ? nil : example(placeholder))
-                .textInputAutocapitalization(.never)
-                .accessibilityLabel(title)
+            let prompt = placeholder.isEmpty ? nil : example(placeholder)
+            Group {
+                if secret {
+                    SecureField(title, text: $text, prompt: prompt)
+                } else {
+                    TextField(title, text: $text, prompt: prompt)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .accessibilityLabel(title)
             if let syntax {
                 CompletionOffer(text: $text, syntax: syntax)
             }
