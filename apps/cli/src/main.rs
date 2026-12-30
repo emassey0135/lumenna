@@ -1377,9 +1377,9 @@ impl From<Way> for Direction {
 pub(crate) enum DaemonCommand {
     /// Install `lum sync-daemon` as a service that starts at login and keeps running.
     ///
-    /// A user service on Linux, which keeps running after you log out; a system service on a
-    /// BTSpeak, which asks for your password through sudo; a LaunchAgent on macOS; a task at
-    /// logon on Windows. It syncs this profile, whatever its environment says.
+    /// A user service on Linux, which keeps running after you log out, and on a BTSpeak; a
+    /// LaunchAgent on macOS; a task at logon on Windows. It syncs this profile, whatever its
+    /// environment says.
     Install {
         /// Use the local network only: no relay, no lookup service.
         #[arg(long)]

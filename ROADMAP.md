@@ -595,6 +595,12 @@ the encrypted store's public address for being told of changes (5).
     screenshots; the AppImage's own updater; the AUR; and trying on a real desktop what CI cannot:
     the portal's question, the tray, the shortcuts, Orca, and finding devices from inside the
     sandbox.
+  - **A Nix flake**, `flake.nix` in this repository, for Linux and macOS: `lum` as a package and an
+    app (`nix run github:emassey0135/lumenna`), the GTK app on Linux, a shell with what building
+    Lumenna needs, and modules for NixOS and Home Manager that run `lum sync-daemon`: Home Manager's
+    as the person's own service, NixOS's as a system one for a computer nobody is at, under a user
+    of its own, paired by a token file. Built in `release.yml` as the other packages are, so a
+    dependency it lacks is found there. Updates come with the flake's own (`nix flake update`).
   - **The PowerShell module.** Built: put where both PowerShells find it by the Windows installer,
     carried by the MSIX, which no PowerShell finds by itself, and kept as an artifact. Still to
     come: publishing it to the PowerShell Gallery from a version tag, with a key of the publisher's
