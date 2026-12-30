@@ -371,6 +371,7 @@ impl Screen {
             return;
         }
         self.left = std::mem::take(&mut self.left).into_iter().filter_map(|(place, left)| Some((place.found(&new).ok()?, left))).collect();
+        self.read_filter();
         let Some(shown) = self.place.clone() else { return };
         match shown.found(&new) {
             Ok(place) => self.place = Some(place),
@@ -378,6 +379,15 @@ impl Screen {
                 self.follow(Place::Tasks);
                 self.left.remove(&shown);
             }
+        }
+    }
+
+    /// Shows the rows of the filter typed, if it reads; else those of the last that did stay. One
+    /// typed before the store has arrived is read as it does.
+    pub(crate) fn read_filter(&mut self) {
+        let reads = |store: &Arrival| lumenna_records::resolve::list_query(&store.snapshot, &self.query()).is_ok();
+        if self.read != self.filter && self.store.as_ref().is_some_and(reads) {
+            self.read = self.filter.clone();
         }
     }
 
@@ -415,6 +425,7 @@ impl Screen {
         self.place = Some(place);
         self.filter = kept.filter;
         self.read = kept.read;
+        self.read_filter();
         self.focus = kept.focus;
         self.spot = kept.spot;
         self.day = None;

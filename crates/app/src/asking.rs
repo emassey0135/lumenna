@@ -637,12 +637,7 @@ impl Lumenna {
 
     pub(crate) fn filter(&self, text: String, model: &mut Screen) -> Command<Effect, Event> {
         model.filter = (!text.trim().is_empty()).then_some(text);
-        let reads = model.store.as_ref().is_some_and(|store| {
-            lumenna_records::resolve::list_query(&store.snapshot, &model.query()).is_ok()
-        });
-        if reads {
-            model.read = model.filter.clone();
-        }
+        model.read_filter();
         model.settle();
         render()
     }

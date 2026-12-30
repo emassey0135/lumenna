@@ -428,6 +428,23 @@ fn a_filter_typed_replaces_the_places_query_until_the_person_goes_elsewhere() {
 }
 
 #[test]
+fn a_filter_typed_before_the_store_has_been_read_is_the_lists_once_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+    lumenna.add_task("Buy milk").unwrap();
+    lumenna.add_task("Call the bank p1").unwrap();
+    let (store, worker) = Store::new(lumenna);
+    let session = Session { stack: stack(&store, StandIn(Asked::default())), store, later: Arc::default() };
+    for event in [Event::Start, Event::Open(lumenna_records::places::Place::Tasks), Event::Filter("p1".to_owned())] {
+        session.stack.update(event, session.later());
+    }
+    std::thread::spawn(move || futures::executor::block_on(worker.run()));
+    session.settle();
+    let list = session.view().list.unwrap();
+    assert_eq!(list.items.iter().map(|item| item.row.title.as_str()).collect::<Vec<_>>(), ["Call the bank"]);
+}
+
+#[test]
 fn a_place_gone_back_to_has_the_row_in_hand_and_the_filter_it_was_left_with() {
     use lumenna_records::places::Place;
     let mut app = App::new();
