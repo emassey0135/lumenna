@@ -50,6 +50,11 @@ fun WearQuestions(core: Core, navigator: Navigator, entry: TextEntry?) {
             app.send(ShellEvent.Answer(Answer.Text(day)))
         }
     }
+    val secret = asking?.question as? Question.Text
+    if (asking?.secret == true && secret != null) {
+        SecretDialog(asking, secret, dismissed = { app.send(ShellEvent.Cancel) }) { app.send(ShellEvent.Answer(Answer.Text(it))) }
+        return
+    }
     // Refused again for the same reason, it is asked again all the same.
     val refusals = if (asking == null) 0u else view?.refusals ?: 0u
     LaunchedEffect(asking?.number, asking?.action?.kind, asking?.action?.target, asking?.question, asking?.choices, asking?.refusal, refusals) {

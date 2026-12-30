@@ -21,7 +21,7 @@ use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetClassNameW,
+    BringWindowToTop, ES_MULTILINE, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetGUIThreadInfo, GetParent, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
@@ -390,6 +390,11 @@ pub fn place(hwnd: HWND) -> RECT {
         let _ = GetWindowRect(hwnd, &mut place);
     }
     place
+}
+
+/// Whether an edit control holds several lines: one is made shorter where the screen is.
+pub fn of_several_lines(edit: HWND) -> bool {
+    unsafe { GetWindowLongW(edit, GWL_STYLE) as u32 & ES_MULTILINE as u32 != 0 }
 }
 
 /// What is seen of a control: what its own region and the windows it is in leave of it.

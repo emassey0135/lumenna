@@ -183,7 +183,8 @@ pub struct Asking {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lengths: Vec<Choice>,
     /// Whether the answer is a secret, a service's token: a shell hides it as it is typed, as its
-    /// platform hides a password, and keeps it nowhere (no history, no state saved). Not hidden on
+    /// platform hides a password, and keeps it nowhere once its
+    /// field is closed (no history, no state saved). Not hidden on
     /// a braille device, whose cells only the person reads, and which is how they check it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,

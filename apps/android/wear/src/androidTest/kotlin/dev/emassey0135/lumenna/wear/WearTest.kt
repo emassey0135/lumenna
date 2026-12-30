@@ -356,6 +356,24 @@ class WearTest {
         rule.waitUntil(5_000) { core.device.listTasks("deleted").rows.isEmpty() }
     }
 
+    /** A token is typed in a field of the watch's own, hidden, never on the system's input screen, which offers to hear it. */
+    @Test
+    fun aServicesTokenIsAskedForInAFieldThatHidesIt() {
+        press("Settings")
+        press("Accounts")
+        said("This device signs in with nothing.").assertExists()
+        press("Import from Todoist")
+        // Wear's dialog shrinks the screen behind it while it shows (see aDeleteAsksFirstInTheCoresWords).
+        rule.disableAccessibilityChecks()
+        val field = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Password)
+        rule.onNode(field and hasContentDescription("API token")).assertExists()
+        assertTrue("the input screen was asked: $asked", asked.isEmpty())
+        rule.runOnIdle { core.app.send(dev.emassey0135.lumenna.app.ShellEvent.Cancel) }
+        rule.waitForIdle()
+        rule.onNode(field).assertDoesNotExist()
+        rule.enableAccessibilityChecks()
+    }
+
     @Test
     fun aTrashedTasksEraseIsAmongItsActionsAndNeverFirst() {
         core.device.addTask("in the trash")

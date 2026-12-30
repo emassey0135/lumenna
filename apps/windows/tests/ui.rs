@@ -498,7 +498,9 @@ fn delete_in_the_sidebar_asks_before_deleting_a_project() {
     app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Garden"), "{}", app.focus());
     app.post(&["delete"]);
-    let dialog = app.front();
+    // Windows shows the dialog a moment before it gives a button focus.
+    let shown = || app.front();
+    let dialog = automation::wait(Duration::from_secs(5), || Some(shown()).filter(|dialog| dialog.iter().any(|l| l.contains("FOCUSED")))).unwrap_or_else(shown);
     // The question once, as the main instruction, under a title bar naming the app.
     assert!(dialog.iter().any(|l| l.contains("Window 'Lumenna'")), "{dialog:#?}");
     assert_eq!(dialog.iter().filter(|l| l.contains("Delete Garden?")).count(), 1, "{dialog:#?}");
@@ -1636,7 +1638,7 @@ fn tabbed_through(app: &App, what: &str, button: &str) -> (bool, i32, Vec<String
         let shown = items.iter().find(|(line, _)| line.starts_with(&format!("Button '{button}'")));
         assert!(shown.is_some_and(|(_, r)| r.bottom > r.top && r.right > r.left), "{what}: {button} is in view at {line}: {items:#?}");
         scrolled |= automation::scrolled(at).is_some_and(|(down, _)| down > 0);
-        if height == 0 && line.starts_with("Edit ") {
+        if height == 0 && line.starts_with("Edit ") && !automation::of_several_lines(control) {
             let place = automation::place(control);
             height = place.bottom - place.top;
         }
