@@ -849,7 +849,7 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(cell(containing: "Planning").waitForExistence(timeout: 5))
         try audit(.all, "settings")
 
-        for page in ["Planning", "Reminders", "Backups", "Export and Import"] {
+        for page in ["Planning", "Reminders", "Backups", "Export and Import", "Accounts"] {
             reveal(page).tap()
             XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 5))
             settle()

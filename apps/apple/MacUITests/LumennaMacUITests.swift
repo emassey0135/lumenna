@@ -346,7 +346,7 @@ final class LumennaMacUITests: XCTestCase {
         // By identifier: the window takes each tab's name as its title.
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["General", "Planning", "Reminders", "Devices and Sync", "Backups", "Export and Import"] {
+        for tab in ["General", "Planning", "Reminders", "Devices and Sync", "Backups", "Export and Import", "Energy", "Accounts"] {
             settings.toolbars.buttons[tab].click()
             if tab != "Devices and Sync" {
                 // One level: a scroll area named for the page, not a group around one.
@@ -881,7 +881,8 @@ final class LumennaMacUITests: XCTestCase {
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         enter("Dinner", into: name)
-        app.sheets.radioButtons["Event"].click()
+        app.sheets.popUpButtons.firstMatch.click()
+        app.menuItems["Event"].click()
         sheetButton("Add")
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
         menu(text(containing: "Dinner", in: window.outlines["The Day"]), "Share Event")
