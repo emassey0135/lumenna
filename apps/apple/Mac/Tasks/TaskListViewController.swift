@@ -77,7 +77,7 @@ struct MacTaskListScreen: View {
         }
 
         // Filter Tasks: the field takes focus as soon as it is on screen.
-        .onChange(of: model.filterWanted, initial: true) { _, wanted in
+        .onChange(of: model.filterWanted && model.filters, initial: true) { _, wanted in
             guard wanted else { return }
             model.filterWanted = false
             filterFocused = true
@@ -268,9 +268,9 @@ final class TaskListViewController: NSViewController {
         QuickAddSheet.present(on: window, core: core)
     }
 
-    /// Puts the filter in hand: SwiftUI's focus, taken once the field is on screen.
+    /// Puts the filter in hand: SwiftUI's focus, taken once the field is on screen. Kept until the
+    /// app has said what the place has, which a list just made for it has yet to hear.
     func focusFilter() {
-        guard model.filters else { return }
         model.filterWanted = true
     }
 }

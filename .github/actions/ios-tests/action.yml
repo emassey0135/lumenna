@@ -31,9 +31,13 @@ runs:
           -test-timeouts-enabled YES -default-test-execution-time-allowance "$ALLOWANCE" \
           -maximum-test-execution-time-allowance 300
         for test in $ONLY; do set -- "$@" "-only-testing:$test"; done
+        # The app's own tests run before that, and one that failed is said at the end whatever the next
+        # try says: Filter Tasks forgotten on a slow phone was seen once, and passed the second time.
+        failed=0
         for try in 1 2 3; do
           rm -rf "$RESULTS"
-          if xcodebuild test-without-building "$@" 2>&1 | tee "$RUNNER_TEMP/tests.log"; then exit 0; fi
+          if xcodebuild test-without-building "$@" 2>&1 | tee "$RUNNER_TEMP/tests.log"; then exit "$failed"; fi
+          if grep -E "^Test Case .*' failed \(" "$RUNNER_TEMP/tests.log" | sed 's/^/::error::/'; then failed=1; fi
           if ! grep -q "Failed to install or launch the test runner" "$RUNNER_TEMP/tests.log"; then exit 1; fi
           echo "::warning::The simulator did not install the tests' runner (try $try of 3)"
           xcrun simctl shutdown "$DEVICE" || true

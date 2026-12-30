@@ -260,4 +260,17 @@ final class KeyboardCommandTests: XCTestCase {
         }
         XCTAssertEqual(root.selectedIndex, 1)
     }
+
+    /// As on a phone so busy that the app has yet to answer with what a place just opened has.
+    func testFilterTasksIsNotForgottenWhereTheAppHasYetToDrawTheList() throws {
+        let garden = try garden()
+        let root = try showRoot()
+        let list = TaskListViewController(core: core, place: garden)
+        list.focusFilter()
+        (root.selectedViewController as? UINavigationController)?.pushViewController(list, animated: false)
+        wait {
+            guard let field = UIResponder.first as? UIView, field is UITextView || field is UITextField else { return false }
+            return field.isDescendant(of: list.view)
+        }
+    }
 }
