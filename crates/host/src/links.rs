@@ -26,7 +26,7 @@ impl Lumenna {
             }
             Linked::Run { operation, given, token } => self.let_in(token, || self.run_linked(operation, given)),
         };
-        let back = link.answer(known, &done.clone().map(|(_, values)| values));
+        let back = if known { link.answer(&done.clone().map(|(_, values)| values)) } else { None };
         Followed { said: done.map(|(said, _)| said), back }
     }
 

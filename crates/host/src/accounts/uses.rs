@@ -214,12 +214,7 @@ impl Lumenna {
     pub fn take_away_account(&self, id: &str) -> Result<Change> {
         let account = super::entry(&self.store(), id)?.account;
         self.remove_account(id)?;
-        {
-            let mut store = self.store();
-            for (key, _) in store.local_values(&handing(id, ""))? {
-                store.remove_local_value(&key)?;
-            }
-        }
+        self.forget_handing(|account, _| account == id)?;
         self.note_own_accounts()?;
         Ok(Change::local(format!("Removed {} from this device", called(&account.service, &account.name))))
     }
@@ -257,6 +252,14 @@ impl Lumenna {
         }).collect())
     }
 
+    /// Hands over none of what was to be that `which` says so of, by the account and the device.
+    pub(crate) fn forget_handing(&self, which: impl Fn(&str, NodeId) -> bool) -> Result<()> {
+        for (account, device) in self.handing()?.into_iter().filter(|(account, device)| which(account, *device)) {
+            self.store().remove_local_value(&handing(&account, &device.to_string()))?;
+        }
+        Ok(())
+    }
+
     /// Takes in a sign-in that a paired device handed over.
     fn take_handed(&self, bytes: &[u8]) -> Result<()> {
         let parcel: Parcel = serde_json::from_slice(bytes).map_err(|_| LumennaError::new("it is not a sign-in this version of Lumenna reads"))?;
@@ -281,7 +284,13 @@ pub(crate) async fn follow_handing(node: &Node, lumenna: &std::sync::Arc<Lumenna
     let mut tick = n0_future::time::interval(LOOK);
     loop {
         tick.tick().await;
-        let Ok(waiting) = lumenna.handing() else { continue };
+        let Ok(mut waiting) = lumenna.handing() else { continue };
+        if !waiting.is_empty() {
+            // Unpaired since from another device: paired again, it is asked about again.
+            let paired: BTreeSet<NodeId> = crate::repaired(&mut lumenna.store()).devices.into_keys().collect();
+            waiting.retain(|(_, device)| paired.contains(device));
+            let _ = lumenna.forget_handing(|_, device| !paired.contains(&device));
+        }
         left_alone.retain(|to, until| waiting.contains(to) && Instant::now() < *until);
         if waiting.is_empty() {
             continue;

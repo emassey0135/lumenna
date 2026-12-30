@@ -18,12 +18,12 @@ enum LaunchURL {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let bytes = try Data(contentsOf: url)
+            let bytes = try LumennaApp.readFile(path: url.path)
             // iOS copies each file into the app's Inbox, which is the app's to empty.
             if url.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: url) }
             return .file(name: url.lastPathComponent, bytes: bytes)
         } catch {
-            refused(LumennaApp.couldNotRead(what: url.lastPathComponent, reason: error.localizedDescription))
+            refused(error.sentence)
             return nil
         }
     }

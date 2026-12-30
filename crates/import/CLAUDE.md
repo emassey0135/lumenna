@@ -10,8 +10,9 @@ and gives a `Found`; `place` says what records that makes in a store. The host w
   field, or the notes where a field cannot hold it), `note` for one that does not read, with an
   `Odd` to count it, and `System::leaves_out` for what the format never holds.
 - **A day in numbers that could be two is not guessed** (`Clock::day_first`, `values::order_of`).
-- **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`): a braille reader has 256 MB, so a
-  32-bit ARM device takes fewer tasks at once.
+- **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`), and before it is read: every shell but
+  a browser's, which is handed one whole, reads a file through `read_file` (the host's, over the FFI
+  too). A braille reader has 256 MB, so a 32-bit ARM device takes fewer tasks at once.
 - **Todoist's API gives the same `Found` as its files** (`todoist_api.rs`, one answer of `/api/v1/sync`),
   fetched by the host. Its tasks are known by Todoist's own identifiers, which its CSV does not give, so
   the same tasks taken in each way come in twice.

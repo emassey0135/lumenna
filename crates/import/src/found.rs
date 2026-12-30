@@ -280,17 +280,21 @@ impl FoundProject {
 }
 
 /// The places of things each under the one its `parents` says, every one after what it is under and
-/// those under one thing together, in the order they were in. One in a loop is under nothing.
+/// those under one thing together, in the order they were in. The first in a loop is under nothing.
 pub(crate) fn nested(parents: &mut [Option<usize>]) -> Vec<usize> {
-    for at in 0..parents.len() {
-        let (mut above, mut steps) = (parents[at], 0);
-        while let Some(next) = above.filter(|next| *next != at && steps <= parents.len()) {
-            above = parents[next];
-            steps += 1;
+    // Which way up came to each first, so that none is gone up twice.
+    let mut way: Vec<Option<usize>> = vec![None; parents.len()];
+    for from in 0..parents.len() {
+        let mut next = Some(from);
+        while let Some(at) = next.filter(|at| way[*at].is_none()) {
+            way[at] = Some(from);
+            next = parents[at];
         }
-        if above == Some(at) {
-            parents[at] = None;
-        }
+        // Come round to where this way has been already.
+        let Some(met) = next.filter(|at| way[*at] == Some(from)) else { continue };
+        let round = std::iter::successors(parents[met], |at| parents[*at].filter(|_| *at != met));
+        let first = round.min().unwrap_or(met);
+        parents[first] = None;
     }
     let mut under: Vec<Vec<usize>> = vec![Vec::new(); parents.len()];
     for (at, parent) in parents.iter().enumerate() {
@@ -351,5 +355,20 @@ mod tests {
         let mut looped = [Some(1), Some(0), Some(2), Some(0)];
         assert_eq!(nested(&mut looped), [0, 1, 3, 2]);
         assert_eq!(looped, [None, Some(0), None, Some(0)]);
+        // One reached from a task before it is cut where the loop itself first is.
+        let mut later = [Some(3), Some(2), Some(3), Some(1)];
+        assert_eq!(nested(&mut later), [1, 3, 0, 2]);
+        assert_eq!(later, [Some(3), None, Some(3), Some(1)]);
+    }
+
+    #[test]
+    fn a_loop_everything_is_under_is_cut_without_going_round_it_for_each() {
+        let count = 100_000;
+        let mut all: Vec<Option<usize>> = (1..count).map(Some).collect();
+        all.push(Some(count - 2));
+        let at = std::time::Instant::now();
+        assert_eq!(nested(&mut all).len(), count);
+        assert_eq!(all.iter().filter(|parent| parent.is_none()).count(), 1);
+        assert!(at.elapsed().as_secs() < 5, "{:?}", at.elapsed());
     }
 }

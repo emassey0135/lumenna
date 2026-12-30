@@ -217,7 +217,7 @@ class OrbitActivity : ComponentActivity() {
                 if (android.os.Environment.isExternalStorageManager()) dev.emassey0135.lumenna.app.saveFile(file.path, bytes)
                 else file.openOutput(context).use { it.write(bytes) }
             }
-            Choosing.What.IMPORT -> Files.import(core, file.name) { file.openInput(context).use { it.readBytes() } }
+            Choosing.What.IMPORT -> Files.import(context, core, file.name) { file.openInput(context) }
             Choosing.What.FOLDER -> core.app.send(ShellEvent.Settings(SettingsEvent.Set(asked.of, file.path)))
         }
     }

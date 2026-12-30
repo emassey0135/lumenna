@@ -553,17 +553,7 @@ fn days(snapshot: &Snapshot, id: SeriesId, told: &Told<BlockSeries>, said: Optio
     let says = |field: &str| told.says.contains(&field);
     for (date, action) in &told.days {
         let held = snapshot.exceptions.get(&(id, *date));
-        let new = day_said(action, says);
-        let (new, old) = (said_of_day(&new), old(*date));
-        let after = match held.map(|held| &held.action) {
-            // Put back by the person, where that is theirs to do.
-            None if !read_only && old == Some(new) => None,
-            None => Some(action.clone()),
-            // A day the person calls off stays off until the source says something new of it.
-            Some(ExceptionAction::Cancelled) if old == Some(new) => Some(ExceptionAction::Cancelled),
-            Some(ExceptionAction::Cancelled) => Some(action.clone()),
-            Some(ExceptionAction::Modified(here)) => Some(day(here, action, (old, new), says, read_only)),
-        };
+        let after = day_told(held, action, old(*date), says, read_only);
         change(held, after.map(|action| BlockException { series_id: id, original_date: *date, action }));
     }
     for held in snapshot.exceptions.values().filter(|held| held.series_id == id && !told.days.contains_key(&held.original_date)) {
@@ -586,6 +576,54 @@ fn days(snapshot: &Snapshot, id: SeriesId, told: &Told<BlockSeries>, said: Optio
         change(Some(held), after.map(|action| BlockException { action, ..held.clone() }));
     }
     changes
+}
+
+/// What becomes of a day that is `held` otherwise, if it is, once its source says `action` of it; none
+/// for one as the rest are. `old` is the hashes of what it said before, if anything.
+fn day_told(
+    held: Option<&BlockException>,
+    action: &ExceptionAction,
+    old: Option<(&str, &str)>,
+    says: impl Fn(&str) -> bool + Copy,
+    read_only: bool,
+) -> Option<ExceptionAction> {
+    let new = day_said(action, says);
+    let new = said_of_day(&new);
+    match held.map(|held| &held.action) {
+        // Put back by the person, where that is theirs to do.
+        None if !read_only && old == Some(new) => None,
+        None => Some(action.clone()),
+        // A day the person calls off stays off until the source says something new of it.
+        Some(ExceptionAction::Cancelled) if old == Some(new) => Some(ExceptionAction::Cancelled),
+        Some(ExceptionAction::Cancelled) => Some(action.clone()),
+        Some(ExceptionAction::Modified(here)) => Some(day(here, action, (old, new), says, read_only)),
+    }
+}
+
+/// What a source does to the repeating block `held`, one of its own, by telling of `days` of it alone:
+/// each is taken in as [`take_in`] takes it with the whole, and kept as said, so that the whole told
+/// again without it puts it back. What it said of the block, and of its other days, stands.
+#[must_use]
+pub fn take_in_days(snapshot: &Snapshot, held: &BlockSeries, days: &BTreeMap<civil::Date, ExceptionAction>, now: Timestamp) -> Edit {
+    let Some(was) = &held.external else { return Edit::nothing() };
+    let says = |field: &str| was.said.contains_key(field);
+    let mut is = was.clone();
+    let mut changes = Vec::new();
+    for (date, action) in days {
+        let before = snapshot.exceptions.get(&(held.id, *date));
+        let old = was.said.get(&day_key(*date)).map(|said| said_of_day(said));
+        let after = day_told(before, action, old, says, was.read_only).map(|action| BlockException { series_id: held.id, original_date: *date, action });
+        if before != after.as_ref() {
+            changes.push(Change::Exception(Box::new(Transition { before: before.cloned(), after })));
+        }
+        is.said.insert(day_key(*date), day_said(action, says));
+    }
+    if is != *was {
+        is.last_synced = now;
+        let after = BlockSeries { external: Some(is), ..held.clone() };
+        changes.push(Change::Series(Box::new(Transition { before: Some(held.clone()), after: Some(after) })));
+    }
+    Edit { description: String::new(), changes }
 }
 
 /// A day that is `here` once its source says `told` of it: what the source says of it now, and of the rest

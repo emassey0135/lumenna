@@ -103,6 +103,7 @@ pub(crate) fn read(tasks: &[Attributes], clock: &Clock) -> Found {
 
     let mut places: BTreeMap<&str, usize> = BTreeMap::new();
     let mut waits: Vec<&Attributes> = Vec::new();
+    let fell: BTreeSet<&str> = tasks.iter().map(|task| text(task, "parent")).filter(|parent| !parent.is_empty()).collect();
     let mut made: BTreeSet<&str> = BTreeSet::new();
     for task in tasks {
         let own = if text(task, "status") == "recurring" { text(task, "uuid") } else { text(task, "parent") };
@@ -129,7 +130,7 @@ pub(crate) fn read(tasks: &[Attributes], clock: &Clock) -> Found {
                     }
                 }
                 // A template whose rule does not read has its times as tasks already.
-                if status == "recurring" && tasks.iter().any(|fall| text(fall, "parent") == text(task, "uuid")) {
+                if status == "recurring" && fell.contains(text(task, "uuid")) {
                     continue;
                 }
                 places.insert(text(task, "uuid"), found.tasks.len());

@@ -445,8 +445,36 @@ pub fn write_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 }
 
 fn read(file: &Path) -> Result<Vec<u8>> {
-    std::fs::read(file)
-        .map_err(|error| LumennaError::new(format!("cannot read {}: {error}", file.display())))
+    read_file(file).map_err(|error| LumennaError::new(format!("cannot read {}: {error}", file.display())))
+}
+
+/// Reads a file the person chose to read in, or that another app opened Lumenna with. A backup or an
+/// export of Lumenna's own is as big as it is; any other too big to be taken in is refused before it is
+/// read, since a film picked by mistake would take all the memory a braille reader has.
+///
+/// # Errors
+///
+/// If it cannot be read, or is too big.
+pub fn read_file(file: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(file)?;
+    let size = file.metadata().map_or(0, |about| about.len());
+    let mut bytes = Vec::new();
+    file.by_ref().take(1024).read_to_end(&mut bytes)?;
+    let written = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes).trim_ascii_start();
+    if backup::is_backup(&bytes) || written.starts_with(b"{") {
+        file.read_to_end(&mut bytes)?;
+        return Ok(bytes);
+    }
+    let most = lumenna_import::most_of(&bytes);
+    if size <= most as u64 {
+        // One that says no size, or grows as it is read, is read no further either.
+        file.take((most + 1 - bytes.len()) as u64).read_to_end(&mut bytes)?;
+        if bytes.len() <= most {
+            return Ok(bytes);
+        }
+    }
+    Err(std::io::Error::other(lumenna_import::too_big()))
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -598,6 +626,31 @@ mod tests {
                 .map(str::to_owned)
                 .into();
         assert_eq!(folder_backups(&names), ["lumenna-20260110T090000.000Z.lumbak", "lumenna-20261024T120000.123Z.lumbak"]);
+    }
+
+    #[test]
+    fn a_file_far_too_big_to_be_another_apps_is_not_read_and_a_backup_is_whatever_its_size() {
+        let folder = tempfile::tempdir().unwrap();
+        let of = |name: &str, begins: &[u8], size: u64| {
+            use std::io::Write;
+            let path = folder.path().join(name);
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(begins).unwrap();
+            // Empty beyond what it begins with, and taking no room.
+            file.set_len(size).unwrap();
+            read_file(&path)
+        };
+        let most = lumenna_import::LARGEST as u64;
+        let film = of("film.mp4", b"\0\0\0\x18ftyp", most + 1).unwrap_err().to_string();
+        assert!(film.contains("megabytes"), "{film}");
+        assert!(of("tasks.csv", b"TYPE,CONTENT", 1 << 40).is_err());
+        assert_eq!(of("tasks.csv", b"TYPE,CONTENT", most).unwrap().len() as u64, most);
+        let lumenna = crate::Lumenna::open(folder.path().join("profile").to_str().unwrap()).unwrap();
+        let backup = lumenna.backup_file().unwrap().bytes;
+        for begins in [&backup[..], b"\xef\xbb\xbf{\"version\":1}", b"PK\x03\x04"] {
+            assert_eq!(of("own", begins, most + 1).unwrap().len() as u64, most + 1);
+        }
+        assert!(read_file(&folder.path().join("nowhere")).is_err());
     }
 
     #[test]

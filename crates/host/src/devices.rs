@@ -93,6 +93,9 @@ impl Lumenna {
             store.apply_recorded(&change)?;
             Ok(Change::of(&change))
         })?;
+        // Paired again, it would be handed them with nobody asked.
+        #[cfg(feature = "sync")]
+        self.forget_handing(|_, device| device == found.node_id)?;
         // Say plainly what unpairing does not do.
         let change = match lumenna_records::accounts::kept_by_unpaired(&found.accounts) {
             says if says.is_empty() => change,

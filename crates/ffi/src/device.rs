@@ -48,6 +48,22 @@ pub fn save_file(path: String, bytes: Vec<u8>) -> Result<(), LumennaError> {
     })
 }
 
+/// Reads a file the person chose to read in, or that another app opened Lumenna with: none far too big to
+/// be of any use, which would take all the memory there is. The error is the sentence to say,
+/// `could_not_read`'s.
+///
+/// # Errors
+///
+/// If the file cannot be read, or is too big.
+#[export]
+pub fn read_file(path: String) -> Result<Vec<u8>, LumennaError> {
+    let path = std::path::Path::new(&path);
+    lumenna_host::read_file(path).map_err(|error| {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        LumennaError::new(lumenna_app::words::could_not_read(&name, &lumenna_records::words::capitalised(&format!("{error}."))))
+    })
+}
+
 /// A stream of bytes to another device, which the platform carries: the watch's link to its phone.
 #[cfg(feature = "network")]
 #[export]

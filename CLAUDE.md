@@ -389,7 +389,9 @@ crosses the FFI.
   platform hands one over whole as it does a launch (`Event::Launch`). Nobody says who opened a
   link, so what needs no token is what any page may do; running an operation needs the token this
   device made when the person turned links on (its `links` and `link-token` settings, listed where
-  `Abilities::links`: not a watch, where no other app opens a link), and none runs an operation that asks first. **What another app shares is
+  `Abilities::links`: not a watch, where no other app opens a link), and none runs an operation that asks first. Only
+  a link with the token has its `x-success` or `x-error` opened, or any page could have Lumenna open
+  whatever app it likes. **What another app shares is
   a link too** (`capture_link`): quick add opens on it, for the person to read back and add.
 - **Wording stays client-neutral.** Nothing in the surface names a `lum` command or flag;
   the CLI adds those.
@@ -628,7 +630,10 @@ directly (8805659 is the last commit before the move). How the app works inside 
   folder, pairing, a folder setting) is `ControlSends::Shell(id)`.
 - **Erasing permanently is never what deleting does**: a trashed task's Erase Permanently
   (`ErasePermanently`) is a menu away, after Delete from Trash, and no key runs it. It begins the
-  store's history again without what it erased, on every device (`crates/store/CLAUDE.md`).
+  store's history again without what it erased, on every device (`crates/store/CLAUDE.md`). Erase
+  Everything Deleted takes what is left of everything else deleted with it (`edit::purge_everything`:
+  projects, sections, labels, filters, templates, blocks), but what something kept still names: a
+  block a sitting was planned in, which the time report counts.
 - **A question says when it asks for a day** (`Asking::day`), with the day a calendar opens on,
   so a shell offers its own picker beside the line without comparing questions. It says too
   which question it is (`Asking::number`: a new number is a new question, the same one refused

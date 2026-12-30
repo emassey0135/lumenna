@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
 use lumenna_core::edit::{Change, Edit, except_occurrence};
-use lumenna_core::external::{Fetched, Source, Told, called_off, series_id};
+use lumenna_core::external::{Fetched, Source, Told, called_off, series_id, take_in_days};
 use lumenna_core::id::SeriesId;
 use lumenna_core::model::{BlockSeries, ExceptionAction, ExternalProvider};
 use lumenna_core::remind::{instant, zone_of};
@@ -66,7 +66,7 @@ impl Taking {
                 None => blocks.push(told.clone()),
             }
         }
-        let mut days: Vec<(SeriesId, Date, ExceptionAction)> = Vec::new();
+        let mut days: BTreeMap<SeriesId, BTreeMap<Date, ExceptionAction>> = BTreeMap::new();
         for day in &events.days {
             let series = snapshot.series.get(&series_id(ExternalProvider::IcsUrl, &day.uid)).filter(|s| s.deleted_at.is_none() && s.is_recurring());
             let was_apart = apart.get(day.uid.as_str()).and_then(|held| held.get(day.id(series).as_str())).copied();
@@ -74,7 +74,12 @@ impl Taking {
                 elsewhere += 1;
             } else if let Some(series) = series {
                 let (date, action, moved) = day.of(series);
-                days.push((series.id, date, action));
+                // One its rule never reaches is no day of it.
+                if except_occurrence(&snapshot, series.id, date, action.clone()).is_ok() {
+                    days.entry(series.id).or_default().insert(date, action);
+                } else {
+                    nowhere += 1;
+                }
                 noted += usize::from(moved.is_none() && day.has_own_notes(series));
                 left.extend(was_apart);
                 blocks.extend(moved);
@@ -92,19 +97,11 @@ impl Taking {
         let timestamp = lumenna_core::time::truncate(now.timestamp());
         let fetched = Fetched { source: source(), projects: Vec::new(), sections: Vec::new(), tasks: Vec::new(), blocks, whole: None };
         let mut edit = store.taking_in(&fetched, timestamp)?;
-        for (series, date, action) in days {
-            // Kept beside what the person has of the day that no calendar says.
-            let action = match (snapshot.exceptions.get(&(series, date)).and_then(|held| held.change()), action) {
-                (Some(held), ExceptionAction::Modified(mut change)) => {
-                    (change.travel_mins, change.kind, change.flags) = (held.travel_mins, held.kind, held.flags);
-                    ExceptionAction::Modified(change)
-                }
-                (_, action) => action,
-            };
-            match except_occurrence(&snapshot, series, date, action) {
-                Ok(change) => edit.changes.extend(change.changes),
-                Err(_) => nowhere += 1,
-            }
+        let mut as_they_were = 0;
+        for (series, days) in &days {
+            let change = take_in_days(&snapshot, &snapshot.series[series], days, timestamp);
+            as_they_were += usize::from(change.is_empty());
+            edit.changes.extend(change.changes);
         }
         let mut off = Vec::new();
         for uid in &events.cancelled {
@@ -128,9 +125,14 @@ impl Taking {
             edit.changes.extend(called_off.changes);
         }
 
-        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, days: Vec::new(), day_count: 0, unchanged: 0, skipped: 0, notices: Vec::new() };
+        let mut taking = Self { edit, made: Vec::new(), changed: Vec::new(), off, days: Vec::new(), day_count: 0, unchanged: as_they_were, skipped: 0, notices: Vec::new() };
         taking.tell(store, &snapshot, &fetched.blocks, elsewhere);
         if taking.made.is_empty() && taking.changed.is_empty() && taking.off.is_empty() {
+            if gone.is_empty() && !taking.edit.is_empty() {
+                // Only what the file last said would be noted, of what is here as it says already.
+                taking.edit = Edit::nothing();
+                taking.unchanged += 1;
+            }
             taking.off = gone;
         } else if !gone.is_empty() {
             let days = count_line(gone.len(), "day");
@@ -161,7 +163,7 @@ impl Taking {
             match change {
                 Change::Series(change) => match (&change.before, &change.after) {
                     (None, Some(made)) => self.made.push(made.clone()),
-                    (Some(_), Some(after)) if after.deleted_at.is_none() && touched.insert(after.id) => self.changed.push(after.clone()),
+                    (Some(before), Some(after)) if after.deleted_at.is_none() && !noted_alone(before, after) && touched.insert(after.id) => self.changed.push(after.clone()),
                     _ => {}
                 },
                 Change::Exception(change) => {
@@ -265,7 +267,7 @@ impl Taking {
         let (title, mut message, yes) = match self.one() {
             Some(("Added", block)) => (format!("Add {}?", block.title), vec![when(block, now, style)], "Add Block"),
             Some(("Updated", block)) => {
-                let whole = self.edit.changes.iter().any(|change| matches!(change, Change::Series(change) if change.after.as_ref().is_some_and(|after| after.id == block.id)));
+                let whole = self.edit.changes.iter().any(|change| matches!(change, Change::Series(change) if change.before.as_ref().zip(change.after.as_ref()).is_some_and(|(before, after)| after.id == block.id && !noted_alone(before, after))));
                 let mut says = vec!["It is here already.".to_owned()];
                 if whole {
                     says.push(format!("As the file has it now: {}", when(block, now, style)));
@@ -289,6 +291,11 @@ impl Taking {
         let message = lumenna_records::fields::sentences(&message.iter().map(String::as_str).collect::<Vec<_>>());
         Some(Question::Confirm { title, message, yes: yes.to_owned() })
     }
+}
+
+/// Whether all that differs is what the file said of the block, kept to tell it from what the person did.
+fn noted_alone(before: &BlockSeries, after: &BlockSeries) -> bool {
+    BlockSeries { external: after.external.clone(), ..before.clone() } == *after
 }
 
 /// The most events, or days of them, that a question reads out.

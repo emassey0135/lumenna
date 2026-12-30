@@ -555,3 +555,17 @@ fn an_account_is_handed_to_a_paired_device_once_both_are_awake_and_each_says_whi
     service_a.stop();
     service_b.stop();
 }
+
+#[test]
+fn an_account_still_to_be_handed_to_a_device_is_not_once_that_device_is_unpaired() {
+    use lumenna_host::accounts::Secret;
+    let (_dir, a, b) = paired();
+    a.keep_accounts_with(|| Some(vec![7; 32]));
+    let account = a.add_account("Todoist", "kim@example.com", &Secret::Token("very-secret-token".to_owned())).unwrap();
+    let phone = a.devices().unwrap().devices.into_iter().find(|device| device.name == "phone").unwrap().node_id;
+    a.hand_over_account(&account.id, &phone).unwrap();
+    assert_eq!(a.account_list().unwrap().accounts[0].waiting, ["phone"]);
+    a.unpair_device(&phone).unwrap();
+    assert!(a.store().local_values("handing:").unwrap().is_empty(), "paired again, it would have it with nobody asked");
+    drop(b);
+}

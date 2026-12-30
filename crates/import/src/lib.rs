@@ -68,8 +68,16 @@ impl std::fmt::Display for Refusal {
 impl std::error::Error for Refusal {}
 
 /// Of a file too big to read.
-pub(crate) fn too_big() -> Refusal {
+#[must_use]
+pub fn too_big() -> Refusal {
     Refusal::new(format!("it holds more than the {MEGABYTES} megabytes Lumenna reads from another app's file"))
+}
+
+/// The most of a file that begins `start` there is any use in reading, one byte past which it is too
+/// big ([`read`]): a zip archive may hold a great deal beside what is looked for in it.
+#[must_use]
+pub fn most_of(start: &[u8]) -> usize {
+    if zip::is_zip(start) { 8 * LARGEST } else { LARGEST }
 }
 
 /// Refuses more than [`MOST_TASKS`], asked before anything is made of them.
@@ -106,9 +114,6 @@ pub fn read(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Resu
     let read = if zip::is_zip(bytes) { packed(bytes, clock, answers)? } else { one(name, bytes, clock, answers)? };
     match read {
         Read::Found(found) => few_enough(found.tasks.len()).map(|()| Read::Found(found)),
-        Read::Events(events) if events.blocks.len() + events.days.len() > MOST_TASKS => {
-            Err(Refusal::new(format!("it holds {} events, more than the {MOST_TASKS} Lumenna takes in at once", events.blocks.len() + events.days.len())))
-        }
         read => Ok(read),
     }
 }

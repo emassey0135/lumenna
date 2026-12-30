@@ -474,6 +474,7 @@ pub(crate) fn read(text: &str, clock: &Clock) -> Result<Events, Refusal> {
                 _ => events.odd(EventOdd::NoEvent),
             }
         }
+        events.room_for(named.len())?;
         for (uid, parts) in named {
             reader.event(&uid, &parts, off, &mut events)?;
         }
@@ -486,17 +487,23 @@ impl Events {
         *self.odd.entry(odd).or_default() += 1;
     }
 
-    /// Refuses `more` than are taken in at once, asked before each is made: a short line can ask for
-    /// thousands, each with the event's notes over again.
+    /// Refuses `more` beside what there is than are taken in at once.
+    fn room_for(&self, more: usize) -> Result<(), Refusal> {
+        if self.blocks.len() + self.days.len() + more > MOST_TASKS { Err(too_many()) } else { Ok(()) }
+    }
+
+    /// [`room_for`](Self::room_for), asked before each day of an event is made a block: a short line can
+    /// ask for thousands, each with the event's notes over again.
     fn few_enough(&mut self, more: usize, uid: &str, copied: &BlockSeries) -> Result<(), Refusal> {
-        let count = self.blocks.len() + self.days.len() + more;
+        self.room_for(more)?;
         let texts = [Some(&copied.title), Some(&copied.notes), copied.location.as_ref(), copied.link.as_ref()];
         self.copied += uid.len() + texts.into_iter().flatten().map(String::len).sum::<usize>();
-        if count > MOST_TASKS || self.copied > MOST_COPIED {
-            return Err(Refusal::new(format!("it holds more events than Lumenna takes in at once, which is {MOST_TASKS}, or fewer with long notes")));
-        }
-        Ok(())
+        if self.copied > MOST_COPIED { Err(too_many()) } else { Ok(()) }
     }
+}
+
+fn too_many() -> Refusal {
+    Refusal::new(format!("it holds more events than Lumenna takes in at once, which is {MOST_TASKS}, or fewer with long notes"))
 }
 
 fn is_off(part: &Part) -> bool {
@@ -526,16 +533,33 @@ impl Reader<'_> {
 
     /// Reads what the file says of the event `uid`.
     fn event(&self, uid: &str, parts: &[&Part], off: bool, events: &mut Events) -> Result<(), Refusal> {
-        let (days, whole): (Vec<&Part>, Vec<&Part>) = parts.iter().partition(|part| part.line("RECURRENCE-ID").is_some());
-        // Said twice, the later version is the one that counts.
-        let version = |part: &&&Part| part.text("SEQUENCE").parse::<u64>().unwrap_or(0);
-        let whole = whole.iter().max_by_key(version).copied();
+        // Said twice, the later version is the one that counts, of the event as of each of its days.
+        let version = |part: &Part| part.text("SEQUENCE").parse::<u64>().unwrap_or(0);
+        let mut whole: Option<&Part> = None;
+        let mut days: Vec<&Part> = Vec::new();
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        for part in parts.iter().copied() {
+            let held = match part.line("RECURRENCE-ID") {
+                None => whole.get_or_insert(part),
+                Some(line) => {
+                    let place = *places.entry(line.value.as_str()).or_insert(days.len());
+                    if place == days.len() {
+                        days.push(part);
+                    }
+                    &mut days[place]
+                }
+            };
+            if version(part) >= version(held) {
+                *held = part;
+            }
+        }
         if parts.iter().any(|part| part.line("ATTENDEE").is_some() || part.parts.iter().any(|part| part.kind == "VALARM")) {
             *events.odd.entry(EventOdd::LeftOut).or_default() = 1;
         }
         let Some(whole) = whole else {
             for day in days {
                 self.lone_day(uid, day, off, events);
+                events.room_for(0)?;
             }
             return Ok(());
         };
@@ -894,6 +918,33 @@ mod tests {
             let text = format!("BEGIN:VCALENDAR\n{}\nEND:VCALENDAR", event(&format!("DTSTART:20260104T090000\nDURATION:PT30M\nLOCATION:{}\nDESCRIPTION:{}\nRDATE;VALUE=DATE:{added}", "p".repeat(title), "n".repeat(notes))));
             assert!(read(&text, &clock).is_err(), "{days}");
         }
+    }
+
+    #[test]
+    fn a_file_of_more_events_or_days_than_are_taken_in_is_refused_before_they_are_made() {
+        let now = "2026-12-29T10:00:00[America/New_York]".parse().unwrap();
+        let clock = Clock { now, week_start: jiff::civil::Weekday::Monday, day_first: None };
+        let day = |at: usize| date(2027, 1, 1).saturating_add(jiff::Span::new().days(i64::try_from(at).unwrap())).strftime("%Y%m%d").to_string();
+        for alone in [false, true] {
+            let one = |at: usize| {
+                let of = if alone { format!("UID:a\nRECURRENCE-ID:{}\n", day(at)) } else { String::new() };
+                format!("BEGIN:VEVENT\n{of}DTSTART:20270119\nSUMMARY:{at}\nEND:VEVENT\n")
+            };
+            let text = format!("BEGIN:VCALENDAR\n{}END:VCALENDAR", (0..=MOST_TASKS).map(one).collect::<String>());
+            assert!(read(&text, &clock).is_err(), "{alone}");
+        }
+    }
+
+    #[test]
+    fn of_one_day_said_twice_the_later_version_counts() {
+        let day = |sequence: u8, hour: u8| event(&format!("RECURRENCE-ID:20270118T090000\nSEQUENCE:{sequence}\nDTSTART:20270118T{hour}0000\nDURATION:PT30M"));
+        let alone = events(&format!("{}\n{}", day(2, 14), day(1, 11)));
+        assert_eq!(alone.days.len(), 1);
+        assert_eq!(alone.days[0].now.as_ref().unwrap().start_time, time(14, 0, 0, 0));
+        let weekly = event("DTSTART:20270104T090000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=MO");
+        let read = events(&format!("{}\n{weekly}\n{}", day(2, 14), day(1, 11)));
+        let later = DayChange { start_time: Some(time(14, 0, 0, 0)), ..DayChange::default() };
+        assert_eq!(read.blocks[0].days[&date(2027, 1, 18)], ExceptionAction::Modified(later));
     }
 
     #[test]

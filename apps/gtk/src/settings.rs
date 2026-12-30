@@ -925,18 +925,14 @@ pub async fn import(window: &gtk::Window, title: &str, (kind, extensions): (&str
     let filters = gio::ListStore::from_iter([filter]);
     let dialog = gtk::FileDialog::builder().title(title).modal(true).filters(&filters).build();
     let Some(path) = dialog.open_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
-    match std::fs::read(&path) {
+    let read = path.display().to_string();
+    match crate::off_main(move || lumenna_ffi::read_file(read)).await {
         Ok(bytes) => {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             send(ShellEvent::Settings(SettingsEvent::Import { name, bytes }));
         }
-        Err(error) => prompts::tell(window, &lumenna_app::words::could_not_read(&file_name(&path), &error.to_string())).await,
+        Err(error) => prompts::tell(window, error.message()).await,
     }
-}
-
-/// A file's own name, as a sentence about it says it.
-fn file_name(path: &std::path::Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 /// The kinds a restore opens, by their extensions: backups.

@@ -16,7 +16,9 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
 - **One is handed to another of the person's devices over the connection they sync on** (`uses.rs`,
   `Node::hand`), never through a document, and sealed there under that device's own key. It waits in the
   account (`Held::handing`) until both are awake, tried again as the service runs (`follow_handing`), and
-  left alone a while after a refusal. Unpairing takes none back, and says so (`kept_by_unpaired`).
+  left alone a while after a refusal. Unpairing takes none back, and says so (`kept_by_unpaired`),
+  and what was still to be handed over is not (`forget_handing`), or it would be, unasked, once the
+  device is paired again.
 - **What asks a service first runs apart from the store's thread** (`act_online`): the answer is fetched
   with nothing held, then taken in as one edit. An account is kept only once its service took it.
 - **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:

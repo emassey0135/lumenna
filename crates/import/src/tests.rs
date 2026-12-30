@@ -585,3 +585,12 @@ fn a_task_moved_to_done_txt_is_the_one_imported_from_todo_txt() {
     let done = placed(&found("done.txt", b"x 2026-12-20 2026-12-01 Call Mum +Family\nx 2026-12-20 2026-12-03 Call Mum +Family"), &store);
     assert_eq!((done.here, done.tasks.len()), (1, 1));
 }
+
+#[test]
+fn ten_thousand_repeating_tasks_whose_rules_do_not_read_do_not_take_long() {
+    let one = |at: usize| format!(r#"{{"description":"Stretch {at}","entry":"20261201T100006Z","recur":"PT4H","status":"recurring","uuid":"{at:08}-8888-4888-8888-888888888888"}}"#);
+    let text = format!("[{}]", (0..10_000).map(one).collect::<Vec<_>>().join(","));
+    let at = std::time::Instant::now();
+    assert_eq!(found("tasks.json", text.as_bytes()).tasks.len(), 10_000);
+    assert!(at.elapsed().as_secs() < 5, "{:?}", at.elapsed());
+}

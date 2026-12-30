@@ -600,8 +600,7 @@ impl Lumenna {
                     Some(text) if launch == "new-task" => self.start_line(text.split_whitespace().collect::<Vec<_>>().join(" "), model),
                     _ => self.launched(launch, model),
                 };
-                let back = open_back(link.answer(false, &opened.as_ref().map(|_| Vec::new()).map_err(|why| lumenna_records::LumennaError::new(why.clone()))));
-                opened.unwrap_or_else(|why| render().and(refused(why))).and(back)
+                opened.unwrap_or_else(|why| render().and(refused(why)))
             }
             // A page can open a web app's address with nothing asked: the person adds it, not the page.
             Linked::Add { lines, token } if cfg!(target_family = "wasm") && token.is_empty() => match lines.as_slice() {

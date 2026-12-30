@@ -630,19 +630,20 @@ impl Lumenna {
         })
     }
 
-    /// Erases everything deleted permanently: every task in the trash, and the history of
-    /// everything ever deleted, as [`erase_task_permanently`](Self::erase_task_permanently)
-    /// does one.
+    /// Erases everything deleted permanently: every task in the trash, whatever is left of anything
+    /// else deleted ([`edit::purge_everything`]), and the history of everything ever deleted, as
+    /// [`erase_task_permanently`](Self::erase_task_permanently) does one.
     ///
     /// # Errors
     ///
     /// If a device is too old to follow, or the store cannot be written.
     pub fn erase_everything_deleted(&self) -> Result<Change> {
         self.told(|store| {
+            // A block deleted, and its sittings, are in the year of each.
+            store.load_all_years()?;
             let snapshot = repaired(store);
             too_old_to_follow(&snapshot)?;
-            let trashed = snapshot.tasks.values().filter(|t| t.is_deleted());
-            let edits = trashed.map(|task| edit::purge_task(&snapshot, task.id)).collect::<std::result::Result<Vec<_>, _>>()?;
+            let edits = edit::purge_everything(&snapshot)?;
             // A subtask goes with its parent, so may be named twice.
             let erased: BTreeSet<_> = edits.iter().flat_map(lumenna_store::Documents::erased_by).collect();
             let tasks = erased.iter().filter(|key| key.starts_with("tasks/")).count();

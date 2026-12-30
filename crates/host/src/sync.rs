@@ -802,6 +802,10 @@ impl Lumenna {
         if changed || introduced.enrolled {
             self.merged();
         }
+        if introduced.enrolled {
+            // Said into the device list this device is now in, for the other to have by the next sync.
+            let _ = self.note_own_accounts();
+        }
         Ok(LinkSynced {
             announcement: if introduced.enrolled {
                 format!("Paired with {} through the watch's own link, and with every device it syncs with", introduced.peer.name)

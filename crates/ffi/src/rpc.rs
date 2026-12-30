@@ -130,7 +130,7 @@ impl AppSession for Session {
             // when a shell hands it the file.
             "import" => {
                 let file = params.get("file").and_then(Value::as_str).ok_or("no file")?;
-                let bytes = std::fs::read(file).map_err(|error| lumenna_app::words::could_not_read(file, &error.to_string()))?;
+                let bytes = crate::read_file(file.to_owned()).map_err(|error| error.message().to_owned())?;
                 let name = std::path::Path::new(file).file_name().map_or_else(|| file.to_owned(), |name| name.to_string_lossy().into_owned());
                 self.app.send_on(screen()?, ShellEvent::Settings(lumenna_app::SettingsEvent::Import { name, bytes }));
                 Value::Null

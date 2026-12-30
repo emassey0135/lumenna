@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity(), Host {
         when (asked.what) {
             // The File Manager answers with a path, which the core writes whole or not at all.
             Choosing.What.SAVE -> Files.saveStaged(this, core, asked.of) { dev.emassey0135.lumenna.app.saveFile(file.path, it) }
-            Choosing.What.IMPORT -> Files.import(core, file.name) { file.openInput().use { it.readBytes() } }
+            Choosing.What.IMPORT -> Files.import(applicationContext, core, file.name) { file.openInput() }
             Choosing.What.FOLDER -> core.app.send(ShellEvent.Settings(SettingsEvent.Set(asked.of, file.path)))
         }
     }

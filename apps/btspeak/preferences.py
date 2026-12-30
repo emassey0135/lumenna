@@ -137,8 +137,8 @@ def control_of(session: Session, page_id: str, key: str):
 
 def setting_items(session: Session, page_id: str) -> list:
     """The page's controls, in its order, one row each: a setting said as the core names it, a
-    button with its letter, a line to read (the store's actions' caption) as the hint of the rows
-    it is about. Enter changes a setting or presses a button."""
+    button with its letter, a line to read as a row that does nothing, and the store's actions'
+    caption as the hint of the rows it is about. Enter changes a setting or presses a button."""
     dialog = page_dialog(session, page_id)
     made = []
     for control in (dialog.controls if dialog is not None else []):
@@ -148,6 +148,9 @@ def setting_items(session: Session, page_id: str) -> list:
                 for item in made:
                     if getattr(item, "store_action", False):
                         item.hint = control.value
+            elif control.key.startswith("line:"):
+                # What the page says beside its settings: the accounts this device signs in with.
+                made.append(dialogs.DynamicMenuItem(title=control.value, action=lambda: ""))
             continue
         if control.kind == forms.T.BUTTON and not is_folder(control):
             title, action = control.label, (lambda key=control.key: press(session, page_id, key))
@@ -642,9 +645,9 @@ def import_file(session: Session) -> str:
 def import_path(session: Session, path: Path) -> str:
     """Reads `path` into the store, asking first what has to be said of it (a CSV's columns)."""
     try:
-        contents = path.read_bytes()
-    except OSError as error:
-        return L.could_not_read(path.name, str(error.strerror or error))
+        contents = L.read_file(str(path))
+    except Exception as error:  # noqa: BLE001 - the core's sentence for why
+        return refused(error)
     with opened(session):
         said = [session.send(L.ShellEventSettings(L.SettingsEventImport(path.name, contents)))]
         while (asking := session.view().asking) is not None:

@@ -10,9 +10,11 @@ import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
 import dev.emassey0135.lumenna.app.couldNotRead
 import dev.emassey0135.lumenna.app.couldNotSave
+import dev.emassey0135.lumenna.app.readFile
 import dev.emassey0135.lumenna.app.saveFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
  * written or read is said, in the core's sentence: an export thought saved is the one relied on.
  */
 object Files {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Runs [write], which writes [name], saying why if it fails. */
     fun save(core: Core, name: String, write: () -> Unit) {
@@ -97,17 +99,30 @@ object Files {
 
     private fun staged(context: Context, kept: String): File? = File(staging(context), kept).listFiles()?.firstOrNull()
 
-    /** Hands the app what [read] gives of the file [name], to import or restore, saying why if it fails. */
-    fun import(core: Core, name: String, read: () -> ByteArray) {
+    /**
+     * Hands the app the file [name] that [open] reads, to import or restore, saying why if it fails. By
+     * way of a copy of the app's own, which the core reads: it knows what is too big to be of any use.
+     */
+    fun import(context: Context, core: Core, name: String, open: () -> InputStream) {
         scope.launch {
+            val folder = File(context.cacheDir, "read/${UUID.randomUUID()}")
             val bytes = try {
-                read()
+                val copy = File(folder.apply { mkdirs() }, plain(name))
+                open().use { from -> copy.outputStream().use { from.copyTo(it) } }
+                readFile(copy.path)
+            } catch (error: LumennaError) {
+                return@launch core.say(error.sentence)
             } catch (error: Exception) {
                 return@launch core.say(couldNotRead(name, reason(error)))
+            } finally {
+                folder.deleteRecursively()
             }
             core.app.send(ShellEvent.Settings(SettingsEvent.Import(name, bytes)))
         }
     }
+
+    /** [name] as a file of the app's own may be called. */
+    fun plain(name: String): String = name.replace('/', '_').trimStart('.').ifEmpty { "file" }
 
     /** What the app that has [uri] calls it, if it says. */
     fun nameOf(resolver: ContentResolver, uri: Uri): String? = runCatching {
@@ -120,7 +135,7 @@ object Files {
         val resolver = context.applicationContext.contentResolver
         scope.launch {
             val name = nameOf(resolver, uri) ?: "import"
-            import(core, name) { (resolver.openInputStream(uri) ?: throw FileNotFoundException(name)).use { it.readBytes() } }
+            import(context.applicationContext, core, name) { resolver.openInputStream(uri) ?: throw FileNotFoundException(name) }
         }
     }
 

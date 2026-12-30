@@ -206,6 +206,12 @@ struct GeneralSettings: View {
                     FormParts.caption(login.hint)
                 }
             }
+            if let page = model.page("general") {
+                let others = model.settings(on: page).filter { $0.key != model.openingAtLogin?.key }
+                if !others.isEmpty {
+                    Section { ForEach(others, id: \.key) { SettingControl(model: model, setting: $0) } }
+                }
+            }
             Section {
                 ForEach(HotKeys.Kind.allCases, id: \.self) { kind in
                     Named(kind.name) {

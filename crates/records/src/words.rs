@@ -945,8 +945,7 @@ pub fn go_on() -> String {
 mod tests {
     use super::*;
 
-    /// A file of the repository's, from the workspace's root.
-    /// A file of the repository, its lines ended as they are committed: Git on Windows checks them
+    /// A file of the repository's, its lines ended as they are committed: Git on Windows checks them
     /// out with a carriage return each.
     fn repo_file(path: &str) -> String {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

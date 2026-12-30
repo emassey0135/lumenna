@@ -198,3 +198,27 @@ fn what_opening_any_other_file_would_do_is_said_first() {
     assert!(matches!(backup, Opened::Asks(Question::Confirm { title, .. }) if title == "Restore a.lumbak?"));
     assert!(lumenna.open_file("photo.png", b"\x89PNG\0\0\0\x0d", TimeStyle::TwelveHour).is_err());
 }
+
+#[test]
+fn a_day_sent_by_itself_leaves_what_the_person_did_that_day_until_it_says_something_new() {
+    let (_directory, lumenna) = open();
+    let whole = file(&event("a@b", "Review", WEEKLY));
+    take(&lumenna, &whole);
+    let day = |hour: u8| file(&event("a@b", "Review", &format!("RECURRENCE-ID:20990112T090000\r\nDTSTART:20990112T{hour}0000\r\nDURATION:PT30M\r\nLOCATION:Room 4")));
+    take(&lumenna, &day(14));
+    let id = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    let that_day = |lumenna: &Lumenna| {
+        let block = lumenna.plan(Some("2099-01-12".to_owned())).unwrap().blocks.remove(0);
+        (block.title, block.start.unwrap_or_default())
+    };
+    let mine = lumenna_host::BlockEdit { title: Some("Budget review".to_owned()), ..Default::default() };
+    lumenna.edit_block(&id, mine, lumenna_host::BlockScope::Occurrence { date: "2099-01-12".to_owned() }).unwrap();
+    assert_eq!(that_day(&lumenna), ("Budget review".to_owned(), "14:00".to_owned()));
+    assert_eq!(take(&lumenna, &day(14)).0, "invite.ics holds nothing new");
+    assert_eq!(that_day(&lumenna), ("Budget review".to_owned(), "14:00".to_owned()));
+    // The day is as the rest again once the whole event says nothing of it.
+    lumenna.undo().unwrap();
+    assert_eq!(that_day(&lumenna).0, "Review");
+    take(&lumenna, &whole);
+    assert_eq!(that_day(&lumenna), ("Review".to_owned(), "09:00".to_owned()));
+}

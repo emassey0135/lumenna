@@ -148,7 +148,7 @@ fn move_due(due: &mut Due, days: i64) -> Result<(), EditError> {
     let mut by = days;
     if let Some(recurrence) = &mut due.recurrence {
         by = first_of(&recurrence.rrule, due.date, days)?;
-        recurrence.rrule = until_moved(&recurrence.rrule, by);
+        recurrence.rrule = until_moved(&recurrence.rrule, by)?;
     }
     due.date = plus(due.date, by.days())?;
     Ok(())
@@ -158,7 +158,7 @@ fn move_block(block: &mut BlockSeries, days: i64) -> Result<(), EditError> {
     let mut by = days;
     if let Some(rrule) = &mut block.rrule {
         by = first_of(rrule, block.start_date, days)?;
-        *rrule = until_moved(rrule, by);
+        *rrule = until_moved(rrule, by)?;
     }
     block.start_date = plus(block.start_date, by.days())?;
     block.end_date = block.end_date.map(|date| plus(date, by.days())).transpose()?;
@@ -166,17 +166,17 @@ fn move_block(block: &mut BlockSeries, days: i64) -> Result<(), EditError> {
 }
 
 /// A rule's `UNTIL` moved by `days`, the rest as it is: its day is the first eight characters, a time after it or not.
-fn until_moved(rrule: &str, days: i64) -> String {
-    let moved = |part: &str| {
-        let (name, value) = part.split_once('=')?;
-        if !name.trim().eq_ignore_ascii_case("UNTIL") {
-            return None;
-        }
+fn until_moved(rrule: &str, days: i64) -> Result<String, EditError> {
+    let until = |part: &str| {
+        let (_, value) = part.split_once('=').filter(|(name, _)| name.trim().eq_ignore_ascii_case("UNTIL"))?;
         let (day, time) = value.trim().split_at_checked(8)?;
-        let date = civil::Date::strptime("%Y%m%d", day).ok()?.checked_add(days.days()).ok()?;
-        Some(format!("UNTIL={}{time}", date.strftime("%Y%m%d")))
+        Some((civil::Date::strptime("%Y%m%d", day).ok()?, time.to_owned()))
     };
-    rrule.split(';').map(|part| moved(part).unwrap_or_else(|| part.to_owned())).collect::<Vec<_>>().join(";")
+    let moved = rrule.split(';').map(|part| match until(part) {
+        Some((date, time)) => Ok(format!("UNTIL={}{time}", plus(date, days.days())?.strftime("%Y%m%d"))),
+        None => Ok(part.to_owned()),
+    });
+    Ok(moved.collect::<Result<Vec<_>, EditError>>()?.join(";"))
 }
 
 /// The live template called `name`, the first made where merge left two.

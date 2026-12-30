@@ -52,7 +52,7 @@ fn records<'a>(answer: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> 
 /// and which each is under.
 fn in_order<O: Ord>(mut all: Vec<&Value>, order: impl Fn(&Value) -> O) -> Vec<(&Value, Option<String>)> {
     all.sort_by_key(|record| order(record));
-    let places: BTreeMap<String, usize> = all.iter().enumerate().map(|(at, record)| (text(record, "id"), at)).collect();
+    let places: BTreeMap<String, usize> = all.iter().enumerate().map(|(at, record)| (text(record, "id"), at)).filter(|(id, _)| !id.is_empty()).collect();
     let mut parents: Vec<Option<usize>> = all.iter().map(|record| places.get(&text(record, "parent_id")).copied()).collect();
     let order = nested(&mut parents);
     order.into_iter().map(|at| (all[at], parents[at].map(|parent| text(all[parent], "id")))).collect()
@@ -268,6 +268,16 @@ mod tests {
         assert_eq!(review.custom, [("Responsible".to_owned(), "Alex".to_owned())]);
         assert_eq!(found.tasks[0].custom, [("Duration".to_owned(), "2 days".to_owned())]);
         assert_eq!(found.odd, BTreeMap::from([(Odd::AboutProject, 1), (Odd::Reminder, 1)]));
+    }
+
+    #[test]
+    fn one_with_no_identifier_is_above_nothing() {
+        let read = read(&json!({
+            "projects": [{"name": "Nameless"}, {"id": "p1", "name": "Work"}],
+            "items": [{"content": "Nameless"}, {"id": "t1", "content": "Review", "project_id": "p1"}],
+        }));
+        assert!(read.found.projects.iter().all(|project| project.parent.is_none()), "{:?}", read.found.projects);
+        assert!(read.found.tasks.iter().all(|task| task.parent.is_none()), "{:?}", read.found.tasks);
     }
 
     #[test]

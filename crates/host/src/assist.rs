@@ -352,7 +352,7 @@ impl Lumenna {
     }
 
     /// What the parameter `name` of the operation `id` can be given, as the button beside its
-    /// line offers it: the open tasks, the projects, the labels, the priorities, today's blocks
+    /// line offers it: the open tasks, the projects, the labels, the templates, the priorities, today's blocks
     /// and sittings, every block and every reminder set, what to work on now. Empty for a parameter that offers nothing.
     ///
     /// # Errors
@@ -372,6 +372,7 @@ impl Lumenna {
             ParameterKind::Task => self.list_tasks("")?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
             ParameterKind::Project => self.list_projects()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
             ParameterKind::Labels => self.list_labels()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
+            ParameterKind::Template => self.list_templates()?.templates.iter().map(|t| choice(&t.name, &t.name, None)).collect(),
             ParameterKind::Priority => automation::priority_choices(),
             ParameterKind::Flag => automation::flag_choices(),
             ParameterKind::Block => self.plan(None)?.blocks.iter().map(|b| choice(&b.id, &b.title, Some(b.when.clone()))).collect(),
@@ -727,6 +728,8 @@ mod tests {
         assert_eq!(lumenna.show_task(&id).unwrap().task.priority, 1);
         let choices = lumenna.automation_choices("complete_task", "id").unwrap();
         assert_eq!((choices[0].value.as_str(), choices[0].title.as_str()), (id.as_str(), "Buy milk"));
+        lumenna.save_template(crate::Subject::Task, &id, None, Some("Shopping"), false).unwrap();
+        assert_eq!(lumenna.automation_choices("new_from_template", "template").unwrap()[0].value, "Shopping");
 
         let refused = lumenna.automate("erase_everything_deleted", vec![given("confirm", "yes")]).unwrap_err();
         assert!(refused.message().contains("cannot run unattended"));

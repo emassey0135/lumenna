@@ -176,12 +176,12 @@ pub fn shell_button(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str) {
         "pair" => crate::devices::open(lumenna, ui),
         "import" | "restore-backup" => ui.pick(picker(lumenna, id), |lumenna: &mut Lumenna, ui, picked| {
             let Some(path) = picked.path else { return };
-            match std::fs::read(&path) {
+            match lumenna_ffi::read_file(path.display().to_string()) {
                 Ok(bytes) => {
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     lumenna.send(ShellEvent::Settings(SettingsEvent::Import { name, bytes }));
                 }
-                Err(error) => ui.message(lumenna_app::words::could_not_read(&path.display().to_string(), &error.to_string()), Some(crate::state::MESSAGE_TIME)),
+                Err(error) => ui.message(error.message().to_owned(), Some(crate::state::MESSAGE_TIME)),
             }
         }),
         // A folder setting (`backup-dir`): chosen, and set to the folder chosen.

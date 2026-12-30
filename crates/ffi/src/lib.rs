@@ -52,7 +52,7 @@ use lumenna_records::glance::{GlanceWidget, WatchComplication};
 use lumenna_records::launch::LaunchShortcut;
 use lumenna_records::{Completions, LumennaError, Syntax};
 
-pub use device::{Device, save_file};
+pub use device::{Device, read_file, save_file};
 #[cfg(feature = "network")]
 pub use device::LinkStream;
 pub use lumenna_app::ShellEvent;
@@ -73,9 +73,9 @@ pub fn from_outside(launch: String) -> Result<ShellEvent, String> {
         return Ok(ShellEvent::Launch(launch));
     }
     let name = path.file_name().map_or_else(|| launch.clone(), |name| name.to_string_lossy().into_owned());
-    match std::fs::read(path) {
+    match read_file(launch) {
         Ok(bytes) => Ok(ShellEvent::OpenFile { name, bytes }),
-        Err(error) => Err(lumenna_app::words::could_not_read(&name, &format!("{error}."))),
+        Err(error) => Err(error.message().to_owned()),
     }
 }
 

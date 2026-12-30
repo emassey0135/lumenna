@@ -594,6 +594,42 @@ pub fn purge_task(snapshot: &Snapshot, id: TaskId) -> Result<Edit, EditError> {
     Ok(builder.finish())
 }
 
+/// Removes everything deleted from the current state, for a real erasure: every task in the trash, as
+/// [`purge_task`] does each, and every deleted project, section, label, saved filter, template and
+/// block, whose names nothing shows any more but the history kept.
+///
+/// What something that stays still names stays too: a project a task is still in, as two devices can
+/// leave it, and a block a sitting was planned in, which the task's history says and the time report
+/// counts.
+///
+/// # Errors
+///
+/// As [`purge_task`].
+pub fn purge_everything(snapshot: &Snapshot) -> Result<Vec<Edit>, EditError> {
+    let mut edits = snapshot.tasks.values().filter(|t| t.is_deleted()).map(|task| purge_task(snapshot, task.id)).collect::<Result<Vec<_>, _>>()?;
+    let mut gone: BTreeSet<TaskId> = BTreeSet::new();
+    for change in edits.iter().flat_map(|edit| &edit.changes) {
+        if let Change::Task(t) = change {
+            gone.extend(t.before.as_ref().filter(|_| t.after.is_none()).map(|task| task.id));
+        }
+    }
+    let in_use: BTreeSet<_> = snapshot.tasks.values().filter(|t| !gone.contains(&t.id)).map(|t| t.project_id).collect();
+    let worked: BTreeSet<_> = snapshot.assignments.values().filter(|a| !gone.contains(&a.task_id)).map(|a| a.block_ref.series_id()).collect();
+    fn removed<'a, R: Clone + 'a>(all: impl Iterator<Item = &'a R>, made: impl Fn(Box<Transition<R>>) -> Change) -> Vec<Change> {
+        all.map(|record| made(Box::new(Transition::removed(record.clone())))).collect()
+    }
+    let changes = [
+        removed(snapshot.projects.values().filter(|p| p.deleted_at.is_some() && !p.is_inbox && !in_use.contains(&p.id)), Change::Project),
+        removed(snapshot.sections.values().filter(|s| s.deleted_at.is_some()), Change::Section),
+        removed(snapshot.labels.values().filter(|l| l.deleted_at.is_some()), Change::Label),
+        removed(snapshot.saved_filters.values().filter(|f| f.deleted_at.is_some()), Change::Filter),
+        removed(snapshot.templates.values().filter(|t| t.deleted_at.is_some()), Change::Template),
+        removed(snapshot.series.values().filter(|b| b.deleted_at.is_some() && !worked.contains(&b.id)), Change::Series),
+    ];
+    edits.push(Edit { description: String::new(), changes: changes.into_iter().flatten().collect() });
+    Ok(edits)
+}
+
 /// Writes down what [`Snapshot::repair`] does on read, with a sentence for each thing it
 /// fixed. Merging can make a loop no device ever wrote — a task under its own subtask, two
 /// tasks waiting for each other — and repairing only on read would fix it silently on every

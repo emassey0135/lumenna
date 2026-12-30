@@ -5857,8 +5857,7 @@ fn a_link_adds_tasks_and_opens_places_with_no_token() {
     let mut app = App::new();
     let (said, opened) = said_and_opened(app.send(Event::Launch("lumenna://add?text=Buy%20milk%20%2F%2F%20oat&x-success=drafts://done".to_owned())));
     assert_eq!(said, ["Buy milk, notes oat"]);
-    // Only where apps answer each other so.
-    assert_eq!(opened, if cfg!(target_vendor = "apple") { vec![vec!["drafts://done".to_owned()]] } else { Vec::new() });
+    assert!(opened.is_empty(), "any page could have made it, and would have Lumenna open any app at all: {opened:?}");
     let (said, _) = said_and_opened(app.send(Event::Launch("lumenna://add?text=One%0ATwo".to_owned())));
     assert_eq!(said, ["Added 2 tasks"]);
     assert_eq!(title_of(&app).len(), 3);
@@ -5886,12 +5885,9 @@ fn what_another_app_shares_opens_quick_add_on_it() {
     assert_eq!(line.cursor as usize, line.text.len());
     assert!(!line.has_errors, "{}", line.readback);
 
-    // What asked is told so, where apps answer each other.
-    let asks = |launch: &str| Event::Launch(format!("lumenna://open/{launch}?text=x&x-success=drafts://done&x-error=drafts://oops"));
-    for refused in ["new-task", "project:gone"] {
-        let (_, opened) = said_and_opened(app.send(asks(refused)));
-        assert_eq!(opened.len(), usize::from(cfg!(target_vendor = "apple")));
-        assert!(opened.iter().all(|to| to[0].starts_with("drafts://oops?errorCode=1&errorMessage=")), "{refused}: {opened:?}");
+    for launch in ["today", "new-task", "project:gone"] {
+        let asks = format!("lumenna://open/{launch}?text=x&x-success=shortcuts://run-shortcut&x-error=smb://example.com");
+        assert!(said_and_opened(app.send(Event::Launch(asks))).1.is_empty(), "{launch}");
     }
 
     // A shell opening its quick add finds it so, and nothing from outside takes its place.
@@ -5917,8 +5913,8 @@ fn a_link_runs_a_command_only_with_this_devices_token() {
     assert!(token(&lumenna).is_err(), "none until it is turned on");
     lumenna.set_setting("links", "on").unwrap();
     let first = token(&lumenna).unwrap();
-    let (said, _) = said_and_opened(app.send(run("guess")));
-    assert!(said[0].contains("does not have this device's link token"), "{said:?}");
+    let (said, opened) = said_and_opened(app.send(run("guess")));
+    assert!(said[0].contains("does not have this device's link token") && opened.is_empty(), "{said:?} {opened:?}");
     assert!(title_of(&app).is_empty());
 
     let (said, opened) = said_and_opened(app.send(run(&first)));

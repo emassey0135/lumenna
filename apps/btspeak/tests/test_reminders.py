@@ -468,6 +468,11 @@ class Reminders(unittest.TestCase):
         )
         self.assertEqual(self.client.call("config.get", key="reminders")["settings"][0]["value"], "false")
 
+    def test_the_accounts_page_says_what_this_device_signs_in_with(self):
+        with preferences.opened(self.session):
+            rows = [item.get_title() for item in preferences.setting_items(self.session, "accounts")]
+        self.assertIn("This device signs in with nothing.", rows)
+
     def test_a_default_reminder_the_core_refuses_is_asked_again_with_its_sentence(self):
         script = self.run_script(
             [

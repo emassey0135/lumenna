@@ -203,8 +203,8 @@ impl<'a> Gone<'a> {
     }
 
     /// Whether a record goes into a generation that has erased what this names: not one named
-    /// there, nor a completion, sitting or reminder of a task named there, nor an
-    /// acknowledgement of a reminder that went.
+    /// there, nor a completion, sitting or reminder of a task named there, nor a day or a reminder
+    /// of a block named there, nor an acknowledgement of a reminder that went.
     pub(crate) fn keeps(&self, collection: &str, key: &str, raw: &Raw) -> bool {
         // An inline record's fields are keys of their own, `<record>/<field>`.
         let record = key.split_once('/').map_or(key, |(record, _)| record);
@@ -214,6 +214,8 @@ impl<'a> Gone<'a> {
         match collection {
             "completions" | "assignments" => raw.text_at("task_id").is_none_or(|task| !self.tasks.contains(task)),
             "reminders" => !self.reminders.contains(record) && !of_something_in(self.erased, raw),
+            // Keyed `<series>@<date>`.
+            "exceptions" => !record.split_once('@').is_some_and(|(series, _)| self.erased.contains(&format!("series/{series}"))),
             // Keyed `<reminder>@<date>`.
             "acks" => {
                 !self.acks.contains(record)

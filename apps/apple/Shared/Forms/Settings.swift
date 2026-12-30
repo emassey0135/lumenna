@@ -123,10 +123,10 @@ final class SettingsModel: NSObject, ObservableObject {
     /// and says what it added.
     func importFile(at url: URL) {
         do {
-            let bytes = try Data(contentsOf: url)
+            let bytes = try LumennaApp.readFile(path: url.path)
             core.app.send(.settings(.import(name: url.lastPathComponent, bytes: bytes)))
         } catch {
-            failure = error.localizedDescription
+            failure = error.sentence
         }
     }
 }

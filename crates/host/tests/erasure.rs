@@ -309,3 +309,48 @@ fn erasing_one_task_through_the_host_keeps_an_offline_rename_of_another() {
         }
     }
 }
+
+#[test]
+fn erasing_everything_deleted_leaves_no_name_of_anything_deleted_but_of_what_was_worked_in() {
+    let opened = open();
+    let lumenna = &opened.lumenna;
+    let task = add(lumenna, "the groceries");
+    lumenna.save_template(lumenna_host::Subject::Task, &task, None, Some("a template"), false).unwrap();
+    lumenna.delete_template("a template").unwrap();
+    lumenna.add_project("a project", None).unwrap();
+    lumenna.add_section("a project", "a section").unwrap();
+    lumenna.delete_project("a project", false).unwrap();
+    lumenna.add_label("a label").unwrap();
+    lumenna.delete_label("a label").unwrap();
+    lumenna.add_filter("a filter", "today").unwrap();
+    lumenna.delete_filter("a filter").unwrap();
+    let block = |title: &str| {
+        let new = lumenna_host::NewBlock { title: title.to_owned(), kind: "work".to_owned(), date: Some("2099-01-08".to_owned()), at: "9:00".to_owned(), minutes: 45, ..Default::default() };
+        lumenna.add_block(new).unwrap();
+        let id = lumenna.list_blocks().unwrap().rows.into_iter().find(|row| row.title == title).unwrap().id;
+        id.split('@').next().unwrap().to_owned()
+    };
+    let (idle, worked) = (block("an idle block"), block("a block worked in"));
+    let repeats = lumenna_host::BlockEdit { repeat: Some("every day".to_owned()), ..Default::default() };
+    lumenna.edit_block(&idle, repeats, lumenna_host::BlockScope::Series).unwrap();
+    let otherwise = lumenna_host::BlockEdit { title: Some("a day of it".to_owned()), ..Default::default() };
+    lumenna.edit_block(&idle, otherwise, lumenna_host::BlockScope::Occurrence { date: "2099-01-09".to_owned() }).unwrap();
+    lumenna.assign(&task, &worked, None, None).unwrap();
+    lumenna.delete_block(&idle).unwrap();
+    lumenna.delete_block(&worked).unwrap();
+    let deleted = || {
+        let (snapshot, _) = lumenna.store().snapshot();
+        let projects = snapshot.projects.values().filter(|p| p.deleted_at.is_some()).map(|p| p.name.clone());
+        let sections = snapshot.sections.values().filter(|s| s.deleted_at.is_some()).map(|s| s.name.clone());
+        let labels = snapshot.labels.values().filter(|l| l.deleted_at.is_some()).map(|l| l.name.clone());
+        let filters = snapshot.saved_filters.values().filter(|f| f.deleted_at.is_some()).map(|f| f.name.clone());
+        let templates = snapshot.templates.values().filter(|t| t.deleted_at.is_some()).map(|t| t.name.clone());
+        let blocks = snapshot.series.values().filter(|b| b.deleted_at.is_some()).map(|b| b.title.clone());
+        projects.chain(sections).chain(labels).chain(filters).chain(templates).chain(blocks).collect::<Vec<_>>()
+    };
+    assert_eq!(deleted(), ["a project", "a section", "a label", "a filter", "a template", "an idle block", "a block worked in"]);
+    let done = lumenna.erase_everything_deleted().unwrap();
+    assert_eq!(done.announcement, "Erased the history of everything deleted");
+    assert_eq!(deleted(), ["a block worked in"], "whose time is counted still");
+    assert!(lumenna.store().snapshot().0.exceptions.is_empty());
+}

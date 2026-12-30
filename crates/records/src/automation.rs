@@ -150,6 +150,7 @@ fn choose(kind: ParameterKind) -> Option<&'static str> {
         ParameterKind::Task => "Choose a Task",
         ParameterKind::Project => "Choose a Project",
         ParameterKind::Labels => "Choose a Label",
+        ParameterKind::Template => "Choose a Template",
         ParameterKind::Priority => "Choose a Priority",
         ParameterKind::Flag => "Choose Yes or No",
         ParameterKind::Block | ParameterKind::Series => "Choose a Block",

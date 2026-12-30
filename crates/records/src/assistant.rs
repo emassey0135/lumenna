@@ -133,6 +133,8 @@ pub enum ParameterKind {
     Project,
     /// Labels, each by name.
     Labels,
+    /// A template, by name.
+    Template,
     /// Fields of the person's own, each its name and what it says, `Client=Acme`, or nothing after
     /// the `=` to take it off.
     Fields,
@@ -379,7 +381,7 @@ const OPERATIONS: &[Op] = &[
         Param("date", "Day", K::Date, true, "Of a block, the one day to copy, as a block of its own that happens once; every day still to come if left out."),
     ], "Copies a task with its subtasks, a project with its sections, tasks and the projects inside it, or a block, right after the original. Nothing in the copy is done or worked on."),
     write("new_from_template", "New from Template", C::Tasks, &["template", "new", "checklist", "routine"], &[
-        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+        Param("template", "Template", K::Template, false, "The template's name, as list_templates has it."),
         Param("date", "Day", K::Date, true, "The day the first thing in it is for; everything after keeps its distance from that. Today if left out."),
         Param("project", "Project", K::Project, true, "The project what it makes goes in; where it was saved from if left out."),
     ], "Makes what a template holds: a task with its subtasks, a project with everything in it, or a block."),
@@ -392,11 +394,11 @@ const OPERATIONS: &[Op] = &[
         Param("replace", "Replace", K::Flag, true, "Whether to replace a template of that name; one there is refused otherwise. Ask the person first."),
     ], "Saves a task with its subtasks, a project with everything in it, or a block as a template, to make again on other days."),
     write("rename_template", "Rename a Template", C::Tasks, &["template", "rename", "name"], &[
-        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+        Param("template", "Template", K::Template, false, "The template's name, as list_templates has it."),
         Param("name", "Name", K::Text, false, "The new name, one no other template has."),
     ], "Gives a template another name."),
     write("delete_template", "Delete a Template", C::Tasks, &["template", "delete", "remove"], &[
-        Param("template", "Template", K::Text, false, "The template's name, as list_templates has it."),
+        Param("template", "Template", K::Template, false, "The template's name, as list_templates has it."),
     ], "Deletes a template. What was made from it stays.").destructive(),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),

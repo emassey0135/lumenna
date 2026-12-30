@@ -155,6 +155,16 @@ fn what_repeats_begins_on_its_first_day_from_the_one_chosen_and_happens_as_often
     assert_eq!(made.due.unwrap().date, date(2026, 6, 1));
 }
 
+#[test]
+fn what_would_end_past_the_last_day_there_is_is_refused_and_never_ends_before_it_begins() {
+    let (mut snapshot, _) = store();
+    let mut class = BlockSeries::one_off("Yoga", BlockKind::Event, date(2026, 9, 1), time(18, 0, 0, 0), 60).unwrap();
+    class.rrule = Some("FREQ=WEEKLY;UNTIL=20271215T000000Z;BYDAY=TU".to_owned());
+    snapshot.series.insert(class.id, class.clone());
+    let saved = Contents::of_block(&snapshot, class.id).unwrap().for_template();
+    assert!(template::make(&snapshot, "Yoga", saved, Some(date(9999, 6, 1)), None, &now()).is_err());
+}
+
 fn saved(name: &str) -> Template {
     Template { id: TemplateId::new(), name: name.to_owned(), contents: format!("{name}'s"), about: None, deleted_at: None }
 }

@@ -181,6 +181,9 @@ fn rows_of(text: &str, separator: char) -> Result<Vec<Vec<String>>, Refusal> {
                 // One with nothing in it, of which a spreadsheet may write thousands, is none.
                 if row.iter().any(|field| !field.trim().is_empty()) {
                     fields += row.len();
+                    if fields > MOST_FIELDS {
+                        return Err(too_wide());
+                    }
                     rows.push(row);
                 }
             }
@@ -235,7 +238,10 @@ mod tests {
         let commas = ",".repeat(MOST_FIELDS + 1);
         // One wide row makes every other as wide.
         let wide = format!("Title,Notes\n{}x\n{}", ",".repeat(MOST_FIELDS / 100), "Buy\n".repeat(200));
-        for text in [commas, wide] {
+        // Rows of one field each, with nothing to separate.
+        let long = "x\n".repeat(MOST_FIELDS + 1);
+        assert!(rows_of(&long, ',').is_err());
+        for text in [commas, wide, long] {
             assert!(Table::read(&text, |_, _| false).is_err_and(|refused| refused.to_string().contains("fields")));
         }
     }

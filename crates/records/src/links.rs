@@ -11,8 +11,10 @@
 //!   ([`crate::automation`]: any but one that asks first). It needs this device's token, which the
 //!   person turns on in the settings and gives to the app they set up.
 //!
-//! The token may be given with any of them, and is then checked. x-callback-url's names work with each (`x-callback-url/add?…`): `x-success` is opened once it is
-//! done, with what was answered for `run`, and `x-error` with why it was not.
+//! The token may be given with `add` too, and is then checked. x-callback-url's names work with each
+//! (`x-callback-url/add?…`): of a link with the token, `x-success` is opened once it is done, with what
+//! was answered for `run`, and `x-error` with why it was not. Of one without it neither is, `open`'s
+//! among them, on every platform.
 //!
 //! **Nobody says who opened a link**, on any platform: a web page can, so what needs no token is what
 //! a page could do no harm with, and a token is the only way to tell one app from another.
@@ -141,14 +143,10 @@ impl Link {
     /// The address to open now that this was done (`done`: what to say of it, a name and a text
     /// each) or was not (its reason), if the link gave one.
     ///
-    /// `known` is whether whoever made the link had this device's token. One that had not is answered
-    /// only on Apple's platforms, where apps answer each other so and any may open another's link:
-    /// elsewhere a page's link to Lumenna would open one more, past what the browser asks.
+    /// Asked only of a link that had this device's token: any page could have made another, and would
+    /// have Lumenna open whatever app and file it likes, which no browser asked about.
     #[must_use]
-    pub fn answer(&self, known: bool, done: &Result<Vec<(String, String)>>) -> Option<String> {
-        if !known && !cfg!(target_vendor = "apple") {
-            return None;
-        }
+    pub fn answer(&self, done: &Result<Vec<(String, String)>>) -> Option<String> {
         match done {
             Ok(said) => with(self.success.as_deref()?, said),
             Err(error) => with(
@@ -302,15 +300,15 @@ mod tests {
     #[test]
     fn what_was_answered_goes_back_on_the_address_given_and_never_to_a_file_or_a_script() {
         let done = Ok(vec![("announcement".to_owned(), "Added Buy milk & eggs".to_owned())]);
-        let back = |success: &str| read(&format!("lumenna://add?text=a&x-success={}", encoded(success))).unwrap().answer(true, &done);
+        let back = |success: &str| read(&format!("lumenna://add?text=a&x-success={}", encoded(success))).unwrap().answer(&done);
         assert_eq!(back("drafts://x-callback-url/open?uuid=1#top").unwrap(), "drafts://x-callback-url/open?uuid=1&announcement=Added%20Buy%20milk%20%26%20eggs#top");
         assert_eq!(back("https://example.com/done").unwrap(), "https://example.com/done?announcement=Added%20Buy%20milk%20%26%20eggs");
         for never in ["file:///etc/passwd", "JavaScript:alert(1)", "intent://x#Intent;end", "lumenna://add?text=again", "nothing", "a b:c", ""] {
             assert_eq!(back(never), None, "{never}");
         }
-        let failed = read("lumenna://run/x?x-success=a:b&x-error=drafts:oops").unwrap().answer(true, &Err(LumennaError::new("No.")));
+        let failed = read("lumenna://run/x?x-success=a:b&x-error=drafts:oops").unwrap().answer(&Err(LumennaError::new("No.")));
         assert_eq!(failed.unwrap(), "drafts:oops?errorCode=1&errorMessage=No.");
-        assert_eq!(read("lumenna://add?text=a").unwrap().answer(true, &done), None, "asked for none");
+        assert_eq!(read("lumenna://add?text=a").unwrap().answer(&done), None, "asked for none");
     }
 
     #[test]
