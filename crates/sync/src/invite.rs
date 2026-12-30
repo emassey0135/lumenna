@@ -790,7 +790,7 @@ mod tests {
 
     /// An endpoint of no session: a stranger's, saying what it likes over `alpn`.
     async fn stranger(alpn: &[u8]) -> Endpoint {
-        crate::node::bind(SecretKey::generate(), &[alpn], Network::LocalOnly, "lumt-none", Announce::Nothing).await.unwrap().0
+        crate::node::bind(a_strangers_key(), &[alpn], Network::LocalOnly, "lumt-none", Announce::Nothing).await.unwrap().0
     }
 
     fn code_of(session: &Invitation) -> Code {
@@ -1171,10 +1171,16 @@ mod tests {
         assert!((3..=4).contains(&answered), "{answered} tries in twelve seconds");
     }
 
-    /// A key above or below nearly any other, which decides who dials.
+    /// A key above or below any stranger's, which decides who dials.
     fn key_that_dials(dials: bool) -> SecretKey {
         let first = if dials { 0 } else { u8::MAX };
         std::iter::repeat_with(SecretKey::generate).find(|key| key.public().as_bytes()[0] == first).unwrap()
+    }
+
+    /// A key between those that `key_that_dials` gives: one of any kind was past them once in some
+    /// hundreds of runs, and the other then dialled, or did not.
+    fn a_strangers_key() -> SecretKey {
+        std::iter::repeat_with(SecretKey::generate).find(|key| !matches!(key.public().as_bytes()[0], 0 | u8::MAX)).unwrap()
     }
 
     /// A session that looks and is the one to dial, or never is.
@@ -1194,6 +1200,7 @@ mod tests {
         let but_one = u32::try_from(4 + (4 + 32) + (4 + 32) - 1).unwrap();
         let config = iroh::endpoint::QuicTransportConfig::builder().stream_receive_window(but_one.into()).build();
         Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .secret_key(a_strangers_key())
             .relay_mode(iroh::RelayMode::Disabled)
             .transport_config(config)
             .alpns(vec![ALPN_PAIR.to_vec()])
@@ -1284,7 +1291,7 @@ mod tests {
         let service = service("s");
         let first = looking_to_dial(&service, true).await;
         // Announced, and not there to answer, as one just woken may be.
-        let second = looking(&service).await;
+        let second = looking_to_dial(&service, false).await;
         let late = async {
             while !first.is_for_later(second.endpoint.id()) {
                 tokio::time::sleep(Duration::from_millis(50)).await;

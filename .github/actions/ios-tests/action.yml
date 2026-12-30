@@ -1,0 +1,42 @@
+name: Run the built iPhone tests
+description: >-
+  Runs the products `ios-build` kept, unpacked in the runner's temporary folder, on a booted simulator.
+  The simulator now and then fails to install the UI tests' runner, whatever is in it ("Failed to
+  create promise"), having run none of them: that alone is tried again, never a test that failed.
+
+inputs:
+  results:
+    description: "The result bundle's name, without .xcresult"
+    required: true
+  allowance:
+    description: Seconds a test may take
+    default: "180"
+  only:
+    description: "The tests to run, by their identifiers, one to a line; without it, all"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RESULTS: ${{ runner.temp }}/${{ inputs.results }}.xcresult
+        ALLOWANCE: ${{ inputs.allowance }}
+        ONLY: ${{ inputs.only }}
+      run: |
+        tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/products.tar"
+        set -- -xctestrun "$(ls "$RUNNER_TEMP"/Products/*.xctestrun | head -1)" \
+          -destination "platform=iOS Simulator,id=$DEVICE" \
+          -collect-test-diagnostics never -resultBundlePath "$RESULTS" \
+          -test-timeouts-enabled YES -default-test-execution-time-allowance "$ALLOWANCE" \
+          -maximum-test-execution-time-allowance 300
+        for test in $ONLY; do set -- "$@" "-only-testing:$test"; done
+        for try in 1 2 3; do
+          rm -rf "$RESULTS"
+          if xcodebuild test-without-building "$@" 2>&1 | tee "$RUNNER_TEMP/tests.log"; then exit 0; fi
+          if ! grep -q "Failed to install or launch the test runner" "$RUNNER_TEMP/tests.log"; then exit 1; fi
+          echo "::warning::The simulator did not install the tests' runner (try $try of 3)"
+          xcrun simctl shutdown "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+        done
+        exit 1

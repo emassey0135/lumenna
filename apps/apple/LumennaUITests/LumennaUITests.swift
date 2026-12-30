@@ -377,7 +377,7 @@ final class LumennaUITests: XCTestCase {
     /// from VoiceOver on purpose — the field carries the name — and which the audit reports
     /// as possibly inaccessible text. Only that finding, only on those screens.
     /// Whether a scroll view's edge cuts through `frame`, part inside and part outside, or it
-    /// lies under a navigation bar or its scroll edge, which blurs it.
+    /// lies under a navigation bar or its scroll edge, or a tab bar, which blurs it.
     private func cutByAScrollEdge(_ frame: CGRect) -> Bool {
         let scrolling = app.collectionViews.allElementsBoundByIndex + app.scrollViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
@@ -394,7 +394,8 @@ final class LumennaUITests: XCTestCase {
             let under = edge.intersection(frame)
             return !under.isNull && under.height > 0
         }
-        return cut || underABar
+        // The tab bar floats over the end of a list, whose text shows through it.
+        return cut || underABar || app.tabBars.allElementsBoundByIndex.contains { $0.frame.intersects(frame) }
     }
 
     /// The first text the edge of the scroll view it is in cuts through, by its label, if any: a row
@@ -1367,7 +1368,9 @@ extension XCUIElement {
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
         // Clear of the screen's foot too, where iOS 17 takes a tap for its own.
         for _ in 0..<12 where !(exists && isHittable && frame.maxY < app.frame.maxY - 34) {
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.2)
+            // Gone past, under the bar at the top, it is pulled back down.
+            let past = exists && frame.midY < app.frame.height * 0.2
+            (past ? to : from).press(forDuration: 0.05, thenDragTo: past ? from : to, withVelocity: .default, thenHoldForDuration: 0.2)
         }
         return self
     }

@@ -19,14 +19,12 @@ final class ShareUITests: XCTestCase {
         // In the page's menu on a phone, or before iOS 26 on its toolbar.
         let menu = safari.buttons["MoreMenuButton"].firstMatch
         if #available(iOS 26, *) { XCTAssertTrue(menu.waitForExistence(timeout: 20)) }
-        if !safari.buttons["Share"].firstMatch.waitForExistence(timeout: 5) { menu.tap() }
-        safari.buttons["Share"].firstMatch.tap()
-        let lumenna = safari.cells["Lumenna"].firstMatch
-        if !lumenna.waitForExistence(timeout: 10) {
-            // Not yet one of the person's favourites.
-            safari.cells["More"].firstMatch.tap()
-            _ = lumenna.waitForExistence(timeout: 10)
-        }
+        let share = safari.buttons["Share"].firstMatch
+        if !share.waitForExistence(timeout: 5) { press(menu, toShow: share, in: safari) }
+        let lumenna = safari.cells["Lumenna"].firstMatch, more = safari.cells["More"].firstMatch
+        press(share, toShow: safari.cells.matching(NSPredicate(format: "label IN {'Lumenna', 'More'} OR identifier IN {'Lumenna', 'More'}")).firstMatch, in: safari)
+        // Not yet one of the person's favourites.
+        if !lumenna.waitForExistence(timeout: 3) { press(more, toShow: lumenna, in: safari) }
         lumenna.tap()
         let line = safari.field("Task")
         XCTAssertTrue(line.waitForExistence(timeout: 10), safari.debugDescription)
@@ -44,5 +42,14 @@ final class ShareUITests: XCTestCase {
             _ = tasks.wait(for: \.isSelected, toEqual: true, timeout: 3)
         }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Example Domain'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    }
+    /// Presses `button` until what it opens is there: on a machine busy enough, Safari takes a press
+    /// as its page still loads and opens nothing.
+    private func press(_ button: XCUIElement, toShow shown: XCUIElement, in safari: XCUIApplication) {
+        for _ in 0..<3 where !shown.exists {
+            if button.exists, button.isHittable { button.tap() }
+            _ = shown.waitForExistence(timeout: 10)
+        }
+        XCTAssertTrue(shown.exists, safari.debugDescription)
     }
 }
