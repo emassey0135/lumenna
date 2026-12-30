@@ -181,6 +181,12 @@ fn text(response: &Response, clock: Clock) {
                 println!("{}", device_line(device));
             }
         }
+        Outcome::Accounts(list) => {
+            println!("{}", response.announcement());
+            for line in list.accounts.iter().map(|account| &account.line).chain(&list.elsewhere) {
+                println!("{line}");
+            }
+        }
         // An export to standard output is the payload itself, exactly, so it can be piped
         // or redirected into a file that is nothing but the export.
         Outcome::Shared(event) => match &event.content {

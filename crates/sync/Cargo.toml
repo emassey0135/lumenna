@@ -41,6 +41,10 @@ libc = { version = "0.2", optional = true }
 [target.'cfg(not(any(target_vendor = "apple", all(target_family = "wasm", target_os = "unknown"))))'.dependencies]
 mdns-sd = { version = "0.22", optional = true }
 
+# A thread that may wait, for what takes in a sign-in handed over: a keychain asks its person.
+[target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dependencies]
+tokio = { version = "1", features = ["rt"], optional = true }
+
 # The browser's crypto.getRandomValues, for pairing's nonces: getrandom 0.4 takes it with
 # `wasm_js` alone.
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]

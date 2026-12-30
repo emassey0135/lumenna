@@ -8,7 +8,7 @@
 use crux_core::capability::Operation;
 use crux_core::Command;
 use crux_core::render::render;
-use lumenna_records::{LumennaError, PairBy, PairingNote, PairingWords};
+use lumenna_records::{Action, Answer, Change, LumennaError, PairBy, PairingNote, PairingWords};
 use lumenna_records::fields::{pairing_match, pairing_note};
 use lumenna_records::types::DeviceList;
 use serde::{Deserialize, Serialize};
@@ -42,10 +42,17 @@ pub enum NetworkRequest {
     },
     /// Give up the pairing under way.
     CancelPairing,
+    /// Run an action a service has to answer first (`lumenna_records::accounts::needs_network`).
+    Act {
+        /// The action.
+        action: Box<Action>,
+        /// What it was answered.
+        answer: Answer,
+    },
 }
 
 /// What the network answered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NetworkAnswer {
     /// Done, with nothing to say: syncing started, an answer taken.
     Done,
@@ -64,6 +71,8 @@ pub enum NetworkAnswer {
     Note(PairingNote),
     /// The pairing ended: what it made, or why not.
     Paired(Result<String, String>),
+    /// What the action did, written in the store already, or why not.
+    Acted(Box<Result<Change, String>>),
 }
 
 impl Operation for NetworkRequest {
@@ -403,7 +412,7 @@ impl Lumenna {
             return Command::done();
         };
         match answer {
-            NetworkAnswer::Done | NetworkAnswer::Said(_) => Command::done(),
+            NetworkAnswer::Done | NetworkAnswer::Said(_) | NetworkAnswer::Acted(_) => Command::done(),
             NetworkAnswer::Code(code) => {
                 pairing.mine = Some(code);
                 render().and(say(words.waiting))

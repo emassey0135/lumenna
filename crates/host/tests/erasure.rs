@@ -94,6 +94,7 @@ fn erasing_waits_for_every_paired_device_to_be_updated_and_says_which_is_not() {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: 1,
+        accounts: Vec::new(),
     };
     opened.lumenna.store().write(|docs| docs.put_device(&old, None)).unwrap();
     let refused = opened.lumenna.erase_task_permanently(&id).unwrap_err();

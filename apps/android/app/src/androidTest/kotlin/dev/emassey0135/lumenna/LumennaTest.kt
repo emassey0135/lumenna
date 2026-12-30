@@ -1089,11 +1089,12 @@ class LumennaTest {
         row("Export and import").performClick()
         rule.waitForIdle()
         // The store's own actions, the core's, in sentence case.
-        val erase = core.app.view.value!!.settings!!.offered.single()
+        val page = core.app.view.value!!.settings!!.pages.single { it.id == "export" }
+        val erase = page.offered.single()
         assertTrue(erase.destructive)
         assertEquals("Erase everything deleted", erase.sentence)
         // Under it, what it takes, in the core's words.
-        shows(core.app.view.value!!.settings!!.offeredCaption)
+        shows(page.offeredCaption)
         button(erase.sentence)
         // The app's question, through the questions every row's go through.
         shows("Everything in the trash goes")
@@ -1101,6 +1102,16 @@ class LumennaTest {
         rule.onNode(hasText(erase.sentence) and hasAnyAncestor(isDialog())).performClick()
         rule.waitForIdle()
         rule.waitUntil(5_000) { core.device.listTasks("deleted").rows.isEmpty() }
+    }
+
+    @Test
+    fun theAccountsPageSaysWhatThisPhoneSignsInWithAndAsksForATokenToImport() {
+        tab("Settings")
+        row("Accounts").performClick()
+        rule.waitForIdle()
+        shows("This device signs in with nothing.")
+        button("Import from Todoist")
+        shows("API token")
     }
 
     @Test

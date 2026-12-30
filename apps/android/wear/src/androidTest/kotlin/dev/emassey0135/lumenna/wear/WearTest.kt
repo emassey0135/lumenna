@@ -322,8 +322,8 @@ class WearTest {
     @Test
     fun aboutIsASettingsPageAndExportIsNone() {
         press("Settings")
-        // The watch saves no file, as it told the app, so the core lists no Export and Import.
-        assertTrue(core.app.view.value!!.settings!!.pages.none { it.id == "export" })
+        // The watch saves no file, as it told the app, so of Export and Import only erasing is left.
+        assertTrue(core.app.view.value!!.settings!!.pages.single { it.id == "export" }.buttons.isEmpty())
         press("About")
         // Each line whole: "Lumenna" alone is in other lines too.
         dev.emassey0135.lumenna.SettingsPages.of("about")!!.lines.forEach { line ->
@@ -333,14 +333,14 @@ class WearTest {
     }
 
     @Test
-    fun eraseEverythingDeletedIsABackupsButtonAndAsksFirst() {
+    fun eraseEverythingDeletedIsAPageOfItsOwnAndAsksFirst() {
         core.device.addTask("in the trash")
         core.device.trashTask(core.device.listTasks("").rows.single().id)
         rule.runOnIdle { core.changed() }
         press("Settings")
-        press("Backups")
+        press("What was deleted")
         // Under it, what it takes, in the core's words.
-        said(core.app.view.value!!.settings!!.offeredCaption).assertExists()
+        said(core.app.view.value!!.settings!!.pages.single { it.id == "export" }.offeredCaption).assertExists()
         press("Erase everything deleted")
         rule.onNode(hasText("Everything in the trash goes", substring = true)).assertExists()
         // The confirm button is named by the core's words, the page's by its text. Wear's dialog

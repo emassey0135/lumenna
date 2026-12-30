@@ -17,7 +17,7 @@ easier before the harder. A change that reaches every app is made in all of them
 what touches the same forms and rows is grouped.
 
 1. **Foundations**: done.
-2. **Small features**, each a thin adapter over what is there.
+2. **Small features**: done, but for checks against other apps' own files.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
    looking ahead.
@@ -35,44 +35,19 @@ the Apple apps meanwhile.
 
 ## 2. Small features
 
-- **Imports from other systems**, each from what that system can actually export:
-  - **With the first that signs in to anything, what a person sees of accounts**, which are kept and
-    renewed already (`lumenna_host::accounts`): a page of the settings, the core's, that lists what
-    this device signs in with and takes one away, `lum`'s and RPC's beside it, and the sign-in
-    itself on each platform. A token or a private address is a line to type. A sign-in in the
-    browser is `Turn::opening` with a way back: ASWebAuthenticationSession on the Apple apps, a
-    Custom Tab and an intent on Android, a loopback address on the desktops and the BTSpeak, the
-    page itself on the web; a code typed on another device (`WithCode`) on a watch and the braille
-    readers, where the service allows it. Google does not for calendars (its device flow admits
-    sign-in, Drive's own files and YouTube alone), so there one is handed over:
-  - **A sign-in handed to the person's other devices** (decided 2026-12-29), with the same first
-    import. After signing in, and from the accounts page later, the person chooses which of their
-    devices may use it too: a server with no screen, a watch, a braille reader. What is fetched syncs
-    anyway, so this is for fetching while the device signed in is asleep.
-    - **Device to device, over the connection they sync on, never in a document**: Automerge's
-      history is for good, so a sign-in there would outlive its removal. Each device seals its own
-      copy (`accounts`). It waits until both are awake, and says so.
-    - **Renewed by each on its own**, for services that leave the older one good: Microsoft says it
-      does, and Google's answer to a renewal shows no new one; try both. A service that takes the
-      old one back is signed in to on each device.
-    - **Unpairing cannot take one back**: removing a device that has one says to end Lumenna's access
-      with the service and sign in again, and names which.
-    - A browser is handed one only if chosen by itself, being the least safe place to keep it.
-  In this order (decided 2026-12-29), what most people come from first:
-  - **Todoist**, through its public API (v1, the one that is left) and a personal API token the
-    person copies from Todoist's settings, so nothing needs registering (its priority 4 is P1). Its
-    CSV backups are read; check one the service itself made (its files' names, and what a phrase
-    of a repeat looks like in it).
-  - **Files the apps themselves made, to check the readers against** (`crates/import`), which were
-    written from what is published of each: Todoist's backup above; OmniFocus' CSV (what its rows call a folder,
-    a project's status, a repeat); TickTick's (a checklist's marks, the last day of several);
-    Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
-    is); Taskwarrior's `task export` with a repeating task part done; and VantagePM's, whose header nobody has published: its columns match only where they have a usual
-    name, and are asked about otherwise.
-  - **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with
-    Microsoft's sign-in (6).
-  - **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
-    would read another app's private data; revisit if Cultured Code ships one.
+Done, but for what needs files or accounts of other companies' apps:
+
+- **Check the importers against files the apps themselves made** (`crates/import`), which were
+  written from what is published of each: Todoist's CSV backup (its files' names, what a phrase of a
+  repeat looks like in it) and its API against a real account, OmniFocus' CSV (what its rows call a
+  folder, a project's status, a repeat); TickTick's (a checklist's marks, the last day of several);
+  Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
+  is); Taskwarrior's `task export` with a repeating task part done; and VantagePM's, whose header
+  nobody has published: its columns match only where they have a usual name, and are asked about
+  otherwise.
+- **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with Microsoft's
+  sign-in (6). **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
+  would read another app's private data; revisit if Cultured Code ships one.
 
 ## 3. Calendars and views
 
@@ -94,7 +69,16 @@ the Apple apps meanwhile.
     `external::holds`, the block form says where the block comes from, and what only a source
     can do is worked out: ending a one-off meeting early (its length is the source's, though a
     repeating one's day is the person's), and marking done a repeating task whose date is.
-  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others (2).
+  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others, which the
+    accounts page does already for what is typed (`lumenna_host::accounts`).
+  - **The sign-in in a browser**, with the first service registered that needs one: `Turn::opening`
+    with a way back: ASWebAuthenticationSession on the Apple apps, a Custom Tab and an intent on
+    Android, a loopback address on the desktops and the BTSpeak, the page itself on the web; a code
+    typed on another device (`WithCode`) on a watch and the braille readers, where the service allows
+    it. Google does not for calendars (its device flow admits sign-in, Drive's own files and YouTube
+    alone), so there one is handed over. **One handed over is renewed by each device on its own**, for
+    services that leave the older one good: Microsoft says it does, and Google's answer to a renewal
+    shows no new one; try both. A service that takes the old one back is signed in to on each device.
     Google Calendar's API is open to any project, but its scopes are sensitive: an app used by the
     public needs Google's OAuth verification (no paid audit), and an unverified one is limited to
     100 people and warns them.

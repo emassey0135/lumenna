@@ -144,11 +144,13 @@ struct Window {
     /// The folder's label: the setting's own title, once the app has said it.
     folder_label: gtk::Label,
     devices: Rc<DevicesPage>,
-    /// Where what is done to the store as a whole goes, a button each with the core's caption
-    /// under them, and what they are.
-    store: gtk::Box,
-    store_offered: RefCell<(Vec<Offered>, String)>,
+    /// Where what each page says and offers goes, by its place: its lines, and a button each with the
+    /// core's caption under them; and what was last drawn there.
+    offers: Vec<(gtk::Box, RefCell<Offers>)>,
 }
+
+/// What a page says and offers, as last drawn: its lines, its actions, and its caption of them.
+type Offers = (Vec<String>, Vec<Offered>, String);
 
 thread_local! {
     static OPEN: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) };
@@ -212,7 +214,7 @@ pub fn show(app: &Rc<App>, page: &str) {
     let mut slots = Vec::new();
     let mut folder = None;
     let mut devices = None;
-    let mut store = None;
+    let mut offers = Vec::new();
     let ids: Vec<String> = pages.iter().map(|shown| shown.id.clone()).collect();
     for spec in &pages {
         let built = match spec.id.as_str() {
@@ -226,7 +228,7 @@ pub fn show(app: &Rc<App>, page: &str) {
         slots.push(built.slot);
         folder = folder.or(built.folder);
         devices = devices.or(built.devices);
-        store = store.or(built.store);
+        offers.push((built.offers, RefCell::default()));
     }
     let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).margin_top(6).build();
     let tabs = Rc::new(Tabs { stack: stack.clone(), switcher: switcher.clone(), ids });
@@ -319,8 +321,7 @@ pub fn show(app: &Rc<App>, page: &str) {
         folder: folder.as_ref().map(|(entry, _)| entry.clone()).unwrap_or_default(),
         folder_label: folder.map(|(_, label)| label).unwrap_or_default(),
         devices: devices.unwrap_or_else(|| Rc::new(DevicesPage::empty())),
-        store: store.unwrap_or_default(),
-        store_offered: RefCell::new((Vec::new(), String::new())),
+        offers,
     });
     OPEN.set(Some(open));
     if page == "devices" {
@@ -346,7 +347,9 @@ pub fn draw(app: &App) {
         open.fill(app, settings);
     }
     if let Some(settings) = &view.settings {
-        open.offer(&settings.offered, &settings.offered_caption);
+        for page in &settings.pages {
+            open.offer(page);
+        }
     }
     if let Some(devices) = &view.devices {
         open.devices.draw(app, devices, &view.devices_held);
@@ -355,23 +358,30 @@ pub fn draw(app: &App) {
 }
 
 impl Window {
-    /// Draws what the store as a whole offers (Erase Everything Deleted) as a button each, in
-    /// its title, destructive ones drawn as such, and the core's caption under them; each is
-    /// handed back to the app, which asks its question over this window.
-    fn offer(&self, offered: &[Offered], caption: &str) {
-        {
-            let drawn = self.store_offered.borrow();
-            if drawn.0 == offered && drawn.1 == caption {
-                return;
-            }
+    /// Draws what `page` says (what this device signs in with) a line each, and what it offers (Erase
+    /// Everything Deleted, what each account does) as a button each, in its title, destructive ones
+    /// drawn as such, with the core's caption under them; each is handed back to the app, which asks
+    /// its question over this window.
+    fn offer(&self, page: &lumenna_records::fields::SettingsPage) {
+        let Some((area, drawn)) = self.tabs.ids.iter().position(|id| *id == page.id).and_then(|at| self.offers.get(at)) else { return };
+        let (offered, caption) = (&page.offered, &page.offered_caption);
+        let now = (page.lines.clone(), offered.clone(), caption.clone());
+        if *drawn.borrow() == now {
+            return;
         }
-        while let Some(child) = self.store.first_child() {
-            self.store.remove(&child);
+        // The button pressed may be one that goes: focus stays among them.
+        let within = self.window.focus().is_some_and(|focus| focus.is_ancestor(area));
+        while let Some(child) = area.first_child() {
+            area.remove(&child);
         }
+        for line in &page.lines {
+            // One that can be selected takes focus, so it is reached, and read, by Tab.
+            area.append(&gtk::Label::builder().label(line).selectable(true).wrap(true).xalign(0.0).build());
+        }
+        let mut used = Vec::new();
         for action in offered {
             let title = if action.asks == Asks::Nothing { action.title.clone() } else { format!("{}…", action.title) };
-            let mnemonic = title.chars().next().unwrap_or_default();
-            let button = gtk::Button::with_mnemonic(&marked(&title, mnemonic, '_'));
+            let button = gtk::Button::with_mnemonic(&marked(&title, mnemonic("", &title, &mut used), '_'));
             button.set_halign(gtk::Align::Start);
             if action.destructive {
                 button.add_css_class("destructive-action");
@@ -381,14 +391,17 @@ impl Window {
             describe(&button, caption);
             let action = action.clone();
             button.connect_clicked(move |_| send(ShellEvent::ActOn(ActingOn::Settings, action.clone())));
-            self.store.append(&button);
+            area.append(&button);
         }
         if !offered.is_empty() && !caption.is_empty() {
             // Libadwaita's caption: smaller, never dimmed, so it keeps its contrast.
             let label = gtk::Label::builder().label(caption).wrap(true).xalign(0.0).css_classes(["caption"]).build();
-            self.store.append(&label);
+            area.append(&label);
         }
-        *self.store_offered.borrow_mut() = (offered.to_vec(), caption.to_owned());
+        if within && let Some(first) = area.first_child() {
+            first.grab_focus();
+        }
+        *drawn.borrow_mut() = now;
     }
 
     /// Makes each page's controls the first time the app says what the settings are, then
@@ -613,12 +626,14 @@ struct Built {
     slot: gtk::Box,
     folder: Option<(gtk::Entry, gtk::Label)>,
     devices: Option<Rc<DevicesPage>>,
-    store: Option<gtk::Box>,
+    /// Where what the page says and offers goes (`Window::offer`).
+    offers: gtk::Box,
 }
 
 struct PageBox {
     body: gtk::Box,
     slot: gtk::Box,
+    offers: gtk::Box,
     status: gtk::Label,
 }
 
@@ -633,8 +648,9 @@ impl PageBox {
             .margin_end(12)
             .build();
         let slot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
+        let offers = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).build();
         let status = gtk::Label::builder().wrap(true).xalign(0.0).vexpand(true).valign(gtk::Align::End).build();
-        Self { body, slot, status }
+        Self { body, slot, offers, status }
     }
 
     fn add(&self, widget: &impl IsA<gtk::Widget>) {
@@ -644,6 +660,11 @@ impl PageBox {
     /// Where the settings go, here among the rest.
     fn settings(&self) {
         self.body.append(&self.slot);
+    }
+
+    /// Where what the page says and offers goes, once the app says what that is.
+    fn offers(&self) {
+        self.body.append(&self.offers);
     }
 
     /// A field with its label above it, whose mnemonic names it.
@@ -664,7 +685,7 @@ impl PageBox {
     fn finish(self) -> Built {
         self.body.append(&self.status);
         let scrolled = gtk::ScrolledWindow::builder().child(&self.body).hscrollbar_policy(gtk::PolicyType::Never).build();
-        Built { widget: scrolled.upcast(), status: self.status, slot: self.slot, folder: None, devices: None, store: None }
+        Built { widget: scrolled.upcast(), status: self.status, slot: self.slot, folder: None, devices: None, offers: self.offers }
     }
 }
 
@@ -709,12 +730,13 @@ fn page_buttons(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage, sta
 }
 
 // ---------------------------------------------------------------------------------------
-// General, Planning, Reminders: settings alone
+// General, Planning, Reminders: settings alone; Accounts: what the app says and offers alone
 // ---------------------------------------------------------------------------------------
 
 fn settings_only(spec: &lumenna_records::fields::SettingsPage) -> Built {
     let page = PageBox::new();
     page.settings();
+    page.offers();
     page.footer(&spec.caption);
     page.finish()
 }
@@ -941,12 +963,9 @@ fn export(app: &Rc<App>, spec: &lumenna_records::fields::SettingsPage) -> Built 
         buttons.push((export.format, button));
     }
     page.add(&page_buttons(app, spec, &page.status));
-    // What is done to the store as a whole, once the app says what it is.
-    let store = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).build();
-    page.add(&store);
+    page.offers();
     page.footer(&spec.caption);
-    let mut built = page.finish();
-    built.store = Some(store);
+    let built = page.finish();
     for (format, button) in buttons {
         let app = Rc::downgrade(app);
         button.connect_clicked(move |button| {

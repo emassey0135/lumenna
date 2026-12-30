@@ -27,6 +27,8 @@ lumenna-store.workspace = true
 
 [dev-dependencies]
 lumenna-core.workspace = true
+# The accounts among the settings, which a host without the network does not list.
+lumenna-host = { workspace = true, features = ["sync"] }
 proptest.workspace = true
 tempfile.workspace = true
 

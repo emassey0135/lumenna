@@ -29,10 +29,6 @@ final class SettingsModel: NSObject, ObservableObject {
     @Published private(set) var problems: [String: String] = [:]
     /// The exports offered, the app's: each format's button and the file it is named.
     @Published private(set) var exports: [LumennaApp.ExportChoice] = []
-    /// What is done to the store as a whole, the app's: Erase Everything Deleted.
-    @Published private(set) var offered: [LumennaApp.Offered] = []
-    /// What the core says under them: what erasing takes.
-    @Published private(set) var offeredCaption = ""
     /// The pages the settings are on, the core's, in its order, each setting on exactly one.
     @Published private(set) var pages: [LumennaApp.SettingsPage] = SettingsModel.unopened
 
@@ -78,8 +74,6 @@ final class SettingsModel: NSObject, ObservableObject {
         values = Dictionary(shown.settings.map { ($0.setting.key, $0.setting.value) }, uniquingKeysWith: { first, _ in first })
         problems = Dictionary(shown.settings.compactMap { setting in setting.problem.map { (setting.setting.key, $0) } }, uniquingKeysWith: { first, _ in first })
         exports = shown.exports
-        offered = shown.offered
-        offeredCaption = shown.offeredCaption
         if pages != shown.pages { pages = shown.pages }
         if words != shown.words { words = shown.words }
     }
@@ -94,7 +88,7 @@ final class SettingsModel: NSObject, ObservableObject {
         page.keys.compactMap { key in settings.first { $0.key == key } }
     }
 
-    /// One of the store's own actions, handed back to the app, which asks its question first.
+    /// One of a page's own actions, handed back to the app, which asks its question first.
     func act(_ action: LumennaApp.Offered) {
         core.app.act(action, on: .settings)
     }
@@ -366,8 +360,7 @@ struct LineSetting: View {
 
 /// One of the core's settings pages (`SettingsView.pages`): its settings in its order, a choice
 /// as a section of its own, its buttons, and its caption beneath, the core's words. What a page
-/// holds beyond the settings — the exports, the store's own actions — is drawn on the page the
-/// core puts it on.
+/// holds beyond the settings — the exports — is drawn on the page the core puts it on.
 struct SettingsPageForm: View {
     @ObservedObject var model: SettingsModel
     let id: String
@@ -401,7 +394,6 @@ struct SettingsPageForm: View {
                     } footer: {
                         FormParts.caption(page.caption)
                     }
-                    StoreActions(model: model)
                 }
                 #endif
                 if !page.lines.isEmpty {
@@ -409,8 +401,12 @@ struct SettingsPageForm: View {
                         ForEach(Array(page.lines.enumerated()), id: \.offset) { _, line in
                             PageLine(line: line)
                         }
+                    } footer: {
+                        // A page of lines alone says what it says under them.
+                        if settings.isEmpty, !page.caption.isEmpty { FormParts.caption(page.caption) }
                     }
                 }
+                PageActions(model: model, page: page)
             }
         }
         .modifier(SettingsPage(model: model))
@@ -491,20 +487,25 @@ private struct PageLine: View {
     }
 }
 
-/// What is done to the store as a whole (`SettingsView.offered`), a destructive button each,
-/// drawn as the task form's are, beside the backups whose history it reaches (on the watch, which
-/// has no page of them, after its pages), the core's caption beneath. What it does is said again by the app's question, asked before anything is done.
-struct StoreActions: View {
+/// What is done from a page (`SettingsPage.offered`): Erase Everything Deleted, or what each account
+/// offers, a button each, a destructive one drawn as the task form's are, the core's caption beneath.
+/// The app asks its question, if it has one, before anything is done.
+private struct PageActions: View {
     @ObservedObject var model: SettingsModel
+    let page: LumennaApp.SettingsPage
 
     var body: some View {
-        if !model.offered.isEmpty {
+        if !page.offered.isEmpty {
             Section {
-                ForEach(model.offered, id: \.self) { action in
-                    WarningButton(action.named) { model.act(action) }
+                ForEach(page.offered, id: \.self) { action in
+                    if action.destructive {
+                        WarningButton(action.named) { model.act(action) }
+                    } else {
+                        Button(action.named) { model.act(action) }
+                    }
                 }
             } footer: {
-                if !model.offeredCaption.isEmpty { FormParts.caption(model.offeredCaption) }
+                if !page.offeredCaption.isEmpty { FormParts.caption(page.offeredCaption) }
             }
         }
     }

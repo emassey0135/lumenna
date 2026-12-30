@@ -11,6 +11,7 @@
 // Every BoltFFI crate calls this once at its root; the other macros expand against it.
 boltffi::scaffolding!();
 
+pub mod accounts;
 pub mod actions;
 pub mod assistant;
 pub mod automation;

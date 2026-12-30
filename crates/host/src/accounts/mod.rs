@@ -14,6 +14,7 @@
 
 mod keychain;
 pub mod signin;
+pub(crate) mod uses;
 
 use std::fmt;
 
@@ -26,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Lumenna;
 use crate::error::{LumennaError, Result};
+use lumenna_records::accounts::called;
 use keychain::Keychain;
 
 /// Where the store keeps which key seals them, and what each account's entry begins with.
@@ -217,7 +219,7 @@ impl Lumenna {
 
     /// What is secret in `entry`, sealed with the key `kept` says.
     fn opened(&self, entry: &Entry, kept: Option<Kept>, keychain: Option<&dyn Keychain>) -> Result<Secret> {
-        let again = || LumennaError::new(format!("{} is no longer signed in on this device: sign in again", called(&entry.account)));
+        let again = || LumennaError::new(format!("{} is no longer signed in on this device: sign in again", called(&entry.account.service, &entry.account.name)));
         // Asked with the store let go: a keychain may ask the person first.
         let key = match kept.map(|kept| self.key_of(&kept, keychain)) {
             Some(Ok(key)) => key,
@@ -301,11 +303,6 @@ fn entry_text(account: &Account, secret: &Secret, key: &Key) -> Result<Vec<u8>> 
 
 fn none_such() -> LumennaError {
     LumennaError::new("no such account on this device")
-}
-
-/// An account as a sentence names it: "Todoist (kim@example.com)".
-fn called(account: &Account) -> String {
-    if account.name.is_empty() { account.service.clone() } else { format!("{} ({})", account.service, account.name) }
 }
 
 fn entries(store: &Store) -> Result<Vec<Entry>> {

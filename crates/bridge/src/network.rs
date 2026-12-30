@@ -261,6 +261,12 @@ impl Inner {
                     Err(error) => Err(error.message().to_owned()),
                 })
             }
+            NetworkRequest::Act { action, answer } => {
+                let done = self.lumenna.act_online_now(*action, answer);
+                // The store as this left it comes before what is said of it.
+                self.store.tick();
+                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+            }
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };

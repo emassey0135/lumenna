@@ -286,6 +286,7 @@ fn a_device(byte: u8, name: &str) -> lumenna_core::model::Device {
         paired_at: now(),
         last_seen: now(),
         schema: lumenna_core::model::SCHEMA_VERSION,
+        accounts: Vec::new(),
     }
 }
 

@@ -11,8 +11,14 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
 `account_access`, which renews a sign-in about to run out.
 
 - **They are never in a document, an export or a backup**: local values of the store
-  (`account:<id>`), each sealed under one key kept apart from the file. Handing one to another of the
-  person's devices is still to be built (ROADMAP, 2): over the connection, never through a document.
+  (`account:<id>`), each sealed under one key kept apart from the file. What a device writes of its own
+  into the device list is their names alone (`note_own_accounts`), so the others can say who has what.
+- **One is handed to another of the person's devices over the connection they sync on** (`uses.rs`,
+  `Node::hand`), never through a document, and sealed there under that device's own key. It waits in the
+  account (`Held::handing`) until both are awake, tried again as the service runs (`follow_handing`), and
+  left alone a while after a refusal. Unpairing takes none back, and says so (`kept_by_unpaired`).
+- **What asks a service first runs apart from the store's thread** (`act_online`): the answer is fetched
+  with nothing held, then taken in as one edit. An account is kept only once its service took it.
 - **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:
   Apple's, Windows' Credential Manager, the Secret Service), the app's
   (`keep_accounts_with`, for Android's Keystore and a browser, which only the app's own language

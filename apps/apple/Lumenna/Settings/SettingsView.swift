@@ -25,8 +25,7 @@ final class SettingsViewController: AppListViewController {
     }
 
     /// The core's pages, in its order and words: only those with something on them for this
-    /// device (not General, where an iPhone keeps nothing running and follows its own clock),
-    /// once the app has the settings open.
+    /// device, once the app has the settings open.
     private var pages: [LumennaApp.SettingsPage] {
         core.app.view.settings?.pages ?? []
     }

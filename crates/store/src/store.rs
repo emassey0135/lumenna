@@ -1797,6 +1797,7 @@ mod tests {
             paired_at: now,
             last_seen: now,
             schema: lumenna_core::model::TEXTS_BY_WORD - 1,
+            accounts: Vec::new(),
         };
         store.write(|docs| docs.put_device(&older, None)).unwrap();
     }

@@ -199,6 +199,7 @@ fn pair_an_old_device(mcp: &Mcp) {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: 1,
+        accounts: Vec::new(),
     };
     lumenna.store().write(|docs| docs.put_device(&old, None)).unwrap();
 }

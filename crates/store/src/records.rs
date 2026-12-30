@@ -1063,6 +1063,7 @@ impl Record for Device {
             paired_at: r.timestamp("paired_at")?,
             last_seen: r.timestamp("last_seen")?,
             schema: r.u32("schema").unwrap_or(0),
+            accounts: r.string("accounts").map(|names| names.lines().map(str::to_owned).collect()).unwrap_or_default(),
         })
     }
 
@@ -1071,7 +1072,14 @@ impl Record for Device {
         w.set_string("platform", was.map(|b| b.platform.as_str()), &self.platform)?;
         w.set_time("paired_at", was.map(|b| &b.paired_at), &self.paired_at)?;
         w.set_time("last_seen", was.map(|b| &b.last_seen), &self.last_seen)?;
-        w.set_int("schema", was.map(|b| i64::from(b.schema)), i64::from(self.schema))
+        w.set_int("schema", was.map(|b| i64::from(b.schema)), i64::from(self.schema))?;
+        // A line each in one value: the device that writes it is the only one that does.
+        if was.is_none() && self.accounts.is_empty() {
+            // Nor is it said to have none by the device that pairs with it.
+            return Ok(());
+        }
+        let accounts = |device: &Self| device.accounts.join("\n");
+        w.set_string("accounts", was.map(accounts).as_deref(), &accounts(self))
     }
 }
 

@@ -136,6 +136,9 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
         let choices = crate::custom::choices(snapshot, &resolve::project(snapshot, &action.target)?.custom);
         return Ok(Choices { announcement: crate::words::count_line(choices.len(), "choice"), notices: Vec::new(), choices });
     }
+    if (action.subject, action.kind) == (Subject::Account, K::HandOver) {
+        return Ok(crate::accounts::takers(snapshot, action));
+    }
     if (action.subject, action.kind) == (Subject::Template, K::NewFromTemplate) {
         return Ok(crate::templates::offered(snapshot, action));
     }

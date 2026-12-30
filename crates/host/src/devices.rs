@@ -30,6 +30,8 @@ pub struct SyncStands {
     connected: Option<std::collections::BTreeSet<NodeId>>,
     /// Each device synced with, when that last went through, and why it has not since.
     peers: Vec<(String, Option<i64>, Option<String>)>,
+    /// Which sign-ins are still to be handed over, and to whom.
+    handing: std::collections::BTreeSet<(String, NodeId)>,
 }
 
 impl Lumenna {
@@ -71,7 +73,7 @@ impl Lumenna {
     pub(crate) fn device_actions(&self, device: &str) -> Result<Vec<crate::actions::Action>> {
         let found = self.find_device(device)?;
         let this = Some(found.node_id) == self.this_device()?;
-        Ok(crate::actions::device(&found.name, &found.node_id.to_string(), this))
+        Ok(crate::actions::device(&found.name, &found.node_id.to_string(), this, &found.accounts))
     }
 
     /// Stops syncing with a device. It keeps what it already has.
@@ -92,6 +94,10 @@ impl Lumenna {
             Ok(Change::of(&change))
         })?;
         // Say plainly what unpairing does not do.
+        let change = match lumenna_records::accounts::kept_by_unpaired(&found.accounts) {
+            says if says.is_empty() => change,
+            says => change.note(says),
+        };
         Ok(change.note(format!(
             "{} keeps everything it already has. Unpairing is for a device you replaced; if it \
              was lost or stolen, unpairing alone does not take your data back from it",
@@ -110,7 +116,11 @@ impl Lumenna {
     pub fn syncing_stands(&self) -> Result<SyncStands> {
         let connected = self.connected()?;
         let peers = self.store().peers()?.into_iter().map(|peer| (peer.node_id, peer.last_success, peer.last_error)).collect();
-        Ok(SyncStands { connected, peers })
+        #[cfg(feature = "sync")]
+        let handing = self.handing()?;
+        #[cfg(not(feature = "sync"))]
+        let handing = Default::default();
+        Ok(SyncStands { connected, peers, handing })
     }
 
     /// This device's identity among the paired, or none where there is no Iroh endpoint.
@@ -165,7 +175,7 @@ impl Lumenna {
                     offered: Vec::new(),
                 };
                 view.status = crate::words::device_status(&view, jiff::Timestamp::now(), me.is_some());
-                view.actions = crate::actions::device(&view.name, &view.node_id, view.this_device);
+                view.actions = crate::actions::device(&view.name, &view.node_id, view.this_device, &device.accounts);
                 view
             })
             .collect();
@@ -173,7 +183,7 @@ impl Lumenna {
         Ok(views)
     }
 
-    fn find_device(&self, input: &str) -> Result<Device> {
+    pub(crate) fn find_device(&self, input: &str) -> Result<Device> {
         let snapshot = self.with(|store| Ok(repaired(store)))?;
         let lowered = input.to_lowercase();
         let matches: Vec<&Device> = snapshot

@@ -125,6 +125,7 @@ fn every_core_record_round_trips() {
         paired_at: now(),
         last_seen: now(),
         schema: 1,
+        accounts: vec!["Todoist (kim@example.com)".to_owned(), "Canvas".to_owned()],
     };
     let settings = Settings {
         cascade_complete_subtasks: false,

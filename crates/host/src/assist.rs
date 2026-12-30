@@ -613,6 +613,7 @@ mod tests {
             paired_at: jiff::Timestamp::UNIX_EPOCH,
             last_seen: jiff::Timestamp::UNIX_EPOCH,
             schema: 0,
+            accounts: Vec::new(),
         };
         let mut snapshot = Snapshot::default();
         for device in [device(1, "Kitchen iPad"), device(2, "Phone")] {

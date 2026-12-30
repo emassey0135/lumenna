@@ -278,6 +278,10 @@ impl Lumenna {
             (S::Device, K::Rename) => self.rename_device(target, &answer_text(&answer)?),
             #[cfg(feature = "link")]
             (S::Device, K::Unpair) => self.unpair_device(target),
+            #[cfg(feature = "sync")]
+            (S::Account, K::Delete) => self.take_away_account(target),
+            #[cfg(feature = "sync")]
+            (S::Account, K::HandOver) => self.hand_over_account(target, &answer_pick(&answer)?.0),
             _ => Err(LumennaError::new(format!("{} is not something this build can do", action.title))),
         }
     }

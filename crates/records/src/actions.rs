@@ -182,6 +182,12 @@ pub enum ActionKind {
     /// in the project in `target`, if any. Its pick answers the template, and in
     /// [`Answer::Picked::length`] the day the first thing in it is for, where it has one.
     NewFromTemplate,
+    /// Bring in what a service holds that is not here yet: with a new sign-in to the service in
+    /// `target`, or again with the account there ([`crate::accounts`]). It asks the service, so it runs
+    /// where the network's requests do.
+    ImportFrom,
+    /// Hand an account to another of the person's devices, picked.
+    HandOver,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -218,6 +224,8 @@ pub enum Subject {
     Store,
     /// A template, by identifier; for New from Template, the project what it makes goes in.
     Template,
+    /// What this device signs in with, by its identifier here; for a new one, its service.
+    Account,
 }
 
 /// An action as a view offers it, in short: what it is called and does, and what it asks in
@@ -1213,9 +1221,10 @@ pub fn title_case(text: &str) -> String {
         .join(" ")
 }
 
-/// A paired device's. A device cannot unpair itself, so that is not offered on its own row.
+/// A paired device's, which signs in to `accounts`. A device cannot unpair itself, so that is not offered
+/// on its own row.
 #[must_use]
-pub fn device(name: &str, node_id: &str, this_device: bool) -> Vec<Action> {
+pub fn device(name: &str, node_id: &str, this_device: bool, accounts: &[String]) -> Vec<Action> {
     let mut actions = vec![action(ActionKind::Rename, Subject::Device, "Rename", node_id).asking(text(
         format!("Rename {name}"),
         "Name",
@@ -1224,9 +1233,11 @@ pub fn device(name: &str, node_id: &str, this_device: bool) -> Vec<Action> {
         false,
     ))];
     if !this_device {
+        let kept = crate::accounts::kept_by_unpaired(accounts);
+        let message = if kept.is_empty() { UNPAIRING.to_owned() } else { format!("{UNPAIRING} {kept}") };
         actions.push(
             action(ActionKind::Unpair, Subject::Device, "Unpair", node_id)
-                .asking(confirm(format!("Unpair {name}?"), UNPAIRING, "Unpair")),
+                .asking(confirm(format!("Unpair {name}?"), &message, "Unpair")),
         );
     }
     actions

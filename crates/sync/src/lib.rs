@@ -44,6 +44,12 @@ pub use error::{Result, SyncError};
 #[cfg(feature = "network")]
 pub const ALPN_SYNC: &[u8] = b"lumenna/sync/0";
 
+/// The protocol one paired device hands another a sign-in by ([`node::Node::hand`]): one message, and
+/// what came of it. Apart from [`ALPN_SYNC`]'s, so that a build from before it refuses the connection
+/// and nothing is said to it.
+#[cfg(feature = "network")]
+pub const ALPN_HAND: &[u8] = b"lumenna/hand/0";
+
 /// The protocol a pairing session speaks ([`pairing`]).
 #[cfg(feature = "network")]
 pub const ALPN_PAIR: &[u8] = b"lumenna/pair/1";

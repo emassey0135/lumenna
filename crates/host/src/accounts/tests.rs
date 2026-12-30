@@ -469,3 +469,56 @@ async fn a_service_is_asked_over_tls_with_the_platforms_certificates() {
     assert_eq!(said("https://example.com/").await, "Example did not sign this device in. Try again.", "reached, and no such service");
     assert!(said("https://expired.badssl.com/").await.contains("could not be reached"), "its certificate has run out");
 }
+
+/// Todoist, stood in for on this device: one task, for the one token it takes.
+async fn a_todoist() -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let at = format!("http://127.0.0.1:{}/sync", listener.local_addr().unwrap().port());
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut read = Vec::new();
+            while !String::from_utf8_lossy(&read).contains("sync_token=") {
+                let mut part = [0; 4096];
+                let count = stream.read(&mut part).await.unwrap();
+                read.extend_from_slice(&part[..count]);
+            }
+            let asked = String::from_utf8_lossy(&read).to_lowercase();
+            let (status, answer) = if asked.contains("authorization: bearer good\r\n") {
+                (200, r#"{"user":{"id":"1","email":"kim@example.com","inbox_project_id":"p0"},"projects":[{"id":"p0","name":"Inbox","inbox_project":true}],"items":[{"id":"t1","project_id":"p0","content":"Call the bank","priority":1}]}"#)
+            } else {
+                (401, r#"{"error":"very-secret-token is no good"}"#)
+            };
+            let head = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
+            stream.write_all([head.as_bytes(), answer.as_bytes()].concat().as_slice()).await.unwrap();
+        }
+    });
+    at
+}
+
+#[tokio::test]
+async fn todoists_tasks_come_in_with_its_token_which_is_kept_for_the_next_time() {
+    let (_dir, lumenna) = open_store();
+    lumenna.keep_accounts_with(|| Some(vec![7; 32]));
+    let at = a_todoist().await;
+    let refused = lumenna.import_from_todoist(&at, "very-secret-token", true).await.unwrap_err().to_string();
+    assert!(refused.starts_with("Todoist did not take that token"), "{refused}");
+    assert!(lumenna.import_from_todoist(&at, "a token", true).await.unwrap_err().to_string().starts_with("Todoist did not take that token"), "one no header holds");
+    assert!(lumenna.accounts().unwrap().is_empty() && lumenna.list_tasks("").unwrap().rows.is_empty());
+
+    let done = lumenna.import_from_todoist(&at, "good", true).await.unwrap();
+    assert!(done.changed && done.announcement.contains("Todoist") && done.announcement.contains("1 task"), "{}", done.announcement);
+    assert_eq!(lumenna.list_tasks("").unwrap().rows[0].title, "Call the bank");
+    let list = lumenna.account_list().unwrap();
+    assert_eq!(list.accounts.iter().map(|one| (one.service.as_str(), one.name.as_str())).collect::<Vec<_>>(), [("Todoist", "kim@example.com")]);
+    assert_eq!(lumenna.account_secret(&list.accounts[0].id).unwrap(), token("good"));
+    assert_eq!(list.accounts[0].actions.iter().map(|action| action.title.as_str()).collect::<Vec<_>>(), ["Import Again from Todoist", "Remove Todoist"], "nothing else is paired to hand it to");
+
+    // Again brings nothing twice, and the same account signed in again is still one.
+    let again = lumenna.import_from_todoist(&at, "good", true).await.unwrap();
+    assert!(!again.changed, "{}", again.announcement);
+    assert_eq!((lumenna.accounts().unwrap().len(), lumenna.list_tasks("").unwrap().rows.len()), (1, 1));
+    let said = lumenna.take_away_account(&list.accounts[0].id).unwrap();
+    assert_eq!(said.announcement, "Removed Todoist (kim@example.com) from this device");
+    assert!(lumenna.account_list().unwrap().lines() == ["This device signs in with nothing."]);
+}

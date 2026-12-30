@@ -1218,6 +1218,7 @@ fn pair_an_old_device(profile: &Path) {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: 1,
+        accounts: Vec::new(),
     };
     lumenna.store().write(|docs| docs.put_device(&old, None)).unwrap();
 }
@@ -1622,6 +1623,9 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
             &["template", "rename", "Paper", "Term paper"],
             &["template", "delete", "Term paper", "--yes"],
         ],
+        // No service is asked: there is no account.
+        K::ImportFrom => &[&["account", "list"], &["account", "import", "todoist"]],
+        K::HandOver => &[&["account", "share", "todoist", "{nobody}"], &["account", "remove", "todoist", "--yes"]],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],
         K::DeliverOn => &[&["reminder", "deliver", "{reminder}", "all"]],
@@ -1645,9 +1649,9 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
 }
 
 /// What may be refused by the store as it stands rather than done: a device's, with none
-/// paired; a reminder's delivery, with one device; carrying, which needs a sitting left short.
+/// paired; an account's, with none signed in to; a reminder's delivery, with one device; carrying, which needs a sitting left short.
 /// Each is still run, and has to reach the surface, which refuses in its own words.
-const MAY_BE_REFUSED: &[&str] = &["device", "deliver", "carry", "carry-rest"];
+const MAY_BE_REFUSED: &[&str] = &["device", "account", "deliver", "carry", "carry-rest"];
 
 /// A store with something for every action to act on, and its records' identifiers.
 struct Seeded {
@@ -1748,7 +1752,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Reminders, K::EndNow, K::Extend, K::EndDay, K::ClearDay, K::CarryForward, K::WhatNow, K::CarryRest,
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
         K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace, K::Duplicate,
-        K::SaveAsTemplate, K::NewFromTemplate,
+        K::SaveAsTemplate, K::NewFromTemplate, K::ImportFrom, K::HandOver,
     ];
     let seeded = Seeded::new();
     for kind in kinds {

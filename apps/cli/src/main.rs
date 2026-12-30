@@ -38,7 +38,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 // The envelope `--json` writes is the one every RPC server writes.
 pub(crate) use lumenna_host::rpc::api;
-use lumenna_host::{BlockEdit, Direction, MoveTarget, NewBlock, PairBy, Subject, TaskEdit};
+use lumenna_host::{Answer, BlockEdit, Direction, MoveTarget, NewBlock, PairBy, Subject, TaskEdit};
 
 use api::{Outcome, Response};
 use error::{CliError, Result};
@@ -322,6 +322,10 @@ pub(crate) enum Command {
     /// Your paired devices.
     #[command(subcommand)]
     Device(DeviceCommand),
+
+    /// What this device signs in with, to import from.
+    #[command(subcommand)]
+    Account(AccountCommand),
 
     /// Run the sync daemon as a service, so this device stays in sync on its own.
     #[command(subcommand)]
@@ -1433,6 +1437,40 @@ pub(crate) enum DeviceCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum AccountCommand {
+    /// List what this device signs in with.
+    List,
+    /// Sign in to a service and import its tasks: Todoist.
+    ///
+    /// Asks for the token its settings give you, or reads it from standard input. It is kept
+    /// sealed on this device alone.
+    Add {
+        /// The service: todoist.
+        service: String,
+    },
+    /// Import what is new from an account.
+    Import {
+        /// The account: its service, or its whole name where there are two of one service.
+        account: String,
+    },
+    /// Hand an account to another of your devices, as soon as both are awake.
+    Share {
+        /// The account: its service, or its whole name where there are two of one service.
+        account: String,
+        /// The device, by name or the start of its identifier.
+        device: String,
+    },
+    /// Remove an account from this device.
+    Remove {
+        /// The account: its service, or its whole name where there are two of one service.
+        account: String,
+        /// Skip the confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     /// Print a setting, or all of them.
     Get {
@@ -1870,6 +1908,25 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Daemon(DaemonCommand::Start) => return service::start_or_stop(profile, true),
         Command::Daemon(DaemonCommand::Stop) => return service::start_or_stop(profile, false),
         Command::Daemon(DaemonCommand::Status) => return service::status(profile),
+        Command::Account(command) => match command {
+            AccountCommand::List => Response::new(profile.account_list()?),
+            AccountCommand::Add { service } => {
+                let action = profile.importing_from(service)?;
+                let text = secret_for(&action)?;
+                Response::new(profile.act_online_now(action, Answer::Text { text })?)
+            }
+            AccountCommand::Import { account } => Response::new(profile.act_online_now(profile.importing_again(account)?, Answer::Yes)?),
+            AccountCommand::Share { account, device } => Response::new(profile.hand_over_account(&profile.find_account(account)?.id, device)?),
+            AccountCommand::Remove { account, yes } => {
+                let account = profile.find_account(account)?;
+                let list = profile.account_list()?;
+                let asked: Vec<_> = list.accounts.into_iter().filter(|view| view.id == account.id).flat_map(|view| view.actions).collect();
+                if !confirmed(&asked, ActionKind::Delete, *yes, false)? {
+                    return Ok(Response::unchanged("nothing was removed"));
+                }
+                Response::new(profile.take_away_account(&account.id)?)
+            }
+        },
         Command::Device(DeviceCommand::List) => return network::list_devices(profile),
         Command::Device(DeviceCommand::Rename { device, name }) => {
             return network::rename_device(profile, device, name);
@@ -2150,6 +2207,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Synced(_)
         | Outcome::SyncStatus(_)
         | Outcome::Devices(_)
+        | Outcome::Accounts(_)
         | Outcome::Operations(_)
         | Outcome::Completions(_) => None,
     }
@@ -2182,6 +2240,19 @@ fn confirmed(actions: &[lumenna_host::Action], kind: ActionKind, yes: bool, stri
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
     Ok(answer.trim() == "yes")
+}
+
+/// What answers `action`, which asks for something secret: typed at the terminal without showing, or
+/// the first line of standard input. Never an argument, which other programs can read.
+fn secret_for(action: &lumenna_host::Action) -> Result<String> {
+    use std::io::IsTerminal;
+    let lumenna_host::Question::Text { label, hint, .. } = &action.question else { return Ok(String::new()) };
+    if std::io::stdin().is_terminal() {
+        return Ok(rpassword::prompt_password(format!("{hint} {label}: "))?);
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_owned())
 }
 
 /// What the action of `kind` among `actions` acts on, for doing what was just agreed to: the

@@ -1072,6 +1072,42 @@ fn a_setting_applies_and_one_refused_stays_as_typed_beside_why() {
     assert!(day_end.problem.is_some());
 }
 
+/// The settings page `id`, as the app shows it.
+fn page(app: &App, id: &str) -> lumenna_records::fields::SettingsPage {
+    app.view().settings.unwrap().pages.into_iter().find(|page| page.id == id).expect("the page is listed")
+}
+
+#[test]
+fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_in_the_question() {
+    let mut app = App::new();
+    app.send(Event::Settings(SettingsEvent::Open));
+    let shown = page(&app, "accounts");
+    assert_eq!(shown.lines, ["This device signs in with nothing."]);
+    assert_eq!(shown.offered.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["Import from Todoist"]);
+    app.network();
+    app.send(Event::ActOn(ActingOn::Settings, shown.offered[0].clone()));
+    let asking = app.view().asking.expect("it asks for the token");
+    let Question::Text { label, hint, yes, .. } = &asking.question else { panic!("{:?}", asking.question) };
+    assert_eq!((label.as_str(), yes.as_str()), ("API token", "Import"));
+    assert!(hint.contains("Integrations"), "{hint}");
+
+    let shell = app.send(Event::Answer(Answer::Text { text: "wrong".to_owned() }));
+    assert_eq!(said(&shell), ["Asking Todoist for your tasks"]);
+    assert!(app.view().asking.is_some(), "it stays until Todoist has answered");
+    let asked = app.network();
+    let [(id, NetworkRequest::Act { answer: Answer::Text { text }, .. })] = &asked[..] else { panic!("{asked:?}") };
+    assert_eq!(text, "wrong");
+    app.answer_network(*id, NetworkAnswer::Acted(Box::new(Err("Todoist did not take that token".to_owned()))));
+    let asking = app.view().asking.expect("refused, it stays");
+    assert_eq!(asking.refusal.as_deref(), Some("Todoist did not take that token"));
+
+    app.send(Event::Answer(Answer::Text { text: "right".to_owned() }));
+    let asked = app.network();
+    let done = lumenna_records::types::Change { changed: true, ..lumenna_records::types::Change::unchanged("Imported 3 tasks from Todoist") };
+    app.answer_network(asked[0].0, NetworkAnswer::Acted(Box::new(Ok(done))));
+    assert!(app.view().asking.is_none());
+}
+
 #[test]
 fn settings_offer_erasing_everything_deleted_which_asks_first_as_any_rows_action() {
     let mut app = App::new();
@@ -1080,7 +1116,7 @@ fn settings_offer_erasing_everything_deleted_which_asks_first_as_any_rows_action
     host.trash_task(&app.id_of("the secret")).unwrap();
     app.session.tick();
     app.send(Event::Settings(SettingsEvent::Open));
-    let offered = app.view().settings.unwrap().offered;
+    let offered = page(&app, "export").offered;
     assert_eq!(offered.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["Erase Everything Deleted"]);
     assert!(offered[0].destructive);
 
@@ -1142,7 +1178,7 @@ fn a_search_result_chosen_outside_the_app_opens_the_task_it_names_in_hand_with_i
 fn settings_say_what_erasing_takes_under_the_stores_own_actions() {
     let mut app = App::new();
     app.send(Event::Settings(SettingsEvent::Open));
-    assert_eq!(app.view().settings.unwrap().offered_caption, lumenna_records::actions::STORE_ACTIONS);
+    assert_eq!(page(&app, "export").offered_caption, lumenna_records::actions::STORE_ACTIONS);
 }
 
 #[test]
@@ -1871,7 +1907,7 @@ fn unpair_on_this_devices_own_row_says_it_is_the_device_in_use() {
         connected: None,
         schema_version: lumenna_core::model::SCHEMA_VERSION,
         status: Vec::new(),
-        actions: lumenna_records::actions::device("This PC", "ab12", true),
+        actions: lumenna_records::actions::device("This PC", "ab12", true, &[]),
         offered: Vec::new(),
     };
     let list = DeviceList { announcement: String::new(), notices: Vec::new(), devices: vec![this], empty: String::new() };
@@ -2024,7 +2060,7 @@ fn an_action_on_a_device_is_refused_in_the_cores_words_for_that_device() {
         connected: None,
         schema_version: lumenna_core::model::SCHEMA_VERSION,
         status: Vec::new(),
-        actions: lumenna_records::actions::device("This PC", "ab12", true),
+        actions: lumenna_records::actions::device("This PC", "ab12", true, &[]),
         offered: Vec::new(),
     };
     let list = DeviceList { announcement: String::new(), notices: Vec::new(), devices: vec![this], empty: String::new() };
@@ -3500,7 +3536,11 @@ fn settings_list_only_what_the_shell_can_do_with_files_and_a_backup_folder() {
     app.send(Event::Settings(SettingsEvent::Open));
     let settings = app.view().settings.unwrap();
     let pages: Vec<String> = settings.pages.iter().map(|page| page.id.clone()).collect();
-    assert!(!pages.contains(&"export".to_owned()) && !pages.contains(&"backups".to_owned()), "a watch saves and keeps nothing: {pages:?}");
+    assert!(!pages.contains(&"backups".to_owned()), "a watch saves and keeps nothing: {pages:?}");
+    // What was deleted can still be erased from there, on a page that says so and no more.
+    let left = page(&app, "export");
+    assert_eq!((left.title.as_str(), left.caption.as_str(), left.buttons.len()), ("What Was Deleted", "", 0));
+    assert_eq!(left.offered[0].title, "Erase Everything Deleted");
     assert!(settings.exports.is_empty());
     assert!(!settings.settings.iter().any(|shown| shown.setting.key.starts_with("backup-")));
     // A browser saves and picks files, and keeps no folder of backups.
@@ -4425,6 +4465,7 @@ fn a_device_renamed_or_unpaired_or_put_back_by_undo_is_listed_so_at_once() {
             paired_at: now,
             last_seen: now,
             schema: lumenna_core::model::SCHEMA_VERSION,
+            accounts: Vec::new(),
         };
         lumenna.store().write(|docs| docs.put_device(&laptop, None)).unwrap();
     });

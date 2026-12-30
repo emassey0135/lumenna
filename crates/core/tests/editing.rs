@@ -1216,6 +1216,7 @@ fn the_format_changes_only_once_every_listed_device_has_said_it_understands() {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema,
+        accounts: Vec::new(),
     };
     for d in [device(1, SCHEMA_VERSION), device(2, 0)] {
         snapshot.devices.insert(d.node_id, d);

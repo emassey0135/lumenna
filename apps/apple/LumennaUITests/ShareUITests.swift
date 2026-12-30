@@ -36,7 +36,13 @@ final class ShareUITests: XCTestCase {
         add.tap()
         XCTAssertTrue(add.waitForNonExistence(timeout: 10))
         app.activate()
-        app.buttons["Tasks"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        // Tapped as the app is still coming back over Safari, another tab can be what is under it.
+        let tasks = app.buttons["Tasks"].firstMatch
+        for _ in 0..<3 where !tasks.isSelected {
+            tasks.tap()
+            _ = tasks.wait(for: \.isSelected, toEqual: true, timeout: 3)
+        }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Example Domain'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
     }
 }

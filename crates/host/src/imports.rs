@@ -39,10 +39,15 @@ impl Lumenna {
             Read::Asks(asks) => return Ok(Some(Imported::Asks { question: question(&called, &asks) })),
             Read::Unknown => return Ok(None),
         };
+        self.take_found(&called, &found, &now).map(|done| Some(Imported::Export { done }))
+    }
+
+    /// Writes what `found`, out of what is `called` that, makes here, and says what that was.
+    pub(crate) fn take_found(&self, called: &str, found: &Found, now: &ZonedDateTime) -> Result<ImportDone> {
         self.told(|store| {
             let snapshot = repaired(store);
             let erased = store.erased();
-            let placed = place(&found, &snapshot, &|name| erased.contains(name), lumenna_core::time::truncate(now.timestamp()));
+            let placed = place(found, &snapshot, &|name| erased.contains(name), lumenna_core::time::truncate(now.timestamp()));
             let mut records = Records::default();
             records.projects.clone_from(&placed.projects);
             records.sections.clone_from(&placed.sections);
@@ -53,9 +58,14 @@ impl Lumenna {
                 self.merged();
                 store.import(&records, &format!("Imported {called}"))?;
             }
-            Ok(done(&called, &found, &placed, records.len()))
+            Ok(done(called, found, &placed, records.len()))
         })
-        .map(|done| Some(Imported::Export { done }))
+    }
+
+    /// What dates in what is imported are read by.
+    pub(crate) fn import_clock(&self, now: &ZonedDateTime) -> Result<Clock> {
+        let week_start = self.with(|store| Ok(repaired(store).settings.week_start))?;
+        Ok(Clock { now: now.clone(), week_start, day_first: None })
     }
 }
 
@@ -63,8 +73,7 @@ impl Lumenna {
     /// The file `name` by its own name alone, and what it is.
     fn read_theirs(&self, name: &str, bytes: &[u8], answers: &[String], now: &ZonedDateTime) -> Result<(String, Read)> {
         let called = Path::new(name).file_name().map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());
-        let week_start = self.with(|store| Ok(repaired(store).settings.week_start))?;
-        let clock = Clock { now: now.clone(), week_start, day_first: None };
+        let clock = self.import_clock(now)?;
         let read = read(&called, bytes, &clock, answers).map_err(|why| LumennaError::new(format!("cannot import {called}: {why}")))?;
         Ok((called, read))
     }
@@ -105,7 +114,7 @@ impl Lumenna {
 
 /// What is said of an import, `created` being how many records it made.
 fn done(called: &str, found: &Found, placed: &Placed, created: usize) -> ImportDone {
-    let from = found.system.name().map(|name| format!(" from {name}")).unwrap_or_default();
+    let from = found.system.name().filter(|name| *name != called).map(|name| format!(" from {name}")).unwrap_or_default();
     let announcement = if created > 0 {
         let projects = Some(placed.projects.len()).filter(|count| *count > 0).map(|count| format!("{}, ", count_line(count, "project"))).unwrap_or_default();
         format!("Imported {called}{from}: {projects}{}", count_line(placed.tasks.len(), "task"))

@@ -20,7 +20,7 @@ use lumenna_app::{ProposalEvent, ProposalView};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::ProposalWords;
 use lumenna_records::proposals::TimeStyle;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
 use windows::Win32::UI::Controls::{
     NM_TVSTATEIMAGECHANGING, NMHDR, NMTVSTATEIMAGECHANGING, TVN_SELCHANGEDW, TVS_DISABLEDRAGDROP, TVS_NOHSCROLL,
@@ -28,7 +28,7 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_DEFPUSHBUTTON, BS_MULTILINE, BS_PUSHBUTTON, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, EndDialog,
-    IDCANCEL, IDOK, MapDialogRect, PostMessageW, SWP_NOACTIVATE,
+    IDCANCEL, IDOK, PostMessageW, SWP_NOACTIVATE,
     SetWindowPos, WM_APP, WM_GETFONT, WM_NOTIFY, WM_SETFONT, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 
@@ -181,13 +181,7 @@ impl Screen {
             return;
         }
         // Dialog units to pixels, as the template's are.
-        let pixels = |x: i16, y: i16, width: i16, height: i16| {
-            let mut rect = RECT { left: x.into(), top: y.into(), right: (x + width).into(), bottom: (y + height).into() };
-            unsafe {
-                let _ = MapDialogRect(hwnd, &mut rect);
-            }
-            rect
-        };
+        let pixels = |x, y, width, height| dialog::pixels(hwnd, x, y, width, height);
         let font = controls::send(hwnd, WM_GETFONT, 0, 0);
         let style = BS_PUSHBUTTON as u32 | BS_MULTILINE as u32 | WS_TABSTOP.0;
         let mut after = dialog::item(hwnd, OTHERS + made.saturating_sub(1));

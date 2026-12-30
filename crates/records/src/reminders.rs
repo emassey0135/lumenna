@@ -479,6 +479,7 @@ mod tests {
             paired_at: jiff::Timestamp::UNIX_EPOCH,
             last_seen: jiff::Timestamp::UNIX_EPOCH,
             schema: 0,
+            accounts: Vec::new(),
         }
     }
 

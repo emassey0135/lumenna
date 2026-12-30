@@ -320,7 +320,7 @@ impl Invitation {
     }
 
     async fn open(key: SecretKey, network: Network, service: &str, announce: Announce, way: Way) -> Result<Self> {
-        let (endpoint, local) = crate::node::bind(key, ALPN_PAIR, network, service, announce).await?;
+        let (endpoint, local) = crate::node::bind(key, &[ALPN_PAIR], network, service, announce).await?;
         Ok(Self { endpoint, local, way, later: Mutex::default(), said: Mutex::default(), told: Mutex::default(), spacing: Spacing::default(), last: Mutex::default() })
     }
 
@@ -790,7 +790,7 @@ mod tests {
 
     /// An endpoint of no session: a stranger's, saying what it likes over `alpn`.
     async fn stranger(alpn: &[u8]) -> Endpoint {
-        crate::node::bind(SecretKey::generate(), alpn, Network::LocalOnly, "lumt-none", Announce::Nothing).await.unwrap().0
+        crate::node::bind(SecretKey::generate(), &[alpn], Network::LocalOnly, "lumt-none", Announce::Nothing).await.unwrap().0
     }
 
     fn code_of(session: &Invitation) -> Code {
@@ -1449,7 +1449,7 @@ mod tests {
     async fn the_code_of_an_older_build_is_refused_and_both_sides_say_to_update() {
         let service = service("k");
         let (older, _heard) =
-            crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, &service, Announce::Device).await.unwrap();
+            crate::node::bind(SecretKey::generate(), &[ALPN_PAIR_BEFORE], Network::LocalOnly, &service, Announce::Device).await.unwrap();
         let telling = Invitation::older_under(&service, Network::LocalOnly, older.id());
         let (shows, refused) = soon(async { tokio::join!(an_older_build_shows(&older), telling) }).await;
         assert!(shows.contains(UPDATE), "{shows}");
@@ -1460,7 +1460,7 @@ mod tests {
     #[tokio::test]
     async fn an_older_build_waiting_on_the_network_is_said_to_be_there_and_told() {
         let service = service("e");
-        let (older, _heard) = crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, &service, Announce::Device).await.unwrap();
+        let (older, _heard) = crate::node::bind(SecretKey::generate(), &[ALPN_PAIR_BEFORE], Network::LocalOnly, &service, Announce::Device).await.unwrap();
         let looks = looking(&service).await;
         let heard = Mutex::new(Vec::new());
         let shows = soon(async {
@@ -1477,7 +1477,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_waiting_with_a_code_says_an_older_build_is_there_and_leaves_it_be() {
         let service = service("l");
-        let (older, _heard) = crate::node::bind(SecretKey::generate(), ALPN_PAIR_BEFORE, Network::LocalOnly, &service, Announce::Device).await.unwrap();
+        let (older, _heard) = crate::node::bind(SecretKey::generate(), &[ALPN_PAIR_BEFORE], Network::LocalOnly, &service, Announce::Device).await.unwrap();
         let code = Code::fresh().unwrap();
         let waiting = Invitation::open(code.key(), Network::LocalOnly, &service, Announce::Session(Pairing::Code), Way::Wait(code)).await.unwrap();
         let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();

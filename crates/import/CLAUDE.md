@@ -12,6 +12,9 @@ and gives a `Found`; `place` says what records that makes in a store. The host w
 - **A day in numbers that could be two is not guessed** (`Clock::day_first`, `values::order_of`).
 - **What comes in is bounded** (`LARGEST`, unpacked; `MOST_TASKS`): a braille reader has 256 MB, so a
   32-bit ARM device takes fewer tasks at once.
+- **Todoist's API gives the same `Found` as its files** (`todoist_api.rs`, one answer of `/api/v1/sync`),
+  fetched by the host. Its tasks are known by Todoist's own identifiers, which its CSV does not give, so
+  the same tasks taken in each way come in twice.
 - **A calendar gives `Events`, not a `Found`** (`ics.rs`): each event is `Told` as a source tells it, so
   `core::external` takes it in, and what a block cannot hold of it (a day moved to another day, a day
   added) is a block of its own beside it (`apart_of`), which goes when the event does or no longer has that

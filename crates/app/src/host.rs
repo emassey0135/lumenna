@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crux_core::capability::Operation;
 use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
+use lumenna_records::accounts::AccountList;
 use lumenna_records::{Action, Answer, Change, LumennaError};
 
 /// The store as it stands, and the moment it was read at.
@@ -175,8 +176,9 @@ pub enum HostAnswer {
     Devices(Result<lumenna_records::types::DeviceList, LumennaError>),
     /// What came due, and the store as it was read then.
     Found(Result<lumenna_records::reminders::DueReminders, LumennaError>, Option<Arrival>),
-    /// Every setting.
-    Listed(Result<lumenna_records::types::SettingList, LumennaError>),
+    /// Every setting, and what this device signs in with, none where it signs in to nothing by itself
+    /// (the Apple Watch).
+    Listed(Result<(lumenna_records::types::SettingList, Option<AccountList>), LumennaError>),
     /// A file to save, and what to say about it.
     Saved(Box<Result<(crate::SaveFile, String), LumennaError>>),
     /// What an import did, or has to ask first, and the store just after it.

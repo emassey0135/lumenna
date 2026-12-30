@@ -856,6 +856,14 @@ pub struct SettingsPage {
     /// say their heading as they open: "General. These settings are this device's alone."
     #[serde(default)]
     pub heading: String,
+    /// What is done from it, a button each after its own: Export and Import's Erase Everything
+    /// Deleted, each account's on Accounts. A shell hands one back with
+    /// `Event::ActOn(ActingOn::Settings, offered)`, and the app asks its question as any row's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offered: Vec<crate::Offered>,
+    /// What to say under those, as a caption. Empty for nothing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub offered_caption: String,
 }
 
 impl SettingsPage {
@@ -864,11 +872,29 @@ impl SettingsPage {
         self.description = description.to_owned();
         self.line = sentences(&[&self.title, description]);
     }
+
+    /// Makes Export and Import what is left of it where a device neither saves nor picks a file: erasing
+    /// what was deleted.
+    pub fn only_erasing(&mut self, sentence: bool) {
+        self.title = cased("What Was Deleted", sentence);
+        self.caption = String::new();
+        self.heading.clone_from(&self.title);
+        self.describe("Erasing it from every device");
+    }
 }
 
-/// What General holds where the background setting is a braille reader's, whose app always runs:
-/// syncing there, not running.
-pub const GENERAL_SYNCING: &str = "On this device: syncing in the background, the clock";
+/// What General holds where `keys` are its settings: a device lists those it has. `syncing` where the
+/// background setting is a braille reader's, whose app always runs: syncing there, not running.
+#[must_use]
+pub fn general_holds(keys: &[String], syncing: bool) -> String {
+    let background = if syncing { "syncing in the background" } else { "running in the background" };
+    let said: Vec<&str> = [(crate::background::KEY, background), ("clock", "the clock"), ("links", "links from other apps")]
+        .into_iter()
+        .filter(|(key, _)| keys.iter().any(|on| on == key))
+        .map(|(_, said)| said)
+        .collect();
+    if said.is_empty() { "On this device".to_owned() } else { format!("On this device: {}", said.join(", ")) }
+}
 
 /// Every settings page, in order. `own_clock` leaves out the `clock` setting, for a shell that
 /// follows its platform's clock; a terminal, which has none, shows it. Titles and buttons in
@@ -877,7 +903,7 @@ pub const GENERAL_SYNCING: &str = "On this device: syncing in the background, th
 pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
     let c = |text: &str| cased(text, sentence);
     let button = |id: &str, title: &str, asks: bool| SettingsButton { id: id.to_owned(), title: c(title), asks };
-    let keys = |keys: &[&str]| keys.iter().filter(|key| !(own_clock && **key == "clock")).map(|key| (*key).to_owned()).collect();
+    let keys = |keys: &[&str]| keys.iter().filter(|key| !(own_clock && **key == "clock")).map(|key| (*key).to_owned()).collect::<Vec<String>>();
     let page = |id: &str, title: &str, description: &str, caption: &str, members: Vec<String>, buttons: Vec<SettingsButton>| SettingsPage {
         id: id.to_owned(),
         title: c(title),
@@ -889,9 +915,12 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
         devices: id == "devices",
         line: sentences(&[&c(title), description]),
         heading: sentences(&[&c(title), caption]),
+        offered: Vec::new(),
+        offered_caption: String::new(),
     };
+    let general = keys(&[crate::background::KEY, "clock", "links", "link-token"]);
     vec![
-        page("general", "General", "On this device: running in the background, the clock, links from other apps", "These settings are this device's alone.", keys(&[crate::background::KEY, "clock", "links", "link-token"]),
+        page("general", "General", &general_holds(&general, false), "These settings are this device's alone.", general.clone(),
             // Claude Desktop asks before it adds it, and Lumenna nothing first.
             vec![button(crate::claude_desktop::BUTTON, crate::claude_desktop::TITLE, false)]),
         page(
@@ -928,14 +957,18 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
             keys(&["backup-every", "backup-keep", "backup-dir"]),
             vec![button("back-up", "Back Up Now", false), button("restore-backup", "Restore from a Backup", true)],
         ),
-        page(
+        SettingsPage {
+            offered: crate::actions::store_actions().iter().map(crate::Offered::of).collect(),
+            offered_caption: crate::actions::STORE_ACTIONS.to_owned(),
+            ..page(
             "export",
             "Export and Import",
             "JSON, Markdown, org, calendar, todo.txt, other apps' files; erasing what was deleted",
             &export_caption(),
             Vec::new(),
             vec![button("import", "Import or Restore", true)],
-        ),
+            )
+        },
         // After every page that was there before it, so a device's own settings screen keeps its
         // pages where they were.
         page(
@@ -946,6 +979,8 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
             keys(&["energy-capacity", "best-hours", "worst-hours", "energy-check-in"]),
             Vec::new(),
         ),
+        // Its lines and buttons are the accounts this device holds, which the app puts in.
+        page("accounts", "Accounts", "What this device signs in with, to import from", crate::accounts::CAPTION, Vec::new(), Vec::new()),
         // About, for a device with no About of its own (no menu bar's, no Home's): what Lumenna
         // is, a line each.
         SettingsPage {

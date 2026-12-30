@@ -268,6 +268,11 @@ impl Runner {
                     Err(error) => Err(error.message().to_owned()),
                 })
             }
+            NetworkRequest::Act { action, answer } => {
+                let done = self.lumenna.act_online(*action, answer).await;
+                self.store.tick();
+                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+            }
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };

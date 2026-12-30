@@ -1885,6 +1885,7 @@ pub fn enroll_devices(snapshot: &Snapshot, devices: &[Device]) -> Edit {
             Some(existing) => Device {
                 paired_at: existing.paired_at,
                 schema: existing.schema.max(device.schema),
+                accounts: existing.accounts.clone(),
                 ..device.clone()
             },
             None => device.clone(),
@@ -1932,6 +1933,19 @@ pub fn note_own_version(snapshot: &Snapshot, this: crate::id::NodeId) -> Edit {
                 before.clone(),
                 Device { schema: crate::model::SCHEMA_VERSION, ..before.clone() },
             )))],
+        },
+        _ => Edit::nothing(),
+    }
+}
+
+/// Records what this device signs in with, in its own entry in the device list, so the others can say
+/// which of them has what. Only a device writes its own.
+#[must_use]
+pub fn note_own_accounts(snapshot: &Snapshot, this: crate::id::NodeId, accounts: Vec<String>) -> Edit {
+    match snapshot.devices.get(&this) {
+        Some(before) if before.accounts != accounts => Edit {
+            description: format!("{} changed what it signs in with", before.name),
+            changes: vec![Change::Device(Box::new(Transition::updated(before.clone(), Device { accounts, ..before.clone() })))],
         },
         _ => Edit::nothing(),
     }

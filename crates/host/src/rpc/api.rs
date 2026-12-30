@@ -9,6 +9,7 @@
 //! `--json` is a compatibility contract. Reshaping anything here, or in the surface's
 //! records, is a breaking change, and [`VERSION`] says which shape a reader is looking at.
 
+use lumenna_records::accounts::AccountList;
 use crate::{
     Announced, BackupDone, Choices, BlockShown, Change, Completions, DeviceList, Exported, Filters, ImportDone,
     Imported, PairedWith, Plan, RestoreDone, SharedEvent, Rows, SettingList, SyncReport, SyncStatus,
@@ -140,6 +141,8 @@ pub enum Outcome {
     SyncStatus(SyncStatus),
     /// The paired devices.
     Devices(DeviceList),
+    /// What this device signs in with.
+    Accounts(AccountList),
     /// What a picker offers.
     Choices(Choices),
     /// Reminders to give.
@@ -210,6 +213,7 @@ outcomes!(
     Synced(SyncReport),
     SyncStatus(SyncStatus),
     Devices(DeviceList),
+    Accounts(AccountList),
     Choices(Choices),
     DueReminders(crate::DueReminders),
     Reminders(crate::ReminderList),

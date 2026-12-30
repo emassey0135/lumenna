@@ -22,6 +22,7 @@ mod table;
 mod taskwarrior;
 mod ticktick;
 mod todoist;
+mod todoist_api;
 mod todotxt;
 mod values;
 mod windows_zones;
@@ -29,6 +30,7 @@ mod zip;
 
 pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
+pub use todoist_api::{Account as TodoistAccount, RESOURCES as TODOIST_RESOURCES, read_todoist};
 pub use ics::{EventOdd, Events, LoneDay, apart_of};
 pub use place::{Placed, place};
 pub use values::Clock;

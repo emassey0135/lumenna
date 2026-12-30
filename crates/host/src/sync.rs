@@ -44,6 +44,7 @@ use lumenna_sync::pairing::{Code, Typed};
 use lumenna_sync::{SharedStore, SyncError};
 use n0_future::time::Instant;
 
+use crate::accounts::uses::follow_handing;
 use crate::devices::CONNECTED;
 use crate::error::{LumennaError, Result};
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
@@ -242,7 +243,7 @@ pub(crate) struct SyncState {
 }
 
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-fn runtime() -> Result<tokio::runtime::Runtime> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -709,6 +710,8 @@ impl Lumenna {
         };
         session.close().await;
         let paired = paired?;
+        // Listed only now, so nothing said yet what this device signs in with.
+        let _ = self.note_own_accounts();
 
         let name = paired.peer.name;
         let (announcement, notices) = match paired.synced {
@@ -919,7 +922,7 @@ async fn keep_in_sync<F: Fn()>(
         requests,
         stop: Arc::new(stop),
     };
-    Ok((handle, run(node, lumenna, changed, asked, stopping)))
+    Ok((handle, run(node, Arc::new(lumenna), changed, asked, stopping)))
 }
 
 /// How often a service waiting its turn tries for the endpoint again.
@@ -1156,7 +1159,7 @@ async fn follow_connections(node: &Node, lumenna: &Lumenna, changed: &impl Fn())
 /// The loop: answer, send local changes on, catch up periodically, and do rounds on request.
 async fn run(
     node: Node,
-    lumenna: Lumenna,
+    lumenna: Arc<Lumenna>,
     changed: impl Fn(),
     asked: tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<SyncReport>>,
     stopping: tokio::sync::watch::Receiver<bool>,
@@ -1164,6 +1167,7 @@ async fn run(
     tokio::select! {
         () = rounds(&node, &lumenna, &changed, asked, stopping) => {}
         () = follow_connections(&node, &lumenna, &changed) => {}
+        () = follow_handing(&node, &lumenna, &changed) => {}
     }
     let _ = lumenna.store().remove_local_value(CONNECTED);
     node.close().await;

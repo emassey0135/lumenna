@@ -118,7 +118,7 @@ test("a calendar file the installed app is opened with is read back, and added o
   const asked = page.getByRole("alertdialog", { name: "Add Review?" });
   await expect(asked).toContainText("8 January 2099", { timeout: 30_000 });
   await asked.getByRole("button", { name: "Add block" }).click();
-  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toContainText("8 January 2099");
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toContainText("January 8, 2099");
   await expect(page.getByRole("main")).toContainText("Review");
 });
 

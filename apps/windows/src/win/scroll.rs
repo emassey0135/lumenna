@@ -112,6 +112,23 @@ pub fn grow(hwnd: HWND, by: i32) {
     scroller.fit();
 }
 
+/// Has `change` make, move or take away controls of a page, which keeps its size: scrolled to its
+/// top as it does, and then to what has focus. The bar comes and goes with what does not fit.
+pub fn change(hwnd: HWND, change: impl FnOnce()) {
+    let Some(scroller) = scroller(hwnd) else { return change() };
+    scroller.scroll_to(0);
+    change();
+    scroller.fit();
+    if scroller.scrolls() {
+        scroller.reveal(controls::focused());
+    } else {
+        unsafe {
+            let _ = ShowScrollBar(hwnd, SB_VERT, false);
+        }
+        scroller.clip();
+    }
+}
+
 /// Lays out a pane made to scroll (`attach`, with no bottom row), `width` by `height`: `place` puts
 /// its controls where they go in the width it is given, that much higher than they would be at the
 /// top, and answers how tall they all are. What does not fit is scrolled to, and the bar goes once

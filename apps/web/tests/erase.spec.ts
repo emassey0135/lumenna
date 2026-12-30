@@ -38,12 +38,15 @@ async function backups(page: Page) {
   await page.getByRole("tab", { name: "Backups" }).click();
 }
 
-/** Erases everything deleted from Settings, answering the app's question. */
+/** Erases everything deleted from Settings, Export and import, answering the app's question, and goes
+ * back to Backups. */
 async function eraseEverything(page: Page) {
+  await page.getByRole("tab", { name: "Export and import" }).click();
   await page.getByRole("button", { name: "Erase everything deleted", exact: true }).click();
   const question = page.getByRole("alertdialog", { name: /^Erase everything deleted permanently\?$/i });
   await question.getByRole("button", { name: /^Erase everything deleted$/i }).click();
   await expect(question).toBeHidden();
+  await page.getByRole("tab", { name: "Backups" }).click();
 }
 
 test("a trashed task offers Erase permanently in its menu after Delete from trash, and Delete never runs it", async ({ page }) => {
@@ -81,6 +84,7 @@ test("Settings offers Erase everything deleted beside the backups, described by 
   await open(page);
   await trashed(page, "Old receipt");
   await backups(page);
+  await page.getByRole("tab", { name: "Export and import" }).click();
   const erase = page.getByRole("button", { name: "Erase everything deleted", exact: true });
   await expect(erase).toHaveAccessibleDescription("Takes what was deleted out of the history every device keeps, so nothing can bring it back.");
   await axe(page);

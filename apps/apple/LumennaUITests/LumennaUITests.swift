@@ -412,6 +412,12 @@ final class LumennaUITests: XCTestCase {
             }
             if let cut { return cut.label }
         }
+        // The tab bar floats over the end of a list, whose text shows through it.
+        let bars = app.tabBars.allElementsBoundByIndex.map(\.frame)
+        for view in scrolling {
+            let texts = view.staticTexts.allElementsBoundByIndex + view.buttons.allElementsBoundByIndex
+            if let under = texts.first(where: { text in bars.contains { $0.intersects(text.frame) } }) { return under.label }
+        }
         return nil
     }
 
@@ -650,8 +656,7 @@ final class LumennaUITests: XCTestCase {
         app.buttons["Add"].tap()
         let block = cell(containing: "Dinner")
         XCTAssertTrue(block.waitForExistence(timeout: 5))
-        reveal(actionsOf: block)
-        app.buttons["Share Event"].tap()
+        choose("Share Event", fromMenuOf: block)
         let sheet = app.otherElements["ActivityListView"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(sheet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Dinner'")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)

@@ -94,7 +94,7 @@ class NewTaskTest {
         fun shows(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shows("Add Review?")
         rule.onNode(hasText("Add block")).performClick()
-        shows("8 January 2099")
+        shows("January 8, 2099")
         shows("Review")
     }
 

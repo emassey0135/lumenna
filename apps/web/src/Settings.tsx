@@ -9,11 +9,11 @@
 // A browser has no folder to back up into and nothing running to do it on a schedule, so a
 // backup here is a download, asked for; restoring and importing read a file the person chooses.
 //
-// What is done to the store as a whole (`SettingsView::offered`: Erase Everything Deleted) is a
-// button each beside the backups, which hold what it erases, the core's caption beneath and
-// describing them: handed back to the app, which asks its question as any row's.
+// What is done from a page (`SettingsPage::offered`: Erase Everything Deleted, what each account
+// offers) is a button each, the core's caption beneath and describing them: handed back to the app,
+// which asks its question as any row's.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -100,7 +100,7 @@ function Page(props: { page: SettingsPage; settings: SettingsView | null; device
   return (
     <>
       {page.devices && <DevicesPage devices={props.devices} held={props.held} />}
-      {page.id === "backups" && <Backups page={page} settings={props.settings} />}
+      {page.id === "backups" && <Backups page={page} />}
       {page.id === "export" && <Exports page={page} settings={props.settings} />}
       {rows.length > 0 && <SettingRows rows={rows} settings={props.settings} />}
       {/* What the page says of its settings, beneath them: the export page's is of its buttons. */}
@@ -110,6 +110,8 @@ function Page(props: { page: SettingsPage; settings: SettingsView | null; device
           <Linked line={line} />
         </p>
       ))}
+      <Offers page={page} />
+      {rows.length === 0 && page.lines.length > 0 && page.caption && <p className="quiet">{page.caption}</p>}
     </>
   );
 }
@@ -272,7 +274,7 @@ function ReadFile(props: { label: string; extensions: string[] }) {
   );
 }
 
-function Backups(props: { page: SettingsPage; settings: SettingsView | null }) {
+function Backups(props: { page: SettingsPage }) {
   const folder = words().folder;
   return (
     <>
@@ -286,21 +288,32 @@ function Backups(props: { page: SettingsPage; settings: SettingsView | null }) {
         <ReadFile label={button(props.page, "restore-backup")} extensions={words().backupExtensions} />
       </div>
       <p className="quiet">{folder.restoring}</p>
-      <div className="buttons">
-        {(props.settings?.offered ?? []).map((action) => (
+    </>
+  );
+}
+
+/** What is done from a page, a button each, and the core's caption of them. */
+function Offers(props: { page: SettingsPage }) {
+  const { offered, offeredCaption: caption } = props.page;
+  const described = useId();
+  if (offered.length === 0) return null;
+  return (
+    <>
+      <div className="buttons stacked">
+        {offered.map((action) => (
           <Button
-            key={action.kind}
+            key={action.sentence}
             className={action.destructive ? "react-aria-Button destructive" : "react-aria-Button"}
-            aria-describedby={props.settings?.offeredCaption ? "store-actions-caption" : undefined}
+            aria-describedby={caption ? described : undefined}
             onPress={() => void send(actOn({ tag: "Settings" }, action))}
           >
-            {action.sentence ?? action.title}
+            {action.sentence}
           </Button>
         ))}
       </div>
-      {props.settings?.offeredCaption && (
-        <p id="store-actions-caption" className="quiet">
-          {props.settings.offeredCaption}
+      {caption && (
+        <p id={described} className="quiet">
+          {caption}
         </p>
       )}
     </>

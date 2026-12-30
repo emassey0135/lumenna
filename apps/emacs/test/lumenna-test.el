@@ -510,6 +510,22 @@ identifier of its own."
     (should (derived-mode-p 'lumenna-settings-mode))
     (lumenna-test--goto "Erase Everything Deleted")))
 
+(ert-deftest lumenna-settings-say-what-this-device-signs-in-with-and-import-with-a-token-asked-for ()
+  (lumenna-test--with-store
+    (lumenna-settings)
+    (lumenna-test--goto "This device signs in with nothing.")
+    (should (eq (get-text-property (point) 'face) 'lumenna-quiet))
+    (forward-line 1)
+    (should (equal (lumenna-test--line) "Import from Todoist"))
+    (let (asked)
+      (cl-letf (((symbol-function 'read-string) (lambda (prompt &rest _) (setq asked prompt) (signal 'quit nil)))
+                ((symbol-function 'read-from-minibuffer) (lambda (prompt &rest _) (setq asked prompt) (signal 'quit nil))))
+        (condition-case nil (lumenna-activate) (quit nil)))
+      (should (string-match-p "API token" asked)))
+    (lumenna-test--goto "Import from Todoist")
+    (forward-line 1)
+    (should (string-prefix-p "A sign-in is kept sealed on this device" (lumenna-test--line)))))
+
 ;;;; The day
 
 (ert-deftest lumenna-the-day-opens-on-now-and-plans-a-sitting ()

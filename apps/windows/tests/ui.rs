@@ -2022,6 +2022,24 @@ fn space_on_a_trashed_task_restores_it() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn accounts_says_what_this_pc_signs_in_with_and_importing_asks_for_a_token_over_it() {
+    let app = App::launch(|_| {});
+    app.post(&[SETTINGS, "select:Accounts"]);
+    automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Button 'Import from Todoist...'")).then_some(()))
+        .unwrap_or_else(|| panic!("a button of its own: {:#?}", app.front()));
+    app.post(&["focus:Accounts:"]);
+    assert!(app.focus().contains("This device signs in with nothing."), "{}", app.focus());
+    app.post(&["tab"]);
+    assert!(app.focus().starts_with("Button 'Import from Todoist...'"), "{}", app.focus());
+    app.post(&["space"]);
+    automation::wait(Duration::from_secs(5), || app.focus().contains("API token").then_some(())).unwrap_or_else(|| panic!("it asks: {}", app.focus()));
+    app.post(&["esc"]);
+    assert!(app.focus().starts_with("Button 'Import from Todoist...'"), "back where it was: {}", app.focus());
+    app.post(&["esc"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn settings_offers_erase_everything_deleted_and_its_confirmation_empties_the_trash() {
     let app = App::launch(|lumenna| {
         trash(lumenna, "Old secret");
@@ -2843,6 +2861,7 @@ fn a_reminder_is_removed_by_its_button_with_another_device_paired_too() {
                 paired_at: now,
                 last_seen: now,
                 schema: lumenna_core::model::SCHEMA_VERSION,
+                accounts: Vec::new(),
             };
             lumenna.store().write(|docs| docs.put_device(&device, None)).unwrap();
         }

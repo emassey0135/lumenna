@@ -65,6 +65,7 @@ final class SettingsWindowController: NSWindowController {
         case "devices": "laptopcomputer.and.iphone"
         case "backups": "externaldrive"
         case "export": "square.and.arrow.up"
+        case "accounts": "person.crop.circle"
         default: "circle"
         }
     }

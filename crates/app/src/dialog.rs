@@ -621,20 +621,18 @@ pub fn settings_page(view: &ViewModel, page: &str) -> Option<DialogShown> {
             ..ControlShown::button(button.id.clone(), button.title.clone(), sends)
         });
     }
-    if page.id == "export" {
-        for offered in &settings.offered {
-            controls.push(ControlShown {
-                asks: offered.asks != crate::Asks::Nothing,
-                ..ControlShown::press(
-                    format!("action:{:?}", offered.kind),
-                    if offered.sentence.is_empty() { offered.title.clone() } else { offered.sentence.clone() },
-                    vec![ShellEvent::ActOn(ActingOn::Settings, offered.clone())],
-                )
-            });
-        }
-        if !settings.offered_caption.is_empty() {
-            controls.push(ControlShown::text("offered-caption", settings.offered_caption.clone()));
-        }
+    for (at, offered) in page.offered.iter().enumerate() {
+        controls.push(ControlShown {
+            asks: offered.asks != crate::Asks::Nothing,
+            ..ControlShown::press(
+                format!("action:{at}:{:?}", offered.kind),
+                if offered.sentence.is_empty() { offered.title.clone() } else { offered.sentence.clone() },
+                vec![ShellEvent::ActOn(ActingOn::Settings, offered.clone())],
+            )
+        });
+    }
+    if !page.offered_caption.is_empty() {
+        controls.push(ControlShown::text("offered-caption", page.offered_caption.clone()));
     }
     Some(dialog(format!("settings:{}", page.id), page.title.clone(), controls))
 }

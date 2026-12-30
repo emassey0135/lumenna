@@ -19,8 +19,8 @@
 (define-derived-mode lumenna-settings-mode lumenna-list-mode "Lumenna Settings"
   "Settings, one per line.  RET changes one.
 The first line opens Devices and sync.  Those that sync to every device
-come first, then this device's own, then what is done to the store as a
-whole, a line each, which RET does, asking first.
+come first, then this device's own, then what the pages say and what is
+done from them, a line each, which RET does, asking first what it asks.
 
 \\{lumenna-settings-mode-map}"
   (lumenna--mode-name '(command "settings"))
@@ -49,23 +49,29 @@ whole, a line each, which RET does, asking first.
                              (list :key (plist-get setting :key) :setting setting :problem (plist-get shown :problem)
                                    :text (plist-get shown :line))))
                          (append shared own))
-                 (lumenna--store-rows))))))
+                 (mapcan #'lumenna--page-rows (append (plist-get view :pages) nil)))))))
 
-(defun lumenna--store-rows ()
-  "What Settings offers to do to the store as a whole: a button each, then the
-core's caption for them.  Each button is a line of its own, its action the
-row's, handed back as Settings'.  The caption is a quiet line, which a voice
-still reads, as the empty list's words are."
-  (let* ((settings (plist-get lumenna--view :settings))
-         (offered (append (plist-get settings :offered) nil))
-         (caption (plist-get settings :offered_caption)))
-    (append
-     (mapcar (lambda (offered)
-               (list :key (format "store/%s" (plist-get offered :kind)) :role "button" :on "Settings"
-                     :text (plist-get offered :title) :action offered :actions (vector offered)))
-             offered)
-     (when (and offered caption (not (string-empty-p caption)))
-       (list (list :key "store/caption" :role "caption" :text caption :face 'lumenna-quiet))))))
+(defun lumenna--page-rows (page)
+  "What PAGE says and offers: its lines, a button each, then the captions.
+The lines are only the accounts', since Home has About's.  Each button is a
+line of its own, its action the row's, handed back as Settings'.  A line to
+read is quiet, which a voice still reads, as the empty list's words are."
+  (let* ((id (plist-get page :id))
+         (offered (append (plist-get page :offered) nil))
+         (quiet (lambda (key text)
+                  (list :key (format "%s/%s" id key) :role "caption" :text text :face 'lumenna-quiet))))
+    (when offered
+      (append
+       (seq-map-indexed (lambda (line at) (funcall quiet at line)) (append (plist-get page :lines) nil))
+       (mapcar (lambda (offered)
+                 (list :key (format "%s/%s" id (plist-get offered :title)) :role "button" :on "Settings"
+                       :text (plist-get offered :title) :action offered :actions (vector offered)))
+               offered)
+       (let ((caption (or (plist-get page :offered_caption)
+                          ;; A page with nothing else to it says its own of them.
+                          (and (seq-empty-p (plist-get page :buttons)) (plist-get page :caption)))))
+         (unless (member caption '(nil ""))
+           (list (funcall quiet "caption" caption))))))))
 
 ;;;###autoload
 (defun lumenna-settings ()

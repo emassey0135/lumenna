@@ -24,6 +24,7 @@ import dev.emassey0135.lumenna.app.Setting
 import dev.emassey0135.lumenna.app.SettingKind
 import dev.emassey0135.lumenna.app.SettingView
 import dev.emassey0135.lumenna.app.SettingsEvent
+import dev.emassey0135.lumenna.app.SettingsPage
 import dev.emassey0135.lumenna.app.ShellEvent
 import android.content.Context
 import android.net.Uri
@@ -240,15 +241,20 @@ private fun SettingControl(core: Core, shown: SettingView, turnedOn: () -> Unit 
     }
 }
 
-/** One of the core's pages of settings (Planning, General): its settings in its order, then what it says of them. */
+/**
+ * One of the core's pages of settings (Planning, Accounts), as the app has it now: its settings in its
+ * order, its lines, what is done from it, then what it says of them.
+ */
 @Composable
 fun SettingsPageScreen(core: Core, navigator: Navigator, id: String) {
-    val page = SettingsPages.of(id)
-    val shown = appSettings(core).on(page)
+    val shown = appSettings(core)
+    val view by core.app.view.collectAsState()
+    val page = view?.settings?.pages.orEmpty().firstOrNull { it.id == id } ?: SettingsPages.of(id)
     ScreenFrame(page?.title.orEmpty(), core, navigator) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            shown.forEach { key(it.setting.key) { SettingControl(core, it) } }
+            shown.on(page).forEach { key(it.setting.key) { SettingControl(core, it) } }
             page?.lines.orEmpty().forEach { PageLine(it) }
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { PageActions(core, page) }
             Caption(page?.caption.orEmpty())
         }
     }
@@ -423,7 +429,7 @@ fun FilePicking(core: Core, content: @Composable () -> Unit) {
  * it goes. An export is the present state, nothing from the trash; importing one
  * changes what differs here to match it, restoring a backup adds what this device lacks, and
  * neither removes anything. Beneath, what the core does to the
- * store as a whole (`SettingsView.offered`): erasing for good what was deleted, from history and
+ * store as a whole (`SettingsPage.offered`): erasing for good what was deleted, from history and
  * backups too, beside where the trash and backups are spoken of.
  */
 @Composable
@@ -445,18 +451,24 @@ fun ExportScreen(core: Core, navigator: Navigator) {
                 OutlinedButton(modifier = Target, onClick = import) { Text(if (button.asks) "${button.title}…" else button.title) }
             }
             page?.caption?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet()) }
-            // What is done to the store as a whole, the core's (Erase everything deleted): the
-            // app asks its question as any row's, at the root.
-            view?.settings?.offered.orEmpty().forEach { action ->
-                OutlinedButton(modifier = Target, onClick = { app.send(ShellEvent.ActOn(ActingOn.Settings, action)) }) {
-                    Text(action.name, color = if (action.destructive) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
-                }
-            }
-            // What they take, the core's words, as every app says it.
-            view?.settings?.offeredCaption?.takeIf { it.isNotEmpty() }?.let { caption ->
-                Text(caption, style = MaterialTheme.typography.bodySmall, color = quiet())
-            }
+            PageActions(core, page)
         }
+    }
+}
+
+/**
+ * What is done from [page], the core's (Erase everything deleted, what each account offers), a button
+ * each, the app asking its question as any row's, at the root; and what it says of them.
+ */
+@Composable
+private fun PageActions(core: Core, page: SettingsPage?) {
+    page?.offered.orEmpty().forEach { action ->
+        OutlinedButton(modifier = Target, onClick = { core.app.send(ShellEvent.ActOn(ActingOn.Settings, action)) }) {
+            Text(action.name, color = if (action.destructive) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
+        }
+    }
+    page?.offeredCaption?.takeIf { it.isNotEmpty() }?.let { caption ->
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = quiet())
     }
 }
 

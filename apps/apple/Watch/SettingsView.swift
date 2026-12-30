@@ -24,17 +24,15 @@ struct SettingsView: View {
         var body: some View {
             List {
                 // The core's pages, only those with something on them here, in its order: Devices
-                // the watch's own list of them, About its lines, and a page with no setting and no
-                // lines left out, since what it holds are buttons for files, which are the phone's.
-                ForEach(model.pages.filter { $0.id == "devices" || !$0.keys.isEmpty || !$0.lines.isEmpty }, id: \.id) { page in
+                // the watch's own list of them, About its lines, and a page with nothing but buttons for
+                // files left out, which are the phone's.
+                ForEach(model.pages.filter { $0.id == "devices" || !$0.keys.isEmpty || !$0.lines.isEmpty || !$0.offered.isEmpty }, id: \.id) { page in
                     if page.id == "devices" {
                         NavigationLink(page.title) { DevicesView() }
                     } else {
                         NavigationLink(page.title) { SettingsPageForm(model: model, id: page.id).navigationTitle(page.title) }
                     }
                 }
-                // What is done to the store as a whole, the watch's own whole like every device's.
-                StoreActions(model: model)
             }
         }
     }

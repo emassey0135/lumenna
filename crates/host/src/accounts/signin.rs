@@ -28,7 +28,6 @@ const AHEAD: SignedDuration = SignedDuration::from_secs(120);
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 const PATIENCE: Duration = Duration::from_secs(30);
 /// The most of an answer that is read.
-#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 const LONGEST: usize = 1 << 20;
 
 /// A service signed in to: what it says of itself, and what it knows Lumenna as.
@@ -156,7 +155,7 @@ fn refused(title: &str) -> LumennaError {
 }
 
 /// `address`, if what is sent to it is sent to nobody else: over TLS, or to this device itself.
-fn checked(address: &str) -> Result<Url> {
+pub(super) fn checked(address: &str) -> Result<Url> {
     let parsed = Url::parse(address).ok().filter(|url| {
         url.scheme() == "https" || (url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "[::1]")))
     });
@@ -203,7 +202,7 @@ impl Answer {
 }
 
 /// What asks a service: never sent on elsewhere with what it holds, and as patient as [`PATIENCE`].
-fn client() -> Result<reqwest::Client> {
+pub(super) fn client() -> Result<reqwest::Client> {
     let failed = |error: &dyn fmt::Display| LumennaError::new(format!("no connection can be made: {error}"));
     let builder = reqwest::Client::builder();
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
@@ -221,41 +220,53 @@ fn client() -> Result<reqwest::Client> {
     builder.build().map_err(|error| failed(&error))
 }
 
-/// Sends `form` to `address` and reads the answer. An error names the service and never what was sent.
-async fn ask(service: &Service, address: &str, form: &[(&str, &str)]) -> Result<Answer> {
-    let unreached = || LumennaError::new(format!("{} could not be reached. Try again when this device is online.", service.title));
-    let mut body = url::form_urlencoded::Serializer::new(String::new());
-    body.extend_pairs(form).append_pair("client_id", &service.client);
-    if let Some(secret) = &service.client_secret {
-        body.append_pair("client_secret", secret);
-    }
-    let asked = client()?
-        .post(checked(address)?)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .header("accept", "application/json")
-        .body(body.finish())
-        .send();
+/// That `title`, a service, could not be reached.
+pub(super) fn unreached(title: &str) -> LumennaError {
+    LumennaError::new(format!("{title} could not be reached. Try again when this device is online."))
+}
+
+/// Sends `request` to the service `title`, and gives its status and its answer, one longer than
+/// `longest` refused as it is read. An error never says what was sent.
+pub(super) async fn send(request: reqwest::RequestBuilder, title: &str, longest: usize) -> Result<(u16, Vec<u8>)> {
     #[cfg_attr(all(target_family = "wasm", target_os = "unknown"), allow(unused_mut))]
-    let mut answer = asked.await.map_err(|_| unreached())?;
-    let failing = answer.status().is_server_error();
+    let mut answer = request.send().await.map_err(|_| unreached(title))?;
+    let status = answer.status().as_u16();
+    let too_long = || LumennaError::new(format!("{title} answered with more than Lumenna reads at once"));
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     let read = {
         let mut read = Vec::new();
-        while let Some(part) = answer.chunk().await.map_err(|_| unreached())? {
+        while let Some(part) = answer.chunk().await.map_err(|_| unreached(title))? {
             read.extend_from_slice(&part);
-            if read.len() > LONGEST {
-                return Err(refused(&service.title));
+            if read.len() > longest {
+                return Err(too_long());
             }
         }
         read
     };
     // A browser gives an answer whole, and holds the tab alone to its size.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
-    let read = answer.bytes().await.map_err(|_| unreached())?;
+    let read = answer.bytes().await.map_err(|_| unreached(title))?.to_vec();
+    if read.len() > longest { Err(too_long()) } else { Ok((status, read)) }
+}
+
+/// Sends `form` to `address` and reads the answer. An error names the service and never what was sent.
+async fn ask(service: &Service, address: &str, form: &[(&str, &str)]) -> Result<Answer> {
+    let mut body = url::form_urlencoded::Serializer::new(String::new());
+    body.extend_pairs(form).append_pair("client_id", &service.client);
+    if let Some(secret) = &service.client_secret {
+        body.append_pair("client_secret", secret);
+    }
+    let request = client()?
+        .post(checked(address)?)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("accept", "application/json")
+        .body(body.finish());
+    let (status, read) = send(request, &service.title, LONGEST).await?;
+    let failing = status >= 500;
     match serde_json::from_slice::<Answer>(&read) {
         // One that is failing answers only where it says what it refuses.
         Ok(answer) if !failing || answer.error.is_some() => Ok(answer),
-        _ => Err(if failing { unreached() } else { refused(&service.title) }),
+        _ => Err(if failing { unreached(&service.title) } else { refused(&service.title) }),
     }
 }
 

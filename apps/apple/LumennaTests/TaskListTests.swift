@@ -117,7 +117,7 @@ final class TaskListTests: XCTestCase {
     }
 
     /// A task's actions after Mark Done, as the core gives them; Move to Trash is swiped.
-    private let otherTaskActions = ["Edit Details", "Put in a Block", "Move to Project", "Make Subtask Of", "Wait For", "Energy", "Reminders"]
+    private let otherTaskActions = ["Edit Details", "Put in a Block", "Move to Project", "Make Subtask Of", "Wait For", "Energy", "Reminders", "Duplicate", "Save as Template"]
 
     func testATaskSwipesMarkDoneOneWayAndMoveToTrashTheOtherAndOffersTheRestOnceAsActions() throws {
         _ = try core.app.device.addTask(text: "water the plants")
@@ -182,17 +182,33 @@ final class TaskListTests: XCTestCase {
         XCTAssertTrue(try core.app.device.listTasks(query: "").rows.isEmpty)
     }
 
+    func testTheAccountsPageSaysWhatThisDeviceSignsInWithAndImportsOnceTheAppHasAskedForTheToken() throws {
+        let settings = SettingsModel(core: core)
+        settle { settings.page("accounts")?.offered.isEmpty == false }
+        let page = try XCTUnwrap(settings.page("accounts"))
+        XCTAssertEqual(page.lines, ["This device signs in with nothing."])
+        XCTAssertEqual(page.offered.map(\.title), ["Import from Todoist"])
+        settings.act(page.offered[0])
+        settle { core.app.view.asking != nil }
+        guard case let .text(_, label, _, _, _, yes, _) = core.app.view.asking?.question else {
+            return XCTFail("it asks for the token: \(String(describing: core.app.view.asking?.question))")
+        }
+        XCTAssertEqual([label, yes], ["API token", "Import"])
+        core.app.send(.cancel)
+    }
+
     func testSettingsOfferEraseEverythingDeletedWhichAsksFirstThenEmptiesTheTrash() throws {
         let added = try core.app.device.addTask(text: "the secret")
         _ = try core.app.device.trashTask(id: try XCTUnwrap(added.task?.id))
         core.app.tick()
         settle()
         let settings = SettingsModel(core: core)
-        settle { !settings.offered.isEmpty }
-        XCTAssertEqual(settings.offered.map(\.title), ["Erase Everything Deleted"])
-        XCTAssertTrue(settings.offered[0].destructive)
-        XCTAssertTrue(settings.offeredCaption.hasPrefix("Takes what was deleted out of the history"), "the core's caption beneath: \(settings.offeredCaption)")
-        settings.act(settings.offered[0])
+        settle { core.app.view.settings != nil }
+        let page = try XCTUnwrap(settings.page("export"))
+        XCTAssertEqual(page.offered.map(\.title), ["Erase Everything Deleted"])
+        XCTAssertTrue(page.offered[0].destructive)
+        XCTAssertTrue(page.offeredCaption.hasPrefix("Takes what was deleted out of the history"), "the core's caption beneath: \(page.offeredCaption)")
+        settings.act(page.offered[0])
         settle { core.app.view.asking != nil }
         guard case let .confirm(_, message, yes) = core.app.view.asking?.question else {
             return XCTFail("a confirmation first: \(String(describing: core.app.view.asking?.question))")

@@ -86,6 +86,7 @@ pub(crate) fn enroll(store: &SharedStore, me: &Identity, peer: &Identity) -> Res
             paired_at: now,
             last_seen: now,
             schema: identity.schema,
+            accounts: Vec::new(),
         })
     };
     let devices = [device(me)?, device(peer)?];

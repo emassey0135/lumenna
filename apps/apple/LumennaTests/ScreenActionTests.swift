@@ -84,14 +84,15 @@ final class ScreenActionTests: XCTestCase {
         XCTAssertNotNil(core.app.view.line)
     }
 
-    func testSettingsListsTheCoresPagesForThisDeviceWithoutGeneral() {
+    func testSettingsListsTheCoresPagesForThisDevice() {
         let settings = SettingsViewController(core: core)
         settings.loadViewIfNeeded()
         settings.appear()
         settle { core.app.view.settings != nil }
         let listed = settings.rows()?.items.map(\.key) ?? []
         XCTAssertEqual(listed, core.app.view.settings?.pages.map(\.id))
-        XCTAssertFalse(listed.contains("general"), "an iPhone keeps nothing running and follows its own clock: \(listed)")
+        XCTAssertEqual(core.app.view.settings?.pages.first { $0.id == "general" }?.description, "On this device: links from other apps",
+                       "an iPhone keeps nothing running and follows its own clock")
         XCTAssertTrue(listed.contains("export"))
         let about = core.app.view.settings?.pages.first { $0.id == "about" }
         XCTAssertEqual(about?.lines, LumennaApp.settingsPages(ownClock: true, sentence: false).first { $0.id == "about" }?.lines,

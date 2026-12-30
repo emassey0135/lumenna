@@ -40,6 +40,8 @@ hyper-util = { version = "0.1", features = ["server", "server-auto", "tokio", "s
 http-body-util = "0.1"
 bytes = "1"
 getrandom = "0.4"
+# A service's token typed without it showing.
+rpassword = "7"
 
 [target.'cfg(unix)'.dependencies]
 # Throwing away what was typed before pairing asks about its words.

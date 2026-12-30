@@ -35,6 +35,9 @@ the CLI adds only the terminal prompt, the daemon's socket and signals.
   endpoint, as after a crash. A screen of the devices is told of it, whoever holds the endpoint, by
   comparing `Lumenna::syncing_stands` at each tick (`crates/bridge`), since no document moves with
   it. `Device::last_seen` is written at pairing and never again.
+- **A sign-in is handed over on a protocol of its own** (`ALPN_HAND`, `Node::hand`), to a device paired
+  and trusted alone, asked again as at each session. A build from before it does not answer it, which is
+  said as such, and a device that cannot keep one says why (`Handed::Refused`).
 - **A session is timed by silence, not by length** (`moving.rs`): given up once no byte has
   moved either way for its limit, so a device catching up on months over a slow relay finishes.
   Reaching a device is bounded as a whole.

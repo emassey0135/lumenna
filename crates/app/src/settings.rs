@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crux_core::Command;
 use crux_core::render::render;
-use lumenna_records::{LumennaError, Offered};
+use lumenna_records::accounts::AccountList;
+use lumenna_records::LumennaError;
 use lumenna_records::background::{BackgroundKind, KEY as BACKGROUND, background_words};
 use lumenna_records::types::{ExportFormat, Setting};
 use lumenna_records::maps::Maps;
@@ -180,6 +181,8 @@ impl Abilities {
 pub struct Settings {
     /// Every setting, once the host has said.
     pub list: Option<Vec<Setting>>,
+    /// What this device signs in with, once the host has said, where it does at all.
+    pub accounts: Option<AccountList>,
     /// Lines typed and not yet applied, by key.
     pub typed: BTreeMap<String, String>,
     /// What was wrong with a line applied, by key.
@@ -223,12 +226,6 @@ pub struct SettingsView {
     pub settings: Vec<SettingView>,
     /// The exports offered.
     pub exports: Vec<ExportChoice>,
-    /// What is done to the store as a whole, a button each: Erase Everything Deleted. A
-    /// shell hands one back with `Event::ActOn(ActingOn::Settings, offered)`, and the app
-    /// asks its question as any row's.
-    pub offered: Vec<Offered>,
-    /// What to say under them, as a caption: the core's, so every app says the same.
-    pub offered_caption: String,
     /// The pages settings are shown on, in order, each setting on one (`settings_pages`): a shell
     /// that follows its platform's clock (one that sent `Event::Clock`) is not offered the clock; one that
     /// follows the setting (`Event::ClockSetting`) is.
@@ -286,14 +283,23 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
                 lumenna_records::claude_desktop::BUTTON => abilities.claude_desktop,
                 _ => true,
             });
-            if background == Some(BackgroundKind::ReaderSync) && page.keys.iter().any(|key| key == BACKGROUND) {
-                page.describe(lumenna_records::fields::GENERAL_SYNCING);
+            if page.id == "general" {
+                page.describe(&lumenna_records::fields::general_holds(&page.keys, background == Some(BackgroundKind::ReaderSync)));
+            }
+            if let Some(accounts) = settings.accounts.as_ref().filter(|_| page.id == "accounts") {
+                page.lines = accounts.lines();
+                page.offered = accounts.offered();
+            }
+            if page.id == "export" && !abilities.files {
+                page.only_erasing(sentence);
             }
             // About is a page only where the shell shows none of its own.
             if page.id == "about" && abilities.own_about {
                 return None;
             }
-            (!page.keys.is_empty() || !page.buttons.is_empty() || !page.lines.is_empty()).then_some(page)
+            // The accounts come with the settings: a sheet of tabs is made before those do.
+            let coming = page.id == "accounts" && settings.list.is_none();
+            (coming || !page.keys.is_empty() || !page.buttons.is_empty() || !page.lines.is_empty() || !page.offered.is_empty()).then_some(page)
         })
         .collect()
 }
@@ -337,12 +343,9 @@ pub fn view(
             name: lumenna_records::exports::export_name(export.format, today),
         })
         .collect();
-    let offered = lumenna_records::actions::store_actions().iter().map(Offered::of).collect();
     SettingsView {
         settings: rows,
         exports,
-        offered,
-        offered_caption: lumenna_records::actions::STORE_ACTIONS.to_owned(),
         pages: pages(settings, background.map(|(kind, _)| kind), abilities, own_clock, sentence),
         words: lumenna_records::fields::setting_words(),
     }
@@ -418,11 +421,12 @@ impl Lumenna {
         }
     }
 
-    pub(crate) fn listed(&self,result: Result<lumenna_records::types::SettingList, LumennaError>, model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn listed(&self, result: Result<(lumenna_records::types::SettingList, Option<AccountList>), LumennaError>, model: &mut Screen) -> Command<Effect, Event> {
         let Some(settings) = &mut model.settings else { return Command::done() };
         match result {
-            Ok(list) => {
+            Ok((list, accounts)) => {
                 settings.list = Some(list.settings);
+                settings.accounts = accounts;
                 render()
             }
             Err(error) => say(error.message()),

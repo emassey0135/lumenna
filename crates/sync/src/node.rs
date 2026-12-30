@@ -27,7 +27,8 @@ use lumenna_core::id::NodeId;
 use crate::error::{Result, SyncError};
 use crate::moving::{silent, while_moving};
 use crate::session::{self, Summary};
-use crate::{ALPN_SYNC, SharedStore, lock};
+use crate::framing::{read_frame_within, write_frame};
+use crate::{ALPN_HAND, ALPN_SYNC, SharedStore, lock};
 
 /// Which servers a device may lean on to find and reach its peers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,9 +57,27 @@ pub const PEER_TIMEOUT: Duration = Duration::from_secs(30);
 /// connection looking open until Iroh's idle timeout, longer than a round should wait.
 pub const KEPT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long the other device may take over what it is handed: its keychain may ask its person first.
+const HANDING: Duration = Duration::from_secs(120);
+
+/// The most that is handed over at once, or said of it.
+const MOST_HANDED: usize = 64 * 1024;
+
+/// What takes in what a paired device hands over, or says why not: called on a thread that may wait.
+pub type Taker = Arc<dyn Fn(NodeId, Vec<u8>) -> std::result::Result<(), String> + Send + Sync>;
+
+/// What came of handing something over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Handed {
+    /// The other device has it.
+    Taken,
+    /// It did not take it, and says why.
+    Refused(String),
+}
+
 pub(crate) async fn bind(
     secret: SecretKey,
-    alpn: &[u8],
+    alpns: &[&[u8]],
     network: Network,
     service: &str,
     announce: Announce,
@@ -70,7 +89,7 @@ pub(crate) async fn bind(
     };
     let endpoint = builder
         .secret_key(secret)
-        .alpns(vec![alpn.to_vec()])
+        .alpns(alpns.iter().map(|alpn| alpn.to_vec()).collect())
         .bind()
         .await
         .map_err(|e| SyncError::Network(format!("could not open the network endpoint: {e}")))?;
@@ -127,6 +146,7 @@ pub struct Node {
     arrived: Arc<tokio::sync::Notify>,
     /// The connection kept to each device, whichever side dialled it.
     kept: Arc<Mutex<HashMap<EndpointId, Connection>>>,
+    taker: Arc<Mutex<Option<Taker>>>,
 }
 
 impl std::fmt::Debug for Node {
@@ -143,8 +163,8 @@ impl Node {
     /// If the key cannot be read or the endpoint cannot bind.
     pub async fn bind(store: SharedStore, network: Network) -> Result<Self> {
         let secret = device_key(&store)?;
-        let (endpoint, local) = bind(secret, ALPN_SYNC, network, DEVICE_SERVICE, Announce::Device).await?;
-        Ok(Self { endpoint, store, _local: local, arrived: Arc::default(), kept: Arc::default() })
+        let (endpoint, local) = bind(secret, &[ALPN_SYNC, ALPN_HAND], network, DEVICE_SERVICE, Announce::Device).await?;
+        Ok(Self { endpoint, store, _local: local, arrived: Arc::default(), kept: Arc::default(), taker: Arc::default() })
     }
 
     /// This device's identifier.
@@ -332,6 +352,10 @@ impl Node {
             conn.close(1u32.into(), b"not paired");
             return;
         }
+        if conn.alpn() == ALPN_HAND {
+            let _ = n0_future::time::timeout(HANDING, self.take(conn)).await;
+            return;
+        }
         self.keep(conn.remote_id(), conn);
         self.answer_streams(conn).await;
     }
@@ -356,6 +380,68 @@ impl Node {
             self.record(node_id(id), &outcome);
         }
         self.forget(id, conn);
+    }
+
+    /// Hands `bytes`, a sign-in, to the paired device `peer`, encrypted to it alone and never in a
+    /// document, and says what came of it.
+    ///
+    /// # Errors
+    ///
+    /// If it is not paired, cannot be reached, or runs a build that takes none.
+    pub async fn hand(&self, peer: impl Into<EndpointAddr>, bytes: &[u8]) -> Result<Handed> {
+        let addr = peer.into();
+        let id = addr.id;
+        self.require_trusted(id)?;
+        let lost = |e: &dyn std::fmt::Display| SyncError::Network(e.to_string());
+        let connecting = self.endpoint.connect(addr, ALPN_HAND);
+        let conn = n0_future::time::timeout(PEER_TIMEOUT, connecting).await.map_err(|_| silent())?.map_err(|e| lost(&e))?;
+        // Dialling took a while, in which it may have been unpaired.
+        if let Err(refused) = self.require_trusted(id) {
+            conn.close(1u32.into(), b"not paired");
+            return Err(refused);
+        }
+        let handing = async {
+            let (mut send, mut recv) = conn.open_bi().await.map_err(|e| lost(&e))?;
+            write_frame(&mut send, bytes).await?;
+            let said = read_frame_within(&mut recv, MOST_HANDED).await?;
+            finish(&mut send, &mut recv).await?;
+            Ok(if said.is_empty() { Handed::Taken } else { Handed::Refused(String::from_utf8_lossy(&said).into_owned()) })
+        };
+        n0_future::time::timeout(HANDING, handing).await.map_err(|_| silent())?
+    }
+
+    /// [`hand`](Self::hand), to the device whose identifier is `peer`.
+    ///
+    /// # Errors
+    ///
+    /// As it.
+    pub async fn hand_to(&self, peer: NodeId, bytes: &[u8]) -> Result<Handed> {
+        self.hand(endpoint_id(peer)?, bytes).await
+    }
+
+    /// Says what takes in what a paired device hands over. A device with none refuses it.
+    pub fn take_with(&self, taker: Taker) {
+        if let Ok(mut held) = self.taker.lock() {
+            *held = Some(taker);
+        }
+    }
+
+    /// Takes what the paired device at the other end of `conn` hands over.
+    async fn take(&self, conn: &Connection) -> Result<()> {
+        let (mut send, mut recv) = conn.accept_bi().await.map_err(|e| SyncError::Network(e.to_string()))?;
+        let bytes = read_frame_within(&mut recv, MOST_HANDED).await?;
+        let (from, taker) = (node_id(conn.remote_id()), self.taker.lock().ok().and_then(|taker| taker.clone()));
+        let took = match taker {
+            None => Err("it takes no sign-ins".to_owned()),
+            #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+            Some(take) => take(from, bytes),
+            #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+            Some(take) => tokio::task::spawn_blocking(move || take(from, bytes)).await.unwrap_or_else(|_| Err("it failed as it took it".to_owned())),
+        };
+        // Nothing at all is that it was taken.
+        let why = took.err().map(|why| if why.is_empty() { "it did not say why".to_owned() } else { why });
+        write_frame(&mut send, why.unwrap_or_default().as_bytes()).await?;
+        finish(&mut send, &mut recv).await
     }
 
     async fn answer_session(&self, send: &mut SendStream, recv: &mut RecvStream) -> Result<Summary> {

@@ -379,6 +379,22 @@ pub(crate) fn write(model: &mut Screen, request: HostRequest, what: For) -> (u64
     (number, Command::request_from_shell(request).then_send(move |answer| Event::Wrote(number, answer)))
 }
 
+/// [`write`], for what a service has to answer first: the network's to run. The store comes by itself.
+pub(crate) fn write_online(model: &mut Screen, request: NetworkRequest, what: For) -> (u64, Command<Effect, Event>) {
+    model.writes += 1;
+    let number = model.writes;
+    model.under_way.push(Writing { number, what });
+    let answered = move |answer| {
+        let result = match answer {
+            NetworkAnswer::Acted(result) => *result,
+            NetworkAnswer::Said(why) => Err(why),
+            _ => Err("the network did not answer".to_owned()),
+        };
+        Event::Wrote(number, HostAnswer::Wrote(Box::new(result.map_err(lumenna_records::LumennaError::new)), None))
+    };
+    (number, Command::request_from_shell(request).then_send(answered))
+}
+
 /// A request of the network, its answer sent as `then`.
 pub(crate) fn network_request(request: NetworkRequest, then: fn(NetworkAnswer) -> Event) -> Command<Effect, Event> {
     Command::request_from_shell(request).then_send(then)

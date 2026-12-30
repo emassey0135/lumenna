@@ -51,7 +51,7 @@ fn another_apps_file_is_imported_once_and_undone_as_one_change() {
     assert_eq!(said, "Imported Work.csv from Todoist: 1 project, 3 tasks");
     assert_eq!(
         notices,
-        ["1 date could not be read, and is in its task's notes as it was written", "Todoist leaves completed tasks out of the file"]
+        ["1 date could not be read, and is in its task's notes as it was written", "Todoist leaves completed tasks out"]
     );
     assert_eq!(titles(&lumenna, "#Work"), ["Write report", "Find the figures", "Water plants"]);
 

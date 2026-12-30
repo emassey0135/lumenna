@@ -141,8 +141,9 @@ crosses the FFI.
 - **What a device signs in with is kept in one place** (`lumenna_host::accounts`), sealed under a key
   the platform's keychain holds: never in a document, whose history is for good, nor in an export or
   a backup. Another of the person's devices has one only by being handed it, device to device, where
-  the person chose that (not built yet: ROADMAP, 2).
-  No import, calendar or tool keeps a token of its own.
+  the person chose that (Use on Another Device). The device list says which accounts each device has,
+  by name alone. No import, calendar or tool keeps a token of its own. Settings' Accounts page is the
+  core's (`records::accounts`): a line each, and all that can be done with them as the page's `offered`.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
   others, each with what tells it apart; a label always does, one of its own name first
@@ -194,7 +195,7 @@ crosses the FFI.
   running and has its own clock), so a shell lists them all and filters none. What a shell can
   do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop }`; a shell
   that never says can do all but the last): one that saves and picks no files (a watch) lists no exports,
-  imports or restores, one with no folder of backups (a browser) none of the backup schedule and
+  imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
   Claude Desktop. **About is the last page where a device has no About of its own**
   (`Abilities::own_about` false: a phone, a watch, the iPad, the web): a page of lines alone
@@ -488,9 +489,12 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `ThroughItsPhone` for the Apple Watch). A new action on Home reaches the watches unless a rule
   leaves it out, which a test holds. A place added to the sidebar reaches every phone and watch
   with no shell edit; no shell picks places out of the sidebar by kind or titles them itself.
-- **Settings offer the store's own actions** (`SettingsView::offered`: Erase Everything
-  Deleted), a button each under `offered_caption`, handed back with
-  `Event::ActOn(ActingOn::Settings, offered)`; the app asks its question as any row's.
+- **A settings page offers actions beside its settings** (`SettingsPage::offered`: Erase Everything
+  Deleted on Export and Import, an account's on Accounts), a button each over `offered_caption`,
+  handed back with `Event::ActOn(ActingOn::Settings, offered)`; the app asks its question as any
+  row's. They and the page's `lines` change while it is open, so a shell draws them from the view
+  each turn, on whichever pages have them. One that asks a service something first
+  (`accounts::needs_network`) is a request of the network's, not the host's, so nothing waits on it.
 - **What every command does is the core's** (`keys::what_runs`): every app, whatever key its
   platform calls Delete (the Mac's Delete, the iPad's Command-Delete, BTSpeak's chord), sends
   `Event::Key("delete")`, Enter `Key("open")`, a menu's Mark Done `Key("mark-done")`, and never a

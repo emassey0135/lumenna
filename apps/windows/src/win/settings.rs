@@ -24,26 +24,26 @@ use lumenna_app::{ActingOn, BackgroundEvent, DevicesEvent, Side, ViewModel};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::background::BackgroundKind;
 use lumenna_records::fields::{SettingWords, SettingsPage, settings_pages};
-use lumenna_records::{ActionKind, ExportFormat, Offered, Setting, SettingKind};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use lumenna_records::{ActionKind, Asks, ExportFormat, Offered, Setting, SettingKind};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
 use windows::Win32::UI::Controls::{
     HKM_GETHOTKEY, HKM_SETHOTKEY, HOTKEYF_ALT, HOTKEYF_CONTROL, HOTKEYF_SHIFT, NM_KILLFOCUS, NMHDR, PSN_APPLY, PSN_KILLACTIVE,
-    PSN_RESET, PSN_SETACTIVE,
+    PSN_RESET, PSN_SETACTIVE, WC_BUTTONW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_F2};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_AUTOCHECKBOX, BS_GROUPBOX, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
-    CBN_SELCHANGE, CBS_DROPDOWNLIST, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER, ES_READONLY,
-    GetParent, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL, LB_GETCOUNT, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE,
-    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_NOTIFY, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
+    BN_CLICKED, BS_AUTOCHECKBOX, BS_GROUPBOX, BS_MULTILINE, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
+    CBN_SELCHANGE, CBS_DROPDOWNLIST, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_NUMBER, ES_READONLY,
+    DestroyWindow, GetParent, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL, LB_GETCOUNT, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE,
+    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_WANTKEYBOARDINPUT, WM_GETFONT, WM_NOTIFY, WM_SETFONT, WM_VKEYTOITEM, WS_BORDER, WS_TABSTOP, WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
 use super::app::{self, App};
 use super::core::{Poster, WM_EVENT};
 use super::dialog::{self, Class, Dialog, Template};
-use super::{a11y, actions, controls, package, pairing, picker, prompts, shortcuts, system};
+use super::{a11y, actions, controls, dark, package, pairing, picker, prompts, scroll, shortcuts, system};
 use crate::devices;
 use crate::speech;
 
@@ -91,6 +91,7 @@ impl Sheet {
             if !settings.is_empty() {
                 page.draw(&settings, still);
             }
+            page.draw_accounts(view);
             page.draw_devices(app, view, lines);
         }
         // A line refused stays as typed, and why is said once, over the sheet.
@@ -125,20 +126,18 @@ pub fn show(app: &App, id: &str) {
     // platform's clock, which this does (`Clock`).
     let pages = view.as_ref().map(|s| s.pages.clone()).filter(|pages| !pages.is_empty()).unwrap_or_else(|| settings_pages(true, false));
     let words = view.as_ref().map_or_else(|| super::words().settings.clone(), |s| s.words.clone());
-    let (offered, offered_caption) = view.map(|s| (s.offered, s.offered_caption)).unwrap_or_default();
     let start = pages.iter().position(|page| page.id == id).unwrap_or(0);
     let open = Rc::new(Sheet {
         pages: pages
             .into_iter()
             .map(|page| Page {
                 hwnd: Cell::new(HWND::default()),
+                offered: RefCell::new(page.offered.clone()),
                 page,
                 described: described.clone(),
                 words: words.clone(),
                 fields: RefCell::new(Vec::new()),
                 buttons: RefCell::new(Vec::new()),
-                offered: offered.clone(),
-                offered_caption: offered_caption.clone(),
                 devices: RefCell::new(Vec::new()),
                 landing: Cell::new(0),
             })
@@ -236,6 +235,11 @@ fn keyed(label: &str, taken: &mut Vec<char>) -> String {
     let Some((at, key)) = free else { return label.replace('&', "&&") };
     taken.push(key);
     format!("{}&{}", label[..at].replace('&', "&&"), label[at..].replace('&', "&&"))
+}
+
+/// The label of a button that does `action`, with its access key, "..." where it asks something.
+fn offered_label(action: &Offered, taken: &mut Vec<char>) -> String {
+    format!("{}{}", keyed(&action.title, taken), if action.asks == Asks::Nothing { "" } else { "..." })
 }
 
 /// Fills a drop-down list with a setting's options, the value selected, where what it shows
@@ -346,9 +350,16 @@ const DEVICES: u16 = 301;
 const RENAME: u16 = 304;
 const UNPAIR: u16 = 305;
 
-// Export and Import: each export, then the store's own actions (Erase Everything Deleted).
+// Export and Import: each export.
 const EXPORT: u16 = 500;
-const OFFERED: u16 = 520;
+/// What is done from a page, a button each, from here: last of all, as there may be any number.
+const OFFERED: u16 = 1000;
+
+// Accounts: what this device signs in with, and what is said of that, above its buttons.
+const ACCOUNTS: u16 = 310;
+const ACCOUNTS_CAPTION: u16 = 311;
+/// How wide its controls are: clear of the page's scroll bar, since it may come to need one.
+const BESIDE_BAR: i16 = INNER - 11;
 
 /// A setting's control, as its page made it.
 struct Field {
@@ -368,10 +379,9 @@ struct Page {
     fields: RefCell<Vec<Field>>,
     /// Its own buttons, by id, as its template made them.
     buttons: RefCell<Vec<(u16, String)>>,
-    /// What the store as a whole offers, a button each on Export and Import.
-    offered: Vec<Offered>,
-    /// What they take, under them.
-    offered_caption: String,
+    /// What is done from it (`SettingsPage::offered`), a button each: Accounts' change with the
+    /// accounts, and are made as they are drawn.
+    offered: RefCell<Vec<Offered>>,
     /// The devices as last drawn, on Devices and Sync.
     devices: RefCell<Vec<lumenna_records::DeviceView>>,
     /// The landing count of the devices' row in hand when last drawn.
@@ -468,6 +478,60 @@ impl Page {
             }
         }
         self.offer_device(page);
+    }
+
+    /// Draws what this device signs in with, and a button for all that can be done with each, on
+    /// Accounts, once the page exists. The buttons there already stay, so focus does: beside them more
+    /// are made, or those over taken away.
+    fn draw_accounts(&self, view: &ViewModel) {
+        let page = self.hwnd.get();
+        if page.is_invalid() || !self.is("accounts") {
+            return;
+        }
+        let Some(shown) = view.settings.iter().flat_map(|s| &s.pages).find(|shown| shown.id == self.page.id) else { return };
+        let accounts = dialog::item(page, ACCOUNTS);
+        let lines = shown.lines.join("\r\n");
+        if controls::text(accounts) != lines {
+            controls::set_text(accounts, &lines);
+        }
+        let made = |index: usize| dialog::item(page, OFFERED + index as u16);
+        let was = self.offered.replace(shown.offered.clone());
+        if was == shown.offered && !made(0).is_invalid() {
+            return;
+        }
+        scroll::change(page, || {
+            let font = controls::send(page, WM_GETFONT, 0, 0);
+            let mut top = scroll::place(page, dialog::item(page, ACCOUNTS_CAPTION)).bottom + dialog::pixels(page, 0, 0, 0, 6).bottom;
+            let labels = self.labels();
+            for (index, label) in labels.iter().enumerate() {
+                let mut button = made(index);
+                if button.is_invalid() {
+                    button = controls::create(page, WC_BUTTONW, "", BUTTON | BS_MULTILINE as u32, 0, OFFERED + index as u16);
+                    controls::send(button, WM_SETFONT, font as usize, 0);
+                }
+                controls::set_text(button, label);
+                let at = dialog::pixels(page, LEFT, 0, BESIDE_BAR, 5 + 9 * lines_of(label));
+                controls::place(button, RECT { top, bottom: top + at.bottom, ..at });
+                top += at.bottom + dialog::pixels(page, 0, 0, 0, 4).bottom;
+            }
+            let over = (labels.len()..).map(made).take_while(|button| !button.is_invalid()).collect::<Vec<_>>();
+            if over.contains(&controls::focused()) {
+                controls::focus(accounts);
+            }
+            for button in over {
+                unsafe {
+                    let _ = DestroyWindow(button);
+                }
+            }
+            dark::controls_in(page);
+        });
+    }
+
+    /// What Accounts' buttons are called, in order, each with its access key.
+    fn labels(&self) -> Vec<String> {
+        let mut taken = Vec::new();
+        keyed(&self.page.title, &mut taken);
+        self.offered.borrow().iter().map(|action| offered_label(action, &mut taken)).collect()
     }
 
     fn chosen_device(&self, page: HWND) -> Option<lumenna_records::DeviceView> {
@@ -659,7 +723,7 @@ impl Dialog for Page {
         }
         if self.is("devices") {
             // Named as a paired device's own actions are, which they run.
-            let offered = lumenna_records::actions::device("", "", false);
+            let offered = lumenna_records::actions::device("", "", false, &[]);
             let title = |kind| offered.iter().find(|a| a.kind == kind).map(|a| a.title.clone()).unwrap_or_default();
             let (rename, unpair) = (title(ActionKind::Rename), title(ActionKind::Unpair));
             row.push((RENAME, format!("{}...", keyed(&rename, &mut taken)), 0));
@@ -675,15 +739,25 @@ impl Dialog for Page {
         }
         *self.buttons.borrow_mut() = buttons;
 
-        // Export and Import: the store's own actions, after the rest, their caption under them.
-        if self.is("export") && !self.offered.is_empty() {
-            for (index, action) in self.offered.iter().enumerate() {
-                let label = keyed(&actions::label(action), &mut taken);
-                template = template.item(Class::Button, &label, OFFERED + index as u16, BUTTON, LEFT, y, 180, 14);
+        // Accounts: what this device signs in with; the buttons go under the caption as they are drawn.
+        if self.is("accounts") {
+            let lines = (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0 | WS_TABSTOP.0;
+            template = template
+                .item(Class::Static, &format!("{}:", keyed(&self.page.title, &mut taken)), u16::MAX, 0, LEFT, y, BESIDE_BAR, 9)
+                .item(Class::Edit, "", ACCOUNTS, lines, LEFT, y + 10, BESIDE_BAR, 50)
+                .item(Class::Static, &self.page.caption, ACCOUNTS_CAPTION, SS_NOPREFIX.0, LEFT, y + 64, BESIDE_BAR, 9 * (lines_of(&self.page.caption) + 1));
+            return template;
+        }
+        // What is done from any other page, after the rest, its caption under it.
+        let offered = self.offered.borrow();
+        if !offered.is_empty() {
+            for (index, action) in offered.iter().enumerate() {
+                template = template.item(Class::Button, &offered_label(action, &mut taken), OFFERED + index as u16, BUTTON, LEFT, y, 180, 14);
                 y += 18;
             }
-            let tall = 9 * lines_of(&self.offered_caption);
-            template = template.item(Class::Static, &self.offered_caption, u16::MAX, SS_NOPREFIX.0, LEFT, y - 2, INNER, tall);
+            let caption = &self.page.offered_caption;
+            let tall = 9 * lines_of(caption);
+            template = template.item(Class::Static, caption, u16::MAX, SS_NOPREFIX.0, LEFT, y - 2, INNER, tall);
             y += tall + 2;
         }
 
@@ -709,9 +783,11 @@ impl Dialog for Page {
         *self.fields.borrow_mut() = fields;
         // What the page says under all of it.
         if !self.page.caption.is_empty() {
-            template = template.item(Class::Static, &self.page.caption, u16::MAX, SS_NOPREFIX.0, LEFT, y, INNER, 9 * lines_of(&self.page.caption));
+            let tall = 9 * lines_of(&self.page.caption);
+            template = template.item(Class::Static, &self.page.caption, u16::MAX, SS_NOPREFIX.0, LEFT, y, INNER, tall);
+            y += tall;
         }
-        template
+        template.ending(STATUS, y)
     }
 
     fn init(&self, page: HWND) -> bool {
@@ -744,12 +820,13 @@ impl Dialog for Page {
             // The devices and how syncing is going, as the app finds them.
             app::send(ShellEvent::Devices(DevicesEvent::Show));
         }
-        if self.is("export") {
+        if !self.page.offered_caption.is_empty() {
             // The caption is said with each button, as a screen reader reads a button alone.
-            for index in 0..self.offered.len() {
-                a11y::set_description(dialog::item(page, OFFERED + index as u16), &self.offered_caption);
+            for index in 0..self.offered.borrow().len() {
+                a11y::set_description(dialog::item(page, OFFERED + index as u16), &self.page.offered_caption);
             }
         }
+        app::with(|app| self.draw_accounts(&app.crux.view()));
         // As described, until the app's own settings arrive.
         let known: Vec<(Setting, String)> = self.described.iter().map(|s| (s.clone(), s.value.clone())).collect();
         self.draw(&known, true);
@@ -802,7 +879,7 @@ impl Dialog for Page {
         }
         let button = self.buttons.borrow().iter().find(|(b, _)| *b == id).map(|(_, which)| which.clone());
         let export = id.checked_sub(EXPORT).and_then(|i| devices::EXPORTS.get(usize::from(i)));
-        let offered = id.checked_sub(OFFERED).and_then(|i| self.offered.get(usize::from(i)));
+        let offered = id.checked_sub(OFFERED).and_then(|i| self.offered.borrow().get(usize::from(i)).cloned());
         app::with(|app| {
             if let Some(button) = &button {
                 self.press(app, page, button);
@@ -820,7 +897,7 @@ impl Dialog for Page {
                 app::send(ShellEvent::Settings(SettingsEvent::Export(format)));
             } else if let Some(action) = offered {
                 // The app asks its question as it asks a row's, over the sheet.
-                app::send(ShellEvent::ActOn(ActingOn::Settings, action.clone()));
+                app::send(ShellEvent::ActOn(ActingOn::Settings, action));
             }
         });
         None

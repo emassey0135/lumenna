@@ -12,7 +12,7 @@ use lumenna_core::model::{Due, Priority, Start};
 /// Which app wrote a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
-    /// Todoist's CSV, one or a ZIP of them.
+    /// Todoist's CSV, one or a ZIP of them, or its API's answer.
     Todoist,
     /// OmniFocus' CSV.
     OmniFocus,
@@ -47,7 +47,7 @@ impl System {
     #[must_use]
     pub const fn leaves_out(self) -> Option<&'static str> {
         match self {
-            Self::Todoist => Some("Todoist leaves completed tasks out of the file"),
+            Self::Todoist => Some("Todoist leaves completed tasks out"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
             Self::GoogleTasks => Some("Google leaves how a task repeats out of the file"),
             Self::TickTick | Self::Taskwarrior | Self::TodoTxt | Self::Csv => None,

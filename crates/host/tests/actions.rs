@@ -311,7 +311,7 @@ fn an_interval_between_backups_longer_than_time_itself_is_refused_in_words() {
 #[test]
 fn a_device_cannot_unpair_itself_and_says_so_when_asked() {
     assert!(lumenna_host::not_offered(ActionKind::Unpair, Subject::Device, true).starts_with("This is the device you are using"));
-    let actions = lumenna_host::actions::device("Phone", "ab12", true);
+    let actions = lumenna_host::actions::device("Phone", "ab12", true, &[]);
     assert_eq!(titles(&actions), ["Rename"]);
 }
 

@@ -155,6 +155,16 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
     }
 }
 
+/// Sends `action`, `answer`ed, to be done, and says what is asked of a service while that takes its time.
+fn act(model: &mut Screen, action: Action, answer: Answer, asked: Open) -> (u64, Command<Effect, Event>) {
+    if !lumenna_records::accounts::needs_network(&action) {
+        return write(model, HostRequest::Act { action, answer }, For::Act(asked));
+    }
+    let said = say(lumenna_records::accounts::asking(&action));
+    let (number, sent) = crate::write_online(model, NetworkRequest::Act { action: Box::new(action), answer }, For::Act(asked));
+    (number, sent.and(said))
+}
+
 /// Asks the store for the event `block` as a file to share, its question closed.
 fn share(block: String, notes: bool, model: &mut Screen) -> Command<Effect, Event> {
     model.open = None;
@@ -275,7 +285,7 @@ impl Lumenna {
         match &action.question {
             Question::Immediate => {
                 let unasked = Open::new(Purpose::Action(action.clone()));
-                write(model, HostRequest::Act { action, answer: Answer::Yes }, For::Act(unasked)).1
+                act(model, action, Answer::Yes, unasked).1
             }
             Question::Pick { .. } => {
                 let Some(store) = &model.store else { return Command::done() };
@@ -497,7 +507,7 @@ impl Lumenna {
                     (_, answer) => answer,
                 };
                 let asked = open.clone();
-                let (number, sent) = write(model, HostRequest::Act { action, answer }, For::Act(asked));
+                let (number, sent) = act(model, action, answer, asked);
                 if let Some(open) = &mut model.open {
                     open.writing = Some(number);
                 }
@@ -531,6 +541,7 @@ impl Lumenna {
         let devices = if change.changed && model.devices.is_some() { host(HostRequest::Devices) } else { Command::done() };
         // Saying one is low offers a lighter rest of the day.
         let mut low = false;
+        let mut listing = Command::done();
         match what {
             For::Act(open) => {
                 if model.open.as_ref().is_some_and(|shown| shown.writing == Some(number)) {
@@ -552,6 +563,10 @@ impl Lumenna {
                 // made in its form is.
                 if open.action().is_some_and(|action| matches!(action.kind, ActionKind::Duplicate | ActionKind::NewFromTemplate)) {
                     model.hold_block(change);
+                }
+                // Nor are the accounts, on Settings' own page of them.
+                if model.settings.is_some() && open.action().is_some_and(|action| action.subject == Subject::Account) {
+                    listing = host(HostRequest::Settings);
                 }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);
             }
@@ -594,7 +609,7 @@ impl Lumenna {
         if low && model.store.as_ref().is_some_and(|store| lumenna_records::energy::lightens(&store.snapshot, &store.now)) {
             return render().and(said).and(self.propose(proposal::Kind::Replan, model));
         }
-        render().and(said).and(devices)
+        render().and(said).and(devices).and(listing)
     }
 
     pub(crate) fn arrived(&self, store: Arrival, model: &mut Screen) -> Command<Effect, Event> {
@@ -773,7 +788,10 @@ fn actions_on(on: &crate::ActingOn, model: &Screen) -> Option<Vec<Action>> {
             let (store, target) = model.store.as_ref().zip(model.reminders.as_ref())?;
             lumenna_records::reminders::reminders_of(&store.snapshot, target).ok().map(|list| list.actions)
         }
-        ActingOn::Settings => model.settings.as_ref().map(|_| lumenna_records::actions::store_actions()),
+        ActingOn::Settings => model.settings.as_ref().map(|settings| {
+            let accounts = settings.accounts.iter().flat_map(lumenna_records::accounts::AccountList::all_actions).cloned();
+            lumenna_records::actions::store_actions().into_iter().chain(accounts).collect()
+        }),
         ActingOn::ScreenAction => Some(Vec::new()),
     }
 }

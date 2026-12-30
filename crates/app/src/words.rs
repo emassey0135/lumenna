@@ -755,6 +755,8 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::Duplicate => "Duplicate",
         K::SaveAsTemplate => "Save as Template",
         K::NewFromTemplate => "New from Template",
+        K::ImportFrom => "Import",
+        K::HandOver => "Use on Another Device",
     };
     title.to_owned()
 }
@@ -773,6 +775,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::EraseEverythingDeleted, K::ShowDay, K::MarkReviewed, K::ReviewEvery, K::Reconsider, K::OpenProject,
         K::Energy, K::CheckIn,
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
+        K::ImportFrom, K::HandOver,
     ]
 };
 

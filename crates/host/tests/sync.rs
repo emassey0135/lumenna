@@ -481,6 +481,7 @@ fn other_device() -> lumenna_core::model::Device {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: lumenna_core::model::SCHEMA_VERSION,
+        accounts: Vec::new(),
     }
 }
 
@@ -505,6 +506,49 @@ fn an_edit_made_while_a_round_waits_for_a_device_that_is_off_goes_out_as_the_rou
     std::thread::sleep(Duration::from_millis(1500));
     b.add_task("the second").unwrap();
     assert!(arrives("the second"), "it waited for the next round of its own");
+    service_a.stop();
+    service_b.stop();
+}
+
+#[test]
+fn an_account_is_handed_to_a_paired_device_once_both_are_awake_and_each_says_which_has_it() {
+    use lumenna_host::accounts::Secret;
+    let (_dir, a, b) = paired();
+    // Never this computer's own keychain.
+    for device in [&a, &b] {
+        device.keep_accounts_with(|| Some(vec![7; 32]));
+    }
+    let account = a.add_account("Todoist", "kim@example.com", &Secret::Token("very-secret-token".to_owned())).unwrap();
+    let list = a.account_list().unwrap();
+    let share = list.accounts[0].actions.iter().find(|action| action.kind == lumenna_host::ActionKind::HandOver).expect("it can be handed over");
+    let offered = a.choices(share.clone()).unwrap();
+    let phone = offered.choices.iter().find(|choice| choice.title == "phone").expect("to the phone");
+    let said = a.act(share.clone(), lumenna_host::Answer::Picked { id: phone.id.clone(), length: None }).unwrap();
+    assert_eq!(said.announcement, "Todoist (kim@example.com) is handed to phone as soon as both devices are awake with Lumenna open");
+    assert_eq!(a.account_list().unwrap().accounts[0].waiting, ["phone"]);
+    assert!(b.accounts().unwrap().is_empty());
+
+    let service_a = a.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    let service_b = b.start_sync(Reach::LocalOnly, Arc::new(Count::default())).unwrap();
+    assert!(eventually(Duration::from_secs(60), || !b.accounts().unwrap().is_empty()), "it was handed over");
+    let there = b.accounts().unwrap().remove(0);
+    assert_eq!((there.service.as_str(), there.name.as_str()), ("Todoist", "kim@example.com"));
+    assert_eq!(b.account_secret(&there.id).unwrap(), Secret::Token("very-secret-token".to_owned()));
+    assert!(eventually(Duration::from_secs(30), || a.account_list().unwrap().accounts[0].waiting.is_empty()), "no longer waiting");
+    assert!(eventually(Duration::from_secs(60), || a.account_list().unwrap().accounts[0].also_on == ["phone"]), "and the phone says it has it");
+    // Unpairing it says what it can still sign in to.
+    let phone = a.devices().unwrap().devices.into_iter().find(|device| device.name == "phone").unwrap();
+    let unpair = phone.actions.iter().find(|action| action.kind == lumenna_host::ActionKind::Unpair).unwrap();
+    let lumenna_host::Question::Confirm { message, .. } = &unpair.question else { panic!("it asks") };
+    assert!(message.contains("It can still sign in to Todoist (kim@example.com)"), "{message}");
+
+    // The secret is in no document: not in what either syncs or backs up.
+    for device in [&a, &b] {
+        let backup = device.store().backup().unwrap();
+        assert!(!backup.windows(17).any(|part| part == b"very-secret-token"));
+    }
+    a.take_away_account(&account.id).unwrap();
+    assert!(a.account_list().unwrap().elsewhere.iter().any(|line| line == "phone signs in to Todoist (kim@example.com)"));
     service_a.stop();
     service_b.stop();
 }

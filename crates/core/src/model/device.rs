@@ -26,4 +26,8 @@ pub struct Device {
     /// a device that has not said, which a build from before versions never does.
     #[cfg_attr(feature = "serde", serde(default))]
     pub schema: u32,
+    /// What it signs in with, as a person calls each ("Todoist (kim@example.com)"), which only it
+    /// writes: so that one replaced or lost is known to have it. Never what is secret of one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub accounts: Vec<String>,
 }

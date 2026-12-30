@@ -15,6 +15,19 @@ use crate::words::{count_line, time_text};
 use crate::{DEVICE_KEYS, Lumenna, cloud_warning, repaired};
 
 impl Lumenna {
+    /// What this device signs in with, for Settings' page of it: none in a build that signs in to
+    /// nothing by itself (the Apple Watch's).
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read.
+    pub fn listed_accounts(&self) -> Result<Option<lumenna_records::accounts::AccountList>> {
+        #[cfg(feature = "sync")]
+        return self.account_list().map(Some);
+        #[cfg(not(feature = "sync"))]
+        Ok(None)
+    }
+
     /// Every setting, in a fixed order — or the one named by `key`. The device's own settings
     /// come last.
     ///

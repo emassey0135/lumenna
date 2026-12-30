@@ -10,7 +10,7 @@ use lumenna_core::model::Task;
 use lumenna_core::order::OrderKey;
 use lumenna_store::Store;
 use lumenna_sync::invite::{Invitation, identity};
-use lumenna_sync::node::{Network, Node};
+use lumenna_sync::node::{Handed, Network, Node};
 use lumenna_sync::pairing::{Code, Typed};
 use lumenna_sync::{SharedStore, SyncError};
 
@@ -231,6 +231,7 @@ async fn a_device_that_was_never_paired_is_refused() {
         paired_at: lumenna_core::time::now(),
         last_seen: lumenna_core::time::now(),
         schema: 1,
+        accounts: Vec::new(),
     };
     stranger.lock().unwrap().write(|docs| docs.put_device(&laptop, None)).unwrap();
     let secret = add(&stranger, "planted by a stranger");
@@ -239,4 +240,39 @@ async fn a_device_that_was_never_paired_is_refused() {
 
     node_a.close().await;
     node_s.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_is_handed_to_a_paired_device_alone_and_what_it_says_comes_back() {
+    let (a, b, stranger) = (store(), store(), store());
+    pair(&a, &b, true, true).await.0.unwrap();
+    let node_a = Node::bind(a.clone(), Network::LocalOnly).await.unwrap();
+    let node_b = Node::bind(b.clone(), Network::LocalOnly).await.unwrap();
+    let node_s = Node::bind(stranger, Network::LocalOnly).await.unwrap();
+    for node in [&node_a, &node_b] {
+        let serving = node.clone();
+        tokio::spawn(async move { serving.serve().await });
+    }
+    assert_eq!(node_a.hand(node_b.addr(), b"one").await.unwrap(), Handed::Refused("it takes no sign-ins".to_owned()));
+    let taken = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&taken);
+    let from = node_a.id();
+    node_b.take_with(Arc::new(move |peer, bytes| {
+        assert_eq!(peer, from);
+        if bytes == b"shut" {
+            return Err("its keychain is locked".to_owned());
+        }
+        kept.lock().unwrap().push(bytes);
+        Ok(())
+    }));
+    assert_eq!(node_a.hand(node_b.addr(), b"two").await.unwrap(), Handed::Taken);
+    assert_eq!(node_a.hand(node_b.addr(), b"shut").await.unwrap(), Handed::Refused("its keychain is locked".to_owned()));
+    // A session goes on beside it, over the connection it always had.
+    node_a.sync_with(node_b.addr()).await.unwrap();
+    assert!(node_a.hand(node_s.addr(), b"three").await.is_err(), "to nobody that is not paired");
+    assert!(node_s.hand(node_b.addr(), b"four").await.is_err());
+    assert_eq!(*taken.lock().unwrap(), [b"two".to_vec()]);
+    for node in [node_a, node_b, node_s] {
+        node.close().await;
+    }
 }

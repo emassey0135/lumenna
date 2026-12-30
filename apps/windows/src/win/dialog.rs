@@ -144,6 +144,36 @@ impl Template {
         self
     }
 
+    /// Has what is above the bottom row end at `y`: the item `id`, with which that row starts, goes
+    /// down with the page's end where it would lie over it.
+    pub fn ending(mut self, id: u16, y: i16) -> Self {
+        let row = self.bottom_row();
+        let by = (y + MARGIN - row).max(0);
+        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
+            item.top += by;
+            self.words[item.at + 1] = item.top as u16;
+        }
+        self.footer = Some(row + by);
+        self.words[SIZE_AT + 1] += by as u16;
+        self
+    }
+
+    /// Made `height` tall, where it is not yet: its bottom row stays at the bottom.
+    fn stretched(mut self, height: i16) -> Self {
+        let by = height - self.size().1;
+        if by <= 0 {
+            return self;
+        }
+        let row = self.bottom_row();
+        for item in self.items.iter_mut().filter(|item| item.top >= row) {
+            item.top += by;
+            self.words[item.at + 1] = item.top as u16;
+        }
+        self.footer = Some(row + by);
+        self.words[SIZE_AT + 1] = height as u16;
+        self
+    }
+
     fn size(&self) -> (i16, i16) {
         (self.words[SIZE_AT] as i16, self.words[SIZE_AT + 1] as i16)
     }
@@ -438,6 +468,9 @@ fn run_fitted(owner: Option<HWND>, dialog: &dyn Dialog, template: &Template, fit
 /// it is made, so there is nothing for OK to apply or Cancel to take back. Escape closes it.
 pub fn sheet(owner: HWND, title: &str, pages: &[&dyn Dialog], start: usize) {
     let templates: Vec<Template> = pages.iter().map(|page| page.template()).collect();
+    // As tall as the one that holds most.
+    let tallest = templates.iter().map(|template| template.size().1).max().unwrap_or(0);
+    let templates: Vec<Template> = templates.into_iter().map(|template| template.stretched(tallest)).collect();
     // One size for every page, the largest at which each fits with the sheet's tabs, margins
     // and buttons around it.
     let titles: Vec<String> = templates.iter().map(|template| template.title.clone()).collect();
@@ -499,6 +532,15 @@ unsafe extern "system" fn sheet_callback(hwnd: HWND, message: u32, _lparam: LPAR
         controls::set_text(item(hwnd, IDCANCEL.0 as u16), &super::words().close);
     }
     0
+}
+
+/// Dialog units of `hwnd`, as a template's are, in pixels.
+pub fn pixels(hwnd: HWND, x: i16, y: i16, width: i16, height: i16) -> RECT {
+    let mut rect = RECT { left: x.into(), top: y.into(), right: (x + width).into(), bottom: (y + height).into() };
+    unsafe {
+        let _ = MapDialogRect(hwnd, &mut rect);
+    }
+    rect
 }
 
 /// A control in a dialog, by identifier.
@@ -754,6 +796,17 @@ mod tests {
             .item(Class::Button, "OK", IDOK.0 as u16, 0, 143, 180, 50, 14);
         let (items, scrolls) = template.shortened(140);
         assert_eq!((items[0].height, items[1].top, scrolls), (100, 120, false));
+    }
+
+    #[test]
+    fn a_page_of_more_than_the_others_makes_them_all_as_tall_and_its_status_line_is_under_it_all() {
+        let page = || Template::page("Page", 200, 100).item(Class::Static, "", 9, 0, 7, 70, 186, 24).footer(70);
+        let more = page().item(Class::Static, "Long", 10, 0, 7, 60, 186, 50).ending(9, 110);
+        assert_eq!((more.size().1, more.bottom_row(), tops(&more.items)), (144, 114, vec![114, 60]));
+        let less = page().item(Class::Static, "Short", 10, 0, 7, 7, 186, 9).ending(9, 16);
+        assert_eq!((less.size().1, less.bottom_row()), (100, 70), "blank space is left as it is");
+        let less = less.stretched(more.size().1);
+        assert_eq!((less.size().1, less.bottom_row(), tops(&less.items)), (144, 114, vec![114, 7]));
     }
 
     #[test]

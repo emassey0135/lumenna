@@ -2987,6 +2987,7 @@ mod unknown_fields {
             paired_at: now,
             last_seen: now,
             schema,
+            accounts: Vec::new(),
         };
         let task = |notes: &str| Task { notes: notes.to_owned(), ..Task::new(Project::inbox().id, "essay", OrderKey::middle()) };
         let by_word = |docs: &Documents, task: &Task| {
@@ -3072,6 +3073,7 @@ mod unknown_fields {
             paired_at: lumenna_core::time::now(),
             last_seen: lumenna_core::time::now(),
             schema: 1,
+            accounts: Vec::new(),
         };
         // Written as a map, as before the device list was inline, with a field from elsewhere.
         let devices = docs.devices();

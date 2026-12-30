@@ -83,16 +83,16 @@ fun appSettings(core: Core): List<SettingView> {
 }
 
 /**
- * One of the core's pages of settings (Planning, Backups, General, About), as the phone shows it:
+ * One of the core's pages of settings (Planning, Backups, Accounts, About), as the phone shows it:
  * each setting's name, options and what it does are the core's; applying it is the app's.
  * Backups' Back Up Now is into this watch's backups, beside the others; restoring one is the
  * phone's, which can pick a file.
  */
 @Composable
 fun SettingsPageScreen(core: Core, id: String) {
-    val page = SettingsPages.of(id)
     val all = appSettings(core)
     val view by core.app.view.collectAsState()
+    val page = view?.settings?.pages.orEmpty().firstOrNull { it.id == id } ?: SettingsPages.of(id)
     WearList {
         item { Heading(page?.title.orEmpty()) }
         all.on(page).filter { it.setting.kind != SettingKind.FOLDER }.forEach { setting(core, it) }
@@ -102,10 +102,9 @@ fun SettingsPageScreen(core: Core, id: String) {
         // What the page has to read (About's name, version, website…), the core's words, a line each.
         page?.lines.orEmpty().forEach { line -> item { Text(line, modifier = Modifier.fillMaxWidth()) } }
         page?.caption?.takeIf { it.isNotEmpty() }?.let { item { Text(it) } }
-        if (id != "backups") return@WearList
-        // What is done to the store as a whole, the core's (Erase everything deleted), beside the
-        // backups it takes with it: a watch is a peer, its store whole. The app asks its question.
-        view?.settings?.offered.orEmpty().forEach { action ->
+        // What is done from it, the core's (Erase everything deleted, what each account offers): a
+        // watch is a peer, its store whole. The app asks its question.
+        page?.offered.orEmpty().forEach { action ->
             item {
                 Button(
                     onClick = { core.app.send(ShellEvent.ActOn(ActingOn.Settings, action)) },
@@ -120,7 +119,7 @@ fun SettingsPageScreen(core: Core, id: String) {
             }
         }
         // What they take, the core's words, as every app says it.
-        view?.settings?.offeredCaption?.takeIf { it.isNotEmpty() }?.let { caption -> item { Text(caption) } }
+        page?.offeredCaption?.takeIf { it.isNotEmpty() }?.let { caption -> item { Text(caption) } }
     }
 }
 

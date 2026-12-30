@@ -139,7 +139,7 @@ pub struct Lumenna {
     /// What gives the key accounts are sealed with, where the app's own language keeps it
     /// ([`keep_accounts_with`](Self::keep_accounts_with)).
     #[cfg(feature = "sync")]
-    accounts_key: Mutex<Option<accounts::Given>>,
+    accounts_key: Arc<Mutex<Option<accounts::Given>>>,
 }
 
 impl Lumenna {
@@ -240,7 +240,7 @@ impl Lumenna {
         // A device that took a new build says so in the device list, for the others to see.
         // Failing to is no reason not to open.
         #[cfg(feature = "sync")]
-        let _ = lumenna.note_own_version();
+        let _ = lumenna.note_own_version().and_then(|()| lumenna.note_own_accounts());
         Ok(lumenna)
     }
 
@@ -255,7 +255,7 @@ impl Lumenna {
             merged: std::sync::atomic::AtomicBool::new(false),
             generation_seen: Mutex::new(None),
             #[cfg(feature = "sync")]
-            accounts_key: Mutex::new(None),
+            accounts_key: Arc::default(),
         }
     }
 
@@ -264,7 +264,7 @@ impl Lumenna {
     /// recorded in the store once done.
     #[cfg(feature = "sync")]
     fn beside(&self) -> Self {
-        Self::over(self.shared(), self.directory.clone())
+        Self { accounts_key: Arc::clone(&self.accounts_key), ..Self::over(self.shared(), self.directory.clone()) }
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync
