@@ -946,9 +946,11 @@ mod tests {
     use super::*;
 
     /// A file of the repository's, from the workspace's root.
+    /// A file of the repository, its lines ended as they are committed: Git on Windows checks them
+    /// out with a carriage return each.
     fn repo_file(path: &str) -> String {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        std::fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+        std::fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}")).replace("\r\n", "\n")
     }
 
     /// Whether `file` has a line that is `line` once trimmed.
