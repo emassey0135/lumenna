@@ -232,6 +232,7 @@ impl Lumenna {
     /// If there is no such account or device, or it is this one.
     pub fn hand_over_account(&self, id: &str, device: &str) -> Result<Change> {
         let account = super::entry(&self.store(), id)?.account;
+        let id = account.id.clone();
         let device = self.find_device(device)?;
         let name = called(&account.service, &account.name);
         if device.node_id == crate::sync::this_node(&self.shared())? {
@@ -240,7 +241,10 @@ impl Lumenna {
         if device.accounts.contains(&name) {
             return Ok(Change::unchanged(format!("{} has {name} already", device.name)));
         }
-        self.store().set_local_value(&handing(id, &device.node_id.to_string()), b"")?;
+        if self.handing()?.contains(&(id.clone(), device.node_id)) {
+            return Ok(Change::unchanged(format!("{name} is already to be handed to {}, as soon as both devices are awake with Lumenna open", device.name)));
+        }
+        self.store().set_local_value(&handing(&id, &device.node_id.to_string()), b"")?;
         Ok(Change::local(format!("{name} is handed to {} as soon as both devices are awake with Lumenna open", device.name)))
     }
 
@@ -299,8 +303,11 @@ pub(crate) async fn follow_handing(node: &Node, lumenna: &std::sync::Arc<Lumenna
 
 /// Whether the account and device `to` need no more doing: it was taken, or there is nothing to hand.
 async fn hand(node: &Node, lumenna: &std::sync::Arc<Lumenna>, (account, device): &(String, NodeId)) -> bool {
-    if !lumenna.accounts().is_ok_and(|accounts| accounts.iter().any(|held| held.id == *account)) {
-        return true;
+    // Gone meanwhile, there is nothing to hand; not read, it is looked for again.
+    match lumenna.accounts() {
+        Ok(accounts) if accounts.iter().any(|held| held.id == *account) => {}
+        Ok(_) => return true,
+        Err(_) => return false,
     }
     let id = account.clone();
     let opening = std::sync::Arc::clone(lumenna);

@@ -1090,6 +1090,7 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     let Question::Text { label, hint, yes, .. } = &asking.question else { panic!("{:?}", asking.question) };
     assert_eq!((label.as_str(), yes.as_str()), ("API token", "Import"));
     assert!(hint.contains("Integrations"), "{hint}");
+    assert_eq!((asking.secret, &asking.typed), (true, &None));
 
     let shell = app.send(Event::Answer(Answer::Text { text: "wrong".to_owned() }));
     assert_eq!(said(&shell), ["Asking Todoist for your tasks"]);
@@ -1100,6 +1101,8 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     app.answer_network(*id, NetworkAnswer::Acted(Box::new(Err("Todoist did not take that token".to_owned()))));
     let asking = app.view().asking.expect("refused, it stays");
     assert_eq!(asking.refusal.as_deref(), Some("Todoist did not take that token"));
+    assert!(asking.secret, "a shell hides what is typed");
+    assert_eq!(asking.typed, None, "a token is kept nowhere but sealed");
 
     app.send(Event::Answer(Answer::Text { text: "right".to_owned() }));
     let asked = app.network();

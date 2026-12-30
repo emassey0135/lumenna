@@ -370,7 +370,7 @@ impl Window {
             return;
         }
         // The button pressed may be one that goes: focus stays among them.
-        let within = self.window.focus().is_some_and(|focus| focus.is_ancestor(area));
+        let within = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(area));
         while let Some(child) = area.first_child() {
             area.remove(&child);
         }

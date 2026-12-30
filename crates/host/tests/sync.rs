@@ -525,6 +525,9 @@ fn an_account_is_handed_to_a_paired_device_once_both_are_awake_and_each_says_whi
     let phone = offered.choices.iter().find(|choice| choice.title == "phone").expect("to the phone");
     let said = a.act(share.clone(), lumenna_host::Answer::Picked { id: phone.id.clone(), length: None }).unwrap();
     assert_eq!(said.announcement, "Todoist (kim@example.com) is handed to phone as soon as both devices are awake with Lumenna open");
+    let again = a.act(share.clone(), lumenna_host::Answer::Picked { id: phone.id.clone(), length: None }).unwrap();
+    assert!(!again.changed, "one chosen again waits as it did");
+    assert_eq!(again.announcement, "Todoist (kim@example.com) is already to be handed to phone, as soon as both devices are awake with Lumenna open");
     assert_eq!(a.account_list().unwrap().accounts[0].waiting, ["phone"]);
     assert!(b.accounts().unwrap().is_empty());
 

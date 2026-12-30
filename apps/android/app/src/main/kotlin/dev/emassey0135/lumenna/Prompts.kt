@@ -42,7 +42,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
@@ -72,10 +74,13 @@ fun AskText(
     /** Why the last answer was refused, and how many refusals there have been, so each is said. */
     refusal: String? = null,
     refusals: UInt = 1u,
+    /** Whether it is a secret: hidden as it is typed, and never saved with the screens. */
+    secret: Boolean = false,
     dismiss: () -> Unit,
     done: (String) -> Unit,
 ) {
-    var text by rememberSaveable(question.toInt(), stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val starting = { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    var text by if (secret) remember(question) { starting() } else rememberSaveable(question.toInt(), stateSaver = TextFieldValue.Saver) { starting() }
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -103,9 +108,14 @@ fun AskText(
                 supportingText = hint?.let { { Text(it) } },
                 isError = refusal != null,
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = if (number) KeyboardType.Number else KeyboardType.Text,
+                    keyboardType = when {
+                        secret -> KeyboardType.Password
+                        number -> KeyboardType.Number
+                        else -> KeyboardType.Text
+                    },
                     imeAction = ImeAction.Done,
                 ),
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardActions = KeyboardActions(onDone = { done(text.text) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).refused(refusal),
             )

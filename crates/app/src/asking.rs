@@ -77,6 +77,11 @@ impl Open {
         Self { purpose, choices: None, refusal: None, picked: None, answered: None, writing: None, number: 0, typed: None }
     }
 
+    /// Whether the line it asks for is a secret.
+    pub(crate) fn asks_a_secret(&self) -> bool {
+        self.action().is_some_and(lumenna_records::accounts::asks_a_secret)
+    }
+
     /// The action asking, if it is one.
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
@@ -346,7 +351,7 @@ impl Lumenna {
     pub(crate) fn answer(&self, answer: Answer, model: &mut Screen) -> Command<Effect, Event> {
         let Some(open) = &mut model.open else { return Command::done() };
         if let Answer::Text { text } = &answer {
-            open.typed = Some(text.clone());
+            open.typed = (!open.asks_a_secret()).then(|| text.clone());
         }
         // What was wrong with the last answer is gone with a new one: a refusal from here on is
         // this answer's, so a shell asks again only when it comes.

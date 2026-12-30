@@ -15,7 +15,7 @@ use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL, ES_PASSWORD, IDCANCEL, IDOK, LB_ADDSTRING, LB_GETCURSEL,
     LB_SETCURSEL, LB_SETITEMHEIGHT, LBN_DBLCLK, LBS_HASSTRINGS, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LBS_OWNERDRAWFIXED,
     MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, WM_DRAWITEM, WM_GETFONT,
     WS_BORDER, WS_TABSTOP, WS_VSCROLL,
@@ -57,7 +57,8 @@ impl Dialog for AskText<'_> {
             template = template.item(Class::Static, self.message, u16::MAX, SS_NOPREFIX.0, 7, 7, 246, message - 6);
         }
         template = template.item(Class::Static, self.label, u16::MAX, 0, 7, top, 246, 9);
-        let field = (ES_AUTOHSCROLL as u32) | WS_BORDER.0 | WS_TABSTOP.0;
+        let hidden = if self.takes.secret { ES_PASSWORD as u32 } else { 0 };
+        let field = (ES_AUTOHSCROLL as u32) | hidden | WS_BORDER.0 | WS_TABSTOP.0;
         // A day has the system's calendar beside it, after it in tab order, to fill it.
         template = match self.takes.day {
             Some(_) => template
@@ -115,6 +116,8 @@ pub struct Takes<'a> {
     pub day: Option<&'a str>,
     /// A language the core completes, offered on Down or Ctrl+Space as quick add's is.
     pub syntax: Option<Syntax>,
+    /// A secret, hidden as it is typed.
+    pub secret: bool,
 }
 
 /// Asks for a line of text. `label` names the field, with `&` before its mnemonic; `message`,

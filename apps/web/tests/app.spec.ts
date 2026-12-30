@@ -39,6 +39,22 @@ test("a second tab says the store is open in the first, and opens it once the fi
   await expect(second.getByRole("alert")).toHaveCount(0);
 });
 
+test("the accounts page says what this browser signs in with, and hides a token as it is typed", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Accounts" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("This device signs in with nothing.");
+  await page.getByRole("button", { name: "Import from Todoist" }).click();
+  const asked = page.getByRole("dialog", { name: "Import from Todoist" });
+  const token = asked.getByLabel("API token");
+  await expect(token).toBeFocused();
+  await expect(token).toHaveAttribute("type", "password");
+  await expect(token).toHaveAccessibleDescription(/Integrations/);
+  await page.keyboard.press("Escape");
+  await expect(asked).toBeHidden();
+  await expect(page.getByRole("tab", { name: "Accounts" })).toBeVisible();
+});
+
 test("the key a browser's accounts are sealed with is kept wrapped, and the same after a reload", async ({ page }) => {
   await open(page);
   const kept = () =>

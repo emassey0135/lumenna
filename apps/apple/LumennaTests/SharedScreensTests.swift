@@ -26,7 +26,7 @@ final class SharedScreensTests: XCTestCase {
     private final class Asker: QuestionAsking {
         var asked: [(title: String, initial: String, problem: String?, day: String?, answer: (String?) -> Void)] = []
 
-        func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
+        func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void) {
             asked.append((title, initial, problem, day, answered))
         }
 

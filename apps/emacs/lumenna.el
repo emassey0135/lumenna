@@ -876,14 +876,17 @@ line in the filter language (`:syntax') completes as the list's filter does."
          (prompt (lumenna--prompt refusal (lumenna--question-title question) (plist-get question :hint)
                                   (plist-get question :label)))
          (initial (if refusal lumenna--typed (plist-get question :initial))))
-    (setq lumenna--typed
-          (cond (syntax
-                 (lumenna-read-line prompt syntax initial
-                                    (if (equal syntax "filter") 'lumenna-filter-history 'lumenna-add-history)))
-                ;; Not the action's own question: how long a pick is meant to take.
-                ((not (equal question (plist-get action :question)))
-                 (read-from-minibuffer prompt initial))
-                (t (read-string prompt initial))))))
+    (if (eq (plist-get asking :secret) t)
+        ;; Hidden, and kept neither for asking again nor in the minibuffer's history.
+        (read-passwd prompt)
+      (setq lumenna--typed
+            (cond (syntax
+                   (lumenna-read-line prompt syntax initial
+                                      (if (equal syntax "filter") 'lumenna-filter-history 'lumenna-add-history)))
+                  ;; Not the action's own question: how long a pick is meant to take.
+                  ((not (equal question (plist-get action :question)))
+                   (read-from-minibuffer prompt initial))
+                  (t (read-string prompt initial)))))))
 
 (defun lumenna--ask-pick (asking)
   "Pick one of what ASKING offers: Put in a Block's ends in Another Day, the app's."

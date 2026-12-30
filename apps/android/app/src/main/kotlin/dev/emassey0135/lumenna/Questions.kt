@@ -58,6 +58,7 @@ fun AppQuestions(core: Core, form: (Action) -> Unit) {
                 day = asking.day,
                 // One in the filter language completes, as the filter does.
                 completing = asking.syntax?.let { core to it },
+                secret = asking.secret,
                 dismiss = cancel,
             ) { text -> answer(Answer.Text(text)) }
             // What a pick offers comes with the question, once the app has worked it out.

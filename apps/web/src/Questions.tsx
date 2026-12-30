@@ -113,6 +113,7 @@ export function Questions(props: { asking: ShownAsking | null; form: (action: Ac
           refusal={asking.refusal ?? undefined}
           day={asking.day}
           syntax={asking.syntax}
+          secret={asking.secret}
           cancel={cancel}
         />
       ) : (
@@ -133,6 +134,8 @@ function TextQuestion(props: {
   day?: string | null;
   /** When the answer is in the filter language, which completes. */
   syntax?: Syntax | null;
+  /** When the answer is a secret, hidden as it is typed. */
+  secret: boolean;
   cancel: () => void;
 }) {
   const [text, setText] = useState(props.initial);
@@ -161,6 +164,8 @@ function TextQuestion(props: {
             onChange={setText}
             isInvalid={props.refusal !== undefined}
             validationBehavior="aria"
+            type={props.secret ? "password" : "text"}
+            autoComplete="off"
             autoFocus
           >
             <Label>{props.label}</Label>

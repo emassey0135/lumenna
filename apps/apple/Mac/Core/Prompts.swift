@@ -75,13 +75,13 @@ extension NSWindow {
         }
     }
 
-    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
+    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = [problem, hint.isEmpty ? nil : hint].compactMap { $0 }.joined(separator: "\n\n")
         // A line in the filter language completes, on Down, as the filter and quick add do.
         let core = AppDelegate.shared?.core
-        let field: NSTextField = syntax.flatMap { syntax in core.map { CompletingField(core: $0, syntax: syntax, name: label) } } ?? NSTextField()
+        let field: NSTextField = syntax.flatMap { syntax in core.map { CompletingField(core: $0, syntax: syntax, name: label) } } ?? (secret ? NSSecureTextField() : NSTextField())
         field.stringValue = initial
         field.placeholderString = label
         field.setAccessibilityLabel(label)
@@ -177,8 +177,8 @@ final class FrontAsker: QuestionAsking {
         if !ask({ $0.confirm(title: title, message: message, yes: yes, destructive: destructive, answered: answered) }) { answered(false) }
     }
 
-    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
-        if !ask({ $0.text(title: title, label: label, initial: initial, hint: hint, problem: problem, yes: yes, syntax: syntax, day: day, answered: answered) }) { answered(nil) }
+    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void) {
+        if !ask({ $0.text(title: title, label: label, initial: initial, hint: hint, problem: problem, yes: yes, syntax: syntax, day: day, secret: secret, answered: answered) }) { answered(nil) }
     }
 
     func pick(title: String, offered: [Offered], yes: String, answered: @escaping (Picked) -> Void) {

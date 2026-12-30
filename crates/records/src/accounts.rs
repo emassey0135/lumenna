@@ -283,6 +283,12 @@ pub fn needs_network(action: &Action) -> bool {
     (action.subject, action.kind) == (Subject::Account, ActionKind::ImportFrom)
 }
 
+/// Whether the line `action` asks for is a secret, such as a service's token.
+#[must_use]
+pub fn asks_a_secret(action: &Action) -> bool {
+    needs_network(action) && matches!(action.question, Question::Text { .. })
+}
+
 /// What is said as `action`, one that [`needs_network`], begins: a service can take a while to answer.
 #[must_use]
 pub fn asking(action: &Action) -> String {

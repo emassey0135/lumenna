@@ -84,9 +84,14 @@ fn ask(app: &Rc<App>, open: Asking, worded: Vec<String>) {
             // A question that asks for a day has GTK's calendar beneath its line.
             let day = open.day.clone();
             let filter = open.syntax == Some(lumenna_records::Syntax::Filter);
+            let secret = open.secret;
             asking(app, async move |app: Rc<App>| {
                 if let Some(refusal) = refusal {
                     prompts::tell(&window, &refusal).await;
+                }
+                if secret {
+                    let text = prompts::ask_secret(&window, &title, &label, &hint, &yes).await;
+                    return answer(&app, number, text.map(|text| Answer::Text { text }));
                 }
                 let text = prompts::ask(&window, &title, &label, &hint, &start, &yes, match (&day, filter) {
                     (Some(day), _) => prompts::Line::Day(day),

@@ -125,7 +125,7 @@ extension PhoneAsker: QuestionAsking {
         ask(in: alert) { answered(false) }
     }
 
-    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
+    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void) {
         // A day (Go to Day, Another Day): the line, and the system's calendar beside it. Asked
         // again after a refusal, the sheet still up says why, the typing kept.
         if let day {
@@ -155,7 +155,8 @@ extension PhoneAsker: QuestionAsking {
             field.text = initial
             field.placeholder = label
             field.accessibilityLabel = label
-            field.autocapitalizationType = .sentences
+            field.autocapitalizationType = secret ? .none : .sentences
+            field.isSecureTextEntry = secret
             field.clearButtonMode = .whileEditing
         }
         alert.addAction(UIAlertAction(title: Wording.cancel, style: .cancel) { _ in answered(nil) })

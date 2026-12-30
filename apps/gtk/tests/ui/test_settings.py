@@ -246,6 +246,27 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(said and said[0].startswith("Erased 1 task and the history of everything deleted"), said)
         self.assertNotIn("Buy milk", self.session.lum("task", "list", "deleted"))
 
+    def test_the_accounts_page_says_what_this_device_signs_in_with_and_asks_for_a_token_hidden_as_it_is_typed(self):
+        tabs = [tab.get_name() for tab in self.session.find_all("page tab")]
+        self.page(tabs.index("Accounts"))
+        self.assertEqual(self.session.focus(), "[page tab] 'Accounts' selected")
+        self.session.tab_to("Import from Todoist…")
+        said = [Atspi.Text.get_text(label, 0, -1) for label in self.session.find_all_in_front("label")]
+        self.assertIn("This device signs in with nothing.", said)
+        self.session.press("Return")
+        self.session.wait_for_window("Import from Todoist")
+        self.assertEqual(self.session.focus(), "[password text] 'API token'")
+        described = [
+            Atspi.Text.get_text(relation.get_target(at), 0, -1)
+            for relation in self.session.focused().get_relation_set()
+            if relation.get_relation_type() == Atspi.RelationType.DESCRIBED_BY
+            for at in range(relation.get_n_targets())
+        ]
+        self.assertTrue(described and "Integrations" in described[0], f"where to find one, as what describes it: {described}")
+        self.session.press("Escape")
+        self.session.wait_for_window("Settings")
+        self.assertEqual(self.session.focus(), "[button] 'Import from Todoist…'")
+
     def test_escape_closes_settings(self):
         self.session.press("Escape")
         self.session.wait_for_window("Today – Lumenna")

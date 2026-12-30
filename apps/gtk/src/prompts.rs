@@ -323,11 +323,7 @@ pub async fn ask(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.append(&label_for(label, &entry));
     content.append(&entry);
-    if !message.is_empty() {
-        let note = gtk::Label::builder().label(&message).wrap(true).xalign(0.0).build();
-        entry.update_relation(&[gtk::accessible::Relation::DescribedBy(&[note.upcast_ref()])]);
-        content.append(&note);
-    }
+    describe(&content, &entry, &message);
     if let Line::Day(day) = line {
         content.append(&crate::pickers::calendar(&entry, Some(day)));
     }
@@ -335,6 +331,29 @@ pub async fn ask(
     let answer = open(parent, title, content.upcast_ref(), move || Some(field.text().to_string()), yes);
     focus_on(&entry);
     answer.await.ok().flatten()
+}
+
+/// Asks for a secret, as [`ask`] does a line: hidden as it is typed, in GTK's own field for one.
+pub async fn ask_secret(parent: &impl IsA<gtk::Window>, title: &str, label: &str, message: &str, yes: &str) -> Option<String> {
+    let entry = gtk::PasswordEntry::builder().activates_default(true).show_peek_icon(true).build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.append(&label_for(label, &entry));
+    content.append(&entry);
+    describe(&content, &entry, message);
+    let field = entry.clone();
+    let answer = open(parent, title, content.upcast_ref(), move || Some(field.text().to_string()), yes);
+    focus_on(&entry);
+    answer.await.ok().flatten()
+}
+
+/// Puts `message`, where there is one, under `field` in `content`, as what describes it.
+fn describe(content: &gtk::Box, field: &impl IsA<gtk::Accessible>, message: &str) {
+    if message.is_empty() {
+        return;
+    }
+    let note = gtk::Label::builder().label(message).wrap(true).xalign(0.0).build();
+    field.update_relation(&[gtk::accessible::Relation::DescribedBy(&[note.upcast_ref()])]);
+    content.append(&note);
 }
 
 /// Asks for one of `options`, each a line, how deep it sits, why it is offered (its

@@ -636,6 +636,10 @@ directly (8805659 is the last commit before the move). How the app works inside 
   how long, the usual lengths in words (`lengths`): a shell neither waits for the app to be still
   before asking nor keeps the text itself. A question open is never `Question::Immediate`: an
   action that asks nothing runs as it is handed back, so no shell answers one Yes itself.
+- **A question says when its answer is a secret** (`Asking::secret`, a service's token): a shell hides
+  it as it is typed, as its platform hides a password, and keeps it in no history and no saved state;
+  the app keeps no `typed` of one, so asked again it starts empty. A braille device shows it, since
+  only its person reads the cells.
 - **A list's first row is in hand as soon as it opens**, so the details show it.
 - **The view says when focus is the app's to move** (`ViewModel::landing`, a count): it moves
   when a turn wrote or moved the row in hand, and never for `Event::Focus`, the person's own

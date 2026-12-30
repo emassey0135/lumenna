@@ -107,7 +107,7 @@ extension WatchAsker: QuestionAsking {
         ask(ChoicePrompt(title: title, message: message, cancel: true, choices: [(yes, { reply(true) })]), gone: { reply(false) })
     }
 
-    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void) {
+    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void) {
         let reply = Once(answered)
         // A day (Go to Day, Another Day): the line and the watch's own picker. Asked again after
         // a refusal, the sheet still up says why, the typing kept.

@@ -31,7 +31,7 @@ protocol QuestionAsking: AnyObject {
     /// the last answer. Nil is cancelled. With `day` (ISO), it asks for a day (Go to Day, Another
     /// Day): the platform's calendar beside the line, open on that day, a day chosen there
     /// answered as its ISO date when nothing is typed.
-    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, answered: @escaping (String?) -> Void)
+    func text(title: String, label: String, initial: String, hint: String, problem: String?, yes: String, syntax: LumennaApp.Syntax?, day: String?, secret: Bool, answered: @escaping (String?) -> Void)
     /// One of `offered`: Put in a Block's ends in the app's Another Day, which asks the day next.
     func pick(title: String, offered: [Offered], yes: String, answered: @escaping (Picked) -> Void)
     /// One of a few answers, each its own button. Nil is cancelled.
@@ -143,7 +143,7 @@ final class AppQuestions {
             // Asked again after a refusal: with what was typed, and why it was refused.
             asker.text(
                 title: title, label: label, initial: open.typed ?? initial, hint: hint, problem: open.refusal, yes: yes,
-                syntax: open.syntax, day: open.day
+                syntax: open.syntax, day: open.day, secret: open.secret
             ) { text in
                 if let text { answer(.text(text: text)) } else { cancel() }
             }

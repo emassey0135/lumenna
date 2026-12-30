@@ -518,8 +518,8 @@ identifier of its own."
     (forward-line 1)
     (should (equal (lumenna-test--line) "Import from Todoist"))
     (let (asked)
-      (cl-letf (((symbol-function 'read-string) (lambda (prompt &rest _) (setq asked prompt) (signal 'quit nil)))
-                ((symbol-function 'read-from-minibuffer) (lambda (prompt &rest _) (setq asked prompt) (signal 'quit nil))))
+      ;; Hidden as it is typed, as a password is.
+      (cl-letf (((symbol-function 'read-passwd) (lambda (prompt &rest _) (setq asked prompt) (signal 'quit nil))))
         (condition-case nil (lumenna-activate) (quit nil)))
       (should (string-match-p "API token" asked)))
     (lumenna-test--goto "Import from Todoist")

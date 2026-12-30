@@ -174,13 +174,19 @@ pub struct Asking {
     /// the question still open, its refusal shown in it. A shell need not wait for the app to be
     /// still before asking, nor keep what was typed.
     pub number: u32,
-    /// The line last typed in answer: where a field starts once its answer is refused.
+    /// The line last typed in answer: where a field starts once its answer is refused. None for a
+    /// `secret` one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
     /// When it asks how long (a pick's length, Planned Length, Log Time): the usual lengths, each
     /// its answer and words, for a shell that offers a short list (a watch) beside the line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lengths: Vec<Choice>,
+    /// Whether the answer is a secret, a service's token: a shell hides it as it is typed, as its
+    /// platform hides a password, and keeps it nowhere (no history, no state saved). Not hidden on
+    /// a braille device, whose cells only the person reads, and which is how they check it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 /// The rows a place lists under `query`: tasks, or the block series; `None` for the day.
@@ -476,6 +482,7 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
         number: open.number,
         typed: open.typed.clone(),
         lengths,
+        secret: open.asks_a_secret(),
     }
 }
 

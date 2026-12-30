@@ -39,7 +39,7 @@ pub fn ask(app: &App) {
         Question::Text { initial, .. } => {
             // Refused, the line starts as it was typed, the app's to keep.
             let start = asking.typed.clone().filter(|_| asking.refusal.is_some()).unwrap_or_else(|| initial.clone());
-            let text = actions::ask(owner, &asking.question, &start, prompts::Takes { day: asking.day.as_deref(), syntax: asking.syntax });
+            let text = actions::ask(owner, &asking.question, &start, prompts::Takes { day: asking.day.as_deref(), syntax: asking.syntax, secret: asking.secret });
             text.map(|text| Answer::Text { text })
         }
         Question::Pick { title, yes, .. } => {
