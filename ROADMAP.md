@@ -37,14 +37,14 @@ the Apple apps meanwhile.
 
 Done, but for what needs files or accounts of other companies' apps:
 
-- **Check the importers against files the apps themselves made** (`crates/import`), which were
-  written from what is published of each: Todoist's CSV backup (its files' names, what a phrase of a
-  repeat looks like in it) and its API against a real account, OmniFocus' CSV (what its rows call a
-  folder, a project's status, a repeat); TickTick's (a checklist's marks, the last day of several);
-  Google Takeout's `Tasks.json` (its folder's name in another language, when a task in the calendar
-  is); Taskwarrior's `task export` with a repeating task part done; and VantagePM's, whose header
-  nobody has published: its columns match only where they have a usual name, and are asked about
-  otherwise.
+- **Check the importers against files the apps themselves made** (`crates/import`). On 2026-12-30 they
+  were held to what is published of each: Todoist's own table of its columns and its API's reference,
+  todo.txt's rules, Taskwarrior's description of its JSON, VantagePM's own export code, and samples other
+  importers test with for Todoist, TickTick, OmniFocus and Google Takeout, none of which describes its
+  file. Still to see in a real one: Todoist's backup (a repeat in another language, a reminder's
+  columns) and its API with a real account; OmniFocus' since 4.7, with a planned date; TickTick's (a
+  checklist's marks, the last day of several); a Google Takeout with a repeating task, stopped and
+  not; and Taskwarrior's with a repeating task part done.
 - **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with Microsoft's
   sign-in (6). **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
   would read another app's private data; revisit if Cultured Code ships one.

@@ -387,8 +387,7 @@ fn google_takeout_s_lists_are_projects_with_their_tasks_in_order() {
         ]
     );
     assert_eq!(placed.projects.iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["My Tasks", "Work", "Empty"]);
-    assert_eq!((placed.blank, &found.odd), (1, &BTreeMap::from([(Odd::Deleted, 1)])));
-    assert!(found.system.leaves_out().unwrap().contains("repeats"));
+    assert_eq!((placed.blank, &found.odd), (1, &BTreeMap::from([(Odd::Deleted, 1), (Odd::RepeatUnsaid, 1)])));
 }
 
 #[test]
@@ -422,6 +421,112 @@ fn what_google_says_of_a_time_is_kept_or_said() {
     ] {
         assert_eq!(imported("Tasks.json", task(rest).as_bytes()), [format!("Work: Call | {line}")]);
     }
+}
+
+/// A list of Google's, its `recurrences` and `items` as given.
+fn google_list(recurrences: &str, items: &str) -> String {
+    format!(r#"{{"kind":"tasks#taskLists","items":[{{"kind":"tasks#tasks","id":"L1","title":"Work","recurrences":[{recurrences}],"items":[{items}]}}]}}"#)
+}
+
+/// One task of it, standing in the calendar at `start`.
+fn google_task(id: &str, start: &str, more: &str) -> String {
+    format!(r#"{{"kind":"tasks#task","id":"{id}","title":"{id}","status":"needsAction","scheduled_time":[{{"current":true,"start":"{start}"}}]{more}}}"#)
+}
+
+#[test]
+fn a_day_in_google_s_calendar_is_midnight_where_the_person_is_or_in_older_files_in_utc() {
+    let of = |starts: &[&str]| {
+        let items: Vec<String> = starts.iter().enumerate().map(|(at, start)| google_task(&format!("T{at}"), start, "")).collect();
+        imported("Tasks.json", google_list("", &items.join(",")).as_bytes())
+    };
+    // Seven in the evening is midnight in UTC.
+    assert_eq!(of(&["2027-01-15T05:00:00Z", "2027-01-16T05:00:00Z", "2027-01-16T00:00:00Z"]), ["Work: T0 | due 2027-01-15", "Work: T1 | due 2027-01-16", "Work: T2 | due 2027-01-15 19:00"]);
+    assert_eq!(of(&["2027-01-15T00:00:00Z", "2027-01-15T14:00:00Z"]), ["Work: T0 | due 2027-01-15", "Work: T1 | due 2027-01-15 09:00"]);
+}
+
+#[test]
+fn a_repeating_task_of_google_s_is_one_task_and_the_times_it_was_done_are_its_completions() {
+    let of = |id: &str| format!(r#","task_recurrence_id":"{id}""#);
+    let done = |id: &str, on: &str| format!(r#"{},"status":"completed","completed":"{on}T20:00:00Z""#, of(id));
+    let every = |id: &str, interval: &str, more: &str| format!(r#"{{"id":"{id}","title":"{id}","schedule":{{"first_instance_date":"2026-12-01T00:00:00Z","interval":{interval}}}{more}}}"#);
+    let recurrences = [
+        every("two", r#"{"interval_multiplier":2,"weekly":{"day_of_week":["MONDAY","FRIDAY"]}}"#, ""),
+        every("ahead", r#"{"interval_multiplier":1,"monthly":{"monthly_day_of_week":{"week_number":1,"day_of_week":"SATURDAY"}}}"#, ""),
+        every("stopped", r#"{"interval_multiplier":1,"daily":{}}"#, r#","stopped":true"#),
+        every("strange", r#"{"interval_multiplier":1,"hourly":{}}"#, ""),
+        every("undated", r#"{"interval_multiplier":"1","monthly":{"day_of_month":9}}"#, ""),
+    ];
+    let items = [
+        google_task("A2", "2027-01-04T05:00:00Z", &of("two")),
+        google_task("A1", "2026-12-25T05:00:00Z", &done("two", "2026-12-25")),
+        google_task("A0", "2026-12-21T05:00:00Z", &format!(r#"{},"visibility":"PAST_HIDDEN""#, of("two"))),
+        google_task("Child", "2027-01-04T05:00:00Z", r#","parent":"A2""#),
+        google_task("B1", "2026-12-05T05:00:00Z", &done("ahead", "2026-12-05")),
+        google_task("C1", "2026-12-05T05:00:00Z", &done("stopped", "2026-12-05")),
+        google_task("D1", "2027-01-05T05:00:00Z", &of("strange")),
+        format!(r#"{{"id":"E1","title":"E1","status":"needsAction"{}}}"#, of("undated")),
+    ];
+    let found = found("Tasks.json", google_list(&recurrences.join(","), &items.join(",")).as_bytes());
+    let placed = placed(&found, &empty());
+    assert_eq!(
+        lines(&with(empty(), &placed)),
+        [
+            "Work: A2 | due 2027-01-04 FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2",
+            "Work/A2: Child | due 2027-01-04",
+            "Work: B1 | due 2027-01-02 FREQ=MONTHLY;BYDAY=1SA",
+            "Work: C1 | due 2026-12-05 | done",
+            "Work: D1 | due 2027-01-05 | Repeats={\"first_instance_date\":\"2026-12-01T00:00:00Z\",\"interval\":{\"hourly\":{},\"interval_multiplier\":1}}",
+            "Work: E1 | due 2027-01-09 FREQ=MONTHLY;BYMONTHDAY=9",
+        ]
+    );
+    let rounds: Vec<_> = placed.completions.iter().map(|done| done.occurrence_date.map(|day| day.to_string())).collect();
+    assert_eq!(rounds, [Some("2026-12-25".to_owned()), Some("2026-12-05".to_owned()), None]);
+    assert_eq!(found.odd, BTreeMap::from([(Odd::Repeat, 1)]));
+    // The next time it falls is the same task still.
+    let later = google_list(&recurrences.join(","), &google_task("A3", "2027-01-08T05:00:00Z", &of("two")));
+    let store = with(empty(), &placed);
+    assert!(super::tests::placed(&super::tests::found("Tasks.json", later.as_bytes()), &store).tasks.is_empty());
+}
+
+#[test]
+fn an_omnifocus_planned_date_is_when_a_task_is_due_and_its_due_date_the_deadline() {
+    let csv = "Task ID,Type,Name,Status,Project,Context,Start Date,Planned Date,Due Date,Completion Date,Duration,Flagged,Notes,Tags\r\n\
+        1,Project,Move,inactive,,,,2027-01-10 05:00:00 +0000,,,,0,,\r\n\
+        1.1,Action,Pack,,Move,,,2027-01-11 14:00:00 +0000,2027-01-14 22:00:00 +0000,,,0,,\r\n\
+        1.2,Action,Label,,Move,,,2027-01-11 05:00:00 +0000,,,,0,,\r\n\
+        1.3,Action,Drive,,Move,,,,2027-01-15 05:00:00 +0000,,,0,,\r\n";
+    let found = found("OmniFocus.csv", csv.as_bytes());
+    assert_eq!(
+        lines(&with(empty(), &placed(&found, &empty()))),
+        ["Move: Pack | due 2027-01-11 09:00 | by 2027-01-14", "Move: Label | due 2027-01-11", "Move: Drive | due 2027-01-15"]
+    );
+    assert_eq!(found.projects[0].custom, [("Planned Date".to_owned(), "2027-01-10".to_owned()), ("Status".to_owned(), "On Hold".to_owned())]);
+    assert_eq!(found.odd, BTreeMap::from([(Odd::DeadlineTime, 1)]));
+}
+
+#[test]
+fn a_vantagepm_csv_asks_nothing_and_takes_no_count_for_what_is_counted() {
+    let csv = "\"ID\",\"Name\",\"Project\",\"Assignee\",\"Priority\",\"Status\",\"Due\",\"Progress\",\"Recurring\",\"Color\",\"Hours\",\"Comments\",\"Dependencies\"\r\n\
+        \"1\",\"Fix contrast\",\"Website\",\"Sam Hill\",\"high\",\"In Progress\",\"2027-01-03\",\"60\",\"none\",\"#E53935\",\"2.5\",\"3\",\"1\"\r\n\
+        \"2\",\"Check\",\"\",\"\",\"low\",\"To Do\",\"2027-01-05\",\"0\",\"weekly\",\"\",\"0\",\"0\",\"0\"\r\n\
+        \"3\",\"Skip link\",\"Website\",\"\",\"medium\",\"Done\",\"2026-12-20\",\"100\",\"none\",\"\",\"0\",\"0\",\"0\"";
+    assert_eq!(found("accesspm-2026-12-29.csv", csv.as_bytes()).system, System::VantagePm);
+    assert_eq!(
+        imported("accesspm-2026-12-29.csv", csv.as_bytes()),
+        [
+            "Website: Fix contrast | p1 | due 2027-01-03 | Assignee=Sam Hill | Hours Worked=2.5 | Progress=60% | Status=In Progress",
+            "Inbox: Check | p3 | due 2027-01-05 FREQ=WEEKLY",
+            "Website: Skip link | p2 | due 2026-12-20 | done",
+        ]
+    );
+}
+
+#[test]
+fn a_reminder_of_todoist_s_backup_is_said_and_a_priority_ticktick_does_not_have_is_kept() {
+    let todoist = "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,DATE,DATE_LANG,REMINDER_TYPE,REMINDER_OFFSET,REMINDER_DATE\ntask,Call,,4,1,2027-01-14 15:00,en,relative,30,\ntask,Write,,4,1,,,,,\n";
+    assert_eq!(found("Work.csv", todoist.as_bytes()).odd, BTreeMap::from([(Odd::Reminder, 1)]));
+    let ticktick = "List Name,Title,Is Check list,Priority,Status\nWork,Call,N,4,0\nWork,Write,N,5,0\n";
+    assert_eq!(imported("TickTick.csv", ticktick.as_bytes()), ["Work: Call | Priority=4", "Work: Write | p1"]);
 }
 
 const TASKWARRIOR: &str = r#"[

@@ -25,6 +25,7 @@ mod todoist;
 mod todoist_api;
 mod todotxt;
 mod values;
+mod vantagepm;
 mod windows_zones;
 mod zip;
 
@@ -169,7 +170,13 @@ fn one(name: &str, bytes: &[u8], clock: &Clock, answers: &[String]) -> Result<Re
     } else if ticktick::is_header(&table.header) {
         ticktick::read(&table, clock)
     } else {
-        match columns::read(name, &table, clock, answers)? {
+        let (system, table, answers) = if vantagepm::is_header(&table.header) {
+            let (table, told) = vantagepm::told(table);
+            (System::VantagePm, table, told)
+        } else {
+            (System::Csv, table, answers.to_vec())
+        };
+        match columns::read(system, name, &table, clock, &answers)? {
             Ok(found) => found,
             Err(asks) => return Ok(Read::Asks(asks)),
         }

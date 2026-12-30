@@ -325,8 +325,9 @@ fn stands(text: &str) -> Stands {
     }
 }
 
-/// Reads `table`, the file `path`, its columns as `answers` say what those its names do not.
-pub(crate) fn read(path: &str, table: &Table, clock: &Clock, answers: &[String]) -> Result<Result<Found, Asks>, Refusal> {
+/// Reads `table`, the file `path` that `system` wrote, its columns as `answers` say what those its names
+/// do not.
+pub(crate) fn read(system: System, path: &str, table: &Table, clock: &Clock, answers: &[String]) -> Result<Result<Found, Asks>, Refusal> {
     let fields = match matched(table, answers)? {
         Ok(fields) => fields,
         Err(asks) => return Ok(Err(asks)),
@@ -340,7 +341,7 @@ pub(crate) fn read(path: &str, table: &Table, clock: &Clock, answers: &[String])
     let of = |row: &[String], field: Field| column(field).map_or(String::new(), |at| row[at].trim().to_owned());
     let four = table.rows.iter().any(|row| above_high(&of(row, Field::Priority)));
 
-    let mut found = Found::new(System::Csv);
+    let mut found = Found::new(system);
     // Where a file names no projects, it is one.
     let whole = (column(Field::Project).is_none() && column(Field::Folder).is_none()).then(|| found.named_project(stem(path))).flatten();
 
@@ -447,7 +448,12 @@ fn when(found: &mut Found, task: &mut FoundTask, text: &impl Fn(Field) -> String
     }
     let deadline = text(Field::Deadline);
     match clock.day(&deadline) {
-        Some((day, _)) => task.deadline = Some(day),
+        Some((day, time)) => {
+            task.deadline = Some(day);
+            if time.is_some() {
+                found.odd(Odd::DeadlineTime);
+            }
+        }
         None => unread(found, task, "Deadline", &deadline),
     }
     let repeat = text(Field::Repeat);

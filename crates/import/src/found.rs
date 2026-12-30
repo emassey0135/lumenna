@@ -24,6 +24,8 @@ pub enum System {
     Taskwarrior,
     /// A todo.txt, of any tool's or Lumenna's own.
     TodoTxt,
+    /// VantagePM's CSV.
+    VantagePm,
     /// A CSV of no known app's, its columns matched by their names or by the person.
     Csv,
 }
@@ -39,6 +41,7 @@ impl System {
             Self::GoogleTasks => Some("Google Tasks"),
             Self::Taskwarrior => Some("Taskwarrior"),
             Self::TodoTxt => Some("todo.txt"),
+            Self::VantagePm => Some("VantagePM"),
             Self::Csv => None,
         }
     }
@@ -49,8 +52,8 @@ impl System {
         match self {
             Self::Todoist => Some("Todoist leaves completed tasks out"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
-            Self::GoogleTasks => Some("Google leaves how a task repeats out of the file"),
-            Self::TickTick | Self::Taskwarrior | Self::TodoTxt | Self::Csv => None,
+            Self::VantagePm => Some("VantagePM leaves descriptions, comments and what a task depends on out of the file"),
+            Self::TickTick | Self::GoogleTasks | Self::Taskwarrior | Self::TodoTxt | Self::Csv => None,
         }
     }
 
@@ -64,6 +67,7 @@ impl System {
             Self::GoogleTasks => "google-tasks",
             Self::Taskwarrior => "taskwarrior",
             Self::TodoTxt => "todotxt",
+            Self::VantagePm => "vantagepm",
             Self::Csv => "csv",
         }
     }
@@ -220,12 +224,16 @@ pub enum Odd {
     Date,
     /// A repeat that does not read, kept in the notes or a field.
     Repeat,
+    /// Not of a task, but of the file: it does not say how what repeats in it does.
+    RepeatUnsaid,
     /// A date with no year.
     NoYear,
     /// Something said of a project or a section, not of a task, too long for a field.
     AboutProject,
     /// A time of day a task starts at.
     StartTime,
+    /// A time of day a deadline is at.
+    DeadlineTime,
     /// A reminder.
     Reminder,
     /// A task deleted there.
@@ -251,9 +259,11 @@ impl Odd {
                 "1 task repeats in a way Lumenna cannot, which it says as it was written",
                 "{} tasks repeat in ways Lumenna cannot, which they say as they were written",
             ),
+            Self::RepeatUnsaid => "Google leaves how a task repeats out of the file".to_owned(),
             Self::NoYear => said("1 date gives no year, and was taken as the next to come", "{} dates give no year, and were taken as the next to come"),
             Self::AboutProject => said("left out 1 note on a project or a section, which has none here", "left out {} notes on projects or sections, which have none here"),
             Self::StartTime => said("1 task starts at a time of day, of which only the day was kept", "{} tasks start at a time of day, of which only the day was kept"),
+            Self::DeadlineTime => said("1 deadline is at a time of day, of which only the day was kept", "{} deadlines are at a time of day, of which only the day was kept"),
             Self::Reminder => said("left out the reminders of 1 task", "left out the reminders of {} tasks"),
             Self::Deleted => said("left out 1 task deleted there", "left out {} tasks deleted there"),
             Self::Waits => said("1 task waits for one that is not in the file, which was left out", "{} tasks wait for others that are not in the file, which were left out"),

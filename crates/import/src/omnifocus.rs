@@ -1,7 +1,8 @@
 //! OmniFocus' CSV: a row for each folder, project and action, which its outline number ("2.1.3") nests.
 //!
 //! The columns are those its users' scripts read; the numbers are where a thing stands in that export,
-//! and so tell nothing apart from one export to the next.
+//! and so tell nothing apart from one export to the next. Since 4.7 a thing has a planned date too: that
+//! is the day it is to be done, and so due here, and what it calls due is then the deadline.
 
 use std::collections::BTreeMap;
 
@@ -28,6 +29,11 @@ fn over(status: &str, completed: &str) -> bool {
     !completed.is_empty() || matches!(status.to_lowercase().as_str(), "completed" | "complete" | "done" | "dropped")
 }
 
+/// What a project's status says that being archived or not does not.
+fn on_hold(status: &str) -> &'static str {
+    if matches!(status.to_lowercase().as_str(), "inactive" | "on hold") { "On Hold" } else { "" }
+}
+
 pub(crate) fn read(table: &Table, clock: &Clock) -> Found {
     let mut found = Found::new(System::OmniFocus);
     let mut known: BTreeMap<String, Is> = BTreeMap::new();
@@ -48,7 +54,7 @@ pub(crate) fn read(table: &Table, clock: &Clock) -> Found {
             let held = &mut found.projects[project];
             held.archived = over(at("Status"), at("Completion Date"));
             let day = |name: &str| clock.day(at(name)).map_or_else(|| at(name).to_owned(), |(date, _)| date.to_string());
-            for (name, text) in [("Start Date", day("Start Date")), ("Due Date", day("Due Date")), ("Tags", labels.join(", ")), ("Notes", at("Notes").to_owned())] {
+            for (name, text) in [("Start Date", day("Start Date")), ("Planned Date", day("Planned Date")), ("Due Date", day("Due Date")), ("Status", on_hold(at("Status")).to_owned()), ("Tags", labels.join(", ")), ("Notes", at("Notes").to_owned())] {
                 lost += usize::from(!held.keep(name, &text));
             }
             for _ in 0..lost {
@@ -80,9 +86,22 @@ pub(crate) fn read(table: &Table, clock: &Clock) -> Found {
             }
             None => unread(&mut found, &mut task, "Start", at("Start Date")),
         }
-        match clock.due(at("Due Date")) {
-            Some((due, _)) => task.due = Some(due),
-            None => unread(&mut found, &mut task, "Due", at("Due Date")),
+        let mut read = |name: &str| {
+            let read = clock.due(at(name)).map(|(due, _)| due);
+            if read.is_none() {
+                unread(&mut found, &mut task, name.trim_end_matches(" Date"), at(name));
+            }
+            read
+        };
+        match (read("Planned Date"), read("Due Date")) {
+            (Some(planned), Some(due)) => {
+                task.due = Some(planned);
+                task.deadline = Some(due.date);
+                if due.time.is_some() {
+                    found.odd(Odd::DeadlineTime);
+                }
+            }
+            (planned, due) => task.due = planned.or(due),
         }
         match length_of(at("Duration"), false) {
             Some(minutes) => task.estimate_mins = Some(minutes),

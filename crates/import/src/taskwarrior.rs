@@ -1,6 +1,6 @@
 //! Taskwarrior's `task export`: a JSON array of tasks, or an object a line where `json.array` is off.
 //!
-//! The attributes are those of <https://taskwarrior.org/docs/design/task/>. One that repeats is a
+//! The attributes are those of <https://github.com/GothenburgBitFactory/taskwarrior/blob/develop/doc/devel/rfcs/task.md>. One that repeats is a
 //! template there, `recurring`, with a task of its own for each time it falls: here it is one task,
 //! due when the first of those still to do is, those done its completions.
 

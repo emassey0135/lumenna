@@ -105,6 +105,9 @@ fn task(found: &mut Found, table: &Table, row: &[String], parent: Option<usize>,
         done_at: clock.instant(at("Completed Time")),
         ..FoundTask::default()
     };
+    if !matches!(at("Priority"), "" | "0" | "1" | "3" | "5") {
+        task.keep("Priority", at("Priority"));
+    }
     if at("Status") == "-1" {
         task.keep("Status", "Won't Do");
     }

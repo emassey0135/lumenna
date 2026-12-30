@@ -3,7 +3,8 @@
 //! Todoist's own table of the columns is
 //! <https://www.todoist.com/help/articles/format-a-csv-file-to-import-into-todoist-UVUXTmm6>. A task's
 //! priority there is 1 for the highest, unlike its API's; its labels stand at the end of its name; a
-//! `note` row is a comment on the task above it; `INDENT` is its depth, from 1.
+//! `note` row is a comment on the task above it; `INDENT` is its depth, from 1. Its backups have a few
+//! columns that table does not (`REMINDER_TYPE` and what goes with it).
 
 use lumenna_core::model::Priority;
 
@@ -81,6 +82,9 @@ pub(crate) fn add(found: &mut Found, path: &str, table: &Table, clock: &Clock) {
                 dates(found, &mut task, &at, clock);
                 let responsible = at("RESPONSIBLE");
                 task.keep("Responsible", responsible.rsplit_once(" (").map_or(responsible, |(name, _)| name));
+                if ["REMINDER_TYPE", "REMINDER_OFFSET", "REMINDER_DATE"].iter().any(|name| !at(name).is_empty()) {
+                    found.odd(Odd::Reminder);
+                }
                 above.push(found.tasks.len());
                 found.tasks.push(task);
             }
