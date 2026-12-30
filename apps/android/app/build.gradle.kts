@@ -34,6 +34,10 @@ android {
         }
     }
 
+    // The code uncompressed, as it is by itself from a minimum of Android 9: run from the APK where
+    // it lies, rather than unpacked into a second copy.
+    packaging { dex { useLegacyPackaging = false } }
+
     buildFeatures {
         compose = true
         // The app's name, from the workspace's metadata.

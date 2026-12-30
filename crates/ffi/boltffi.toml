@@ -7,6 +7,11 @@ name = "lumenna-ffi"
 min_sdk = 27
 architectures = ["arm64", "x86_64", "armv7"]
 
+# The tables the loader works through as the library starts, packed: 1.2 MB of the 26 otherwise. The
+# smaller form still (RELR) needs Android 9, and the linker leaves them unpacked for anything older.
+[targets.android.link]
+extra_args = ["-Wl,--pack-dyn-relocs=android"]
+
 [targets.android.kotlin]
 package = "dev.emassey0135.lumenna.app"
 module_name = "LumennaApp"
