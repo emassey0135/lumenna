@@ -637,14 +637,14 @@ mod tests {
             let path = folder.path().join(name);
             let mut file = std::fs::File::create(&path).unwrap();
             file.write_all(begins).unwrap();
-            // Empty beyond what it begins with, and taking no room.
+            // Empty beyond what it begins with.
             file.set_len(size).unwrap();
             read_file(&path)
         };
         let most = lumenna_import::LARGEST as u64;
         let film = of("film.mp4", b"\0\0\0\x18ftyp", most + 1).unwrap_err().to_string();
         assert!(film.contains("megabytes"), "{film}");
-        assert!(of("tasks.csv", b"TYPE,CONTENT", 1 << 40).is_err());
+        assert!(of("tasks.csv", b"TYPE,CONTENT", most + 1).is_err());
         assert_eq!(of("tasks.csv", b"TYPE,CONTENT", most).unwrap().len() as u64, most);
         let lumenna = crate::Lumenna::open(folder.path().join("profile").to_str().unwrap()).unwrap();
         let backup = lumenna.backup_file().unwrap().bytes;
