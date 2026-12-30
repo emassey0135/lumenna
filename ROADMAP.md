@@ -20,7 +20,7 @@ what touches the same forms and rows is grouped.
 2. **Small features**: done, but for checks against other apps' own files.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
 4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
-   looking ahead.
+   looking ahead, the Monarch and the Dot Pad.
 5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, the
    enclave peer, and the subscription that pays for them.
 6. **Two-way connections**: calendars, then the tools employers use.
@@ -129,12 +129,22 @@ Done, but for what needs files or accounts of other companies' apps:
   Apple and Android (Android's gives no page numbers and takes no landscape from the page), the
   browser's own print on the web, WebView2's print dialog on Windows, or the browser where a
   Windows 10 has no WebView2; the browser on GTK, whose own printing is drawn page by page with
-  Cairo. `lum`, Emacs and the braille devices save the file.
+  Cairo. `lum`, Emacs and the braille devices save the file. HTML rather than PDF (decided
+  2026-12-30): the system finds the fonts, emoji and other alphabets, it is read at any size, and
+  most print dialogs save a PDF anyway. First try a month's grid across pages on every platform;
+  if it breaks badly, the core makes tagged PDFs with Typst instead.
 - **The same as braille**, a BRF file laid out for braille and not made from the page: a day is a
   line per block, its time first, what runs over indented; a week a heading per day; a month a
   grid of dates (seven columns of five cells, within 40) marking the days that hold something,
-  then those days listed; and, if asked for, a timeline of a line per half hour. Cells in a line,
-  lines on a page (40 and 25 at first) and the braille table are settings. Translated by
+  then those days listed; and, if asked for, a proportional timeline: a line per half hour (or quarter
+  hour, or hour), its time first, then a solid bar as long as the block lasts, the title beside
+  its start, a second bar beside the first where blocks overlap, and nothing where time is free. The
+  bars keep to columns of their own, explained in a key, or their dots would be read as letters.
+  Made of ordinary cells, so any embosser takes it; smooth lines need a graphics embosser or swell
+  paper, and wait until someone who has one asks (then BANA's tactile graphics guidelines). The
+  list is still what a one-line display opens on. A sample day is read by a braille reader before
+  it is built. Cells in a line, lines on a page (40 and 25 at first) and the braille table are
+  settings, the tables English alone at first (UEB, contracted and uncontracted). Translated by
   **louis-rs**, which replaces liblouis (0.4.4, in beta, tried on 2026-12-30): UEB contracted takes
   23 MB while it is loaded and uncontracted 8, German, French and Japanese up to 30, so it is let
   go of once the file is made, on the 256 MB readers above all; it loads in a hundredth of a
@@ -224,6 +234,34 @@ two-way sync to a calendar they chose.
     - A gap after a wait ("5 days after Order Part is done"), for what passes without the
       person's work (a delivery, a reply, paint drying), which a start date cannot say. The
       forecast names the chain of such gaps that holds the finish back.
+
+- **The APH Monarch** (planned 2026-12-30): HumanWare's Android tablet with ten lines of 32 cells,
+  a grid of 96 by 40 pins, braille keys and a surface that feels taps. The person has one, and
+  `monarch-dotpad-emulator` (theirs) already draws on the pins, takes the keys and hears taps.
+  - **KeySoft is a screen reader**, unlike what the Orbit devices and the BrailleSense have: it lays
+    an ordinary Android screen out over the ten lines, in the person's braille table and voice. So
+    the app is ordinary Android lists and forms over the Crux app, and does not speak or translate
+    for itself. **First, the phone app as it is, tried on the device**: how it reads decides whether
+    the Monarch needs an app of its own or additions to the phone's.
+  - **An unofficial Monarch SDK**, a repository of its own under Apache-2.0 as the other two are, and
+    much smaller: the app's `commands.xml` (keys to commands, and the context menu that lists
+    them), first-letter moving, Home and End, KeySoft's settings, and the pins (`display`, `speak`,
+    taps). HumanWare's own KeySoftSDK needs a token from them and is proprietary, so none of it is
+    included or taken apart; its demo and documentation are Apache-2.0
+    (`technologieshumanware/KeySoftSDKDemo`), and the rest is learned from the device.
+  - **The timeline drawn on the pins**, from the core's layout (3): a line of braille per hour is a
+    row of pins per quarter hour, so ten hours show at once, blocks as outlined bars with their
+    times and titles beside them; a tap puts its block in hand. The list is what it opens on.
+- **The Dot Pad**, as a second display for the timeline beside an app on a computer or a phone
+  (planned 2026-12-30, after the Monarch's, whose drawing it shares).
+  - **A Rust crate for its protocol**, under Apache-2.0: packets, checksums, what the device says of
+    itself, lines sent and answered, keys; no I/O, so each platform brings its own Bluetooth
+    (`btleplug` on the desktops, the system's own elsewhere) or serial port. Not Dot's SDK, whose
+    libraries are proprietary, for Dot's devices alone and not to be taken apart: an AGPL app could
+    not ship it. Written from BRLTTY's driver and the emulator's tests, not from that SDK.
+  - **A display has one owner**: while a screen reader drives the Dot Pad, Lumenna cannot. On Apple's
+    devices VoiceOver lets an app draw (`AXBrailleMap`), so there that is used and the crate is not.
+  - The emulator on the Monarch stands in for one in tests; a real Dot Pad is still needed once.
 
 ## 5. Servers
 
@@ -731,6 +769,19 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   - **What is harder than the UI**: one command that sets up building, signing and packaging for
     every platform; services such as audio, downloads, files and notifications on each; and a way
     to write one screen natively where the library cannot describe it.
+
+- **Other languages** (decided 2026-12-30): English alone until the first release, then one at a
+  time as people ask. What a person writes may be in any language already.
+  - Nearly every word is the core's, so one translation reaches every app, but sentences are put
+    together from English parts (a plural by adding "s"). They become whole messages with their
+    plurals and genders, in Fluent or what serves better by then; and quick add, dates and the
+    filter language need words of their own in each.
+  - **A made-up language first**: English, accented and a third longer, which shows a word not
+    translated or cut off to someone who reads only English. Tests hold that every message is there
+    with the same parts.
+  - **Nothing is offered that a native speaker has not used and approved**, a machine's draft
+    least of all; ideally one who uses a screen reader, and one who reads that language's braille,
+    whose tables come with it.
 
 ## Waiting on others
 
