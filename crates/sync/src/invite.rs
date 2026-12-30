@@ -1006,27 +1006,17 @@ mod tests {
     #[tokio::test]
     async fn someone_between_two_devices_shows_each_other_words() {
         // It has the code, from overhearing it, and so gets as far as anyone can: words on each side
-        // that come of two connections.
+        // that come of two connections. It is a session on each, one answering as the victim would.
         let victim = Invitation::wait(Network::LocalOnly).await.unwrap();
         let code = code_of(&victim);
-        let between = Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .relay_mode(iroh::RelayMode::Disabled)
-            .secret_key(code.key())
-            .alpns(vec![ALPN_PAIR.to_vec()])
-            .bind()
-            .await
-            .unwrap();
-        let other = Invitation::join(Network::LocalOnly, code.clone()).await.unwrap().at(between.addr());
-        let onward = stranger(ALPN_PAIR).await;
-        let middle = async {
-            let (_keep, let_go) = oneshot::channel();
-            let Step::Opened(_, Some(opened)) = open(0, between.accept().await.unwrap(), Some(code.clone()), let_go).await else { panic!("it was not dialled") };
-            let there = answered(opened, &Spacing::default()).await.unwrap();
-            let conn = onward.connect(victim.addr(), ALPN_PAIR).await.unwrap();
-            (there, greet(&conn, Some(&code), &Spacing::default()).await.unwrap())
-        };
-        let (here, there, _) = soon(async { tokio::join!(victim.meet(|_| {}), other.meet(|_| {}), middle) }).await;
-        assert_ne!(here.unwrap().words, there.unwrap().words, "a person comparing them says no");
+        let posing = Invitation::open(code.key(), Network::LocalOnly, "lumt-none", Announce::Nothing, Way::Wait(code.clone())).await.unwrap();
+        let onward = Invitation::join(Network::LocalOnly, code.clone()).await.unwrap().at(victim.addr());
+        let other = Invitation::join(Network::LocalOnly, code).await.unwrap().at(posing.addr());
+        let all = async { tokio::join!(victim.meet(|_| {}), onward.meet(|_| {}), other.meet(|_| {}), posing.meet(|_| {})) };
+        let (here, beside_here, there, beside_there) = soon(all).await;
+        let (here, there) = (here.unwrap().words, there.unwrap().words);
+        assert_eq!((&here, &there), (&beside_here.unwrap().words, &beside_there.unwrap().words), "it meets each");
+        assert_ne!(here, there, "a person comparing them says no");
     }
 
     /// Two sessions looking under a service of this test's own.
