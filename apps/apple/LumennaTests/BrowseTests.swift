@@ -107,7 +107,7 @@ final class BrowseTests: XCTestCase {
         _ = try core.app.device.addProject(name: "Reports", parent: "Work")
         _ = try core.app.device.addProject(name: "Home", parent: nil)
         let projects = shownList(PlacesViewController(core: core, group: .projects))
-        settle { projects.items.contains { $0.title == "Reports" } }
+        settle { projects.items.contains { $0.title == "Home" } }
         let index = try XCTUnwrap(projects.items.firstIndex { $0.title == "Work" })
         // Folding Work away hides Reports from the list, and must not change what is offered.
         let collapse = try XCTUnwrap(projects.items[index].actions.first { $0.kind == .collapse })

@@ -1304,8 +1304,9 @@ mod tests {
         }
     }
 
-    /// How long a pairing that may wait ten seconds goes on, where a device comes with its code, stays
-    /// for `stays`, and goes; `answered` is whether its words are refused here first.
+    /// How long a pairing that may wait ten seconds goes on once it shows its code, where a device
+    /// comes with that, stays for `stays`, and goes; `answered` is whether its words are refused here
+    /// first.
     async fn goes_on_for(answered: bool, stays: Duration) -> Duration {
         use lumenna_sync::invite::Invitation;
         let dir = tempfile::tempdir().unwrap();
@@ -1313,7 +1314,6 @@ mod tests {
         let answers = PairingAnswers::default();
         let (shows, code) = tokio::sync::oneshot::channel();
         let mut shows = Some(shows);
-        let started = Instant::now();
         let (tell, mut asked) = tokio::sync::mpsc::unbounded_channel();
         let pairing = lumenna.pair_waiting(
             Duration::from_secs(10),
@@ -1328,7 +1328,9 @@ mod tests {
             },
         );
         let other = async {
-            let Some(Typed::Code(code)) = Code::read(&code.await.unwrap()) else { panic!("its code reads back") };
+            let code = code.await.unwrap();
+            let started = Instant::now();
+            let Some(Typed::Code(code)) = Code::read(&code) else { panic!("its code reads back") };
             let phone = Invitation::join(Network::LocalOnly, code).await.unwrap();
             let met = phone.meet(|_| {}).await.unwrap();
             let number = asked.recv().await.unwrap();
@@ -1338,8 +1340,9 @@ mod tests {
                 phone.ended(&met).await;
             }
             phone.close().await;
+            started
         };
-        let (ended, ()) = tokio::join!(pairing, other);
+        let (ended, started) = tokio::join!(pairing, other);
         let ended = ended.unwrap_err();
         assert!(ended.message().contains("no other device turned up"), "{}", ended.message());
         started.elapsed()
@@ -1349,7 +1352,8 @@ mod tests {
     async fn a_pairing_waits_as_long_again_for_an_answer_given_here_and_not_for_a_device_that_goes() {
         let stays = Duration::from_secs(6);
         let (gone, answered) = tokio::join!(goes_on_for(false, stays), goes_on_for(true, stays));
-        assert!(gone < Duration::from_secs(13), "a device that came and went kept it open: {gone:?}");
+        // Waiting as long again from when it went would be this and the ten seconds more.
+        assert!(gone < stays + Duration::from_secs(10), "a device that came and went kept it open: {gone:?}");
         assert!(answered > Duration::from_secs(15), "a person was there: {answered:?}");
     }
 }

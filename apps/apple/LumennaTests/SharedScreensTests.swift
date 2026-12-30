@@ -124,7 +124,8 @@ final class SharedScreensTests: XCTestCase {
         _ = try core.app.device.addProject(name: "Work", parent: nil)
         _ = try core.app.device.addProject(name: "Reports", parent: "Work")
         _ = try core.app.device.addProject(name: "Home", parent: nil)
-        settle { projectRows().contains { $0.title == "Reports" } }
+        // The last made: each shows by itself.
+        settle { projectRows().contains { $0.title == "Home" } }
         let projects = projectRows().filter { ["Work", "Reports", "Home"].contains($0.title) }
         XCTAssertEqual(projects.map(\.title), ["Work", "Reports", "Home"])
         XCTAssertEqual(projects.map(\.level), [nil, "level 2", "level 1"], "said only where it changes")

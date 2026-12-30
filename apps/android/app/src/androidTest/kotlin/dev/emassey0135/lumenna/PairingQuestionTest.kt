@@ -9,7 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.pressBack
+import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.emassey0135.lumenna.app.PairingView
@@ -74,8 +76,11 @@ class PairingQuestionTest {
     @Test
     fun goingBackFromTheQuestionAnswersNothingAndLeavesItAsked() {
         shows(3u, "red tin owl")
-        // Of the dialog's own window, which on a busy device may have no focus yet.
-        onView(isRoot()).inRoot(isDialog()).perform(pressBack())
+        // Of the dialog's own window, which on a busy device may have no focus yet, nor in the ten
+        // seconds Espresso waits for it.
+        val dialog = onView(isRoot()).inRoot(isDialog())
+        rule.waitUntil(60_000) { runCatching { dialog.check(matches(isDisplayed())) }.isSuccess }
+        dialog.perform(pressBack())
         rule.waitForIdle()
         rule.onNodeWithText("red tin owl").assertIsDisplayed()
         rule.onNodeWithText(words.matchYes).performClick()
