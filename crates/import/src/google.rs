@@ -148,44 +148,57 @@ fn repeated(found: &mut Found, recurrence: &Value, fell: &[&Value], project: Opt
     let day = |given: &Value| reading.due(given).map(|due| (due.date, due.time));
     let mut fell = fell.to_vec();
     fell.sort_by_key(|given| day(given));
-    let to_do = fell.iter().find(|given| text(given, "status") != "completed" && !missed(given)).copied();
-    let from = to_do.or(fell.last().copied()).expect("a repeating task fell at least once");
+    let completed = |given: &Value| text(given, "status") == "completed";
+    let to_do = fell.iter().find(|given| !completed(given) && !missed(given)).copied();
+    let from = to_do.or_else(|| fell.iter().rfind(|given| completed(given)).copied()).or(fell.last().copied()).expect("a repeating task fell at least once");
     let mut made = task(found, from, project, parent, reading);
     made.known = Known::Theirs(text(recurrence, "id").to_owned());
-    (made.done, made.done_at) = (false, None);
     let rule = rule_of(recurrence).map(|rrule| Recurrence { rrule, from_completion: false });
     if rule.is_none() {
         made.keep("Repeats", &recurrence["schedule"].to_string());
         found.odd(Odd::Repeat);
     }
     let rule = rule.filter(|_| !is(recurrence, "stopped"));
-    // With none left to do, it is due when it next falls, and is done if it never does.
-    let last = made.due.as_ref().map(|due| due.date);
+    // With none left to do, it is due when it next falls. If it never does, it stands as the last time it
+    // was done has it, or is still to do where it never was.
+    let last = fell.iter().filter_map(|given| day(given)).next_back().map(|(day, _)| day);
     let next = match (&rule, last) {
-        _ if to_do.is_some() => last,
-        (Some(rule), Some(last)) => Rule::parse(&rule.rrule).and_then(|rule| rule.next_after(last, last)).ok().flatten(),
+        (Some(rule), Some(last)) if to_do.is_none() => Rule::parse(&rule.rrule).and_then(|rule| rule.next_after(last, last)).ok().flatten(),
         _ => None,
     };
-    if to_do.is_none() && next.is_none() {
-        made.done = true;
-        made.done_at = timestamp(text(from, "completed"));
-    }
     if let (Some(due), Some(next)) = (&mut made.due, next) {
         due.date = next;
     }
-    if let Some(rule) = rule.filter(|_| !made.done) {
+    if next.is_some() {
+        (made.done, made.done_at) = (false, None);
+    }
+    if let Some(rule) = rule.filter(|_| to_do.is_some() || next.is_some()) {
         made.due = repeating(reading.clock, made.due.take(), rule);
     }
     for given in fell {
-        if !std::ptr::eq(given, from) && !made.notes.contains(text(given, "notes")) {
-            made.note(text(given, "notes"));
+        let on = day(given).map(|(day, _)| day);
+        if !std::ptr::eq(given, from) {
+            // What only that time says is kept, by the day it was.
+            let other = task(found, given, project, parent, reading);
+            let dated = |said: &str| on.map_or_else(|| said.to_owned(), |on| format!("{on}: {said}"));
+            if other.title != made.title && !other.title.is_empty() {
+                made.note(&dated(&other.title));
+            }
+            if !other.notes.is_empty() && !made.notes.contains(&other.notes) {
+                made.note(&dated(&other.notes));
+            }
+            for label in other.labels {
+                if !made.labels.contains(&label) {
+                    made.labels.push(label);
+                }
+            }
         }
-        if let (Some((day, _)), Some(at)) = (day(given), timestamp(text(given, "completed")))
-            && text(given, "status") == "completed"
+        if let (Some(on), Some(at)) = (on, timestamp(text(given, "completed")))
+            && completed(given)
             && !(made.done && std::ptr::eq(given, from))
-            && !made.rounds.iter().any(|(round, _)| *round == day)
+            && !made.rounds.iter().any(|(round, _)| *round == on)
         {
-            made.rounds.push((day, at));
+            made.rounds.push((on, at));
         }
     }
     made

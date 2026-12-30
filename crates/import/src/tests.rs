@@ -471,7 +471,7 @@ fn a_repeating_task_of_google_s_is_one_task_and_the_times_it_was_done_are_its_co
     assert_eq!(
         lines(&with(empty(), &placed)),
         [
-            "Work: A2 | due 2027-01-04 FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2",
+            "Work: A2 | due 2027-01-04 FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2 | notes \"2026-12-21: A0\\n\\n2026-12-25: A1\"",
             "Work/A2: Child | due 2027-01-04",
             "Work: B1 | due 2027-01-02 FREQ=MONTHLY;BYDAY=1SA",
             "Work: C1 | due 2026-12-05 | done",
@@ -486,6 +486,24 @@ fn a_repeating_task_of_google_s_is_one_task_and_the_times_it_was_done_are_its_co
     let later = google_list(&recurrences.join(","), &google_task("A3", "2027-01-08T05:00:00Z", &of("two")));
     let store = with(empty(), &placed);
     assert!(super::tests::placed(&super::tests::found("Tasks.json", later.as_bytes()), &store).tasks.is_empty());
+}
+
+#[test]
+fn what_only_one_time_a_google_task_fell_says_is_kept_and_one_missed_is_not_done() {
+    let recurrences = r#"{"id":"R","schedule":{"interval":{"weekly":{}}},"stopped":true},{"id":"S","schedule":{"interval":{"daily":{}}},"stopped":true}"#;
+    let of = |id: &str, more: &str| format!(r#","task_recurrence_id":"{id}"{more}"#);
+    let items = [
+        google_task("Call", "2026-12-10T05:00:00Z", &of("R", r#","status":"completed","completed":"2026-12-11T20:00:00Z""#)),
+        google_task("Call Sam", "2026-12-03T05:00:00Z", &of("R", r#","status":"completed","completed":"2026-12-03T20:00:00Z","notes":"Busy","links":[{"link":"https://example.com/a"}]"#)),
+        google_task("Call", "2026-12-17T05:00:00Z", &of("R", r#","visibility":"PAST_HIDDEN""#)),
+        google_task("Never", "2026-12-10T05:00:00Z", &of("S", r#","visibility":"PAST_HIDDEN""#)),
+    ];
+    let placed = placed(&found("Tasks.json", google_list(recurrences, &items.join(",")).as_bytes()), &empty());
+    assert_eq!(
+        lines(&with(empty(), &placed)),
+        ["Work: Call | due 2026-12-10 | notes \"2026-12-03: Call Sam\\n\\n2026-12-03: Busy\\n\\nhttps://example.com/a\" | done", "Work: Never | due 2026-12-10"]
+    );
+    assert_eq!(placed.completions.len(), 2);
 }
 
 #[test]
@@ -514,7 +532,7 @@ fn a_vantagepm_csv_asks_nothing_and_takes_no_count_for_what_is_counted() {
     assert_eq!(
         imported("accesspm-2026-12-29.csv", csv.as_bytes()),
         [
-            "Website: Fix contrast | p1 | due 2027-01-03 | Assignee=Sam Hill | Hours Worked=2.5 | Progress=60% | Status=In Progress",
+            "Website: Fix contrast | p1 | due 2027-01-03 | Assignee=Sam Hill | Color=#E53935 | Hours Worked=2.5 | Progress=60% | Status=In Progress",
             "Inbox: Check | p3 | due 2027-01-05 FREQ=WEEKLY",
             "Website: Skip link | p2 | due 2026-12-20 | done",
         ]

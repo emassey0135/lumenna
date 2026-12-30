@@ -30,6 +30,6 @@ pub(crate) fn told(mut table: Table) -> (Table, Vec<String>) {
         }
     }
     table.header[hours] = "Hours Worked".to_owned();
-    let answers = ["Assignee=own", "Progress=own", "Hours Worked=own", "Color=leave", "Comments=leave", "Dependencies=leave"];
+    let answers = ["Assignee=own", "Progress=own", "Hours Worked=own", "Color=own", "Comments=leave", "Dependencies=leave"];
     (table, answers.map(str::to_owned).to_vec())
 }
