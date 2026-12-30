@@ -335,13 +335,17 @@ final class LumennaMacUITests: XCTestCase {
         try audit("the day")
     }
 
-    func testTheBlockFormAndEverySettingsTabPassAnAudit() throws {
+    func testTheBlockFormPassesAnAudit() throws {
         XCTAssertTrue(window.outlines["The Day"].waitForExistence(timeout: 5))
         app.typeKey("n", modifierFlags: [.command, .shift])
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
         try audit("block form")
-        app.typeKey(.escape, modifierFlags: [])
+    }
 
+    /// Apart from the block form's: CI's Macs take two minutes over these pages alone, of the three
+    /// a test is allowed.
+    func testEverySettingsTabPassesAnAudit() throws {
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
         app.typeKey(",", modifierFlags: .command)
         // By identifier: the window takes each tab's name as its title.
         let settings = app.windows["settings"]
