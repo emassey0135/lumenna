@@ -109,9 +109,11 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
             TaskListViewController.inFront(
                 offering: id, app: core.app,
                 front: { [weak self] in (self?.selectedViewController as? UINavigationController)?.topViewController },
-                // The tab's top screen always comes to the window, unless something covers it.
+                // The tab's top screen always comes to the window, unless something covers it. One
+                // opened while another slides in is not even the top on iOS 17 until that has.
                 coming: { [weak self] list in
-                    list.viewIfLoaded?.window == nil && self?.presentedViewController?.isBeingDismissed != false
+                    guard let self, presentedViewController?.isBeingDismissed != false else { return false }
+                    return list.viewIfLoaded?.window == nil || selectedViewController?.transitionCoordinator != nil
                 },
                 then: { [weak self] list in if let self { then(self, list) } }
             )

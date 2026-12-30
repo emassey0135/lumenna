@@ -81,13 +81,14 @@ extension NSView {
 /// after it went to the sidebar, and a recognizer that gave it on the click's end came after a
 /// key pressed straight away.
 final class FocusOnClick {
-    private weak var view: NSView?
+    private weak var list: NSView?
     private var monitor: Any?
 
-    init(_ view: NSView) {
-        self.view = view
+    /// `list` holds the table, which SwiftUI can make again.
+    init(in list: NSView) {
+        self.list = list
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let view = self?.view, let window = view.window, event.window === window,
+            guard let view = self?.list?.firstTable, let window = view.window, event.window === window,
                   window.firstResponder !== view else { return event }
             let point = view.convert(event.locationInWindow, from: nil)
             if view.bounds.contains(point) { window.makeFirstResponder(view) }
@@ -107,14 +108,15 @@ enum ListKey { case space, delete, returnKey }
 /// list's outline, or a view inside it, is first responder. SwiftUI's own key handlers waited on its focus, which
 /// follows the first responder a moment later: a key pressed straight after a click was lost.
 final class ListKeys {
-    private weak var view: NSView?
+    private weak var list: NSView?
     private var monitor: Any?
 
-    /// `handle` answers whether it took the key.
-    init(_ view: NSView, handle: @escaping (ListKey) -> Bool) {
-        self.view = view
+    /// `list` holds the table, which SwiftUI can make again. `handle` is given it, and answers
+    /// whether it took the key.
+    init(in list: NSView, handle: @escaping (ListKey, NSTableView) -> Bool) {
+        self.list = list
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let view = self?.view, let window = view.window, event.window === window,
+            guard let view = self?.list?.firstTable, let window = view.window, event.window === window,
                   let responder = window.firstResponder as? NSView, responder.isDescendant(of: view),
                   event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
             else { return event }
@@ -124,7 +126,7 @@ final class ListKeys {
             case 51, 117: .delete
             default: nil
             }
-            guard let key, handle(key) else { return event }
+            guard let key, handle(key, view) else { return event }
             return nil
         }
     }
@@ -134,8 +136,8 @@ final class ListKeys {
     }
 }
 
-extension NSOutlineView {
-    /// Hands `moved` the row AppKit has selected, among `shown`, the rows as the outline shows
+extension NSTableView {
+    /// Hands `moved` the row AppKit has selected, among `shown`, the rows as the table shows
     /// them, when they agree in number: SwiftUI tells its selection a moment after AppKit's
     /// changes, so a key pressed straight after a click acted on the row before it.
     func inHand(shown: [String], moved: (String) -> Void) {
@@ -145,21 +147,22 @@ extension NSOutlineView {
 }
 
 extension NSView {
-    /// The first outline inside this view: AppKit's own, under a SwiftUI `List`.
-    var firstOutline: NSOutlineView? {
-        (self as? NSOutlineView) ?? subviews.lazy.compactMap(\.firstOutline).first
+    /// The first table inside this view: AppKit's own, under a SwiftUI `List`. An outline, which is
+    /// a table too, except on macOS 14 for a list with nothing in it to fold.
+    var firstTable: NSTableView? {
+        (self as? NSTableView) ?? subviews.lazy.compactMap(\.firstTable).first
     }
 
-    /// Hands on the outline inside this view once SwiftUI has made it, looking each 50
+    /// Hands on the table inside this view once SwiftUI has made it, looking each 50
     /// milliseconds for up to five seconds: on a slow machine it was not there a turn after the
     /// list appeared, and the list never took a click's focus or a key.
-    func whenOutline(_ then: @escaping (NSOutlineView) -> Void, tries: Int = 100) {
+    func whenTable(_ then: @escaping (NSTableView) -> Void, tries: Int = 100) {
         DispatchQueue.main.asyncAfter(deadline: .now() + (tries == 100 ? 0 : 0.05)) { [weak self] in
             guard let self else { return }
-            if let outline = self.firstOutline {
-                then(outline)
+            if let table = self.firstTable {
+                then(table)
             } else if tries > 0 {
-                self.whenOutline(then, tries: tries - 1)
+                self.whenTable(then, tries: tries - 1)
             }
         }
     }

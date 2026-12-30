@@ -576,13 +576,14 @@ jobs:
           xcodebuild -version
           brew install xcodegen
       - name: Build for testing
-        # The core and the app are built once here; each device below only runs the tests.
+        # The core and the app are built once here; each device below only runs the tests. Signed,
+        # by no one: unsigned, the share extension has no App Group to find the store in.
         working-directory: apps/apple
         run: |
           xcodegen
           xcodebuild -project Lumenna.xcodeproj -scheme Lumenna \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build-for-testing
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build-for-testing
           tar -C "$RUNNER_TEMP/derived/Build" -cf "$RUNNER_TEMP/products.tar" Products
       - uses: actions/upload-artifact@v7
         with:

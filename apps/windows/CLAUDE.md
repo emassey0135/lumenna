@@ -334,6 +334,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
 - **Dark mode is all in `dark.rs`**, whose top says how each kind of control is made dark. A stock
   control Windows has no dark style for (check and group boxes, tabs, a picker, its arrows and
   calendar, the hotkey control) goes in the list that is drawn with its lightness turned round, never painted by hand.
+  Every dialog answers `WM_ERASEBKGND` itself: before Windows 11 a sheet's page is painted with the
+  tabs' own light texture, never asking `WM_CTLCOLORDLG`.
   The UI test in dark mode (`LUMENNA_DARK=1`) reads the screen: every control dark behind, its
   words at least 3:1, so a new kind of control left light fails it. As Windows changes mode every
   window of the app's is drawn again (`App::setting_changed`), a dialog open among them.

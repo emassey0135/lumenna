@@ -32,6 +32,7 @@ struct TaskListScreen: View {
                             .autocorrectionDisabled()
                             .focused($typing)
                             .accessibilityLabel(QuickAddText.filter)
+                            .takesTouchesAround()
                             .onSubmit {
                                 typing = false
                                 // Typing is silent; finishing the filter says what it found.

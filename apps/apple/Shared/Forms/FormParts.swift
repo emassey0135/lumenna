@@ -108,6 +108,7 @@ func namedField(_ name: String, text: Binding<String>, example placeholder: Stri
         // An empty title, so the name is the label once rather than twice.
         TextField("", text: text, prompt: placeholder.isEmpty ? nil : example(placeholder), axis: axis)
             .multilineTextAlignment(.trailing)
+            .takesTouchesAround()
         #elseif os(watchOS)
         TextField("", text: text, prompt: placeholder.isEmpty ? nil : example(placeholder), axis: axis)
         #else
@@ -279,6 +280,36 @@ struct FormWords {
 func namedField(_ field: LumennaApp.FormField, text: Binding<String>, axis: Axis = .horizontal) -> some View {
     namedField(field.label, text: text, example: field.example, axis: axis).modifier(FieldHint(field.hint))
 }
+
+extension View {
+    /// Has a field that can grow (`axis: .vertical`) take a touch just outside its text too, on
+    /// iOS 17: there VoiceOver's double tap touches the top edge of the text, and where the field
+    /// begins at a fraction of a point, as most do, that can round to just above it, and nothing was
+    /// put in hand. No later system tried has shown it.
+    @ViewBuilder func takesTouchesAround() -> some View {
+        #if os(iOS)
+        if #available(iOS 18, *) { self } else { modifier(TouchesAround()) }
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct TouchesAround: ViewModifier {
+    @FocusState private var typing: Bool
+
+    func body(content: Content) -> some View {
+        content.focused($typing).background {
+            Color.clear
+                .contentShape(Rectangle())
+                .padding(-6)
+                .onTapGesture { typing = true }
+                .accessibilityHidden(true)
+        }
+    }
+}
+#endif
 
 /// What a field takes, said by VoiceOver after a pause on iOS and the watch, and shown as a
 /// tooltip on macOS. Nothing for a field with nothing to say.

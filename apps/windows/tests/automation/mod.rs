@@ -368,7 +368,14 @@ impl Automation {
     /// The items of the popup menu open now, as described.
     pub fn menu_items(&self) -> Vec<String> {
         let Ok(menu) = (unsafe { FindWindowW(w!("#32768"), None) }) else { return Vec::new() };
-        self.dump(menu, 2).into_iter().map(|line| line.trim_start().to_owned()).filter(|line| line.starts_with("MenuItem")).collect()
+        let lines = self.dump(menu, 2).into_iter().map(|line| line.trim_start().to_owned()).filter(|line| line.starts_with("MenuItem"));
+        // Its place among the others is Windows' to say, and before Windows 11 it does not.
+        lines
+            .map(|line| match (line.find(" ["), line.find(']')) {
+                (Some(from), Some(to)) if from < to => format!("{}{}", &line[..from], &line[to + 1..]),
+                _ => line,
+            })
+            .collect()
     }
 
     /// Whether a popup menu is open anywhere.

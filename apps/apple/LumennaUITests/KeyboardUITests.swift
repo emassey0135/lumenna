@@ -90,7 +90,7 @@ final class KeyboardUITests: XCTestCase {
         #else
         tab("Today")
         press("f")
-        let filter = app.textFields["Filter"]
+        let filter = app.field("Filter")
         let focused = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: filter)
         wait(for: [focused], timeout: 10)
         #endif
@@ -137,7 +137,7 @@ final class KeyboardUITests: XCTestCase {
         press("p", [.command, .option])
         XCTAssertFalse(planning.waitForExistence(timeout: 2), "an empty day has no Plan the Day")
         press("n", [.command, .shift])
-        let name = app.textFields["Name"]
+        let name = app.field("Name")
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Writing")

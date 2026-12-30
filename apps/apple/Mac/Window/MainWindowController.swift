@@ -171,7 +171,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func focusList(tries: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, let window = self.window else { return }
-            if let list = self.content.current?.preferredFirstResponder as? NSOutlineView {
+            if let list = self.content.current?.preferredFirstResponder as? NSTableView {
                 window.makeFirstResponder(list)
             } else if tries > 0 {
                 self.focusList(tries: tries - 1)

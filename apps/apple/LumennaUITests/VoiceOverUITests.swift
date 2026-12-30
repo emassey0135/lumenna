@@ -11,6 +11,8 @@ final class VoiceOverUITests: XCTestCase {
     private var voiceOver: XCUIVoiceOverService { XCUIDevice.shared.voiceOverService }
 
     override func setUp() async throws {
+        // `@available` keeps no test from being run on an older one.
+        guard #available(iOS 27, *) else { throw XCTSkip("no VoiceOver service to ask") }
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["LUMENNA_TEST_PROFILE"] = UUID().uuidString
@@ -20,7 +22,7 @@ final class VoiceOverUITests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        try? voiceOver.disable()
+        if #available(iOS 27, *) { try? voiceOver.disable() }
     }
 
     /// Adds tasks through quick add, before VoiceOver is on.
@@ -101,7 +103,7 @@ final class VoiceOverUITests: XCTestCase {
         let pair = app.buttons["Pair a Device"]
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
         pair.tap()
-        XCTAssertTrue(app.textFields["Code from the other device"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.field("Code from the other device").waitForExistence(timeout: 5))
         try voiceOver.enable()
         try move(to: "Code from the other device")
         let said = try voiceOver.moveForward().utterance
@@ -115,7 +117,7 @@ final class VoiceOverUITests: XCTestCase {
         let today = app.tabBars.buttons["Today"]
         if today.exists { today.tap() } else { app.typeKey("1", modifierFlags: .command) }
         app.buttons["New Block"].tap()
-        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.field("Name").waitForExistence(timeout: 5))
         try voiceOver.enable()
         var heard: [String] = []
         var said = try voiceOver.currentSpeech().utterance
@@ -200,11 +202,11 @@ final class VoiceOverUITests: XCTestCase {
         let today = app.tabBars.buttons["Today"]
         if today.exists { today.tap() } else { app.typeKey("1", modifierFlags: .command) }
         app.buttons["New Block"].tap()
-        let name = app.textFields["Name"]
+        let name = app.field("Name")
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Deep work")
-        let repeats = app.textFields["Repeats"]
+        let repeats = app.field("Repeats")
         repeats.scrolledTo(in: app).tap()
         repeats.typeText("every day")
         // A new block's form adds, under the app's Add.

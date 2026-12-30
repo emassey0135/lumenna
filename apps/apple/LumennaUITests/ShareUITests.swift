@@ -16,10 +16,10 @@ final class ShareUITests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         safari.open(try XCTUnwrap(URL(string: "https://example.com/")))
-        // In the page's menu on a phone.
+        // In the page's menu on a phone, or before iOS 26 on its toolbar.
         let menu = safari.buttons["MoreMenuButton"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20))
-        if !safari.buttons["Share"].firstMatch.exists { menu.tap() }
+        if #available(iOS 26, *) { XCTAssertTrue(menu.waitForExistence(timeout: 20)) }
+        if !safari.buttons["Share"].firstMatch.waitForExistence(timeout: 5) { menu.tap() }
         safari.buttons["Share"].firstMatch.tap()
         let lumenna = safari.cells["Lumenna"].firstMatch
         if !lumenna.waitForExistence(timeout: 10) {
@@ -28,7 +28,7 @@ final class ShareUITests: XCTestCase {
             _ = lumenna.waitForExistence(timeout: 10)
         }
         lumenna.tap()
-        let line = safari.textFields["Task"].firstMatch
+        let line = safari.field("Task")
         XCTAssertTrue(line.waitForExistence(timeout: 10), safari.debugDescription)
         XCTAssertEqual(line.value as? String, "Example Domain https://example.com/")
         let add = safari.navigationBars.buttons["Add"].firstMatch

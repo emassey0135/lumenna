@@ -187,6 +187,7 @@ struct TaskDetailView: View {
                 TextField(words["notes"].label, text: model.binding("notes"), prompt: words["notes"].example.isEmpty ? nil : example(words["notes"].example), axis: .vertical)
                     .lineLimit(3...)
                     .accessibilityLabel(words["notes"].label)
+                    .takesTouchesAround()
                 #else
                 // A growing text field on the Mac draws its own name beside it, in a grey under
                 // contrast; the editor does not.

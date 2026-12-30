@@ -192,7 +192,7 @@ final class SidebarViewController: NSViewController {
     }
 
     /// The list's own outline, AppKit's under SwiftUI's `List`: where F6 goes.
-    var outline: NSView? { isViewLoaded ? view.firstOutline : nil }
+    var outline: NSView? { isViewLoaded ? view.firstTable : nil }
 
     override var preferredFirstResponder: NSView? { outline ?? view }
 

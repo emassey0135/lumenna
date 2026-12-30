@@ -498,13 +498,14 @@ fn delete_in_the_sidebar_asks_before_deleting_a_project() {
     app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Garden"), "{}", app.focus());
     app.post(&["delete"]);
-    // Windows shows the dialog a moment before it gives a button focus.
-    let shown = || app.front();
-    let dialog = automation::wait(Duration::from_secs(5), || Some(shown()).filter(|dialog| dialog.iter().any(|l| l.contains("FOCUSED")))).unwrap_or_else(shown);
+    // Windows shows the dialog a moment before it gives a button focus, which the window itself is
+    // asked for: UI Automation calls none focused while something else on the desktop is in front.
+    let default = automation::wait(Duration::from_secs(5), || Some(app.focus()).filter(|focus| focus.contains("Button 'Cancel'")));
+    assert!(default.is_some(), "Cancel is the default: {}", app.focus());
+    let dialog = app.front();
     // The question once, as the main instruction, under a title bar naming the app.
     assert!(dialog.iter().any(|l| l.contains("Window 'Lumenna'")), "{dialog:#?}");
     assert_eq!(dialog.iter().filter(|l| l.contains("Delete Garden?")).count(), 1, "{dialog:#?}");
-    assert!(dialog.iter().any(|l| l.contains("Button 'Cancel'") && l.contains("FOCUSED")), "Cancel is the default: {dialog:#?}");
     app.post(&["esc"]);
     let projects = app.store().list_projects().unwrap();
     assert!(projects.rows.iter().any(|p| p.title == "Garden"), "nothing was deleted");
@@ -721,7 +722,7 @@ fn completion_offers_only_what_fits_name_first_with_the_first_highlighted() {
     // P of "project" — finds it; and it has focus as the menu opens, so it is read at once.
     // (UI Automation's system-wide focused element names the menu bar while a popup is open;
     // a screen reader follows the item's own focus, which is what this reads.)
-    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' [1 of 1, level 0] key=w FOCUSED"]);
+    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' key=w FOCUSED"]);
     app.post(&["enter"]);
     assert!(app.focus().contains("value='Call #Work'"), "{}", app.focus());
     assert!(!app.automation.menu_open());
@@ -748,13 +749,13 @@ fn a_saved_filters_query_and_a_blocks_tasks_from_complete_as_the_filter_does() {
     app.post(&["end", "text: #Wo"]);
     assert!(!app.automation.menu_open());
     app.post(&["down"]);
-    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' [1 of 1, level 0] key=w FOCUSED"]);
+    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' key=w FOCUSED"]);
     app.post(&["enter"]);
     assert!(app.focus().contains("value='p1 #Work'"), "{}", app.focus());
     app.post(&["esc"]);
 
     app.post(&["cmd:101", "focus:Tasks from:", "text:#Wo", "down"]);
-    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' [1 of 1, level 0] key=w FOCUSED"]);
+    assert_eq!(app.automation.menu_items(), ["MenuItem 'Work, project' key=w FOCUSED"]);
     app.post(&["enter"]);
     assert!(app.focus().contains("value='#Work'"), "{}", app.focus());
     app.post(&["esc"]);

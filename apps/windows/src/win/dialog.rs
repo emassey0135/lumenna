@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DLGTEMPLATE, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DWLP_MSGRESULT, DialogBoxIndirectParamW, EndDialog,
     GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, IDCANCEL, IDOK, SetWindowLongPtrW,
     WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_INITDIALOG, WM_VKEYTOITEM, WS_CAPTION, WS_CHILD, WS_DISABLED, WS_POPUP, WS_SYSMENU,
+    WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_INITDIALOG, WM_VKEYTOITEM, WS_CAPTION, WS_CHILD, WS_DISABLED, WS_POPUP, WS_SYSMENU,
     WS_VISIBLE, DestroyWindow, MapDialogRect, SM_CXVSCROLL, WM_NOTIFY, WM_SETFONT, WS_VSCROLL,
 };
 
@@ -580,6 +580,12 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, pag
         {
             // A dialog procedure answers these with the brush itself.
             return brush.0;
+        }
+        // Asked here and not left to `WM_CTLCOLORDLG`: before Windows 11 a sheet's page is given the
+        // tabs' own light texture instead, without asking.
+        if message == WM_ERASEBKGND && dark::erase(hwnd, wparam).is_some() {
+            SetWindowLongPtrW(hwnd, WINDOW_LONG_PTR_INDEX(DWLP_MSGRESULT as i32), 1);
+            return 1;
         }
         if message == WM_NOTIFY {
             let header = &*(lparam.0 as *const NMHDR);

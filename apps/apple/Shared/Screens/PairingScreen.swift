@@ -124,6 +124,7 @@ struct PairingScreen: View {
             .autocorrectionDisabled()
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel(model.words.theirCode)
+            .takesTouchesAround()
             .onChange(of: model.entered) { _, text in
                 // Return, which a wrapping field takes as a new line, pairs.
                 guard text.contains("\n") else { return }

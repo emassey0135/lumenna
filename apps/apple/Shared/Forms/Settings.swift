@@ -343,6 +343,7 @@ struct LineSetting: View {
             focused = false
         }), prompt: example(empty), axis: .vertical)
         .multilineTextAlignment(long ? .leading : .trailing)
+        .takesTouchesAround()
         #else
         TextField("", text: $text, prompt: example(empty))
         #endif

@@ -19,6 +19,7 @@ struct DayPickerScreen: View {
                     .accessibilityLabel(model.label)
                     // What it takes, said by VoiceOver as the hint and shown beneath for sight.
                     .accessibilityHint(model.hint)
+                    .takesTouchesAround()
                     .onChange(of: model.typed) { _, text in
                         // Return, which a wrapping field takes as a new line, goes there.
                         guard text.contains("\n") else { return }

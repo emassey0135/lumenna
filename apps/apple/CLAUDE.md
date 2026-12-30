@@ -81,6 +81,10 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   hands back its cell's element. SwiftUI's `accessibilityRotor` steps to nothing: a `List` row
   exists only while its cell is on the screen. On the day's heading VoiceOver offers no custom
   rotor (its SwiftUI element stops the search); from any row they work.
+- **A SwiftUI field that can grow (`axis: .vertical`) carries `takesTouchesAround()`**
+  (`FormParts.swift`), a new one too: on iOS 17 VoiceOver's double tap touches the very top edge of
+  its text, which can round to just outside it. A test finds one with `app.field("Title")`, since
+  before iOS 18 it is a text view and not a text field.
 - **Text entry wraps** (`LineEntry`): a one-line field scrolls sideways at large sizes and
   the audit flags it as clipped.
 - **A line in the filter or quick-add language completes two ways**
@@ -499,7 +503,9 @@ platforms need different answers it is an `#if os` in `FormParts.swift` (`Named`
   Devices and the sidebar (`SidebarScreen`, whose
   headings keep the heading trait and are never selected, and whose rows' context menus are
   their own, a heading's included). Only the pick sheet is an AppKit table.
-  **A SwiftUI list takes focus through its own `NSOutlineView`** (`preferredFirstResponder`,
+  **A SwiftUI list takes focus through its own `NSTableView`** (`NSView.firstTable`, looked for each
+  time: an outline, but on macOS 14 a plain table while nothing in the list folds;
+  `preferredFirstResponder`,
   for F6): the window gives it to the middle pane's list once SwiftUI has made it, as it first
   opens, since SwiftUI's `@FocusState` asked then goes nowhere and AppKit's own first choice is
   the sidebar; a list coming into the pane takes it only when focus is nowhere

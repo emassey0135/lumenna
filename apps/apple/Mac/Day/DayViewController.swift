@@ -175,9 +175,9 @@ final class DayViewController: NSViewController {
         model.appear()
     }
 
-    /// The list's own outline, AppKit's under SwiftUI's `List`: where focus goes as the pane
+    /// The list's own table, AppKit's under SwiftUI's `List`: where focus goes as the pane
     /// appears and when F6 reaches it.
-    override var preferredFirstResponder: NSView? { view.firstOutline ?? view }
+    override var preferredFirstResponder: NSView? { view.firstTable ?? view }
 
     /// Focus for the list at any click on it, and its keys.
     private var clicks: FocusOnClick?
@@ -187,17 +187,17 @@ final class DayViewController: NSViewController {
         super.viewDidAppear()
         // Once SwiftUI has laid the list out: SwiftUI's own focus, asked for as the app
         // launches, went nowhere.
-        view.whenOutline { [weak self] outline in
+        view.whenTable { [weak self] table in
             guard let self else { return }
-            if self.clicks == nil { self.clicks = FocusOnClick(outline) }
+            if self.clicks == nil { self.clicks = FocusOnClick(in: self.view) }
             if self.keys == nil {
-                self.keys = ListKeys(outline) { [weak self] key in
+                self.keys = ListKeys(in: self.view) { [weak self] key, table in
                     guard let self, let screen = self.screen else { return false }
-                    outline.inHand(shown: screen.shown) { self.model.moved(to: $0) }
+                    table.inHand(shown: screen.shown) { self.model.moved(to: $0) }
                     return screen.key(key)
                 }
             }
-            outline.takeFocusIfNowhere()
+            table.takeFocusIfNowhere()
         }
     }
 

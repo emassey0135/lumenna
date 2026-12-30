@@ -170,10 +170,10 @@ final class DevicesViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.whenOutline { [weak self] outline in
+        view.whenTable { [weak self] _ in
             guard let self else { return }
-            if self.clicks == nil { self.clicks = FocusOnClick(outline) }
-            if self.keys == nil { self.keys = ListKeys(outline) { [screen = self.screen] in screen?.key($0) ?? false } }
+            if self.clicks == nil { self.clicks = FocusOnClick(in: self.view) }
+            if self.keys == nil { self.keys = ListKeys(in: self.view) { [screen = self.screen] key, _ in screen?.key(key) ?? false } }
         }
     }
 
