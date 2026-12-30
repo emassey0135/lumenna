@@ -433,7 +433,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   silence hid a filter that had never filtered.
 - **Three layers of iOS tests.** `LumennaTests` (unit tests hosted in the app) asks each
   list for its swipe actions, custom actions and menu (`AppRowActions`) and runs them: what
-  VoiceOver offers as a row's actions, with no gesture to land, so they block in CI's full run. They seed
+  VoiceOver offers as a row's actions, with no gesture to land, so they fail only for a reason. They seed
   the store through `core.app.device` (`newBlock`, in `Seeds.swift`, since BoltFFI's records
   have no defaults), tick the app to take it in, and wait on `core.app.isStill`.
   `VoiceOverUITests` turns VoiceOver on (`XCUIVoiceOverService`, iOS 27) and checks what it
@@ -990,7 +990,8 @@ code of its own.
 
 `ios-build` runs `build-for-testing` once, then an iPhone, the small "e", an iPad and, on a macOS 15
 runner, an iPhone SE with iOS 18.5 (the oldest simulator a runner has) run
-`test-without-building` from it in parallel jobs that need no Rust, reporting without blocking;
-`ios-smoke` runs the smoke set and `LumennaTests` on an iPhone, and blocks. All of the Apple jobs
-run in the full run alone (each night, or when asked for), never on a push, so build and test here
-before merging.
+`test-without-building` from it in parallel jobs that need no Rust, reporting without blocking (the
+iPhone's is to block once GitHub's simulators install the tests' runner reliably). All of the Apple
+jobs run in the full run alone (each night, or when asked for), never on a push, so build and test
+here before merging. `build-core.sh` passes on Cargo's own profile settings (`CARGO_PROFILE_…`), with
+which CI builds the release core without whole-program optimization.

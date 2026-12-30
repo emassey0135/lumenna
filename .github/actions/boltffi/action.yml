@@ -1,13 +1,28 @@
 # BoltFFI's CLI, which generates each app's bindings, at the version of the crates in Cargo.lock:
-# the two must be one, so an update of the crates brings it with them. Rust set up first, and
-# rust-cache before this keeps what it installs.
+# the two must be one, so an update of the crates brings it with them. Rust set up first. Kept by
+# itself, since it takes minutes to build and changes only with its version; for each system apart,
+# a program built on a newer Linux not running on an older one's.
 name: BoltFFI
 description: Installs boltffi_cli at the version Cargo.lock has of boltffi.
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: wanted
+      shell: bash
       run: |
         version=$(grep -A1 '^name = "boltffi"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
         test -n "$version"
-        cargo install boltffi_cli --version "$version" --locked
+        if [ -e /etc/os-release ]; then system=$(. /etc/os-release; echo "$ID$VERSION_ID"); else system=macos$(sw_vers -productVersion | cut -d. -f1); fi
+        {
+          echo "version=$version"
+          echo "key=boltffi-$version-$system-$(uname -m)"
+          echo "path=${CARGO_HOME:-$HOME/.cargo}/bin/boltffi"
+        } >> "$GITHUB_OUTPUT"
+    - id: kept
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.wanted.outputs.path }}
+        key: ${{ steps.wanted.outputs.key }}
+    - if: steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo install boltffi_cli --version ${{ steps.wanted.outputs.version }} --locked --force

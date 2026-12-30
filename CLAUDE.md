@@ -746,24 +746,23 @@ cargo clippy --workspace --all-targets
 PROPTEST_CASES=20000 cargo test -p lumenna-core --test properties
 ```
 
-CI (`.github/workflows/ci.yml`) builds each mobile app once and tests it on several devices in
-parallel jobs that share the build. **Two tiers**: the Rust tests, the builds, the clients, the
-PowerShell module, the GTK and Windows UI tests and a smoke set of iOS and Android UI tests block; the full iOS and
-Android suites report without blocking, since a slow runner fails them where nothing is wrong.
-A test that has only failed for a reason can join the smoke set. **The full run tests the oldest
-systems too**, reporting: the phone app on Android 8.1, its minimum, and Wear OS 4, the iPhone app on
-iOS 18.5 and the Windows app on Server 2022, each as near its app's minimum as a runner can be had.
-**A push runs no job on
-macOS**, since they are the longest and wait for one of five runners: the Apple apps' builds and
-tests, the smoke set's included, WebKit, Rust on macOS and Android's full suites are the full
-run's alone (`full`), each night on master if anything but notes changed since the last, on a
-pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`; ask for one before a
-release); one with a job no Mac took is tried again for some hours by `retry.yml`. **So a change
-that can break the Apple apps is built and tested on the Mac before it is merged**: nothing on the
-push says it is broken. **A branch runs only what its changes can break**
-(the `changes` job: a change to `crates/`, `Cargo.*` or `ci.yml` runs every job a push runs, one
-to an app its own, and the Rust workspace's for an app written in Rust); master runs every job a
-push runs. A new app's jobs join a group there.
+CI (`.github/workflows/ci.yml`) has **two runs**. **A push runs the Rust workspace alone**, on Linux
+and Windows, each on x86_64 and arm64 (the GTK and Windows apps' own tests but not their UI's, and
+the web's and the watch's core checked); a branch that touches no Rust runs Linux's alone, whose
+`records` tests hold the apps' files to the core. **Everything else is the full run's** (`full`):
+every app's build and UI tests, the BTSpeak and Emacs clients, the PowerShell module, the web client
+in three browsers, and Rust on macOS, each night on master if anything but notes changed since the
+last, on a pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`; ask for one
+before a release). **So nothing on a push says an app is broken**: an app changed, or a core record,
+word or operation an app's own code reads, is built and tested on this machine, its simulators and
+its VMs before it is merged. A full run builds each mobile app once and tests it on several devices
+in parallel jobs that share the build; one with a job no Mac took is tried again for some hours by
+`retry.yml`. What has held on GitHub's machines blocks; the rest reports: the iPhone's, iPad's and
+Mac's UI suites, and **the oldest systems** (the phone app on Android 8.1, its minimum, and Wear OS 4,
+the iPhone app on iOS 18.5 and the Windows app on Server 2022, each as near its app's minimum as a
+runner can be had). **Its caches must fit in GitHub's 10 GB**: a new job sets Rust up with
+`.github/actions/rust`, naming the cache of a job that builds the same thing, and the release builds
+keep none. Its release cores are built without whole-program optimization, which `release.yml`'s have.
 
 `crates/core/tests/rows.rs` snapshots the row projection (each row's place, folding, checked
 state and the parts it carries; how a line is joined is the app's, tested there) in

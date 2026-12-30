@@ -87,9 +87,12 @@ FOUND_CARGO="$(command -v cargo 2>/dev/null || true)"
 FOUND_BOLTFFI="$(command -v boltffi 2>/dev/null || true)"
 CARGO_PATH="${FOUND_CARGO:+$(dirname "$FOUND_CARGO"):}${FOUND_BOLTFFI:+$(dirname "$FOUND_BOLTFFI"):}$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 # The deployment targets are project.yml's, which Xcode hands this script; the numbers here are
-# only for a run by hand, outside Xcode.
+# only for a run by hand, outside Xcode. Cargo's own profile settings go through too
+# (CARGO_PROFILE_RELEASE_LTO): CI's say how fast to build.
+PROFILE_SETTINGS=()
+while IFS= read -r setting; do PROFILE_SETTINGS+=("$setting"); done < <(env | grep '^CARGO_PROFILE_' || true)
 clean() {
-  env -i HOME="$HOME" USER="${USER:-}" \
+  env -i HOME="$HOME" USER="${USER:-}" ${PROFILE_SETTINGS[@]+"${PROFILE_SETTINGS[@]}"} \
     PATH="$CARGO_PATH" \
     DEVELOPER_DIR="$DEVELOPER" IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" \
     MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}" \

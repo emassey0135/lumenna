@@ -359,7 +359,7 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   from an annotation written ahead (`@AppFunctionInstruction`), so the table's words are copied
   there, and `AppFunctionsTest` reads the indexed XML and fails when a function is missing, extra,
   or worded or parametered otherwise than the table: an operation added to the table needs its
-  function. It is in the smoke set, so a branch that adds an operation finds out there. The records answered (`functions/Records.kt`) carry each answer's announcement and
+  function. CI runs it in the full run alone, so run it here when the table changes. The records answered (`functions/Records.kt`) carry each answer's announcement and
   identifiers; a replan or day plan is carried field for field, since it goes back whole.
 - **Tasker's action plugin is the core's automation** (`tasker/`, `records::automation`), spoken
   directly over Locale's API rather than through joaomgcd's Tasker Plugin library, which runs
@@ -381,8 +381,7 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   where it did not wait. The variables are the core's (`automation_outputs`, declared to
   Tasker's picker as `%name` or `%name()`, given back as `%name1`, `%name2`…), the blurb its
   `automation_summary`. `TaskerTest` covers the list against the table, secrets refused, the
-  variables a firing answers, and the receiver itself, in the phone's smoke set so a branch runs
-  it; Tasker itself is checked by hand.
+  variables a firing answers, and the receiver itself; Tasker itself is checked by hand.
 - **The widgets, the watch's tile and its complications draw the core's glance** (shared's
   `Glances`: `Core.glance`, the app's while it runs, else the device's): the entry true now, drawn
   again when the store changes and at the next moment the timeline names (`GlanceWorker`, one
@@ -793,8 +792,10 @@ holding no "inputmethod", which Orbit's routing would misread. `check-apk.sh`, r
 
 ## CI
 
-`android-build` builds once, checks 16 KB alignment (the BrailleSense APK too, its only check here beside the JVM tests: no runner has its services) and builds the core optimized
-(`LUMENNA_CORE_PROFILE`), then a phone, a desktop-sized emulator and a Wear OS watch run
+All of it is the full run's (each night, or when asked for), never a push's, so build and test here
+before merging. `android-build` builds once, checks 16 KB alignment (the BrailleSense APK too, its only check here beside the JVM tests: no runner has its services) and builds the core optimized
+(`LUMENNA_CORE_PROFILE`), though not as a whole program (`CARGO_PROFILE_…`, which `build-core.sh`
+passes on), then a phone, a desktop-sized emulator and a Wear OS watch run
 `run-instrumented-tests.sh` from that build, on Android 36, and on the oldest there are (`api`: the
-phone's minimum, 28, and Wear OS 4, since Wear OS 3's images are ARM and 32-bit alone): every Android 37 image crashes its
+phone's minimum, 27, and Wear OS 4, since Wear OS 3's images are ARM and 32-bit alone): every Android 37 image crashes its
 display server on the runners' software renderer. The test jobs need no Rust.

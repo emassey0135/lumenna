@@ -301,7 +301,7 @@ pairing with `lum`.
   newest, a second copy whose `Page` the tests' is not): 1.65's Firefox crashes the page as axe runs its audit (`frame.evaluate:
   Page crashed`), in every test that audits, where 1.64.1's Firefox 157 passes; try a newer one
   with `npx playwright test --project=firefox tests/app.spec.ts` before moving it. CI runs WebKit on a
-  Mac (`web-webkit`, given the Linux job's core), since Linux's MiniBrowser aborts at every launch
+  Mac (each browser is a job of its own, given the core `web-build` made, as it ships), since Linux's MiniBrowser aborts at every launch
   with a persistent profile; there a test that fails once and then passes is reported flaky, for
   WebKit's timing. A WebKit test gets a persistent context (`tests/fixtures.ts`): an ephemeral
   one is a private window, which refuses the private file system the store is in. WebKit's

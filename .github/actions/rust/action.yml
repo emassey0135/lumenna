@@ -1,0 +1,32 @@
+# GitHub keeps 10 GB of caches in all, and drops the least lately used beyond it: with one for every
+# job, most of the Mac jobs' were gone by the next night. So jobs that build the same thing name one
+# cache (`cache`), which the one that builds the most of it saves (`save`), and master's runs alone
+# save any. The release builds keep none: what ships is built from its source.
+name: Rust, and what was built of it before
+description: The stable toolchain, and the job's cache of the dependencies built.
+
+inputs:
+  targets:
+    description: Targets besides the machine's own
+    default: ""
+  components:
+    description: Components besides the toolchain's own
+    default: ""
+  cache:
+    description: The cache's name, where jobs share one; without it, the job's own
+    default: ""
+  save:
+    description: Whether this job saves it
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.targets }}
+        components: ${{ inputs.components }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.cache }}
+        save-if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/master' }}

@@ -64,8 +64,11 @@ EOF
 # its cargo in /opt/homebrew/opt/rustup/bin, never linked into /opt/homebrew/bin.
 FOUND_CARGO="$(command -v cargo 2>/dev/null || true)"
 CARGO_PATH="${FOUND_CARGO:+$(dirname "$FOUND_CARGO"):}$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+# Cargo's own profile settings go through too (CARGO_PROFILE_RELEASE_LTO): CI's say how fast to build.
+PROFILE_SETTINGS=()
+while IFS= read -r setting; do PROFILE_SETTINGS+=("$setting"); done < <(env | grep '^CARGO_PROFILE_' || true)
 clean() {
-  env -i HOME="$HOME" USER="${USER:-}" ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+  env -i HOME="$HOME" USER="${USER:-}" ${PROFILE_SETTINGS[@]+"${PROFILE_SETTINGS[@]}"} ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
     PATH="$CARGO_PATH" \
     ANDROID_HOME="$SDK" ANDROID_NDK_HOME="$NDK" "$@"
 }

@@ -1,22 +1,17 @@
-# Builds and tests everything each night, and on every push what needs no Mac: the Rust
-# workspace on Linux, macOS and Windows, each on x86_64 and arm64; the GTK and Windows apps' UI
-# tests; the BTSpeak client on the app in-process and the Emacs client against a real `lum
-# rpc`; the PowerShell module over `lum`; the web client in a browser; the Apple apps; and
-# Android for both its ABIs. Several sessions work on this repository at once, and this is what catches
-# one breaking another. A push to a branch runs only what its changes can break (`changes`,
-# below), and one to master every job a push runs.
+# Tests everything each night, and on every push the Rust workspace alone, on Linux and Windows,
+# each on x86_64 and arm64. Several sessions work on this repository at once, and this is what
+# catches one breaking another.
 #
-# A push waits for no Mac. The macOS runners are few and their jobs the longest: a branch whose
-# other jobs took 12 minutes waited 38 for them. So what needs one is tested on the developer's
-# own Mac before merging, and here in the full run: each night if master changed since the last
-# one, on a pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`), as
-# before a release.
+# The rest is the full run's: the GTK, Windows and Mac apps' UI tests; the iPhone, iPad and Apple
+# Watch apps; Android and Wear OS; the web client in three browsers; the BTSpeak and Emacs clients;
+# the PowerShell module; and Rust on macOS. It comes each night if master changed since the last one,
+# on a pull request, and when asked for (`gh workflow run ci.yml --ref <branch>`), as before a
+# release. An app is built and tested on the developer's own machine, its simulators and its VMs
+# before a change to it is pushed. When a push ran every job, seven of ten that failed had failed a
+# Rust test or lint, and it took half an hour to say so.
 #
-# Two tiers. What blocks is what fails only for a reason: the Rust tests, every build, the
-# clients, the PowerShell module, the GTK and Windows UI tests, and a smoke set of the iOS and
-# Android UI tests. The full iOS and Android suites run too and report, but do not block:
-# they drive simulators and emulators through gestures and timing, and a slow runner fails
-# them where nothing is wrong. They and every job on macOS are the full run's alone.
+# What blocks is what has held on GitHub's machines. The rest reports (`continue-on-error`): the
+# iPhone's and iPad's suites and the Mac's, driven through gestures and timing, and the oldest systems'.
 name: CI
 
 on:
@@ -50,18 +45,17 @@ env:
   CARGO_TERM_COLOR: always
   # Lints are warnings in the workspace; here they fail the build, so none accumulate.
   RUSTFLAGS: -D warnings
+  # No debug information: nobody debugs these, a panic says its line without it, and it was a good
+  # part of every cache, which GitHub keeps 10 GB of in all.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   # Every test harness keeps its backups out of the profile it tests.
   LUMENNA_BACKUP_DIR: ${{ github.workspace }}/../backups
 
 jobs:
-  # What this run tests. A push to a branch runs only the jobs its changes can break: a change
-  # to the core runs everything a push does, one to an app its own jobs (and the Rust
-  # workspace's, for an app written in Rust). Master runs all of those, since that is where
-  # branches meet. A job left out by this is skipped, not failed.
-  #
-  # `full` is the full run's alone (the night's, a pull request's, one asked for): every job on
-  # macOS, so the Apple apps, WebKit and Rust there, and Android's every test. The night's run
-  # tests nothing when only notes changed since the last full run on master that finished.
+  # What this run tests: `full`, everything, which every job but Rust's waits for, and `rust`, the
+  # systems the Rust workspace's tests run on. The night's run tests nothing when only notes changed
+  # since the last full run on master that finished.
   changes:
     name: What changed
     runs-on: ubuntu-24.04
@@ -69,35 +63,24 @@ jobs:
       contents: read
       actions: read
     outputs:
-      full: ${{ steps.groups.outputs.full }}
-      rust: ${{ steps.groups.outputs.rust }}
-      core: ${{ steps.groups.outputs.core }}
-      rust_apps: ${{ steps.groups.outputs.rust_apps }}
-      apps: ${{ steps.groups.outputs.apps }}
-      android: ${{ steps.groups.outputs.android }}
-      windows: ${{ steps.groups.outputs.windows }}
-      gtk: ${{ steps.groups.outputs.gtk }}
-      web: ${{ steps.groups.outputs.web }}
-      cli: ${{ steps.groups.outputs.cli }}
-      powershell: ${{ steps.groups.outputs.powershell }}
-      clients: ${{ steps.groups.outputs.clients }}
+      full: ${{ steps.wanted.outputs.full }}
+      rust: ${{ steps.wanted.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - id: groups
+      - id: wanted
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          groups="core rust_apps apps android windows gtk web cli clients powershell"
-          # Where the Rust workspace's tests run, macOS in the full run alone.
-          rust='{ "name": "Linux x86_64", "os": "ubuntu-24.04", "exclude": "" },
-            { "name": "Linux arm64", "os": "ubuntu-24.04-arm", "exclude": "" },
+          linux='{ "name": "Linux x86_64", "os": "ubuntu-24.04", "exclude": "" }'
+          others='{ "name": "Linux arm64", "os": "ubuntu-24.04-arm", "exclude": "" },
             { "name": "Windows x86_64", "os": "windows-2025", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
             { "name": "Windows arm64", "os": "windows-11-arm", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
           macos='{ "name": "macOS arm64", "os": "macos-15", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" },
             { "name": "macOS x86_64", "os": "macos-15-intel", "exclude": "--exclude lumenna-gtk --exclude lumenna-bread" }'
-          all() { for group in $groups; do echo "$group=$1"; done; }
+          # Says what is wanted and ends: everything or not, then the systems.
+          want() { { echo "full=$1"; echo "rust=[$(echo "$2" | tr -d '\n')]"; } | tee -a "$GITHUB_OUTPUT"; exit 0; }
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             # A night's run that skipped everything counts as one that finished: it was the
             # same as the one before it. One with a job cancelled does not, whatever it is said
@@ -112,41 +95,25 @@ jobs:
             echo "The last full run on master was of ${last:-nothing}"
             if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude,glob)**/CLAUDE.md' ':(exclude)AGENTS.md' ':(exclude,glob)**/README.md' ':(exclude)ROADMAP.md' ':(exclude).github/workflows/release.yml' ':(exclude).github/workflows/retry.yml'; then
               echo "Nothing to test has changed since"
-              { all false; echo "full=false"; echo "rust=[]"; } >> "$GITHUB_OUTPUT"
-              exit 0
+              want false ""
             fi
           fi
-          if [ "$GITHUB_EVENT_NAME" != push ]; then
-            { all true; echo "full=true"; echo "rust=[$(echo "$rust, $macos" | tr -d '\n')]"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          { echo "full=false"; echo "rust=[$(echo "$rust" | tr -d '\n')]"; } >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_REF" = refs/heads/master ] || ! git rev-parse -q --verify origin/master >/dev/null; then
-            all true >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Everything the branch changed since it left master, not only its last push: a run
+          if [ "$GITHUB_EVENT_NAME" != push ]; then want true "$linux, $others, $macos"; fi
+          # A branch that touches no Rust runs one system's: `records`' tests hold the apps' own files
+          # (their version and name, widgets, controls and launch shortcuts) to the core. Judged by
+          # everything the branch changed since it left master, not only its last push: a run
           # cancelled by a newer push tested nothing of the commits before it.
-          changed=$(git diff --name-only origin/master...HEAD)
-          echo "$changed"
-          has() { if echo "$changed" | grep -qE "$1"; then echo true; else echo false; fi; }
-          {
-            echo "core=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/(workflows/ci\.yml$|actions/))')"
-            echo "rust_apps=$(has '^apps/(windows|gtk|cli|web/core|bread)/')"
-            echo "apps=$(has '^apps/')"
-            echo "android=$(has '^apps/android/')"
-            echo "windows=$(has '^apps/windows/')"
-            echo "gtk=$(has '^apps/gtk/')"
-            echo "web=$(has '^apps/web/')"
-            echo "cli=$(has '^apps/cli/')"
-            echo "clients=$(has '^apps/(btspeak|emacs)/')"
-            echo "powershell=$(has '^apps/(powershell|cli)/')"
-          } | tee -a "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" != refs/heads/master ] && git rev-parse -q --verify origin/master > /dev/null \
+            && ! git diff --name-only origin/master...HEAD | tee /dev/stderr \
+              | grep -E '^(crates/|Cargo\.(toml|lock)$|\.cargo/|\.github/(workflows/ci\.yml$|actions/)|apps/(windows|gtk|cli|web/core|bread)/)' > /dev/null; then
+            want false "$linux"
+          fi
+          want false "$linux, $others"
 
   rust:
     name: Rust (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.rust_apps == 'true'
+    if: needs.changes.outputs.rust != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -156,10 +123,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
       - name: GTK 4 (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
@@ -176,26 +142,19 @@ jobs:
         run: cargo clippy --workspace ${{ matrix.exclude }} --all-targets
       - name: Tests
         run: cargo test --workspace ${{ matrix.exclude }}
-
-  # What the apps' own files say ahead of the core (their version and name, their widgets, controls
-  # and launch shortcuts) is checked by `records`' tests, which a branch changing an app written in
-  # another language would run nowhere else before master.
-  app-files:
-    name: The apps' files against the core
-    needs: changes
-    if: needs.changes.outputs.apps == 'true' && needs.changes.outputs.core != 'true' && needs.changes.outputs.rust_apps != 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p lumenna-records
+      # The core as a push would otherwise test it nowhere: the browser's, and the Apple Watch's,
+      # which has no network.
+      - name: The web's core and the watch's
+        if: matrix.name == 'Linux x86_64'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --target wasm32-unknown-unknown --manifest-path apps/web/core/Cargo.toml
+          cargo clippy -p lumenna-ffi --no-default-features --all-targets
 
   gtk-ui:
     name: GTK UI tests
     needs: changes
-    # The tests build lum and reach the running app through it, so a change to lum runs them.
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.gtk == 'true' || needs.changes.outputs.cli == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     # Arch, for a current GTK. What the tests check is what Orca is told, and GTK only tells
     # AT-SPI a tree item's level from 4.16 and its position among its siblings from 4.22;
@@ -206,27 +165,31 @@ jobs:
         run: pacman -Syu --noconfirm --needed base-devel git rust gtk4 mutter dbus at-spi2-core python-gobject gsettings-desktop-schemas ttf-dejavu libadwaita
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: UI tests
         run: apps/gtk/tests/ui/run
 
   windows-ui:
     name: Windows UI tests (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.cli == 'true'
+    if: needs.changes.outputs.full == 'true'
     # The real app, driven through its message queue and read back through UI Automation:
-    # what NVDA and Narrator are given. It needs the runner's interactive desktop. The full run
-    # has them on Windows Server 2022 too, which is of Windows 10's generation and as near to it as
-    # GitHub has, reporting without blocking.
+    # what NVDA and Narrator are given. It needs the runner's interactive desktop. On Windows
+    # Server 2022 too, which is of Windows 10's generation and as near to it as GitHub has,
+    # reporting without blocking.
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["windows-2025", "windows-2022"]' || '["windows-2025"]') }}
+        os: [windows-2025, windows-2022]
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os != 'windows-2025' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust
+        with:
+          cache: lum
+          save: ${{ matrix.os == 'windows-2025' }}
       - name: Build lum, which two of the tests reach the running app through
         run: cargo build -p lumenna-cli
       - name: UI tests
@@ -235,12 +198,13 @@ jobs:
   clients:
     name: BTSpeak and Emacs clients
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.clients == 'true' || needs.changes.outputs.cli == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust
+        with:
+          cache: lum
       - run: sudo apt-get update && sudo apt-get install -y emacs-nox
       # The Python the BTSpeak devices run (Debian 12's), not the runner's newer one.
       - uses: actions/setup-python@v7
@@ -266,7 +230,7 @@ jobs:
   powershell:
     name: PowerShell module (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.powershell == 'true'
+    if: needs.changes.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -278,8 +242,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust
+        with:
+          cache: lum
+          save: "false"
       - name: Build lum
         run: cargo build -p lumenna-cli
       # Saved once, for both editions: Windows PowerShell 5.1 ships Pester 3. PSResourceGet
@@ -312,20 +278,19 @@ jobs:
         timeout-minutes: 10
         run: apps/powershell/tests/run.ps1
 
-  web:
-    name: Web client
+  web-build:
+    name: Web client, built once
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/web
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - name: wasm-bindgen, at the version in Cargo.lock
         uses: taiki-e/install-action@v2
         with:
@@ -341,41 +306,36 @@ jobs:
       - run: npm ci
       - name: Build
         run: npm run build
-      # The release core just built, for WebKit's run on a Mac (web-webkit), which needs no Rust:
-      # taken before the debug core replaces it for Chromium, since the debug build's deeper
-      # stack overflowed WebKit's worker ("Maximum call stack size exceeded") at every open.
+      # The core as it ships, for the browsers' jobs, which need no Rust. Not a debug one, whose
+      # deeper stack overflowed WebKit's worker ("Maximum call stack size exceeded") at every open.
       - uses: actions/upload-artifact@v7
         with:
           name: web-core
           path: apps/web/src/core
           retention-days: 1
-      - run: npx playwright install --with-deps chromium webkit firefox
       # The installed app, against the build just made: opening with no network, the manifest.
+      - run: npx playwright install --with-deps chromium
       - name: The installed app
         run: npx playwright test --config playwright.pwa.config.ts
-      - name: Playwright and axe
-        run: npm run core:dev && npm test
-      - name: Playwright and axe in Firefox
-        run: npm run test:firefox
-      # A failed test's trace (playwright.config.ts keeps it): what the page and the worker did,
-      # for a failure that only a runner shows.
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-test-results
-          path: apps/web/test-results
-          retention-days: 7
 
-  # Safari's engine on a Mac: Linux's WebKit (Playwright's MiniBrowser) aborted at every launch
-  # with a persistent profile ("automation is not allowed in the context"), and WebKit needs one,
-  # since a private window refuses the browser storage the store is in. One test at a time, as
-  # its persistent contexts share one origin's storage; a test that fails once and then passes is
-  # reported flaky rather than failing the run, as WebKit's timing was before as much as now.
-  web-webkit:
-    name: Web client in WebKit
-    needs: [changes, web]
+  web:
+    name: Web client in ${{ matrix.name }}
+    needs: [changes, web-build]
     if: needs.changes.outputs.full == 'true'
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chromium, test: test, browser: chromium }
+          - { name: Firefox, test: "test:firefox", browser: firefox }
+          # Safari's engine on a Mac: Linux's WebKit (Playwright's MiniBrowser) aborted at every
+          # launch with a persistent profile ("automation is not allowed in the context"), and WebKit
+          # needs one, since a private window refuses the browser storage the store is in. One test at
+          # a time, as its persistent contexts share one origin's storage; a test that fails once and
+          # then passes is reported flaky rather than failing the run, as WebKit's timing was before as
+          # much as now. Each failure is said as it happens and the run stopped after a few.
+          - { name: WebKit, test: "test:webkit", browser: webkit, on: xcode-27, options: "--retries=1 --reporter=line --max-failures=4" }
+    runs-on: ${{ matrix.on || 'ubuntu-24.04' }}
     # Its 59 tests take three minutes on a Mac; when every one failed and retried, the job ran
     # 80 minutes with the default six-hour limit still ahead of it.
     timeout-minutes: 30
@@ -394,15 +354,15 @@ jobs:
         with:
           name: web-core
           path: apps/web/src/core
-      - run: npx playwright install webkit
-      - name: Playwright and axe in WebKit
-        # Each failure said as it happens and the run stopped after a few: CI's own reporter
-        # is a character per test, its reasons only in a file uploaded at the end.
-        run: npm run test:webkit -- --retries=1 --reporter=line --max-failures=4
+      - run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} ${{ matrix.browser }}
+      - name: Playwright and axe
+        run: npm run ${{ matrix.test }} -- ${{ matrix.options }}
+      # A failed test's trace (playwright.config.ts keeps it): what the page and the worker did,
+      # for a failure that only a runner shows.
       - if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: web-webkit-test-results
+          name: web-test-results-${{ matrix.browser }}
           path: apps/web/test-results
           retention-days: 7
 
@@ -411,12 +371,16 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
+    env:
+      # Optimized, but not as a whole program, which takes more than twice as long to build and is
+      # for what ships (release.yml): build-core.sh passes these on.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
         uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
@@ -458,10 +422,9 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
         uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
@@ -491,10 +454,11 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
+          cache: apple-simulators
+          save: "false"
           targets: aarch64-apple-watchos-sim
-      - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
         uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
@@ -563,11 +527,11 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
+          cache: apple-simulators
           # The watch's too: the iPhone app embeds the Apple Watch app, core and all.
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-watchos-sim
-      - uses: Swatinem/rust-cache@v2
       - name: BoltFFI, which build-core.sh generates the app's Swift with
         uses: ./.github/actions/boltffi
       - name: Newest Xcode, and XcodeGen
@@ -610,7 +574,8 @@ jobs:
           # app allows, on the smallest phone that has it: macOS 15's, listed oldest first.
           - { name: oldest iOS, find: '^\s+iPhone SE \(3rd', on: macos-15, oldest: true }
     runs-on: ${{ matrix.on || 'xcode-27' }}
-    # Reports; the smoke set below is what blocks.
+    # Reports. The iPhone's is to block (`continue-on-error` off for it) once GitHub's xcode-27 image
+    # installs the tests' runner reliably again (actions/runner-images#15553).
     continue-on-error: true
     env:
       # An audit finding is attached as a screenshot of its element, so a failure on the
@@ -647,63 +612,25 @@ jobs:
           path: ${{ runner.temp }}/results.xcresult
           retention-days: 14
 
-  ios-smoke:
-    name: iOS smoke tests (iPhone)
-    needs: ios-build
-    runs-on: xcode-27
-    env:
-      TEST_RUNNER_AUDIT_ATTACH: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - name: Newest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-      - uses: actions/download-artifact@v8
-        with:
-          name: ios-products
-          path: ${{ runner.temp }}
-      - name: Simulator
-        run: |
-          device=$(xcrun simctl list devices available | grep -E '^\s+iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
-          xcrun simctl bootstatus "$device" -b
-          echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Smoke tests
-        # Adding, completing and undoing; the day; the audits of the main screens; a
-        # keyboard command; and every list's swipe actions, run without a swipe
-        # (LumennaTests). A few minutes, and each one has only failed for a reason.
-        uses: ./.github/actions/ios-tests
-        with:
-          results: smoke
-          only: |
-            LumennaUITests/LumennaUITests/testAddingATaskReadsItBackAndListsIt
-            LumennaUITests/LumennaUITests/testCompletingRemovesTheTaskAndUndoBringsItBack
-            LumennaUITests/LumennaUITests/testTheTaskListPassesAnAccessibilityAudit
-            LumennaUITests/LumennaUITests/testTheDaySaysWhatItHoldsAndShowsFreeTime
-            LumennaUITests/LumennaUITests/testSettingsAndDevicesPassAnAudit
-            LumennaUITests/KeyboardUITests/testCommandNOpensQuickAddFromAnotherTab
-            LumennaTests
-      - name: Test results, when a test failed
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-smoke-results
-          path: ${{ runner.temp }}/smoke.xcresult
-          retention-days: 14
-
   android-build:
     name: Android and Wear OS apps and their tests
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
+    env:
+      # Optimized, but not as a whole program, which takes more than twice as long to build and is
+      # for what ships (release.yml): build-core.sh passes these on.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
         with:
           # The Orbit and BrailleSense SDKs are submodules, repositories of their own.
           submodules: true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           # 32-bit ARM too: many Wear OS watches run a 32-bit Android.
           targets: aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -762,6 +689,7 @@ jobs:
   android:
     name: Android (${{ matrix.name }})
     needs: [changes, android-build]
+    if: needs.changes.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -776,46 +704,26 @@ jobs:
           - { name: "Wear OS watch, every test", profile: wearos_large_round, keyboard: false, app: wear, target: android-wear-signed }
           # The oldest Android the app installs on (8.1, whose Google images are none a runner can
           # start, so the plain one), and the oldest Wear OS with an image a runner
-          # can start (13; the app allows 11, whose images are 32-bit and ARM alone).
+          # can start (13; the app allows 11, whose images are 32-bit and ARM alone). These report.
           - { name: "oldest Android, every test", profile: medium_phone, keyboard: false, api: "27", target: default }
           - { name: "oldest Wear OS, every test", profile: wearos_large_round, keyboard: false, app: wear, api: "33", target: android-wear }
-          # The smoke set, which blocks: adding and completing, folding, focus after a
-          # change, a keyboard command, no key erasing for good and erasing asking first, and
-          # the large-text screens, each under Google's accessibility checks; Tasker's plugin,
-          # whose firings are its only guard against another app running what was not set up;
-          # and Gemini's App Functions, which must be the core's assistant table exactly, so an
-          # operation added to the table fails a branch, not the night's full run.
-          - name: "phone, smoke tests"
-            profile: medium_phone
-            keyboard: false
-            blocking: true
-            tests: "dev.emassey0135.lumenna.LumennaTest#addingATaskReadsItBackAndListsIt,dev.emassey0135.lumenna.LumennaTest#completingATaskPutsFocusOnTheOneNowInItsPlaceThenSaysWhatHappened,dev.emassey0135.lumenna.LumennaTest#aTaskWithSubtasksCollapsesAndExpandsAndSaysWhichItIs,dev.emassey0135.lumenna.KeyboardTest#ctrlNOpensQuickAddFromAnotherTab,dev.emassey0135.lumenna.KeyboardTest#deleteOnATrashedTaskAsksToDeleteItFromTheTrashNeverToEraseItPermanently,dev.emassey0135.lumenna.LumennaTest#aTrashedTaskIsErasedPermanentlyFromItsMenuOnlyAfterSayingWhatThatTakes,dev.emassey0135.lumenna.LargeTextTest,dev.emassey0135.lumenna.TaskerTest,dev.emassey0135.lumenna.AppFunctionsTest"
     runs-on: ubuntu-24.04
-    # The full suites report; the smoke set blocks.
-    continue-on-error: ${{ matrix.blocking != true }}
-    # A full suite is the full run's alone (`changes`): each of its steps is skipped on a
-    # push, and only the smoke set runs there.
-    env:
-      WANTED: ${{ matrix.blocking == true || needs.changes.outputs.full == 'true' }}
+    continue-on-error: ${{ matrix.api != null }}
     steps:
       - uses: actions/checkout@v7
-        if: env.WANTED == 'true'
         with:
           sparse-checkout: apps/android/run-instrumented-tests.sh
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
-        if: env.WANTED == 'true'
         with:
           name: android-apks
           path: apps/android
       - name: KVM for the emulator
-        if: env.WANTED == 'true'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Instrumented tests, on an x86_64 emulator
-        if: env.WANTED == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           # Android 36, not 37: every 37 image (37.0, 37.1, 37.2) aborted its display
@@ -833,11 +741,11 @@ jobs:
           # but not enough space". The RAM stays the profile's own.
           disk-size: 6000M
           working-directory: apps/android
-          script: APP="${{ matrix.app || 'app' }}" TESTS="${{ matrix.tests }}" ./run-instrumented-tests.sh test-output
+          script: APP="${{ matrix.app || 'app' }}" ./run-instrumented-tests.sh test-output
       - name: Screenshots at the largest font
-        if: env.WANTED == 'true' && (success() || failure())
+        if: success() || failure()
         uses: actions/upload-artifact@v7
         with:
-          name: android-screenshots-${{ matrix.profile }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.blocking && '-smoke' || '' }}
+          name: android-screenshots-${{ matrix.profile }}${{ matrix.api && format('-{0}', matrix.api) || '' }}
           path: apps/android/test-output
           retention-days: 14
