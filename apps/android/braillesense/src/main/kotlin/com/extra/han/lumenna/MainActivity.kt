@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity(), Host {
             messageMillis = { settings.messageMillis }, opensOnLetter = { settings.opensOnLetter }, echoSetting = { settings.echo },
         ).apply {
             reminderAccess = { Reminders.access(this@MainActivity).copy(background = !Background.restricted(this@MainActivity)) }
+            ownOptions = { settings.takeUnless { it.fromDevice } }
         }
         shell = shown
         // What holds reminders back, asked once each, over Home.
@@ -264,7 +265,7 @@ class MainActivity : ComponentActivity(), Host {
 
     /** Runs [then], first sending the person to allow all-files access if they never were. */
     private fun withFileAccess(then: () -> Unit) {
-        // Before Android 11 there is no such access to give; every BrailleSense 7 has Android 15.
+        // Before Android 11 there is no such access to give: a BrailleSense 6 its owner has not updated.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return then()
         askAccess(then)
     }

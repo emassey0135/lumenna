@@ -1,7 +1,10 @@
 package dev.emassey0135.lumenna
 
+import android.Manifest
+import android.os.Build
 import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.NewBlock
@@ -49,4 +52,11 @@ internal fun ComposeTestRule.elsewhere(directory: java.io.File, project: String,
     waitUntil(5_000) { other.still && other.app.view.value!!.asking != null }
     runOnIdle { other.app.send(ShellEvent.Answer(answer(other.app.view.value!!.asking!!.question))) }
     waitUntil(5_000) { other.still && other.app.view.value!!.sidebar.none { it.title == project } }
+}
+
+/** Notifications allowed, which nothing had to be asked for before Android 13. */
+internal fun allowNotifications() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
 }

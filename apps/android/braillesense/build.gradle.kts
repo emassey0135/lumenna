@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The BrailleSense 7 app. Its package is the one Android ID that is not the workspace's
+// The BrailleSense app, for the 7 and the 6. Its package is the one Android ID that is not the workspace's
 // `package_id`: the device's launcher lists `com.extra.han.*` in its Programs menu, and its screen
 // reader yields the braille keys to such a package, by its name alone (`records`' metadata test).
 android {
@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.extra.han.lumenna"
-        // Android 15 is every BrailleSense 7; the screens use nothing newer than the shared core.
+        // The shared core's. The BrailleSense 7 has Android 15, the 6 Android 12, or 10 where it was never updated.
         minSdk = 28
         targetSdk = 37
         versionCode = rootProject.extra["lumennaVersionCode"] as Int

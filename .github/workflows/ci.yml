@@ -210,12 +210,19 @@ jobs:
         run: apps/gtk/tests/ui/run
 
   windows-ui:
-    name: Windows UI tests
+    name: Windows UI tests (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.cli == 'true'
     # The real app, driven through its message queue and read back through UI Automation:
-    # what NVDA and Narrator are given. It needs the runner's interactive desktop.
-    runs-on: windows-2025
+    # what NVDA and Narrator are given. It needs the runner's interactive desktop. The full run
+    # has them on Windows Server 2022 too, which is of Windows 10's generation and as near to it as
+    # GitHub has, reporting without blocking.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["windows-2025", "windows-2022"]' || '["windows-2025"]') }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'windows-2025' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -598,7 +605,10 @@ jobs:
           - { name: iPhone e, find: '^\s+iPhone [0-9]+e \(' }
           # The sidebar, the split views and the menu bar.
           - { name: iPad, find: '^\s+iPad Pro 11-inch' }
-    runs-on: xcode-27
+          # The oldest iOS a runner has a simulator for (18.5), as near as there is to the 17 the
+          # app allows, on the smallest phone that has it: macOS 15's, listed oldest first.
+          - { name: oldest iOS, find: '^\s+iPhone SE \(3rd', on: macos-15, oldest: true }
+    runs-on: ${{ matrix.on || 'xcode-27' }}
     # Reports; the smoke set below is what blocks.
     continue-on-error: true
     env:
@@ -614,7 +624,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Simulator
         run: |
-          device=$(xcrun simctl list devices available | grep -E '${{ matrix.find }}' | tail -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
+          device=$(xcrun simctl list devices available | grep -E '${{ matrix.find }}' | ${{ matrix.oldest && 'head' || 'tail' }} -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
           echo "Testing on $(xcrun simctl list devices | grep "$device")"
           # Booted and settled first: a test runner started on a cold simulator timed out
           # waiting for accessibility to load, and ran nothing.
@@ -766,6 +776,10 @@ jobs:
           - { name: "desktop screen and keyboard, every test", profile: desktop_medium, keyboard: true }
           # The Wear OS app, on a round watch.
           - { name: "Wear OS watch, every test", profile: wearos_large_round, keyboard: false, app: wear, target: android-wear-signed }
+          # The oldest Android the app installs on, and the oldest Wear OS with an image a runner
+          # can start (13; the app allows 11, whose images are 32-bit and ARM alone).
+          - { name: "oldest Android, every test", profile: medium_phone, keyboard: false, api: "28", target: google_apis }
+          - { name: "oldest Wear OS, every test", profile: wearos_large_round, keyboard: false, app: wear, api: "33", target: android-wear }
           # The smoke set, which blocks: adding and completing, folding, focus after a
           # change, a keyboard command, no key erasing for good and erasing asking first, and
           # the large-text screens, each under Google's accessibility checks; Tasker's plugin,
@@ -810,7 +824,7 @@ jobs:
           # !rcEnc->featureInfo()->hasReadColorBufferDma"), and the instrumentation said
           # "System has crashed". Guest rendering, ANGLE, GLDMA off and three-button
           # navigation changed nothing; on a Mac, 37 runs. The app still targets 37.
-          api-level: "36"
+          api-level: ${{ matrix.api || '36' }}
           target: ${{ matrix.target || 'google_apis' }}
           arch: x86_64
           profile: ${{ matrix.profile }}
@@ -825,6 +839,6 @@ jobs:
         if: env.WANTED == 'true' && (success() || failure())
         uses: actions/upload-artifact@v7
         with:
-          name: android-screenshots-${{ matrix.profile }}${{ matrix.blocking && '-smoke' || '' }}
+          name: android-screenshots-${{ matrix.profile }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.blocking && '-smoke' || '' }}
           path: apps/android/test-output
           retention-days: 14

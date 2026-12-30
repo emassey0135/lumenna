@@ -39,6 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import android.os.Build
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
@@ -99,6 +100,12 @@ class KeyboardTest {
             }
         }
         rule.waitForIdle()
+        // Before Android 13, setInTouchMode (`open`) is not heard by a window already there, and the
+        // test's is: a key pressed takes it out of touch mode, as a person's does.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            rule.waitForIdle()
+        }
     }
 
     /** A tab; in a wide window, the sidebar's place of that name. */

@@ -88,6 +88,9 @@ class LargeTextTest {
     /** Kept where Gradle collects a test's extra output, else beside the store. */
     private fun keep(name: String) {
         rule.waitForIdle()
+        // Makes the app's own media folder, which holds that one: before Android 11 only the system may.
+        @Suppress("DEPRECATION")
+        InstrumentationRegistry.getInstrumentation().targetContext.externalMediaDirs
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
             ?.let(::File) ?: File(directory.parentFile, "large-text")
         folder.mkdirs()

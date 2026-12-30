@@ -5,6 +5,7 @@ import dev.emassey0135.braillesense.edit.TextBox
 import dev.emassey0135.braillesense.output.BrailleDisplay
 import dev.emassey0135.braillesense.reading.ControlRole
 import dev.emassey0135.braillesense.reading.dialogTitle
+import dev.emassey0135.braillesense.braille.BrailleSettings
 import dev.emassey0135.braillesense.braille.Echo
 import dev.emassey0135.braillesense.input.Key
 import dev.emassey0135.braillesense.braille.Translator
@@ -15,11 +16,13 @@ import dev.emassey0135.braillesense.ui.ListFrame
 import dev.emassey0135.braillesense.ui.Letters
 import dev.emassey0135.braillesense.ui.MenuEntry
 import dev.emassey0135.braillesense.ui.MenuItem
+import dev.emassey0135.braillesense.ui.OptionWords
 import dev.emassey0135.braillesense.ui.Readings
 import dev.emassey0135.braillesense.ui.Rendered
 import dev.emassey0135.braillesense.ui.Row
 import dev.emassey0135.braillesense.ui.Screen
 import dev.emassey0135.braillesense.ui.UiWords
+import dev.emassey0135.braillesense.ui.options
 import dev.emassey0135.lumenna.AppModel
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.SettingsPages
@@ -1071,8 +1074,16 @@ class Shell(
             Row(page.id, page.line, finding = page.title, letter = pageLetter(page.id)?.singleOrNull(),
                 open = { open(page) }, command = byLetter)
         }
-        return list("settings", commandTitle("settings"), rows, null, "", hold = false)
+        // The device's words, as its form is: only where Lumenna follows a copy of its own.
+        val copy = ownOptions()?.let { settings -> Row("global-options", OptionWords().title, open = { ui.options(settings) }, command = byLetter) }
+        return list("settings", commandTitle("settings"), rows + listOfNotNull(copy), null, "", hold = false)
     }
+
+    /**
+     * The copy of the device's Global Options Lumenna reads by, set in the SDK's form of them; null
+     * where the device lets it read its own (firmware from 1.5 on the BrailleSense 7 refuses them).
+     */
+    var ownOptions: () -> BrailleSettings? = { null }
 
     /** A settings page, the core's, with what Android allows reminders after the Reminders page's own. */
     private fun settingsPage(on: LumennaScreen, id: String): Frame {

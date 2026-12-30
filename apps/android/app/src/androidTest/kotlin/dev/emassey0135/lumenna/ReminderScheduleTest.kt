@@ -1,6 +1,5 @@
 package dev.emassey0135.lumenna
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
@@ -213,8 +212,7 @@ class ReminderScheduleTest {
 
     @Test
     fun aBlocksEndWithWorkLeftShortOffersCarryForwardWhichCarriesItToTheNextBlock() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        allowNotifications()
         // Fixed days, as the core's own test has them: no reminder at the end but the offer.
         core.device.setSetting("default-block-reminders", "")
         for ((title, date) in listOf("Deep work" to "2026-05-06", "Admin" to "2026-05-07")) {
@@ -269,8 +267,7 @@ class ReminderScheduleTest {
      */
     @Test
     fun anAlarmGoingOffShowsItsFiringUnlessItWasDismissedSince() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        allowNotifications()
         blockIn("Deep work", 60)
         blockIn("Review", 120)
         val (deep, review) = ReminderSchedule(core.device, Recorded()).arm()

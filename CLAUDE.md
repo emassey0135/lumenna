@@ -750,7 +750,10 @@ CI (`.github/workflows/ci.yml`) builds each mobile app once and tests it on seve
 parallel jobs that share the build. **Two tiers**: the Rust tests, the builds, the clients, the
 PowerShell module, the GTK and Windows UI tests and a smoke set of iOS and Android UI tests block; the full iOS and
 Android suites report without blocking, since a slow runner fails them where nothing is wrong.
-A test that has only failed for a reason can join the smoke set. **A push runs no job on
+A test that has only failed for a reason can join the smoke set. **The full run tests the oldest
+systems too**, reporting: the phone app on Android 9, its minimum, and Wear OS 4, the iPhone app on
+iOS 18.5 and the Windows app on Server 2022, each as near its app's minimum as a runner can be had.
+**A push runs no job on
 macOS**, since they are the longest and wait for one of five runners: the Apple apps' builds and
 tests, the smoke set's included, WebKit, Rust on macOS and Android's full suites are the full
 run's alone (`full`), each night on master if anything but notes changed since the last, on a

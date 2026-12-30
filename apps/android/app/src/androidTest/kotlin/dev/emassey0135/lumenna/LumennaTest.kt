@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.IntentCompat
 import android.app.UiAutomation
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -752,9 +753,9 @@ class LumennaTest {
         } finally {
             instrumentation.removeMonitor(monitor)
         }
-        val send = requireNotNull(asked.single().getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java))
+        val send = requireNotNull(IntentCompat.getParcelableExtra(asked.single(), android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java))
         assertEquals("text/calendar", send.type)
-        val file = requireNotNull(send.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java))
+        val file = requireNotNull(IntentCompat.getParcelableExtra(send, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java))
         val text = instrumentation.targetContext.contentResolver.openInputStream(file)!!.use { it.readBytes().decodeToString() }
         assertTrue(text, "SUMMARY:Dinner" in text)
     }
@@ -879,15 +880,17 @@ class LumennaTest {
         // The clock opens on the time the line holds and gives it back as HH:MM. On a 24-hour
         // clock: a 12-hour one's AM and PM are Material's own, 36dp tall, which the checks refuse.
         val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val clock = shell.executeShellCommand("settings get system time_12_24").use { String(java.io.FileInputStream(it.fileDescriptor).readBytes()).trim() }
-        shell.executeShellCommand("settings put system time_12_24 24").close()
+        // Read to its end each time: before Android 11, one closed unread ends the whole run.
+        fun run(command: String) = shell.executeShellCommand(command).use { String(java.io.FileInputStream(it.fileDescriptor).readBytes()).trim() }
+        val clock = run("settings get system time_12_24")
+        run("settings put system time_12_24 24")
         try {
             replace("Starts at", "14:30")
             button("Choose a time")
             button("Choose")
             assertEquals("14:30", valueOf("Starts at"))
         } finally {
-            shell.executeShellCommand(if (clock == "null" || clock.isEmpty()) "settings delete system time_12_24" else "settings put system time_12_24 $clock").close()
+            run(if (clock == "null" || clock.isEmpty()) "settings delete system time_12_24" else "settings put system time_12_24 $clock")
         }
     }
 

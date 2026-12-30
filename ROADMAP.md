@@ -646,7 +646,9 @@ What CI cannot check, on real devices and with real screen readers. The beta tri
   - A backup into a folder chosen once all-files access is allowed; and why the File Manager
     lists no folders under Documents as one is chosen on the Speak.
 - **Orbit's Strata**, which has cells: its output API is unknown.
-- **The BrailleSense 7**, which CI has none of:
+- **The BrailleSense 7 and 6**, which CI has none of:
+  - On a BrailleSense 6 (Android 12) at all: the SDK's sample runs on a Mini, Lumenna has not been tried.
+  - Settings' Global options, on firmware that refuses the device's own.
   - The F-keys and routing keys, read so far only from the shell's injection.
   - A 32-cell (H732B) or 20-cell display: measured from the service, and its line laid out again
     once it is; tried on 40 cells alone.

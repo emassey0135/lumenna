@@ -982,7 +982,8 @@ code of its own.
 
 ## CI
 
-`ios-build` runs `build-for-testing` once, then an iPhone, the small "e" and an iPad run
+`ios-build` runs `build-for-testing` once, then an iPhone, the small "e", an iPad and, on a macOS 15
+runner, an iPhone SE with iOS 18.5 (the oldest simulator a runner has) run
 `test-without-building` from it in parallel jobs that need no Rust, reporting without blocking;
 `ios-smoke` runs the smoke set and `LumennaTests` on an iPhone, and blocks. All of the Apple jobs
 run in the full run alone (each night, or when asked for), never on a push, so build and test here

@@ -1,6 +1,5 @@
 package dev.emassey0135.lumenna
 
-import android.Manifest
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -53,7 +52,7 @@ class ReminderScreenTest {
     @Before
     fun open() {
         // Granted, so adding the first reminder asks nothing over the app.
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        allowNotifications()
         directory = File(context.cacheDir, "test-${UUID.randomUUID()}")
         core = Core(directory)
         rule.registerIdlingResource(stillApp(core))
