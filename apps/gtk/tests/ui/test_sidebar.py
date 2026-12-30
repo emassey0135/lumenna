@@ -40,7 +40,7 @@ class Places(unittest.TestCase):
 class SidebarTest(Places):
     def setUp(self):
         self.session = Session(SEED)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -167,7 +167,7 @@ class SidebarTest(Places):
 
     def test_delete_on_the_inbox_says_why_it_stays(self):
         self.go_to("Inbox")
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Delete", wait=1)
         # The app's refusal, in the core's words; the Inbox is still there and still in hand.
         self.assertEqual(self.session.said(), ["The Inbox keeps its name and its place; only its order and weight change."])
@@ -197,7 +197,7 @@ class SidebarTest(Places):
         # The list once focus is in it again: GTK leaves focus in the menu bar, ahead of the places.
         self.session.press("F6", "F6", wait=1)
         self.assertIn("'Write the report", self.session.focus())
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Control+k", wait=1)
         self.assertEqual(self.session.said(), ["Completed Write the report"])
 
@@ -221,7 +221,7 @@ def from_another_device(session, *commands):
 class NamesakesTest(Places):
     def setUp(self):
         self.session = Session([("project", "add", "Work"), ("task", "add", "Mine #Work"), from_another_device])
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -280,7 +280,7 @@ class NamesakesTest(Places):
     def test_a_tasks_project_is_the_one_of_two_of_a_name_chosen(self):
         self.go_to("Work")
         self.session.press("F6", "Return", wait=1)
-        self.session.said()
+        self.session.said(within=0)
         shown = self.listed()
         self.assertEqual(len(shown), 1, shown)
         # The other Work is beside it in the open list, by its name alone.

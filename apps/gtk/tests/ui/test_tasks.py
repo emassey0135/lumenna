@@ -29,7 +29,7 @@ class TaskListTest(unittest.TestCase):
         self.session.lum("task", "move", ids["Find sources"], "--parent", ids["Write the report"])
         # Another process wrote those; the app notices within a second.
         self.session.press("Control+2", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -274,7 +274,7 @@ class TaskListTest(unittest.TestCase):
     def test_another_day_in_put_in_a_block_offers_that_days_blocks_in_the_same_pick(self):
         self.session.lum("block", "add", "Errands", "--at", "10:00", "--minutes", "60", "--date", "tomorrow")
         self.session.press("Control+2", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Control+b")
         self.session.wait_for_window("Put Buy milk in a block")
         # The app's own last choice, after the blocks it offers.
@@ -286,7 +286,7 @@ class TaskListTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[text] 'Day'")
         # A day, so GTK's calendar is beneath the line.
         self.assertIsNotNone(self.session.find("grouping", "Choose a Day"))
-        self.session.said()
+        self.session.said(within=0)
         self.session.type("tomorrow")
         self.session.press("Return")
         # The same pick, offering that day's blocks.
@@ -375,7 +375,7 @@ class TaskListTest(unittest.TestCase):
 
     def test_history_lists_what_was_done_and_its_rows_keep_their_actions(self):
         self.session.press("space", wait=1)
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Control+5", wait=1.5)
         self.assertEqual(self.session.active_window(), "History – Lumenna")
         # When it was done, in the desktop's clock.
@@ -402,7 +402,7 @@ SECTIONS = [
 class SectionsTest(unittest.TestCase):
     def setUp(self):
         self.session = Session(SECTIONS)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -472,7 +472,7 @@ class UpcomingTest(unittest.TestCase):
         self.assertEqual(self.session.focus().split(" level ")[0], rows[essays[1]].split(" level ")[0])
         # Done, it leaves both days, and focus lands where the row acted on was, not where the
         # task's first row was.
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("space", wait=1)
         self.assertEqual(self.session.said(), ["Completed Essay"])
         self.assertNotIn("Call Sam", self.session.focus())

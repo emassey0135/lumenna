@@ -405,8 +405,12 @@ class Session:
                 _walk(window, lambda a: found.append(a) if a.get_role_name() == role else None)
         return found
 
-    def said(self):
-        """What has been announced since last asked."""
+    def said(self, within=5):
+        """What has been announced since last asked, waiting for something where nothing has been yet: a
+        busy machine takes longer to say it than a key is given."""
+        end = time.monotonic() + within
+        while not self.announcements and time.monotonic() < end:
+            pump(0.05)
         said, self.announcements = self.announcements, []
         return said
 

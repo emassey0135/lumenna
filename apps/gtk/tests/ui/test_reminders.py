@@ -71,7 +71,7 @@ class ListTest(unittest.TestCase):
     def setUp(self):
         self.session = Session([("task", "add", "Call the bank tomorrow at 15:00")])
         self.session.press("Control+2", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -116,7 +116,7 @@ class ListTest(unittest.TestCase):
         self.session.wait_for_window("Reminders for Call the bank")
         # The app's line for it, a sentence.
         self.assertEqual(self.session.focus(), "[tree item] 'When it is due' level 1 1 of 1", "on the one added")
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Delete", wait=1)
         self.assertEqual(len(self.session.said()), 1)
         self.assertFalse(self.session.find_all_in_front("tree item"))
@@ -163,7 +163,7 @@ class SettingsTest(unittest.TestCase):
         self.session = Session([])
         self.session.press("Control+comma")
         self.session.wait_for_window("Settings")
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -179,7 +179,7 @@ class SettingsTest(unittest.TestCase):
         self.session.press("Alt+t")
         self.assertEqual(self.session.focus(), "[text] 'Reminders for a task with a due date'")
         self.session.type("30m before")
-        self.assertEqual(self.session.said(), [], "nothing is saved per keystroke")
+        self.assertEqual(self.session.said(within=0), [], "nothing is saved per keystroke")
         self.session.press("Tab")
         self.assertEqual(len(self.session.said()), 1)
         self.assertEqual(self.session.lum("config", "get", "default-task-reminders").strip(), "30m before due")

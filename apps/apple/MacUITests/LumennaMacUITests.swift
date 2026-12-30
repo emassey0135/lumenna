@@ -522,7 +522,7 @@ final class LumennaMacUITests: XCTestCase {
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.toolbars.buttons["General"].click()
-        let links = settings.switches["Allow links from other apps"]
+        let links = settings.checkBoxes["Other apps can run commands by link"]
         XCTAssertTrue(links.waitForExistence(timeout: 5), settings.debugDescription)
         XCTAssertFalse(settings.textFields["Link token"].exists)
         links.click()

@@ -18,7 +18,7 @@ class ToolbarTest(unittest.TestCase):
 
     def go(self, key):
         self.session.press(key, wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def buttons(self):
         """The toolbar's buttons, in order, each with whether it does anything now."""

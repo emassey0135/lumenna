@@ -21,7 +21,7 @@ class DayTest(unittest.TestCase):
         self.task = json.loads(self.session.lum("task", "list", "--json"))["rows"][0]["id"]
         self.session.lum("assign", self.task, "--block", self.block, "--minutes", "45")
         self.session.press("Control+1", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -249,7 +249,7 @@ class DayTest(unittest.TestCase):
         """Edits the block, then picks `action` from its row's menu; what was said of it."""
         self.session.lum("block", "edit", self.block, *edit)
         self.session.press("Shift", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("Shift+F10")
         for _ in range(20):
             if self.session.menu_item() == action:
@@ -313,7 +313,7 @@ class DayTest(unittest.TestCase):
         self.session.press("Shift", wait=2.5)
         self.session.press("F6")
         self.assertEqual(self.session.focus(), "[text] 'Title'")
-        self.session.said()
+        self.session.said(within=0)
         # File, Edit, View, Task.
         self.session.open_menu(3)
         self.assertEqual(self.session.menu_item(), "Mark Not Done")

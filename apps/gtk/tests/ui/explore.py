@@ -30,7 +30,7 @@ try:
     session.lum("task", "move", ids["Find sources"], "--parent", ids["Write the report"])
     session.press("space", wait=1.2)  # nothing focused yet; let the one-second refresh land
     print("start:", session.focus(), session.speech())
-    session.said()
+    session.said(within=0)
     for key in sys.argv[1:]:
         if key.startswith("type:"):
             session.type(key[5:])

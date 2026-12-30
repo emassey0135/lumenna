@@ -37,7 +37,7 @@ class PlanTheDayTest(unittest.TestCase, DayActions):
         ])
         self.session.press("Control+1", wait=1.5)
         self.session.press("Control+Page_Down")
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -58,7 +58,7 @@ class PlanTheDayTest(unittest.TestCase, DayActions):
         self.run_day_action("plan_day", "tomorrow")
         self.session.wait_for_window("Plan the Day")
         pump(1.5)
-        self.session.said()
+        self.session.said(within=0)
         self.session.press("space")
         self.session.tab_to("Plan the Ones Checked")
         self.session.press("Return", wait=1)
@@ -85,7 +85,7 @@ class ReplanTest(unittest.TestCase, DayActions):
                  for name, minutes in (("First", 3), ("Second", 10), ("Third", 17))]
         self.session = Session(seed, environment={"LUMENNA_NOW": now.strftime("%Y-%m-%dT%H:%M")})
         self.session.press("Control+1", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -157,7 +157,7 @@ class OtherOptionsTest(unittest.TestCase, DayActions):
             ("block", "add", "Review", "--at", at(now, 20), "--minutes", "60"),
         ], environment={"LUMENNA_NOW": now.strftime("%Y-%m-%dT%H:%M")})
         self.session.press("Control+1", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()
@@ -167,7 +167,7 @@ class OtherOptionsTest(unittest.TestCase, DayActions):
         self.session.wait_for_window("Replan from Now")
         self.assertIsNotNone(self.session.find("heading", "Other options"))
         pump(1.5)
-        self.session.said()
+        self.session.said(within=0)
         skip = "Skip Lunch today, your only break left today. Then nothing else needs to change."
         self.session.tab_to(skip, most=12)
         self.session.press("Return", wait=1)
@@ -219,7 +219,7 @@ class AllDayTest(unittest.TestCase, DayActions):
             ("task", "add", "Call the bank 15m"),
         ])
         self.session.press("Control+1", wait=1.5)
-        self.session.said()
+        self.session.said(within=0)
 
     def tearDown(self):
         self.session.close()

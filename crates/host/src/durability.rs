@@ -461,9 +461,9 @@ pub fn read_file(file: &Path) -> std::io::Result<Vec<u8>> {
     let size = file.metadata().map_or(0, |about| about.len());
     let mut bytes = Vec::new();
     file.by_ref().take(1024).read_to_end(&mut bytes)?;
-    // An export says it is one as it begins.
-    let ours = lumenna_store::export::FORMAT.as_bytes();
-    if backup::is_backup(&bytes) || bytes.windows(ours.len()).any(|at| at == ours) {
+    // An export says it is one as it begins, however it is laid out.
+    let begins: String = String::from_utf8_lossy(&bytes).chars().filter(|c| !c.is_whitespace() && *c != '\u{feff}').collect();
+    if backup::is_backup(&bytes) || begins.starts_with(&format!("{{\"format\":\"{}\"", lumenna_store::export::FORMAT)) {
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
@@ -649,7 +649,9 @@ mod tests {
         let lumenna = crate::Lumenna::open(folder.path().join("profile").to_str().unwrap()).unwrap();
         let backup = lumenna.backup_file().unwrap().bytes;
         let export = lumenna.export(ExportFormat::Json, None, false).unwrap().content.unwrap().into_bytes();
-        assert!(of("tasks.json", b"{\"tasks\":[]}", most + 1).is_err());
+        for another in ["{\"tasks\":[]}", "TYPE,CONTENT\ntask,Look at lumenna-export"] {
+            assert!(of("tasks", another.as_bytes(), most + 1).is_err(), "{another}");
+        }
         for begins in [&backup[..], &export[..], b"PK\x03\x04"] {
             assert_eq!(of("own", begins, most + 1).unwrap().len() as u64, most + 1);
         }
