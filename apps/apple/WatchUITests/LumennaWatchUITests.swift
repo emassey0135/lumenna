@@ -77,6 +77,15 @@ final class LumennaWatchUITests: XCTestCase {
         return element
     }
 
+    /// Settings, from the places: near their end, so flung there and looked for from below. A
+    /// row at a time from the top took most of the time a test is given.
+    private func openSettings() {
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        reveal(app.buttons["Settings"], upward: true).tap()
+        XCTAssertTrue(app.buttons["Planning"].waitForExistence(timeout: 5))
+    }
+
     private func drag(by distance: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance < 0 ? 0.75 : 0.35))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -259,9 +268,7 @@ final class LumennaWatchUITests: XCTestCase {
     }
 
     func testSettingsShowWhatSyncsAndPassAnAudit() throws {
-        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
-        reveal(app.buttons["Settings"]).tap()
-        XCTAssertTrue(app.buttons["Planning"].waitForExistence(timeout: 5))
+        openSettings()
         app.buttons["Planning"].tap()
         // Sixth on the page, below the day's hours and the week's start: off a watch's screen.
         XCTAssertTrue(reveal(app.switches["Completing a task completes its subtasks"], form: true).exists)
@@ -276,10 +283,13 @@ final class LumennaWatchUITests: XCTestCase {
         app.buttons["Devices and Sync"].tap()
         XCTAssertTrue(app.staticTexts["No devices are paired yet. Pair one to sync with it."].waitForExistence(timeout: 5), "the synced list, empty in a fresh store")
         try audit("devices")
-        back()
-        // What is done to the store as a whole, after the pages.
-        XCTAssertTrue(reveal(app.buttons["Erase Everything Deleted"]).exists)
-        try audit("settings with erasing")
+    }
+
+    func testErasingWhatWasDeletedIsOnAPageOfItsOwn() throws {
+        openSettings()
+        reveal(app.buttons["What Was Deleted"]).tap()
+        XCTAssertTrue(app.buttons["Erase Everything Deleted"].waitForExistence(timeout: 5))
+        try audit("what was deleted")
     }
 
     func testAProjectIsMadeFromItsHeadingAndRenamed() throws {
