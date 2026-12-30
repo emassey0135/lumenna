@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// A watch's ABIs: many Wear OS watches run a 32-bit Android, and the emulator x86_64 on Intel
+// machines and CI.
+val abis = arrayOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
 // The Wear OS app: Compose for Wear OS over the same core and shared code as the phone
 // (`:shared`). A standalone full peer, running Iroh itself: unlike watchOS, Wear OS allows
 // sockets, so it syncs with every paired device as the phone does.
@@ -23,9 +27,19 @@ android {
         versionName = rootProject.extra["lumennaVersion"] as String
         resValue("string", "app_name", rootProject.extra["lumennaName"] as String)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // A watch's ABIs: many Wear OS watches run a 32-bit Android, and the emulator x86_64
-        // on Intel machines and CI.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    // `-PapkPerAbi` makes an APK for each instead of one for all, for whoever installs by hand
+    // (release.yml): the core is most of each. Google Play makes its own from the bundle.
+    if (providers.gradleProperty("apkPerAbi").isPresent) {
+        splits.abi {
+            isEnable = true
+            reset()
+            include(*abis)
+            isUniversalApk = false
+        }
+    } else {
+        defaultConfig.ndk { abiFilters += abis }
     }
 
     buildTypes {

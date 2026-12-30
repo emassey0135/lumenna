@@ -559,7 +559,7 @@ the encrypted store's public address for being told of changes (5).
   - **iPhone and Apple Watch.** Built: the iPhone app with its watch app, for devices,
     unsigned. Still to come, with the paid account: signing, App Store Connect, TestFlight, the
     privacy manifest and the export-compliance answer.
-  - **Android and Wear OS.** Built: App Bundles and APKs, unsigned. Still to come: an upload
+  - **Android and Wear OS.** Built: App Bundles, and an APK for each processor type, unsigned. Still to come: an upload
     key and Play App Signing; the Play Console account and the closed test a new personal
     account runs before production; the Wear app in the same listing.
   - **Linux.** Built, for x86_64 and arm64: the GTK app as an AppImage, GTK and libadwaita inside

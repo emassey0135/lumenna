@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// A phone's ABIs: the core is built for 32-bit ARM too, for watches (build-core.sh).
+val abis = arrayOf("arm64-v8a", "x86_64")
+
 android {
     namespace = "dev.emassey0135.lumenna"
     compileSdk = 37
@@ -20,8 +23,19 @@ android {
         versionName = rootProject.extra["lumennaVersion"] as String
         resValue("string", "app_name", rootProject.extra["lumennaName"] as String)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // A phone's ABIs: the core is built for 32-bit ARM too, for watches (build-core.sh).
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // `-PapkPerAbi` makes an APK for each instead of one for all, for whoever installs by hand
+    // (release.yml): the core is most of each. Google Play makes its own from the bundle.
+    if (providers.gradleProperty("apkPerAbi").isPresent) {
+        splits.abi {
+            isEnable = true
+            reset()
+            include(*abis)
+            isUniversalApk = false
+        }
+    } else {
+        defaultConfig.ndk { abiFilters += abis }
     }
 
     buildTypes {

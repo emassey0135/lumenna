@@ -72,7 +72,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   test APK finds missing whatever the app does not use itself, so a release build is checked by
   hand, installed signed with the debug key, opened, and a task added; CI builds it, so R8's
   refusals show. The phone takes Arm64 and x86_64 (Googlebooks have both, and CI's emulator is
-  x86_64), the watch 32-bit ARM too (`abiFilters`); the phone's minSdk is 27, for HumanWare's
+  x86_64), the watch 32-bit ARM too (`abis`); the release builds make an APK for each (`-PapkPerAbi`) and no
+  combined one, Google Play making its own from the bundle; the phone's minSdk is 27, for HumanWare's
   BrailleNote Touch Plus (Android 8.1), the BrailleSense's 28 and the watch's 30. Every library is
   16 KB aligned, which CI checks. `LUMENNA_ANDROID_ABIS` narrows the build.
 - **Espresso is pinned to 3.7**: Compose's test library brings 3.5, which calls an
