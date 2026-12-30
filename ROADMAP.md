@@ -239,26 +239,47 @@ two-way sync to a calendar they chose.
   a grid of 96 by 40 pins, braille keys and a surface that feels taps. The person has one, and
   `monarch-dotpad-emulator` (theirs) already draws on the pins, takes the keys and hears taps.
   - **KeySoft is a screen reader**, unlike what the Orbit devices and the BrailleSense have: it lays
-    an ordinary Android screen out over the ten lines, in the person's braille table and voice. So
-    the app is ordinary Android lists and forms over the Crux app, and does not speak or translate
-    for itself. **First, the phone app as it is, tried on the device**: how it reads decides whether
-    the Monarch needs an app of its own or additions to the phone's.
-  - **An unofficial Monarch SDK**, a repository of its own under Apache-2.0 as the other two are, and
-    much smaller: the app's `commands.xml` (keys to commands, and the context menu that lists
-    them), first-letter moving, Home and End, KeySoft's settings, and the pins (`display`, `speak`,
-    taps). HumanWare's own KeySoftSDK needs a token from them and is proprietary, so none of it is
-    included or taken apart; its demo and documentation are Apache-2.0
-    (`technologieshumanware/KeySoftSDKDemo`), and the rest is learned from the device.
-  - **The timeline drawn on the pins**, from the core's layout (3): a line of braille per hour is a
-    row of pins per quarter hour, so ten hours show at once, blocks as outlined bars with their
-    times and titles beside them; a tap puts its block in hand. The list is what it opens on.
+    an ordinary Android screen out over the ten lines, in the person's braille table and voice, and
+    takes typing. Forms, questions and settings are such screens, as plain lines to choose rather
+    than buttons, which it reads at length (a button's name twice). The phone app is tried on the
+    device first, for how KeySoft reads each kind of control.
+  - **The main screens are laid out in space and drawn by us** (the person's idea, 2026-12-30; no
+    app of the Monarch's own does it, and JAWS' split view goes only part of the way): what stays in
+    one place is found by hand, not by moving through everything before it. To try, on the device
+    and with more than one braille reader, before any is promised:
+    - a list in columns (marks, time, title), so a finger goes down the times alone; a tree by
+      its indentation;
+    - the places on the left and the place shown on the right, or a list and its details, as a mode
+      turned on and off, since each column is then narrow;
+    - tasks not planned yet on the left and the day to scale on the right: tap a task, then the free
+      time it goes in;
+    - a week as seven columns, busy and free felt at once; a month's grid; Replan's day before and
+      after, side by side;
+    - a row of commands, shown when asked for, set apart by lines rather than boxed: a box takes
+      nearly two of the ten lines. Arrows and other signs only where they are known by touch.
+  - **What it rests on**: a layout library in Rust, a repository of its own under Apache-2.0 with
+    nothing of Lumenna's in it: panes, lists, trees, columns, rules and bars on a grid of pins of
+    any size, saying what is under each pin, so the Dot Pad and later displays use it too. Every
+    screen still works by keys alone, in one order, and is spoken in that order; a tap is a
+    shortcut. What is shown does not move under a reading hand but for what the person did.
+  - **An unofficial Monarch SDK**, another such repository: the pins (`display`, `speak`, taps), the
+    app's `commands.xml` (keys to commands, and the context menu that lists them), first-letter
+    moving, Home and End, and KeySoft's settings. HumanWare's own KeySoftSDK needs a token from
+    them and is proprietary, so none of it is included or taken apart; its demo and documentation
+    are Apache-2.0 (`technologieshumanware/KeySoftSDKDemo`), and the rest is learned from the
+    device. To find out there: whether an app can learn where the fingers are and not only of taps
+    (HumanWare's SDK can: a key could then act on what is under the finger), and which table to
+    translate with, since what we draw KeySoft does not translate.
+  - **The timeline to scale**, from the core's layout (3): a line of braille per hour is a row of
+    pins per quarter hour, so ten hours show at once; a tap puts its block in hand.
 - **The Dot Pad**, as a second display for the timeline beside an app on a computer or a phone
-  (planned 2026-12-30, after the Monarch's, whose drawing it shares).
+  (planned 2026-12-30, after the Monarch's, whose layout library it shares).
   - **A Rust crate for its protocol**, under Apache-2.0: packets, checksums, what the device says of
     itself, lines sent and answered, keys; no I/O, so each platform brings its own Bluetooth
     (`btleplug` on the desktops, the system's own elsewhere) or serial port. Not Dot's SDK, whose
     libraries are proprietary, for Dot's devices alone and not to be taken apart: an AGPL app could
-    not ship it. Written from BRLTTY's driver and the emulator's tests, not from that SDK.
+    not ship it. Written from the emulator, once it is tested with more
+    clients: BRLTTY's driver speaks serial alone and lacks some of what the emulator found.
   - **A display has one owner**: while a screen reader drives the Dot Pad, Lumenna cannot. On Apple's
     devices VoiceOver lets an app draw (`AXBrailleMap`), so there that is used and the crate is not.
   - The emulator on the Monarch stands in for one in tests; a real Dot Pad is still needed once.
