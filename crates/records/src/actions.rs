@@ -701,12 +701,12 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
     actions.push(a(K::Duplicate, "Duplicate"));
     actions.push(save_as_template(Subject::Task, &id, &task.title));
     actions.push(a(K::Delete, "Move to Trash"));
-    actions.retain(|action| !changes(action.kind).is_some_and(|field| external::sets_of_task(task, field)));
+    actions.retain(|action| !changes(action.kind).is_some_and(|field| external::holds(task.external.as_ref(), field)));
     actions
 }
 
 /// The field an action of a task's changes, which one whose source sets it does not offer
-/// ([`external::sets_of_task`]).
+/// ([`external::holds`]).
 const fn changes(kind: ActionKind) -> Option<&'static str> {
     use ActionKind as K;
     match kind {

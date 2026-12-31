@@ -901,7 +901,12 @@ mod tests {
         lumenna.complete_task(&task).unwrap();
         let after = stands();
         assert!((10..=11).contains(&after.1) && after.3 > due, "{after:?}");
-        // The rest is the calendar's still.
+        // The rest is the calendar's still, how the task repeats too.
+        for (due, repeat) in [(None, "every week"), (None, "none"), (Some("none".to_owned()), "none")] {
+            let edit = lumenna_records::types::TaskEdit { due, repeat: Some(repeat.to_owned()), ..Default::default() };
+            let why = lumenna.edit_task(&task, edit).unwrap_err();
+            assert!(why.message().contains("comes from"), "{}", why.message());
+        }
         assert!(lumenna.edit_task(&task, lumenna_records::types::TaskEdit { title: Some("Water the plants".to_owned()), ..Default::default() }).unwrap_err().message().contains("comes from"));
 
         server.has("/a.ics", 200, "", &page(60, "DAILY", another));

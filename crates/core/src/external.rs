@@ -224,9 +224,9 @@ struct Field<R: 'static> {
 /// A record a source can say things of.
 trait Sourced: Clone + PartialEq + 'static {
     const FIELDS: &'static [Field<Self>];
-    /// Whether the person goes on from what a source says of the field `name`, even one only read: it
-    /// stands as they have it until the source says something new.
-    fn goes_on(&self, name: &str) -> bool;
+    /// The field the person goes on from though a source, even one only read, says it, where that has
+    /// become `after`'s: it stands as they have it until the source says something new.
+    fn goes_on(&self, after: &Self) -> Option<&'static str>;
     fn external(&self) -> Option<&ExternalRef>;
     fn external_mut(&mut self) -> &mut Option<ExternalRef>;
     fn deleted(&mut self) -> &mut Option<Timestamp>;
@@ -242,9 +242,9 @@ macro_rules! sourced {
                 take: |record, told| record.$field = told.$field.clone(),
             }),*];
 
-            fn goes_on(&self, name: &str) -> bool {
-                let goes_on: fn(&Self) -> &'static str = $goes_on;
-                name == goes_on(self)
+            fn goes_on(&self, after: &Self) -> Option<&'static str> {
+                let goes_on: fn(&Self, &Self) -> Option<&'static str> = $goes_on;
+                goes_on(self, after)
             }
 
             fn external(&self) -> Option<&ExternalRef> {
@@ -262,8 +262,12 @@ macro_rules! sourced {
     };
 }
 
-// Which time round of a repeating task is next is the person's, who does them.
-sourced!(Task, |task| if task.due.as_ref().is_some_and(|due| due.recurrence.is_some()) { "due" } else { "" };
+// Which time round of a repeating task is next is the person's, who does them, and nothing else of how
+// it repeats.
+sourced!(Task, |before, after| {
+    let (before, after) = (before.due.as_ref()?, after.due.as_ref()?);
+    (before.recurrence.is_some() && Due { date: after.date, ..before.clone() } == *after).then_some("due")
+};
     title = "title",
     notes = "notes",
     parent_id = "parent task",
@@ -280,7 +284,7 @@ sourced!(Task, |task| if task.due.as_ref().is_some_and(|due| due.recurrence.is_s
 
 // How long a meeting went on is the person's, who was there: of a repeating one, each day's
 // (`day_refused`).
-sourced!(BlockSeries, |series| if series.is_recurring() { "" } else { "duration_mins" };
+sourced!(BlockSeries, |before, _| (!before.is_recurring()).then_some("duration_mins");
     title = "title",
     notes = "notes",
     kind = "kind",
@@ -306,7 +310,7 @@ pub fn holds(external: Option<&ExternalRef>, field: &str) -> bool {
 /// Whether a person cannot change the field `name` of `record`: its source sets it, is only read, and
 /// leaves nothing of it to them.
 fn sets<R: Sourced>(record: &R, name: &str) -> bool {
-    holds(record.external(), name) && !record.goes_on(name)
+    holds(record.external(), name) && record.goes_on(record) != Some(name)
 }
 
 /// Whether the source of `task`, only read, alone sets its field `name`.
@@ -409,7 +413,7 @@ fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp
         let new = hashed(&says);
         let here = (field.said)(held);
         let take = match was.said.get(field.name) {
-            Some(old) => *old != new || (source.read_only && !held.goes_on(field.name) && here != says),
+            Some(old) => *old != new || (source.read_only && held.goes_on(held) != Some(field.name) && here != says),
             // It said nothing of this until now: what the person has there stands, unless it is
             // the source's alone.
             None => source.read_only || here.is_empty(),
@@ -771,7 +775,8 @@ fn refusal(title: &str, field: &'static str, external: Option<&ExternalRef>) -> 
 
 fn field_refused<R: Sourced>(change: &Transition<R>, title: fn(&R) -> &String) -> Option<EditError> {
     let (before, after) = (change.before.as_ref()?, change.after.as_ref()?);
-    let field = R::FIELDS.iter().find(|field| sets(before, field.name) && (field.said)(before) != (field.said)(after))?;
+    let goes_on = before.goes_on(after);
+    let field = R::FIELDS.iter().find(|field| holds(before.external(), field.name) && goes_on != Some(field.name) && (field.said)(before) != (field.said)(after))?;
     Some(refusal(title(before), field.called, before.external()))
 }
 

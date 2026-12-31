@@ -131,7 +131,8 @@ pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, task: &str, fie
 /// (`lumenna_core::external`).
 fn is_its_sources(task: &lumenna_core::model::Task, key: &str) -> bool {
     let name = match key {
-        "repeat" => "due",
+        // Which time round is next can be the person's, and never how it repeats.
+        "repeat" => return lumenna_core::external::holds(task.external.as_ref(), "due"),
         "estimate" => "estimate_mins",
         "project" => "project_id",
         "section" => "section_id",
