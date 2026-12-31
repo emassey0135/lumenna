@@ -67,7 +67,8 @@ creates the root collections; `Doc::ensure_schema` creates the Inbox under the f
 the genesis's were fixed (`LATER`: `sections`, `templates`, `calendars`), a change each. All are
 frozen bytes, whose hashes a test holds: never edit what they write; a new collection goes at the
 end of `LATER`, which chains its change on the last by the genesis actor (two of that actor's
-changes on one parent would share a sequence number). Clients never create an Inbox;
+changes on one parent would share a sequence number). A write brings in no map after its own
+(`collection_for_write`), so what is made alike on it has the same parents in every build. Clients never create an Inbox;
 `edit::adopt_inbox` folds a pre-existing one into the shared one.
 
 **A template is one text, written whole** (`export/json.rs`: `template_of`, `template_contents`), in
@@ -203,7 +204,10 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   says what it was for, `ReminderAck::target`; one from before that, by the default reminders'
   keys as they are set now), in a rebuild,
   a fold and an import (which counts them in `Imports::erased`). A device whose own erasure the
-  newer generation lacks erases again on top of it, in the same step.
+  newer generation lacks erases again on top of it, in the same step. **But a calendar followed
+  anew, and its events, have the names they had**: what is here again is named still
+  (`generation::named`, for backups to be deleted by) and is not erased (`generation::erased`).
+  Only the person's own asking brings a source back (`Store::take_in_recorded`), never a reading of it.
 - **What only the history held is carried**: core's `postponed`, the tally `Store::tally`
   adds to. Anything else read from history needs the same.
 - **Every process follows**: the file's generation is in `local_state`, replaced with the

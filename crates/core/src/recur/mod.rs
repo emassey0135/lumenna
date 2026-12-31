@@ -187,6 +187,27 @@ impl Rule {
         Ok(None)
     }
 
+    /// The day nearest before `start` that the rule goes on from as it does from `anchor`, a whole number
+    /// of its intervals on: what began years ago, as a calendar's events can have centuries ago, is not
+    /// gone through from there each time a day is shown.
+    fn nearer(&self, anchor: civil::Date, start: civil::Date) -> civil::Date {
+        // A count is counted from the anchor, and a rule cannot be anchored after its end. A month has
+        // not always a 29th.
+        let rule = &self.parsed;
+        let interval = i64::from(rule.get_interval().max(1));
+        let (longest, of): (i64, fn(i64) -> jiff::Span) = match rule.get_freq() {
+            _ if rule.get_count().is_some() || rule.get_until().is_some() || start <= anchor => return anchor,
+            Frequency::Yearly if anchor.day() <= 28 => (366, |n| jiff::Span::new().years(n)),
+            Frequency::Monthly if anchor.day() <= 28 => (31, |n| jiff::Span::new().months(n)),
+            Frequency::Weekly => (7, |n| jiff::Span::new().weeks(n)),
+            Frequency::Daily => (1, |n| jiff::Span::new().days(n)),
+            _ => return anchor,
+        };
+        // Its first interval may be only in part after its anchor, so two are left before `start`.
+        let on = anchor.duration_until(start).as_hours() / 24 / (longest * interval) - 2;
+        if on > 0 { anchor.checked_add(of(on * interval)).unwrap_or(anchor) } else { anchor }
+    }
+
     /// Every occurrence within `range`, with the rule anchored at `anchor`.
     ///
     /// Occurrences before `anchor` do not exist — an RRULE's first occurrence is its
@@ -201,7 +222,7 @@ impl Rule {
         anchor: civil::Date,
         range: &RangeInclusive<civil::Date>,
     ) -> Result<Vec<civil::Date>, RecurError> {
-        let set = self.anchored(anchor)?;
+        let set = self.anchored(self.nearer(anchor, *range.start()))?;
         let mut dates = Vec::new();
         for (steps, datetime) in set.into_iter().enumerate() {
             if steps >= MAX_SEARCH {

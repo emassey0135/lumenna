@@ -470,15 +470,46 @@ fn left<R: Sourced>(held: &R, source: &Source, now: Timestamp) -> Option<R> {
         *after.external_mut() = Some(ExternalRef { also, ..was.clone() });
         return Some(after);
     }
-    // Another has it still, which says what it is from its next fetch on.
+    // Another has it still, which says what it is from its next fetch on; a file it was opened from
+    // says nothing more, and it is the person's.
     if let Some(next) = also.pop_first() {
-        *after.external_mut() = Some(ExternalRef { source: next, also, ..was.clone() });
+        let read_only = was.read_only && next.parse::<CalendarId>().is_ok();
+        *after.external_mut() = Some(ExternalRef { source: next, also, read_only, ..was.clone() });
         return Some(after);
     }
     let gone = ExternalRef { gone: true, last_synced: now, ..was.clone() };
     *after.deleted() = Some(now);
     *after.external_mut() = Some(gone);
     Some(after)
+}
+
+/// `now` with what `from` had and `to` has no more taken from it: an edit that took sources from a
+/// record, done to it as it stands, whatever they have said of it since or another has it too. None
+/// where that edit took none, or there is nothing left to take.
+fn left_since<R: Sourced>(from: &R, to: &R, now: &R) -> Option<Option<R>> {
+    let had = |record: &R| -> BTreeSet<String> {
+        let external = record.external().filter(|external| !external.gone);
+        external.into_iter().flat_map(|external| std::iter::once(&external.source).chain(&external.also)).cloned().collect()
+    };
+    let (before, after) = (had(from), had(to));
+    if !after.is_subset(&before) || after == before {
+        return None;
+    }
+    let (provider, at) = to.external().map(|external| (external.provider, external.last_synced))?;
+    let sources = before.difference(&after).map(|id| Source { provider, id: id.clone(), read_only: false });
+    Some(left_by_all(now, &sources.collect::<Vec<_>>(), at))
+}
+
+/// [`left_since`], of a task.
+#[must_use]
+pub fn task_left_since(from: &Task, to: &Task, now: &Task) -> Option<Option<Task>> {
+    left_since(from, to, now)
+}
+
+/// [`left_since`], of a block.
+#[must_use]
+pub fn block_left_since(from: &BlockSeries, to: &BlockSeries, now: &BlockSeries) -> Option<Option<BlockSeries>> {
+    left_since(from, to, now)
 }
 
 /// The block `external_id` that `source` said and now says is off, put in the trash, from where it
@@ -491,15 +522,16 @@ pub fn called_off(snapshot: &Snapshot, source: &Source, external_id: &str, now: 
     Edit { description: format!("Deleted block {}", before.title), changes: vec![Change::Series(Box::new(Transition { before: Some(before), after: Some(after) }))] }
 }
 
+/// [`left`], of each of `sources`: one that two of them have goes with the second.
+fn left_by_all<R: Sourced>(held: &R, sources: &[Source], now: Timestamp) -> Option<R> {
+    sources.iter().fold(None, |after, source| left(after.as_ref().unwrap_or(held), source, now).or(after))
+}
+
 /// What becomes of everything `sources` said once the person has no more to do with them: their
 /// blocks and their tasks not done go to the trash as gone from there, but what something else has too,
 /// and come back if they are asked again.
 #[must_use]
 pub fn emptied(snapshot: &Snapshot, sources: &[Source], now: Timestamp) -> Vec<Change> {
-    fn left_by_all<R: Sourced>(held: &R, sources: &[Source], now: Timestamp) -> Option<R> {
-        // One that two of them have goes with the second.
-        sources.iter().fold(None, |after, source| left(after.as_ref().unwrap_or(held), source, now).or(after))
-    }
     let facts = Facts::new(snapshot);
     let tasks = snapshot.tasks.values().filter(|task| !facts.is_completed(task)).filter_map(|task| {
         let after = left_by_all(task, sources, now)?;

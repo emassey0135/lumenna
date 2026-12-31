@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use lumenna_records::drawing::{BoxLook, DrawnBox, Drawing};
-use lumenna_records::paper::nothing;
+use lumenna_records::paper::{DONE, nothing};
 use lumenna_records::types::Swatch;
 
 use crate::page::{Day, Entry, Month, Page};
@@ -23,6 +23,7 @@ ul{list-style:none;margin:0;padding:0}ul ul{margin-left:1.6em}\
 li{margin:.35em 0;break-inside:avoid;overflow-wrap:anywhere}\
 .what{font-weight:600}.under .what,.task>.what{font-weight:normal}\
 .block{border-left:.25em solid #777;padding-left:.6em}\
+.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}\
 .tick{display:inline-block;width:.75em;height:.75em;border:1px solid #000;margin-right:.45em;text-align:center;line-height:.75em}\
 .notes{white-space:pre-wrap;margin:.2em 0 0}\
 table{border-collapse:collapse;width:100%;table-layout:fixed}\
@@ -157,7 +158,9 @@ fn grid(out: &mut String, month: &Month, several: bool) {
             put(out, format_args!("<td><span class=\"number\">{}</span>", day.date.day()));
             // What is in a block comes after it, and no further in: a day here is narrow.
             for entry in day.entries.iter().flat_map(|entry| std::iter::once(entry).chain(&entry.under)) {
-                put(out, format_args!("<p style=\"{}\">{}{}{}</p>", entry.swatch.as_ref().map(|swatch| format!("border-left:.25em solid {};padding-left:.25em", text(&swatch.light))).unwrap_or_default(), tick(entry.done), emoji(entry.emoji.as_deref()), text(&entry.short)));
+                // Its line here has no room for what is said of it: that it is done is said, and the tick seen.
+                let done = if entry.done == Some(true) { format!("<span class=\"said\">, {DONE}</span>") } else { String::new() };
+                put(out, format_args!("<p style=\"{}\">{}{}{}{done}</p>", entry.swatch.as_ref().map(|swatch| format!("border-left:.25em solid {};padding-left:.25em", text(&swatch.light))).unwrap_or_default(), tick(entry.done), emoji(entry.emoji.as_deref()), text(&entry.short)));
             }
             out.push_str("</td>");
         }

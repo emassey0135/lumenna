@@ -28,6 +28,9 @@ pub fn block_details(block: &PlanBlock) -> Vec<String> {
     parts
 }
 
+/// Said of what is done.
+pub const DONE: &str = "done";
+
 /// What of a sitting goes after its task's title: how long it is for, or what came of it, and whether
 /// the task is done.
 #[must_use]
@@ -35,7 +38,7 @@ pub fn sitting_details(sitting: &PlanAssignment, done: bool) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     parts.extend(sitting.planned_mins.map(duration));
     if done {
-        parts.push("done".to_owned());
+        parts.push(DONE.to_owned());
     } else if sitting.status != "planned" {
         parts.push(sitting.status.clone());
     }

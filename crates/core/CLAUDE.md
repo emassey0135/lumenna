@@ -105,10 +105,13 @@ nothing else.
 - **Expansion runs in UTC**, always: recurrence is a civil-calendar question, and UTC has no
   transitions to perturb it. What a block in a skipped DST hour does belongs where an
   occurrence meets a real zone.
+- **A rule is gone through from near the days asked for** (`Rule::nearer`, whole intervals on from its
+  anchor) but where it counts or ends: a followed calendar can hold thousands begun long ago. The
+  property tests hold it equal to going through it all.
 - **An anchor that does not match the rule is not an occurrence** (RFC 5545): "every
   Monday, starting Tuesday" never occurs on its start date.
 - **A block whose days cannot be worked out is left out, never an error** (a rule from outside
-  that does not read, or one begun centuries ago, past `MAX_SEARCH`): `Snapshot::occurrences`
+  that does not read, or one whose count runs past `MAX_SEARCH`): `Snapshot::occurrences`
   returns the rest, `Spans::unreadable` the ones left out, and a day's `Plan::notices` names
   each, said with the day's summary, so it can be found in Blocks and corrected.
 - **`advance` re-anchors the rule** on each completion, because the model keeps only the

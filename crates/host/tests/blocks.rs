@@ -409,13 +409,13 @@ fn a_longer_block_already_stored_shows_and_everything_but_its_length_can_be_chan
     assert_eq!(elsewhere.show_block(&id).unwrap().minutes, 7 * 24 * 60);
 }
 
-/// A daily block begun centuries ago, as a year mistyped makes it: further back than a rule is
-/// followed, so none of its days can be worked out.
+/// A daily block begun centuries ago whose days are counted, so gone through from its first: more of them
+/// than a rule is followed for, so none can be worked out.
 fn from_centuries_ago(lumenna: &Lumenna) -> String {
     use lumenna_core::model::{BlockKind, BlockSeries};
     let start = jiff::civil::date(202, 6, 1);
     let mut old = BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap();
-    old.rrule = Some("FREQ=DAILY".to_owned());
+    old.rrule = Some("FREQ=DAILY;COUNT=900000".to_owned());
     old.end_date = None;
     lumenna.store().write(|docs| docs.put_series(&old, None)).unwrap();
     old.id.to_string()

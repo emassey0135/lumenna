@@ -27,7 +27,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
-use lumenna_app::{Arrival, Effect, FilePurpose, HostAnswer, HostRequest, NetworkRequest, Took, Watch};
+use lumenna_app::{Arrival, Effect, FilePurpose, HostAnswer, HostRequest, NetworkAnswer, NetworkRequest, Took, Watch};
 use lumenna_host::{Lumenna, SyncStands};
 use lumenna_records::words::spoken;
 use lumenna_store::ChangeHash;
@@ -268,6 +268,8 @@ enum Job {
     Host(Box<HostRequest>, EffectResolver<HostAnswer>),
     Watch(EffectResolver<Arrival>),
     Tick,
+    /// A tick, then what the network answers.
+    Answered(EffectResolver<NetworkAnswer>, Box<NetworkAnswer>),
 }
 
 /// The way to the store worker, shared by both middlewares and whoever says the store may have
@@ -307,6 +309,12 @@ impl Store {
     /// changed.
     pub fn tick(&self) {
         self.send(Job::Tick);
+    }
+
+    /// Answers a request of the network's that wrote to the store, the store as that left it taken in
+    /// first: the app goes on to what was made, which it has to have by then.
+    pub fn answer(&self, resolver: EffectResolver<NetworkAnswer>, answer: NetworkAnswer) {
+        self.send(Job::Answered(resolver, Box::new(answer)));
     }
 
     fn send(&self, job: Job) {
@@ -390,17 +398,24 @@ impl StoreWorker {
                 }
                 self.watching.push(resolver);
             }
-            Job::Tick => {
-                let Ok((arrival, heads)) = arrival(&self.lumenna) else { return };
-                let now = self.stands(heads, arrival.now.minute());
-                if self.sent.as_ref() == Some(&now) {
-                    return;
-                }
-                self.sent = Some(now);
-                for resolver in &mut self.watching {
-                    self.steps.step(|| resolver.resolve(arrival.clone()));
-                }
+            Job::Tick => self.look(),
+            Job::Answered(mut resolver, answer) => {
+                self.look();
+                self.steps.step(|| resolver.resolve(*answer));
             }
+        }
+    }
+
+    /// Tells the app of the store where it moved.
+    fn look(&mut self) {
+        let Ok((arrival, heads)) = arrival(&self.lumenna) else { return };
+        let now = self.stands(heads, arrival.now.minute());
+        if self.sent.as_ref() == Some(&now) {
+            return;
+        }
+        self.sent = Some(now);
+        for resolver in &mut self.watching {
+            self.steps.step(|| resolver.resolve(arrival.clone()));
         }
     }
 }

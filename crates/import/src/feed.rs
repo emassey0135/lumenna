@@ -85,7 +85,7 @@ pub fn read_feed(bytes: &[u8], clock: &Clock, from: Date) -> Result<Feed, Refusa
     let events = read_but(&file, clock, |reader, part| {
         let uid = part.text("UID");
         let task = match part.kind.as_str() {
-            "VTODO" if part.line("RECURRENCE-ID").is_some() => return Ok(true),
+            "VTODO" if part.line("RECURRENCE-ID").is_some() || part.text("STATUS").eq_ignore_ascii_case("CANCELLED") => return Ok(true),
             "VTODO" => to_do(reader, part),
             "VEVENT" if ASSIGNMENTS.iter().any(|kind| uid.starts_with(kind)) => feed.assignment(reader, part),
             "VEVENT" => return Ok(is_over(reader, part, from)),
@@ -234,6 +234,7 @@ mod tests {
             "BEGIN:VTODO\nUID:a\nSUMMARY:Pay the rent\nDESCRIPTION:By transfer\nPRIORITY:1\nDUE;VALUE=DATE:20261231\nRRULE:FREQ=MONTHLY\nEND:VTODO
 BEGIN:VTODO\nUID:b\nSUMMARY:Call\nPRIORITY:5\nDUE:20261230T170000Z\nEND:VTODO
 BEGIN:VTODO\nUID:c\nSUMMARY:Posted\nSTATUS:COMPLETED\nEND:VTODO
+BEGIN:VTODO\nUID:d\nSUMMARY:Called off\nSTATUS:CANCELLED\nEND:VTODO
 BEGIN:VJOURNAL\nUID:d\nSUMMARY:Dear diary\nEND:VJOURNAL",
         );
         let [rent, call, posted] = &feed.tasks[..] else { panic!("{:?}", feed.tasks) };

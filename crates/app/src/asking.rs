@@ -388,6 +388,10 @@ impl Lumenna {
 
     pub(crate) fn answer(&self, answer: Answer, model: &mut Screen) -> Command<Effect, Event> {
         let Some(open) = &mut model.open else { return Command::done() };
+        // Answered already, and what it asked for not back yet: pressed twice, it is sent once.
+        if open.writing.is_some() {
+            return Command::done();
+        }
         if let Answer::Text { text } = &answer {
             open.typed = (!open.asks_a_secret()).then(|| text.clone());
         }
@@ -659,8 +663,8 @@ impl Lumenna {
                 if open.action().is_some_and(|action| matches!(action.kind, ActionKind::Duplicate | ActionKind::NewFromTemplate)) {
                     model.hold_block(change);
                 }
-                // Nor are the accounts, on Settings' own page of them.
-                if model.settings.is_some() && (matches!(open.purpose, Purpose::SignIn(_)) || open.action().is_some_and(|action| action.subject == Subject::Account)) {
+                // Nor are the accounts, on Settings' own page of them, a calendar's address among them.
+                if model.settings.is_some() && (matches!(open.purpose, Purpose::SignIn(_)) || open.action().is_some_and(|action| matches!(action.subject, Subject::Account | Subject::Calendar))) {
                     listing = host(HostRequest::Settings);
                 }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);

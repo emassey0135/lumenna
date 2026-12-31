@@ -7,7 +7,8 @@ contract with every shell; this is how the app keeps it.
   middleware is marked experimental): `Watching` (the `Watch` stream) and `Writing`
   (`HostRequest`) hand both to one `StoreWorker`, which answers them in order off the caller's
   thread, a thread of its own natively and a task on the event loop in a browser, and answers
-  every watch again when a `Store::tick` finds the heads or the minute moved. What reaches other
+  every watch again when a `Store::tick` finds the heads or the minute moved. A network request that
+  wrote is answered by the same worker (`Store::answer`), the store told first: `tick` only asks. What reaches other
   devices (`NetworkRequest`: syncing, pairing) is a third middleware, the platform's, since each
   syncs on its own runtime (`bridge::stack` takes it); a pairing answers its request more than
   once. A resolver must never be called inside `try_process_effect` (Crux asserts it): every

@@ -9,6 +9,7 @@
 //! day moved to another day is called off and made a block of its own, and so is a day added to a
 //! repeating event.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::{Date, DateTime, Time};
@@ -32,6 +33,9 @@ const NO_END_MINS: u32 = 60;
 
 /// The most text the days made blocks of their own may have over again: as much as a whole file.
 const MOST_COPIED: usize = LARGEST;
+
+/// How far in one part of a file may be of another: an alarm is in an event, in a calendar.
+const DEEPEST: usize = 8;
 
 /// What a calendar's file holds.
 #[derive(Debug, Clone, Default)]
@@ -243,14 +247,18 @@ pub(crate) struct Part {
 
 impl Part {
     /// The calendar `text` holds, or several one after another, as one part of parts. One never ended
-    /// ends with the file.
+    /// ends with the file, and nothing further in than [`DEEPEST`] is read.
     pub(crate) fn read(text: &str) -> Self {
         // Folded lines are one line: what follows begins with a space.
         let text = text.replace("\r\n", "\n").replace('\r', "\n").replace("\n ", "").replace("\n\t", "");
         let mut open = vec![Self::default()];
         let mut whole = false;
+        let mut deeper = 0_usize;
         for line in text.lines().filter_map(Line::read) {
             match line.name.as_str() {
+                "BEGIN" if open.len() > DEEPEST => deeper += 1,
+                "END" if deeper > 0 => deeper -= 1,
+                _ if deeper > 0 => {}
                 "BEGIN" => open.push(Self { kind: line.value.trim().to_ascii_uppercase(), ..Self::default() }),
                 "END" if open.len() > 1 => {
                     whole = open.len() == 2 && line.value.trim().eq_ignore_ascii_case("VCALENDAR");
@@ -261,7 +269,7 @@ impl Part {
                 _ => open.last_mut().expect("the first is never ended").lines.push(line),
             }
         }
-        let cut_short = open.len() > 1 || !whole;
+        let cut_short = open.len() > 1 || deeper > 0 || !whole;
         while open.len() > 1 {
             let ended = open.pop().unwrap_or_default();
             open.last_mut().expect("the first is never ended").parts.push(ended);
@@ -312,6 +320,17 @@ impl At {
         }
     }
 
+    /// The moment it is, by its own clock, or by that of `zone` where it floats.
+    fn moment(&self, zone: &TimeZone) -> Option<Timestamp> {
+        match self {
+            Self::Time(at, Zone::Utc) => TimeZone::UTC.to_timestamp(*at),
+            Self::Time(at, Zone::Named(_, own)) => own.to_timestamp(*at),
+            Self::Time(at, Zone::Floating) => zone.to_timestamp(*at),
+            Self::Day(date) => zone.to_timestamp(date.at(0, 0, 0, 0)),
+        }
+        .ok()
+    }
+
     /// By the clock of `zone`, or as it is written where either floats.
     pub(crate) fn by(&self, zone: Option<&TimeZone>) -> DateTime {
         match self {
@@ -333,12 +352,23 @@ impl At {
 pub(crate) struct Zones<'a> {
     explained: BTreeMap<String, &'a Part>,
     clock: &'a Clock,
+    /// Each name asked about already: every time in a file names its zone.
+    found: RefCell<HashMap<String, Option<Zone>>>,
 }
 
 impl Zones<'_> {
     /// The zone the file calls `name`: by that name, by what Windows calls it, or by the rules the file
     /// explains it with.
     fn find(&self, name: &str) -> Option<Zone> {
+        if let Some(found) = self.found.borrow().get(name) {
+            return found.clone();
+        }
+        let found = self.look_for(name);
+        self.found.borrow_mut().insert(name.to_owned(), found.clone());
+        found
+    }
+
+    fn look_for(&self, name: &str) -> Option<Zone> {
         let known = |name: &str| TimeZone::get(name).ok().map(|zone| Zone::Named(TzName::new(zone.iana_name().unwrap_or(name)), zone));
         let name = name.trim();
         if let Some(zone) = known(name).or_else(|| known(windows_zones::zone_of(name)?)) {
@@ -411,7 +441,8 @@ fn rule_part<'a>(rule: &'a str, name: &str) -> Option<&'a str> {
     rule.split(';').filter_map(|part| part.split_once('=')).find(|(part, _)| part.trim().eq_ignore_ascii_case(name)).map(|(_, said)| said.trim())
 }
 
-/// "P1D", "PT1H30M", "P2W", in minutes, and whether it is of whole days alone.
+/// "P1D", "PT1H30M", "P2W", in minutes, no more of them than a block can last, and whether it is of whole
+/// days alone.
 fn length(text: &str) -> Option<(i64, bool)> {
     let text = text.trim().trim_start_matches('+').strip_prefix('P')?;
     let (mut minutes, mut number, mut days) = (0_i64, String::new(), true);
@@ -435,7 +466,7 @@ fn length(text: &str) -> Option<(i64, bool)> {
         minutes = minutes.checked_add(number.parse::<i64>().ok()?.checked_mul(each)?)?;
         number.clear();
     }
-    number.is_empty().then_some((minutes, days))
+    number.is_empty().then_some((minutes.min(i64::from(BlockSeries::LONGEST_DAYS) * 24 * 60), days))
 }
 
 /// A value naming a day, or a time on it.
@@ -463,7 +494,7 @@ pub(crate) fn read_but(file: &Part, clock: &Clock, mut other: impl FnMut(&Reader
     let mut events = Events::default();
     for calendar in file.parts.iter().filter(|part| part.kind == "VCALENDAR") {
         let explained = calendar.parts.iter().filter(|part| part.kind == "VTIMEZONE").map(|part| (part.text("TZID"), part)).collect();
-        let zones = Zones { explained, clock };
+        let zones = Zones { explained, clock, found: RefCell::default() };
         let reader = Reader { zones, clock, ours: calendar.text("PRODID").contains("//Lumenna//") };
         let method = calendar.text("METHOD").to_ascii_uppercase();
         let off = method == "CANCEL";
@@ -556,12 +587,14 @@ impl Reader<'_> {
         let version = |part: &Part| part.text("SEQUENCE").parse::<u64>().unwrap_or(0);
         let mut whole: Option<&Part> = None;
         let mut days: Vec<&Part> = Vec::new();
-        let mut places: HashMap<&str, usize> = HashMap::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
         for part in parts.iter().copied() {
             let held = match part.line("RECURRENCE-ID") {
                 None => whole.get_or_insert(part),
                 Some(line) => {
-                    let place = *places.entry(line.value.as_str()).or_insert(days.len());
+                    // One day is one day, whichever clock each says it by.
+                    let day = self.at(line).map_or_else(|| line.value.clone(), |(at, _)| at.by(Some(&TimeZone::UTC)).to_string());
+                    let place = *places.entry(day).or_insert(days.len());
                     if place == days.len() {
                         days.push(part);
                     }
@@ -606,9 +639,6 @@ impl Reader<'_> {
             // Its first day is one of its days whatever its rule says (RFC 5545, 3.8.5.3).
             apart.insert(apart_id(uid, &At::Day(series.start_date), None, None), alone(&series, series.start_date));
         }
-        for (off, _) in whole.lines("EXDATE").flat_map(|line| self.each(line)).filter(|_| series.is_recurring()) {
-            told.insert(off.by(zone.as_ref()).date(), ExceptionAction::Cancelled);
-        }
         for (added, _) in whole.lines("RDATE").flat_map(|line| self.each(line)) {
             let at = added.by(zone.as_ref());
             // One that names a day alone is at the event's own time.
@@ -620,18 +650,31 @@ impl Reader<'_> {
             events.few_enough(apart.len() + 2, uid, &series)?;
             apart.insert(apart_id(uid, &added, zone.as_ref(), Some(&series)), BlockSeries { start_time: time, ..alone(&series, at.date()) });
         }
+        // One the file added, else one its rule gives, else the event itself, which has no other.
+        let mut its_own = true;
+        let mut cancel = |day: Date, id: &str, apart: &mut BTreeMap<String, BlockSeries>, told: &mut BTreeMap<Date, ExceptionAction>| {
+            if apart.remove(id).is_none() {
+                its_own &= series.is_recurring() || day != series.start_date;
+                told.insert(day, ExceptionAction::Cancelled);
+            }
+        };
+        for (off, _) in whole.lines("EXDATE").flat_map(|line| self.each(line)) {
+            cancel(off.by(zone.as_ref()).date(), &apart_id(uid, &off, zone.as_ref(), Some(&series)), &mut apart, &mut told);
+        }
+        let mut itself = None;
         for part in days {
             let Some((was, _)) = part.line("RECURRENCE-ID").and_then(|line| self.at(line)) else { continue };
             let day = was.by(zone.as_ref()).date();
             let id = apart_id(uid, &was, zone.as_ref(), Some(&series));
             if is_off(part) {
-                // One the file added, else one its rule gives.
-                if apart.remove(&id).is_none() {
-                    told.insert(day, ExceptionAction::Cancelled);
-                }
+                cancel(day, &id, &mut apart, &mut told);
             } else if let Some(one) = self.block(part, events) {
                 if let Some(added) = apart.get_mut(&id) {
                     *added = one;
+                    continue;
+                }
+                if !series.is_recurring() && day == series.start_date {
+                    itself = Some(one);
                     continue;
                 }
                 let (action, moved) = change(&series, &one, day);
@@ -647,7 +690,9 @@ impl Reader<'_> {
         if !series.is_recurring() {
             told.clear();
         }
-        events.blocks.push(Told { external_id: uid.to_owned(), record: series, says: SAYS, days: told });
+        if its_own {
+            events.blocks.push(Told { external_id: uid.to_owned(), record: itself.unwrap_or(series), says: SAYS, days: told });
+        }
         for (id, one) in apart {
             events.odd(EventOdd::Apart);
             events.blocks.push(by_itself(id, one));
@@ -707,19 +752,20 @@ impl Reader<'_> {
             return Some(block);
         }
         let minutes = match (&ends, lasts) {
-            // A real length: over a night the clocks change, an hour more or less.
-            (Some(At::Time(..)), _) => {
-                let to = ends.as_ref()?.by(zone.as_ref().map(|(_, zone)| zone));
-                let moment = |at: DateTime| zone.as_ref().map_or(&TimeZone::UTC, |(_, zone)| zone).to_timestamp(at).ok();
-                moment(from).zip(moment(to)).map(|(from, to): (Timestamp, Timestamp)| to.duration_since(from).as_mins())
-            }
+            // A real length: over a night the clocks change, an hour more or less. Each by its own clock,
+            // since the person's has one hour of that night twice.
+            (Some(to @ At::Time(at, _)), _) => match &zone {
+                Some((_, zone)) => starts.moment(zone).zip(to.moment(zone)).map(|(from, to)| to.duration_since(from).as_mins()),
+                None => Some(from.duration_until(*at).as_mins()),
+            },
             (Some(At::Day(day)), _) => Some(days_between(from.date(), *day) * 24 * 60),
             (None, lasts) => lasts.map(|(minutes, _)| minutes),
         };
         match minutes {
             Some(minutes) if minutes > i64::from(BlockSeries::LONGEST_MINS) => {
                 events.odd(EventOdd::Long);
-                let to = from.checked_add(SignedDuration::from_mins(minutes)).unwrap_or(from);
+                let ends = ends.as_ref().map(|ends| ends.by(zone.as_ref().map(|(_, zone)| zone)));
+                let to = ends.or_else(|| from.checked_add(SignedDuration::from_mins(minutes)).ok()).unwrap_or(from);
                 // One ending as a day begins has nothing of that day.
                 let last = if to.time() == Time::midnight() { to.date().yesterday().unwrap_or(to.date()) } else { to.date() };
                 block.days = Some(whole_days(days_between(from.date(), last) + 1));
@@ -841,6 +887,63 @@ mod tests {
         let read = events(text);
         assert_eq!(read.blocks.len(), 1, "{read:?}");
         read.blocks[0].record.clone()
+    }
+
+    fn shown(text: &str) -> Vec<String> {
+        let mut shown: Vec<String> = events(text)
+            .blocks
+            .iter()
+            .flat_map(|told| {
+                let but = |day: Date| told.days.get(&day);
+                let days = lumenna_core::recur::expand(&told.record, but, &(date(2027, 1, 1)..=date(2027, 1, 31))).unwrap();
+                days.into_iter().map(|day| format!("{} {}", day.date.day(), day.start_time.hour())).collect::<Vec<_>>()
+            })
+            .collect();
+        shown.sort();
+        shown
+    }
+
+    #[test]
+    fn a_day_taken_out_is_not_there_however_it_came_to_be() {
+        // Added by the file, or the first of a rule that does not have it.
+        assert_eq!(shown(&event("DTSTART:20270104T090000\nRDATE:20270106T090000,20270107T090000\nEXDATE:20270106T090000")), ["4 9", "7 9"]);
+        assert_eq!(shown(&event("DTSTART:20270105T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=2\nEXDATE:20270105T090000")), ["11 9", "18 9"]);
+        // The event itself, whose other days are only added.
+        assert_eq!(shown(&event("DTSTART:20270104T090000\nRDATE:20270106T090000\nEXDATE:20270104T090000")), ["6 9"]);
+        let days = event("DTSTART:20270104T090000\nRDATE:20270106T090000");
+        let moved = event("RECURRENCE-ID:20270104T090000\nDTSTART:20270105T110000");
+        assert_eq!(shown(&format!("{days}\n{moved}")), ["5 11", "6 9"]);
+        let off = event("RECURRENCE-ID:20270104T090000\nDTSTART:20270104T090000\nSTATUS:CANCELLED");
+        assert_eq!(shown(&format!("{days}\n{off}")), ["6 9"]);
+    }
+
+    #[test]
+    fn a_day_said_by_two_clocks_is_as_the_later_version_has_it() {
+        let every = event("DTSTART;TZID=Europe/Berlin:20270104T090000\nRRULE:FREQ=DAILY;COUNT=2");
+        let later = event("RECURRENCE-ID;TZID=Europe/Berlin:20270105T090000\nSEQUENCE:2\nDTSTART;TZID=Europe/Berlin:20270105T150000");
+        let sooner = event("RECURRENCE-ID:20270105T080000Z\nSEQUENCE:1\nDTSTART;TZID=Europe/Berlin:20270105T120000");
+        assert_eq!(shown(&format!("{every}\n{later}\n{sooner}")), ["4 9", "5 15"]);
+    }
+
+    #[test]
+    fn an_event_over_the_hour_there_is_twice_lasts_as_long_as_it_does() {
+        // In New York on 1 November 2026, one o'clock is at 05:00 and at 06:00 of Greenwich's.
+        for (from, to, minutes) in [("050000", "063000", 90), ("050000", "060000", 60), ("053000", "061500", 45)] {
+            let block = only(&event(&format!("DTSTART:20261101T{from}Z\nDTEND:20261101T{to}Z")));
+            assert_eq!(block.duration_mins, minutes, "{from} to {to}");
+        }
+        let day = only(&event("DTSTART;TZID=America/New_York:20261101T000000\nDTEND;TZID=America/New_York:20261102T000000"));
+        assert_eq!(day.days, Some(1));
+    }
+
+    #[test]
+    fn what_a_file_goes_too_far_in_or_on_for_is_no_harm() {
+        let deep = "BEGIN:A\n".repeat(200_000);
+        assert!(Part::read(&format!("BEGIN:VCALENDAR\n{deep}")).cut_short);
+        let closed = format!("BEGIN:VCALENDAR\n{deep}{}{}\nEND:VCALENDAR", "END:A\n".repeat(200_000), event("DTSTART:20270108T090000"));
+        assert_eq!(only(&closed).start_date, date(2027, 1, 8));
+        let long = only(&event("DTSTART:20270108T090000\nDURATION:PT1000000000000000000M"));
+        assert_eq!(long.days, Some(BlockSeries::LONGEST_DAYS));
     }
 
     #[test]

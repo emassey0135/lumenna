@@ -604,8 +604,24 @@ impl Lumenna {
                     }
                     render().and(self.details(DetailsEvent::Show(id.to_owned()), model))
                 }
-                // The Blocks list names a block's row by its series and first day.
+                // The Blocks list names a block's row by its series and first day. A calendar's event is
+                // in its calendar's, or if it is over on the day it was.
                 Some(("block", series)) => {
+                    let of = model.store.as_ref().and_then(|store| {
+                        let series = store.snapshot.series.get(&series.parse().ok()?).filter(|series| series.deleted_at.is_none())?;
+                        Some((Place::calendar(lumenna_core::calendars::of(&store.snapshot, series)?), series.start_date.to_string()))
+                    });
+                    if let Some((place, starts)) = of {
+                        model.go(place);
+                        let row = model.rows().and_then(|rows| rows.shown.into_iter().map(|(key, _)| key).find(|key| list::record_of(key) == series));
+                        return Ok(match row {
+                            Some(row) => {
+                                model.hold(&row);
+                                render()
+                            }
+                            None => self.show_block(series, &starts, model),
+                        });
+                    }
                     model.go(Place::Blocks);
                     let row = model.rows().and_then(|rows| rows.shown.into_iter().map(|(key, _)| key).find(|key| list::record_of(key) == series));
                     let Some(row) = row else { return Err(lumenna_records::no_longer_here()) };

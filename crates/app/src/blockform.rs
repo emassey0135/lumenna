@@ -436,8 +436,16 @@ impl Lumenna {
         if edit == lumenna_records::types::BlockEdit::default() {
             return render();
         }
-        if !block.repeats {
-            return crate::write(model, HostRequest::EditBlock { series: block.series, edit, scope: lumenna_records::types::BlockScope::Series }, For::Block).1;
+        // Which days is asked only where every one can be: a calendar says how long its meetings are, and
+        // how long one went on is the person's.
+        let of_a_day = |series: &lumenna_core::model::BlockSeries| edit.minutes.is_some() && lumenna_records::fields::its_sources(series, false).iter().any(|key| key == "minutes");
+        let scope = match block.series.parse().ok().and_then(|id| store.snapshot.series.get(&id)) {
+            _ if !block.repeats => Some(lumenna_records::types::BlockScope::Series),
+            Some(series) if of_a_day(series) => Some(lumenna_records::types::BlockScope::Occurrence { date: block.date.clone() }),
+            _ => None,
+        };
+        if let Some(scope) = scope {
+            return crate::write(model, HostRequest::EditBlock { series: block.series, edit, scope }, For::Block).1;
         }
         let said = day.map(|day| lumenna_records::words::capitalised(&lumenna_core::time::day_words(day, store.now.date()))).unwrap_or_default();
         model.open = Some(Open::new(crate::asking::Purpose::EditWhich(block, said, Some(Box::new(edit)))));

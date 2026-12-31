@@ -308,10 +308,14 @@ pub fn shown(view: &ViewModel, lines: &Lines) -> Shown {
 }
 
 /// What tells two views' places apart, a question left aside.
-fn place_of(view: &ViewModel) -> (bool, Option<&lumenna_records::places::Place>, Option<&str>, Option<&str>, [bool; 6]) {
+fn place_of(view: &ViewModel) -> (bool, Option<&lumenna_records::places::Place>, [Option<&str>; 2], Option<&str>, Option<&str>, [bool; 6]) {
+    // Which week or month is shown is which rows it has.
+    let period = view.list.as_ref().filter(|_| view.place == Some(lumenna_records::places::Place::Weeks));
+    let ends = [period.and_then(|list| list.items.first()), period.and_then(|list| list.items.last())];
     (
         view.ready,
         view.place.as_ref(),
+        ends.map(|item| item.map(|item| item.key.as_str())),
         view.day.as_ref().map(|day| day.date.as_str()),
         view.reminders_title.as_deref(),
         [

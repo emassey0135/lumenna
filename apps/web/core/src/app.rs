@@ -270,13 +270,11 @@ impl Runner {
             }
             NetworkRequest::Act { action, answer } => {
                 let done = self.lumenna.act_online(*action, answer).await;
-                self.store.tick();
-                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+                return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::SignIn(signing) => {
                 let done = self.lumenna.sign_in_calendars(*signing).await;
-                self.store.tick();
-                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+                return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::ReadCalendars => {
                 if self.lumenna.update_calendars().await.unwrap_or_default() {

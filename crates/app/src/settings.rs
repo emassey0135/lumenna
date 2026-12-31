@@ -119,8 +119,8 @@ impl crux_core::capability::Operation for Opening {
 }
 
 /// What a shell can do that the core cannot know, said once as it starts (`Event::Abilities`), so
-/// the core lists only what applies there. A shell that never says can do all of it but add Lumenna
-/// to Claude Desktop, which only one that comes with `lum` can.
+/// the core lists only what applies there. One that never says keeps files and a folder of backups, has
+/// an About of its own and opens maps in the browser, and can do none of the rest.
 #[boltffi::data]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Abilities {
@@ -146,7 +146,7 @@ pub struct Abilities {
     /// `lum` for Claude Desktop to run does: the Mac's direct download and Windows.
     #[serde(default)]
     pub claude_desktop: bool,
-    /// Whether it hands over the calendars this device has itself: Apple's, Android's.
+    /// Whether it hands over the calendars this device has itself: Apple's, Android's, GNOME's.
     #[serde(default)]
     pub calendars: bool,
     /// Whether it hands over the birthdays of this device's contacts.

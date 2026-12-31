@@ -135,9 +135,9 @@ impl Sheets {
         self.pages.push(Vec::new());
     }
 
-    /// A blank line, but at the top of a page.
+    /// A blank line, but at the top of a page or after another.
     fn gap(&mut self) {
-        if self.left() > 0 && !self.page().is_empty() {
+        if self.left() > 0 && self.page().last().is_some_and(|line| !line.is_empty()) {
             self.page().push(String::new());
         }
     }
@@ -306,17 +306,21 @@ impl Maker {
         if 7 * DATE <= self.sheets.cells {
             self.sheets.gap();
             let cells = self.words.cells(marked_days());
-            let together = before.len() + 1;
             before.extend(self.sheets.wrapped(&cells, 0, IN));
-            self.sheets.put(std::mem::take(&mut before), together, 1);
-            self.sheets.gap();
-            let weeks = self.grid(month);
-            self.sheets.put(weeks, 1, 0);
+            before.push(String::new());
+            // What is over the dates stays with the first week of them.
+            let together = before.len() + 2;
+            before.extend(self.grid(month));
+            self.sheets.put(std::mem::take(&mut before), together, 0);
+        } else if month.days.iter().all(|day| day.entries.is_empty()) {
+            let cells = self.words.cells(nothing());
+            before.extend(self.sheets.wrapped(&cells, 0, IN));
         }
         for day in month.days.iter().filter(|day| !day.entries.is_empty()) {
             self.day(std::mem::take(&mut before), day);
         }
-        self.sheets.put(before, 1, 0);
+        let together = before.len();
+        self.sheets.put(before, together, 0);
     }
 
     /// The month's dates in weeks, each marked where something is on it, under its weekdays.

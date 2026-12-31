@@ -290,11 +290,16 @@ impl Doc {
     ///
     /// If Automerge refuses the change.
     pub fn ensure_schema(&mut self) -> Result<bool> {
+        self.ensure_later(LATER.len())
+    }
+
+    /// [`ensure_schema`](Self::ensure_schema), of the first `maps` of [`LATER`] alone.
+    fn ensure_later(&mut self, maps: usize) -> Result<bool> {
         if self.id != DocId::Core {
             return Ok(false);
         }
         let mut applied = false;
-        for (hash, bytes) in std::iter::once(core_schema_change()).chain(core_later_changes()) {
+        for (hash, bytes) in std::iter::once(core_schema_change()).chain(core_later_changes().iter().take(maps)) {
             if self.doc.get_change_meta_by_hash(hash).is_none() {
                 self.doc.load_incremental(bytes)?;
                 applied = true;
@@ -449,10 +454,14 @@ impl Doc {
     }
 
     /// The collection map at the root, created if this is the first write to it. A map that
-    /// came after the genesis is brought in by its own frozen change first, never made here.
+    /// came after the genesis is brought in by its own frozen change first, never made here, with those
+    /// before it and none after: what is made on it alike ([`Alike`]) is then as every build makes it,
+    /// however many maps a later one has.
     fn collection_for_write(&mut self, name: &str) -> Result<ObjId> {
-        if LATER.contains(&name) && self.collection_for_read(name).is_none() {
-            self.ensure_schema()?;
+        if let Some(at) = LATER.iter().position(|later| *later == name)
+            && self.collection_for_read(name).is_none()
+        {
+            self.ensure_later(at + 1)?;
         }
         Ok(match self.doc.get(ROOT, name)? {
             Some((Value::Object(ObjType::Map), id)) => id,
@@ -513,7 +522,7 @@ impl Doc {
         }
         let obj = match self.doc.get(&collection, key.as_str())? {
             Some((Value::Object(ObjType::Map), id)) => id,
-            _ => match self.make_alike(R::COLLECTION, &key, record.text())? {
+            _ => match self.make_alike(R::COLLECTION, &key, record.text(), None)? {
                 Some(id) => id,
                 None => self.doc.put_object(&collection, key.as_str(), ObjType::Map)?,
             },
@@ -528,15 +537,21 @@ impl Doc {
     /// Writes the record `raw` was, at `key` of `collection`, where there is none, its `text` begun
     /// as [`make_alike`](Self::make_alike) begins it.
     fn write_whole(&mut self, name: &str, collection: &ObjId, key: &str, raw: &Raw, text: Option<(&str, &str)>) -> Result<()> {
-        self.make_alike(name, key, text)?;
+        let now = match (raw, text) {
+            (Raw::Map(fields), Some((field, _))) => fields.iter().find_map(|(name, value)| if let (true, Raw::Text(now)) = (name == field, value) { Some(now) } else { None }),
+            _ => None,
+        };
+        self.make_alike(name, key, text, now)?;
         raw.write_into(&mut self.doc, collection, key)
     }
 
     /// The map of a record that came from somewhere else ([`lumenna_core::external`]), made by the
     /// change every device makes alike, and `text`, the field of it that is one, by another: two
     /// devices that fetch the same thing apart make one record of it, and what is done to it on each
-    /// merges. None for any other record, which only one device makes.
-    fn make_alike(&mut self, collection: &str, key: &str, text: Option<(&str, &str)>) -> Result<Option<ObjId>> {
+    /// merges. Where the text has become `now` since it was made, that too is written alike, or what two
+    /// devices each brought from where the record was would be there twice. None for any other record,
+    /// which only one device makes.
+    fn make_alike(&mut self, collection: &str, key: &str, text: Option<(&str, &str)>, now: Option<&RawText>) -> Result<Option<ObjId>> {
         // Made again after it went from this document (a meeting moved to another year and back), it
         // is the next of that name.
         for nth in 0.. {
@@ -548,6 +563,13 @@ impl Doc {
             if let Some((field, says)) = text {
                 let (_, bytes) = begin_text(&mut made.state, &made.name, &made.map, field, says, self.by_word)?;
                 self.doc.load_incremental(&bytes)?;
+                if let Some(now) = now.filter(|now| now.says != says)
+                    && let Some((_, text)) = made.state.get(&made.map, field)?
+                {
+                    made.state.set_actor(actor_named(&format!("{}\0{field}\0{}\0{says}\0{}", made.name, now.by_word, now.says)));
+                    now.write(&mut made.state, &text)?;
+                    self.doc.load_incremental(&committed(&mut made.state)?.1)?;
+                }
             }
             // Where what it is made on is not here, neither is it.
             let at = self.collection_for_write(collection)?;
@@ -661,7 +683,7 @@ impl Doc {
     /// it did in the history they went from.
     fn take_gone(&mut self, gone: Vec<(&'static str, String)>) -> Result<()> {
         for (collection, key) in gone {
-            if self.once_had(collection, &key) || self.make_alike(collection, &key, None)?.is_none() {
+            if self.once_had(collection, &key) || self.make_alike(collection, &key, None, None)?.is_none() {
                 continue;
             }
             let at = self.collection_for_write(collection)?;
@@ -2539,6 +2561,12 @@ impl Documents {
     pub(crate) fn once_had(&mut self, id: &uuid::Uuid) -> bool {
         let key = id.to_string();
         FROM_ELSEWHERE.iter().any(|collection| self.core.once_had(collection, &key))
+    }
+
+    /// Whether the record `name` names, as `<collection>/<key>`, is in a document loaded here.
+    pub(crate) fn has(&self, name: &str) -> bool {
+        let here = |doc: &Doc| name.split_once('/').is_some_and(|(collection, key)| doc.raw_at(collection, key).is_some());
+        here(&self.core) || self.blocks.values().any(here)
     }
 
     /// Every record `edit` removes outright, as `<collection>/<key>`: what erasing it for good

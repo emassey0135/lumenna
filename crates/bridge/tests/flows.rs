@@ -135,6 +135,10 @@ impl App {
         let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_));
         let taken = self.asked.0.lock().unwrap()[id as usize].2.take();
         let Some(mut resolver) = taken else { panic!("request {id} was answered already") };
+        if matches!(answer, NetworkAnswer::Acted(_)) {
+            self.session.store.answer(resolver, answer);
+            return self.session.settle();
+        }
         resolver.resolve(answer);
         if !ends {
             self.asked.0.lock().unwrap()[id as usize].2 = Some(resolver);
@@ -1162,7 +1166,9 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     assert_eq!(asking.typed, None, "a token is kept nowhere but sealed");
 
     app.send(Event::Answer(Answer::Text { text: "right".to_owned() }));
+    app.send(Event::Answer(Answer::Text { text: "right".to_owned() }));
     let asked = app.network();
+    assert_eq!(asked.len(), 1, "pressed twice, it is sent once");
     let done = lumenna_records::types::Change { changed: true, ..lumenna_records::types::Change::unchanged("Imported 3 tasks from Todoist") };
     app.answer_network(asked[0].0, NetworkAnswer::Acted(Box::new(Ok(done))));
     assert!(app.view().asking.is_none());
@@ -1170,6 +1176,11 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
 
 /// A calendar called Work, published at an address of this machine, with an event tomorrow; read once.
 fn published() -> String {
+    published_as("")
+}
+
+/// The same, its event with the lines `more` besides.
+fn published_as(more: &'static str) -> String {
     use std::io::{Read, Write};
     let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let at = format!("http://{}/work.ics", server.local_addr().unwrap());
@@ -1182,7 +1193,7 @@ fn published() -> String {
             read.push(byte[0]);
         }
         let day = jiff::ZonedDateTime::now().tomorrow().unwrap().strftime("%Y%m%d");
-        let body = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{day}T090000\r\nDTEND:{day}T093000\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:b\r\nSUMMARY:Essay\r\nDUE;VALUE=DATE:{day}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
+        let body = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{day}T090000\r\nDTEND:{day}T093000\r\nSUMMARY:Standup\r\n{more}END:VEVENT\r\nBEGIN:VTODO\r\nUID:b\r\nSUMMARY:Essay\r\nDUE;VALUE=DATE:{day}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
     });
     at
@@ -1237,12 +1248,18 @@ fn a_calendar_is_followed_by_its_address_opened_as_a_place_and_hidden_from_its_r
     let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
     host.keep_accounts_with(|| Some(vec![7; 32]));
     let done = host.act_online_now(*action, answer).unwrap();
-    app.session.tick();
     let shell = app.answer_network(id, NetworkAnswer::Acted(Box::new(Ok(done))));
     assert_eq!(said(&shell), ["Added calendar Work, 1 event and 1 task"]);
     let view = app.view();
     let Some(Place::Calendar { name, .. }) = &view.place else { panic!("{:?}", view.place) };
     assert_eq!((name.as_str(), view.list.as_ref().unwrap().items[1].row.title.as_str()), ("Work", "Standup"));
+
+    // Found by the system's search, it is opened there; one that is over, on its day.
+    let found = lumenna_records::search::results(&host.snapshot().unwrap().0, "standup", &jiff::ZonedDateTime::now()).unwrap().remove(0);
+    app.send(Event::Open(Place::Tasks));
+    app.send(Event::Launch(found.launch.clone()));
+    let opened = app.view();
+    assert_eq!((&opened.place, &opened.focus), (&view.place, &Some(view.list.as_ref().unwrap().items[1].key.clone())));
 
     // The form of one is what the person can change of it, and says where the rest is changed.
     let event = view.list.as_ref().unwrap().items[1].clone();
@@ -3905,7 +3922,10 @@ fn a_month_is_moved_through_by_the_days_own_commands_which_are_called_by_it() {
     assert_eq!(app.items().len(), usize::try_from(today.days_in_month()).unwrap());
 
     let went = app.view().went;
+    let before = app.view();
     let left = app.send(Event::Key("next-day".to_owned()));
+    let entered = described(Some(&before), &app.view(), &[]).changes;
+    assert!(matches!(entered[..], [lumenna_app::screen::ScreenChange::Entered { .. }]), "another month is another screen: {entered:?}");
     let first = today.first_of_month().checked_add(jiff::Span::new().months(1)).unwrap();
     let view = app.view();
     assert_eq!((view.focus.clone(), view.went), (Some(first.to_string()), went + 1), "its first day in hand, and focus goes there");
@@ -4066,6 +4086,24 @@ fn the_day_and_the_weeks_are_drawn_for_a_shell_that_draws_and_a_block_dragged_th
     Lumenna::open(app.profile.to_str().unwrap()).unwrap().set_setting("drawing", "never").unwrap();
     app.session.tick();
     assert_eq!(app.view().drawing, None, "nor where the person has it off");
+}
+
+#[test]
+fn how_long_a_meeting_of_a_calendars_went_on_is_dragged_for_its_day_alone_and_nothing_is_asked() {
+    use lumenna_records::drawing::{Grip, dragged};
+    let mut app = App::new();
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    host.keep_accounts_with(|| Some(vec![7; 32]));
+    host.act_online_now(lumenna_records::calendars::add(), Answer::Text { text: published_as("RRULE:FREQ=DAILY\r\n") }).unwrap();
+    app.session.tick();
+    app.send(Event::Abilities(lumenna_app::Abilities { draws: true, ..Default::default() }));
+    app.send(Event::Key("next-day".to_owned()));
+    let drawn = |app: &App| app.view().drawing.unwrap().boxes.into_iter().find(|b| b.title == "Standup").unwrap();
+    let longer = dragged(&drawn(&app), Grip::End, 30.0 / 1440.0, false);
+    app.send(Event::MoveBlock { block: longer.block.clone().unwrap(), grip: Grip::End, start: longer.start, end: longer.end });
+    assert_eq!((app.view().asking, drawn(&app).end), (None, longer.end), "every day of it is the calendar's");
+    app.send(Event::Key("next-day".to_owned()));
+    assert_eq!(drawn(&app).end, longer.end - 30);
 }
 
 #[test]
@@ -5957,12 +5995,12 @@ fn a_block_as_long_as_a_length_can_be_is_made_no_longer_and_ends_with_the_day() 
 }
 
 #[test]
-fn a_block_begun_centuries_ago_is_named_on_today_and_deleted_from_blocks() {
+fn a_block_whose_days_cannot_be_worked_out_is_named_on_today_and_deleted_from_blocks() {
     use lumenna_core::model::{BlockKind, BlockSeries};
     let mut app = App::new();
     let start = jiff::civil::date(202, 6, 1);
     let old = BlockSeries {
-        rrule: Some("FREQ=DAILY".to_owned()),
+        rrule: Some("FREQ=DAILY;COUNT=900000".to_owned()),
         end_date: None,
         ..BlockSeries::one_off("Morning", BlockKind::Work, start, jiff::civil::time(9, 0, 0, 0), 60).unwrap()
     };

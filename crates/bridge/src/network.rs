@@ -263,14 +263,11 @@ impl Inner {
             }
             NetworkRequest::Act { action, answer } => {
                 let done = self.lumenna.act_online_now(*action, answer);
-                // The store as this left it comes before what is said of it.
-                self.store.tick();
-                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+                return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::SignIn(signing) => {
                 let done = self.lumenna.sign_in_calendars_now(*signing);
-                self.store.tick();
-                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+                return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::ReadCalendars => {
                 // Why one could not be read is said where the calendars are listed.

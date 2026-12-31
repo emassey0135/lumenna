@@ -80,7 +80,8 @@ pub fn is_in(calendar: &Calendar, name: &str) -> bool {
 
 /// Leaves out of `snapshot` every block that only calendars not followed and shown have: hidden, removed
 /// here while another device fetched an event for it, or gone altogether, as undoing the adding of one
-/// leaves it.
+/// leaves it. What a hidden one gives to do stays: a day is made clearer without its events, and an
+/// assignment out of sight would only be late.
 pub fn leave_out_hidden(snapshot: &mut Snapshot) {
     let shown: BTreeSet<CalendarId> = followed(snapshot).into_iter().filter(|c| !c.hidden).map(|c| c.id).collect();
     snapshot.series.retain(|_, series| {
@@ -108,7 +109,10 @@ pub fn follow(snapshot: &Snapshot, calendar: Calendar) -> Edit {
         Some(held) if held.deleted_at.is_some() => {
             let mut changes = vec![changed(held, Calendar { deleted_at: None, hidden: false, ..held.clone() })];
             // The projects made for its tasks that went with it, at the same moment.
-            let went = snapshot.projects.values().filter(|project| project.deleted_at == held.deleted_at);
+            let source = held.id.to_string();
+            let its = snapshot.tasks.values().filter(|task| task.external.as_ref().is_some_and(|external| external.source == source));
+            let of_its: BTreeSet<ProjectId> = its.map(|task| task.project_id).collect();
+            let went = snapshot.projects.values().filter(|project| project.deleted_at == held.deleted_at && of_its.contains(&project.id));
             changes.extend(went.map(|project| {
                 let back = Project { deleted_at: None, ..project.clone() };
                 Change::Project(Box::new(Transition { before: Some(project.clone()), after: Some(back) }))

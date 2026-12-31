@@ -221,8 +221,8 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints }`; a shell
-  that never says can do all but the last six): one that saves and picks no files (a watch) lists no exports,
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints }`; one
+  that never says keeps files, a folder of backups and an About, and opens maps on the web, and can do none of the rest): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
   Claude Desktop. **About is the last page where a device has no About of its own**
@@ -302,8 +302,8 @@ crosses the FFI.
   from anywhere, every word in it escaped, since an event's are other people's; or a braille file (BRF)
   laid out as braille is, never made from the page, in the cells, lines and table of the Braille Files
   settings. Either is a turn's file, its `FilePurpose` saying where it goes: `Print` to the platform's own print
-  dialog, `Keep` where the person says. The page is offered only where the shell prints (`Abilities::prints`), the
-  braille wherever files are kept. The translator is let go of once the file is made: contracted braille
+  dialog where it has one (`Abilities::prints`), `Keep` where the person says: the braille always, and the page
+  where nothing here prints it. Both are offered wherever files are kept. The translator is let go of once the file is made: contracted braille
   takes some 23 MB while it is loaded, of a braille reader's 256.
 - **Which fields a form shows can change as it is filled** (`FormField::shown_while`: a repeating
   block's, a timed one's, one with no time of day's): the app's form lists those shown now, so a

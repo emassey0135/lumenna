@@ -31,6 +31,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use lumenna_core::edit::{Change, Edit, Transition};
+use lumenna_core::external::{block_left_since, task_left_since};
 use lumenna_core::snapshot::Snapshot;
 
 /// The format of a saved entry: 2 is the edit and, beside it, each record it removed as it
@@ -128,7 +129,7 @@ fn rebase_change(
     let k = kept;
     let d = direction;
     match change {
-        Change::Task(t) => step(t, d, |r| now.tasks.get(&r.id), "task", k)
+        Change::Task(t) => given_up(t, d, |r| now.tasks.get(&r.id), task_left_since).unwrap_or_else(|| step(t, d, |r| now.tasks.get(&r.id), "task", k))
             .map(|t| Change::Task(Box::new(t))),
         Change::Completion(t) => step(t, d, |r| now.completions.get(&r.id), "completion", k)
             .map(|t| Change::Completion(Box::new(t))),
@@ -144,7 +145,7 @@ fn rebase_change(
             .map(|t| Change::Template(Box::new(t))),
         Change::Calendar(t) => step(t, d, |r| now.calendars.get(&r.id), "calendar", k)
             .map(|t| Change::Calendar(Box::new(t))),
-        Change::Series(t) => step(t, d, |r| now.series.get(&r.id), "block", k)
+        Change::Series(t) => given_up(t, d, |r| now.series.get(&r.id), block_left_since).unwrap_or_else(|| step(t, d, |r| now.series.get(&r.id), "block", k))
             .map(|t| Change::Series(Box::new(t))),
         Change::Exception(t) => step(
             t,
@@ -185,6 +186,20 @@ fn rebase_change(
             }
         }
     }
+}
+
+/// A step that takes sources from a record, as undoing the adding of a calendar does: whether it goes to
+/// the trash depends on what else has it now, which its fields one by one would not say.
+fn given_up<'a, T: Clone + 'a>(
+    transition: &Transition<T>,
+    direction: Direction,
+    lookup: impl Fn(&T) -> Option<&'a T>,
+    left_since: impl Fn(&T, &T, &T) -> Option<Option<T>>,
+) -> Option<Option<Transition<T>>> {
+    let (Some(from), Some(to)) = sides(&transition.before, &transition.after, direction) else { return None };
+    let now = lookup(from)?;
+    let after = left_since(from, to, now)?;
+    Some(after.map(|after| Transition { before: Some(now.clone()), after: Some(after) }))
 }
 
 /// One record's transition, taken in `direction` from wherever `lookup` says it is now.
@@ -304,7 +319,8 @@ where
                     target.remove(key);
                 }
             }
-        } else if !same(is, will) {
+        } else if !same(is, will) && key != "external" {
+            // What a source says of it is not the person's, and is said nowhere.
             conflicts.push(field_words(key));
         }
     }

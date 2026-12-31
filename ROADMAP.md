@@ -45,8 +45,7 @@ Done, but for what needs files or accounts of other companies' apps:
   columns) and its API with a real account; OmniFocus' since 4.7, with a planned date; TickTick's (a
   checklist's marks, the last day of several); and a Google Takeout with a repeating task, stopped and
   not. Taskwarrior's own export (2.6.2), a repeating task part done in it, was read back whole.
-- **Apple Reminders** come with the device's calendars (3), and **Microsoft To Do** with Microsoft's
-  sign-in (6). **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
+- **Microsoft To Do** comes with Microsoft's sign-in (6). **Not Things 3**: it has no export of its own, only AppleScript on a Mac, so an import
   would read another app's private data; revisit if Cultured Code ships one.
 
 ## 3. Calendars and views

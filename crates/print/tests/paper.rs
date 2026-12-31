@@ -97,6 +97,7 @@ fn a_month_on_paper_is_a_table_of_its_days_under_their_weekdays_and_a_year_twelv
     assert!(made.contains("<h1>December 2026</h1>") && made.contains("<th scope=\"col\">Monday</th>"));
     // The first of December 2026 is a Tuesday.
     assert!(made.contains("<tr><td class=\"out\"></td><td><span class=\"number\">1</span></td>"), "{made}");
+    assert!(made.contains("Email Kim<span class=\"said\">, done</span></p>") && made.contains("Draft the report</p>"), "what is done is said: {made}");
     // What is in a block is on its day too.
     assert!(made.contains("9:00 AM Write") && made.contains("Draft the report") && made.contains("Email Kim"), "{made}");
     let year = html(&page(&store(), Some(Period::Year), DAY, &now(), TimeStyle::TwelveHour));
@@ -167,6 +168,27 @@ fn no_line_is_longer_than_the_embossers_nor_page_nor_is_a_heading_the_last_thing
             }
         }
     }
+}
+
+#[test]
+fn a_month_of_a_quarter_in_braille_has_its_name_over_its_dates_and_says_it_is_empty_where_it_has_none() {
+    let made = |cells, lines| {
+        let size = BraillePage { cells, lines, contracted: false };
+        pages(&brf(&page(&store(), Some(Period::Quarter), DAY, &now(), TimeStyle::TwelveHour), size).brf)
+    };
+    for lines in [10, 25] {
+        let made = made(40, lines);
+        for month in [",OCTOBER #", ",NOVEMBER #"] {
+            let page = made.iter().find(|page| page.iter().any(|line| line.trim_start().starts_with(month))).unwrap();
+            assert!(page.iter().any(|line| line.starts_with(",MON")), "{lines}: {page:?}");
+        }
+    }
+    let first = &made(40, 25)[0];
+    let heading = first.iter().position(|line| line.trim_start().starts_with(",OCTOBER #")).unwrap();
+    assert!(first[heading - 1].is_empty() && !first[heading - 2].is_empty(), "one blank line over it: {first:?}");
+    let narrow = made(20, 25);
+    let october = narrow.iter().find_map(|page| page.iter().position(|line| line.trim() == ",OCTOBER #BJBF").map(|at| page[at + 1].clone()));
+    assert_eq!(october.as_deref(), Some(",NOTHING PLANNED"), "{narrow:?}");
 }
 
 #[test]

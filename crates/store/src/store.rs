@@ -684,7 +684,7 @@ impl Store {
     /// If the directory exists but cannot be read, or a backup cannot be removed.
     pub fn remove_backups(&mut self, policy: &crate::backup::Policy) -> Result<usize> {
         let mut known: std::collections::BTreeSet<String> = crate::backup::told_by(self.docs.core_ref()).collect();
-        known.extend(crate::generation::erased(&self.docs));
+        known.extend(crate::generation::named(&self.docs));
         let whose = self.whose()?;
         let whole = crate::backup::list(&policy.directory)?.into_iter().map(|entry| (entry.name(), entry.path));
         let begun = crate::backup::interrupted(&policy.directory)?.into_iter().map(|(path, name)| (name, path));
@@ -1141,17 +1141,16 @@ impl Store {
             let mut newer = staging.docs.fork();
             crate::generation::fold_in(&mut newer, &mut self.docs, &began)?;
             newer.note_devices();
-            let mut erased = crate::generation::erased(&self.docs);
-            let theirs = crate::generation::erased(&newer);
-            let erased_again = !erased.is_subset(&theirs);
+            let theirs = crate::generation::named(&newer);
+            let more: crate::generation::Erased = crate::generation::erased(&self.docs).difference(&theirs).cloned().collect();
+            let erased_again = !more.is_empty();
             let (mut now, now_is) = if erased_again {
-                erased.extend(theirs);
                 // Said to be rebuilt from what was received: what this device folded in, no
                 // other with that generation has.
                 let received = staging.docs.iter_mut().map(|doc| (doc.id(), doc.heads())).collect();
                 let minted = self.mint_after(Some(&generation));
                 let postponed = postponements(&mut newer, &mut crate::postponed::Postponed::default());
-                (begun_again(&mut newer, &minted, &erased, postponed, Some(&received))?, minted)
+                (begun_again(&mut newer, &minted, &more, postponed, Some(&received))?, minted)
             } else {
                 (newer, generation.clone())
             };
@@ -1178,20 +1177,18 @@ impl Store {
     /// If a document cannot be read or written, or the store kept changing meanwhile
     /// ([`StoreError::Busy`]).
     pub fn erase(&mut self, erased: impl IntoIterator<Item = String>) -> Result<Erasure> {
-        let erased: Vec<String> = erased.into_iter().collect();
+        let erased: crate::generation::Erased = erased.into_iter().collect();
         for _ in 0..REBUILD_TRIES {
             let seen = self.db.sequence()?;
             self.refresh()?;
             self.load_all_years()?;
-            let mut all = crate::generation::erased(&self.docs);
-            let before = all.len();
-            all.extend(erased.iter().cloned());
+            let before = crate::generation::erased(&self.docs);
             let postponed = self.postponements.iter().map(|(task, count)| (task.to_string(), *count)).collect();
             let from = self.generation.clone();
             let generation = self.mint_after(from.as_deref());
-            let mut fresh = begun_again(&mut self.docs, &generation, &all, postponed, None)?;
+            let mut fresh = begun_again(&mut self.docs, &generation, &erased, postponed, None)?;
             if self.replace(&mut fresh, &generation, from.as_deref(), seen)? {
-                return Ok(Erasure { generation, erased: all.len() - before });
+                return Ok(Erasure { generation, erased: erased.difference(&before).count() });
             }
         }
         Err(StoreError::Busy)
@@ -1349,11 +1346,13 @@ impl Store {
     ) -> Result<lumenna_core::edit::Edit> {
         self.refresh()?;
         self.load_all_years()?;
+        let erased = crate::generation::erased(&self.docs);
         let applied = self.docs.apply(first).and_then(|()| {
             let mut taken = lumenna_core::edit::Edit::nothing();
             for next in next {
                 let fetched = next(&self.snapshot().0);
-                let edit = self.as_taken_in(&fetched, now);
+                let anew = erased.contains(&format!("calendars/{}", fetched.source.id));
+                let edit = self.as_taken_in(&fetched, anew, now);
                 self.docs.apply(&edit)?;
                 taken.changes.extend(edit.changes);
             }
@@ -1456,12 +1455,14 @@ impl Store {
         self.refresh()?;
         // A block is found whichever year it was last in.
         self.load_all_years()?;
-        Ok(self.as_taken_in(fetched, now))
+        Ok(self.as_taken_in(fetched, false, now))
     }
 
-    fn as_taken_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> lumenna_core::edit::Edit {
+    /// The edit taking `fetched` in is, whatever its source had that was erased here staying so, but
+    /// where the person has asked for that source `anew`: it was erased with everything it gave.
+    fn as_taken_in(&mut self, fetched: &lumenna_core::external::Fetched, anew: bool, now: jiff::Timestamp) -> lumenna_core::edit::Edit {
         let (snapshot, _) = self.snapshot();
-        let erased = crate::generation::erased(&self.docs);
+        let erased = if anew { crate::generation::Erased::new() } else { crate::generation::erased(&self.docs) };
         let erased: std::collections::BTreeSet<&str> = erased.iter().filter_map(|name| Some(name.split_once('/')?.1)).collect();
         let mut purged = std::collections::BTreeSet::new();
         for id in lumenna_core::external::missing(&snapshot, fetched) {
@@ -1758,16 +1759,16 @@ fn from_disk(
 }
 
 /// `docs` begun again as `generation` ([`crate::generation::rebuild`]), its tally of `postponed`
-/// without the tasks `erased` names.
+/// without the tasks `more` names.
 fn begun_again(
     docs: &mut Documents,
     generation: &str,
-    erased: &crate::generation::Erased,
+    more: &crate::generation::Erased,
     mut postponed: BTreeMap<String, u32>,
     heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
-    postponed.retain(|task, _| !erased.contains(&format!("tasks/{task}")));
-    crate::generation::rebuild(docs, generation, erased, &postponed, heads)
+    postponed.retain(|task, _| !more.contains(&format!("tasks/{task}")));
+    crate::generation::rebuild(docs, generation, more, &postponed, heads)
 }
 
 /// How often each task's date was put off, by `docs`, counted on from `tally`.

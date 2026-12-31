@@ -583,7 +583,22 @@ const RULES: &[&str] = &[
     "FREQ=MONTHLY;BYDAY=-1FR",
     "FREQ=YEARLY",
     "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29",
+    "FREQ=DAILY;INTERVAL=3;BYMONTH=1,6",
+    "FREQ=WEEKLY;INTERVAL=3;WKST=SU;BYDAY=SU,TU",
+    "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU;BYSETPOS=2",
+    "FREQ=MONTHLY;INTERVAL=5;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+    "FREQ=YEARLY;INTERVAL=3;BYDAY=2TU",
+    "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=1,53;BYDAY=MO,SU",
+    "FREQ=YEARLY;BYYEARDAY=1,-1",
+    "FREQ=DAILY;COUNT=90",
+    "FREQ=WEEKLY;UNTIL=20311231T000000Z",
 ];
+
+#[test]
+fn a_rule_begun_centuries_ago_is_not_gone_through_from_there() {
+    let days = rule("FREQ=DAILY").occurrences(date(200, 1, 1), &(date(2026, 1, 1)..=date(2026, 1, 3)));
+    assert_eq!(days.unwrap(), [date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)]);
+}
 
 fn any_date() -> impl Strategy<Value = jiff::civil::Date> {
     (2024i16..2030, 1i8..13, 1i8..29).prop_map(|(y, m, d)| date(y, m, d))
@@ -618,11 +633,11 @@ proptest! {
     fn a_narrow_window_agrees_with_a_wide_one(
         index in 0..RULES.len(),
         anchor in any_date(),
-        offset in 0i64..200,
+        offset in 0i64..4000,
         span in 0i64..60,
     ) {
         let r = rule(RULES[index]);
-        let wide_end = anchor.checked_add(jiff::Span::new().days(400)).unwrap();
+        let wide_end = anchor.checked_add(jiff::Span::new().days(4060)).unwrap();
         let wide = r.occurrences(anchor, &(anchor..=wide_end)).unwrap();
 
         let from = anchor.checked_add(jiff::Span::new().days(offset)).unwrap();

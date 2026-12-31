@@ -9,10 +9,11 @@ use common::{sync, sync_through};
 use jiff::Timestamp;
 use jiff::civil::{Date, date, time};
 use lumenna_core::ProjectId;
-use lumenna_core::edit::{Change, Edit, Transition, purge_task, trash_task, update_series, update_task};
+use lumenna_core::calendars;
+use lumenna_core::edit::{Change, Edit, Transition, purge_everything, purge_task, trash_task, update_series, update_task};
 use lumenna_core::external::{self, Fetched, Source, Told};
 use lumenna_core::model::{
-    BlockException, BlockKind, BlockSeries, DayChange, Due, ExceptionAction, ExternalProvider, Priority, Project, Task,
+    BlockException, BlockKind, BlockSeries, Calendar, DayChange, Due, ExceptionAction, ExternalProvider, Priority, Project, Task,
 };
 use lumenna_core::order::OrderKey;
 use lumenna_store::{Documents, Store};
@@ -521,6 +522,126 @@ fn notes_two_devices_add_to_a_block_each_followed_into_another_year_are_both_kep
             assert_eq!(notes.matches("Agenda").count(), 1, "{notes:?}");
         }
     }
+}
+
+#[test]
+fn notes_the_person_gave_a_block_two_devices_each_follow_into_another_year_are_there_once() {
+    for _ in 0..8 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let told = |day| Fetched { blocks: vec![meeting("Review", day, "")], ..from(false) };
+        a.take_in(&told(date(2030, 12, 31)), at(0)).unwrap();
+        note_block(&mut a, "Bring slides");
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            store.take_in(&told(date(2031, 1, 2)), at(60)).unwrap();
+        }
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            assert_eq!(only_block(store).notes, "Bring slides");
+        }
+    }
+}
+
+/// Follows the calendar `name` and takes in its `blocks`, as the person adds one.
+fn follow(store: &mut Store, name: &str, blocks: &[Told<BlockSeries>], second: i64) -> Source {
+    let calendar = Calendar {
+        id: external::calendar_id("ics", name),
+        provider: ExternalProvider::IcsUrl,
+        name: name.to_owned(),
+        zone: None,
+        color: None,
+        hidden: false,
+        sets: BTreeSet::new(),
+        deleted_at: None,
+    };
+    let source = calendars::source(&calendar);
+    let first = calendars::follow(&store.snapshot().0, calendar.clone());
+    let fetched = Fetched { blocks: blocks.to_vec(), ..of(&source) };
+    let next = [move |_: &lumenna_core::Snapshot| fetched];
+    store.take_in_recorded(&first, next, at(second), |snapshot, _| calendars::added(snapshot, &[calendar.id].into(), &BTreeSet::new(), at(second))).unwrap();
+    source
+}
+
+/// What `source` says, with nothing in it yet, and of every day there is.
+fn of(source: &Source) -> Fetched {
+    Fetched { source: source.clone(), whole: Some(date(2030, 1, 1)..=date(2032, 1, 1)), ..from(true) }
+}
+
+/// The blocks not in the trash.
+fn there(store: &mut Store) -> Vec<String> {
+    store.load_all_years().unwrap();
+    let mut titles: Vec<String> = store.snapshot().0.series.into_values().filter(|b| b.deleted_at.is_none()).map(|b| b.title).collect();
+    titles.sort();
+    titles
+}
+
+fn followed(store: &mut Store) -> usize {
+    calendars::followed(&store.snapshot().0).len()
+}
+
+#[test]
+fn a_calendar_erased_for_good_and_followed_anew_stays_with_all_it_has_whenever_the_history_begins_again() {
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let party = Told { external_id: "party@example.com".to_owned(), ..meeting("Party", date(2030, 4, 5), "") };
+    let blocks = [meeting("Review", date(2030, 4, 2), ""), party.clone()];
+    let source = follow(&mut a, "Work", &blocks, 0);
+    sync(&mut a, &mut b);
+    let snapshot = a.snapshot().0;
+    a.apply_recorded(&calendars::remove(&snapshot, source.id.parse().unwrap(), at(10)).unwrap()).unwrap();
+    let everything = purge_everything(&a.snapshot().0).unwrap();
+    a.erase_all(everything).unwrap();
+    assert!(a.snapshot().0.series.is_empty() && a.snapshot().0.calendars.is_empty());
+
+    follow(&mut a, "Work", &blocks, 20);
+    assert_eq!((there(&mut a), followed(&mut a)), (vec!["Party".to_owned(), "Review".to_owned()], 1));
+    begin_again(&mut a);
+    assert_eq!((there(&mut a).len(), followed(&mut a)), (2, 1));
+    // One of them the person erases stays erased, though its calendar has it.
+    let review = a.snapshot().0.series.into_values().find(|block| block.title == "Review").unwrap();
+    a.apply_recorded(&update_series(review.clone(), BlockSeries { deleted_at: Some(at(30)), ..review })).unwrap();
+    let everything = purge_everything(&a.snapshot().0).unwrap();
+    a.erase_all(everything).unwrap();
+    a.take_in(&Fetched { blocks: blocks.to_vec(), ..of(&source) }, at(40)).unwrap();
+    assert_eq!((there(&mut a), followed(&mut a)), (vec!["Party".to_owned()], 1));
+
+    // Another device, which erased something of its own before it heard, has the calendar too.
+    begin_again(&mut b);
+    sync_through(&mut a, &mut b);
+    for store in [&mut a, &mut b] {
+        assert_eq!((there(store), followed(store)), (vec!["Party".to_owned()], 1));
+    }
+}
+
+#[test]
+fn undoing_the_adding_of_a_calendar_takes_what_it_has_said_of_a_meeting_since_and_leaves_one_another_has() {
+    // Another calendar says it has it too, or its own says something new of it, before the undo.
+    for another in [false, true] {
+        let mut store = Store::open_in_memory().unwrap();
+        let theirs = follow(&mut store, "Colleague", &[], 0);
+        let work = follow(&mut store, "Work", &[meeting("Review", date(2030, 4, 2), "")], 10);
+        let title = if another { "Review" } else { "Review of the year" };
+        let fetched = Fetched { blocks: vec![meeting(title, date(2030, 4, 2), "")], ..of(if another { &theirs } else { &work }) };
+        assert!(!store.take_in(&fetched, at(20)).unwrap().is_empty());
+        let undone = store.undo().unwrap();
+        assert_eq!(there(&mut store).len(), usize::from(another), "{undone:?}");
+        assert!(!format!("{undone:?}").contains("external,"), "{undone:?}");
+        // Followed again, it is there whichever it was.
+        follow(&mut store, "Work", &[meeting(title, date(2030, 4, 2), "")], 30);
+        assert_eq!(there(&mut store), [title]);
+    }
+}
+
+#[test]
+fn a_meeting_opened_from_a_file_is_the_persons_once_its_calendar_goes() {
+    let mut store = Store::open_in_memory().unwrap();
+    let work = follow(&mut store, "Work", &[meeting("Review", date(2030, 4, 2), "")], 0);
+    let file = Source { id: "file".to_owned(), read_only: false, ..work.clone() };
+    store.take_in(&Fetched { source: file, blocks: vec![meeting("Review", date(2030, 4, 2), "")], ..from(false) }, at(10)).unwrap();
+    let snapshot = store.snapshot().0;
+    store.apply_recorded(&calendars::remove(&snapshot, work.id.parse().unwrap(), at(20)).unwrap()).unwrap();
+    let block = only_block(&mut store);
+    store.apply_recorded(&update_series(block.clone(), BlockSeries { title: "Review, moved".to_owned(), ..block })).unwrap();
+    assert_eq!(there(&mut store), ["Review, moved"]);
 }
 
 #[test]

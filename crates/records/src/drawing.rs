@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use jiff::{ToSpan, ZonedDateTime};
+use jiff::{SignedDuration, ToSpan, ZonedDateTime};
 use jiff::civil::{Date, Time};
-use jiff::tz::TimeZone;
+use jiff::tz::{AmbiguousOffset, TimeZone};
 use lumenna_core::model::{BlockSeries, Task};
 use lumenna_core::period::{Period, week_number};
 use lumenna_core::snapshot::Snapshot;
@@ -294,9 +294,18 @@ fn minutes_on(block: &PlanBlock, day: Date) -> Option<(i64, i64)> {
 #[must_use]
 pub fn lasting(block: &PlanBlock, end: u32, zone: &TimeZone) -> Option<u32> {
     let day = block.date.parse::<Date>().ok()?;
-    let at = |minutes: i64| zone.to_ambiguous_zoned_datetime(day.at(0, 0, 0, 0).checked_add(minutes.minutes()).ok()?).compatible().ok();
-    let starts = at(minutes_of_day(block.start.as_deref()?.parse::<Time>().ok()?))?;
-    u32::try_from(at(i64::from(end))?.timestamp().duration_since(starts.timestamp()).as_mins()).ok().filter(|minutes| *minutes > 0)
+    let at = |minutes: i64| Some(zone.to_ambiguous_zoned_datetime(day.at(0, 0, 0, 0).checked_add(minutes.minutes()).ok()?));
+    let starts = at(minutes_of_day(block.start.as_deref()?.parse::<Time>().ok()?))?.compatible().ok()?;
+    let ends = at(i64::from(end))?;
+    // Of an hour there is twice, the one nearer to where it ends now.
+    let ends = if matches!(ends.offset(), AmbiguousOffset::Fold { .. }) {
+        let now = starts.timestamp() + SignedDuration::from_mins(i64::from(block.duration_mins));
+        let far = |ends: &ZonedDateTime| ends.timestamp().duration_since(now).abs();
+        [ends.clone().earlier().ok()?, ends.later().ok()?].into_iter().min_by_key(far)?
+    } else {
+        ends.compatible().ok()?
+    };
+    u32::try_from(ends.timestamp().duration_since(starts.timestamp()).as_mins()).ok().filter(|minutes| *minutes > 0)
 }
 
 /// Which of how many lanes each of `spans` is in, in the order they start: those that overlap, one
@@ -786,6 +795,13 @@ mod tests {
         assert!(!night.moves && night.stretches, "elsewhere in the day it would end as long after as it lasts");
         let lasts = |end| lasting(&plan.blocks[0], end, now.time_zone());
         assert_eq!((lasts(night.end), lasts(240), lasts(115), lasts(60)), (Some(90), Some(120), Some(55), None));
+
+        // From one o'clock to the half past one after it, and the other way on: that hour is there twice.
+        let on = date(2026, 11, 1);
+        let snapshot = with(&[("Night", on, 1, 90)]);
+        let plan = crate::plan::plan(&snapshot, on, &now).unwrap();
+        let lasts = |end| lasting(&plan.blocks[0], end, now.time_zone());
+        assert_eq!((plan.blocks[0].end.as_deref(), lasts(95), lasts(90), lasts(125)), (Some("01:30"), Some(95), Some(90), Some(125)));
     }
 
     #[test]

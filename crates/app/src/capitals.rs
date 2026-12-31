@@ -44,8 +44,8 @@ pub(crate) fn in_sentence_case(view: &mut ViewModel) {
         asking.question = question(std::mem::replace(&mut asking.question, Question::Immediate), asking.action.as_ref());
         for choice in asking.choices.iter_mut().flat_map(|c| c.choices.iter_mut()) {
             // Fixed words among names: Another Day, No Section, New Field, Rename or Delete a
-            // Template.
-            if [lumenna_records::custom::NEW_FIELD, crate::asking::ANOTHER_DAY, lumenna_records::choices::NO_SECTION, lumenna_records::templates::MANAGE]
+            // Template, Every Calendar.
+            if [lumenna_records::custom::NEW_FIELD, crate::asking::ANOTHER_DAY, lumenna_records::choices::NO_SECTION, lumenna_records::templates::MANAGE, lumenna_records::calendars::EVERY]
                 .contains(&choice.id.as_str())
             {
                 choice.title = sentence_case(std::mem::take(&mut choice.title));

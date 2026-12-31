@@ -221,7 +221,11 @@ fn written(events: &[&DeviceEvent], own: &TimeZone, mends: &BTreeMap<&str, Mend>
     text + "END:VCALENDAR\r\n"
 }
 
-/// The days `people` are remembered on as iCalendar, each of every year from the one before `today`'s.
+/// The year each birthday is said to repeat from: one that never moves, since a block is kept with those
+/// of the year it starts in, and one with a last of February.
+const SINCE: i16 = 2000;
+
+/// The days `people` are remembered on as iCalendar, each of every year, as they are on `today`.
 fn birthdays(people: &[DevicePerson], today: Date) -> String {
     let mut text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n".to_owned();
     let mut seen = BTreeSet::new();
@@ -234,7 +238,7 @@ fn birthdays(people: &[DevicePerson], today: Date) -> String {
             let Some(YearlyDay { year, month, day }) = day else { continue };
             // The last of February, most years, for who was born on the 29th.
             let leaps = (month, day) == (2, 29);
-            let first = Date::new(today.year() - 1, month, if leaps { 28 } else { day });
+            let first = Date::new(SINCE, month, if leaps { 28 } else { day });
             // One person twice in the contacts is one.
             let uid = format!("{what}:{}:{month}-{day}", name.to_lowercase());
             let Some(first) = first.ok().filter(|_| seen.insert(uid.clone())) else { continue };
@@ -366,6 +370,7 @@ mod tests {
         let mut people = vec![person("Kim Lee", Some(1990), 5, 12), person("kim lee", None, 5, 12), person("Leap", Some(1604), 2, 29), person(" ", None, 1, 1), person("Odd", None, 13, 1)];
         people[0].anniversary = Some(YearlyDay { year: None, month: 6, day: 1 });
         let text = birthdays(&people, date(2027, 1, 6));
+        assert_eq!(text, birthdays(&people, date(2028, 1, 1)), "a new year is nothing new");
         let feed = read_feed(text.as_bytes(), &clock(), date(2027, 1, 1)).unwrap();
         let mut said: Vec<String> = Vec::new();
         for told in &feed.blocks {

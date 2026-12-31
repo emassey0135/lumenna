@@ -760,10 +760,12 @@ impl Lumenna {
         for id in state.calendars.keys().filter(|id| held.get(id).is_some_and(|calendar| calendar.deleted_at.is_none())) {
             read.insert(*id, Err(LumennaError::new("it is no longer there")));
         }
+        // One removed stays so, erased for good or not, until it is asked for again.
+        let erased = self.with(|store| Ok(store.erased()))?;
         for one in listed {
             let id = one.id();
             let known = state.calendars.entry(id).or_default();
-            if held.get(&id).is_some_and(|calendar| calendar.deleted_at.is_some()) {
+            if held.get(&id).map_or_else(|| erased.contains(&format!("calendars/{id}")), |calendar| calendar.deleted_at.is_some()) {
                 continue;
             }
             known.left = None;
@@ -1611,6 +1613,12 @@ mod tests {
         age(&lumenna, EVERY);
         assert!(lumenna.update_calendars().await.unwrap());
         assert_eq!((calendars(&lumenna), titles(&lumenna, "Work").len(), titles(&lumenna, "Club").len()), (vec!["Club".to_owned(), "Work".to_owned()], 2, 1));
+        assert!(!server.asked().iter().any(|asked| asked.contains("/home/own/")));
+        // Nor is it asked for again once nothing here says it was ever followed.
+        lumenna.erase_everything_deleted().unwrap();
+        age(&lumenna, EVERY);
+        lumenna.update_calendars().await.unwrap();
+        assert_eq!(calendars(&lumenna), ["Club", "Work"]);
         assert!(!server.asked().iter().any(|asked| asked.contains("/home/own/")));
 
         // One that cannot be read holds up none of the others, and one no longer there stays, saying so.

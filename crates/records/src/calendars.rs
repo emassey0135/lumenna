@@ -5,7 +5,7 @@
 //! device (`lumenna_core::calendars`). The address one is fetched from is this device's alone, among
 //! what it signs in with (`crate::accounts`), so whether one can be fetched here is the host's to say.
 
-use jiff::ZonedDateTime;
+use jiff::{ToSpan, ZonedDateTime};
 use jiff::civil::Date;
 use lumenna_core::calendars::{followed, has, is_in, of, sets};
 use lumenna_core::model::{BlockSeries, Calendar, ExternalRef, Task};
@@ -148,15 +148,21 @@ pub fn coming(snapshot: &Snapshot, id: &str, now: &ZonedDateTime) -> Result<Rows
     let far = today.saturating_add(jiff::Span::new().days(AHEAD));
     let mut rows: Vec<(Option<Date>, Option<jiff::civil::Time>, Row)> = Vec::new();
     for series in events(snapshot, calendar) {
-        // One of several days is found by the day it starts on, and may have started before today.
-        let since = today.saturating_sub(jiff::Span::new().days(i64::from(series.days.unwrap_or(1).saturating_sub(1))));
+        // One of several days is found by the day it starts on, and may have started before today; one
+        // with a time by the day it is where it is held, which may still be yesterday there.
+        let before = series.days.map_or(1, |days| days.saturating_sub(1));
+        let since = today.saturating_sub(jiff::Span::new().days(i64::from(before)));
+        let comes = |day: &lumenna_core::recur::Occurrence| {
+            let starts = snapshot.block_starts(crate::plan::block_ref(snapshot, day), now.time_zone());
+            series.days.is_some() || starts.is_none_or(|starts| starts.saturating_add(i64::from(day.duration_mins).minutes()) > today.at(0, 0, 0, 0))
+        };
         let exception = |date| snapshot.exceptions.get(&(series.id, date)).map(|exception| &exception.action);
         let next = if series.start_date > far {
             Some((series.start_date, series.start_time))
         } else {
             // One whose rule cannot be read is listed as it began rather than not at all.
             lumenna_core::recur::expand(series, exception, &(since..=far))
-                .map_or(Some((series.start_date, series.start_time)), |days| days.first().map(|day| (day.date, day.start_time)))
+                .map_or(Some((series.start_date, series.start_time)), |days| days.iter().find(|day| comes(day)).map(|day| (day.date, day.start_time)))
         };
         let Some((date, time)) = next else { continue };
         let (when, about) = crate::plan::happens(series, today);
@@ -358,6 +364,19 @@ mod tests {
         let places = crate::places::sidebar(&snapshot, &now);
         let at = places.iter().position(|entry| entry.title == "Calendars").unwrap();
         assert_eq!([&places[at + 1].text, &places[at + 2].text], ["Family, 1 event", "Work, 4 events"]);
+    }
+
+    #[test]
+    fn an_event_still_to_come_that_is_yesterday_where_it_is_held_is_coming() {
+        let now: ZonedDateTime = "2027-01-11T03:00:00[Europe/London]".parse().unwrap();
+        let of = |title: &str, hour: i8| {
+            let block = BlockSeries::one_off(title, BlockKind::Event, jiff::civil::date(2027, 1, 10), jiff::civil::time(hour, 0, 0, 0), 60).unwrap();
+            BlockSeries { timezone: Some(lumenna_core::model::TzName::new("America/Los_Angeles")), ..block }
+        };
+        let (mut snapshot, work) = (Snapshot::default(), calendar("Work"));
+        held(&mut snapshot, &work, vec![of("Tonight", 23), of("Over", 9)], Vec::new());
+        let rows = coming(&snapshot, &work.id.to_string(), &now).unwrap().rows;
+        assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Tonight"]);
     }
 
     #[test]
