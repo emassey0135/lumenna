@@ -268,6 +268,11 @@ fn zones_in(event: &str) -> Vec<String> {
     whole.lines().filter_map(zone).collect()
 }
 
+/// What `bus` answers; none where it could not.
+fn ask(on: &gio::DBusConnection, bus: &str, path: &str, interface: &str, method: &str, said: Option<&Variant>) -> Option<Variant> {
+    on.call_sync(Some(bus), path, interface, method, said, None, gio::DBusCallFlags::NONE, PATIENCE, gio::Cancellable::NONE).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::zones_in;
@@ -277,9 +282,4 @@ mod tests {
         let event = "BEGIN:VEVENT\r\nDTSTART;TZID=\"/freeassociation.sourceforge.net/America/Indiana/Indianap\r\n olis\":20270108T090000\r\nDTEND;TZID=Europe/Berlin:20270108T100000\r\nSUMMARY:A\r\nEND:VEVENT";
         assert_eq!(zones_in(event), ["/freeassociation.sourceforge.net/America/Indiana/Indianapolis", "Europe/Berlin"]);
     }
-}
-
-/// What `bus` answers; none where it could not.
-fn ask(on: &gio::DBusConnection, bus: &str, path: &str, interface: &str, method: &str, said: Option<&Variant>) -> Option<Variant> {
-    on.call_sync(Some(bus), path, interface, method, said, None, gio::DBusCallFlags::NONE, PATIENCE, gio::Cancellable::NONE).ok()
 }

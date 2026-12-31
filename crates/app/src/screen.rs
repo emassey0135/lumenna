@@ -9,6 +9,7 @@
 //! Names are in sentence case: a braille device's capitals cost a cell.
 
 use lumenna_records::Offered;
+use lumenna_records::places::Place;
 
 use crate::dialog::DialogShown;
 use crate::lines::Lines;
@@ -308,17 +309,28 @@ pub fn shown(view: &ViewModel, lines: &Lines) -> Shown {
 }
 
 /// What tells two views' places apart, a question left aside.
-fn place_of(view: &ViewModel) -> (bool, Option<&lumenna_records::places::Place>, [Option<&str>; 2], Option<&str>, Option<&str>, [bool; 6]) {
-    // Which week or month is shown is which rows it has.
-    let period = view.list.as_ref().filter(|_| view.place == Some(lumenna_records::places::Place::Weeks));
+#[derive(PartialEq)]
+struct PlaceShown<'a> {
+    ready: bool,
+    place: Option<&'a Place>,
+    /// Which week or month is shown is which rows it has: its first and its last.
+    period: [Option<&'a str>; 2],
+    day: Option<&'a str>,
+    reminders: Option<&'a str>,
+    /// Which of the screens over a place are open.
+    over: [bool; 6],
+}
+
+fn place_of(view: &ViewModel) -> PlaceShown<'_> {
+    let period = view.list.as_ref().filter(|_| view.place == Some(Place::Weeks));
     let ends = [period.and_then(|list| list.items.first()), period.and_then(|list| list.items.last())];
-    (
-        view.ready,
-        view.place.as_ref(),
-        ends.map(|item| item.map(|item| item.key.as_str())),
-        view.day.as_ref().map(|day| day.date.as_str()),
-        view.reminders_title.as_deref(),
-        [
+    PlaceShown {
+        ready: view.ready,
+        place: view.place.as_ref(),
+        period: ends.map(|item| item.map(|item| item.key.as_str())),
+        day: view.day.as_ref().map(|day| day.date.as_str()),
+        reminders: view.reminders_title.as_deref(),
+        over: [
             view.block_form.is_some(),
             view.proposal.is_some(),
             view.line.is_some(),
@@ -326,7 +338,7 @@ fn place_of(view: &ViewModel) -> (bool, Option<&lumenna_records::places::Place>,
             view.settings.is_some(),
             view.home.is_some(),
         ],
-    )
+    }
 }
 
 /// What the row in hand of the main list, or a side list open, is, if any.

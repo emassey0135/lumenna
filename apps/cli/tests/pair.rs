@@ -168,7 +168,7 @@ fn plain(text: &str) -> String {
         match rest.next() {
             Some('[') => {
                 let mut said = String::new();
-                while let Some(c) = rest.next() {
+                for c in rest.by_ref() {
                     if c == 'C' {
                         plain.extend(std::iter::repeat_n(' ', said.parse().unwrap_or(1)));
                     }
