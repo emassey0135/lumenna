@@ -59,6 +59,17 @@ final class Core: ObservableObject {
         #endif
     }
 
+    #if !os(watchOS)
+    /// The same store and app over a screen of its own, for a window beside the first (`AppModel.another`).
+    /// What follows the store for the whole app stays with the first.
+    private init(beside first: Core, on place: LumennaApp.Place) {
+        app = first.app.another(on: place)
+    }
+
+    /// What a new window draws, on `place`.
+    func another(on place: LumennaApp.Place) -> Core { Core(beside: self, on: place) }
+    #endif
+
     /// Where the store lives. A UI test names a fresh one, so every run starts empty.
     ///
     /// - **iOS and watchOS**: the App Group's container (`AppGroup`), where the app's extensions

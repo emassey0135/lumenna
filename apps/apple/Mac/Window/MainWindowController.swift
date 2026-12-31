@@ -1,12 +1,16 @@
 import AppKit
 import LumennaApp
 
-/// The one main window: a sidebar of places, the list for the place shown, and the details of
+/// A main window: a sidebar of places, the list for the place shown, and the details of
 /// the task in hand — three panes in an `NSSplitViewController`, as Mail has them.
 ///
 /// The panes follow the app: the middle one shows the app's place (`ViewModel.place`), so a
 /// place renamed, merged or deleted from the sidebar takes the window with it, and the right
 /// one the task the app has in hand (`ViewModel.details`).
+///
+/// The first is the app's own, there for as long as it runs: closing it hides it. One opened beside it
+/// (New Window, a place's Open in New Window) draws a screen of its own (`Core.another`), so its place, row
+/// in hand and questions are its own, and is gone with its screen as it closes.
 ///
 /// F6 and Shift-F6 move between the panes. Neither AppKit nor any other toolkit provides that
 /// for free, and a VoiceOver user otherwise reaches the detail pane by interacting
@@ -28,7 +32,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var focused: Pane?
     private var focusObserver: NSKeyValueObservation?
 
-    init(core: Core) {
+    /// Whether this is the app's own window rather than one opened beside it.
+    var first: Bool { core.app.screen == 0 }
+    /// Tells the app this window came to the front, or that it closed for good.
+    var cameToFront: ((MainWindowController) -> Void)?
+    var closed: ((MainWindowController) -> Void)?
+
+    /// Over `core`'s screen, on `place`.
+    init(core: Core, place: LumennaApp.Place = .today) {
         self.core = core
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -38,7 +49,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         )
         window.title = Wording.metadata.name
         window.identifier = NSUserInterfaceItemIdentifier("main")
-        window.setFrameAutosaveName("Main")
+        // The first remembers where it was; one beside it opens a little down and across from the one in front.
+        if core.app.screen == 0 { window.setFrameAutosaveName("Main") }
         window.tabbingMode = .disallowed
         super.init(window: window)
         window.delegate = self
@@ -52,9 +64,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         detailItem.minimumThickness = 300
         detailItem.canCollapse = true
         split.splitViewItems = [sidebarItem, contentItem, detailItem]
-        split.splitView.autosaveName = "MainSplit"
+        if core.app.screen == 0 { split.splitView.autosaveName = "MainSplit" }
         // The panes, and under them a status line holding what the app last said.
-        window.contentViewController = StatusLineController(content: split)
+        window.contentViewController = StatusLineController(content: split, app: core.app)
         // Setting the content shrinks the window to what the panes need at least, which with
         // lists that scroll is almost nothing; and a saved frame from such a window is no use.
         window.minSize = NSSize(width: 820, height: 460)
@@ -64,7 +76,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         // The app's questions, as sheets on this window, and the forms they open: a task's
         // details are the pane beside the list.
-        let asker = FrontAsker(main: window)
+        let asker = FrontAsker(main: window, settings: core.app.screen == 0)
         self.asker = asker
         questions = AppQuestions(app: core.app, asker: asker) { [weak self] action in
             switch action.kind {
@@ -84,7 +96,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             DispatchQueue.main.async { self?.focusMoved() }
         }
         // The window opens on the day, as it always has: the app's own first place is Tasks.
-        core.app.send(.open(.today))
+        if first { core.app.send(.open(place)) }
         follow()
     }
 
@@ -244,9 +256,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard first else { return true }
         // Closing hides it: the app stays resident, syncing.
         sender.orderOut(nil)
         return false
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) { cameToFront?(self) }
+
+    func windowWillClose(_ notification: Notification) {
+        guard !first else { return }
+        // What was open on its screen goes with it.
+        core.app.close()
+        closed?(self)
     }
 }
 

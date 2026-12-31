@@ -9,7 +9,8 @@
 //! The status line along the bottom is a live region: what a change did is written there
 //! and read out, after the row focus moved to.
 //!
-//! Closing the window hides it; the app stays resident, syncing, until Exit.
+//! Closing the first window hides it; the app stays resident, syncing, until Exit. One opened beside it
+//! (`screens.rs`) goes as it closes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -57,6 +58,7 @@ use super::prompts;
 use super::quick_add;
 use super::sidebar::Sidebar;
 use super::tasks::TaskList;
+use super::screens::{self, Screen};
 use super::{settings, sharing};
 use super::shortcuts;
 use lumenna_app::hotkeys::{self, HotKind};
@@ -76,7 +78,7 @@ const WM_DEFERRED: u32 = WM_APP + 3;
 
 /// Runs what a thread beside the window finished, on the window's thread: a backup taken, the
 /// reminders due.
-const WM_THEN: u32 = WM_APP + 9;
+pub const WM_THEN: u32 = WM_APP + 9;
 
 /// The app's icon, as build.rs embeds it.
 pub const ICON: u16 = 1;
@@ -87,12 +89,17 @@ const TIMER_REFRESH: usize = 1;
 const TIMER_SETTLE: usize = 3;
 /// Looks every 50 milliseconds whether the app is still, to do a way in from outside.
 const TIMER_LAUNCH: usize = 4;
+/// Gives up waiting for the windows beside the first to close as Lumenna exits.
+const TIMER_LEAVE: usize = 5;
+
+/// Lumenna is exiting: a window beside the first closes, whatever is open over it.
+const WM_LEAVE: u32 = WM_APP + 10;
 
 /// Something to do once the notification being handled has returned.
 type Deferred = Box<dyn FnOnce(&App)>;
 
 /// Something a thread beside the window hands back to it to finish.
-type Then = Box<dyn FnOnce(&App) + Send>;
+pub type Then = Box<dyn FnOnce(&App) + Send>;
 
 /// What this device's hooks are given to act with here: this window's own toasts, and programs.
 struct Hooks(Poster);
@@ -143,10 +150,16 @@ impl Content {
     }
 }
 
+/// What every window has of the app's, handed to the thread of one opened beside another.
+pub struct Shared {
+    device: Arc<lumenna_ffi::Device>,
+    directory: std::path::PathBuf,
+}
+
 pub struct App {
-    /// The Crux app, over this profile's store: what every screen shows, and where it sends
-    /// what the person does.
-    pub crux: lumenna_ffi::App,
+    /// This window's screen of the Crux app, over this profile's store: what it shows, and where it
+    /// sends what the person does.
+    pub crux: Screen,
     /// The store as the app's own connection holds it, for what runs without the screens:
     /// reminders, backups.
     device: Arc<lumenna_ffi::Device>,
@@ -193,7 +206,8 @@ pub struct App {
     pairing: RefCell<Option<Rc<pairing::Pairing>>>,
     icon: HICON,
     taskbar_created: u32,
-    /// Windows' notifications, for reminders; `None` where it has none to give.
+    /// Windows' notifications, for reminders: the first window's alone, and `None` where Windows has
+    /// none to give.
     toasts: Option<Toasts>,
     /// Whether this process gives this device's reminders: another may.
     reminders: Cell<bool>,
@@ -209,13 +223,17 @@ pub struct App {
     clock: RefCell<String>,
     /// Whether the reminders due are being asked for off the window's thread now.
     delivering: Cell<bool>,
+    /// Whether what it drew last was dark.
+    dark: Cell<bool>,
+    /// Whether Lumenna is exiting, once the windows beside this one have closed.
+    leaving: Cell<bool>,
 }
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
 }
 
-/// The app, if it has started. Cloned out, so no borrow is held while it runs — window
+/// This thread's window, if it has started. Cloned out, so no borrow is held while it runs — window
 /// procedures are re-entered whenever a control sends a notification.
 pub fn app() -> Option<Rc<App>> {
     APP.with(|app| app.borrow().clone())
@@ -262,6 +280,29 @@ pub fn run() {
     APP.with(|slot| slot.borrow_mut().take());
 }
 
+/// A window beside the others drawing `screen`, on `place`, until it closes: its whole thread.
+pub fn run_beside(screen: Screen, shared: Shared, place: Place) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    let number = screen.number;
+    if let Some(main) = main_window("LumennaBeside") {
+        screens::add(number, main);
+        let app = App::build(main, screen, shared, None);
+        APP.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&app)));
+        app.go(place, true);
+        app.show_window();
+        message_loop(&app);
+        app.crux.close();
+        APP.with(|slot| slot.borrow_mut().take());
+    }
+    screens::remove(number);
+    if let Some(first) = screens::of(0) {
+        let then: Then = Box::new(App::one_closed);
+        first.send(WM_THEN, then);
+    }
+}
+
 /// Every setting as the app holds it this moment, with what its field shows: empty until the
 /// app has them.
 pub fn current_settings() -> Vec<(lumenna_records::Setting, String)> {
@@ -304,97 +345,77 @@ fn message_loop(app: &App) {
     }
 }
 
+/// The app's own icon (build.rs), at the sizes this display wants: the small one for the title bar and the
+/// notification area, the large for Alt+Tab.
+fn icons() -> (HICON, HICON) {
+    let load = |size| unsafe {
+        LoadIconMetric(Some(controls::instance()), PCWSTR(ICON as usize as _), size)
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default()
+    };
+    (load(LIM_SMALL), load(LIM_LARGE))
+}
+
+/// A main window of this thread's, with its menu bar and nothing in it yet, of the class `class`.
+fn main_window(class: &str) -> Option<HWND> {
+    let instance = controls::instance();
+    let (icon, large) = icons();
+    let class = HSTRING::from(class);
+    unsafe {
+        let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
+        let background = HBRUSH((COLOR_BTNFACE.0 + 1) as usize as _);
+        let main_class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(main_procedure),
+            hInstance: instance,
+            hIcon: large,
+            hIconSm: icon,
+            hCursor: cursor,
+            hbrBackground: background,
+            lpszClassName: windows::core::PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        RegisterClassExW(&main_class);
+        let pane_class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(pane_procedure),
+            hInstance: instance,
+            hCursor: cursor,
+            hbrBackground: background,
+            lpszClassName: w!("LumennaPane"),
+            ..Default::default()
+        };
+        RegisterClassExW(&pane_class);
+    }
+    let main = unsafe {
+        CreateWindowExW(
+            WS_EX_CONTROLPARENT,
+            &class,
+            &HSTRING::from(&super::words().metadata.name),
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            1100,
+            720,
+            None,
+            Some(menu::bar()),
+            Some(instance),
+            None,
+        )
+        .ok()?
+    };
+    fit_to_screen(main);
+    Some(main)
+}
+
 impl App {
+    /// The first window, over an app of its own.
     fn create(device: lumenna_ffi::Device, directory: std::path::PathBuf, class: &str) -> Option<Rc<Self>> {
         // Before any window, so menus are made in the mode.
         dark::refresh();
-        let instance = controls::instance();
-        // The app's own (build.rs), at the sizes this display wants: the small one for the title
-        // bar and the notification area, the large for Alt+Tab.
-        let load = |size| unsafe {
-            LoadIconMetric(Some(instance), PCWSTR(ICON as usize as _), size)
-                .or_else(|_| LoadIconW(None, IDI_APPLICATION))
-                .unwrap_or_default()
-        };
-        let (icon, large) = (load(LIM_SMALL), load(LIM_LARGE));
-        let class = HSTRING::from(class);
-        unsafe {
-            let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-            let background = HBRUSH((COLOR_BTNFACE.0 + 1) as usize as _);
-            let main_class = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(main_procedure),
-                hInstance: instance,
-                hIcon: large,
-                hIconSm: icon,
-                hCursor: cursor,
-                hbrBackground: background,
-                lpszClassName: windows::core::PCWSTR(class.as_ptr()),
-                ..Default::default()
-            };
-            RegisterClassExW(&main_class);
-            let pane_class = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(pane_procedure),
-                hInstance: instance,
-                hCursor: cursor,
-                hbrBackground: background,
-                lpszClassName: w!("LumennaPane"),
-                ..Default::default()
-            };
-            RegisterClassExW(&pane_class);
-        }
-        let main = unsafe {
-            CreateWindowExW(
-                WS_EX_CONTROLPARENT,
-                &class,
-                &HSTRING::from(&super::words().metadata.name),
-                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                1100,
-                720,
-                None,
-                Some(menu::bar()),
-                Some(instance),
-                None,
-            )
-            .ok()?
-        };
-        fit_to_screen(main);
-        let pane = |name: &str| {
-            
-            unsafe {
-                CreateWindowExW(
-                    WS_EX_CONTROLPARENT,
-                    w!("LumennaPane"),
-                    &HSTRING::from(name),
-                    WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
-                    0,
-                    0,
-                    0,
-                    0,
-                    Some(main),
-                    None,
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            }
-        };
-        // In this order, which is also the order Tab goes through them.
-        let words = super::words();
-        let panes = [pane(&words.places), pane(&words.list), pane(&words.details.title)];
-        let status = controls::create(main, WC_STATICW, "", SS_NOPREFIX.0 | SS_ENDELLIPSIS.0, 0, 0);
-        a11y::make_live(status);
-        let sidebar = Sidebar::create(panes[0]);
-        let detail = Detail::create(panes[2]);
-        // The screen's own actions, between the places and the list in Tab's order as on the screen.
-        let toolbar = super::toolbar::Toolbar::create(main);
-        unsafe {
-            let _ = SetWindowPos(toolbar.hwnd, Some(panes[0]), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        let relay = Arc::new(Relay(Poster::new(main)));
+        let main = main_window(class)?;
+        screens::add(0, main);
+        let relay = Arc::new(Relay);
         // Before the app starts, so its settings list them.
         device.run_hooks_by(Arc::new(Hooks(Poster::new(main))));
         let crux = match lumenna_ffi::App::new(&device, "windows".to_owned(), Arc::new(Formats), relay) {
@@ -405,7 +426,6 @@ impl App {
             }
         };
         crux.send(ShellEvent::Clock(proposal::style()));
-        let clock = lumenna_ffi::Locale::time(&Formats, 13, 0);
         // Title Case, as Windows writes its buttons and menus.
         crux.send(ShellEvent::Capitals(Capitals::Title));
         // A task list's rows have the tree's checkboxes, which say a task is done: the app's
@@ -421,10 +441,45 @@ impl App {
         // device is paired, which then answers the command surface at the profile's pipe, as
         // the daemon would, so Emacs and the BTSpeak app reach it.
         crux.serve_commands(lumenna_app::words::lumenna_for("Windows"), system::computer_name());
+        Some(Self::build(main, Screen::first(crux), Shared { device: Arc::new(device), directory }, Toasts::new()))
+    }
+
+    /// What is in the window `main`, drawing `crux`.
+    fn build(main: HWND, crux: Screen, shared: Shared, toasts: Option<Toasts>) -> Rc<Self> {
+        let instance = controls::instance();
+        let pane = |name: &str| unsafe {
+            CreateWindowExW(
+                WS_EX_CONTROLPARENT,
+                w!("LumennaPane"),
+                &HSTRING::from(name),
+                WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+                0,
+                0,
+                0,
+                0,
+                Some(main),
+                None,
+                Some(instance),
+                None,
+            )
+            .unwrap_or_default()
+        };
+        // In this order, which is also the order Tab goes through them.
+        let words = super::words();
+        let panes = [pane(&words.places), pane(&words.list), pane(&words.details.title)];
+        let status = controls::create(main, WC_STATICW, "", SS_NOPREFIX.0 | SS_ENDELLIPSIS.0, 0, 0);
+        a11y::make_live(status);
+        let sidebar = Sidebar::create(panes[0]);
+        let detail = Detail::create(panes[2]);
+        // The screen's own actions, between the places and the list in Tab's order as on the screen.
+        let toolbar = super::toolbar::Toolbar::create(main);
+        unsafe {
+            let _ = SetWindowPos(toolbar.hwnd, Some(panes[0]), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         let app = Rc::new(Self {
             crux,
-            device: Arc::new(device),
-            directory,
+            device: shared.device,
+            directory: shared.directory,
             seq: Cell::new(0),
             landing: Cell::new(0),
             went: Cell::new(0),
@@ -449,20 +504,32 @@ impl App {
             last_focus: Cell::new(HWND::default()),
             settings: RefCell::new(None),
             pairing: RefCell::new(None),
-            icon,
+            icon: icons().0,
             taskbar_created: tray::taskbar_created(),
-            toasts: Toasts::new(),
+            toasts,
             reminders: Cell::new(false),
             reminder_list: RefCell::new(None),
             quick_add: RefCell::new(None),
             ticks: Cell::new(0),
             launching: RefCell::new(None),
-            clock: RefCell::new(clock),
+            clock: RefCell::new(lumenna_ffi::Locale::time(&Formats, 13, 0)),
             delivering: Cell::new(false),
+            dark: Cell::new(dark::on()),
+            leaving: Cell::new(false),
         });
         app.update_font();
         dark::window(main);
-        Some(app)
+        app
+    }
+
+    /// What a window opened beside this one has of the app's.
+    pub fn shared(&self) -> Shared {
+        Shared { device: Arc::clone(&self.device), directory: self.directory.clone() }
+    }
+
+    /// Whether this is the first window, which the app's own things are.
+    fn is_first(&self) -> bool {
+        self.crux.number == 0
     }
 
     /// Shows the window on Today — unless started in the background, at sign-in, when it
@@ -1044,7 +1111,8 @@ impl App {
     /// window is laid out again only if the font is not what it was.
     fn setting_changed(&self) {
         // Dark or light, and whether a high-contrast theme came or went.
-        if dark::refresh() {
+        let dark = dark::refresh();
+        if self.dark.replace(dark) != dark {
             // Every window of the app's: a dialog open is not a child of the main one.
             unsafe extern "system" fn tell(hwnd: HWND, main: LPARAM) -> windows::core::BOOL {
                 if hwnd.0 as isize == main.0 || controls::is_visible(hwnd) {
@@ -1063,6 +1131,7 @@ impl App {
         let clock = lumenna_ffi::Locale::time(&Formats, 13, 0);
         if *self.clock.borrow() != clock {
             *self.clock.borrow_mut() = clock;
+            // Every screen's, whichever says it.
             self.crux.send(ShellEvent::Clock(proposal::style()));
         }
         let font = self.message_font();
@@ -1151,18 +1220,48 @@ impl App {
         }
     }
 
-    fn hide_window(&self) {
+    /// The first is hidden, not closed: the app stays resident, syncing. One beside it goes.
+    fn close_window(&self) {
+        if !self.is_first() {
+            return self.destroy();
+        }
         unsafe {
             let _ = ShowWindow(self.main, SW_HIDE);
         }
     }
 
+    /// Lumenna ends: the first window's to do, once those beside it have closed and let go of the app.
     fn exit(&self) {
+        if !self.is_first() {
+            if let Some(first) = screens::of(0) {
+                let then: Then = Box::new(App::exit);
+                first.send(WM_THEN, then);
+            }
+            return;
+        }
         unsafe {
             let _ = KillTimer(Some(self.main), TIMER_REFRESH);
         }
         shortcuts::unregister_all(self.main);
         tray::remove_icon(self.main);
+        self.leaving.set(true);
+        for beside in screens::beside() {
+            beside.send(WM_LEAVE, ());
+        }
+        unsafe {
+            let _ = SetTimer(Some(self.main), TIMER_LEAVE, 3000, None);
+        }
+        self.one_closed();
+    }
+
+    /// A window beside this one has gone: the last one, as Lumenna exits, takes this one with it.
+    fn one_closed(&self) {
+        if self.leaving.get() && screens::beside().is_empty() {
+            self.destroy();
+        }
+    }
+
+    fn destroy(&self) {
         unsafe {
             let _ = DestroyWindow(self.main);
         }
@@ -1297,8 +1396,11 @@ impl App {
     fn run_command(&self, id: &str) {
         let in_details = self.in_details();
         match id {
-            "show" => self.show_window(),
-            "close-window" => self.hide_window(),
+            "show" => {
+                screens::on_first(App::show_window);
+            }
+            "new-window" => screens::open_beside(self, self.place_shown().unwrap_or(Place::Today)),
+            "close-window" => self.close_window(),
             "quit" => self.exit(),
             "next-pane" => self.move_pane(1),
             "previous-pane" => self.move_pane(-1),
@@ -1723,12 +1825,16 @@ unsafe extern "system" fn main_procedure(hwnd: HWND, message: u32, wparam: WPARA
                 }
             }
             WM_CLOSE => {
-                // Hidden, not closed: the app stays resident, syncing.
-                app.hide_window();
+                app.close_window();
                 return LRESULT(0);
             }
             WM_TIMER if wparam.0 == TIMER_SETTLE => app.settle_typing(),
             WM_TIMER if wparam.0 == TIMER_LAUNCH => app.launch_when_still(),
+            WM_TIMER if wparam.0 == TIMER_LEAVE => app.destroy(),
+            WM_LEAVE => {
+                taken::<()>(lparam);
+                app.destroy();
+            }
             WM_TIMER => app.on_timer(),
             WM_TURN => app.take_turn(taken(lparam)),
             WM_SAY => app.say(&said(lparam)),
@@ -1756,7 +1862,7 @@ unsafe extern "system" fn main_procedure(hwnd: HWND, message: u32, wparam: WPARA
                 None => return DefWindowProcW(hwnd, message, wparam, lparam),
             },
             WM_DESTROY => PostQuitMessage(0),
-            other if other == app.taskbar_created && other != 0 => tray::add_icon(hwnd, app.icon),
+            other if other == app.taskbar_created && other != 0 && app.is_first() => tray::add_icon(hwnd, app.icon),
             _ => return DefWindowProcW(hwnd, message, wparam, lparam),
         }
         LRESULT(0)

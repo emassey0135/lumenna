@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use lumenna_ffi::ShellEvent;
 use lumenna_records::places::{Place, SidebarEntry, SidebarGroup, SidebarKind};
 use lumenna_app::{ActingOn, Offered, Side};
@@ -86,11 +86,25 @@ impl Sidebar {
         sidebar.tree.connect_menu(move |index, point| {
             let (Some(sidebar), Some(app)) = (weak.upgrade(), crate::window::app()) else { return };
             let Some(entry) = sidebar.entries.borrow().get(index).cloned() else { return };
-            // Every action the row has, folding too: which a row has is the core's.
-            if entry.offered.is_empty() {
+            // Every action the row has, folding too: which a row has is the core's. A place opens in a
+            // window of its own besides.
+            let place = if let SidebarKind::Place(place) = &entry.kind { Some(place.clone()) } else { None };
+            if entry.offered.is_empty() && place.is_none() {
                 return;
             }
             let (menu, group) = actions::menu(&entry.offered, &ActingOn::Held(Side::Sidebar, entry.key.clone()));
+            if let Some(place) = place {
+                let window = gio::Menu::new();
+                window.append(Some(&crate::words().open_in_new_window), Some("row.new-window"));
+                menu.append_section(None, &window);
+                let open = gio::SimpleAction::new("new-window", None);
+                open.connect_activate(move |_, _| {
+                    if let Some(app) = crate::window::app() {
+                        crate::windows::open(&app, place.clone());
+                    }
+                });
+                group.add_action(&open);
+            }
             app.popup(&menu, sidebar.tree.view.upcast_ref(), point, Some(&group));
         });
         let weak = Rc::downgrade(&sidebar);

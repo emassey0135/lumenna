@@ -1,0 +1,145 @@
+//! The app's windows: the first, which is there for as long as the app runs, and those opened beside it
+//! (New Window, a place's Open in New Window), each over a screen of its own of the one app
+//! (`App::send_on`), so its place, row in hand, questions and forms are its own.
+//!
+//! What is chosen, typed or drawn is some window's, and [`app`] is that one: the window whose turn is being
+//! drawn or whose dialog is being waited on ([`within`], which every future and wait keeps, [`kept`],
+//! [`later`]), else the one in front, by the window with focus or the one that is over.
+
+use std::cell::{Cell, RefCell};
+use std::future::Future;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gtk::glib;
+use gtk::prelude::*;
+use lumenna_records::places::Place;
+
+use crate::window::App;
+
+thread_local! {
+    static ALL: RefCell<Vec<Rc<App>>> = const { RefCell::new(Vec::new()) };
+    /// The window what runs now is for, where that is known.
+    static HERE: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    /// The screen of the window last seen in front.
+    static FRONT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The window what runs now is for, once the app has started. Cloned out, so no borrow is held
+/// while it runs.
+pub fn app() -> Option<Rc<App>> {
+    if let Some(here) = HERE.with_borrow(Clone::clone) {
+        return Some(here);
+    }
+    front()
+}
+
+/// The window in front, or last there: whose names the menu bar has.
+pub fn front() -> Option<Rc<App>> {
+    if let Some(app) = with_focus() {
+        FRONT.set(app.model.screen);
+    }
+    of(FRONT.get()).or_else(first)
+}
+
+/// The app's own window, which launches and reminders open.
+pub fn first() -> Option<Rc<App>> {
+    ALL.with_borrow(|all| all.first().cloned())
+}
+
+/// The window drawing `screen`, while it is open.
+pub fn of(screen: u32) -> Option<Rc<App>> {
+    ALL.with_borrow(|all| all.iter().find(|app| app.model.screen == screen).cloned())
+}
+
+/// The window with focus, or the one the dialog with focus is over.
+fn with_focus() -> Option<Rc<App>> {
+    let mut window = gtk::Window::list_toplevels().into_iter().filter_map(|window| window.downcast::<gtk::Window>().ok()).find(|window| window.is_active())?;
+    loop {
+        let shown = ALL.with_borrow(|all| all.iter().find(|app| *app.window.upcast_ref::<gtk::Window>() == window).cloned());
+        if shown.is_some() {
+            return shown;
+        }
+        window = window.transient_for()?;
+    }
+}
+
+/// Runs `run` for the window `app`.
+pub fn within<T>(app: &Rc<App>, run: impl FnOnce() -> T) -> T {
+    /// Puts back what was there before, however `run` ends.
+    struct Back(Option<Rc<App>>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            HERE.set(self.0.take());
+        }
+    }
+    let _back = Back(HERE.replace(Some(Rc::clone(app))));
+    run()
+}
+
+/// `future`, run for the window it was made for at every step, whichever is in front by then.
+pub fn kept<F: Future + 'static>(future: F) -> impl Future<Output = F::Output> + 'static {
+    let app = app();
+    let mut future = Box::pin(future);
+    std::future::poll_fn(move |context| match &app {
+        Some(app) => within(app, || future.as_mut().poll(context)),
+        None => future.as_mut().poll(context),
+    })
+}
+
+/// Runs `run` after `wait`, for the window it was asked for.
+pub fn later(wait: Duration, run: impl FnOnce() + 'static) {
+    let app = app();
+    glib::timeout_add_local_once(wait, move || match &app {
+        Some(app) => within(app, run),
+        None => run(),
+    });
+}
+
+/// Takes in the first window, or one opened beside it.
+pub fn add(app: &Rc<App>) {
+    ALL.with_borrow_mut(|all| all.push(Rc::clone(app)));
+}
+
+/// A window beside the others on `place`.
+pub fn open(from: &App, place: Place) {
+    let app = App::beside(from, &place);
+    add(&app);
+    within(&app, || app.open_on(place));
+}
+
+/// `app`'s window is closing for good, and its screen with it.
+pub fn closed(app: &Rc<App>) {
+    within(app, crate::settings::close);
+    app.model.close();
+    ALL.with_borrow_mut(|all| all.retain(|kept| !Rc::ptr_eq(kept, app)));
+}
+
+/// What each window has open of one kind of dialog or screen, held in a `thread_local`: that of the window
+/// what runs now is for ([`app`]).
+pub struct Each<T>(RefCell<Vec<(u32, Rc<T>)>>);
+
+impl<T> Each<T> {
+    pub const fn new() -> Self {
+        Self(RefCell::new(Vec::new()))
+    }
+
+    pub fn open(&self) -> Option<Rc<T>> {
+        let screen = app()?.model.screen;
+        self.0.borrow().iter().find(|(of, _)| *of == screen).map(|(_, open)| Rc::clone(open))
+    }
+
+    pub fn set(&self, open: Option<Rc<T>>) {
+        let Some(app) = app() else { return };
+        let screen = app.model.screen;
+        // Let go of outside the borrow: what goes may ask what is open.
+        let before = {
+            let mut all = self.0.borrow_mut();
+            let at = all.iter().position(|(of, _)| *of == screen);
+            let before = at.map(|at| all.remove(at));
+            all.extend(open.map(|open| (screen, open)));
+            before
+        };
+        drop(before);
+    }
+}

@@ -5,11 +5,14 @@ import AppKit
 /// (`Announcer`), so the line posts nothing as it changes; VoiceOver can still read it there.
 final class StatusLineController: NSViewController {
     private let content: NSViewController
+    private weak var app: AppModel?
     let line = NSTextField(wrappingLabelWithString: "")
     private var observer: NSObjectProtocol?
 
-    init(content: NSViewController) {
+    /// Over `content`, showing what `app`'s screen says.
+    init(content: NSViewController, app: AppModel) {
         self.content = content
+        self.app = app
         super.init(nibName: nil, bundle: nil)
         title = content.title
     }
@@ -52,7 +55,7 @@ final class StatusLineController: NSViewController {
         ])
         self.view = view
         observer = NotificationCenter.default.addObserver(forName: Said.posted, object: nil, queue: .main) { [weak self] note in
-            guard let self, let text = Said.text(of: note) else { return }
+            guard let self, let text = Said.text(of: note, on: self.app) else { return }
             self.line.stringValue = text
             self.line.isHidden = false
         }

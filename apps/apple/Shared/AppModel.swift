@@ -18,7 +18,17 @@ final class AppModel {
     /// The store, as the app's own connection holds it: what runs without the screens.
     let device: LumennaApp.Device
     private var app: LumennaApp.App!
-    private let relay = Relay()
+    private let relay: Relay
+    /// Which of the app's screens this draws (`App.sendOn`): 0, the first window's, but for a window opened
+    /// beside it (`another`).
+    let screen: UInt32
+
+    #if os(iOS)
+    /// The window drawing it, which a page or a file of its own goes over.
+    weak var scene: UIWindowScene?
+    /// The window the last of those was for.
+    private(set) static weak var asking: UIWindowScene?
+    #endif
 
     /// What to draw: the view model as the app last left it.
     private(set) var view: LumennaApp.ViewModel
@@ -34,6 +44,8 @@ final class AppModel {
 
     /// The app over the profile in `directory`, saying it runs `platform` in pairing.
     init(directory: URL, platform: String) throws {
+        screen = 0
+        relay = Relay()
         device = try LumennaApp.Device(directory: directory.path)
         #if !os(watchOS)
         // Calendar's, Contacts' and Reminders' data, which the core asks for once the person does.
@@ -50,7 +62,7 @@ final class AppModel {
         app = try LumennaApp.App(device: device, platform: platform, locale: Writing(), shell: relay)
         view = app.view()
         lines = app.lines()
-        relay.model = self
+        relay.draw(self)
         app.send(event: .clock(Clock.style))
         // Title Case, as Apple's platforms write buttons and menus.
         app.send(event: .capitals(.title))
@@ -108,10 +120,42 @@ final class AppModel {
         }
     }
 
+    /// Another screen of `first`'s app, for a window of its own, on `place`: its place, row in hand,
+    /// filter, question and forms are its own, while the store, the clock and syncing are the device's.
+    private init(beside first: AppModel, on place: LumennaApp.Place) {
+        device = first.device
+        app = first.app
+        relay = first.relay
+        screen = relay.next()
+        // A screen opens with the first event on it.
+        app.sendOn(screen: screen, event: .open(place))
+        view = app.viewOn(screen: screen)
+        lines = app.linesOn(screen: screen)
+        relay.draw(self)
+    }
+
+    func another(on place: LumennaApp.Place) -> AppModel { AppModel(beside: self, on: place) }
+
+    /// The window drawing it is gone, and so is its screen, with whatever was open there. The first is kept:
+    /// its window only hides.
+    func close() {
+        guard screen != 0, !closed else { return }
+        closed = true
+        relay.letGo(self)
+        app.closeScreen(screen: screen)
+    }
+
+    /// Whether its window has gone: an event sent after that would open its screen again.
+    private var closed = false
+
+    /// The screen a text `routeId` gave names, if what it shows is still there.
+    func reopened(_ route: String) -> LumennaApp.Route? { app.reopened(routes: [route]).first }
+
     /// Sends what the person did.
     func send(_ event: LumennaApp.ShellEvent) {
+        guard !closed else { return }
         lastSent = Date()
-        app.send(event: event)
+        app.sendOn(screen: screen, event: event)
     }
 
     /// When the person last did something, for telling their changes from arrivals.
@@ -120,7 +164,8 @@ final class AppModel {
     /// Tells the app something of this device's own, not the person's doing: how opening at
     /// login stands. Not counted as theirs, so a change it brings is not taken for their edit.
     func tell(_ event: LumennaApp.ShellEvent) {
-        app.send(event: event)
+        guard !closed else { return }
+        app.sendOn(screen: screen, event: event)
     }
 
     /// Goes where `launch` asks, then hands `then` the task whose details it opened, if any, once
@@ -149,7 +194,7 @@ final class AppModel {
 
     /// The view as the app holds it this moment, ahead of any turn still on its way: for what
     /// must not act on a turn made before the person's last answer (the question open).
-    var current: (view: LumennaApp.ViewModel, lines: LumennaApp.Lines) { (app.view(), app.lines()) }
+    var current: (view: LumennaApp.ViewModel, lines: LumennaApp.Lines) { (app.viewOn(screen: screen), app.linesOn(screen: screen)) }
 
     /// Sends `event`, which makes a file (an export), and hands that file to `then`, once. Asked
     /// again, the newer request is the one answered; and once the app is done with it without a
@@ -201,7 +246,10 @@ final class AppModel {
         }
         // Said after the screens have drawn and moved focus, queued behind what VoiceOver is
         // saying, so neither cuts the other off.
-        for said in turn.said { Announcer.say(said) }
+        for said in turn.said { Announcer.say(said, from: self) }
+        #if os(iOS)
+        if !turn.opening.isEmpty || !files.isEmpty { AppModel.asking = scene }
+        #endif
         for opening in turn.opening {
             #if os(iOS)
             if let back = opening.back {
@@ -224,9 +272,24 @@ final class AppModel {
 
 /// The app's turns, from its own thread onto the main one, in order, counted until drawn.
 private final class Relay: LumennaApp.Shell, @unchecked Sendable {
-    weak var model: AppModel?
+    /// What draws each screen, by its number. The main thread's.
+    private var models: [UInt32: Weak] = [:]
     private let lock = NSLock()
     private var handed = 0
+
+    private struct Weak { weak var model: AppModel? }
+
+    /// `model` draws its screen from now on.
+    func draw(_ model: AppModel) { models[model.screen] = Weak(model: model) }
+
+    func letGo(_ model: AppModel) { models[model.screen] = nil }
+
+    /// A number no window has had: a turn still on its way for one that closed is drawn by none.
+    func next() -> UInt32 {
+        opened += 1
+        return opened
+    }
+    private var opened: UInt32 = 0
 
     var waiting: Int { lock.withLock { handed } }
 
@@ -236,7 +299,7 @@ private final class Relay: LumennaApp.Shell, @unchecked Sendable {
             // Counted as drawn before it is shown, so what follows the last turn finds the
             // app still.
             self?.lock.withLock { self?.handed -= 1 }
-            self?.model?.take(turn)
+            self?.models[turn.screen]?.model?.take(turn)
         }
     }
 }

@@ -503,8 +503,17 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **What is left for a shell** is drawing, saying (`Shell::Announce`, and `Heading` for a day
   newly shown), saving a file, showing a notification and keeping Lumenna running in the
   background. Each batch the app leaves arrives through the layer's callback, and a shell draws
-  it as it comes, never waiting on the thread it draws on. Every native shell uses screen 0
-  alone for now (`Event::On(screen, event)` addresses another).
+  it as it comes, never waiting on the thread it draws on. What a turn
+  is for is its `Turn::screen`'s to draw and to say.
+- **A window is a screen of the app's** (`Event::On(screen, event)`, `App::send_on`, `view_on`,
+  `close_screen`), with a place, row in hand, folding, filter, question and forms of its own; the store,
+  the clock, the settings, reminders and syncing are every screen's. Screen 0 is the first window's, and
+  is there as long as the app runs. New Window (`new-window`, on the place shown) and a sidebar place's
+  Open in New Window (`ShellWords::open_in_new_window`) are the Mac's, Windows', GTK's, the iPad's and
+  Android's where there is room for two; the iPhone, the watches, the braille devices and the web (one tab
+  owns the store) have one, and Emacs a screen per buffer. **A screen opens with the first of the person's events
+  on it, so nothing is sent once it is closed**: a view going sends its last as it goes, and would open it again
+  for good. No number is used twice, or a window new there would draw a turn of the one before.
 - **Keeping Lumenna running in the background is a device setting whose value is the
   platform's** (`records::background`, key `background`). A shell that can says so with
   `BackgroundEvent::Offered { kind, on }` at start and whenever it changes; the app lists it,

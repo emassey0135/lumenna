@@ -168,6 +168,10 @@ struct SidebarScreen: View {
                     ForEach(entry.offered, id: \.self) { action in
                         Button(action.named) { model.run(action, on: entry) }
                     }
+                    if case let .place(place) = entry.kind {
+                        Divider()
+                        Button(Wording.openInNewWindow) { AppDelegate.shared?.openWindow(on: place) }
+                    }
                 }
         }
     }

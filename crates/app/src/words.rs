@@ -148,6 +148,8 @@ pub struct ShellWords {
     pub paste: String,
     /// "Select All".
     pub select_all: String,
+    /// What a place's menu opens it in a window of its own with: "Open in New Window".
+    pub open_in_new_window: String,
     /// Quitting where the platform says Exit: "Exit".
     pub exit: String,
 
@@ -1002,6 +1004,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         copy: c("Copy"),
         paste: c("Paste"),
         select_all: c("Select All"),
+        open_in_new_window: c("Open in New Window"),
         exit: c("Exit"),
 
         places: c("Places"),

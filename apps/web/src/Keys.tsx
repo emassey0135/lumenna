@@ -61,9 +61,9 @@ export const WEB: Record<string, string[]> = {
 
 /**
  * Shared commands a page cannot have at all: Quit would be the browser's, every tab of it, not
- * Lumenna's.
+ * Lumenna's; and a second window would be a page without the store, which one tab alone has open.
  */
-const NOT_ON_THE_WEB = new Set(["quit"]);
+const NOT_ON_THE_WEB = new Set(["quit", "new-window"]);
 
 /** The web's own keys: a group of the table's, or one of its own, and what goes in it. */
 function own(): KeyGroup[] {

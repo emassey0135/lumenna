@@ -22,6 +22,7 @@ use lumenna_records::reminders::{ReminderFiring, ReminderList};
 use crate::actions;
 use crate::tree::{Item, Landing, Tree};
 use crate::window::App;
+use crate::windows::Each;
 
 /// How often a waiting copy asks for the reminders, and how often the holder gives them.
 const ASK_EVERY: u32 = 5;
@@ -157,16 +158,16 @@ fn add_actions(app: &App) {
     let open = gio::SimpleAction::new("reminder-open", Some(glib::VariantTy::new("(sss)").expect("a valid type")));
     open.connect_activate(|_, parameter| {
         let (Some(app), Some((kind, target, occurrence))) =
-            (crate::window::app(), parameter.and_then(|p| p.get::<(String, String, String)>()))
+            (crate::windows::first(), parameter.and_then(|p| p.get::<(String, String, String)>()))
         else {
             return;
         };
-        open_target(&app, &kind, &target, &occurrence);
+        crate::windows::within(&app, || open_target(&app, &kind, &target, &occurrence));
     });
     app.application.add_action(&open);
     let show = gio::SimpleAction::new("show-window", None);
     show.connect_activate(|_, _| {
-        if let Some(app) = crate::window::app() {
+        if let Some(app) = crate::windows::first() {
             app.show_window();
         }
     });
@@ -240,7 +241,7 @@ struct List {
 }
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<List>>> = const { RefCell::new(None) };
+    static OPEN: Each<List> = const { Each::new() };
 }
 
 fn send(event: ShellEvent) {
@@ -251,12 +252,12 @@ fn send(event: ShellEvent) {
 
 /// The list's window, when it is in front: where its questions are asked from.
 pub fn in_front() -> Option<gtk::Window> {
-    OPEN.with_borrow(Clone::clone).map(|list| list.window.clone()).filter(GtkWindowExt::is_active)
+    OPEN.with(Each::open).map(|list| list.window.clone()).filter(GtkWindowExt::is_active)
 }
 
 /// Says `text` on the list, if it is open: whether it was.
 pub fn say(text: &str) -> bool {
-    let Some(list) = OPEN.with_borrow(Clone::clone) else { return false };
+    let Some(list) = OPEN.with(Each::open) else { return false };
     if let Some(waiting) = list.waiting.borrow_mut().as_mut() {
         waiting.push(text.to_owned());
         return true;
@@ -270,17 +271,17 @@ pub fn say(text: &str) -> bool {
 /// closes it.
 pub fn draw(app: &App) {
     let view = app.model.view();
-    let open = OPEN.with_borrow(Clone::clone);
+    let open = OPEN.with(Each::open);
     match (view.reminders.clone(), open) {
         (None, None) => {}
         (None, Some(list)) => {
-            OPEN.set(None);
+            OPEN.with(|all| all.set(None));
             list.window.destroy();
         }
         (Some(reminders), open) => {
             let list = open.unwrap_or_else(|| {
                 let list = build(app);
-                OPEN.set(Some(Rc::clone(&list)));
+                OPEN.with(|all| all.set(Some(Rc::clone(&list))));
                 list
             });
             list.show(app, reminders, &view.reminders_held);
@@ -498,7 +499,7 @@ fn build(app: &App) -> Rc<List> {
             return;
         }
         let weak = weak.clone();
-        glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
+        crate::windows::later(std::time::Duration::from_millis(1000), move || {
             let Some(list) = weak.upgrade() else { return };
             for text in list.waiting.take().unwrap_or_default() {
                 say(&text);

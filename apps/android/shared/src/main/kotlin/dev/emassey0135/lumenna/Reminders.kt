@@ -475,7 +475,7 @@ object Reminders {
 
     /** The one notification for what was missed long enough ago to be said together. */
     fun summary(context: Context, text: String): Notification {
-        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val open = Launching.app(context)
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(dev.emassey0135.lumenna.shared.R.drawable.ic_reminder)
             .setContentText(text)

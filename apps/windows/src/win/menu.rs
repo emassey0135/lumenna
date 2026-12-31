@@ -30,6 +30,9 @@ pub const COPY: u16 = 123;
 pub const PASTE: u16 = 124;
 pub const SELECT_ALL: u16 = 125;
 
+/// New Window, which a place's own menu has too.
+pub const NEW_WINDOW: u16 = 116;
+
 /// Each of the core's commands as the menu sends it, by its id in `keys::COMMANDS`; the tray's
 /// timer after them.
 const NUMBERS: &[(&str, u16)] = &[
@@ -49,6 +52,7 @@ const NUMBERS: &[(&str, u16)] = &[
     ("properties", 113),
     ("new-from-template", 114),
     ("new-calendar", 115),
+    ("new-window", NEW_WINDOW),
     ("undo", 120),
     ("redo", 121),
     ("filter", 126),
@@ -125,6 +129,7 @@ const LETTERS: &[(&str, char)] = &[
     ("print", 'P'),
     ("properties", 'i'),
     ("settings", 't'),
+    ("new-window", 'W'),
     ("close-window", 'C'),
     ("quit", 'x'),
     ("undo", 'U'),

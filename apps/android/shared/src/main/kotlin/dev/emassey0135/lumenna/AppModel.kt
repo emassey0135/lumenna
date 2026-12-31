@@ -40,13 +40,29 @@ class AppModel(
     private val core: Core,
     /** What this device says it runs, in pairing. */
     platform: String,
+    /** The app's first screen's, where this is of another window's beside it. */
+    beside: AppModel? = null,
 ) {
+    /** The screens drawn, by the app's number for each, and the turns handed over for any. */
+    private class Screens {
+        val drawn = java.util.concurrent.ConcurrentHashMap<UInt, AppModel>()
+        val waiting = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /** Never used again, so a turn still on its way for a window that closed is drawn by none. */
+        val numbers = java.util.concurrent.atomic.AtomicInteger(0)
+    }
+
+    private val screens: Screens = beside?.screens ?: Screens()
+
+    /** Which of the app's screens this is: 0, the first window's, or one opened beside it. */
+    private val screen: UInt = screens.numbers.getAndIncrement().toUInt()
+
+    /** Whether its window has gone: an event sent after that would open its screen again. */
+    private var closed = false
+
     private val main = Handler(Looper.getMainLooper())
     private val shown = MutableStateFlow<ViewModel?>(null)
     private var seq = 0u
-
-    /** Turns handed over and not yet drawn. */
-    private val waiting = java.util.concurrent.atomic.AtomicInteger(0)
 
     private val worded = MutableStateFlow<Lines?>(null)
 
@@ -112,13 +128,13 @@ class AppModel(
     fun screenView(): dev.emassey0135.lumenna.app.ScreenView = app.screenView()
 
     /** The task form for the task the details show, as its controls (`App::task_form_on`); a shell drawing its own controls opens it. */
-    fun taskForm(): dev.emassey0135.lumenna.app.DialogShown? = app.taskFormOn(0u)
+    fun taskForm(): dev.emassey0135.lumenna.app.DialogShown? = app.taskFormOn(screen)
 
     /** Settings page [page], as its controls (`App::settings_page_on`), while settings are open. */
-    fun settingsPage(page: String): dev.emassey0135.lumenna.app.DialogShown? = app.settingsPageOn(0u, page)
+    fun settingsPage(page: String): dev.emassey0135.lumenna.app.DialogShown? = app.settingsPageOn(screen, page)
 
     /** [device]'s key help over what is shown (`App::key_help_on`), in sentence case where [sentence]. */
-    fun keyHelp(device: dev.emassey0135.lumenna.app.KeyDevice, sentence: Boolean): dev.emassey0135.lumenna.app.KeyHelp = app.keyHelpOn(0u, device, sentence)
+    fun keyHelp(device: dev.emassey0135.lumenna.app.KeyDevice, sentence: Boolean): dev.emassey0135.lumenna.app.KeyHelp = app.keyHelpOn(screen, device, sentence)
 
     /**
      * A braille menu bar holding only what applies now to what the cursor is [on], by the names it
@@ -127,9 +143,9 @@ class AppModel(
      * reminder list's).
      */
     fun offeredNow(bar: List<dev.emassey0135.lumenna.app.LetteredMenu>, on: ActingOn?): List<dev.emassey0135.lumenna.app.LetteredMenu> = when (on) {
-        ActingOn.Details -> app.brailleOfferedInDetails(0u, bar)
-        ActingOn.ScreenAction, ActingOn.Reminders -> brailleOffTheRows(app.brailleOfferedNow(0u, bar))
-        else -> app.brailleOfferedNow(0u, bar)
+        ActingOn.Details -> app.brailleOfferedInDetails(screen, bar)
+        ActingOn.ScreenAction, ActingOn.Reminders -> brailleOffTheRows(app.brailleOfferedNow(screen, bar))
+        else -> app.brailleOfferedNow(screen, bar)
     }
 
     /**
@@ -153,8 +169,16 @@ class AppModel(
 
     /** Sends what the person did. */
     fun send(event: ShellEvent) {
+        if (closed) return
         if (event is ShellEvent.Open) opening.of(event.field0)
-        app.send(event)
+        app.sendOn(screen, event)
+    }
+
+    /** Its window has gone, and its screen with whatever was open there. */
+    fun close() {
+        closed = true
+        screens.drawn.remove(screen)
+        app.closeScreen(screen)
     }
 
     /**
@@ -227,7 +251,7 @@ class AppModel(
      * Whether the app is still: nothing with the store, and every turn drawn. The tests wait on
      * it before every look at the screen, as Compose waits for its own work.
      */
-    val still: Boolean get() = waiting.get() == 0 && app.isStill()
+    val still: Boolean get() = screens.waiting.get() == 0 && app.isStill()
 
     private fun take(turn: Turn) {
         if (turn.seq <= seq) return
@@ -261,22 +285,37 @@ class AppModel(
 
     // The app, and what it is told first, come last: its first turn is taken on the main thread, which
     // may not be the one making this, and may come at once, so all that takes one in is made already.
-    private val app = App(core.device, platform, Clock.locale, object : Shell {
-        override fun turn(turn: Turn) {
-            waiting.incrementAndGet()
-            main.post {
-                try {
-                    take(turn)
-                } finally {
-                    waiting.decrementAndGet()
-                }
-            }
-        }
-    })
+    private val app: App
 
     init {
-        shown.value = app.view()
-        worded.value = app.lines()
+        screens.drawn[screen] = this
+        app = beside?.app ?: App(core.device, platform, Clock.locale, object : Shell {
+            override fun turn(turn: Turn) {
+                screens.waiting.incrementAndGet()
+                main.post {
+                    try {
+                        screens.drawn[turn.screen]?.take(turn)
+                    } finally {
+                        screens.waiting.decrementAndGet()
+                    }
+                }
+            }
+        })
+        // A screen opens with the first event on it, over the store as the others have it.
+        if (beside != null) send(ShellEvent.Open(core.opensOn?.let(::placeOf) ?: dev.emassey0135.lumenna.app.Place.Today))
+        shown.value = app.viewOn(screen)
+        worded.value = app.linesOn(screen)
+    }
+
+    init {
+        if (beside == null) begin()
+    }
+
+    /** The place whose text is [id], while there is one. */
+    fun placeOf(id: String): dev.emassey0135.lumenna.app.Place? = (reopened(listOf(id)).firstOrNull() as? Route.Place)?.field0
+
+    /** What the app is told first, for every screen it will have. */
+    private fun begin() {
         app.send(ShellEvent.Clock(clock))
         app.send(ShellEvent.Capitals(Capitals.SENTENCE))
         able(files = true, ownAbout = true, links = true, browser = ComesBack.TO_AN_ANDROID_APP)

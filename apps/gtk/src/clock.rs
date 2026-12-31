@@ -13,6 +13,7 @@ use gtk::gio::prelude::*;
 use lumenna_app::speech::{Clock, Formats as Formatting, Spoken};
 
 /// This desktop's way of saying times and dates.
+#[derive(Clone)]
 pub struct Locale {
     interface: Option<gio::Settings>,
     /// The desktop's clock setting, kept current from its settings for the app's own thread,

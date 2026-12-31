@@ -14,7 +14,8 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     private lazy var tasks = TaskListViewController(core: core, place: .tasks)
     private var empty = Wording.details.none
 
-    init(core: Core) {
+    /// On `place`: today, but for a window opened on another or brought back on the one it was left on.
+    init(core: Core, place: LumennaApp.Place = .today) {
         self.core = core
         super.init(style: .tripleColumn)
         delegate = self
@@ -25,7 +26,7 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
         preferredSupplementaryColumnWidth = 375
         setViewController(UINavigationController(rootViewController: sidebar), for: .primary)
         setViewController(list, for: .supplementary)
-        show(.place(.today))
+        show(.place(place))
     }
 
     @available(*, unavailable)
@@ -143,6 +144,7 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
             then: { [weak self] list in if let self { then(self, list) } }
         )
     }
+    @objc func newWindow() { WindowPlace.open(core.app.view.place ?? .today, from: self) }
     @objc func newBlock() { show(.place(.today)) { ($0 as? DayViewController)?.newBlock() } }
     @objc func newProject() { sidebar.newProject() }
     @objc func newLabel() { sidebar.newLabel() }

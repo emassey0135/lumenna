@@ -13,7 +13,8 @@
 //! application accelerators. Some keys are shown in the menu without being bound, because the
 //! widget with focus answers them itself: Space and Delete on a list, Enter.
 //!
-//! Closing the window hides it; the app stays resident, syncing, until Quit.
+//! Closing the first window hides it; the app stays resident, syncing, until Quit. One opened beside it
+//! (`windows`) goes as it closes.
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -74,8 +75,9 @@ enum Acting {
     Details,
 }
 
+/// One of the app's windows, and what it draws.
 pub struct App {
-    /// The app the screens draw, as they move onto it one by one.
+    /// The app's screen this window draws.
     pub model: crate::model::Model,
     pub application: gtk::Application,
     pub window: gtk::ApplicationWindow,
@@ -95,18 +97,13 @@ pub struct App {
     acting: Cell<Acting>,
     /// Whether a field being typed in waits for the app to be still (`draw_forms`).
     settling: Cell<bool>,
+    /// The question asked over it.
+    pub asked: crate::asking::Asked,
     /// Opening at sign-in, which the app's background setting asks for.
-    autostart: crate::autostart::Autostart,
+    autostart: Rc<crate::autostart::Autostart>,
 }
 
-thread_local! {
-    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
-}
-
-/// The app, if it has started. Cloned out, so no borrow is held while it runs.
-pub fn app() -> Option<Rc<App>> {
-    APP.with(|app| app.borrow().clone())
-}
+pub use crate::windows::app;
 
 thread_local! {
     /// Whether a popover menu is open, and what waits for it to close.
@@ -121,7 +118,10 @@ thread_local! {
 /// then is not given focus — the compositor hands it back to the main window as the menu goes,
 /// and typing meant for the dialog's field is lost. So while a menu is open, the future waits
 /// for it to close.
+///
+/// It goes on for the window it was asked in (`windows::kept`).
 pub fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
+    let future = crate::windows::kept(future);
     if MENU_OPEN.with(Cell::get) {
         AFTER_MENU.with(|waiting| waiting.borrow_mut().push(Box::pin(future)));
     } else {
@@ -179,13 +179,17 @@ async fn something_opens(address: &str) -> Option<bool> {
 
 /// A turn the app left, now on the main thread: drawn, then said.
 pub fn take(turn: lumenna_ffi::Turn) {
-    let Some(app) = app() else { return };
-    if !app.model.take(&turn) {
-        return;
+    // Its own window's, unless that has closed.
+    let Some(app) = crate::windows::of(turn.screen) else { return };
+    if app.model.take(&turn) {
+        crate::windows::within(&app, || taken(&app, turn));
     }
+}
+
+fn taken(app: &Rc<App>, turn: lumenna_ffi::Turn) {
     app.draw();
     for file in &turn.files {
-        crate::files::take(&app, file);
+        crate::files::take(app, file);
     }
     // Opening at sign-in is this desktop's to do, as the person chose; the app says how it went.
     if let Some(on) = turn.background {
@@ -230,21 +234,22 @@ pub fn receive(event: Event) {
 /// A launch shortcut chosen from outside (`--launch <id>`, a desktop entry's action), a link opened or
 /// a file, on the first start or from another: the window comes up and the app does it.
 pub fn launch(id: &str) {
-    let Some(app) = app() else { return };
+    let Some(app) = crate::windows::first() else { return };
     app.show_window();
     let id = id.to_owned();
-    spawn(async move {
+    let window = Rc::clone(&app);
+    crate::windows::within(&window, || spawn(async move {
         match crate::off_main(move || lumenna_ffi::from_outside(id)).await {
             Ok(event) => app.model.send(event),
             Err(why) => crate::prompts::tell(&app.window, &why).await,
         }
-    });
+    }));
 }
 
 /// The application was activated: the first time, opens the store and the window; after
 /// that — the app started again, which GApplication turns into this — shows the window.
 pub fn activate(application: &gtk::Application, directory: &Path, background: bool, shortcuts: bool) {
-    if let Some(app) = app() {
+    if let Some(app) = crate::windows::first() {
         app.show_window();
         return;
     }
@@ -265,8 +270,8 @@ pub fn activate(application: &gtk::Application, directory: &Path, background: bo
             return;
         }
     };
-    let app = App::build(application, model, clock, autostart);
-    APP.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&app)));
+    let app = App::build(application, model, clock, Rc::new(autostart));
+    crate::windows::add(&app);
     app.start(background, shortcuts);
     // In a sandbox, opening at sign-in is the portal's, renewed at each start while it is on.
     spawn(async move {
@@ -278,7 +283,7 @@ pub fn activate(application: &gtk::Application, directory: &Path, background: bo
 }
 
 impl App {
-    fn build(application: &gtk::Application, model: crate::model::Model, clock: Locale, autostart: crate::autostart::Autostart) -> Rc<Self> {
+    fn build(application: &gtk::Application, model: crate::model::Model, clock: Locale, autostart: Rc<crate::autostart::Autostart>) -> Rc<Self> {
         let window = gtk::ApplicationWindow::builder()
             .application(application)
             .title(crate::words().metadata.name.as_str())
@@ -352,23 +357,54 @@ impl App {
             went: Cell::new(0),
             acting: Cell::default(),
             settling: Cell::new(false),
+            asked: crate::asking::Asked::default(),
             autostart,
         });
         app.add_actions();
 
-        crate::menus::make(application);
-        crate::menus::accelerators(application);
-        // Hidden, not closed: the app stays resident, syncing.
-        app.window.connect_focus_widget_notify(|_| {
-            if let Some(app) = self::app() {
+        let first = app.model.screen == 0;
+        // The bar and its keys are the application's, each window running its own.
+        if first {
+            crate::menus::make(application);
+            crate::menus::accelerators(application);
+        }
+        let weak = Rc::downgrade(&app);
+        let moved = move || {
+            if let Some(app) = weak.upgrade() {
                 app.focus_moved();
             }
+        };
+        // The bar is every window's, and names what the one come to would act on.
+        app.window.connect_is_active_notify({
+            let moved = moved.clone();
+            move |_| moved()
         });
-        app.window.connect_close_request(|window| {
-            window.set_visible(false);
-            glib::Propagation::Stop
+        app.window.connect_focus_widget_notify(move |_| moved());
+        let weak = Rc::downgrade(&app);
+        app.window.connect_close_request(move |window| {
+            // The first is hidden, not closed: the app stays resident, syncing.
+            if first {
+                window.set_visible(false);
+                return glib::Propagation::Stop;
+            }
+            if let Some(app) = weak.upgrade() {
+                crate::windows::closed(&app);
+            }
+            glib::Propagation::Proceed
         });
         app
+    }
+
+    /// A window beside `from`, drawing a screen of its own on `place`.
+    pub fn beside(from: &Self, place: &Place) -> Rc<Self> {
+        Self::build(&from.application, from.model.beside(place), from.clock.clone(), Rc::clone(&from.autostart))
+    }
+
+    /// Shows a window opened beside the first on the `place` its screen was opened on.
+    pub fn open_on(self: &Rc<Self>, place: Place) {
+        self.set_content(place);
+        self.draw();
+        self.window.present();
     }
 
     /// Shows the window on Today — unless started in the background, at sign-in — and
@@ -410,7 +446,7 @@ impl App {
                 |kind| {
                     let Some(app) = app() else { return };
                     match kind {
-                        crate::shortcuts::Kind::Show => app.show_window(),
+                        crate::shortcuts::Kind::Show => crate::windows::first().unwrap_or(app).show_window(),
                         crate::shortcuts::Kind::QuickAdd => app.quick_add(true),
                     }
                 },
@@ -521,7 +557,8 @@ impl App {
     /// there, else what the app has in hand. Never while the bar is open, whose item in hand could
     /// be the one renamed.
     fn name_menus(&self) {
-        if self.in_menu_bar() {
+        // The one bar is named for the window in front.
+        if crate::windows::front().is_some_and(|front| front.model.screen != self.model.screen) || self.in_menu_bar() {
             return;
         }
         let view = self.model.view();
@@ -563,13 +600,13 @@ impl App {
             self.detail.draw(&view, false) | crate::block_form::draw(self, &view, false) | crate::quick_add::draw(self, &view, false)
         };
         if held && !self.settling.replace(true) {
-            glib::timeout_add_local(std::time::Duration::from_millis(50), || {
-                let Some(app) = app() else { return glib::ControlFlow::Break };
+            let app = Rc::clone(self);
+            glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 if !app.model.is_still() {
                     return glib::ControlFlow::Continue;
                 }
                 app.settling.set(false);
-                app.draw_forms();
+                crate::windows::within(&app, || app.draw_forms());
                 glib::ControlFlow::Break
             });
         }
@@ -750,9 +787,10 @@ impl App {
         for command in lumenna_app::keys::COMMANDS {
             let id = command.id;
             let action = gio::SimpleAction::new(id, None);
+            let weak = Rc::downgrade(self);
             action.connect_activate(move |_, _| {
-                if let Some(app) = app() {
-                    app.command(id);
+                if let Some(app) = weak.upgrade() {
+                    crate::windows::within(&app, || app.command(id));
                 }
             });
             self.window.add_action(&action);
@@ -791,7 +829,12 @@ impl App {
     fn own_command(self: &Rc<Self>, id: &str) {
         use lumenna_ffi::ShellEvent;
         match id {
-            "show" => self.show_window(),
+            "show" => {
+                if let Some(first) = crate::windows::first() {
+                    first.show_window();
+                }
+            }
+            "new-window" => crate::windows::open(self, self.content_place().unwrap_or(Place::Today)),
             "new-task" => self.quick_add(false),
             "settings" => crate::settings::show(self, "general"),
             "devices" | "export-import" => crate::settings::show(self, lumenna_app::keys::settings_page_of(id).unwrap_or("general")),
@@ -810,7 +853,7 @@ impl App {
             "new-label" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Labels),
             "new-filter" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Filters),
             "new-calendar" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Calendars),
-            "close-window" => self.window.set_visible(false),
+            "close-window" => self.window.close(),
             "quit" => self.quit(),
             // In a field, its own typing; elsewhere, the store.
             "undo" => match self.editing() {

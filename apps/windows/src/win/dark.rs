@@ -127,12 +127,12 @@ fn wanted() -> bool {
     }
 }
 
-/// Reads the system's choice again, and sets menus to it; true if it changed.
+/// Reads the system's choice again, and sets menus to it: whether it is dark now.
 pub fn refresh() -> bool {
     let dark = wanted();
-    let changed = ON.swap(dark, Ordering::Relaxed) != dark;
+    ON.store(dark, Ordering::Relaxed);
     app_mode(dark);
-    changed
+    dark
 }
 
 /// Menus, through uxtheme's undocumented `SetPreferredAppMode`: force dark, or force light.

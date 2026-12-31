@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private(set) var core: Core!
     private var main: MainWindowController?
+    /// The windows opened beside it, and whichever of them all was in front last, for a command chosen now.
+    private var others: [MainWindowController] = []
+    private weak var last: MainWindowController?
+    private var front: MainWindowController? { last ?? main }
     private var settings: SettingsWindowController?
     private var quickAdd: QuickAddPanel?
     private var statusItem: NSStatusItem?
@@ -104,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMainWindow(nil)
+        showFront()
         return true
     }
 
@@ -115,10 +119,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - Windows
 
     @objc func showMainWindow(_ sender: Any?) {
-        if main == nil { main = MainWindowController(core: core) }
+        if main == nil {
+            main = MainWindowController(core: core)
+            main?.cameToFront = { [weak self] in self?.last = $0 }
+        }
+        bring(main)
+    }
+
+    private func bring(_ window: MainWindowController?) {
+        // Now, since it comes to the front only once the app does.
+        last = window
         NSApp.activate(ignoringOtherApps: true)
-        main?.showWindow(nil)
-        main?.window?.makeKeyAndOrderFront(nil)
+        window?.showWindow(nil)
+        window?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The window a command chosen now is for: the last in front, else the app's own.
+    private func showFront() {
+        if let front { bring(front) } else { showMainWindow(nil) }
+    }
+
+    /// A window beside the others on `place`, over a screen of its own: New Window, and a place's Open in New
+    /// Window.
+    func openWindow(on place: LumennaApp.Place) {
+        guard let core else { return }
+        let beside = front?.window
+        let opened = MainWindowController(core: core.another(on: place), place: place)
+        opened.cameToFront = { [weak self] in self?.last = $0 }
+        opened.closed = { [weak self] gone in
+            self?.others.removeAll { $0 === gone }
+            if self?.last === gone { self?.last = nil }
+        }
+        others.append(opened)
+        if let window = opened.window, let beside {
+            window.setContentSize(beside.contentView?.frame.size ?? window.frame.size)
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: beside.cascadeTopLeft(from: .zero)))
+        }
+        bring(opened)
     }
 
     /// About Lumenna: what the core says Lumenna is (`appMetadata()`), from the workspace's one
@@ -262,10 +299,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// One round with every paired device, on this app's own endpoint: the app says how it
     /// went.
     @objc func syncNowFromMenu(_ sender: Any?) {
-        core.app.send(.devices(.syncNow))
+        app?.send(.devices(.syncNow))
     }
 
     // MARK: - Undo and redo, of the store
+
+    /// The screen of the window in front, which a command is run on.
+    private var app: AppModel? { (front?.core ?? core)?.app }
 
     /// ⌘Z undoes typing while a field is being edited, and otherwise the last change this Mac
     /// made to the store — which is what a person means by it in each place.
@@ -274,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             editing.undo()
             return
         }
-        core.app.send(.undo)
+        app?.send(.undo)
     }
 
     private func redoChange() {
@@ -282,7 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             editing.redo()
             return
         }
-        core.app.send(.redo)
+        app?.send(.redo)
     }
 
     private var editingUndoManager: UndoManager? {
@@ -306,33 +346,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         switch id {
+        case "new-window": openWindow(on: app?.view.place ?? .today)
         case "about": showAbout(nil)
         case "settings": showSettings(nil)
-        case "back-up": core.backUpNow { [weak self] failed in self?.main?.window?.showFailure(failed) }
+        case "back-up": core.backUpNow { [weak self] failed in self?.front?.window?.showFailure(failed) }
         case "sync-now": syncNowFromMenu(nil)
         // The timer as it is, said, from wherever the window is.
-        case "time-left": core.app.key(id)
+        case "time-left": app?.key(id)
         case "undo": undoChange()
         case "redo": redoChange()
         case "new-task": newTask()
         // On the day shown, in Blocks into its list, or on today from anywhere else.
         case "new-block", "new-from-template", "go-to-now", "go-to-day", "print":
-            showMainWindow(nil)
-            core.app.key(id)
-        case "new-project": showMainWindow(nil); main?.sidebar.newProject()
-        case "new-label": showMainWindow(nil); main?.sidebar.newLabel()
-        case "new-filter": showMainWindow(nil); main?.sidebar.newSavedFilter()
-        case "new-calendar": showMainWindow(nil); main?.sidebar.newCalendar()
+            showFront()
+            app?.key(id)
+        case "new-project": showFront(); front?.sidebar.newProject()
+        case "new-label": showFront(); front?.sidebar.newLabel()
+        case "new-filter": showFront(); front?.sidebar.newSavedFilter()
+        case "new-calendar": showFront(); front?.sidebar.newCalendar()
         case "filter": focusFilter()
-        case "next-pane": main?.nextPane(nil)
-        case "previous-pane": main?.previousPane(nil)
-        case "previous-day" where main?.day != nil: main?.day?.previousDay()
-        case "next-day" where main?.day != nil: main?.day?.nextDay()
+        case "next-pane": front?.nextPane(nil)
+        case "previous-pane": front?.previousPane(nil)
+        case "previous-day" where front?.day != nil: front?.day?.previousDay()
+        case "next-day" where front?.day != nil: front?.day?.nextDay()
         // A week, a month, a quarter or a year, with the day shown in it.
         case "show-week", "show-month", "show-quarter", "show-year":
-            showMainWindow(nil)
-            core.app.key(id)
-        case "previous-day", "next-day": core.app.key(id)
+            showFront()
+            app?.key(id)
+        case "previous-day", "next-day": app?.key(id)
         case _ where Commands.ids("day").contains(id): runOnDay(id)
         default: runOnTask(id)
         }
@@ -342,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// day has none, in the core's words. The menu lists them wherever the window is, as the
     /// iPad's does.
     private func runOnDay(_ id: String) {
-        go(.today) { [weak self] in self?.core.app.key(id) }
+        go(.today) { $0.core.app.key(id) }
     }
 
     /// A Task menu command: on the details' task while focus is in the details, else on the row
@@ -350,30 +391,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// that deletes is the core's Delete, which is Delete from Trash on a trashed task.
     private func runOnTask(_ id: String) {
         let id = id == "trash-task" ? "delete" : id
-        core.app.send(main?.actingOn.map { .keyOn(field0: $0, field1: id) } ?? .key(id))
+        app?.send(front?.actingOn.map { .keyOn(field0: $0, field1: id) } ?? .key(id))
     }
 
     /// Goes to `place`, then `then` on its pane once the window shows it (`MainWindowController.go`).
-    private func go(_ place: LumennaApp.Place, then: (() -> Void)? = nil) {
-        showMainWindow(nil)
-        main?.go(place, then: then)
+    /// Handed that window, since another may be in front by then.
+    private func go(_ place: LumennaApp.Place, then: ((MainWindowController) -> Void)? = nil) {
+        showFront()
+        guard let window = front else { return }
+        window.go(place) { [weak window] in if let window { then?(window) } }
     }
 
     /// New Task: quick add, on the list shown, else from wherever the window is.
     private func newTask() {
-        showMainWindow(nil)
-        if let list = main?.taskList, !list.trash {
+        showFront()
+        if let list = front?.taskList, !list.trash {
             list.addTask()
-        } else if let window = main?.window {
-            QuickAddSheet.present(on: window, core: core)
+        } else if let window = front?.window {
+            QuickAddSheet.present(on: window, core: front?.core ?? core)
         }
     }
 
     private func focusFilter() {
-        if main?.taskList?.filters == true {
-            main?.taskList?.focusFilter()
+        if front?.taskList?.filters == true {
+            front?.taskList?.focusFilter()
         } else {
-            go(.tasks) { [weak self] in self?.main?.taskList?.focusFilter() }
+            go(.tasks) { $0.taskList?.focusFilter() }
         }
     }
 
@@ -384,8 +427,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A row's or the day's command as it stands, the app's: of the details' task while focus is in
     /// them, else of what is in hand.
     private func state(of id: String) -> LumennaApp.CommandState? {
-        let view = core.app.view
-        let states = main?.inDetails == true ? view.details?.commands ?? view.commands : view.commands
+        guard let view = app?.view else { return nil }
+        let states = front?.inDetails == true ? view.details?.commands ?? view.commands : view.commands
         return states.first { $0.id == id }
     }
 
@@ -397,8 +440,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Dimmed where it would do nothing, but only in the open menu: its key, which does
             // nothing at all while its item is dimmed, still has the app say why. The day's own
             // go to today first, so from anywhere else they are never judged by the day.
-            if ["previous-day", "next-day"].contains(id) { return main?.day != nil || core.app.view.place == .weeks }
-            let elsewhere = Commands.ids("day").contains(id) && core.app.view.place != .today
+            if ["previous-day", "next-day"].contains(id) { return front?.day != nil || app?.view.place == .weeks }
+            let elsewhere = Commands.ids("day").contains(id) && app?.view.place != .today
             return state.enabled || !menuOpen || elsewhere
         }
         switch id {

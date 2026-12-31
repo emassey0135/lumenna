@@ -108,7 +108,7 @@ class TaskListTest(unittest.TestCase):
         self.session.wait_for_window("Keyboard Shortcuts")
         self.assertEqual(self.session.focus(), "[tree item] 'File' level 1 1 of 7 expanded")
         self.session.press("Down")
-        self.assertEqual(self.session.focus(), "[tree item] 'New Task, Ctrl+N' level 2 1 of 7")
+        self.assertEqual(self.session.focus(), "[tree item] 'New Task, Ctrl+N' level 2 1 of 8")
         self.session.press("Escape")
         self.assertIn("Lumenna", self.session.active_window())
 

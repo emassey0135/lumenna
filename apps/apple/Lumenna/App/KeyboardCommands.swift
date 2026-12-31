@@ -5,6 +5,8 @@ import UIKit
 /// focus, so the screen in front answers before `RootTabs`, which answers the rest: on the
 /// day, New Block adds to the day shown; anywhere else, to today.
 @objc protocol CommandActions {
+    /// New Window, on the place shown (the iPad's).
+    @objc optional func newWindow()
     @objc optional func newTask()
     @objc optional func newBlock()
     @objc optional func newProject()
@@ -62,6 +64,7 @@ enum KeyboardCommands {
     /// What each of the core's commands asks for: its id goes with it, for the few that run many.
     static func action(_ id: String) -> Selector {
         switch id {
+        case "new-window": #selector(CommandActions.newWindow)
         case "new-task": #selector(CommandActions.newTask)
         case "new-block": #selector(CommandActions.newBlock)
         case "new-project": #selector(CommandActions.newProject)
@@ -102,10 +105,11 @@ enum KeyboardCommands {
     }
 
     /// The core's commands that are not in the menu it lists them in: Settings is the app menu's,
-    /// closing and quitting the system's, Properties the Task menu's Edit Details, moving between
+    /// closing and quitting the system's, a new window the iPad's alone, Properties the Task menu's Edit Details, moving between
     /// panes the system's Tab, and what is in two menus is in the first, since iPadOS takes a
     /// command once.
-    static let elsewhere: Set<String> = ["settings", "properties", "close-window", "quit", "next-pane", "previous-pane"]
+    static let elsewhere: Set<String> = Set(["settings", "properties", "close-window", "quit", "next-pane", "previous-pane"])
+        .union(UIApplication.shared.supportsMultipleScenes ? [] : ["new-window"])
 
     /// A menu's commands, a group for each its separators part.
     private static func groups(_ menu: String) -> [[UICommand]] {

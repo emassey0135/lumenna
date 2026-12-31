@@ -28,22 +28,30 @@ import kotlinx.coroutines.flow.update
  * The time zone is Android's own: with `TZ` unset, the core reads `persist.sys.timezone`, the
  * zone the app's own clock reads too, and follows a change as the person travels. Setting `TZ`
  * from here raced the core's threads reading it, and took effect no sooner.
+ *
+ * The app may have more than one window open (`window`): each is given a `Core` of its own, over the one
+ * store and the one app, whose screen it draws and which says what is done there.
  */
-class Core(
+class Core private constructor(
     /** Where the store lives: also what tells its notifications from another store's. */
     val directory: File,
     /** What this device says it runs, in pairing: "android", or "wearos" on a watch. */
-    val platform: String = "android",
+    val platform: String,
     /** What this device's own apps hold, where it is one that has them (`DeviceData`): not a watch. */
-    val apps: DeviceData? = null,
+    val apps: DeviceData?,
     /** What this device does for its hooks, where it has any: not a watch. */
-    val hooks: Hooks? = null,
+    val hooks: Hooks?,
+    /** The app's own, which holds what every window shares, where this is that of a window beside its first. */
+    private val first: Core?,
 ) {
-    val device: Device
+    constructor(directory: File, platform: String = "android", apps: DeviceData? = null, hooks: Hooks? = null) :
+        this(directory, platform, apps, hooks, null)
 
-    init {
+    val device: Device = first?.device ?: opened()
+
+    private fun opened(): Device {
         directory.mkdirs()
-        device = Device(directory.absolutePath)
+        val device = Device(directory.absolutePath)
         device.keepAccountsWith(KeystoreKey(File(directory, "accounts.key")))
         apps?.let {
             it.changed = device::appsChanged
@@ -53,13 +61,59 @@ class Core(
             it.device = device
             device.runHooksWith(it)
         }
+        return device
+    }
+
+    /** What every window shares: this, where it is the app's own. */
+    private val all: Core get() = first ?: this
+
+    /**
+     * The windows open beside the first, whether the first is open, and those in front: the app's own keeps
+     * them. They change on the main thread, and the first two are read from any ([say]).
+     */
+    @Volatile
+    private var beside = listOf<Core>()
+
+    @Volatile
+    private var firstOpen = false
+    private val inFront = mutableSetOf<Core>()
+
+    /** The place its window was opened to show, by its text (`routeId`), where it was opened for one. */
+    var opensOn: String? = null
+        private set
+
+    /**
+     * What a window that opens draws, on the main thread: the app's first screen while no window has it, else a
+     * screen of its own. [place] is the place it was opened to show.
+     */
+    fun window(place: String? = null): Core {
+        if (!firstOpen) {
+            firstOpen = true
+            opensOn = place
+            return this
+        }
+        return Core(directory, platform, apps, hooks, this).also {
+            it.opensOn = place
+            beside += it
+        }
+    }
+
+    /** Its window has gone: its screen with it, but the first, which is the app's as long as it runs. */
+    fun windowClosed() {
+        stopSyncing()
+        if (first == null) {
+            firstOpen = false
+        } else {
+            first.beside -= this
+            if (appOpened) app.close()
+        }
     }
 
     /**
      * The app itself over this store (`AppModel`), opened on first use, on the main thread: the
      * screens draw its view and send it what the person does.
      */
-    val app: AppModel by lazy { AppModel(this, platform).also { appOpened = true } }
+    val app: AppModel by lazy { AppModel(this, platform, first?.app).also { appOpened = true } }
     private var appOpened = false
 
     /**
@@ -67,12 +121,12 @@ class Core(
      * glance while it runs, else the device's, both worded in this device's clock.
      */
     fun glance(hours: UInt): List<dev.emassey0135.lumenna.app.GlanceEntry> =
-        if (appOpened) app.glance(hours) else device.glance(hours, Clock.locale)
+        if (all.appOpened) all.app.glance(hours) else device.glance(hours, Clock.locale)
 
     /** Whether the app is still, or not yet opened: what the tests wait on. */
-    val still: Boolean get() = !appOpened || app.still
+    val still: Boolean get() = !all.appOpened || all.app.still
 
-    private val generation = MutableStateFlow(0L)
+    private val generation: MutableStateFlow<Long> = first?.generation ?: MutableStateFlow(0L)
 
     /**
      * Moves whenever the store changed, so what follows it — reminders' alarms, the widgets, the
@@ -81,7 +135,7 @@ class Core(
      */
     val changes: StateFlow<Long> = generation.asStateFlow()
 
-    private val spoken = announcementFlow()
+    private val spoken: kotlinx.coroutines.flow.MutableSharedFlow<String> = announcementFlow()
 
     /** What to say: a change's announcement, or why something failed. The app shows each. */
     val announcements: SharedFlow<String> = spoken.asSharedFlow()
@@ -89,7 +143,7 @@ class Core(
     /** A write made outside the app — a receiver's, a test's — which the app takes in. From any thread. */
     fun changed() {
         moved()
-        if (appOpened) app.tick()
+        if (all.appOpened) all.app.tick()
     }
 
     /** The store may have moved: what follows it (reminders' alarms) looks again. From any thread. */
@@ -97,8 +151,8 @@ class Core(
         generation.update { it + 1 }
     }
 
-    private val headsThread = Executors.newSingleThreadExecutor { Thread(it, "lumenna-heads") }
-    private val heads = Heads(read = { runCatching { device.heads() }.getOrNull() }, run = headsThread::execute, moved = ::moved)
+    private val headsThread: java.util.concurrent.ExecutorService = first?.headsThread ?: Executors.newSingleThreadExecutor { Thread(it, "lumenna-heads") }
+    private val heads: Heads = first?.heads ?: Heads(read = { runCatching { device.heads() }.getOrNull() }, run = headsThread::execute, moved = ::moved)
 
     /**
      * The app left a turn: [changes] moves only if the store's heads did, which a write here or
@@ -106,9 +160,15 @@ class Core(
      */
     fun turned() = heads.look()
 
-    /** Says [text], politely, after whatever is being said now. From any thread. */
+    /**
+     * Says [text], politely, after whatever is being said now, in its own window. From any thread. What is done
+     * outside the screens (a notification's button) is the app's own to say, in another window once its first
+     * has gone.
+     */
     fun say(text: String) {
-        if (text.isNotBlank()) spoken.tryEmit(text)
+        if (text.isBlank()) return
+        val shown = if (first == null && !firstOpen) beside.lastOrNull() ?: this else this
+        shown.spoken.tryEmit(text)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -150,7 +210,7 @@ class Core(
         null
     }
 
-    private val syncThread = Executors.newSingleThreadExecutor { Thread(it, "lumenna-sync") }
+    private val syncThread: java.util.concurrent.ExecutorService = first?.syncThread ?: Executors.newSingleThreadExecutor { Thread(it, "lumenna-sync") }
 
     private var multicast: WifiManager.MulticastLock? = null
 
@@ -163,8 +223,13 @@ class Core(
      * every app's mDNS keeps working, and the discovery socket shares port 5353 — and it is let
      * go when the app leaves the front, so it costs battery only while Lumenna is open. Pairing
      * happens only while the app is in front, so it holds the lock too.
+     *
+     * The app is in front while any window of it is: two can be, side by side.
      */
-    fun startSyncing(context: Context) {
+    fun startSyncing(context: Context) = all.windowInFront(this, context)
+
+    private fun windowInFront(window: Core, context: Context) {
+        inFront += window
         if (multicast == null) {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             multicast = wifi.createMulticastLock("lumenna-sync").apply {
@@ -175,8 +240,12 @@ class Core(
         app.inFront(true)
     }
 
-    /** Stops syncing and lets go of the endpoint and the multicast lock. */
-    fun stopSyncing() {
+    /** Its window left the front: with none left there, stops syncing and lets go of the endpoint and the multicast lock. */
+    fun stopSyncing() = all.windowAway(this)
+
+    private fun windowAway(window: Core) {
+        inFront -= window
+        if (inFront.isNotEmpty()) return
         multicast?.release()
         multicast = null
         if (appOpened) app.inFront(false)

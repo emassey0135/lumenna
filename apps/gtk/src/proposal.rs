@@ -18,6 +18,7 @@ use lumenna_ffi::ShellEvent;
 
 use crate::prompts;
 use crate::window::App;
+use crate::windows::Each;
 
 /// The screen open.
 struct Screen {
@@ -43,7 +44,7 @@ struct Screen {
 }
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<Screen>>> = const { RefCell::new(None) };
+    static OPEN: Each<Screen> = const { Each::new() };
 }
 
 fn send(event: ProposalEvent) {
@@ -56,17 +57,17 @@ fn send(event: ProposalEvent) {
 /// as it comes, closes it when the app closes it.
 pub fn draw(app: &App) {
     let view = app.model.view().proposal.clone();
-    let open = OPEN.with_borrow(Clone::clone);
+    let open = OPEN.with(Each::open);
     match (view, open) {
         (None, None) => {}
         (None, Some(screen)) => {
-            OPEN.set(None);
+            OPEN.with(|all| all.set(None));
             screen.window.destroy();
         }
         (Some(view), Some(screen)) => screen.show(&view),
         (Some(view), None) => {
             let screen = build(app, &view);
-            OPEN.set(Some(Rc::clone(&screen)));
+            OPEN.with(|all| all.set(Some(Rc::clone(&screen))));
             screen.show(&view);
             screen.window.present();
         }
@@ -75,7 +76,7 @@ pub fn draw(app: &App) {
 
 /// Says `text` on the screen, if it is open: whether it was.
 pub fn say(text: &str) -> bool {
-    let Some(screen) = OPEN.with_borrow(Clone::clone) else { return false };
+    let Some(screen) = OPEN.with(Each::open) else { return false };
     if let Some(waiting) = screen.waiting.borrow_mut().as_mut() {
         waiting.push(text.to_owned());
         return true;
@@ -270,7 +271,7 @@ fn build(app: &App, view: &ProposalView) -> Rc<Screen> {
             return;
         }
         let weak = weak.clone();
-        glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
+        crate::windows::later(std::time::Duration::from_millis(1000), move || {
             let Some(screen) = weak.upgrade() else { return };
             let waiting = screen.waiting.take().unwrap_or_default();
             for text in waiting {

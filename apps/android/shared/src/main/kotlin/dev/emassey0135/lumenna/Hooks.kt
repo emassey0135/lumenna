@@ -73,7 +73,7 @@ class Hooks(private val context: Context) : HookHands {
         )
         val shown = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         if (!shown) return appWords.hooks.notificationsOff
-        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val open = Launching.app(context)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(dev.emassey0135.lumenna.shared.R.drawable.ic_reminder)
             .setContentText(text)

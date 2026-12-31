@@ -137,17 +137,21 @@ extension NSWindow {
 
 /// The app's questions asked where the person is: over Settings while it is in front, whose own
 /// actions (Erase Everything Deleted, a device's Unpair) ask there, else over the main window.
-/// Asked over the main window, Settings' questions opened behind it.
+/// Asked over the main window, Settings' questions opened behind it. Settings is the first window's:
+/// one opened beside it asks over itself alone.
 final class FrontAsker: QuestionAsking {
     private weak var main: NSWindow?
+    private let settings: Bool
     /// The sheet the app's question is asked in, while it is up.
     private weak var prompt: NSWindow?
 
-    init(main: NSWindow) {
+    init(main: NSWindow, settings: Bool) {
         self.main = main
+        self.settings = settings
     }
 
     private var window: NSWindow? {
+        guard settings else { return main }
         var key = NSApp.keyWindow
         while let parent = key?.sheetParent { key = parent }
         return key?.identifier?.rawValue == "settings" ? key : main

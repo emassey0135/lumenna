@@ -2041,7 +2041,7 @@ fn a_rows_menu_is_the_cores_and_never_offers_a_task_as_its_own_parent() {
     app.post(&["cmd:145", "select:Inbox, 2 open tasks", "context"]);
     let menu = names(app.automation.menu_items());
     app.post(&["esc"]);
-    assert_eq!(menu, ["Weight...", "New Section..."], "the Inbox's menu");
+    assert_eq!(menu, ["Weight...", "New Section...", "Open in New Window"], "the Inbox's menu");
     // Delete there says why not, in the core's words.
     app.post(&["delete"]);
     let why = lumenna_host::not_offered(lumenna_host::ActionKind::Delete, lumenna_host::Subject::Project, false);
@@ -3309,4 +3309,66 @@ fn last_nights_block_is_todays_until_it_ends_and_its_form_changes_the_day_it_sta
     });
     let changed = changed.unwrap_or_else(|| panic!("{} {:#?}", app.status(), app.front()));
     assert_eq!((changed.date, changed.changed_for_this_day), (yesterday.to_string(), true));
+}
+
+/// The window opened beside the first, once it is there with focus in it.
+fn beside(app: &App) -> HWND {
+    let window = automation::wait(Duration::from_secs(10), || {
+        let found = unsafe { FindWindowW(w!("LumennaBeside"), None) }.ok()?;
+        app.automation.focus(found).contains("TreeItem").then_some(found)
+    });
+    window.expect("a window opens beside the first, with focus in its list")
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_place_opened_in_a_window_of_its_own_goes_on_by_itself_while_a_dialog_is_open_in_the_first() {
+    let mut app = App::launch(|lumenna| {
+        lumenna.add_project("Garden", None).unwrap();
+        add(lumenna, "Weed the beds #Garden");
+        add(lumenna, "Water the roses #Garden");
+    });
+    let first = app.window;
+    app.reach("Garden");
+    app.post(&["context"]);
+    choose_from_menu(&app, "Open in New Window");
+    let second = beside(&app);
+    // The first goes elsewhere and asks something, and the second stays and is worked in.
+    app.automation.activate(first);
+    app.post(&[GO_TASKS, NEW_TASK, "text:Call Sam"]);
+    app.window = second;
+    app.automation.activate(second);
+    assert!(app.automation.dump(second, 6).iter().any(|line| line.contains("Tree 'Garden'")), "{:#?}", app.automation.dump(second, 6));
+    app.post(&["home", "space"]);
+    assert!(app.says(|said| said.contains("Weed the beds")), "{}", app.status());
+    // Tab and F6 are the window's still.
+    app.post(&["f6"]);
+    assert!(app.focus().starts_with("Edit 'Title:'"), "{}", app.focus());
+    app.window = first;
+    assert!(!app.automation.status(first).unwrap_or_default().contains("Weed the beds"), "said in its own window alone");
+    app.automation.activate(app.automation.window_titled(&lumenna_records::fields::quick_add_words(false).title).expect("quick add is still open"));
+    assert!(app.focus().contains("Call Sam"), "as it was typed: {}", app.focus());
+    app.post(&["enter"]);
+    assert!(app.says(|said| said.contains("Call Sam")), "{}", app.status());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_new_window_closes_for_good_and_exit_in_one_ends_lumenna() {
+    let mut app = App::launch(|_| {});
+    app.post(&["cmd:116"]);
+    let second = beside(&app);
+    app.window = second;
+    app.post(&["cmd:107"]);
+    let gone = automation::wait(Duration::from_secs(5), || unsafe { FindWindowW(w!("LumennaBeside"), None) }.is_err().then_some(()));
+    assert!(gone.is_some(), "closed, not hidden");
+    assert!(app.child.try_wait().unwrap().is_none(), "Lumenna still runs");
+    app.window = automation::wait(Duration::from_secs(5), || app.automation.window_titled("Today - Lumenna")).expect("the first is there");
+    app.post(&["cmd:116"]);
+    app.window = beside(&app);
+    // With a dialog open over it, which goes with it.
+    app.post(&["cmd:101", "cmd:108"]);
+    let ended = automation::wait(Duration::from_secs(10), || app.child.try_wait().unwrap());
+    // Whatever its code: a system library's own end gives one of its own (2170), with one window or two.
+    assert!(ended.is_some(), "Lumenna ended");
 }

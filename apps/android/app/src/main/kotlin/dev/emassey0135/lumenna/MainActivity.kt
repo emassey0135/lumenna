@@ -17,7 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
-    private val core get() = (application as LumennaApplication).core
+    /**
+     * What this window draws: the app's first screen, or one of its own where another window has that
+     * (`Windows`), by which every screen here is told apart from the other's.
+     */
+    internal val core by lazy { (application as LumennaApplication).core.map { it.window(Windows.place(intent)) } }
 
     /** Coming to the front and leaving it, as the watch does (`Front`). */
     private val front by lazy { core.getOrNull()?.let { Front(this, it, "android") } }
@@ -107,6 +111,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         front?.paused() ?: SyncWorker.syncOnLeaving(this)
+        if (isFinishing) close()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        close()
+        super.onDestroy()
+    }
+
+    private var closed = false
+
+    /** This window goes, and the screen it draws. Finishing, before a new one can ask for the first. */
+    private fun close() {
+        if (closed) return
+        closed = true
+        core.getOrNull()?.windowClosed()
     }
 }

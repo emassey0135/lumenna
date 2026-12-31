@@ -34,7 +34,7 @@ final class SaidBannerTests: XCTestCase {
     func testUnderTheUITestsNoBannerIsPutOnTheWindow() {
         setenv("LUMENNA_TEST_PROFILE", "unit-\(UUID().uuidString)", 1)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        XCTAssertNil(SaidBanner.install(on: window))
+        XCTAssertNil(SaidBanner.install(on: window, app: nil))
         XCTAssertFalse(window.subviews.contains { $0 is SaidBanner })
     }
 }

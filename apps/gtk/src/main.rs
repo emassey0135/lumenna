@@ -44,6 +44,7 @@ mod toolbar;
 mod tray;
 mod tree;
 mod window;
+mod windows;
 
 use std::path::Path;
 use std::sync::OnceLock;

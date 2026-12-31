@@ -1,9 +1,12 @@
 package dev.emassey0135.lumenna
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.browser.auth.AuthTabIntent
@@ -39,13 +42,15 @@ class SignInActivity : ComponentActivity() {
         }
     }
 
-    private fun core() = (application as CoreHolder).core.getOrNull()
+    /** The window that asked, or the app's first where Android closed the app meanwhile. */
+    private fun core() = asker ?: (application as CoreHolder).core.getOrNull()
 
     /** The page came back at [address], or was closed with none: back to the app. */
     private fun ended(address: String?) {
         waiting = null
         core()?.app?.send(ShellEvent.CameBack(address))
-        packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
+        val asking = getSystemService(ActivityManager::class.java).appTasks.firstOrNull { it.number == askedIn }
+        if (asking != null) asking.moveToFront() else Launching.app(this)?.let(::startActivity)
         finishAndRemoveTask()
     }
 
@@ -57,10 +62,20 @@ class SignInActivity : ComponentActivity() {
         @Volatile
         private var waiting: String? = null
 
+        /** Whose sign-in it is: the window that asked, and its task. */
+        private var asker: Core? = null
+        private var askedIn: Int? = null
+
+        @Suppress("DEPRECATION")
+        private val ActivityManager.AppTask.number: Int?
+            get() = runCatching { taskInfo?.let { if (Build.VERSION.SDK_INT >= 29) it.taskId else it.id } }.getOrNull()
+
         private fun of(address: Uri): String? = if (address.isHierarchical) address.getQueryParameter("state") else null
 
         /** Shows the page of [opening], which comes back to an address of the scheme [back], in place of any other's: whether anything here opens it. */
-        fun show(context: Context, opening: Opening, back: String): Boolean {
+        fun show(context: Context, core: Core, opening: Opening, back: String): Boolean {
+            asker = core
+            askedIn = (context as? Activity)?.taskId
             val address = opening.addresses.firstOrNull() ?: return false
             // A browser with no tabs for other apps has a window of its own, whose closing says nothing:
             // asked for a result, it would say at once that there was none.

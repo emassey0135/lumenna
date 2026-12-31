@@ -14,6 +14,13 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   did; the window follows the app's place, judged by its current view (`crux.view()`), since a
   turn made before an `Open` still names the place left. The app also takes in, once a second
   (`App::tick`), what another process wrote and a new minute.
+- **Each window has a thread of its own** (`screens.rs`), as Explorer's have, since a dialog runs a message
+  loop until it closes: one loop for all would take Tab and the shortcuts from the others, and hold a dialog
+  answered open until a later one elsewhere closed. `app()` is the thread's own window, and nothing of one
+  window (a handle, an `Rc`) goes to another's thread. What is the app's alone, the tray, notifications, the
+  shortcuts from anywhere and the minute, is the first window's (screen 0, which hides as it closes):
+  `screens::on_first` has its thread do a thing and waits. One beside it is of the class `LumennaBeside`, gone
+  with its thread as it closes, and Exit closes those first.
 - **A list's selection moves only when the app lands it** (`view.landing`, a side list's
   `*_held.landing`) or the rows were rebuilt, never for a sync or a minute; focus goes into the
   tree on landing only when it is lost. Selecting a row sends `Focus` (a side list's `Hold`), and

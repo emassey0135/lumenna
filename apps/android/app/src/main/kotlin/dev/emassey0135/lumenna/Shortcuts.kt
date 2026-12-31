@@ -86,6 +86,7 @@ enum class Command(
     GO_AHEAD("go-ahead", Place.APP),
     SETTINGS("settings", Place.APP),
     PRINT("print", Place.APP),
+    NEW_WINDOW("new-window", Place.APP),
     SYNC_NOW("sync-now", Place.APP),
     NEXT_PANE("next-pane", Place.APP),
     PREVIOUS_PANE("previous-pane", Place.APP),

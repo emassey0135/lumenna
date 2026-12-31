@@ -13,14 +13,15 @@ final class SaidBanner: UIView {
     /// audits judge contrast by what is drawn, and a banner over the navigation bar for a few
     /// seconds after every action would fail them for nothing (`SaidBannerTests` checks it).
     @discardableResult
-    static func install(on window: UIWindow) -> SaidBanner? {
+    static func install(on window: UIWindow, app: AppModel?) -> SaidBanner? {
         guard ProcessInfo.processInfo.environment["LUMENNA_TEST_PROFILE"] == nil else { return nil }
-        let banner = SaidBanner()
+        let banner = SaidBanner(app: app)
         banner.place(on: window)
         return banner
     }
 
-    init() {
+    /// Shows what `app`'s screen says; with none, all that is said.
+    init(app: AppModel? = nil) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
@@ -44,8 +45,8 @@ final class SaidBanner: UIView {
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
         ])
-        observer = NotificationCenter.default.addObserver(forName: Said.posted, object: nil, queue: .main) { [weak self] note in
-            if let text = Said.text(of: note) { self?.show(text) }
+        observer = NotificationCenter.default.addObserver(forName: Said.posted, object: nil, queue: .main) { [weak self, weak app] note in
+            if let text = Said.text(of: note, on: app) { self?.show(text) }
         }
     }
 

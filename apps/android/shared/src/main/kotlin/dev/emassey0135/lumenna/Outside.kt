@@ -14,7 +14,7 @@ import dev.emassey0135.lumenna.app.ShellEvent
 object Outside {
     /** Opens [opening], or says why not where nothing here opens any of its addresses. */
     fun open(context: Context, core: Core, opening: dev.emassey0135.lumenna.app.Opening) {
-        val opened = opening.back?.let { SignInActivity.show(context, opening, it) } ?: opening.addresses.any { view(context, it) }
+        val opened = opening.back?.let { SignInActivity.show(context, core, opening, it) } ?: opening.addresses.any { view(context, it) }
         if (opened) return
         core.say(opening.unopened)
         // Nothing is left to wait for.

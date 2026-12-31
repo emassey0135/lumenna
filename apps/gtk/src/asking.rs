@@ -11,7 +11,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk::glib;
 use gtk::prelude::*;
 use lumenna_app::Asking;
 use lumenna_ffi::ShellEvent;
@@ -20,28 +19,29 @@ use lumenna_records::{Answer, Question};
 use crate::prompts;
 use crate::window::{App, spawn};
 
-thread_local! {
+/// Where one window's question stands.
+#[derive(Default)]
+pub struct Asked {
     /// Whether a question is being asked and not yet answered.
-    static ASKING: Cell<bool> = const { Cell::new(false) };
+    asking: Cell<bool>,
     /// Whether a look waits for the app to be still.
-    static WAITING: Cell<bool> = const { Cell::new(false) };
-    /// The number of the question last answered here, or left.
-    static ANSWERED: Cell<u32> = const { Cell::new(0) };
+    waiting: Cell<bool>,
+    /// The number of the question last answered there, or left.
+    answered: Cell<u32>,
 }
 
 /// Asks what the app has open, unless something is being asked already.
 pub fn update(app: &Rc<App>) {
-    if ASKING.get() {
+    if app.asked.asking.get() {
         return;
     }
     let Some(number) = app.model.view().asking.as_ref().map(|asking| asking.number) else { return };
-    if number == ANSWERED.get() && !app.model.is_still() {
-        if !WAITING.replace(true) {
-            glib::timeout_add_local_once(std::time::Duration::from_millis(50), || {
-                WAITING.set(false);
-                if let Some(app) = crate::window::app() {
-                    update(&app);
-                }
+    if number == app.asked.answered.get() && !app.model.is_still() {
+        if !app.asked.waiting.replace(true) {
+            let app = Rc::clone(app);
+            crate::windows::later(std::time::Duration::from_millis(50), move || {
+                app.asked.waiting.set(false);
+                update(&app);
             });
         }
         return;
@@ -49,7 +49,7 @@ pub fn update(app: &Rc<App>) {
     let (view, lines) = app.model.current();
     let Some(open) = view.asking else { return };
     // Answered and still open, with the store done: asked again only if it was refused.
-    if open.number == ANSWERED.get() && open.refusal.is_none() {
+    if open.number == app.asked.answered.get() && open.refusal.is_none() {
         return;
     }
     ask(app, open, lines.choices.into_iter().map(|line| line.text).collect());
@@ -144,7 +144,7 @@ fn ask(app: &Rc<App>, open: Asking, worded: Vec<String>) {
 
 /// Runs a dialog, marked as asking until it is answered.
 fn asking(app: &Rc<App>, run: impl AsyncFnOnce(Rc<App>) + 'static) {
-    ASKING.set(true);
+    app.asked.asking.set(true);
     let app = Rc::clone(app);
     spawn(async move { run(app).await });
 }
@@ -153,8 +153,8 @@ fn asking(app: &Rc<App>, run: impl AsyncFnOnce(Rc<App>) + 'static) {
 /// since, going where a launch from outside sent it, takes no answer: the question it has open
 /// now, if any, is asked instead.
 fn answer(app: &Rc<App>, number: u32, given: Option<Answer>) {
-    ASKING.set(false);
-    ANSWERED.set(number);
+    app.asked.asking.set(false);
+    app.asked.answered.set(number);
     if app.model.current().0.asking.is_none_or(|open| open.number != number) {
         return update(app);
     }

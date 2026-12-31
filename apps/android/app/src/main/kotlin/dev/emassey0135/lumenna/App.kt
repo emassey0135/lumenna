@@ -273,8 +273,18 @@ fun LumennaApp(
     val shownView by core.app.view.collectAsState()
     val sidebar = shownView?.sidebar.orEmpty()
     val tabs = remember(sidebar) { arrangement(sidebar).tabs }
-    var tabKey by rememberSaveable { mutableStateOf(TODAY.key()) }
-    val stacks = rememberSaveable(saver = remember(core) { stacksSaver(core.app) }) { mutableMapOf() }
+    // The place its window was opened to show, a tab of its own or inside Browse; else today.
+    val opens = remember(core) { core.opensOn?.let(core.app::placeOf) }
+    val opensIn = opens?.let { place -> TabKind.Place(place).takeIf { kind -> tabs.any { it.kind == kind } } ?: TabKind.Browse }
+    var tabKey by rememberSaveable { mutableStateOf((opensIn ?: TODAY).key()) }
+    val stacks = rememberSaveable(saver = remember(core) { stacksSaver(core.app) }) {
+        mutableMapOf<String, SnapshotStateList<Screen>>().apply {
+            if (opens == null) return@apply
+            val screen = Destination.At(opens).screen()
+            this[WIDE] = mutableStateListOf(screen)
+            if (opensIn == TabKind.Browse) this[TabKind.Browse.key()] = mutableStateListOf(Screen.Browse, screen)
+        }
+    }
     fun stackOf(kind: TabKind) = stacks.getOrPut(kind.key()) { mutableStateListOf(kind.root()) }
     // A wide window's: the place the sidebar chose, and what was opened from it.
     val placeStack = remember(stacks) { stacks.getOrPut(WIDE) { mutableStateListOf(Screen.Day()) } }
@@ -491,6 +501,7 @@ fun LumennaApp(
             )) {
                 androidx.compose.runtime.key(command) { Offer(command) { command.id?.let { core.app.send(ShellEvent.Key(it)) } } }
             }
+            rememberNewWindow()?.let { open -> Offer(Command.NEW_WINDOW) { open(core.app.view.value?.place ?: Place.Today) } }
             Offer(Command.SETTINGS) { go(TabKind.Settings) }
             Offer(Command.SYNC_NOW) { core.app.syncNow() }
 

@@ -25,6 +25,7 @@ use lumenna_records::{ExportFormat, Setting, SettingKind};
 use crate::prompts;
 use crate::tree::{Item, Landing, Tree};
 use crate::window::{App, spawn};
+use crate::windows::Each;
 
 /// Each setting's and page button's mnemonic, by key or id: the one thing about them that is
 /// this app's. One missing here, or whose letter its page has used, takes the first letter of
@@ -157,14 +158,14 @@ struct Window {
 type Offers = (Vec<String>, Vec<Offered>, String);
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) };
+    static OPEN: Each<Window> = const { Each::new() };
     /// Where each export the app is making goes, by its format, named by its file's extension:
     /// kept though Settings closes before it is made, or another is asked for.
     static SAVING: RefCell<Vec<(&'static str, PathBuf)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn open() -> Option<Rc<Window>> {
-    OPEN.with_borrow(Clone::clone)
+    OPEN.with(Each::open)
 }
 
 fn send(event: ShellEvent) {
@@ -197,6 +198,13 @@ fn destination(saving: &mut Vec<(&'static str, PathBuf)>, name: &str) -> Option<
 /// Where the person said the file called `name` goes, an export they asked for here.
 pub fn destination_of(name: &str) -> Option<PathBuf> {
     SAVING.with_borrow_mut(|saving| destination(saving, name))
+}
+
+/// Closes Settings, if it is open, as its window goes.
+pub fn close() {
+    if let Some(open) = open() {
+        open.window.close();
+    }
 }
 
 /// Opens Settings on the page the core calls `page` (`SettingsPage::id`).
@@ -308,7 +316,7 @@ pub fn show(app: &Rc<App>, page: &str) {
     }
     window.add_controller(keys);
     window.connect_close_request(|_| {
-        OPEN.set(None);
+        OPEN.with(|all| all.set(None));
         send(ShellEvent::Settings(SettingsEvent::Close));
         glib::Propagation::Proceed
     });
@@ -325,7 +333,7 @@ pub fn show(app: &Rc<App>, page: &str) {
         devices: devices.unwrap_or_else(|| Rc::new(DevicesPage::empty())),
         offers,
     });
-    OPEN.set(Some(open));
+    OPEN.with(|all| all.set(Some(open)));
     if page == "devices" {
         app.model.send(ShellEvent::Devices(DevicesEvent::Show));
     }

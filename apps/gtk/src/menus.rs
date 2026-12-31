@@ -38,6 +38,7 @@ const MNEMONICS: &[(&str, char)] = &[
     ("print", 'P'),
     ("properties", 'o'),
     ("settings", 't'),
+    ("new-window", 'w'),
     ("close-window", 'C'),
     ("quit", 'Q'),
     ("undo", 'U'),

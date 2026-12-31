@@ -8,7 +8,7 @@
 //! field the form does not show now (Until while nothing repeats, Starts at while it is all day) is
 //! hidden, not removed.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -21,6 +21,7 @@ use lumenna_records::FieldKind;
 use crate::fields::{Control, Filling};
 use crate::prompts;
 use crate::window::App;
+use crate::windows::Each;
 
 /// Each field's mnemonic, none used twice by fields shown together nor by the Save button: how long
 /// it lasts in minutes and in days are never both shown, nor are the time to get there and the time
@@ -79,18 +80,18 @@ struct Open {
 }
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<Open>>> = const { RefCell::new(None) };
+    static OPEN: Each<Open> = const { Each::new() };
 }
 
 /// Draws the form the app has open: opens its window when it opens, refills it as the app
 /// changes it, closes it when the app closes it. Returns whether it left the field being typed in
 /// as it was, to be written once the app is `still`.
 pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
-    let open = OPEN.with_borrow(Clone::clone);
+    let open = OPEN.with(Each::open);
     match (&view.block_form, open) {
         (None, None) => false,
         (None, Some(open)) => {
-            OPEN.set(None);
+            OPEN.with(|all| all.set(None));
             open.window.destroy();
             false
         }
@@ -109,7 +110,7 @@ pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
             if let Some(before) = &before {
                 before.window.destroy();
             }
-            OPEN.set(Some(open));
+            OPEN.with(|all| all.set(Some(open)));
             held
         }
     }

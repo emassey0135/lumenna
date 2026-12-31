@@ -54,6 +54,8 @@ class AppListViewController: UIViewController {
     }
     /// What tapping does.
     func open(_ item: AppItem) {}
+    /// What opens the item in a window of its own, last in its menu, where it can be.
+    func opensWindow(_ item: AppItem) -> (() -> Void)? { nil }
     /// What the add button does; `nil` hides it.
     var addTitle: String? { nil }
     func add() {}
@@ -72,7 +74,8 @@ class AppListViewController: UIViewController {
         let screen = AppListScreen(
             state: state, sidebar: isSidebar,
             actions: { [weak self] item in self?.rowActions(for: item) ?? AppRowActions(actions: [], run: { _ in }) },
-            open: { [weak self] item in self?.open(item) }
+            open: { [weak self] item in self?.open(item) },
+            window: { [weak self] item in self?.opensWindow(item) }
         )
         let host = UIHostingController(rootView: screen)
         addChild(host)
@@ -183,6 +186,7 @@ struct AppListScreen: View {
     let sidebar: Bool
     let actions: (AppItem) -> AppRowActions<LumennaApp.Offered>
     let open: (AppItem) -> Void
+    var window: (AppItem) -> (() -> Void)? = { _ in nil }
     @AccessibilityFocusState private var spoken: String?
 
     var body: some View {
@@ -274,10 +278,15 @@ struct AppListScreen: View {
             ForEach(split.others, id: \.self) { action in
                 Button(action.title) { split.run(action) }
             }
+            if let window = window(item) { Button(Wording.openInNewWindow, action: window) }
         }
         .contextMenu {
             ForEach(split.actions, id: \.self) { action in
                 Button(action.title, role: action.destructive ? .destructive : nil) { split.run(action) }
+            }
+            if let window = window(item) {
+                Divider()
+                Button(Wording.openInNewWindow, systemImage: "macwindow.badge.plus", action: window)
             }
         }
     }

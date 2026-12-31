@@ -62,6 +62,7 @@ fun PlaceRows(
     extra: List<Triple<String, String, () -> Unit>> = emptyList(),
 ) {
     val shown = rows.filter { !it.hidden }
+    val newWindow = rememberNewWindow()
     val state = rememberLazyListState()
     val keys = shown.map { it.key } + extra.map { it.first }
     val focus = rememberSideLanding(core, Side.SIDEBAR, keys, state)
@@ -76,7 +77,10 @@ fun PlaceRows(
                     .joinToString(", "),
                 index = index,
                 depth = row.depth,
-                actions = core.app.rowActions(row.key, row.entry.offered, side = Side.SIDEBAR),
+                // A place opens in a window of its own besides, where there is room for one.
+                actions = core.app.rowActions(row.key, row.entry.offered, side = Side.SIDEBAR) + listOfNotNull(
+                    (row.entry.kind as? SidebarKind.Place)?.field0?.let { place -> newWindow?.let { RowAction(appWords.openInNewWindow) { it(place) } } },
+                ),
                 keys = core.app.rowKeys(row.key, Side.SIDEBAR),
                 // In hand, as focus on it leaves it in the desktop apps' sidebars.
                 open = open(row)?.let { opening ->

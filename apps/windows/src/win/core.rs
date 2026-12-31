@@ -23,8 +23,12 @@ impl Poster {
         Self(hwnd.0 as isize)
     }
 
+    pub fn window(self) -> HWND {
+        HWND(self.0 as _)
+    }
+
     fn post(self, message: u32, lparam: isize) -> bool {
-        unsafe { PostMessageW(Some(HWND(self.0 as _)), message, WPARAM(0), LPARAM(lparam)).is_ok() }
+        unsafe { PostMessageW(Some(self.window()), message, WPARAM(0), LPARAM(lparam)).is_ok() }
     }
 
     /// Asks the window to say something.

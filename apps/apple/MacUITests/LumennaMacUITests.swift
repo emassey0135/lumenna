@@ -780,6 +780,43 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(sidebarRow("Work").waitForNonExistence(timeout: 5))
     }
 
+    // MARK: - More than one window
+
+    /// The windows Lumenna has open, whichever screen each draws.
+    private var windows: XCUIElementQuery { app.windows.matching(identifier: "main") }
+
+    /// The window showing the list named `list`.
+    private func window(showing list: String) -> XCUIElement {
+        windows.containing(NSPredicate(format: "elementType == %d AND label == %@", XCUIElement.ElementType.outline.rawValue, list)).firstMatch
+    }
+
+    func testAPlaceOpensInAWindowOfItsOwnWhichGoesOnByItselfAndClosesForGood() {
+        place("Tasks")
+        addTask("buy milk")
+        place("Today")
+        menu(sidebarRow("Inbox"), "Open in New Window")
+        let inbox = window(showing: "Inbox")
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(windows.count, 2)
+        XCTAssertTrue(window(showing: "The Day").exists, "the first stays where it was")
+        // In front, it is the one a key reaches.
+        let row = inbox.outlines["Inbox"].staticTexts["buy milk"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.click()
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "done there")
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(window(showing: "Tasks").waitForExistence(timeout: 5), "a command goes to the one in front")
+        XCTAssertTrue(window(showing: "The Day").exists, "and to it alone")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(window(showing: "Tasks").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(windows.count, 1)
+        // The first answers again, and opens another on what it shows.
+        app.typeKey("n", modifierFlags: [.command, .option])
+        let second = expectation(for: NSPredicate { [windows] _, _ in windows.count == 2 }, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed, app.debugDescription)
+    }
+
     func testALabelIsMadeColouredAndMergedIntoAnother() throws {
         menu(sidebarRow("Labels"), "New Label…")
         answer("calls", with: "Add")

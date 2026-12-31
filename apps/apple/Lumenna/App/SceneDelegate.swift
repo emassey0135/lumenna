@@ -1,9 +1,16 @@
 import LumennaApp
 import UIKit
 
+/// A window: the iPhone's one, or one of the iPad's, each drawing a screen of its own over the one store
+/// (`Core.another`). The app's first screen goes to whichever window finds it free, since iPadOS lets go of
+/// any of them, the first too, and brings each back on the place it was left on (`WindowPlace`).
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var core: Core?
+    /// The window drawing the app's first screen.
+    private static weak var onFirst: SceneDelegate?
+    /// The window last in front, which what is asked for from outside any one of them goes to.
+    private static weak var latest: SceneDelegate?
 
     func scene(
         _ scene: UIScene,
@@ -14,11 +21,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: scene)
         window.tintColor = .lumennaTint
         switch AppDelegate.core {
-        case let .success(core):
+        case let .success(app):
+            let place = WindowPlace.place(connectionOptions.userActivities.first ?? session.stateRestorationActivity, app) ?? .today
+            let core: Core
+            if Self.onFirst == nil {
+                Self.onFirst = self
+                core = app
+            } else {
+                core = app.another(on: place)
+            }
             self.core = core
+            core.app.scene = scene
             // The iPad's sidebar, as on the Mac; the iPhone's tabs.
             window.rootViewController = UIDevice.current.userInterfaceIdiom == .pad
-                ? IPadRoot(core: core) : RootTabs(core: core)
+                ? IPadRoot(core: core, place: place) : RootTabs(core: core)
         case let .failure(error):
             // Nothing works without the store, so say why plainly rather than showing an
             // empty list that looks like there is nothing to do.
@@ -29,7 +45,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         window.makeKeyAndVisible()
         // What the app says, shown for a moment, for a person who reads rather than listens.
-        SaidBanner.install(on: window)
+        SaidBanner.install(on: window, app: core?.app)
         // The app icon's quick actions: the core's launches.
         UIApplication.shared.shortcutItems = QuickActions.items
         // Launched by one of them.
@@ -40,10 +56,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let links = connectionOptions.urlContexts.map(\.url)
         DispatchQueue.main.async { [weak self] in links.forEach { self?.open($0) } }
         // A control's launch (`NewTaskControlIntent`), a reminder chosen, and any that came before the window did.
-        DispatchQueue.main.async { [weak self] in
-            Launches.shared.handle { self?.launch($0) }
-        }
+        Self.latest = self
+        DispatchQueue.main.async { [weak self] in self?.takeLaunches() }
         core?.backUpIfDue(presentingFrom: window.rootViewController)
+    }
+
+    /// What is asked for from outside, and what was before there was a window, is this one's to show.
+    private func takeLaunches() {
+        guard Self.latest === self else { return }
+        Launches.shared.handle { [weak self] in self?.launch($0) }
     }
 
     /// A widget tapped, or another app's link opened, while the app was running.
@@ -53,7 +74,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// What a link into Lumenna, or a file opened with it, asks (`LaunchURL`).
     private func open(_ url: URL) {
-        if let launch = LaunchURL.launch(in: url, refused: { window?.rootViewController?.showFailure($0) }) { Launches.shared.ask(launch) }
+        if let launch = LaunchURL.launch(in: url, refused: { window?.rootViewController?.showFailure($0) }) { self.launch(launch) }
     }
 
     /// Launch `launch`, which the app does, then the screen showing the place it left, once it is
@@ -93,18 +114,72 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        Self.latest = self
+        takeLaunches()
         // The app keeps this device in sync while it is in front.
         core?.app.inFront(true)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
-        // A launch asked for from now on waits for the next scene, not this one's window.
-        Launches.shared.letGo()
+        // A launch asked for from now on waits for the next window, or goes to one still here.
+        if Self.latest === self {
+            Launches.shared.letGo()
+            Self.latest = Self.windows.first { $0 !== self }
+            Self.latest?.takeLaunches()
+        }
+        if Self.onFirst === self { Self.onFirst = nil }
+        window?.rootViewController = nil
+        window = nil
+        core?.app.close()
+        core = nil
+    }
+
+    /// Every window there is.
+    private static var windows: [SceneDelegate] {
+        UIApplication.shared.connectedScenes.compactMap { $0.delegate as? SceneDelegate }
+    }
+
+    /// The place it shows, which iPadOS keeps for when it brings the window back.
+    func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
+        guard scene.session.role == .windowApplication, UIApplication.shared.supportsMultipleScenes else { return nil }
+        return core?.app.view.place.map(WindowPlace.activity)
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
-        // One last round before stopping, so what was just edited is sent now.
-        if let core { BackgroundSync.leaving(core) }
+        // One last round before stopping, so what was just edited is sent now; not while another
+        // window is still in front.
+        guard !UIApplication.shared.connectedScenes.contains(where: { $0 !== scene && [.foregroundActive, .foregroundInactive].contains($0.activationState) }) else { return }
+        if case let .success(core) = AppDelegate.core { BackgroundSync.leaving(core) }
+    }
+}
+
+/// A window's place as iPadOS keeps it, and hands it to a new window: the core's text of it (`routeId`),
+/// which opens nothing once its project or label has gone.
+enum WindowPlace {
+    private static let type = (Bundle.main.bundleIdentifier ?? "") + ".place"
+    private static let key = "place"
+
+    static func activity(_ place: LumennaApp.Place) -> NSUserActivity {
+        let activity = NSUserActivity(activityType: type)
+        activity.userInfo = [key: LumennaApp.routeId(route: .place(place))]
+        // On this device alone.
+        activity.isEligibleForHandoff = false
+        return activity
+    }
+
+    static func place(_ activity: NSUserActivity?, _ core: Core) -> LumennaApp.Place? {
+        guard let activity, activity.activityType == type, let kept = activity.userInfo?[key] as? String,
+              case let .place(place)? = core.app.reopened(kept) else { return nil }
+        return place
+    }
+
+    /// A window on `place`, beside the one `screen` is in.
+    static func open(_ place: LumennaApp.Place, from screen: UIViewController?) {
+        let options = UIWindowScene.ActivationRequestOptions()
+        options.requestingScene = screen?.view.window?.windowScene
+        UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(role: .windowApplication, userActivity: activity(place), options: options)) {
+            Announcer.say($0.localizedDescription)
+        }
     }
 }
 

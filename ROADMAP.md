@@ -106,15 +106,6 @@ two-way sync to a calendar they chose.
     `com.apple.shortcuts.run`. App Review may ask what that is for.
   - **A Flatpak** starts one only with leave to talk to `org.freedesktop.Flatpak`, which is leave to do anything,
     and Flathub asks for a reason: so its hooks run no programs, and the daemon's do.
-- **More than one window**, each with a place of its own: the Crux app already holds screens
-  (`Event::On(screen, event)`, `Views::screen`, `App::send_on`, `close_screen`), each with its own
-  place, row in hand, folding, filter and question, and Emacs uses a screen per buffer; every
-  native shell still uses screen 0 alone. A New Window command on the Mac, Windows and GTK; the
-  iPad's and the Mac's scenes (and a place opened in a new window from its context menu);
-  Android's multi-window and a phone's split screen where it allows. Not the web client: one tab
-  owns the store (a Web Lock), so a second tab is a Crux app of its own with no store to show.
-  What a screen announces goes to its own window's live region; what the device holds alike (the
-  store, the clock, reminders) is already shared between screens.
 - **MCP Apps** (the extension, official since January 2026; Claude and ChatGPT draw them): the
   whole app inside the assistant's conversation, so a person who asked for today sees the day
   and acts on it there. Decided:

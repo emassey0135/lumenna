@@ -20,6 +20,7 @@ use lumenna_records::PairingWords;
 
 use crate::prompts;
 use crate::window::{App, spawn};
+use crate::windows::Each;
 
 fn send(event: PairEvent) {
     if let Some(app) = crate::window::app() {
@@ -57,12 +58,12 @@ struct Dialog {
 }
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<Dialog>>> = const { RefCell::new(None) };
+    static OPEN: Each<Dialog> = const { Each::new() };
 }
 
 /// Says `text` on the dialog's status line, if it is open: whether it was.
 pub fn say(text: &str) -> bool {
-    let Some(dialog) = OPEN.with_borrow(Clone::clone) else { return false };
+    let Some(dialog) = OPEN.with(Each::open) else { return false };
     // The need for a code is told in an alert of its own.
     if text == dialog.words.need_code {
         return true;
@@ -74,18 +75,18 @@ pub fn say(text: &str) -> bool {
 
 /// Draws the pairing screen the app has open, over `parent`.
 pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: &PairingWords, parent: &gtk::Window) {
-    let open = OPEN.with_borrow(Clone::clone);
+    let open = OPEN.with(Each::open);
     match (view, open) {
         (None, None) => {}
         (None, Some(dialog)) => {
-            OPEN.set(None);
+            OPEN.with(|all| all.set(None));
             dialog.take_back();
             dialog.window.destroy();
         }
         (Some(view), open) => {
             let dialog = open.unwrap_or_else(|| {
                 let dialog = build(parent, words.clone());
-                OPEN.set(Some(Rc::clone(&dialog)));
+                OPEN.with(|all| all.set(Some(Rc::clone(&dialog))));
                 dialog.window.present();
                 prompts::focus_on(dialog.first());
                 dialog

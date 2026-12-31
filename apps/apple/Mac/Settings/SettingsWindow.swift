@@ -19,7 +19,7 @@ final class SettingsWindowController: NSWindowController {
             let controller: NSViewController = switch page.id {
             case "general": HostedForm(page.title, rootView: GeneralSettings(model: model))
             // With a status line of its own: what the app says of a device, a refusal included.
-            case "devices": StatusLineController(content: DevicesViewController(core: core))
+            case "devices": StatusLineController(content: DevicesViewController(core: core), app: core.app)
             default: HostedForm(page.title, rootView: SettingsPageForm(model: model, id: page.id))
             }
             // The window takes its size from the page shown. With none, it kept the tab view

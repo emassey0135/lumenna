@@ -44,8 +44,7 @@ final class SignInPage: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let front = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let front = UIWindowScene.asking
         return front?.keyWindow ?? front?.windows.first ?? ASPresentationAnchor()
     }
 }

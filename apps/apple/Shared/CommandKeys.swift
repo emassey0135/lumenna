@@ -15,6 +15,8 @@ struct CommandKey {
         "print": .init(key: "p"),
         "sync-now": .init(key: "r", shift: true),
         "settings": .init(key: ","),
+        // As Mail's New Viewer Window, Command-N being New Task.
+        "new-window": .init(key: "n", option: true),
         "close-window": .init(key: "w"),
         "undo": .init(key: "z"),
         "redo": .init(key: "z", shift: true),

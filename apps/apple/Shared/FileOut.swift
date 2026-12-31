@@ -8,6 +8,16 @@ import AppKit
 import UIKit
 #endif
 
+#if os(iOS)
+extension UIWindowScene {
+    /// The window what the app hands over goes over: the one whose screen it is for, else the one in front.
+    static var asking: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0 === AppModel.asking } ?? scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    }
+}
+#endif
+
 /// A file the app made that no screen asked for by itself (`AppModel.file`), taken where it is for: an
 /// event for somebody else to the system's own share sheet, or the Mac's share menu, by the file it is,
 /// since every app that takes a calendar file takes it so; a page to the system's print dialog; and a
@@ -65,8 +75,7 @@ enum FileOut {
     #else
     /// What is in front, to put a sheet over.
     fileprivate static var front: UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scene = UIWindowScene.asking
         var front = scene?.windows.first { $0.isKeyWindow }?.rootViewController
         while let next = front?.presentedViewController, !next.isBeingDismissed { front = next }
         return front

@@ -50,6 +50,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lumenna">
+        <!-- More than one window, each a MainActivity of its own (Windows), which Android's own way to
+             open another then offers. -->
+        <property
+            android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
+            android:value="true" />
         <!-- Not made again as the phone turns or a window is resized: the screens lay themselves
              out again, and quick add's line, a block being written and the screen gone to stay. -->
         <activity
@@ -61,7 +66,6 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|fontScale|density|locale|layoutDirection|fontWeightAdjustment|colorMode"
             android:exported="true"
-            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

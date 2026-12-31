@@ -43,7 +43,7 @@ use windows::core::HSTRING;
 use super::app::{self, App};
 use super::core::{Poster, WM_EVENT};
 use super::dialog::{self, Class, Dialog, Template};
-use super::{a11y, actions, controls, dark, package, pairing, picker, prompts, scroll, shortcuts, system};
+use super::{a11y, actions, controls, dark, package, pairing, picker, prompts, screens, scroll, shortcuts, system};
 use crate::devices;
 use crate::speech;
 
@@ -579,28 +579,30 @@ impl Page {
         }
     }
 
-    fn change_shortcut(&self, app: &App, page: HWND, kind: HotKind) {
+    fn change_shortcut(&self, page: HWND, kind: HotKind) {
         // While the keys are chosen, pressing the current ones must reach the field, not
         // summon the window.
-        shortcuts::unregister_all(app.main);
+        // The shortcuts are the first window's, whichever this is over.
+        screens::on_first(|first| shortcuts::unregister_all(first.main));
         let recorder = Recorder { kind, chosen: RefCell::new(None) };
         dialog::run(Some(sheet(page)), &recorder);
         let chosen = recorder.chosen.into_inner();
-        shortcuts::register_all(app.main);
+        screens::on_first(|first| shortcuts::register_all(first.main));
         if let Some(keys) = chosen {
-            match shortcuts::change(app.main, kind, Some(keys)) {
-                Ok(said) => say(page, &said),
-                Err(why) => prompts::fail(sheet(page), &why),
-            }
-            self.show_shortcuts(page);
+            self.set_shortcut(page, kind, Some(keys));
         }
     }
 
-    fn toggle_shortcut(&self, app: &App, page: HWND, kind: HotKind) {
+    fn toggle_shortcut(&self, page: HWND, kind: HotKind) {
         let to = if shortcuts::current(kind).is_some() { None } else { Some(kind.standard()) };
-        match shortcuts::change(app.main, kind, to) {
-            Ok(said) => say(page, &said),
-            Err(why) => prompts::fail(sheet(page), &why),
+        self.set_shortcut(page, kind, to);
+    }
+
+    fn set_shortcut(&self, page: HWND, kind: HotKind, to: Option<HotKeys>) {
+        match screens::on_first(move |first| shortcuts::change(first.main, kind, to)) {
+            Some(Ok(said)) => say(page, &said),
+            Some(Err(why)) => prompts::fail(sheet(page), &why),
+            None => {}
         }
         self.show_shortcuts(page);
     }
@@ -893,9 +895,9 @@ impl Dialog for Page {
             } else if id == UNPAIR {
                 self.press_on_device(page, "delete");
             } else if (CHANGE..CHANGE + 2).contains(&id) {
-                self.change_shortcut(app, page, HotKind::ALL[usize::from(id - CHANGE)]);
+                self.change_shortcut(page, HotKind::ALL[usize::from(id - CHANGE)]);
             } else if (TOGGLE..TOGGLE + 2).contains(&id) {
-                self.toggle_shortcut(app, page, HotKind::ALL[usize::from(id - TOGGLE)]);
+                self.toggle_shortcut(page, HotKind::ALL[usize::from(id - TOGGLE)]);
             } else if let Some(export) = export {
                 // The app makes the export, which is then saved where the person chooses.
                 let format: ExportFormat = export.format;

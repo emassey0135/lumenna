@@ -18,6 +18,7 @@ use lumenna_ffi::ShellEvent;
 
 use crate::prompts;
 use crate::window::App;
+use crate::windows::Each;
 
 struct Dialog {
     window: gtk::Window,
@@ -33,7 +34,7 @@ struct Dialog {
 }
 
 thread_local! {
-    static OPEN: RefCell<Option<Rc<Dialog>>> = const { RefCell::new(None) };
+    static OPEN: Each<Dialog> = const { Each::new() };
     /// Whether the next line opened stands on its own, from anywhere, starting empty.
     static ANYWHERE: Cell<bool> = const { Cell::new(false) };
 }
@@ -48,7 +49,7 @@ fn send(event: ShellEvent) {
 /// shown adds, so a task added while looking at a project lands in it; from anywhere it starts
 /// empty, and stands on its own unless the window is up.
 pub fn open(app: &App, from_anywhere: bool) {
-    if let Some(dialog) = OPEN.with_borrow(Clone::clone) {
+    if let Some(dialog) = OPEN.with(Each::open) {
         dialog.window.present();
         return;
     }
@@ -63,18 +64,18 @@ pub fn open(app: &App, from_anywhere: bool) {
 /// closes it — on adding, or on giving up. `still` says the app has caught up with the typing:
 /// until then the line being typed in is left as it is, and this returns whether it differs.
 pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
-    let open = OPEN.with_borrow(Clone::clone);
+    let open = OPEN.with(Each::open);
     match (view.line.clone(), open) {
         (None, None) => false,
         (None, Some(dialog)) => {
-            OPEN.set(None);
+            OPEN.with(|all| all.set(None));
             dialog.window.destroy();
             false
         }
         (Some(line), open) => {
             let dialog = open.unwrap_or_else(|| {
                 let dialog = build(app, view.refusals);
-                OPEN.set(Some(Rc::clone(&dialog)));
+                OPEN.with(|all| all.set(Some(Rc::clone(&dialog))));
                 dialog
             });
             dialog.show(&line, view.add_refused.as_deref(), view.refusals, still)
@@ -85,7 +86,7 @@ pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
 /// Whether `text` is what the line open was refused for: told in an alert of its own, so not
 /// said again.
 pub fn say(text: &str) -> bool {
-    OPEN.with_borrow(Clone::clone).is_some_and(|dialog| dialog.refused.borrow().as_deref() == Some(text))
+    OPEN.with(Each::open).is_some_and(|dialog| dialog.refused.borrow().as_deref() == Some(text))
 }
 
 impl Dialog {

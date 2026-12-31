@@ -153,6 +153,15 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(app.alerts["Rename calls"].waitForExistence(timeout: 5))
     }
 
+    /// Beside the first, or over it, as this iPad is set to show an app's windows.
+    func testAPlaceOpensInAWindowOfItsOwn() {
+        place("Inbox").press(forDuration: 1.5)
+        let opens = app.buttons["Open in New Window"].firstMatch
+        XCTAssertTrue(opens.waitForExistence(timeout: 5), app.debugDescription)
+        opens.tap()
+        XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testSettingsOpensItsPagesBesideItsList() {
         place("Settings").tap()
         app.cells.containing(NSPredicate(format: "label CONTAINS 'Planning'")).firstMatch.tap()

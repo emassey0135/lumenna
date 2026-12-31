@@ -7,6 +7,7 @@
 //! order (`window::take`): drawn, then said.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gtk::glib;
@@ -17,12 +18,17 @@ use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::LumennaError;
 use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::maps::Maps;
+use lumenna_records::places::Place;
 
-/// The app over this device's store, and what it last left to draw.
+/// One screen of the app over this device's store, and what it last left to draw there.
 pub struct Model {
     /// The store, for what runs without the screens: reminders, backups.
     pub device: Arc<Device>,
-    app: App,
+    app: Rc<App>,
+    /// Which of the app's screens this is: 0, the first window's, or one opened beside it.
+    pub screen: u32,
+    /// Whether its window has closed: an event sent after that would open its screen again.
+    closed: Cell<bool>,
     view: RefCell<ViewModel>,
     lines: RefCell<Lines>,
     seq: Cell<u32>,
@@ -53,12 +59,35 @@ impl Model {
         // Opening at sign-in, in the background, and whether it does: the app's setting to offer.
         app.send(autostart.offered());
         app.send(ShellEvent::PlanFrom(crate::clock::pinned_now()));
-        Ok(Self { device, app, view: RefCell::new(view), lines: RefCell::new(lines), seq: Cell::new(0) })
+        Ok(Self { device, app: Rc::new(app), screen: 0, closed: Cell::new(false), view: RefCell::new(view), lines: RefCell::new(lines), seq: Cell::new(0) })
+    }
+
+    /// Another screen of the same app, for a window beside this one, on `place`.
+    pub fn beside(&self, place: &Place) -> Self {
+        thread_local! {
+            /// The screens made so far: a number is never used again, so a turn still on its way for a
+            /// window that closed is drawn by none.
+            static MADE: Cell<u32> = const { Cell::new(0) };
+        }
+        let screen = MADE.get() + 1;
+        MADE.set(screen);
+        // A screen opens with the first event on it.
+        self.app.send_on(screen, ShellEvent::Open(place.clone()));
+        let (view, lines) = (self.app.view_on(screen), self.app.lines_on(screen));
+        Self { device: Arc::clone(&self.device), app: Rc::clone(&self.app), screen, closed: Cell::new(false), view: RefCell::new(view), lines: RefCell::new(lines), seq: Cell::new(0) }
+    }
+
+    /// Its window is gone, and the screen with whatever was open there.
+    pub fn close(&self) {
+        self.closed.set(true);
+        self.app.close_screen(self.screen);
     }
 
     /// Sends what the person did.
     pub fn send(&self, event: ShellEvent) {
-        self.app.send(event);
+        if !self.closed.get() {
+            self.app.send_on(self.screen, event);
+        }
     }
 
     /// What to draw: the view model as the last turn left it.
@@ -74,7 +103,7 @@ impl Model {
     /// The view as the app holds it this moment, ahead of any turn still on its way: for what
     /// must not act on a turn made before the person's last answer.
     pub fn current(&self) -> (ViewModel, Lines) {
-        (self.app.view(), self.app.lines())
+        (self.app.view_on(self.screen), self.app.lines_on(self.screen))
     }
 
     /// Whether the app is still: nothing with the store, and every turn handed over.
@@ -109,7 +138,7 @@ impl Model {
     /// a backup saves every document whole, too long for the window to wait on.
     pub fn back_up(&self, done: impl FnOnce(Result<lumenna_records::BackupDone, LumennaError>) + 'static) {
         let device = Arc::clone(&self.device);
-        glib::spawn_future_local(async move { done(crate::off_main(move || device.backup()).await) });
+        glib::spawn_future_local(crate::windows::kept(async move { done(crate::off_main(move || device.backup()).await) }));
     }
 
     /// Whether the app keeps the device in sync: it does only while in front.

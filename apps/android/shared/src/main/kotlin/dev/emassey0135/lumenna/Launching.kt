@@ -31,6 +31,13 @@ object Launching {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     /**
+     * The intent that brings the app to the front as it is, a window of it already there: without `SINGLE_TOP`
+     * Android may put another over that one.
+     */
+    fun app(context: Context): Intent? =
+        context.packageManager.getLaunchIntentForPackage(context.packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /**
      * The launch shortcut an intent asks for, if it asks for one: by its extra, whatever the
      * action, since a tile's launch names no action of its own.
      */

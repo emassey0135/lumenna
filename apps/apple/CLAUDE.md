@@ -340,6 +340,14 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   Mac a command goes where focus is** (`MainWindowController.actingOn`, from the window's first
   responder): the sidebar's place, the list's row, or the details' task, and with focus nowhere
   of the kind, what the app has in hand; focus entering a list tells the app (`Hold`, `Focus`).
+- **The Mac and the iPad have as many windows as the person opens**, each a `Core` with an `AppModel` of its own
+  over the one app (`Core.another(on:)`, `AppModel.screen`); one relay takes every turn to the model whose
+  screen it is. So a view asks its own `core.app`, never the app delegate's, and what is announced names whose it
+  is (`Announcer.say(_:from:)`, `Said`), or a sentence shows in every window. The Mac's first window hides as it
+  closes and the rest go with their screens (`MainWindowController.first`); a menu's command is for the window last
+  in front (`AppDelegate.front`). On the iPad each is a scene, and the app's first screen goes to
+  whichever finds it free, since iPadOS lets go of any; each is kept as its place (`WindowPlace`). A link goes to
+  the scene it was opened in, any other launch to the one last in front.
 - **Settings are the core's pages** (`SettingsView.pages`, `settingsPages`): the Mac's tabs, the
   iPhone's and iPad's list and the watch's, each page the shared `SettingsPageForm` (its
   settings in order, a choice a section of its own, a folder by its name with a button that opens

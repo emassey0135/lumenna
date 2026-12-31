@@ -285,8 +285,12 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # A window's place, which iPadOS keeps for it and a new one is opened on (`WindowPlace`).
+        NSUserActivityTypes:
+          - $(LUMENNA_PACKAGE_ID).place
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          # The iPad's windows; the iPhone has one whatever this says.
+          UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
