@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use jiff::{SignedDuration, Span, Timestamp, ZonedDateTime};
 use lumenna_core::calendars::{added, follow, live};
-use lumenna_core::edit::{Change as Edited, Edit, Transition};
+use lumenna_core::edit::{Change as Edited, Edit};
 use lumenna_core::external::{Fetched, Source, calendar_id, emptied, task_id};
 use lumenna_core::id::{CalendarId, ProjectId};
 use lumenna_core::model::{Calendar, ExternalProvider, Project, TzName};
@@ -24,6 +24,7 @@ use lumenna_import::{Clock, Feed, read_feed};
 use lumenna_records::accounts::CALENDAR as SERVICE;
 use lumenna_records::calendars::Calendars;
 use lumenna_records::words::count_line;
+use lumenna_store::Store;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -166,10 +167,8 @@ fn fetched(snapshot: &Snapshot, id: CalendarId, feed: Feed, now: &ZonedDateTime)
     let mut new = Vec::new();
     let mut is: BTreeMap<ProjectId, ProjectId> = BTreeMap::new();
     for (course, name) in projects {
-        if snapshot.projects.contains_key(&course) {
-            continue;
-        }
-        match snapshot.project_by_name(&name) {
+        // One here already is as it stands: whether it comes back from the trash is `external`'s to say.
+        match snapshot.project_by_name(&name).filter(|_| !snapshot.projects.contains_key(&course)) {
             Some(held) => {
                 is.insert(course, held.id);
             }
@@ -213,6 +212,21 @@ fn brought(edit: &Edit) -> String {
     }
     let counts = [(events.len(), "event"), (tasks.len(), "task")];
     listed(&counts.into_iter().filter(|(n, _)| *n > 0).map(|(n, noun)| count_line(n, noun)).collect::<Vec<_>>())
+}
+
+/// Has the tasks of a calendar it says are `done` be so here, and says what that changed.
+fn take_done(store: &mut Store, done: &BTreeSet<String>, now: &ZonedDateTime) -> Result<Vec<Edited>> {
+    let mut changes = Vec::new();
+    for task in done.iter().map(|done| task_id(ExternalProvider::IcsUrl, done)) {
+        let snapshot = repaired(store);
+        // One done here already, or that repeats, whose next time the calendar will say.
+        let open = snapshot.tasks.get(&task).is_some_and(|task| !task.is_deleted() && task.due.as_ref().is_none_or(|due| due.recurrence.is_none()));
+        if open && let Ok(done) = lumenna_core::edit::complete_task(&snapshot, task, now) {
+            store.apply(&done)?;
+            changes.extend(done.changes);
+        }
+    }
+    Ok(changes)
 }
 
 impl Lumenna {
@@ -287,37 +301,31 @@ impl Lumenna {
             Some(mine) => mine.account,
             None => self.keep_address(&calendar.name, address.as_str())?,
         };
-        let courses: Vec<ProjectId> = feed.projects.keys().copied().collect();
-        let (new, before) = self.with(|store| {
+        // One write, so that it is never followed without a way to take that back.
+        let (done, held) = (feed.done.clone(), hash(&bytes));
+        let added = self.with(|store| {
             store.load_all_years()?;
             let snapshot = store.snapshot().0;
             let mut edit = follow(&snapshot, calendar);
-            let new = !edit.is_empty();
-            if new {
-                // Followed again, its courses' projects come back as its tasks do.
-                let trashed = courses.iter().filter_map(|id| snapshot.projects.get(id)).filter(|project| project.deleted_at.is_some());
-                edit.changes.extend(trashed.map(|project| {
-                    let back = Project { deleted_at: None, ..project.clone() };
-                    Edited::Project(Box::new(Transition { before: Some(project.clone()), after: Some(back) }))
-                }));
-                store.apply(&edit)?;
+            if edit.is_empty() {
+                return Ok(None);
             }
-            let before: BTreeSet<ProjectId> = snapshot.projects.values().filter(|project| project.deleted_at.is_none()).map(|project| project.id).collect();
-            Ok((new, before))
+            let taken = store.taking_in(&fetched(&snapshot, id, feed.clone(), &now), now.timestamp())?;
+            let what = brought(&taken);
+            let made = taken.changes.iter().filter_map(|change| if let Edited::Project(change) = change { change.after.as_ref().map(|project| project.id) } else { None });
+            let made: BTreeSet<ProjectId> = made.collect();
+            edit.changes.extend(taken.changes);
+            let step = store.apply_recorded_as(&edit, |snapshot| added(snapshot, id, &made, now.timestamp()))?;
+            take_done(store, &done, &now)?;
+            Ok(Some((step, what)))
         })?;
-        let what = brought(&self.take_feed(id, feed, &now)?);
-        // One another device follows already is not the person's to take back here.
-        let edit = self.with(|store| {
-            if !new {
-                return Ok(Edit::nothing());
-            }
-            let made = courses.into_iter().filter(|id| !before.contains(id)).collect();
-            let edit = added(&store.snapshot().0, id, &made, now.timestamp())?;
-            store.record_done(&edit)?;
-            Ok(edit)
-        })?;
+        let (edit, what) = match added {
+            Some(added) => added,
+            // Another device follows it already, which is not the person's to take back here.
+            None => (Edit::nothing(), brought(&self.take_feed(id, feed, &now)?)),
+        };
         let read = Some(now.timestamp());
-        let known = State { calendar: Some(id), etag, modified, held: Some(hash(&bytes)), taken: Some(now.date()), read, tried: read, ..State::default() };
+        let known = State { calendar: Some(id), etag, modified, held: Some(held), taken: Some(now.date()), read, tried: read, ..State::default() };
         self.keep_feed_state(&account.id, &known)?;
         self.note_own_accounts()?;
         let name = self.with(|store| Ok(live(&repaired(store), id)?.name.clone()))?;
@@ -458,15 +466,7 @@ impl Lumenna {
                 return Ok(Edit::nothing());
             }
             let mut edit = store.take_in(&fetched(&snapshot, id, feed, now), now.timestamp())?;
-            for task in done.iter().map(|done| task_id(ExternalProvider::IcsUrl, done)) {
-                let snapshot = repaired(store);
-                // One done here already, or that repeats, whose next time the calendar will say.
-                let open = snapshot.tasks.get(&task).is_some_and(|task| !task.is_deleted() && task.due.as_ref().is_none_or(|due| due.recurrence.is_none()));
-                if open && let Ok(done) = lumenna_core::edit::complete_task(&snapshot, task, now) {
-                    store.apply(&done)?;
-                    edit.changes.extend(done.changes);
-                }
-            }
+            edit.changes.extend(take_done(store, &done, now)?);
             Ok(edit)
         })
     }
@@ -475,7 +475,10 @@ impl Lumenna {
     /// address once undoing that is unlikely.
     fn leave_calendar(&self, feed: Followed, now: Timestamp) -> Result<()> {
         let Followed { account, state, id, .. } = feed;
-        if within(state.left, KEPT, now) {
+        // One left later than now, a clock put back since, begins its wait again.
+        let waited = state.left.map(|left| now.duration_since(left));
+        let is_over = waited.is_some_and(|waited| waited >= KEPT);
+        if waited.is_some_and(|waited| !waited.is_negative()) && !is_over {
             return Ok(());
         }
         self.with(|store| {
@@ -486,7 +489,7 @@ impl Lumenna {
             }
             Ok(())
         })?;
-        if state.left.is_none() {
+        if !is_over {
             return self.keep_feed_state(&account.id, &State { calendar: Some(id), left: Some(now), ..State::default() });
         }
         self.take_away_account(&account.id)?;
@@ -779,6 +782,10 @@ mod tests {
         remove();
         lumenna.update_calendars().await.unwrap();
         assert_eq!(lumenna.accounts().unwrap().len(), 1);
+        // A clock put back is no day gone by.
+        age(&lumenna, -KEPT);
+        lumenna.update_calendars().await.unwrap();
+        assert_eq!(lumenna.accounts().unwrap().len(), 1);
         age(&lumenna, KEPT);
         lumenna.update_calendars().await.unwrap();
         assert!(lumenna.accounts().unwrap().is_empty() && lumenna.store().local_values(STATE).unwrap().is_empty());
@@ -835,6 +842,12 @@ mod tests {
         lumenna.undo().unwrap();
         lumenna.add_calendar(&at).await.unwrap();
         assert_eq!((sorted(here()), lumenna.list_calendars().unwrap().calendars.len()), (all, 1));
+
+        // A project the person put in the trash themselves is not another calendar's to bring back.
+        lumenna.delete_project("HIST 101", false).unwrap();
+        let body = server.pages.lock().unwrap()["/a.ics"].2.clone();
+        lumenna.add_calendar(&server.has("/b.ics", 200, "", &body)).await.unwrap();
+        assert_eq!(here().1, 1);
     }
 
     #[tokio::test]
@@ -892,10 +905,13 @@ mod tests {
         let whole = published("Work", &["Standup", "Lunch"]);
         let at = server.has("/a.ics", 200, "", &whole);
         lumenna.add_calendar(&at).await.unwrap();
-        server.has("/a.ics", 200, "", &whole[..whole.rfind("BEGIN:VEVENT").unwrap()]);
-        let refused = lumenna.update_calendar("Work").await.unwrap_err();
-        assert!(refused.message().contains("only part of it came"), "{}", refused.message());
-        assert_eq!(titles(&lumenna, "Work").len(), 2);
+        let first = &whole[..whole.rfind("BEGIN:VEVENT").unwrap()];
+        for part in [first.to_owned(), format!("{first}BEGIN:VEVENT\r\nSUMMARY:END:VCALENDAR")] {
+            server.has("/a.ics", 200, "", &part);
+            let refused = lumenna.update_calendar("Work").await.unwrap_err();
+            assert!(refused.message().contains("only part of it came"), "{}", refused.message());
+            assert_eq!(titles(&lumenna, "Work").len(), 2);
+        }
         server.has("/a.ics", 200, "", &published("Work", &[]));
         lumenna.update_calendar("Work").await.unwrap();
         assert!(titles(&lumenna, "Work").is_empty());

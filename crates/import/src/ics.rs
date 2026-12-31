@@ -234,6 +234,8 @@ impl Line {
 /// What stands between a `BEGIN` and its `END`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Part {
+    /// Whether something in the file was never ended, so that more of it was to come.
+    pub(crate) cut_short: bool,
     pub(crate) kind: String,
     lines: Vec<Line>,
     pub(crate) parts: Vec<Part>,
@@ -257,11 +259,12 @@ impl Part {
                 _ => open.last_mut().expect("the first is never ended").lines.push(line),
             }
         }
+        let cut_short = open.len() > 1;
         while open.len() > 1 {
             let ended = open.pop().unwrap_or_default();
             open.last_mut().expect("the first is never ended").parts.push(ended);
         }
-        open.remove(0)
+        Self { cut_short, ..open.remove(0) }
     }
 
     pub(crate) fn line(&self, name: &str) -> Option<&Line> {

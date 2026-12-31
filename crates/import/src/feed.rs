@@ -71,10 +71,10 @@ pub fn read_feed(bytes: &[u8], clock: &Clock, from: Date) -> Result<Feed, Refusa
         return Err(no_calendar(&text));
     }
     // What is missing from a whole one is gone from there; from one cut short on its way, nothing is.
-    if !text.trim_end().to_ascii_uppercase().ends_with("END:VCALENDAR") {
+    let file = Part::read(&text);
+    if file.cut_short {
         return Err(Refusal::new("only part of it came"));
     }
-    let file = Part::read(&text);
     let said = |names: [&str; 2]| {
         let calendars = file.parts.iter().filter(|part| part.kind == "VCALENDAR");
         calendars.flat_map(|calendar| names.map(|name| one_line(&calendar.text(name)))).find(|said| !said.is_empty())

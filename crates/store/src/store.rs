@@ -1332,18 +1332,31 @@ impl Store {
         })
     }
 
-    /// Puts `edit`, which stands already, on this device's undo history: something a person did in more
-    /// writes than one, or partly by what a source said, as one step to take back.
+    /// Writes `edit`, which a person did but which a source partly says, with what `step` makes of the
+    /// store as that leaves it as the entry on their undo history: what taking it back is, where that is
+    /// not only its other side. Returns the entry.
     ///
     /// # Errors
     ///
-    /// If the history cannot be written.
-    pub fn record_done(&mut self, edit: &lumenna_core::edit::Edit) -> Result<()> {
-        if edit.is_empty() {
-            return Ok(());
-        }
-        let recorded = Self::entry(edit, &[])?;
-        self.persist_or_read_again(Some(&recorded))
+    /// If the edit cannot be applied, `step` fails, or neither can be written. Nothing is, then.
+    pub fn apply_recorded_as(
+        &mut self,
+        edit: &lumenna_core::edit::Edit,
+        step: impl FnOnce(&Snapshot) -> std::result::Result<lumenna_core::edit::Edit, lumenna_core::edit::EditError>,
+    ) -> Result<lumenna_core::edit::Edit> {
+        let applied = self.docs.apply(edit).and_then(|()| {
+            let step = step(&self.snapshot().0)?;
+            Ok((Self::entry(&step, &[])?, step))
+        });
+        let (entry, step) = match applied {
+            Ok(applied) => applied,
+            Err(error) => {
+                self.read_again()?;
+                return Err(error);
+            }
+        };
+        self.persist_or_read_again(Some(&entry))?;
+        Ok(step)
     }
 
     /// Undoes the newest edit on this device's history. See [`crate::undo`].

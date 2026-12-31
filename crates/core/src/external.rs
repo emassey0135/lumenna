@@ -501,12 +501,21 @@ pub fn take_in(snapshot: &Snapshot, fetched: &Fetched, purged: &BTreeSet<Uuid>, 
     let source = &fetched.source;
     let mut changes = Vec::new();
     let mut made_here = BTreeSet::new();
-    for project in fetched.projects.iter().filter(|p| !snapshot.projects.contains_key(&p.id) && !purged.contains(p.id.as_uuid())) {
+    // What went with the calendar, at the same moment, comes back with it.
+    let went = source.id.parse().ok().and_then(|id: CalendarId| snapshot.calendars.get(&id)?.deleted_at);
+    for project in fetched.projects.iter().filter(|p| !purged.contains(p.id.as_uuid())) {
+        let transition = match snapshot.projects.get(&project.id) {
+            None => Transition { before: None, after: Some(project.clone()) },
+            Some(held) if went.is_some() && held.deleted_at == went => {
+                Transition { before: Some(held.clone()), after: Some(Project { deleted_at: None, ..held.clone() }) }
+            }
+            Some(_) => continue,
+        };
         made_here.insert(*project.id.as_uuid());
-        changes.push(Change::Project(Box::new(Transition { before: None, after: Some(project.clone()) })));
+        changes.push(Change::Project(Box::new(transition)));
     }
     // Its project merged into another since, or put in the trash with what was in it, or erased.
-    let stands = |id: ProjectId, made: &BTreeSet<Uuid>| snapshot.projects.get(&id).map_or(made.contains(id.as_uuid()), |p| p.deleted_at.is_none());
+    let stands = |id: ProjectId, made: &BTreeSet<Uuid>| made.contains(id.as_uuid()) || snapshot.projects.get(&id).is_some_and(|p| p.deleted_at.is_none());
     for section in fetched.sections.iter().filter(|s| !snapshot.sections.contains_key(&s.id) && !purged.contains(s.id.as_uuid())) {
         if stands(section.project_id, &made_here) {
             made_here.insert(*section.id.as_uuid());
