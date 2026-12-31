@@ -35,9 +35,16 @@ enum How {
         password: (&'static str, &'static str),
     },
     /// In the person's browser, which the service knows Lumenna by: its `client`, and what some give an
-    /// app like this under the name of a secret, which is in every copy of it. `phone` is what it knows it
-    /// as where the page comes back to the app itself, for a service that has that registered apart.
-    Browser { client: &'static str, client_secret: Option<&'static str>, phone: Option<&'static str> },
+    /// app like this under the name of a secret, which is in every copy of it. `apps` is what it knows it as
+    /// where the page comes back to the app itself, for a service that has each platform's registered apart.
+    Browser { client: &'static str, client_secret: Option<&'static str>, apps: Option<AppClients> },
+}
+
+/// What a service knows the apps its page comes back to as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AppClients {
+    apple: &'static str,
+    android: &'static str,
 }
 
 /// Where the page a service is signed in to on comes back to, as a device has it.
@@ -50,9 +57,19 @@ pub enum ComesBack {
     Nowhere,
     /// A port of this device's own, from the person's browser: a computer's.
     ToAPort,
-    /// The app itself, which shows the page in a sheet of its platform's own and is given the address it
-    /// came to: an iPhone's and an iPad's.
-    ToTheApp,
+    /// An iPhone's or an iPad's app itself, which shows the page in the system's sheet for that and is given
+    /// the address it came to.
+    ToAnAppleApp,
+    /// An Android phone's or tablet's app itself, likewise, over its browser.
+    ToAnAndroidApp,
+}
+
+impl ComesBack {
+    /// Whether that is the app itself, which hands on the address the page came to.
+    #[must_use]
+    pub const fn to_the_app(self) -> bool {
+        matches!(self, Self::ToAnAppleApp | Self::ToAnAndroidApp)
+    }
 }
 
 impl CalendarService {
@@ -65,14 +82,15 @@ impl CalendarService {
         }
     }
 
-    /// What it knows Lumenna as, for one signed in to in the browser, and what it calls that's secret:
-    /// `in_app`, where the page comes back to the app.
+    /// What it knows Lumenna as, for one signed in to in the browser, and what it calls that's secret,
+    /// where its page comes back so.
     #[must_use]
-    pub const fn client(&self, in_app: bool) -> Option<(&'static str, Option<&'static str>)> {
-        match self.how {
-            How::Password { .. } => None,
-            How::Browser { phone: Some(client), .. } if in_app => Some((client, None)),
-            How::Browser { client, client_secret, .. } => Some((client, client_secret)),
+    pub const fn client(&self, comes_back: ComesBack) -> Option<(&'static str, Option<&'static str>)> {
+        match (self.how, comes_back) {
+            (How::Password { .. }, _) => None,
+            (How::Browser { apps: Some(apps), .. }, ComesBack::ToAnAppleApp) => Some((apps.apple, None)),
+            (How::Browser { apps: Some(apps), .. }, ComesBack::ToAnAndroidApp) => Some((apps.android, None)),
+            (How::Browser { client, client_secret, .. }, _) => Some((client, client_secret)),
         }
     }
 
@@ -84,13 +102,13 @@ impl CalendarService {
 
     /// Whether it is offered: one Lumenna is not registered with yet takes no sign-in, though a
     /// developer's build has it there.
-    fn is_offered(&self, in_app: bool) -> bool {
-        cfg!(debug_assertions) || self.client(in_app).is_none_or(|(client, _)| !client.is_empty())
+    fn is_offered(&self, comes_back: ComesBack) -> bool {
+        cfg!(debug_assertions) || self.client(comes_back).is_none_or(|(client, _)| !client.is_empty())
     }
 
     /// Whether some device of the person's is offered it.
     fn is_offered_anywhere(&self) -> bool {
-        self.is_offered(false) || self.is_offered(true)
+        [ComesBack::ToAPort, ComesBack::ToAnAppleApp, ComesBack::ToAnAndroidApp].into_iter().any(|comes_back| self.is_offered(comes_back))
     }
 }
 
@@ -98,8 +116,8 @@ impl CalendarService {
 pub const SERVICES: [CalendarService; 6] = [
     // What Lumenna is registered as with each is not a secret: neither is any use without the person's own
     // yes in their browser.
-    CalendarService { id: "google", title: "Google", account: "Google", how: How::Browser { client: "", client_secret: Some(""), phone: Some("") } },
-    CalendarService { id: "outlook", title: "Outlook or Microsoft 365", account: "Microsoft", how: How::Browser { client: "", client_secret: None, phone: None } },
+    CalendarService { id: "google", title: "Google", account: "Google", how: How::Browser { client: "", client_secret: Some(""), apps: Some(AppClients { apple: "", android: "" }) } },
+    CalendarService { id: "outlook", title: "Outlook or Microsoft 365", account: "Microsoft", how: How::Browser { client: "", client_secret: None, apps: None } },
     CalendarService {
         id: "icloud",
         title: "iCloud",
@@ -183,9 +201,9 @@ pub struct CalendarSignIn {
     /// Whether they said yes to signing in in their browser, for a service that is.
     #[serde(default)]
     pub agreed: bool,
-    /// Whether the page they do so on comes back to the app itself ([`ComesBack::ToTheApp`]).
+    /// Where the page they do so on comes back to, a port where nothing is said.
     #[serde(default)]
-    pub in_app: bool,
+    pub comes_back: ComesBack,
 }
 
 impl fmt::Debug for CalendarSignIn {
@@ -229,7 +247,7 @@ impl CalendarSignIn {
         let service = self.service().ok()?;
         let How::Password { server, user, password } = service.how else {
             let account = service.account;
-            let (opens, yes) = if self.in_app { (format!("A page of {account}'s opens"), "Open Page") } else { ("Your browser opens".to_owned(), "Open Browser") };
+            let (opens, yes) = if self.comes_back.to_the_app() { (format!("A page of {account}'s opens"), "Open Page") } else { ("Your browser opens".to_owned(), "Open Browser") };
             return (!self.agreed).then(|| Question::Confirm {
                 title: format!("Sign In to {}", service.title),
                 message: format!("{opens}, and {account} asks there whether Lumenna may see your calendars. Lumenna changes nothing in them."),
@@ -301,7 +319,7 @@ impl CalendarSignIn {
         if let Ok(service) = self.service()
             && service.is_in_browser()
         {
-            return if self.in_app { format!("Opening {}'s page", service.account) } else { format!("Sign in to {} in your browser", service.account) };
+            return if self.comes_back.to_the_app() { format!("Opening {}'s page", service.account) } else { format!("Sign in to {} in your browser", service.account) };
         }
         format!("Asking {} for your calendars", self.service().map_or("the server", |service| if service.id == "caldav" { "the server" } else { service.title }))
     }
@@ -318,7 +336,7 @@ pub fn add() -> Action {
 /// What [`add`] offers, those signed in to in a browser among them where this device is come back to from it.
 #[must_use]
 pub fn services(browser: ComesBack) -> Choices {
-    let offered = SERVICES.iter().filter(|one| one.is_offered(browser == ComesBack::ToTheApp) && (browser != ComesBack::Nowhere || !one.is_in_browser()));
+    let offered = SERVICES.iter().filter(|one| one.is_offered(browser) && (browser != ComesBack::Nowhere || !one.is_in_browser()));
     let choices: Vec<Choice> = offered.map(|one| Choice { id: one.id.to_owned(), title: one.title.to_owned(), ..Choice::default() }).collect();
     Choices { announcement: count_line(choices.len(), "service"), notices: Vec::new(), choices }
 }

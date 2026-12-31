@@ -162,8 +162,8 @@ pub struct Abilities {
     /// browser. One that does not (a braille device, Emacs) saves the page.
     pub prints: bool,
     /// How a service signed in to in the person's browser comes back to it (`NetworkRequest::SignIn`): to a
-    /// port of its own on a computer, to the app on an iPhone or iPad (`Opening::back`). Any other device is
-    /// handed an account by one that can, and an Android phone hands over its own calendars.
+    /// port of its own on a computer, to the app on a phone or tablet (`Opening::back`). Any other device is
+    /// handed an account by one that can.
     pub browser: ComesBack,
 }
 

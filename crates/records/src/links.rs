@@ -84,6 +84,13 @@ pub fn is_link(text: &str) -> bool {
     text.trim().split_once(':').is_some_and(|(scheme, _)| [SCHEME, WEB_SCHEME].iter().any(|ours| scheme.eq_ignore_ascii_case(ours)))
 }
 
+/// Whether `text` is where the page a service is signed in to on came back to: an address of the app's own
+/// name, as a platform that opens links hands it over.
+#[must_use]
+pub fn is_signed_in(text: &str) -> bool {
+    text.trim().split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(crate::words::PACKAGE_ID))
+}
+
 /// Reads a link handed over by the platform.
 ///
 /// # Errors

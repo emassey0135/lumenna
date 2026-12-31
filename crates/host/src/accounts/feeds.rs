@@ -25,7 +25,7 @@ use lumenna_core::snapshot::Snapshot;
 use lumenna_core::words::listed;
 use lumenna_import::{Clock, Feed, read_feed};
 use lumenna_records::accounts::CALENDAR as SERVICE;
-use lumenna_records::calendar_accounts::{CalendarSignIn, keeps_calendars};
+use lumenna_records::calendar_accounts::{CalendarSignIn, ComesBack, keeps_calendars};
 use lumenna_records::calendars::Calendars;
 use lumenna_records::device::is_here;
 use lumenna_records::words::count_line;
@@ -168,7 +168,7 @@ pub type Browse<'a> = &'a dyn Fn(String, Option<String>);
 
 /// That `service` cannot be signed in to from here.
 fn only_in_browser(service: &str) -> LumennaError {
-    LumennaError::new(format!("{service} is signed in to on a computer, an iPhone or an iPad. Do it there, then choose Use on Another Device, in Settings, Accounts, to have it here too."))
+    LumennaError::new(format!("{service} is signed in to on a computer, a phone or a tablet. Do it there, then choose Use on Another Device, in Settings, Accounts, to have it here too."))
 }
 
 /// `books` as a list of calendars, and what each holds.
@@ -437,7 +437,7 @@ impl Lumenna {
     pub async fn sign_in_calendars(&self, signing: CalendarSignIn, browse: Option<Browse<'_>>) -> Result<Change> {
         let service = signing.service()?;
         if let Some(which) = Which::with(service.account) {
-            return self.sign_in_online(which, service.account, signing.in_app, browse).await;
+            return self.sign_in_online(which, service.account, signing.comes_back, browse).await;
         }
         let (Some(user), Some(password)) = (signing.user, signing.password) else {
             return Err(LumennaError::new("signing in takes a name and a password"));
@@ -457,16 +457,17 @@ impl Lumenna {
 
     /// Signs in to `which` in the person's browser, as [`sign_in_calendars`](Self::sign_in_calendars) says.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    async fn sign_in_online(&self, which: Which, service: &str, in_app: bool, browse: Option<Browse<'_>>) -> Result<Change> {
+    async fn sign_in_online(&self, which: Which, service: &str, comes_back: ComesBack, browse: Option<Browse<'_>>) -> Result<Change> {
         let browse = browse.ok_or_else(|| only_in_browser(service))?;
         self.give_up_signing_in();
         let given_up = self.signing_in.notified();
-        let known = which.service(in_app);
-        let (signing, port, returned) = if in_app {
+        let known = which.service(comes_back);
+        let (signing, port, returned) = if comes_back.to_the_app() {
+            let address = which.app_address(comes_back, &known.client);
+            let signing = signin::SigningIn::new(known, address)?;
             let (tell, told) = tokio::sync::oneshot::channel();
-            *self.coming_back.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
-            let address = which.app_address(&known.client);
-            (signin::SigningIn::new(known, address)?, None, Some(told))
+            *self.coming_back.lock().unwrap_or_else(PoisonError::into_inner) = Some((signing.answers(), tell));
+            (signing, None, Some(told))
         } else {
             let port = signin::Loopback::open(which.port_on()).await?;
             (signin::SigningIn::new(known, port.redirect.clone())?, Some(port), None)
@@ -501,16 +502,24 @@ impl Lumenna {
     /// A page is come back to by no port, and a tab has no other.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
     #[expect(clippy::unused_async, reason = "waited for as the others are")]
-    async fn sign_in_online(&self, _: Which, service: &str, _: bool, _: Option<Browse<'_>>) -> Result<Change> {
+    async fn sign_in_online(&self, _: Which, service: &str, _: ComesBack, _: Option<Browse<'_>>) -> Result<Change> {
         Err(only_in_browser(service))
     }
 
-    /// The page of the sign-in under way came back to the app at `returned`, or was closed with none.
-    pub fn came_back(&self, returned: Option<String>) {
-        if let Some(waiting) = self.coming_back.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            // One given up meanwhile waits for nothing.
-            let _ = waiting.send(returned);
-        }
+    /// The page of the sign-in under way came back to the app at `returned`, or was closed with none. Anything
+    /// can open the app at such an address, so one that is not that sign-in's leaves it waiting.
+    ///
+    /// # Errors
+    ///
+    /// If nothing waits for `returned`: it took too long, or the system ended the app meanwhile, and what it
+    /// needs to be finished with went with it.
+    pub fn came_back(&self, returned: Option<String>) -> Result<()> {
+        let mut waiting = self.coming_back.lock().unwrap_or_else(PoisonError::into_inner);
+        let its = |returned: &String| waiting.as_ref().is_some_and(|(answers, _)| answers.are(returned));
+        let taken = if returned.as_ref().is_none_or(its) { waiting.take() } else { None };
+        let closed = returned.is_none();
+        let told = taken.is_some_and(|(_, tell)| tell.send(returned).is_ok());
+        if told || closed { Ok(()) } else { Err(LumennaError::new("That sign-in was no longer under way, so nothing was added. Try again.")) }
     }
 
     /// Gives up a sign-in that waits for the person to be done in their browser.
@@ -796,7 +805,7 @@ impl Lumenna {
     /// Reads the calendars of `account`, one signed in to in the browser.
     async fn read_online(&self, account: &Account, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
         let which = Which::with(&account.service).ok_or_else(super::none_such)?;
-        let access = self.account_access(&account.id, &which.service(false)).await?;
+        let access = self.account_access(&account.id, &which.service(ComesBack::ToAPort)).await?;
         let online = Online::new(which, access, self.import_clock(&ZonedDateTime::now())?)?;
         let (_, listed) = online.calendars().await?;
         // With none of them followed, those made there since are not either.

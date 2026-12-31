@@ -582,6 +582,9 @@ impl Lumenna {
     /// the tasks, Today the day, What Should I Work On? the day with its question asked. One
     /// this build does not know does nothing.
     fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
+        if lumenna_records::links::is_signed_in(id) {
+            return self.came_back(Some(id.to_owned()));
+        }
         if lumenna_records::links::is_link(id) {
             return match lumenna_records::links::read(id) {
                 Ok(link) => self.follow(link, model),
@@ -589,6 +592,15 @@ impl Lumenna {
             };
         }
         self.launched(id, model).unwrap_or_else(|why| render().and(refused(why)))
+    }
+
+    /// Hands on where the page of a sign-in came back to, and says so where nothing waited for it.
+    fn came_back(&self, returned: Option<String>) -> Command<Effect, Event> {
+        Command::new(|told| async move {
+            if let NetworkAnswer::Said(why) = told.request_from_shell(NetworkRequest::CameBack(returned)).await {
+                told.notify_shell(Announce { text: why, heading: false, screen: 0, refusal: true });
+            }
+        })
     }
 
     /// Opens what the core's launch `id` names, or says why it could not.
@@ -1065,7 +1077,7 @@ impl Lumenna {
             Event::MoveBlock { block, grip, start, end } => self.move_block(&block, grip, start, end, model),
             Event::Undo => write(model, HostRequest::Undo, For::Nothing).1,
             Event::Redo => write(model, HostRequest::Redo, For::Nothing).1,
-            Event::CameBack(returned) => network_tell(NetworkRequest::CameBack(returned)),
+            Event::CameBack(returned) => self.came_back(returned),
             Event::Browse { address, back } => {
                 let unopened = lumenna_records::calendar_accounts::NOT_OPENED.to_owned();
                 Command::notify_shell(Opening { addresses: vec![address], unopened, back, screen: 0 }).into()

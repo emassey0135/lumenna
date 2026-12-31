@@ -63,13 +63,14 @@ class AppModel(
      * to hand over is what it finds ([Core.apps]). Every Android device keeps backups on a schedule, and opens a place in the maps the
      * person chose (`geo:`). One that [prints] gives a page to Android's own printing, and any other is
      * given it as a file to keep; one that [draws] shows a day beside its list, which no braille device does.
+     * Where the page a calendar service is signed in to on comes back to is [browser].
      */
-    fun able(files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false) =
+    fun able(files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false, browser: ComesBack = ComesBack.NOWHERE) =
         send(
             ShellEvent.Abilities(
                 Abilities(
                     files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = ComesBack.NOWHERE,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser,
                 ),
             ),
         )

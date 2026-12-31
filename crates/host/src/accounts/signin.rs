@@ -108,6 +108,22 @@ pub struct WithCode {
     until: Timestamp,
 }
 
+/// What tells a sign-in's own answers from anything else opened at its address.
+pub(crate) struct Answers(String);
+
+impl Answers {
+    /// Whether `returned` is one.
+    pub(super) fn are(&self, returned: &str) -> bool {
+        said_to(&self.0, returned).is_some()
+    }
+}
+
+/// What `returned` says, if it answers what was asked with `state`.
+fn said_to(state: &str, returned: &str) -> Option<BTreeMap<String, String>> {
+    let said: BTreeMap<String, String> = Url::parse(returned).ok()?.query_pairs().into_owned().collect();
+    (said.get("state").map(String::as_str) == Some(state)).then_some(said)
+}
+
 /// Randomness as text an address takes as it is.
 fn unguessable() -> Result<String> {
     let mut bytes = [0; 32];
@@ -129,6 +145,12 @@ impl SigningIn {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     pub(super) fn scheme(&self) -> Option<String> {
         self.redirect.split_once(':').map(|(scheme, _)| scheme.to_owned())
+    }
+
+    /// How its answers are known.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    pub(super) fn answers(&self) -> Answers {
+        Answers(self.state.clone())
     }
 
     /// Where to send the person's browser.
@@ -157,8 +179,7 @@ impl SigningIn {
     /// What `returned`, an address the browser came to, says, if it is this sign-in's answer: anything
     /// can open that address, so only what this sign-in began is taken.
     fn answered(&self, returned: &str) -> Option<BTreeMap<String, String>> {
-        let said: BTreeMap<String, String> = Url::parse(returned).ok()?.query_pairs().into_owned().collect();
-        (said.get("state") == Some(&self.state)).then_some(said)
+        said_to(&self.state, returned)
     }
 
     /// The code in `returned`, the whole address the browser came back to.

@@ -3,7 +3,7 @@
 
 use crux_core::Command;
 use crux_core::render::render;
-use lumenna_records::calendar_accounts::{CalendarSignIn, ComesBack};
+use lumenna_records::calendar_accounts::CalendarSignIn;
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered, resolve, templates};
 
@@ -515,7 +515,7 @@ impl Lumenna {
             Purpose::Action(action) if action.kind == ActionKind::SignIn => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 let Ok(signing) = CalendarSignIn::to(&id) else { return Command::done() };
-                let signing = CalendarSignIn { in_app: model.abilities.browser == ComesBack::ToTheApp, ..signing };
+                let signing = CalendarSignIn { comes_back: model.abilities.browser, ..signing };
                 *open = Open::new(Purpose::SignIn(signing));
                 render()
             }

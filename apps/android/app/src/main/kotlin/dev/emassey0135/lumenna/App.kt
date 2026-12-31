@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import dev.emassey0135.lumenna.app.ComesBack
 import dev.emassey0135.lumenna.app.ShellEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
@@ -289,10 +290,15 @@ fun LumennaApp(
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     LaunchedEffect(core) {
-        core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true)
+        core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
+    val signIn = rememberSignInPage(core)
+    LaunchedEffect(core) {
+        core.app.openings.collect { opening ->
+            opening.back?.let { signIn.show(opening, it) } ?: Outside.open(context, core, opening)
+        }
+    }
 
     // The core's sentence for each change, said politely: a snackbar is a live region, and
     // Material gives it the time the person's accessibility settings ask for. A newer one takes

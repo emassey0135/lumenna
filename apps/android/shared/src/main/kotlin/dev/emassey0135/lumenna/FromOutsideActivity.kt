@@ -22,7 +22,10 @@ class FromOutsideActivity : Activity() {
 
     private fun open(link: String) {
         val app = packageManager.getLaunchIntentForPackage(packageName)?.component ?: return
-        startActivity(Launching.intent(app, link))
+        val opens = Launching.intent(app, link)
+        // The browser's tab a sign-in was made in is over the app, and has done its work.
+        if (SignedIn.returned(link)) opens.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        startActivity(opens)
     }
 
     companion object {

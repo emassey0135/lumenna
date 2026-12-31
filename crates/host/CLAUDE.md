@@ -35,9 +35,10 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
 - **Google's and Microsoft's are read by each one's own interface** (`online.rs`, `google.rs`, `graph.rs`), signed
   in to in the person's browser (`sign_in_calendars`, given how to open a page; RPC and the web have none and are
   refused). It waits there up to 15 minutes, one at a time, a new one letting the last go with nothing said, and
-  asks only to read. Where the page comes back to the app (`CalendarSignIn::in_app`), there is no port: the app is
-  given the address (`came_back`), or none where it was closed. Google knows the app on an iPhone as a client of its
-  own, so a sign-in keeps the client it was made as (`Grant::client`), and is renewed as that one on every device.
+  asks only to read. Where the page comes back to the app (`ComesBack::to_the_app`), there is no port: the app is
+  given the address (`came_back`), or none where it was closed; anything can open such an address, so one that is
+  not this sign-in's leaves it waiting. Google knows the app on Apple's devices and on Android as a client each of
+  its own, so a sign-in keeps the client it was made as (`Grant::client`), and is renewed as that one on every device.
   A developer's build has both services answered for where `LUMENNA_TEST_SIGN_IN` says, a port of this device's, for
   the apps' own tests. What either has is written as iCalendar and read as any calendar is (`device::written`), so no
   service has rules of its own. A next page is asked for only of the service itself, since the sign-in goes with

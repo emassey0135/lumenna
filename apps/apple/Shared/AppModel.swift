@@ -66,7 +66,7 @@ final class AppModel {
         #endif
         app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAPort)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toTheApp)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAnAppleApp)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {

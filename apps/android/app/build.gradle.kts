@@ -79,6 +79,8 @@ dependencies {
     // The system's search index (`SearchIndex`), which Android 12 and later keep.
     implementation(libs.appsearch)
     implementation(libs.appsearch.platform.storage)
+    // The page a calendar service is signed in to on (`SignInPage`), over the person's browser.
+    implementation(libs.androidx.browser)
     // The home screen's widgets (`widgets/`).
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)

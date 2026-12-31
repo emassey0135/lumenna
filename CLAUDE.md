@@ -148,8 +148,9 @@ crosses the FFI.
   (CalDAV) follows every calendar the person has there** (`records::calendar_accounts`, which asks a thing
   at a time, each question the core's; `accounts/dav.rs`), and to Google or Microsoft in the person's own
   browser (`accounts/online.rs`), any made there later among them, but none they removed here: on a computer,
-  whose browser comes back to a port of its own, and on an iPhone or iPad, where the page opens in the system's
-  sheet and comes back to the app (`Abilities::browser`, `Opening::back`, `Event::CameBack`). Either gives the
+  whose browser comes back to a port of its own, and on a phone or tablet, where the page opens over the app and comes
+  back to it (`Abilities::browser`, `Opening::back`, `Event::CameBack`, or `Event::Launch` where the platform
+  hands it over as a link). Either gives the
   same sign-in, which any device it is handed to renews by itself, as the client it was made as
   (`Grant::client`). **Hiding one changes what every
   reader is given, never the store** (`leave_out_hidden`, in the host's `repaired`): no listing, plan,

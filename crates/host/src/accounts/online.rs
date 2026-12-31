@@ -4,7 +4,7 @@
 
 use jiff::Timestamp;
 use lumenna_import::{Clock, LARGEST};
-use lumenna_records::calendar_accounts::SERVICES;
+use lumenna_records::calendar_accounts::{ComesBack, SERVICES};
 use lumenna_records::words::NAME;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::Deserialize;
@@ -69,27 +69,29 @@ impl Which {
         places.map(str::to_owned)
     }
 
-    /// The address its page comes back to the app at, which knows it as `client`: one no other app is given,
-    /// each service having its own way to be told of it. Google's is made from the client; Microsoft's is
-    /// registered there, as the app is known everywhere.
+    /// The address its page comes back to the app at, which it knows as `client`: of a scheme the app's own name
+    /// makes, or for Google and Apple's devices the client's. Another app that claims the scheme gains nothing
+    /// by what comes to it, which only who asked can finish with.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    pub(super) fn app_address(self, client: &str) -> String {
+    pub(super) fn app_address(self, comes_back: ComesBack, client: &str) -> String {
         match self {
+            Self::Google if comes_back == ComesBack::ToAnAndroidApp => format!("{}:/signed-in", lumenna_records::words::PACKAGE_ID),
             Self::Google => format!("com.googleusercontent.apps.{}:/signed-in", client.strip_suffix(".apps.googleusercontent.com").unwrap_or(client)),
             Self::Microsoft => format!("{}://signed-in", lumenna_records::words::PACKAGE_ID),
         }
     }
 
-    /// How it is signed in to: `in_app`, on a page that comes back to the app. What is asked for only reads.
-    pub(super) fn service(self, in_app: bool) -> Service {
+    /// How it is signed in to, on a page that comes back so. What is asked for only reads.
+    pub(super) fn service(self, comes_back: ComesBack) -> Service {
         let [authorize, token, _] = self.places();
-        let (client, client_secret) = SERVICES.iter().find(|one| one.account == self.title()).and_then(|one| one.client(in_app)).unwrap_or_default();
+        let (client, client_secret) = SERVICES.iter().find(|one| one.account == self.title()).and_then(|one| one.client(comes_back)).unwrap_or_default();
         // As each registers it, so that a test tells one from the other.
         #[cfg(any(test, debug_assertions))]
-        let (client, client_secret) = match (self, in_app) {
+        let (client, client_secret) = match (self, comes_back) {
             _ if stand_in().is_none() => (client, client_secret),
-            (Self::Google, true) => ("1-phone.apps.googleusercontent.com", None),
-            (Self::Google, false) => ("1-computer.apps.googleusercontent.com", Some("said")),
+            (Self::Google, ComesBack::ToAnAppleApp) => ("1-apple.apps.googleusercontent.com", None),
+            (Self::Google, ComesBack::ToAnAndroidApp) => ("1-android.apps.googleusercontent.com", None),
+            (Self::Google, _) => ("1-computer.apps.googleusercontent.com", Some("said")),
             (Self::Microsoft, _) => ("lumenna", None),
         };
         let (scope, extra): (&str, &[(&str, &str)]) = match self {

@@ -149,7 +149,7 @@ pub struct Lumenna {
     signing_in: Arc<tokio::sync::Notify>,
     /// Tells it where its page came back to, for one that comes back to the app.
     #[cfg(feature = "sync")]
-    coming_back: Arc<Mutex<Option<tokio::sync::oneshot::Sender<Option<String>>>>>,
+    coming_back: Arc<Mutex<Option<accounts::ComingBack>>>,
 }
 
 impl Lumenna {

@@ -135,7 +135,10 @@ impl EffectMiddleware for Network {
         let inner = Arc::clone(&self.0);
         // What is said of a pairing is taken here, in the order it is said, and not on its thread:
         // one that gives a pairing up must not come before the one that begins it.
+        // So is where a sign-in's page came to, which the page closing follows.
+        let mut lost = None;
         match &request {
+            NetworkRequest::CameBack(returned) => lost = inner.lumenna.came_back(returned.clone()).err(),
             NetworkRequest::Pair { .. } => {
                 // One at a time: the last asked for.
                 std::mem::take(&mut *inner.pairing()).give_up();
@@ -144,11 +147,10 @@ impl EffectMiddleware for Network {
                 inner.pairing().answer(*number, *matched);
             }
             NetworkRequest::CancelPairing => inner.pairing().give_up(),
-            NetworkRequest::CameBack(returned) => inner.lumenna.came_back(returned.clone()),
             _ => {}
         }
         let answers = Arc::clone(&inner.pairing());
-        std::thread::spawn(move || inner.answer(request, resolver, &answers));
+        std::thread::spawn(move || inner.answer(request, lost.map(|lost| lost.message().to_owned()), resolver, &answers));
     }
 }
 
@@ -224,7 +226,7 @@ impl Inner {
     }
 
     /// Answers one request, `answers` the person's side of the pairing if it asks for one.
-    fn answer(&self, request: NetworkRequest, mut resolver: EffectResolver<NetworkAnswer>, answers: &PairingAnswers) {
+    fn answer(&self, request: NetworkRequest, lost: Option<String>, mut resolver: EffectResolver<NetworkAnswer>, answers: &PairingAnswers) {
         let answer = match request {
             NetworkRequest::StartSync => {
                 self.wanted.store(true, Ordering::Relaxed);
@@ -283,7 +285,8 @@ impl Inner {
                 NetworkAnswer::Done
             }
             // Taken as they were asked.
-            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing | NetworkRequest::CameBack(_) => NetworkAnswer::Done,
+            NetworkRequest::CameBack(_) => lost.map_or(NetworkAnswer::Done, NetworkAnswer::Said),
+            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };
         self.store.steps().step(|| resolver.resolve(answer));
     }

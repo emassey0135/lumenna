@@ -25,6 +25,9 @@ mod online_tests;
 pub mod signin;
 pub(crate) mod uses;
 
+/// A sign-in waiting for its page to come back to the app: how that is known, and what tells it where.
+pub(crate) type ComingBack = (signin::Answers, tokio::sync::oneshot::Sender<Option<String>>);
+
 use std::fmt;
 
 use base64::Engine as _;

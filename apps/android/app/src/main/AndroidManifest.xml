@@ -26,6 +26,10 @@
     <queries>
         <provider android:authorities="com.android.calendar" />
         <provider android:authorities="com.android.contacts" />
+        <!-- Whether the person's browser has a tab to sign in to a calendar service in (SignInPage). -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <!-- The store is not backed up to Google: it lives in no-backup storage, and syncing between
@@ -137,6 +141,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lumenna" />
+            </intent-filter>
+            <!-- Where the page a calendar service is signed in to on comes back to (SignInPage), from a
+                 browser that opens it as a link. Another app may claim it too, and gains nothing: only
+                 what asked can finish with the address. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

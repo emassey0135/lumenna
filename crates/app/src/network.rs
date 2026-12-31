@@ -53,7 +53,8 @@ pub enum NetworkRequest {
     /// Sign in to a service that keeps calendars, and follow them. Answered as [`Act`](Self::Act) is, after
     /// a [`Browse`](NetworkAnswer::Browse) where that is done in the person's browser.
     SignIn(Box<CalendarSignIn>),
-    /// The page of the sign-in under way came back to the app at this address, or was closed with none.
+    /// The page of the sign-in under way came back to the app at this address, or was closed with none. Said
+    /// back only where nothing waited for it.
     CameBack(Option<String>),
     /// Read the calendars followed here that are due, whether or not there is another device to sync
     /// with. What they changed comes as any change to the store does.

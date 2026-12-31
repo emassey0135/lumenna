@@ -60,22 +60,20 @@ Done, but for what needs files or accounts of other companies' apps:
   - **Google and Microsoft accounts** (Outlook.com and Microsoft 365) are built, and tried only against
     stand-ins: each waits for Lumenna to be registered with it, its client then written in
     `SERVICES` (`records::calendar_accounts`), until which a release offers neither. Google: a project
-    with the Calendar API, a desktop client, and an iOS one for the bundle `dev.emassey0135.lumenna`
-    (`phone` there). Microsoft: an app registration for any organization's accounts and personal ones, for
+    with the Calendar API, a desktop client, an iOS one for the bundle `dev.emassey0135.lumenna`, and an
+    Android one for the package of that name and its signing key's fingerprint (`apps` there), the custom URI
+    scheme turned on under its Advanced Settings. That has been off at first since 2023, and Google's guide says
+    such schemes are no longer supported: if the setting is not there, Google is left out on Android
+    (`AppClients::android` empty, which a release then does not offer) and Microsoft stays. Microsoft: an app registration for any organization's accounts and personal ones, for
     mobile and desktop, coming back to `http://localhost` and to `dev.emassey0135.lumenna://signed-in`. Then try
     both with real accounts, and one handed over: each device renews it on its own, for services that
     leave the older sign-in good (Microsoft says it does, and Google's answer to a renewal shows no
     new one). Google's scopes are sensitive: an app used by the public needs its OAuth verification
     (no paid audit), and an unverified one is limited to 100 people and warns them.
-  - They are signed in to **on a computer, an iPhone or an iPad** (`Abilities::browser`). A watch and a braille
-    reader are handed an account. A page is not: Google gives one no sign-in that can be renewed, only an hour's
-    access at a time, each asked for by a press, unless a server of ours held the sign-in. **Android** can have
-    it as the iPhone does, which is how DAVx5, FairEmail and Thunderbird sign in to Google there with no Play
-    services: the browser comes back to the app by a scheme of its package's name, for an Android client whose
-    Advanced Settings have the custom URI scheme turned on (off at first since 2023; Google's guide says such
-    schemes are no longer supported, so see that the setting is there). Google's own way (Play services) gives
-    the app no sign-in it could hand to another device. A phone reads
-    the calendars it has itself meanwhile, whoever keeps them.
+  - They are signed in to **on a computer, a phone or a tablet** (`Abilities::browser`), on Android as DAVx5,
+    FairEmail and Thunderbird do it, with no Play services. A watch and a braille reader are handed an account. A
+    page is too: Google gives one alone no sign-in that can be renewed, only an hour's access at a time, each asked
+    for by a press. With the enclave peer (5) a page signs in by itself.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
 - **The braille timeline** (Print's "a braille timeline", `lum print --timeline`) is built as a braille reader
@@ -386,6 +384,33 @@ state in, and is paid for by the hour while it is built, by the month once the b
 - **Sign-ins are handed to it as to any device** (2), each only where the person chooses it and only
   after their app has checked the attestation, so that calendars are fetched with none of their
   devices awake. They are kept as the person's key is, and lost with it.
+- **It signs the web client in to Google and Microsoft**, for someone with a browser alone. Each gives a page a
+  lasting sign-in only through a server that holds a secret of its own, and the enclave is one nobody can read: the
+  service's page comes back to the web client, which sends the code it was given, and the PKCE verifier it kept, to
+  the person's enclave as to any device of theirs, over the channel only the two can read. The enclave finishes the
+  sign-in with the secret, keeps it, renews it and reads the calendars, whose events reach every device by syncing.
+  Nothing public of ours ever sees the sign-in, and a code caught on the way is no use without the verifier.
+  - Each service has it registered as a web client, whose secret says only that Lumenna asks, and opens nobody's
+    calendars. It is in no code: an enclave starts without it, and a server of ours gives it, sealed to that
+    enclave, once its attestation matches the published build. Whoever runs an enclave of their own registers a
+    client of their own. So these sign-ins are renewed there alone and are not handed to another device: a person whose
+    subscription ends signs in again on a computer or a phone.
+  - The page checks the enclave's attestation as an app would, but it is we who serve the page: the web client's
+    own limit, which its notice at sign-in says.
+  - Without the subscription, a page is handed an account by a phone or a computer, as now. Still to try with real
+    accounts: whether each service renews one of those from a page. Google's server answers a page's request;
+    Microsoft is thought to refuse one for a sign-in not made as a page's. Where it is refused, the page shows the
+    events all the same, and another device or the enclave reads them.
+- **The ways to sign in are one to the person** (decided 2026-12-31). Only one device has to read a calendar, its
+  events reaching the rest by syncing, so what differs is only which one keeps it up to date:
+  - One action everywhere, Add Calendar Account, with the same steps. On a page with no subscription it says how to
+    add the account on a phone or a computer instead.
+  - Each account's line says what updates it: this device, or the always-on service, even with every device off.
+  - After a sign-in on a phone or a computer, a subscriber is asked whether the service is to update it too.
+  - One made on a page has no Use on Another Device, and its line says that the person can sign in on a phone or a
+    computer too.
+  - Before a subscription ends, each account that only the service updates is named, with what to do: sign in on a
+    phone or a computer. The events stay, and the same account signed in to again is the same calendars.
 - **To work out, since people share it**: the hardware keeps the operator and the host out, and
   only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
   want a process of their own; and how a person's key comes back after a restart or a new build,

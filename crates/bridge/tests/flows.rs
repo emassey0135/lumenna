@@ -1274,7 +1274,7 @@ fn a_service_signed_in_to_in_the_browser_is_offered_on_a_computer_and_nothing_wa
 #[test]
 fn a_service_signed_in_to_on_a_page_that_comes_back_to_the_app_is_given_where_it_came() {
     let mut app = App::new();
-    app.send(Event::Abilities(lumenna_app::Abilities { browser: ComesBack::ToTheApp, ..Default::default() }));
+    app.send(Event::Abilities(lumenna_app::Abilities { browser: ComesBack::ToAnAndroidApp, ..Default::default() }));
     app.send(Event::Settings(SettingsEvent::Open));
     let offered = page(&app, "accounts").offered.into_iter().find(|offered| offered.title == "Add Calendar Account").unwrap();
     app.send(Event::ActOn(ActingOn::Settings, offered));
@@ -1284,14 +1284,25 @@ fn a_service_signed_in_to_on_a_page_that_comes_back_to_the_app_is_given_where_it
     app.network();
     assert_eq!(said(&app.send(Event::Answer(Answer::Yes))), ["Opening Google's page"]);
     let Some((id, NetworkRequest::SignIn(signing))) = app.network().pop() else { panic!("it is signed in to") };
-    assert!(signing.in_app);
+    assert_eq!(signing.comes_back, ComesBack::ToAnAndroidApp);
     let shell = app.answer_network(id, NetworkAnswer::Browse { address: "https://accounts.example/ask".to_owned(), back: Some("com.example".to_owned()) });
     let opened = shell.iter().find_map(|s| if let Shell::Open(opening) = s { Some(opening) } else { None }).expect("its page opens");
     assert_eq!(opened.back.as_deref(), Some("com.example"));
+    // Begun again while it waits, as by a person whose browser never came back.
+    let offered = page(&app, "accounts").offered.into_iter().find(|offered| offered.title == "Add Calendar Account").unwrap();
+    app.send(Event::ActOn(ActingOn::Settings, offered));
+    assert!(app.view().asking.is_some(), "it asks which again");
+    app.send(Event::Cancel);
     for returned in [Some("com.example:/signed-in?code=c".to_owned()), None] {
         app.send(Event::CameBack(returned.clone()));
-        assert!(matches!(app.network().pop(), Some((_, NetworkRequest::CameBack(came))) if came == returned));
+        let Some((id, NetworkRequest::CameBack(came))) = app.network().pop() else { panic!("the network is told") };
+        assert_eq!(came, returned);
+        assert!(said(&app.answer_network(id, NetworkAnswer::Done)).is_empty());
     }
+    // Opened as a link is, on a platform that hands it over so.
+    app.send(Event::Launch(format!("{}:/signed-in?code=c", lumenna_records::words::PACKAGE_ID)));
+    let (id, _) = app.network().pop().unwrap();
+    assert_eq!(said(&app.answer_network(id, NetworkAnswer::Said("No longer under way.".to_owned()))), ["No longer under way."]);
 }
 
 #[test]
