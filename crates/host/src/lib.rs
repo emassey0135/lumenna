@@ -141,6 +141,9 @@ pub struct Lumenna {
     /// ([`keep_accounts_with`](Self::keep_accounts_with)).
     #[cfg(feature = "sync")]
     accounts_key: Arc<Mutex<Option<accounts::Given>>>,
+    /// What hands over what this device's own apps hold ([`read_device_with`](Self::read_device_with)).
+    #[cfg(feature = "sync")]
+    device_data: Arc<Mutex<Option<Arc<dyn accounts::DeviceData>>>>,
 }
 
 impl Lumenna {
@@ -257,6 +260,8 @@ impl Lumenna {
             generation_seen: Mutex::new(None),
             #[cfg(feature = "sync")]
             accounts_key: Arc::default(),
+            #[cfg(feature = "sync")]
+            device_data: Arc::default(),
         }
     }
 
@@ -265,7 +270,7 @@ impl Lumenna {
     /// recorded in the store once done.
     #[cfg(feature = "sync")]
     fn beside(&self) -> Self {
-        Self { accounts_key: Arc::clone(&self.accounts_key), ..Self::over(self.shared(), self.directory.clone()) }
+        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), ..Self::over(self.shared(), self.directory.clone()) }
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync

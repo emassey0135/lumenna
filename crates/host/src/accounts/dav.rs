@@ -12,6 +12,9 @@
 use std::net::IpAddr;
 
 use jiff::Timestamp;
+use lumenna_core::external::calendar_id;
+use lumenna_core::id::CalendarId;
+use lumenna_core::model::ExternalProvider;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use reqwest::Method;
@@ -157,8 +160,9 @@ fn abouts(answer: &Element, at: &Url) -> Vec<About> {
 /// A calendar an account has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Listed {
-    /// Where it is.
-    pub at: Url,
+    pub provider: ExternalProvider,
+    /// Where it is: its address, or what the device calls it.
+    pub at: String,
     pub name: String,
     /// Its colour there, `#RRGGBB`.
     pub colour: Option<String>,
@@ -168,6 +172,13 @@ pub(super) struct Listed {
     pub tag: Option<String>,
     /// What it can hold, of [`KINDS`].
     pub kinds: Vec<&'static str>,
+}
+
+impl Listed {
+    /// What it is known by here.
+    pub(super) fn id(&self) -> CalendarId {
+        calendar_id(if self.provider == ExternalProvider::Device { "device" } else { "caldav" }, &self.at)
+    }
 }
 
 /// What is read of a calendar: its events, and what is to be done.
@@ -375,7 +386,8 @@ impl Server {
                     colour: about.says("calendar-color"),
                     zone: about.property("calendar-timezone").and_then(|zone| zone_of(&zone.text)),
                     tag: about.says("getctag").or_else(|| about.says("sync-token")),
-                    at: about.at,
+                    at: about.at.into(),
+                    provider: ExternalProvider::CalDav,
                 })
             })
             .collect())
@@ -385,13 +397,14 @@ impl Server {
     pub(super) async fn holds(&self, calendar: &Listed, from: Timestamp, to: Timestamp) -> Result<Vec<u8>> {
         let when = |moment: Timestamp| moment.strftime("%Y%m%dT%H%M%SZ").to_string();
         let between = format!(r#"<c:time-range start="{}" end="{}"/>"#, when(from), when(to));
+        let at = Url::parse(&calendar.at).map_err(|_| self.no_calendars())?;
         let mut text = String::new();
         for kind in &calendar.kinds {
             let within = if *kind == "VEVENT" { between.as_str() } else { "" };
             let asked = format!(
                 r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="{kind}">{within}</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
             );
-            let found = match self.ask("REPORT", &calendar.at, "1", &asked).await {
+            let found = match self.ask("REPORT", &at, "1", &asked).await {
                 Ok(found) => found,
                 Err(Not::There) => return Err(LumennaError::new(format!("{} did not say what it holds", self.title))),
                 Err(Not::Answered(error)) => return Err(error),

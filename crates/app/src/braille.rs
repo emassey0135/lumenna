@@ -100,6 +100,9 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::Update, "n"),
     (K::ShowOnly, "i"),
     (K::SignIn, "s"),
+    (K::FollowDevice, "d"),
+    (K::FollowBirthdays, "b"),
+    (K::ImportReminders, "r"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind

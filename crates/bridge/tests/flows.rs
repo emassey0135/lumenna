@@ -1095,6 +1095,30 @@ fn page(app: &App, id: &str) -> lumenna_records::fields::SettingsPage {
 }
 
 #[test]
+fn what_the_device_itself_holds_is_offered_only_where_its_platform_hands_it_over() {
+    let mut app = App::new();
+    app.send(Event::Settings(SettingsEvent::Open));
+    let heading = |app: &App| {
+        let entry = app.view().sidebar.into_iter().find(|entry| entry.text.starts_with("Calendars")).unwrap();
+        entry.offered.into_iter().map(|offered| offered.title).collect::<Vec<_>>()
+    };
+    assert_eq!(heading(&app), ["Add Calendar", "Add Calendar Account"]);
+    app.send(Event::Abilities(lumenna_app::Abilities { calendars: true, contacts: true, reminders: true, ..lumenna_app::Abilities::default() }));
+    assert_eq!(heading(&app), ["Add Calendar", "Add Calendar Account", "Add Calendars on This Device", "Add Birthdays from Contacts"]);
+    let shown = page(&app, "accounts");
+    let titles: Vec<&str> = shown.offered.iter().map(|offered| offered.title.as_str()).collect();
+    assert_eq!(titles, ["Import from Todoist", "Import from Reminders", "Add Calendar Account", "Add Calendars on This Device", "Add Birthdays from Contacts"]);
+
+    app.network();
+    app.send(Event::ActOn(ActingOn::Settings, shown.offered[1].clone()));
+    let Question::Confirm { title, .. } = app.view().asking.unwrap().question else { panic!("it asks first") };
+    assert_eq!(title, "Import from Reminders?");
+    let shell = app.send(Event::Answer(Answer::Yes));
+    assert_eq!(said(&shell), ["Reading your reminders"]);
+    assert!(matches!(&app.network()[..], [(_, NetworkRequest::Act { .. })]), "read off the store's own thread");
+}
+
+#[test]
 fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_in_the_question() {
     let mut app = App::new();
     app.send(Event::Settings(SettingsEvent::Open));
@@ -3005,8 +3029,8 @@ fn a_letter_for_a_place_runs_the_places_own_command_and_says_what_it_does() {
 fn a_letter_that_runs_nothing_here_says_so() {
     let mut app = App::new();
     app.add("Buy milk");
-    let shell = app.send(Event::Letter("d".to_owned()));
-    assert_eq!(said(&shell), ["Nothing here runs on d."]);
+    let shell = app.send(Event::Letter("p".to_owned()));
+    assert_eq!(said(&shell), ["Nothing here runs on p."]);
 }
 
 #[test]

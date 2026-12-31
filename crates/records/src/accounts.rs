@@ -182,7 +182,8 @@ fn actions(account: &Held, shown: &str, also_on: &[String], others: bool) -> Vec
     if importer(&account.service).is_some() {
         actions.push(action(ActionKind::ImportFrom, format!("Import Again from {shown}"), format!("Import again from {shown}"), &account.id, Question::Immediate));
     }
-    if others {
+    let is_here = crate::device::is_here(&account.service);
+    if others && !is_here {
         let asks = Question::Pick { title: format!("Use {shown} on which device?"), length: None, yes: "Hand It Over".to_owned() };
         actions.push(action(ActionKind::HandOver, format!("Use {shown} on Another Device"), format!("Use {shown} on another device"), &account.id, asks));
     }
@@ -191,7 +192,9 @@ fn actions(account: &Held, shown: &str, also_on: &[String], others: bool) -> Vec
         [one] => format!(" {one} has it too, and keeps it."),
         more => format!(" {} have it too, and keep it.", listed(more)),
     };
-    let message = if keeps_calendars(&account.service) {
+    let message = if is_here {
+        "This device no longer reads them. What was read stays as it is now. To follow a calendar no more, remove it under Calendars.".to_owned()
+    } else if keeps_calendars(&account.service) {
         format!("This device no longer reads its calendars, which stay as they are now, and up to date for as long as another of your devices reads them.{still} To follow one no more, remove it under Calendars. To end Lumenna's access everywhere, take the password back where you made it.")
     } else if account.service == CALENDAR {
         format!("This device no longer reads the calendar, which stays as it is now, and up to date for as long as another of your devices reads it.{still} To follow it no more, remove it under Calendars.")
@@ -264,7 +267,7 @@ pub fn accounts(held: &[Held], snapshot: &Snapshot, this: Option<NodeId>) -> Acc
         notices: Vec::new(),
         accounts: views,
         elsewhere,
-        actions: IMPORTERS.iter().map(import_from).chain([crate::calendar_accounts::add()]).collect(),
+        actions: IMPORTERS.iter().map(import_from).chain([crate::device::import_reminders(), crate::calendar_accounts::add()]).chain(crate::device::follow()).collect(),
         empty: NONE.to_owned(),
     }
 }
@@ -297,7 +300,7 @@ fn is_browser(device: &Device) -> bool {
 #[must_use]
 pub fn needs_network(action: &Action) -> bool {
     use ActionKind as K;
-    matches!((action.subject, action.kind), (Subject::Account, K::ImportFrom) | (Subject::Calendar, K::New | K::Update))
+    matches!((action.subject, action.kind), (Subject::Account, K::ImportFrom | K::ImportReminders) | (Subject::Calendar, K::New | K::Update | K::FollowDevice | K::FollowBirthdays))
 }
 
 /// Whether the line `action` asks for is a secret, such as a service's token. A calendar's address may
@@ -310,6 +313,9 @@ pub fn asks_a_secret(action: &Action) -> bool {
 /// What is said as `action`, one that [`needs_network`], begins: a service can take a while to answer.
 #[must_use]
 pub fn asking(action: &Action) -> String {
+    if let Some(said) = crate::device::asking(action.kind) {
+        return said.to_owned();
+    }
     if action.subject == Subject::Calendar {
         return action.other.as_ref().map_or_else(|| "Reading the calendar".to_owned(), |name| format!("Updating {name}"));
     }

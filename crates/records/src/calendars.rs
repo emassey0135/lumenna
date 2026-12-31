@@ -250,6 +250,7 @@ pub fn add() -> Action {
 #[must_use]
 pub fn heading(snapshot: &Snapshot) -> Vec<Action> {
     let mut offered = vec![add(), crate::calendar_accounts::add()];
+    offered.extend(crate::device::follow());
     let hidden = followed(snapshot).iter().any(|calendar| calendar.hidden);
     if !sets(snapshot).is_empty() {
         let title = "Show Only a Set";
@@ -382,10 +383,10 @@ mod tests {
         let mut snapshot = Snapshot::default();
         let kinds = |snapshot: &Snapshot| heading(snapshot).into_iter().map(|action| action.title).collect::<Vec<_>>();
         snapshot.calendars.insert(calendar("Work").id, calendar("Work"));
-        assert_eq!(kinds(&snapshot), ["Add Calendar", "Add Calendar Account"]);
+        assert_eq!(kinds(&snapshot), ["Add Calendar", "Add Calendar Account", "Add Calendars on This Device", "Add Birthdays from Contacts"]);
         let family = Calendar { hidden: true, sets: ["Home".to_owned()].into(), ..calendar("Family") };
         snapshot.calendars.insert(family.id, family);
-        assert_eq!(kinds(&snapshot), ["Add Calendar", "Add Calendar Account", "Show Only a Set", "Show Every Calendar"]);
+        assert_eq!(kinds(&snapshot), ["Add Calendar", "Add Calendar Account", "Add Calendars on This Device", "Add Birthdays from Contacts", "Show Only a Set", "Show Every Calendar"]);
         let choices = set_choices(&snapshot).choices;
         assert_eq!((choices[0].title.as_str(), choices[0].detail.as_deref(), set_chosen(&choices[0].id)), ("Home", Some("Family"), Some("Home")));
         assert_eq!(set_chosen(&choices[1].id), None);

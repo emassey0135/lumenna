@@ -178,8 +178,8 @@ pub struct ExternalRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExternalProvider {
-    /// Apple's calendar database, on macOS and iOS.
-    EventKit,
+    /// The calendars a device of the person's has, which its own apps keep: Apple's, Android's.
+    Device,
     /// A CalDAV server.
     CalDav,
     /// A subscribed `.ics` URL.
@@ -191,7 +191,7 @@ impl ExternalProvider {
     #[must_use]
     pub const fn called(self) -> &'static str {
         match self {
-            Self::EventKit => "Apple Calendar",
+            Self::Device => "a calendar on one of your devices",
             Self::CalDav => "a calendar account",
             Self::IcsUrl => "a subscribed calendar",
         }

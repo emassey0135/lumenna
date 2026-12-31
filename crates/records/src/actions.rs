@@ -202,6 +202,12 @@ pub enum ActionKind {
     /// Sign in to a service that keeps calendars, picked: the Calendars heading's, which the
     /// questions of `calendar_accounts` follow.
     SignIn,
+    /// Follow the calendars this device has itself, where the platform hands them over.
+    FollowDevice,
+    /// Follow the birthdays of this device's contacts, as a calendar.
+    FollowBirthdays,
+    /// Import what Apple's Reminders holds, which only its own devices hand over.
+    ImportReminders,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.

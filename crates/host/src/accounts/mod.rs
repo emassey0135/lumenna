@@ -13,6 +13,8 @@
 //! prints what it holds.
 
 mod dav;
+mod device;
+pub use device::DeviceData;
 mod feeds;
 mod keychain;
 pub mod signin;
@@ -70,6 +72,8 @@ pub enum Secret {
         /// With what: an app password, where the service makes them.
         password: String,
     },
+    /// Nothing: what this device's own apps hold is read of the device itself.
+    Here,
     /// What signing in through a browser gave.
     SignIn(signin::Grant),
 }
@@ -80,6 +84,7 @@ impl fmt::Debug for Secret {
             Self::Token(_) => "Token(..)",
             Self::Address(_) => "Address(..)",
             Self::Password { .. } => "Password(..)",
+            Self::Here => "Here",
             Self::SignIn(_) => "SignIn(..)",
         })
     }

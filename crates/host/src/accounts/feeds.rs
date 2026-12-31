@@ -26,12 +26,14 @@ use lumenna_import::{Clock, Feed, read_feed};
 use lumenna_records::accounts::CALENDAR as SERVICE;
 use lumenna_records::calendar_accounts::{CalendarSignIn, keeps_calendars};
 use lumenna_records::calendars::Calendars;
+use lumenna_records::device::is_here;
 use lumenna_records::words::count_line;
 use lumenna_store::Store;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::dav::{self, Listed, Server};
+use super::device::Books;
 use super::{Account, Secret, signin};
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -124,7 +126,30 @@ struct New {
 
 /// Whether calendars are read by `account`.
 pub(super) fn is_read(account: &Account) -> bool {
-    account.service == SERVICE || keeps_calendars(&account.service)
+    account.service == SERVICE || keeps_calendars(&account.service) || is_here(&account.service)
+}
+
+/// Where what the calendars of an account hold is read.
+enum Reads<'a> {
+    /// Each asked of its server.
+    Server(&'a Server),
+    /// Each here already, by what it is known by.
+    Held(BTreeMap<CalendarId, Vec<u8>>),
+}
+
+impl Reads<'_> {
+    async fn holds(&self, one: &Listed, (from, to): (Timestamp, Timestamp)) -> Result<Vec<u8>> {
+        match self {
+            Self::Server(server) => server.holds(one, from, to).await,
+            Self::Held(held) => held.get(&one.id()).cloned().ok_or_else(|| LumennaError::new("it is no longer there")),
+        }
+    }
+}
+
+/// `books` as a list of calendars, and what each holds.
+fn apart(books: Books) -> (Vec<Listed>, BTreeMap<CalendarId, Vec<u8>>) {
+    let held = books.iter().map(|(one, bytes)| (one.id(), bytes.clone())).collect();
+    (books.into_iter().map(|(one, _)| one).collect(), held)
 }
 
 /// An answer to a calendar's address.
@@ -266,11 +291,11 @@ fn take_feed(store: &mut Store, id: CalendarId, feed: Feed, now: &ZonedDateTime)
     Ok(edit)
 }
 
-/// The calendar `id`, as the server that has it lists it.
-fn listed_as(id: CalendarId, one: &Listed) -> Calendar {
+/// The calendar `one`, as what has it lists it.
+fn listed_as(one: &Listed) -> Calendar {
     Calendar {
-        id,
-        provider: ExternalProvider::CalDav,
+        id: one.id(),
+        provider: one.provider,
         name: one.name.clone(),
         zone: zone_of(one),
         color: one.colour.as_deref().and_then(Colour::like).map(|colour| colour.name.to_owned()),
@@ -388,17 +413,35 @@ impl Lumenna {
         if listed.is_empty() {
             return Err(LumennaError::new(format!("{title} has no calendars of yours")));
         }
+        let name = if service.server.is_some() { user.clone() } else { format!("{user} at {}", dav::server_address(&given)?.host_str().unwrap_or_default()) };
+        let secret = Secret::Password { server: given, user, password };
+        self.follow_all((service.account, &name, &secret), listed, &Reads::Server(&server), Some(home.to_string())).await
+    }
 
+    /// Follows what this device's own apps hold that `service` is: its calendars, or its contacts'
+    /// birthdays.
+    pub(super) async fn follow_device(&self, service: &str) -> Result<Change> {
+        let now = ZonedDateTime::now();
+        let books = self.books(service, days(&now), &self.import_clock(&now)?, true).await?;
+        let (listed, held) = apart(books);
+        if listed.is_empty() {
+            return Err(LumennaError::new("This device has no calendars"));
+        }
+        self.follow_all((service, "", &Secret::Here), listed, &Reads::Held(held), None).await
+    }
+
+    /// Keeps the account that is `service`, `name` and `secret`, and follows every calendar `listed` in it.
+    async fn follow_all(&self, (service, name, secret): (&str, &str, &Secret), listed: Vec<Listed>, reads: &Reads<'_>, home: Option<String>) -> Result<Change> {
         let now = ZonedDateTime::now();
         let clock = self.import_clock(&now)?;
         let mut new = Vec::new();
-        let mut state = State { tried: Some(now.timestamp()), home: Some(home.to_string()), ..State::default() };
+        let mut state = State { tried: Some(now.timestamp()), home, ..State::default() };
         let mut notices = Vec::new();
         for one in listed {
-            let id = calendar_id("caldav", one.at.as_str());
+            let id = one.id();
             let (mut known, mut feed, mut zone) = (Known::default(), None, None);
             // One that cannot be read now is followed all the same, and tried again.
-            let read = server.holds(&one, days(&now).0, days(&now).1).await;
+            let read = reads.holds(&one, days(&now)).await;
             match read.and_then(|bytes| Ok((read_as(&bytes, &clock, zone_of(&one).as_ref())?, hash(&bytes)))) {
                 Ok(((read, its), held)) => {
                     known = Known { etag: one.tag.clone(), held: Some(held), taken: Some(now.date()), read: Some(now.timestamp()), ..known };
@@ -410,11 +453,9 @@ impl Lumenna {
                 }
             }
             state.calendars.insert(id, known);
-            new.push(New { calendar: Calendar { zone, ..listed_as(id, &one) }, feed });
+            new.push(New { calendar: Calendar { zone, ..listed_as(&one) }, feed });
         }
-
-        let at = if service.server.is_some() { user.clone() } else { format!("{user} at {}", dav::server_address(&given)?.host_str().unwrap_or_default()) };
-        let account = self.keep_account(service.account, &at, &Secret::Password { server: given, user, password })?;
+        let account = self.keep_account(service, name, secret)?;
         let mut change = self.follow_new(new, &now)?;
         self.keep_feed_state(&account.id, &state)?;
         change.notices.extend(notices);
@@ -575,9 +616,22 @@ impl Lumenna {
         let read = match self.account_secret(&account.id) {
             Ok(Secret::Address(address)) => self.read_address(&address, &mut state).await,
             Ok(Secret::Password { server, user, password }) => match Server::new(&account.service, &server, &user, &password) {
-                Ok(server) => self.read_server(&server, &mut state).await,
+                Ok(server) => match self.listed_at(&server, &mut state).await {
+                    Ok(listed) => self.read_listed(listed, &Reads::Server(&server), &mut state).await,
+                    Err(error) => Err(error),
+                },
                 Err(error) => Err(error),
             },
+            Ok(Secret::Here) => {
+                let now = ZonedDateTime::now();
+                match self.books(&account.service, days(&now), &self.import_clock(&now)?, false).await {
+                    Ok(books) => {
+                        let (listed, held) = apart(books);
+                        self.read_listed(listed, &Reads::Held(held), &mut state).await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Ok(_) => Err(LumennaError::new("This device has no address for that calendar.")),
             Err(error) => Err(error),
         };
@@ -614,32 +668,31 @@ impl Lumenna {
         Ok([(id, read)].into())
     }
 
-    /// Reads every calendar of `server` the person has not removed, following any it did not have when it
-    /// was last read.
-    async fn read_server(&self, server: &Server, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
+    /// The calendars of `server`, where they are asked again where that is not known, or they are there no
+    /// more.
+    async fn listed_at(&self, server: &Server, state: &mut State) -> Result<Vec<Listed>> {
+        if let Some(home) = state.home.as_deref().and_then(|home| Url::parse(home).ok())
+            && let Ok(listed) = server.calendars(&home).await
+        {
+            return Ok(listed);
+        }
+        let home = server.home().await?;
+        state.home = Some(home.to_string());
+        server.calendars(&home).await
+    }
+
+    /// Reads every calendar `listed` in an account that the person has not removed, following any it did
+    /// not have when it was last read.
+    async fn read_listed(&self, listed: Vec<Listed>, reads: &Reads<'_>, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
         let now = ZonedDateTime::now();
-        let known = state.home.as_deref().and_then(|home| Url::parse(home).ok());
-        let listed = match &known {
-            Some(home) => server.calendars(home).await.ok(),
-            None => None,
-        };
-        // Where they are is asked again where that is not known, or they are there no more.
-        let listed = match listed {
-            Some(listed) => listed,
-            None => {
-                let home = server.home().await?;
-                state.home = Some(home.to_string());
-                server.calendars(&home).await?
-            }
-        };
         let held = self.with(|store| Ok(repaired(store).calendars))?;
         let mut read: BTreeMap<CalendarId, Result<Edit>> = BTreeMap::new();
         // One it no longer has stays as it is, and says so.
         for id in state.calendars.keys().filter(|id| held.get(id).is_some_and(|calendar| calendar.deleted_at.is_none())) {
-            read.insert(*id, Err(LumennaError::new("the account no longer has it")));
+            read.insert(*id, Err(LumennaError::new("it is no longer there")));
         }
         for one in listed {
-            let id = calendar_id("caldav", one.at.as_str());
+            let id = one.id();
             let known = state.calendars.entry(id).or_default();
             if held.get(&id).is_some_and(|calendar| calendar.deleted_at.is_some()) {
                 continue;
@@ -648,7 +701,7 @@ impl Lumenna {
             if !held.contains_key(&id) {
                 let zone = zone_of(&one).or_else(|| now.time_zone().iana_name().map(TzName::new));
                 self.with(|store| {
-                    let edit = follow(&store.snapshot().0, Calendar { zone, ..listed_as(id, &one) });
+                    let edit = follow(&store.snapshot().0, Calendar { zone, ..listed_as(&one) });
                     Ok(store.apply(&edit)?)
                 })?;
             }
@@ -656,7 +709,7 @@ impl Lumenna {
             let edit = if is_same {
                 Ok(Edit::nothing())
             } else {
-                match server.holds(&one, days(&now).0, days(&now).1).await {
+                match reads.holds(&one, days(&now)).await {
                     Ok(bytes) => self.take_answer(id, known, &bytes, (one.tag, None), &now),
                     Err(error) => Err(error),
                 }
@@ -801,9 +854,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use jiff::ToSpan;
+    use lumenna_records::device::{DeviceCalendar, DeviceEvent, DevicePerson, DeviceReminder, YearlyDay};
     use lumenna_records::{ActionKind, Answer, Subject};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    use super::super::DeviceData;
     use super::*;
 
     /// What is answered at a path: a status, headers and a body.
@@ -1348,6 +1403,90 @@ mod tests {
         assert!(lumenna.accounts().unwrap().is_empty());
     }
 
+    /// What the device's own apps hold, as a test has it: none where the person said no.
+    #[derive(Clone, Default)]
+    struct Holds {
+        calendars: Arc<Mutex<Option<Vec<DeviceCalendar>>>>,
+        people: Option<Vec<DevicePerson>>,
+        reminders: Vec<DeviceReminder>,
+        asked: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl DeviceData for Holds {
+        fn calendars(&self, _: Timestamp, _: Timestamp, may_ask: bool) -> Option<Vec<DeviceCalendar>> {
+            self.asked.lock().unwrap().push(may_ask);
+            self.calendars.lock().unwrap().clone()
+        }
+
+        fn people(&self, _: bool) -> Option<Vec<DevicePerson>> {
+            self.people.clone()
+        }
+
+        fn reminders(&self, _: bool) -> Option<Vec<DeviceReminder>> {
+            Some(self.reminders.clone())
+        }
+    }
+
+    fn on_device(id: &str, name: &str, account: &str, titles: &[&str]) -> DeviceCalendar {
+        let starts = (ZonedDateTime::now().timestamp() + SignedDuration::from_hours(48)).as_millisecond();
+        let event = |title: &&str| DeviceEvent { uid: format!("{title}@device"), title: (*title).to_owned(), starts, ends: starts + 3_600_000, ..DeviceEvent::default() };
+        DeviceCalendar { id: id.to_owned(), name: name.to_owned(), account: account.to_owned(), events: titles.iter().map(event).collect(), ..DeviceCalendar::default() }
+    }
+
+    /// Does what `title` offers beside the calendars or the accounts.
+    async fn choose(lumenna: &Lumenna, title: &str) -> Result<Change> {
+        let all = lumenna_records::device::follow().into_iter().chain([lumenna_records::device::import_reminders()]);
+        lumenna.act_online(all.into_iter().find(|action| action.title == title).unwrap(), Answer::Yes).await
+    }
+
+    #[tokio::test]
+    async fn the_calendars_a_device_has_are_followed_and_read_again_with_nobody_asked() {
+        let (_dir, lumenna) = open_store();
+        let add = "Add Calendars on This Device";
+        assert!(choose(&lumenna, add).await.unwrap_err().message().contains("does not read this device's calendars"));
+        let holds = Holds::default();
+        lumenna.read_device_with(holds.clone());
+        let refused = choose(&lumenna, add).await.unwrap_err();
+        assert!(refused.message().contains("not allowed to read your calendars"), "{}", refused.message());
+        assert!(lumenna.accounts().unwrap().is_empty());
+
+        *holds.calendars.lock().unwrap() = Some(vec![on_device("1", "Work", "Google", &["Standup", "Dinner"]), on_device("2", "Home", "iCloud", &["Dinner"]), on_device("3", "Home", "Google", &[])]);
+        let added = choose(&lumenna, add).await.unwrap();
+        assert_eq!((added.announcement.as_str(), added.notices.len()), ("Added calendars Work, Home (iCloud), and Home (Google), 2 events", 0));
+        let accounts = lumenna.account_list().unwrap().accounts;
+        assert!(accounts[0].line.starts_with("Calendars on This Device, added"), "{}", accounts[0].line);
+        assert_eq!(accounts[0].actions.iter().map(|action| action.kind).collect::<Vec<_>>(), [ActionKind::Delete], "there is nothing to hand over");
+
+        // Read again later, with nobody there to ask; and once the person takes it back, what was read
+        // stays.
+        *holds.calendars.lock().unwrap() = Some(vec![on_device("1", "Work", "Google", &["Lunch"]), on_device("2", "Home", "iCloud", &["Dinner"]), on_device("3", "Home", "Google", &[])]);
+        age(&lumenna, EVERY);
+        assert!(lumenna.update_calendars().await.unwrap());
+        assert_eq!(titles(&lumenna, "Work"), ["Lunch"]);
+        assert_eq!(*holds.asked.lock().unwrap(), [true, true, false]);
+        *holds.calendars.lock().unwrap() = None;
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        let said = lumenna.list_calendars().unwrap().calendars.into_iter().find(|calendar| calendar.name == "Work").unwrap().fetched.unwrap();
+        assert!(said.contains("not since: Lumenna is not allowed to read your calendars"), "{said}");
+        assert_eq!(titles(&lumenna, "Work"), ["Lunch"]);
+    }
+
+    #[tokio::test]
+    async fn birthdays_are_a_calendar_and_reminders_tasks_imported_once() {
+        let (_dir, lumenna) = open_store();
+        let kim = DevicePerson { name: "Kim".to_owned(), birthday: Some(YearlyDay { year: None, month: 5, day: 12 }), anniversary: None };
+        let milk = DeviceReminder { id: "1".to_owned(), list: "Shopping".to_owned(), title: "Buy milk".to_owned(), ..DeviceReminder::default() };
+        lumenna.read_device_with(Holds { people: Some(vec![kim]), reminders: vec![milk], ..Holds::default() });
+        assert_eq!(choose(&lumenna, "Add Birthdays from Contacts").await.unwrap().announcement, "Added calendar Birthdays, 1 event");
+        assert_eq!(titles(&lumenna, "Birthdays"), ["Kim\u{2019}s birthday"]);
+
+        let done = choose(&lumenna, "Import from Reminders").await.unwrap();
+        assert!(done.changed && done.announcement.contains("1 task"), "{done:?}");
+        assert!(!choose(&lumenna, "Import from Reminders").await.unwrap().changed);
+        assert_eq!(lumenna.accounts().unwrap().len(), 1, "an import keeps nothing to sign in with");
+    }
+
     #[tokio::test]
     async fn an_account_is_read_again_each_hour_for_what_changed_and_what_was_made_there_since() {
         let (_dir, lumenna) = open_store();
@@ -1379,7 +1518,7 @@ mod tests {
         age(&lumenna, EVERY);
         assert!(!lumenna.update_calendars().await.unwrap());
         let said: Vec<String> = lumenna.list_calendars().unwrap().calendars.into_iter().map(|calendar| calendar.fetched.unwrap()).collect();
-        assert!(said[0].ends_with("not since: the account no longer has it") && said[1].contains("could not be reached"), "{said:?}");
+        assert!(said[0].ends_with("not since: it is no longer there") && said[1].contains("could not be reached"), "{said:?}");
         assert_eq!((titles(&lumenna, "Work").len(), titles(&lumenna, "Club").len()), (2, 1));
         // Tried again sooner, it is asked though its tag is the one it had then.
         server.holds("/home/work/", &["Standup"]);

@@ -146,11 +146,20 @@ pub struct Abilities {
     /// `lum` for Claude Desktop to run does: the Mac's direct download and Windows.
     #[serde(default)]
     pub claude_desktop: bool,
+    /// Whether it hands over the calendars this device has itself: Apple's, Android's.
+    #[serde(default)]
+    pub calendars: bool,
+    /// Whether it hands over the birthdays of this device's contacts.
+    #[serde(default)]
+    pub contacts: bool,
+    /// Whether it hands over what Apple's Reminders holds.
+    #[serde(default)]
+    pub reminders: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false }
     }
 }
 
@@ -165,9 +174,17 @@ const BACKUP_FOLDER_SETTINGS: &[&str] = &["backup-every", "backup-keep", "backup
 const LINK_SETTINGS: &[&str] = &["links", "link-token"];
 
 impl Abilities {
-    /// Whether an action of `kind` can be carried out here: an event is shared as a file.
+    /// Whether an action of `kind` can be carried out here: an event is shared as a file, and what the
+    /// device itself holds is the platform's to hand over.
     pub(crate) fn offers(self, kind: lumenna_records::ActionKind) -> bool {
-        self.files || kind != lumenna_records::ActionKind::Share
+        use lumenna_records::ActionKind as K;
+        match kind {
+            K::Share => self.files,
+            K::FollowDevice => self.calendars,
+            K::FollowBirthdays => self.contacts,
+            K::ImportReminders => self.reminders,
+            _ => true,
+        }
     }
 
     /// Whether a shell that can do this has a use for the setting `key`.
@@ -288,7 +305,7 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
             }
             if let Some(accounts) = settings.accounts.as_ref().filter(|_| page.id == "accounts") {
                 page.lines = accounts.lines();
-                page.offered = accounts.offered();
+                page.offered = accounts.offered().into_iter().filter(|offered| abilities.offers(offered.kind)).collect();
             }
             if page.id == "export" && !abilities.files {
                 page.only_erasing(sentence);

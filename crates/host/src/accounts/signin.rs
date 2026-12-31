@@ -395,6 +395,7 @@ impl Lumenna {
                 Secret::Token(token) | Secret::Address(token) | Secret::Password { password: token, .. } => return Ok(token),
                 Secret::SignIn(grant) if !ends(&grant, AHEAD) => return Ok(grant.access),
                 Secret::SignIn(grant) => grant,
+                Secret::Here => return Err(super::none_such()),
             };
             // Good for a moment yet, which is what there is where it cannot be renewed now.
             let good = || !ends(&grant, SignedDuration::ZERO);

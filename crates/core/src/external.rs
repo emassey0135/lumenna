@@ -77,7 +77,7 @@ pub struct Fetched {
 /// so a meeting in two of them is one block.
 fn derived(kind: &str, provider: ExternalProvider, external_id: &str) -> Uuid {
     let space = match provider {
-        ExternalProvider::EventKit | ExternalProvider::CalDav | ExternalProvider::IcsUrl => "icalendar",
+        ExternalProvider::Device | ExternalProvider::CalDav | ExternalProvider::IcsUrl => "icalendar",
     };
     Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0{kind}\0{space}\0{external_id}").as_bytes())
 }
@@ -850,7 +850,7 @@ mod tests {
         assert_eq!(task_id(ExternalProvider::IcsUrl, "a").to_string(), "316fc23d-dbb4-5b63-90c9-aad242ca68e2");
         assert_eq!(file_id("task", "todotxt", "a").to_string(), "39452839-203f-51c6-94f7-312cc21aa2d0");
         assert_eq!(series_id(ExternalProvider::IcsUrl, "a").to_string(), "0ee45e3f-5408-5c5c-b60f-03b0216ddfbf");
-        assert_eq!(series_id(ExternalProvider::EventKit, "a"), series_id(ExternalProvider::CalDav, "a"), "a meeting is one in any calendar");
+        assert_eq!(series_id(ExternalProvider::Device, "a"), series_id(ExternalProvider::CalDav, "a"), "a meeting is one in any calendar");
         assert_eq!(calendar_id("ics", "https://example.com/a.ics").to_string(), "cf40b5ad-5453-5f01-80bb-93b4d6401546");
         assert_eq!(hashed(""), "cbf29ce484222325");
         assert_eq!(hashed("a"), "af63dc4c8601ec8c", "FNV-1a's own test vector");

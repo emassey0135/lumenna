@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Account, Secret, signin};
 use crate::error::{LumennaError, Result};
+use lumenna_records::device::{BIRTHDAYS, CALENDARS, is_here};
 use crate::types::{Announced, Change};
 use crate::{Action, ActionKind, Answer, Lumenna, Subject, repaired};
 
@@ -121,8 +122,13 @@ impl Lumenna {
         if !lumenna_records::accounts::needs_network(&action) {
             return self.act(action, answer);
         }
+        if action.kind == ActionKind::ImportReminders {
+            return self.import_reminders().await;
+        }
         if action.subject == Subject::Calendar {
             return match answer {
+                Answer::Yes if action.kind == ActionKind::FollowDevice => self.follow_device(CALENDARS).await,
+                Answer::Yes if action.kind == ActionKind::FollowBirthdays => self.follow_device(BIRTHDAYS).await,
                 Answer::Text { text } if action.kind == ActionKind::New => self.add_calendar(&text).await,
                 Answer::Yes if action.kind == ActionKind::Update => self.update_calendar(&action.target).await,
                 _ => Err(LumennaError::new("this needs the calendar's address")),
@@ -205,7 +211,7 @@ impl Lumenna {
     pub(crate) fn note_own_accounts(&self) -> Result<()> {
         // A name is one line there.
         let one_line = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut names: Vec<String> = self.accounts()?.iter().map(|account| one_line(called(&account.service, &account.name))).collect();
+        let mut names: Vec<String> = self.accounts()?.iter().filter(|account| !is_here(&account.service)).map(|account| one_line(called(&account.service, &account.name))).collect();
         names.sort();
         names.dedup();
         let snapshot = repaired(&mut self.store());

@@ -26,6 +26,8 @@ pub enum System {
     TodoTxt,
     /// VantagePM's CSV.
     VantagePm,
+    /// Apple's Reminders, as its devices hand them over.
+    AppleReminders,
     /// A CSV of no known app's, its columns matched by their names or by the person.
     Csv,
 }
@@ -42,6 +44,7 @@ impl System {
             Self::Taskwarrior => Some("Taskwarrior"),
             Self::TodoTxt => Some("todo.txt"),
             Self::VantagePm => Some("VantagePM"),
+            Self::AppleReminders => Some("Reminders"),
             Self::Csv => None,
         }
     }
@@ -53,6 +56,7 @@ impl System {
             Self::Todoist => Some("Todoist leaves completed tasks out"),
             Self::OmniFocus => Some("OmniFocus leaves how a project or a task repeats out of the file"),
             Self::VantagePm => Some("VantagePM leaves descriptions, comments and what a task depends on out of the file"),
+            Self::AppleReminders => Some("Reminders does not hand over sections, tags or which reminder is under which"),
             Self::TickTick | Self::GoogleTasks | Self::Taskwarrior | Self::TodoTxt | Self::Csv => None,
         }
     }
@@ -68,6 +72,7 @@ impl System {
             Self::Taskwarrior => "taskwarrior",
             Self::TodoTxt => "todotxt",
             Self::VantagePm => "vantagepm",
+            Self::AppleReminders => "apple-reminders",
             Self::Csv => "csv",
         }
     }

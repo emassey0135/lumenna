@@ -769,6 +769,9 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::Sets => "Sets",
         K::Update => "Update Now",
         K::SignIn => "Add Calendar Account",
+        K::FollowDevice => "Add Calendars on This Device",
+        K::FollowBirthdays => "Add Birthdays from Contacts",
+        K::ImportReminders => "Import from Reminders",
     };
     title.to_owned()
 }
@@ -788,6 +791,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::Energy, K::CheckIn,
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
         K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update, K::SignIn,
+        K::FollowDevice, K::FollowBirthdays, K::ImportReminders,
     ]
 };
 

@@ -30,6 +30,8 @@ use lumenna_records::{
 };
 #[cfg(feature = "network")]
 use lumenna_records::{LinkSynced, SyncReport, SyncStatus};
+#[cfg(feature = "network")]
+use lumenna_records::device::{DeviceCalendar, DevicePerson, DeviceReminder};
 
 /// Writes a file the person saves (an export, a backup) whole or not at all: beside it first, then
 /// moved into its place, so a full disk leaves the file it replaces as it was. For a path the app
@@ -110,6 +112,39 @@ pub trait AccountsKey: Send + Sync {
     /// The 32 bytes this device's accounts are sealed with, the same each time: made and kept the
     /// first time it is asked, and none where the keychain cannot be asked now.
     fn key(&self) -> Option<Vec<u8>>;
+}
+
+/// What this device's own apps hold, which the platform hands over once the person lets it: called off
+/// whatever thread draws, and waited for. Each is none where they have not; `may_ask` is whether they are
+/// there to be asked.
+#[cfg(feature = "network")]
+#[export]
+pub trait DeviceApps: Send + Sync {
+    /// Its calendars, with what each holds between two moments, in milliseconds since 1970.
+    fn calendars(&self, from: i64, to: i64, may_ask: bool) -> Option<Vec<DeviceCalendar>>;
+    /// The people in its contacts who have a birthday or an anniversary.
+    fn people(&self, may_ask: bool) -> Option<Vec<DevicePerson>>;
+    /// What Apple's Reminders holds.
+    fn reminders(&self, may_ask: bool) -> Option<Vec<DeviceReminder>>;
+}
+
+/// [`DeviceApps`] of the platform's, as the host reads them.
+#[cfg(feature = "network")]
+struct HandedOver(Arc<dyn DeviceApps>);
+
+#[cfg(feature = "network")]
+impl lumenna_host::accounts::DeviceData for HandedOver {
+    fn calendars(&self, from: jiff::Timestamp, to: jiff::Timestamp, may_ask: bool) -> Option<Vec<DeviceCalendar>> {
+        self.0.calendars(from.as_millisecond(), to.as_millisecond(), may_ask)
+    }
+
+    fn people(&self, may_ask: bool) -> Option<Vec<DevicePerson>> {
+        self.0.people(may_ask)
+    }
+
+    fn reminders(&self, may_ask: bool) -> Option<Vec<DeviceReminder>> {
+        self.0.reminders(may_ask)
+    }
 }
 
 /// This device's store, opened.
@@ -600,6 +635,11 @@ impl Device {
     /// something to seal or open.
     pub fn keep_accounts_with(&self, key: Arc<dyn AccountsKey>) {
         self.lumenna.keep_accounts_with(move || key.key());
+    }
+
+    /// Reads what this device's own apps hold through `apps`: its calendars, its contacts' birthdays.
+    pub fn read_apps_with(&self, apps: Arc<dyn DeviceApps>) {
+        self.lumenna.read_device_with(HandedOver(apps));
     }
 
     /// A round with every paired device now: on the sync service the app started, if it runs.
