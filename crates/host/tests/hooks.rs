@@ -164,6 +164,24 @@ fn a_block_is_told_of_as_it_starts_and_not_long_after() {
 }
 
 #[test]
+fn one_that_may_not_be_late_is_done_at_the_next_look() {
+    let mut device = Device::new();
+    let hook = Hook { id: String::new(), event: Event::BlockStarted, ahead_mins: 0, only: String::new(), action: HookAction::Notify { text: "{start} to {end}".to_owned() }, late_mins: 0, on: true };
+    device.lumenna.save_hook(hook).unwrap();
+    let day = ZonedDateTime::now().checked_add(2.days()).unwrap().date();
+    let block = NewBlock { title: "Focus".to_owned(), date: Some(day.to_string()), at: "09:00".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };
+    let id = device.lumenna.add_block(block).unwrap().affected.blocks[0].clone();
+    let nine = |zone: &str| day.at(9, 0, 1, 0).in_tz(zone).unwrap();
+    // Held to where it is the day after here as it starts, it has its times all the same.
+    device.lumenna.set_block_zone(&id, Some("Pacific/Kiritimati".to_owned())).unwrap();
+    let starts = nine("Pacific/Kiritimati").in_tz("America/New_York").unwrap();
+    assert_ne!(starts.date(), day);
+    assert!(device.look_at(&starts.checked_sub(1.minute()).unwrap()).is_empty());
+    let here = |at: &ZonedDateTime| at.strftime("%H:%M").to_string();
+    assert_eq!(device.look_at(&starts), [format!("{} to {}", here(&starts), here(&starts.checked_add(1.hour()).unwrap()))]);
+}
+
+#[test]
 fn a_change_undone_or_a_calendar_hidden_deletes_nothing_that_was_not() {
     let mut device = Device::new();
     device.says(Event::TaskDeleted, "", "Gone: {title}");

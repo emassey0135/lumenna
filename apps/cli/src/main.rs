@@ -1756,7 +1756,15 @@ fn hook_named(profile: &Profile, named: &str) -> Result<lumenna_records::hooks::
     let mut hooks = profile.hooks()?.hooks;
     let at = match named.parse::<usize>() {
         Ok(number) => number.checked_sub(1).filter(|at| *at < hooks.len()),
-        Err(_) => hooks.iter().position(|hook| !named.is_empty() && hook.hook.id.starts_with(named)),
+        Err(_) => {
+            let named = named.to_lowercase();
+            let mut found = hooks.iter().enumerate().filter(|(_, hook)| !named.is_empty() && hook.hook.id.starts_with(&named)).map(|(at, _)| at);
+            let first = found.next();
+            if found.next().is_some() {
+                return Err(CliError::Message(format!("'{named}' begins the identifiers of several hooks; `lum hook list` numbers them")));
+            }
+            first
+        }
     };
     at.map(|at| hooks.swap_remove(at)).ok_or_else(|| CliError::Message(format!("there is no hook {named} on this device; `lum hook list` numbers them")))
 }

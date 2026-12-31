@@ -246,6 +246,19 @@ impl Screen {
         self.syncing = from.syncing;
         self.sync_asked = from.sync_asked;
         self.sync_failed = from.sync_failed;
+        // What the host listed last, where both have it open: what one changes there, the other shows.
+        if let (Some(mine), Some(theirs)) = (&mut self.settings, &from.settings)
+            && theirs.list.is_some()
+        {
+            mine.list.clone_from(&theirs.list);
+            mine.accounts.clone_from(&theirs.accounts);
+            mine.hooks.clone_from(&theirs.hooks);
+        }
+        if let (Some(mine), Some(theirs)) = (&mut self.devices, &from.devices)
+            && theirs.list.is_some()
+        {
+            mine.clone_from(theirs);
+        }
     }
 
     /// Pairing's words, as this shell is called in them.

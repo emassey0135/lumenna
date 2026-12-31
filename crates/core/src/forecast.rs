@@ -162,6 +162,8 @@ struct Ahead {
     finished: usize,
     /// How many times round each repeating one has been done here, beside those its completions count.
     rounds: BTreeMap<TaskId, u32>,
+    /// Those done a time round today, whose work today still takes of the day.
+    round_done: BTreeSet<TaskId>,
 }
 
 impl Ahead {
@@ -190,7 +192,7 @@ impl Ahead {
             }
         }
         let left = tasks.keys().copied().collect();
-        Self { snapshot: only_what_counts(snapshot, &facts, now), now: now.clone(), tasks, left, waits, held_until, passed_over: BTreeMap::new(), in_parts: BTreeSet::new(), finished: 0, rounds: BTreeMap::new() }
+        Self { snapshot: only_what_counts(snapshot, &facts, now), now: now.clone(), tasks, left, waits, held_until, passed_over: BTreeMap::new(), in_parts: BTreeSet::new(), finished: 0, rounds: BTreeMap::new(), round_done: BTreeSet::new() }
     }
 
     /// Lives through `day`: plans it, works what is planned, and, where that frees a task to be begun the
@@ -199,16 +201,24 @@ impl Ahead {
         let midnight = |day: Date| crate::remind::instant(day, Time::midnight(), self.now.time_zone()).to_zoned_datetime(self.now.time_zone().clone());
         let mut at = if day == self.now.date() { self.now.clone() } else { midnight(day) };
         let ends = day.tomorrow().map_or_else(|_| at.timestamp(), |next| midnight(next).timestamp());
-        // One sitting a day is what the planner gives a task, unless it says otherwise itself.
-        let mut worked: BTreeSet<TaskId> = BTreeSet::new();
+        // The sittings each has had today, and the most the planner would give it: one, but where its due date
+        // leaves too few days. Planned again from later on, it is given no more than that.
+        let mut worked: BTreeMap<TaskId, u32> = BTreeMap::new();
+        let mut most: BTreeMap<TaskId, u32> = BTreeMap::new();
         loop {
-            let mut out: BTreeSet<TaskId> = worked.clone();
+            let mut out: BTreeSet<TaskId> = worked.iter().filter(|(id, had)| most.get(id).is_none_or(|most| *had >= most)).map(|(id, _)| *id).collect();
             out.extend(self.waits.keys());
             out.extend(self.held_until.iter().filter(|(_, from)| **from > day).map(|(id, _)| *id));
             let sittings = self.sittings(day, &at, ends, blocks, filters, &out);
+            let mut would: BTreeMap<TaskId, u32> = worked.clone();
+            sittings.iter().for_each(|sitting| *would.entry(sitting.task).or_default() += 1);
+            for (id, count) in would {
+                let kept = most.entry(id).or_default();
+                *kept = (*kept).max(count);
+            }
             let mut freed = None;
             for sitting in sittings {
-                worked.insert(sitting.task);
+                *worked.entry(sitting.task).or_default() += 1;
                 if self.work(&sitting, day, &at) && sitting.ends < ends {
                     freed = Some(sitting.ends);
                     break;
@@ -223,10 +233,14 @@ impl Ahead {
         }
         for id in self.left.iter().filter(|id| !self.waits.contains_key(id) && self.held_until.get(id).is_none_or(|from| *from <= day)) {
             let days = self.passed_over.entry(*id).or_default();
-            *days = if worked.contains(id) { 0 } else { *days + 1 };
+            *days = if worked.contains_key(id) { 0 } else { *days + 1 };
             if *days >= PASSED_OVER {
                 self.in_parts.insert(*id);
             }
+        }
+        let over = std::mem::take(&mut self.round_done);
+        if !over.is_empty() {
+            self.snapshot.assignments.retain(|_, a| !over.contains(&a.task_id) || a.status != AssignmentStatus::Worked);
         }
     }
 
@@ -302,7 +316,7 @@ impl Ahead {
             self.rounds.insert(id, rounds);
             // Its next time round is planned once it has come, with nothing done of it.
             self.held_until.insert(id, due.date);
-            self.snapshot.assignments.retain(|_, a| a.task_id != id || a.status != AssignmentStatus::Worked);
+            self.round_done.insert(id);
             if let Some(task) = self.snapshot.tasks.get_mut(&id) {
                 task.due = Some(due);
             }
@@ -396,6 +410,8 @@ fn only_what_counts(snapshot: &Snapshot, facts: &Facts<'_>, now: &ZonedDateTime)
     // What was waited for says when its gap is over, though it is done.
     let waited: Vec<TaskId> = open.iter().filter_map(|id| snapshot.tasks.get(id)).flat_map(|t| t.gaps.keys().copied()).collect();
     open.extend(waited);
+    // What was worked today takes of the day, though it is done.
+    open.extend(snapshot.assignments.values().filter(|a| snapshot.is_in(a.block_ref, now.date(), now)).map(|a| a.task_id));
     // What takes no tasks counts only for a block with no time of day, which has what the rest leave.
     let live = || snapshot.series.values().filter(|series| series.deleted_at.is_none());
     let shares = live().any(|series| series.flags.accepts_tasks && series.days.is_some() && series.day_mins.is_none());
@@ -489,14 +505,14 @@ impl<'a> Loads<'a> {
             let whole = 24 * 60;
             load.booked += u32::try_from(whole - begins).unwrap_or(0).saturating_sub(length(&blocks.free(day, begins, whole, 1)));
             load.free += length(&blocks.free(day, begins.max(minute(self.window.0)), minute(self.window.1), 1));
-            // One with no time of day takes none, and a minute two take is one.
-            let timed = blocks.held(day, now).into_iter().filter(|span| span.occurrence.flags.accepts_tasks && span.occurrence.days.is_none());
-            let mut stretches: Vec<_> = timed.map(|span| (span.starts.max(now.timestamp()), span.ends)).collect();
+            // By the same minutes of the day as what is booked. One with no time of day takes none, and a
+            // minute two take is one.
+            let mut stretches: Vec<_> = blocks.all.iter().filter(|span| span.occurrence.flags.accepts_tasks).map(|span| span.minutes(day, now.time_zone())).collect();
             stretches.sort_unstable();
-            let mut counted = Timestamp::MIN;
+            let mut counted = begins;
             for (starts, ends) in stretches {
-                let mins = ends.duration_since(starts.max(counted)).as_mins().max(0);
-                load.for_tasks = load.for_tasks.saturating_add(u32::try_from(mins).unwrap_or(u32::MAX));
+                let ends = ends.min(whole);
+                load.for_tasks += u32::try_from(ends - starts.max(counted)).unwrap_or(0);
                 counted = counted.max(ends);
             }
         }

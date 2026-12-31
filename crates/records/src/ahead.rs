@@ -65,7 +65,8 @@ fn held_words(snapshot: &Snapshot, forecast: &Forecast, holds: &[Hold], about: O
     }
     // Why the last of them is never done, which is why none of the rest is.
     let last = holds.last().filter(|hold| hold.after.is_none())?;
-    if let Some(task) = snapshot.tasks.get(&last.task)
+    // What is done already holds nothing back but by its gap, which was said.
+    if let Some(task) = snapshot.tasks.get(&last.task).filter(|task| !snapshot.is_completed(task))
         && forecast.tasks.get(&last.task).is_none_or(|foreseen| foreseen.done.is_none())
     {
         let why = if forecast.tasks.contains_key(&last.task) {
@@ -349,6 +350,17 @@ mod tests {
     fn said(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<String> {
         let rows = ahead(snapshot, now, &forecast(snapshot, now)).unwrap();
         rows.rows.iter().map(|row| format!("{}: {}", row.title, row.value.as_deref().unwrap_or_default())).collect()
+    }
+
+    #[test]
+    fn a_wait_after_something_done_that_ends_past_what_is_foreseen_blames_the_wait_alone() {
+        let (mut snapshot, now, shed) = world();
+        let order = add(&mut snapshot, &shed, "Order part", Some(20), |_| {});
+        let fit = add(&mut snapshot, &shed, "Fit it", Some(20), |task| (task.depends, task.gaps) = ([order].into(), [(order, 200)].into()));
+        let done = lumenna_core::model::TaskCompletion { completed_at: now.timestamp(), ..lumenna_core::model::TaskCompletion::new(order, None) };
+        snapshot.completions.insert(done.id, done);
+        let said = of_task(&snapshot, &snapshot.tasks[&fit], &forecast(&snapshot, &now), now.date()).unwrap();
+        assert!(said.ends_with("waits until 200 days after Order part"), "{said}");
     }
 
     #[test]

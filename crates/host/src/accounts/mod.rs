@@ -31,7 +31,7 @@ pub(crate) fn event_address(address: &str) -> Result<url::Url> {
     let read = lumenna_records::hooks::read_address(address)?;
     let url = url::Url::parse(&read).map_err(|_| LumennaError::new("that is not a web address"))?;
     if !dav::is_private_or_sealed(&url) {
-        return Err(LumennaError::new("what happens is sent over https alone, but on your own network"));
+        return Err(LumennaError::new(lumenna_records::hooks::OPEN_ADDRESS));
     }
     Ok(url)
 }

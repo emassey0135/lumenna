@@ -324,7 +324,7 @@ impl<'a> Facts<'a> {
             return None;
         }
         let done = self.completions_of(dep.id).iter().map(|c| done_on(c, now)).max()?;
-        done.checked_add(jiff::Span::new().days(i64::from(days))).ok()
+        Some(done.saturating_add(jiff::Span::new().days(i64::from(days))))
     }
 
     /// The sittings of a task's present occurrence: for one never done, all of them, and for one

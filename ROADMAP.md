@@ -19,7 +19,7 @@ what touches the same forms and rows is grouped.
 1. **Foundations**: done.
 2. **Small features**: done, but for checks against other apps' own files.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
-4. **Larger features that need no server**: several windows, the app inside an assistant, the
+4. **Larger features that need no server**: the app inside an assistant, the
    Monarch and the Dot Pad.
 5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, the
    enclave peer, and the subscription that pays for them.

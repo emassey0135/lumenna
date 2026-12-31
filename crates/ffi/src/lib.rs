@@ -198,7 +198,9 @@ impl App {
         self.update(lumenna_app::Event::On(screen, Box::new(event.into())));
     }
 
-    /// Closes screen `screen`: what it asked for that comes back afterwards goes nowhere.
+    /// Closes screen `screen`: what it asked for that comes back afterwards goes nowhere. Never the first (0),
+    /// which is the app's own, its reminders, sign-ins and background setting among it: a window that draws
+    /// that one hides.
     pub fn close_screen(&self, screen: u32) {
         self.update(lumenna_app::Event::CloseScreen(screen));
     }
@@ -651,6 +653,8 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
                 }
             }
         }
+        // What a window that has closed meanwhile had asked for goes nowhere, as its answers do.
+        left.retain(|screen, left| views.contains_key(screen) || !left.notices.is_empty());
         for (screen, Left { heard, files, notices, background, refusals, opening }) in left {
             let view = views.remove(&screen).unwrap_or_default();
             // "<day>. <summary>", for a day newly shown.
@@ -729,6 +733,47 @@ mod tests {
         let device = Device::new(directory.to_str().unwrap().to_owned()).unwrap();
         assert_eq!(device.lumenna.list_tasks("").unwrap().rows.len(), 1);
         drop(device);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// Holds its first turn until let go of, and keeps which screens it was handed.
+    struct Slow(std::sync::Mutex<mpsc::Receiver<()>>, std::sync::Mutex<Vec<u32>>);
+
+    impl Shell for Slow {
+        fn turn(&self, turn: Turn) {
+            let mut turns = self.1.lock().unwrap();
+            turns.push(turn.screen);
+            let first = turns.len() == 1;
+            drop(turns);
+            if first {
+                self.0.lock().unwrap().recv().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_closed_window_had_been_told_draws_nothing() {
+        let directory = std::env::temp_dir().join(format!("lumenna-ffi-closed-{}", std::process::id()));
+        let device = Device::new(directory.to_str().unwrap().to_owned()).unwrap();
+        let (go, held) = mpsc::channel();
+        let shell = Arc::new(Slow(std::sync::Mutex::new(held), std::sync::Mutex::default()));
+        let app = App::new(&device, "test".to_owned(), Arc::new(Plain), shell.clone()).unwrap();
+        let until = |done: &dyn Fn() -> bool| {
+            let started = std::time::Instant::now();
+            while !done() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", shell.1.lock().unwrap());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        app.send(ShellEvent::Open(lumenna_records::places::Place::Tasks));
+        until(&|| !shell.1.lock().unwrap().is_empty());
+        app.send_on(1, ShellEvent::KeyOn(lumenna_app::ActingOn::Row("gone".to_owned()), "open".to_owned()));
+        app.close_screen(1);
+        go.send(()).unwrap();
+        until(&|| app.is_still());
+        let handed = shell.1.lock().unwrap().clone();
+        assert!(!handed.contains(&1), "{handed:?}");
+        drop((app, device));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

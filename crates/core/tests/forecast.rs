@@ -251,6 +251,84 @@ fn a_weeks_load_is_what_is_booked_free_and_due_from_now_on() {
     assert_eq!(weeks[1].free, (day - 120) * 7);
 }
 
+#[test]
+fn a_week_begun_in_a_block_or_ended_in_one_past_midnight_has_no_more_for_tasks_than_is_booked() {
+    let world = World::new();
+    let now = TODAY.at(9, 0, 30, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+    let today = load(&world.snapshot, &now)[0].clone();
+    assert_eq!((today.booked, today.for_tasks), (300, 300), "half a minute in, all of it is still for tasks");
+
+    let mut world = World::new();
+    world.snapshot.series.clear();
+    let sunday = date(2026, 5, 10);
+    let night = BlockSeries::one_off("Night shift", BlockKind::Work, sunday, time(22, 0, 0, 0), 180).unwrap();
+    let dinner = BlockSeries::one_off("Dinner", BlockKind::Event, sunday, time(18, 0, 0, 0), 60).unwrap();
+    world.snapshot.series.extend([night, dinner].map(|series| (series.id, series)));
+    let weeks = load(&world.snapshot, &World::now());
+    assert_eq!((weeks[0].booked, weeks[0].for_tasks), (180, 120));
+    assert_eq!((weeks[1].booked, weeks[1].for_tasks), (60, 60));
+}
+
+/// What today's plan and the forecast's first day hold, by task.
+fn planned_and_foreseen(world: &World, now: &jiff::ZonedDateTime) -> (BTreeSet<TaskId>, BTreeSet<TaskId>) {
+    let planned = propose_day(&world.snapshot, TODAY, now, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new());
+    let foreseen = forecast(&world.snapshot, now, &BTreeMap::new());
+    (planned.sittings.into_iter().map(|s| s.task).collect(), foreseen.tasks.into_iter().filter(|(_, f)| f.done == Some(TODAY)).map(|(id, _)| id).collect())
+}
+
+#[test]
+fn what_was_done_today_takes_of_todays_energy() {
+    let mut world = World::new();
+    world.daily("Afternoon", BlockKind::Work, 14, 60);
+    world.snapshot.settings.energy_capacity = Some(60);
+    let report = world.task("Report", Some(60));
+    world.task("Email", Some(60));
+    let morning = world.snapshot.series.values().find(|series| series.title == "Work").unwrap().reference(TODAY);
+    let mut sitting = BlockAssignment::new(morning, report, OrderKey::middle());
+    (sitting.status, sitting.accumulated_mins) = (lumenna_core::model::AssignmentStatus::Worked, 60);
+    world.snapshot.assignments.insert(sitting.id, sitting);
+    let now = TODAY.at(12, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+    let done = TaskCompletion { completed_at: now.timestamp(), ..TaskCompletion::new(report, None) };
+    world.snapshot.completions.insert(done.id, done);
+    assert_eq!(planned_and_foreseen(&world, &now), (BTreeSet::new(), BTreeSet::new()));
+}
+
+#[test]
+fn a_repeating_task_done_today_still_takes_of_todays_energy_once_another_is_freed() {
+    let mut world = World::new();
+    let morning = world.snapshot.series.keys().copied().next().unwrap();
+    world.daily("Late morning", BlockKind::Work, 10, 30);
+    world.daily("Afternoon", BlockKind::Work, 14, 60);
+    world.snapshot.settings.energy_capacity = Some(90);
+    let habit = world.task("Habit", Some(60));
+    world.change(habit, |task| task.due = Some(Due { recurrence: Some(Recurrence { rrule: "FREQ=DAILY".to_owned(), from_completion: false }), ..Due::on(TODAY) }));
+    let mut sitting = BlockAssignment::new(world.snapshot.series[&morning].reference(TODAY), habit, OrderKey::middle());
+    sitting.planned_mins = Some(60);
+    world.snapshot.assignments.insert(sitting.id, sitting);
+    let order = world.task("Order part", Some(30));
+    let fit = world.task("Fit it", Some(60));
+    world.change(fit, |task| task.depends = [order].into());
+    let found = world.forecast();
+    assert_eq!(found.tasks[&order].done, Some(TODAY));
+    assert_ne!(found.tasks[&fit].done, Some(TODAY), "an hour and a half is all today has room for");
+}
+
+#[test]
+fn a_task_due_today_has_all_its_sittings_today_though_another_is_freed_between_them() {
+    let mut world = World::new();
+    let late = world.daily("Late morning", BlockKind::Work, 11, 30);
+    world.daily("Afternoon", BlockKind::Work, 14, 90);
+    let essay = world.task("Essay", Some(120));
+    world.change(essay, |task| (task.due, task.sitting_mins) = (Some(Due::on(TODAY)), Some(60)));
+    let order = world.task("Order part", Some(30));
+    let sitting = BlockAssignment::new(world.snapshot.series[&late].reference(TODAY), order, OrderKey::middle());
+    world.snapshot.assignments.insert(sitting.id, sitting);
+    let fit = world.task("Fit it", Some(30));
+    world.change(fit, |task| task.depends = [order].into());
+    let found = world.forecast();
+    assert_eq!([essay, order, fit].map(|id| found.tasks[&id].done), [Some(TODAY); 3]);
+}
+
 /// How long it takes with a great deal to do, said rather than held to: `cargo test --release -- --ignored`.
 #[test]
 #[ignore = "a measurement"]

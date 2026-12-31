@@ -120,10 +120,11 @@ impl Task {
         }
     }
 
-    /// How many days after `other` is done this one can start: none unless one is given.
+    /// How many days after `other` is done this one can start: none unless one is given, and never more than
+    /// one may be given, whatever is stored.
     #[must_use]
     pub fn gap_after(&self, other: TaskId) -> u32 {
-        self.gaps.get(&other).copied().unwrap_or(0)
+        self.gaps.get(&other).copied().unwrap_or(0).min(crate::edit::MOST_GAP_DAYS)
     }
 
     /// Whether the task is in the trash.

@@ -6,6 +6,7 @@
 //! automation adds one.
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 
 use jiff::ZonedDateTime;
 use lumenna_core::hooks::{About, Awaited, Event, Happened, Kind};
@@ -262,7 +263,7 @@ pub fn read_line(line: &str) -> Result<Vec<String>> {
     words.extend(word);
     match quote {
         Some(_) => Err(LumennaError::new("a quotation mark is not closed")),
-        None if words.first().is_none_or(String::is_empty) => Err(LumennaError::new("type the program to run")),
+        None if words.first().is_none_or(String::is_empty) => Err(LumennaError::new(NO_PROGRAM)),
         None => Ok(words),
     }
 }
@@ -290,6 +291,24 @@ fn host_of(address: &str) -> &str {
 /// The last part of a path, on any platform.
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path)
+}
+
+const NO_PROGRAM: &str = "type the program to run";
+
+/// The longest before a block that it can be told of: every block from now until then is looked through.
+const MOST_AHEAD_MINS: u32 = 31 * 24 * 60;
+
+/// Refuses `mins` as how long before a block it is told of.
+///
+/// # Errors
+///
+/// If it is none, or more than a month.
+pub fn known_ahead(mins: u32) -> Result<()> {
+    match mins {
+        0 => Err(LumennaError::new("for a block's start itself, choose that a block starts")),
+        mins if mins > MOST_AHEAD_MINS => Err(LumennaError::new("a block is told of at most 31 days before it")),
+        _ => Ok(()),
+    }
 }
 
 /// Refuses a program's line that would be made of what happened: a title is often somebody else's words, an
@@ -380,6 +399,9 @@ impl Hook {
     /// Saying what is wrong with it.
     pub fn check(&self, snapshot: &Snapshot) -> Result<Vec<String>> {
         let mut missing = Vec::new();
+        if self.event == Event::BlockUpcoming {
+            known_ahead(self.ahead_mins)?;
+        }
         if self.event.kind() == Kind::Task && !self.only.is_empty() {
             let filter = crate::resolve::query(snapshot, &self.only)?;
             missing = crate::lists::unresolved(&filter, snapshot).iter().map(crate::lists::not_called).collect();
@@ -393,8 +415,11 @@ impl Hook {
                 known(text)?;
                 if text.trim().is_empty() { Err(LumennaError::new("type what the notification says")) } else { Ok(()) }
             }
+            HookAction::Program { line } if line.first().is_none_or(|program| program.trim().is_empty()) => Err(LumennaError::new(NO_PROGRAM)),
             HookAction::Program { line } => is_its_own(line),
-            HookAction::Web { .. } | HookAction::Shortcut { .. } | HookAction::App { .. } => Ok(()),
+            HookAction::Web { address } => read_address(address).map(|_| ()),
+            HookAction::Shortcut { name: typed } | HookAction::App { message: typed, .. } if typed.trim().is_empty() => Err(LumennaError::new("nothing was typed")),
+            HookAction::Shortcut { .. } | HookAction::App { .. } => Ok(()),
         }
         .map(|()| missing)
     }
@@ -525,7 +550,10 @@ pub fn told(hook: &str, happened: &Happened, before: &Snapshot, after: &Snapshot
         if let Some(day) = day {
             facts.push(("date", day.to_string()));
             // The day as it is held, whatever its series says; one called off has no times.
-            if let Some(span) = snapshot.spans(&(day..=day), zone).all.iter().find(|span| span.occurrence.series_id == id && span.occurrence.date == day) {
+            // On this device's clock, one held to another place's can be a day either side of its own.
+            let around = jiff::Span::new().days(1);
+            let around = day.saturating_sub(around)..=day.saturating_add(around);
+            if let Some(span) = snapshot.spans(&around, zone).all.iter().find(|span| span.occurrence.series_id == id && span.occurrence.date == day) {
                 let (starts, ends) = span.local(zone);
                 facts.push(("start", starts.time().strftime("%H:%M").to_string()));
                 facts.push(("end", ends.time().strftime("%H:%M").to_string()));
@@ -1059,8 +1087,10 @@ impl HookDraft {
         match self.step() {
             Step::When => self.event = Some(Event::read(&text).ok_or_else(unknown)?),
             Step::Ahead => match crate::resolve::minutes(&text)? {
-                0 => return Err(LumennaError::new("for a block's start itself, choose that a block starts")),
-                mins => self.ahead_mins = Some(mins),
+                mins => {
+                    known_ahead(mins)?;
+                    self.ahead_mins = Some(mins);
+                }
             },
             Step::Only => {
                 if self.event.is_some_and(|event| event.kind() == Kind::Task) && !text.is_empty() {
@@ -1166,8 +1196,25 @@ pub fn operations() -> Vec<crate::assistant::AssistantOperation> {
     automation::operations().into_iter().filter(|op| op.writes && op.parameters.iter().all(|p| p.optional || p.kind != ParameterKind::Choice)).collect()
 }
 
-/// An address an event can be sent to, as typed: over https, or http. Whether one over http is on the
-/// person's own network, the only place it goes to, is the host's to tell.
+/// Whether `host`, a name or an address, is somewhere only the person's own network reaches, by what it is called.
+#[must_use]
+pub fn is_near(host: &str) -> bool {
+    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => {
+            // Those a provider or a private network such as Tailscale gives out (RFC 6598) too.
+            let shared = ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]);
+            ip.is_loopback() || ip.is_private() || ip.is_link_local() || shared
+        }
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        Err(_) => !host.contains('.') || [".local", ".lan", ".internal", ".home.arpa"].iter().any(|end| host.ends_with(end)),
+    }
+}
+
+/// Why an address anybody on the way could read what is sent to is refused.
+pub const OPEN_ADDRESS: &str = "what happens is sent over https alone, but on your own network";
+
+/// An address an event can be sent to, as typed: over https, or http on the person's own network. The host
+/// asks again of the address as it reads it whole.
 ///
 /// # Errors
 ///
@@ -1176,7 +1223,12 @@ pub fn read_address(text: &str) -> Result<String> {
     let text = text.trim();
     let scheme = text.split_once("://").map(|(scheme, rest)| (scheme.to_lowercase(), rest));
     match scheme {
-        Some((scheme, rest)) if ["http", "https"].contains(&scheme.as_str()) && !host_of(rest).is_empty() && !text.contains(char::is_whitespace) => Ok(text.to_owned()),
+        Some((scheme, rest)) if ["http", "https"].contains(&scheme.as_str()) && !host_of(rest).is_empty() && !text.contains(char::is_whitespace) => {
+            let host = host_of(rest).to_lowercase();
+            // Without its port, which an IPv6 address has after its bracket.
+            let host = host.find(']').map_or_else(|| host.split(':').next().unwrap_or_default(), |end| &host[..=end]);
+            if scheme == "http" && !is_near(host) { Err(LumennaError::new(OPEN_ADDRESS)) } else { Ok(text.to_owned()) }
+        }
         _ => Err(LumennaError::new("type a whole web address, such as https://example.com/lumenna")),
     }
 }
@@ -1232,6 +1284,33 @@ mod tests {
             assert!(checked(line).unwrap_err().message().contains("LUMENNA_"), "{line:?}");
         }
         assert!(checked(&["/bin/sh", "-c", "echo \"$LUMENNA_TITLE\""]).is_ok() && checked(&["awk", "{print}"]).is_ok());
+    }
+
+    #[test]
+    fn an_address_anybody_could_read_on_the_way_is_refused_as_it_is_typed() {
+        for near in ["http://localhost:8123/hook", "http://192.168.1.4", "http://[fe80::1]:80/a", "http://Home.LOCAL/x", "https://example.com"] {
+            assert!(read_address(near).is_ok(), "{near}");
+        }
+        for open in ["http://example.com/hook", "http://8.8.8.8:80", "http://localhost@example.com/", "http://[2001:db8::1]/"] {
+            assert_eq!(read_address(open).unwrap_err().message(), OPEN_ADDRESS, "{open}");
+        }
+    }
+
+    #[test]
+    fn a_hook_with_nothing_to_do_or_too_far_ahead_is_refused_however_it_is_made() {
+        let snapshot = Snapshot::default();
+        let notify = || HookAction::Notify { text: "Soon".to_owned() };
+        let nothing = [
+            hook(Event::TaskAdded, "", HookAction::Program { line: Vec::new() }),
+            hook(Event::TaskAdded, "", HookAction::Program { line: words(&[" "]) }),
+            hook(Event::TaskAdded, "", HookAction::Shortcut { name: String::new() }),
+            Hook { ahead_mins: 0, ..hook(Event::BlockUpcoming, "", notify()) },
+            Hook { ahead_mins: 50_000_000, ..hook(Event::BlockUpcoming, "", notify()) },
+        ];
+        for refused in nothing {
+            assert!(refused.check(&snapshot).is_err(), "{refused:?}");
+        }
+        assert!(Hook { ahead_mins: 0, ..hook(Event::TaskAdded, "", notify()) }.check(&snapshot).is_ok());
     }
 
     #[test]

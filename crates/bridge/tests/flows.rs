@@ -2215,6 +2215,20 @@ fn a_write_on_one_screen_lands_and_is_said_there_and_the_other_shows_it_quietly(
 }
 
 #[test]
+fn what_one_window_changes_in_settings_the_other_shows() {
+    let mut app = App::with_hooks();
+    for screen in [0, 1] {
+        app.send_on(screen, Event::Settings(SettingsEvent::Open));
+    }
+    app.send(Event::Settings(SettingsEvent::Set { key: "day-start".to_owned(), value: "07:00".to_owned() }));
+    let start = |app: &App| app.view_on(1).settings.unwrap().settings.into_iter().find(|s| s.setting.key == "day-start").unwrap().setting.value;
+    assert_eq!(start(&app), setting(&app, "day-start").setting.value);
+    app.send_on(1, Event::Settings(SettingsEvent::Close));
+    app.send(Event::Settings(SettingsEvent::Set { key: "day-start".to_owned(), value: "08:00".to_owned() }));
+    assert_eq!(app.view_on(1).settings, None, "and one closed stays so");
+}
+
+#[test]
 fn a_new_screen_opens_over_the_store_and_a_closed_one_is_not_opened_again_by_it() {
     let mut app = App::new();
     app.add("Buy milk");

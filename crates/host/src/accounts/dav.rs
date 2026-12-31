@@ -9,7 +9,6 @@
 //! itself says the calendars are elsewhere, as iCloud does, it goes there too: whoever says so has it
 //! already.
 
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use jiff::Timestamp;
@@ -223,16 +222,7 @@ impl From<LumennaError> for Not {
 
 /// Whether `url` is somewhere only the person's own network reaches, by what it is called.
 fn is_near(url: &Url) -> bool {
-    let Some(host) = url.host_str() else { return false };
-    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => {
-            // Those a provider or a private network such as Tailscale gives out (RFC 6598) too.
-            let shared = ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]);
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || shared
-        }
-        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-        Err(_) => !host.contains('.') || [".local", ".lan", ".internal", ".home.arpa"].iter().any(|end| host.ends_with(end)),
-    }
+    url.host_str().is_some_and(lumenna_records::hooks::is_near)
 }
 
 /// A server's address as typed.

@@ -57,7 +57,7 @@ const KEPT_RUNS: usize = 10;
 const MOST_AT_ONCE: usize = 50;
 
 /// A hook set off in this many looks within [`LOOPING`] is taken to set itself off, through a program of the
-/// person's, and is turned off.
+/// person's, and is turned off. The time it takes itself is left out, or a slow one would go on for good.
 const MOST_LOOKS: usize = 30;
 const LOOPING: Duration = Duration::from_secs(120);
 
@@ -138,8 +138,30 @@ pub struct Looks {
     due: Option<(BTreeSet<Awaited>, TimeZone, Option<Timestamp>)>,
 }
 
-/// When each hook was lately set off, a look at a time.
-pub(crate) type Lately = Arc<Mutex<std::collections::BTreeMap<String, Vec<Instant>>>>;
+/// When each hook was lately set off, a look at a time, and how long what it did then took.
+pub(crate) type Lately = Arc<Mutex<std::collections::BTreeMap<String, Vec<(Instant, Duration)>>>>;
+
+/// Whether a hook set off now, for `took`, was in so many of the last looks that it is taken to set itself off.
+fn is_looping(lately: &mut Vec<(Instant, Duration)>, now: Instant, took: Duration) -> bool {
+    lately.push((now, took));
+    // Each is as long ago as the hook did nothing since.
+    let mut busy = Duration::ZERO;
+    let mut kept = Vec::new();
+    for (then, took) in lately.drain(..).rev() {
+        if now.duration_since(then).saturating_sub(busy) >= LOOPING {
+            break;
+        }
+        busy += took;
+        kept.push((then, took));
+    }
+    kept.reverse();
+    *lately = kept;
+    let looping = lately.len() >= MOST_LOOKS;
+    if looping {
+        lately.clear();
+    }
+    looping
+}
 
 impl Looks {
     /// Whether the clock is known to have nothing yet, for a store that stands as it did.
@@ -406,6 +428,7 @@ impl Lumenna {
             self.saw(&hooks, &held.seen)?;
         }
         let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        let mut took: std::collections::BTreeMap<&str, Duration> = std::collections::BTreeMap::new();
         let mut at = 0;
         while at < waiting.len() {
             // What a hook here changes joins the end, with it in its chain.
@@ -428,7 +451,8 @@ impl Lumenna {
                         continue;
                     }
                     let late = now.timestamp().duration_since(happened.at);
-                    if happened.event.is_of_the_clock() && late > SignedDuration::from_mins(i64::from(hook.late_mins)) {
+                    // By whole minutes: a look is always a moment after what it finds.
+                    if happened.event.is_of_the_clock() && late.as_mins() > i64::from(hook.late_mins) {
                         let mins = u32::try_from(late.as_mins()).unwrap_or(u32::MAX);
                         self.log(hook, false, &format!("it was {} late", duration(mins)))?;
                         continue;
@@ -442,7 +466,10 @@ impl Lumenna {
                     if !self.stands(hook)? {
                         continue;
                     }
-                    match self.run(hook, &happened, (&before, &after), now) {
+                    let begun = Instant::now();
+                    let ran = self.run(hook, &happened, (&before, &after), now);
+                    *took.entry(&hook.id).or_default() += begun.elapsed();
+                    match ran {
                         Ok(said) => self.log(hook, true, &said)?,
                         Err(why) => self.log(hook, false, why.message())?,
                     }
@@ -470,14 +497,7 @@ impl Lumenna {
             }
             let looping = {
                 let mut lately = self.lately.lock().unwrap_or_else(PoisonError::into_inner);
-                let lately = lately.entry(hook.id.clone()).or_default();
-                lately.retain(|then| then.elapsed() < LOOPING);
-                lately.push(Instant::now());
-                let looping = lately.len() >= MOST_LOOKS;
-                if looping {
-                    lately.clear();
-                }
-                looping
+                is_looping(lately.entry(hook.id.clone()).or_default(), Instant::now(), took.get(hook.id.as_str()).copied().unwrap_or_default())
             };
             if looping {
                 self.stop_looping(hook)?;
@@ -874,5 +894,27 @@ fn notify(text: &str) -> Result<()> {
     {
         let _ = text;
         Err(LumennaError::new(NOT_HERE))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many looks, `every` apart but for the `took` of each, before a hook is taken to set itself off.
+    fn looks(every: Duration, took: Duration) -> Option<usize> {
+        let (mut lately, mut now) = (Vec::new(), Instant::now());
+        (1..200).find(|_| {
+            now += took + every;
+            is_looping(&mut lately, now, took)
+        })
+    }
+
+    #[test]
+    fn a_hook_that_sets_itself_off_is_found_out_however_long_it_takes() {
+        assert_eq!(looks(LOOK, Duration::ZERO), Some(MOST_LOOKS));
+        assert_eq!(looks(LOOK, PATIENCE), Some(MOST_LOOKS));
+        assert_eq!(looks(Duration::from_secs(5), Duration::ZERO), None, "one the person sets off now and then");
+        assert_eq!(looks(Duration::from_secs(5), PATIENCE), None);
     }
 }

@@ -176,6 +176,7 @@ prop_compose! {
         reminders in proptest::collection::vec((0..7usize, trigger()), 0..4),
         done in proptest::collection::vec((0..3usize, moment(), proptest::option::of(day())), 0..3),
         acks in proptest::collection::vec((0..8usize, day(), moment(), proptest::option::of(moment())), 0..3),
+        waits in proptest::collection::vec((0..3usize, 0..3usize, select(vec![0, 1, 731, u32::MAX])), 0..3),
         defaults in (proptest::collection::vec(trigger(), 0..2), proptest::collection::vec(trigger(), 0..2)),
         window in (clock(), clock()),
         (hour, check_in, capacity, low, review) in (clock(), proptest::option::of(clock()), proptest::option::of(minutes()), any::<bool>(), proptest::option::of(minutes())),
@@ -215,7 +216,13 @@ prop_compose! {
             let ack = ReminderAck { reminder_id: keys[key], occurrence_date, action, acked_at, acked_by, target: None, set_for: None };
             snapshot.acks.insert((keys[key], occurrence_date), ack);
         }
+        let ids: Vec<_> = tasks.iter().map(|task| task.id).collect();
         snapshot.tasks.extend(tasks.into_iter().map(|t| (t.id, t)));
+        for (task, on, days) in waits {
+            let task = snapshot.tasks.get_mut(&ids[task]).unwrap();
+            task.depends.insert(ids[on]);
+            task.gaps.insert(ids[on], days);
+        }
         snapshot.series.extend(blocks.into_iter().map(|b| (b.id, b)));
         let settings = &mut snapshot.settings;
         (settings.default_task_reminders, settings.default_block_reminders) = defaults;

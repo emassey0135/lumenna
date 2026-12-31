@@ -1041,6 +1041,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         // From here on: what happened before is no news to one that was not there.
         "hook.follow" => {
             let ahead_mins = maybe_text(params, "ahead")?.map_or(Ok(10), |ahead| crate::resolve::minutes(&ahead))?;
+            lumenna_records::hooks::known_ahead(ahead_mins)?;
             let asks = |what: &str| params.get(what).and_then(Value::as_bool).unwrap_or(false);
             let (happened, notifies) = (asks("happened"), asks("notify"));
             let mut looks = Looks::default();
