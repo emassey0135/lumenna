@@ -147,6 +147,9 @@ pub struct Lumenna {
     /// Tells a sign-in waiting for the person's browser that it is given up.
     #[cfg(feature = "sync")]
     signing_in: Arc<tokio::sync::Notify>,
+    /// Tells it where its page came back to, for one that comes back to the app.
+    #[cfg(feature = "sync")]
+    coming_back: Arc<Mutex<Option<tokio::sync::oneshot::Sender<Option<String>>>>>,
 }
 
 impl Lumenna {
@@ -267,6 +270,8 @@ impl Lumenna {
             device_data: Arc::default(),
             #[cfg(feature = "sync")]
             signing_in: Arc::default(),
+            #[cfg(feature = "sync")]
+            coming_back: Arc::default(),
         }
     }
 
@@ -275,7 +280,7 @@ impl Lumenna {
     /// recorded in the store once done.
     #[cfg(feature = "sync")]
     fn beside(&self) -> Self {
-        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), signing_in: Arc::clone(&self.signing_in), ..Self::over(self.shared(), self.directory.clone()) }
+        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), signing_in: Arc::clone(&self.signing_in), coming_back: Arc::clone(&self.coming_back), ..Self::over(self.shared(), self.directory.clone()) }
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync

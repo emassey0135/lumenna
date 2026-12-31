@@ -283,7 +283,7 @@ impl Runner {
                 NetworkAnswer::Done
             }
             // Taken as they were asked.
-            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
+            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing | NetworkRequest::CameBack(_) => NetworkAnswer::Done,
         };
         resolver.resolve(answer);
     }

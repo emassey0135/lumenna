@@ -144,6 +144,7 @@ impl EffectMiddleware for Network {
                 inner.pairing().answer(*number, *matched);
             }
             NetworkRequest::CancelPairing => inner.pairing().give_up(),
+            NetworkRequest::CameBack(returned) => inner.lumenna.came_back(returned.clone()),
             _ => {}
         }
         let answers = Arc::clone(&inner.pairing());
@@ -269,7 +270,7 @@ impl Inner {
             NetworkRequest::SignIn(signing) => {
                 let browse = {
                     let resolver = std::cell::RefCell::new(&mut resolver);
-                    move |address| self.store.steps().step(|| resolver.borrow_mut().resolve(NetworkAnswer::Browse(address)))
+                    move |address, back| self.store.steps().step(|| resolver.borrow_mut().resolve(NetworkAnswer::Browse { address, back }))
                 };
                 let done = self.lumenna.sign_in_calendars_now(*signing, Some(&browse));
                 return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
@@ -282,7 +283,7 @@ impl Inner {
                 NetworkAnswer::Done
             }
             // Taken as they were asked.
-            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
+            NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing | NetworkRequest::CameBack(_) => NetworkAnswer::Done,
         };
         self.store.steps().step(|| resolver.resolve(answer));
     }

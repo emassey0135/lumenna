@@ -45,7 +45,7 @@ impl Which {
 
     /// What the browser comes back to on this device: each service lets one name for it have any port.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    pub(super) const fn comes_back_to(self) -> &'static str {
+    pub(super) const fn port_on(self) -> &'static str {
         match self {
             Self::Google => "127.0.0.1",
             Self::Microsoft => "localhost",
@@ -54,7 +54,7 @@ impl Which {
 
     /// Where it signs people in, renews that, and answers about their calendars.
     fn places(self) -> [String; 3] {
-        #[cfg(test)]
+        #[cfg(any(test, debug_assertions))]
         if let Some(stand_in) = stand_in() {
             return [format!("{stand_in}/authorize"), format!("{stand_in}/token"), stand_in];
         }
@@ -69,10 +69,29 @@ impl Which {
         places.map(str::to_owned)
     }
 
-    /// How it is signed in to. What is asked for only reads.
-    pub(super) fn service(self) -> Service {
+    /// The address its page comes back to the app at, which knows it as `client`: one no other app is given,
+    /// each service having its own way to be told of it. Google's is made from the client; Microsoft's is
+    /// registered there, as the app is known everywhere.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    pub(super) fn app_address(self, client: &str) -> String {
+        match self {
+            Self::Google => format!("com.googleusercontent.apps.{}:/signed-in", client.strip_suffix(".apps.googleusercontent.com").unwrap_or(client)),
+            Self::Microsoft => format!("{}://signed-in", lumenna_records::words::PACKAGE_ID),
+        }
+    }
+
+    /// How it is signed in to: `in_app`, on a page that comes back to the app. What is asked for only reads.
+    pub(super) fn service(self, in_app: bool) -> Service {
         let [authorize, token, _] = self.places();
-        let (client, client_secret) = SERVICES.iter().find(|one| one.account == self.title()).and_then(|one| one.client()).unwrap_or_default();
+        let (client, client_secret) = SERVICES.iter().find(|one| one.account == self.title()).and_then(|one| one.client(in_app)).unwrap_or_default();
+        // As each registers it, so that a test tells one from the other.
+        #[cfg(any(test, debug_assertions))]
+        let (client, client_secret) = match (self, in_app) {
+            _ if stand_in().is_none() => (client, client_secret),
+            (Self::Google, true) => ("1-phone.apps.googleusercontent.com", None),
+            (Self::Google, false) => ("1-computer.apps.googleusercontent.com", Some("said")),
+            (Self::Microsoft, _) => ("lumenna", None),
+        };
         let (scope, extra): (&str, &[(&str, &str)]) = match self {
             Self::Google => (
                 "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly",
@@ -208,6 +227,12 @@ thread_local! {
 #[cfg(test)]
 fn stand_in() -> Option<String> {
     STAND_IN.with_borrow(Clone::clone)
+}
+
+/// Where both services are answered for on this device, for an app's own tests: a developer's build alone looks.
+#[cfg(all(debug_assertions, not(test)))]
+fn stand_in() -> Option<String> {
+    std::env::var("LUMENNA_TEST_SIGN_IN").ok().filter(|address| address.starts_with("http://127.0.0.1:"))
 }
 
 /// Has both services answered for at `address`, for what this thread asks.

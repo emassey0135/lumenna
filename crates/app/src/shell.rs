@@ -133,6 +133,9 @@ pub enum ShellEvent {
         /// When it ends by the clock, in minutes from the same midnight.
         end: u32,
     },
+    /// The page a service is signed in to on (`Opening::back`) came back to the app at this address, or
+    /// was closed with none.
+    CameBack(Option<String>),
     /// Undo the last change.
     Undo,
     /// Redo what was undone.
@@ -179,6 +182,7 @@ impl From<ShellEvent> for Event {
             ShellEvent::Launch(id) => Event::Launch(id),
             ShellEvent::OpenFile { name, bytes } => Event::OpenFile { name, bytes },
             ShellEvent::MoveBlock { block, grip, start, end } => Event::MoveBlock { block, grip, start, end },
+            ShellEvent::CameBack(returned) => Event::CameBack(returned),
             ShellEvent::Undo => Event::Undo,
             ShellEvent::Redo => Event::Redo,
         }
@@ -228,6 +232,7 @@ impl TryFrom<Event> for ShellEvent {
             Event::Launch(id) => ShellEvent::Launch(id),
             Event::OpenFile { name, bytes } => ShellEvent::OpenFile { name, bytes },
             Event::MoveBlock { block, grip, start, end } => ShellEvent::MoveBlock { block, grip, start, end },
+            Event::CameBack(returned) => ShellEvent::CameBack(returned),
             Event::Undo => ShellEvent::Undo,
             Event::Redo => ShellEvent::Redo,
             // A shell's events are screen 0's for now; another screen is the app's own to address.
@@ -242,7 +247,7 @@ impl TryFrom<Event> for ShellEvent {
             | Event::Arrived(_)
             | Event::Answered(_)
             | Event::Wrote(..)
-            | Event::Browse(_)
+            | Event::Browse { .. }
             // A whole action is the app's own to run; a shell names a row's in short.
             | Event::Perform(_) => return Err(event),
         })

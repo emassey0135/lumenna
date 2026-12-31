@@ -6,6 +6,7 @@ import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.App
 import dev.emassey0135.lumenna.app.Abilities
 import dev.emassey0135.lumenna.app.Capitals
+import dev.emassey0135.lumenna.app.ComesBack
 import dev.emassey0135.lumenna.app.Maps
 import dev.emassey0135.lumenna.app.DetailsEvent
 import dev.emassey0135.lumenna.app.Lines
@@ -68,7 +69,7 @@ class AppModel(
             ShellEvent.Abilities(
                 Abilities(
                     files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = false,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = ComesBack.NOWHERE,
                 ),
             ),
         )

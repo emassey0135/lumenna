@@ -63,6 +63,7 @@ use lumenna_app::hotkeys::{self, HotKind};
 use super::tray::{self, WM_SHOW_RUNNING, WM_TRAY};
 use super::view::{Metrics, View};
 use super::{a11y, core::sentence};
+use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::places::{Place, SidebarGroup};
 use lumenna_records::reminders::ReminderFiring;
 use crate::{keys, profile, speech};
@@ -388,7 +389,7 @@ impl App {
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));
         // What a shell that never says can, links, and it comes with a `lum` for Claude Desktop.
-        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, prints: true, browser: true, ..Abilities::default() }));
+        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, prints: true, browser: ComesBack::ToAPort, ..Abilities::default() }));
         // How pairing's sentences call this device; it finds devices on its own network.
         crux.send(ShellEvent::PairingAs { called: super::words().this_device.clone(), nearby: true });
         // Whether it opens at sign-in, the app's setting of keeping Lumenna running.

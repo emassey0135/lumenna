@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crux_core::Command;
 use crux_core::render::render;
+use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::accounts::AccountList;
 use lumenna_records::LumennaError;
 use lumenna_records::background::{BackgroundKind, KEY as BACKGROUND, background_words};
@@ -102,6 +103,10 @@ pub struct Opening {
     pub addresses: Vec<String>,
     /// What the shell says where it could open none of them.
     pub unopened: String,
+    /// For a page a service is signed in to on that comes back to the app: the scheme of the address it comes
+    /// back to. The shell shows the page in its platform's sheet for that, which gives it the address, and
+    /// sends it on (`Event::CameBack`), or none where the person closed it. None for all else.
+    pub back: Option<String>,
     /// The screen it was asked on.
     pub screen: u32,
 }
@@ -109,7 +114,7 @@ pub struct Opening {
 /// Opens the address another app asked to have opened once its link was followed.
 pub(crate) fn open_back(address: Option<String>) -> Command<Effect, Event> {
     match address {
-        Some(address) => Command::notify_shell(Opening { addresses: vec![address], unopened: lumenna_records::links::NOT_ANSWERED.to_owned(), screen: 0 }).into(),
+        Some(address) => Command::notify_shell(Opening { addresses: vec![address], unopened: lumenna_records::links::NOT_ANSWERED.to_owned(), back: None, screen: 0 }).into(),
         None => Command::done(),
     }
 }
@@ -156,15 +161,15 @@ pub struct Abilities {
     /// Whether it prints a page of HTML (`FilePurpose::Print`), by its platform's own printing or in the
     /// browser. One that does not (a braille device, Emacs) saves the page.
     pub prints: bool,
-    /// Whether a service is signed in to from it in the person's browser, which comes back to it
-    /// (`NetworkRequest::SignIn`): a computer, whose browser reaches a port of its own. A phone hands over
-    /// its own calendars, and any other device is handed an account by one that can.
-    pub browser: bool,
+    /// How a service signed in to in the person's browser comes back to it (`NetworkRequest::SignIn`): to a
+    /// port of its own on a computer, to the app on an iPhone or iPad (`Opening::back`). Any other device is
+    /// handed an account by one that can, and an Android phone hands over its own calendars.
+    pub browser: ComesBack,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false, browser: false }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false, browser: ComesBack::Nowhere }
     }
 }
 

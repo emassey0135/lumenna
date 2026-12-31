@@ -10,6 +10,7 @@
 //! it says so there first, by a write that only one of two can make.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
 
 use jiff::civil::Date;
 use jiff::{SignedDuration, Span, Timestamp, ZonedDateTime};
@@ -161,9 +162,13 @@ impl Reads<'_> {
     }
 }
 
+/// Opens an address for the person to sign in at, given the scheme of the one it comes back to where that is
+/// the app.
+pub type Browse<'a> = &'a dyn Fn(String, Option<String>);
+
 /// That `service` cannot be signed in to from here.
 fn only_in_browser(service: &str) -> LumennaError {
-    LumennaError::new(format!("{service} is signed in to in a browser, on a computer. Do it there, then choose Use on Another Device, in Settings, Accounts, to have it here too."))
+    LumennaError::new(format!("{service} is signed in to on a computer, an iPhone or an iPad. Do it there, then choose Use on Another Device, in Settings, Accounts, to have it here too."))
 }
 
 /// `books` as a list of calendars, and what each holds.
@@ -421,17 +426,18 @@ impl Lumenna {
 
     /// Signs in to a service that keeps calendars, `signing` having every answer, and follows each it
     /// has. One signed in to in the person's browser is where there is one that comes back to this device:
-    /// `browse` is given the address to open in it, and this waits until they are done there. Nothing is
-    /// changed, and nothing said, where another such sign-in is begun meanwhile.
+    /// `browse` is given the address to open in it, with the scheme of the one it comes back to where that is
+    /// the app ([`came_back`](Self::came_back)), and this waits until they are done there. Nothing
+    /// is changed, and nothing said, where they close it or another such sign-in is begun meanwhile.
     ///
     /// # Errors
     ///
     /// If the service cannot be reached, does not take that name and password or has no calendar, the
     /// person does not let Lumenna in, or the store cannot be written.
-    pub async fn sign_in_calendars(&self, signing: CalendarSignIn, browse: Option<&dyn Fn(String)>) -> Result<Change> {
+    pub async fn sign_in_calendars(&self, signing: CalendarSignIn, browse: Option<Browse<'_>>) -> Result<Change> {
         let service = signing.service()?;
         if let Some(which) = Which::with(service.account) {
-            return self.sign_in_online(which, service.account, browse).await;
+            return self.sign_in_online(which, service.account, signing.in_app, browse).await;
         }
         let (Some(user), Some(password)) = (signing.user, signing.password) else {
             return Err(LumennaError::new("signing in takes a name and a password"));
@@ -451,15 +457,34 @@ impl Lumenna {
 
     /// Signs in to `which` in the person's browser, as [`sign_in_calendars`](Self::sign_in_calendars) says.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    async fn sign_in_online(&self, which: Which, service: &str, browse: Option<&dyn Fn(String)>) -> Result<Change> {
+    async fn sign_in_online(&self, which: Which, service: &str, in_app: bool, browse: Option<Browse<'_>>) -> Result<Change> {
         let browse = browse.ok_or_else(|| only_in_browser(service))?;
         self.give_up_signing_in();
         let given_up = self.signing_in.notified();
-        let back = signin::Loopback::open(which.comes_back_to()).await?;
-        let signing = signin::SigningIn::new(which.service(), back.redirect.clone())?;
-        browse(signing.address()?);
+        let known = which.service(in_app);
+        let (signing, port, returned) = if in_app {
+            let (tell, told) = tokio::sync::oneshot::channel();
+            *self.coming_back.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+            let address = which.app_address(&known.client);
+            (signin::SigningIn::new(known, address)?, None, Some(told))
+        } else {
+            let port = signin::Loopback::open(which.port_on()).await?;
+            (signin::SigningIn::new(known, port.redirect.clone())?, Some(port), None)
+        };
+        browse(signing.address()?, returned.as_ref().and_then(|_| signing.scheme()));
+        let returned = async {
+            match (port, returned) {
+                (Some(port), _) => port.returned(&signing).await.map(Some),
+                (None, Some(returned)) => Ok(returned.await.unwrap_or_default()),
+                (None, None) => Ok(None),
+            }
+        };
         let returned = tokio::select! {
-            returned = back.returned(&signing) => returned?,
+            returned = returned => match returned? {
+                Some(returned) => returned,
+                // Closed by the person, who knows it.
+                None => return Ok(Change::unchanged("")),
+            },
             () = given_up => return Ok(Change::unchanged("")),
             () = tokio::time::sleep(SIGNING_IN) => return Err(LumennaError::new(format!("Nobody signed in to {service} in the browser, so nothing was added. Try again."))),
         };
@@ -476,8 +501,16 @@ impl Lumenna {
     /// A page is come back to by no port, and a tab has no other.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
     #[expect(clippy::unused_async, reason = "waited for as the others are")]
-    async fn sign_in_online(&self, _: Which, service: &str, _: Option<&dyn Fn(String)>) -> Result<Change> {
+    async fn sign_in_online(&self, _: Which, service: &str, _: bool, _: Option<Browse<'_>>) -> Result<Change> {
         Err(only_in_browser(service))
+    }
+
+    /// The page of the sign-in under way came back to the app at `returned`, or was closed with none.
+    pub fn came_back(&self, returned: Option<String>) {
+        if let Some(waiting) = self.coming_back.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            // One given up meanwhile waits for nothing.
+            let _ = waiting.send(returned);
+        }
     }
 
     /// Gives up a sign-in that waits for the person to be done in their browser.
@@ -618,7 +651,7 @@ impl Lumenna {
     ///
     /// As it.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    pub fn sign_in_calendars_now(&self, signing: CalendarSignIn, browse: Option<&dyn Fn(String)>) -> Result<Change> {
+    pub fn sign_in_calendars_now(&self, signing: CalendarSignIn, browse: Option<Browse<'_>>) -> Result<Change> {
         crate::sync::runtime()?.block_on(self.sign_in_calendars(signing, browse))
     }
 
@@ -763,7 +796,7 @@ impl Lumenna {
     /// Reads the calendars of `account`, one signed in to in the browser.
     async fn read_online(&self, account: &Account, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
         let which = Which::with(&account.service).ok_or_else(super::none_such)?;
-        let access = self.account_access(&account.id, &which.service()).await?;
+        let access = self.account_access(&account.id, &which.service(false)).await?;
         let online = Online::new(which, access, self.import_clock(&ZonedDateTime::now())?)?;
         let (_, listed) = online.calendars().await?;
         // With none of them followed, those made there since are not either.

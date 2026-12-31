@@ -9,6 +9,7 @@ use lumenna_app::{
 };
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::Lumenna;
+use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::places::{Place, SidebarKind};
 use lumenna_records::{ActionKind, Answer, PairBy, PairingNote, Question};
 
@@ -132,7 +133,7 @@ impl App {
     /// Answers the network's request `id`, as the platform's runner would; a pairing's stream
     /// stays open until it ends.
     fn answer_network(&mut self, id: u64, answer: NetworkAnswer) -> Vec<Shell> {
-        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_) | NetworkAnswer::Browse(_));
+        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_) | NetworkAnswer::Browse { .. });
         let taken = self.asked.0.lock().unwrap()[id as usize].2.take();
         let Some(mut resolver) = taken else { panic!("request {id} was answered already") };
         if matches!(answer, NetworkAnswer::Acted(_)) {
@@ -1234,7 +1235,7 @@ fn signing_in_to_a_calendar_service_asks_a_thing_at_a_time_and_hides_the_passwor
 #[test]
 fn a_service_signed_in_to_in_the_browser_is_offered_on_a_computer_and_nothing_waits_for_it() {
     let mut app = App::new();
-    app.send(Event::Abilities(lumenna_app::Abilities { browser: true, ..Default::default() }));
+    app.send(Event::Abilities(lumenna_app::Abilities { browser: ComesBack::ToAPort, ..Default::default() }));
     app.network();
     let ask = |app: &mut App| {
         app.send(Event::Settings(SettingsEvent::Open));
@@ -1254,7 +1255,7 @@ fn a_service_signed_in_to_in_the_browser_is_offered_on_a_computer_and_nothing_wa
         id
     };
     let first = ask(&mut app);
-    let shell = app.answer_network(first, NetworkAnswer::Browse("https://accounts.example/ask?state=1".to_owned()));
+    let shell = app.answer_network(first, NetworkAnswer::Browse { address: "https://accounts.example/ask?state=1".to_owned(), back: None });
     let opened = shell.iter().find_map(|s| if let Shell::Open(opening) = s { Some(opening) } else { None }).expect("the browser opens");
     assert_eq!((opened.addresses.as_slice(), opened.unopened.contains("https")), (["https://accounts.example/ask?state=1".to_owned()].as_slice(), false));
 
@@ -1264,10 +1265,33 @@ fn a_service_signed_in_to_in_the_browser_is_offered_on_a_computer_and_nothing_wa
     let second = ask(&mut app);
     let given_up = lumenna_records::types::Change::unchanged("");
     assert_eq!(said(&app.answer_network(first, NetworkAnswer::Acted(Box::new(Ok(given_up))))), Vec::<String>::new());
-    app.answer_network(second, NetworkAnswer::Browse("https://accounts.example/ask?state=2".to_owned()));
+    app.answer_network(second, NetworkAnswer::Browse { address: "https://accounts.example/ask?state=2".to_owned(), back: None });
     let shell = app.answer_network(second, NetworkAnswer::Acted(Box::new(Err("Google was not allowed: nothing was signed in.".to_owned()))));
     assert_eq!(said(&shell), ["Google was not allowed: nothing was signed in."]);
     assert!(app.view().asking.is_none());
+}
+
+#[test]
+fn a_service_signed_in_to_on_a_page_that_comes_back_to_the_app_is_given_where_it_came() {
+    let mut app = App::new();
+    app.send(Event::Abilities(lumenna_app::Abilities { browser: ComesBack::ToTheApp, ..Default::default() }));
+    app.send(Event::Settings(SettingsEvent::Open));
+    let offered = page(&app, "accounts").offered.into_iter().find(|offered| offered.title == "Add Calendar Account").unwrap();
+    app.send(Event::ActOn(ActingOn::Settings, offered));
+    app.send(Event::Answer(Answer::Picked { id: "google".to_owned(), length: None }));
+    let Question::Confirm { message, yes, .. } = app.view().asking.unwrap().question else { panic!("it says what comes first") };
+    assert!(message.starts_with("A page of Google's opens, and Google asks there") && yes == "Open Page", "{message} {yes}");
+    app.network();
+    assert_eq!(said(&app.send(Event::Answer(Answer::Yes))), ["Opening Google's page"]);
+    let Some((id, NetworkRequest::SignIn(signing))) = app.network().pop() else { panic!("it is signed in to") };
+    assert!(signing.in_app);
+    let shell = app.answer_network(id, NetworkAnswer::Browse { address: "https://accounts.example/ask".to_owned(), back: Some("com.example".to_owned()) });
+    let opened = shell.iter().find_map(|s| if let Shell::Open(opening) = s { Some(opening) } else { None }).expect("its page opens");
+    assert_eq!(opened.back.as_deref(), Some("com.example"));
+    for returned in [Some("com.example:/signed-in?code=c".to_owned()), None] {
+        app.send(Event::CameBack(returned.clone()));
+        assert!(matches!(app.network().pop(), Some((_, NetworkRequest::CameBack(came))) if came == returned));
+    }
 }
 
 #[test]

@@ -56,7 +56,7 @@ final class AppModel {
         // an About of its own, so About is a settings page. The Mac does all of
         // it, and has its About box. Each opens a block's place in Apple's Maps.
         #if os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: false, browser: false)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: false, browser: .nowhere)))
         #elseif os(macOS)
         // The direct download carries `lum`, which Claude Desktop runs; the App Store edition has none.
         #if APP_STORE
@@ -64,9 +64,9 @@ final class AppModel {
         #else
         let claudeDesktop = true
         #endif
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: true)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAPort)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: false)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toTheApp)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {
@@ -197,7 +197,15 @@ final class AppModel {
         // Said after the screens have drawn and moved focus, queued behind what VoiceOver is
         // saying, so neither cuts the other off.
         for said in turn.said { Announcer.say(said) }
-        for opening in turn.opening { Outside.open(opening) }
+        for opening in turn.opening {
+            #if os(iOS)
+            if let back = opening.back {
+                MainActor.assumeIsolated { SignInPage.show(opening, back: back) { [weak self] in self?.tell(.cameBack($0)) } }
+                continue
+            }
+            #endif
+            Outside.open(opening)
+        }
         #if !os(watchOS)
         for file in files { MainActor.assumeIsolated { FileOut.take(file) } }
         #endif

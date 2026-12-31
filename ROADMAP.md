@@ -60,17 +60,20 @@ Done, but for what needs files or accounts of other companies' apps:
   - **Google and Microsoft accounts** (Outlook.com and Microsoft 365) are built, and tried only against
     stand-ins: each waits for Lumenna to be registered with it, its client then written in
     `SERVICES` (`records::calendar_accounts`), until which a release offers neither. Google: a project
-    with the Calendar API and a desktop client. Microsoft: an app registration for any organization's
-    accounts and personal ones, for mobile and desktop, coming back to `http://localhost`. Then try
+    with the Calendar API, a desktop client, and an iOS one for the bundle `dev.emassey0135.lumenna`
+    (`phone` there). Microsoft: an app registration for any organization's accounts and personal ones, for
+    mobile and desktop, coming back to `http://localhost` and to `dev.emassey0135.lumenna://signed-in`. Then try
     both with real accounts, and one handed over: each device renews it on its own, for services that
     leave the older sign-in good (Microsoft says it does, and Google's answer to a renewal shows no
     new one). Google's scopes are sensitive: an app used by the public needs its OAuth verification
     (no paid audit), and an unverified one is limited to 100 people and warns them.
-  - They are signed in to **on a computer alone** (`Abilities::browser`), whose browser comes back to a
-    port of its own: a phone reads the calendars it has itself, whoever keeps them, a watch and a
-    braille reader are handed an account, and a page has no way to be come back to that Google and
-    Microsoft let such an app use. ASWebAuthenticationSession and a Custom Tab would add it to the
-    iPhone and Android, if somebody has no computer and would not add the account to the phone itself.
+  - They are signed in to **on a computer, an iPhone or an iPad** (`Abilities::browser`). A watch and a braille
+    reader are handed an account. A page is not: Google gives one no sign-in that can be renewed, only an hour's
+    access at a time, each asked for by a press. **Android** waits for what Google's console offers: its own way
+    there (Play services) gives the app no sign-in it could hand to another device, and the way the iPhone has
+    needs the "custom URI scheme" setting of an Android client, which Google's pages disagree about. Microsoft's
+    alone could come back to the app there now, and waits to be added together with Google's. A phone reads
+    the calendars it has itself meanwhile, whoever keeps them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
 - **The braille timeline** (Print's "a braille timeline", `lum print --timeline`) is built as a braille reader

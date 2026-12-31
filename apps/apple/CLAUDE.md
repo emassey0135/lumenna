@@ -457,6 +457,11 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   minutes, so one waiting forever cannot hold a whole run.
 - **The iPad's menu bar is invisible to XCUITest while hidden**, so the keyboard tests
   (`KeyboardUITests`) prove it by its keys: on iPad they exist only there.
+- **Google and Microsoft are signed in to in the system's sheet on the iPhone and iPad** (`SignInPage`, an
+  `ASWebAuthenticationSession`, for an `Opening` with a `back`), which needs no scheme in the Info.plist and hands
+  the address it came to straight to this app, whoever else claims the scheme. One at a time, and only the one
+  shown reports (`.cameBack`, with none where the person closed it). The Mac opens the person's own browser, as
+  Windows and Linux do. `SignInUITests` signs in through the real sheet, playing the service itself.
 - **A UI test names a fresh store** through `LUMENNA_TEST_PROFILE`, and turns animations off
   (`LUMENNA_NO_ANIMATIONS`): under load, something left animating as the iPad's sidebar hides
   has XCUITest wait a minute a step for an idle app, and the audit judges text still fading in.

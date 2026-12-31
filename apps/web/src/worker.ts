@@ -58,7 +58,7 @@ import type {
   ShellWords,
 } from "./core/lumenna_web.js";
 import type { Grip } from "./core/lumenna_web.js";
-import { Capitals, Maps, TimeStyle } from "./core/lumenna_web.js";
+import { Capitals, ComesBack, Maps, TimeStyle } from "./core/lumenna_web.js";
 import { STOPPED } from "./stopped";
 
 // A panic in the core is a trap: the module is poisoned, and the call it happened in may never
@@ -134,7 +134,7 @@ async function opened(name: string, waiting?: (why: string) => void): Promise<vo
   // What a browser can do that settings depend on: it saves and reads files the person picks,
   // keeps no scheduled backups through the core's folder settings, and has no About of its own,
   // so About is a settings page here; a block's place opens as a map in another tab.
-  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, links: true, maps: Maps.Web, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: true, browser: false } });
+  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, links: true, maps: Maps.Web, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: true, browser: ComesBack.Nowhere } });
   // Open once the app has the store.
   await app.settled();
 }

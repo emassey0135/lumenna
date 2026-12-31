@@ -335,7 +335,7 @@ async fn a_sign_in_refused_or_answered_with_another_state_signs_nothing_in() {
 
 fn sign_in(refresh: Option<&str>, minutes: i64) -> Secret {
     let until = lumenna_core::time::now() + jiff::SignedDuration::from_mins(minutes);
-    Secret::SignIn(Grant { access: "old".to_owned(), refresh: refresh.map(str::to_owned), until: Some(until) })
+    Secret::SignIn(Grant { access: "old".to_owned(), refresh: refresh.map(str::to_owned), until: Some(until), client: None })
 }
 
 #[tokio::test]
@@ -391,7 +391,7 @@ async fn a_sign_in_made_again_while_the_old_one_is_renewed_stands() {
     remembers.lock().unwrap().good.insert("refresh-0".to_owned());
     remembers.lock().unwrap().meanwhile = Some(Box::new(move || {
         let until = lumenna_core::time::now() + jiff::SignedDuration::from_hours(1);
-        let made = Grant { access: "made again".to_owned(), refresh: Some("its own".to_owned()), until: Some(until) };
+        let made = Grant { access: "made again".to_owned(), refresh: Some("its own".to_owned()), until: Some(until), client: None };
         other.replace_account_secret(&id, &Secret::SignIn(made)).unwrap();
     }));
     assert_eq!(lumenna.account_access(&account.id, &service).await.unwrap(), "made again");

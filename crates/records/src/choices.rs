@@ -141,7 +141,7 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
         return Ok(crate::calendars::set_choices(snapshot));
     }
     if (action.subject, action.kind) == (Subject::Calendar, K::SignIn) {
-        return Ok(crate::calendar_accounts::services(false));
+        return Ok(crate::calendar_accounts::services(crate::calendar_accounts::ComesBack::Nowhere));
     }
     if (action.subject, action.kind) == (Subject::Account, K::HandOver) {
         return Ok(crate::accounts::takers(snapshot, action));

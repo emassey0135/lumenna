@@ -60,8 +60,9 @@ async fn service(answers: impl Fn(&Url) -> (u16, Value) + Send + 'static) -> (An
 }
 
 /// A browser whose person answers `says` of what they are asked at the address opened.
-fn person(says: &'static str) -> impl Fn(String) {
-    move |address| {
+fn person(says: &'static str) -> impl Fn(String, Option<String>) {
+    move |address, comes_back| {
+        assert_eq!(comes_back, None, "to a port, which is the browser's to find");
         let asked = Url::parse(&address).unwrap();
         let of = |name: &str| asked.query_pairs().find(|(is, _)| is == name).map(|(_, value)| value.into_owned()).unwrap();
         assert_eq!((of("response_type"), of("code_challenge_method")), ("code".to_owned(), "S256".to_owned()));
@@ -172,6 +173,56 @@ async fn google_is_signed_in_to_in_the_browser_and_its_calendars_followed() {
     assert!(asked[0].1.contains("grant_type=refresh_token") && asked[1].1.contains("Bearer renewed"));
 }
 
+/// Signs in to `service` on a page that comes back to the app, whose person answers `says` there, or closes it.
+async fn sign_in_in_the_app(lumenna: &Lumenna, service: &str, scheme: &str, says: Option<&str>) -> Result<Change> {
+    let page = |address: String, comes_back: Option<String>| {
+        assert_eq!(comes_back.as_deref(), Some(scheme));
+        let asked = Url::parse(&address).unwrap();
+        let of = |name: &str| asked.query_pairs().find(|(is, _)| is == name).map(|(_, value)| value.into_owned()).unwrap();
+        assert!(of("redirect_uri").starts_with(&format!("{scheme}:")));
+        lumenna.came_back(says.map(|says| format!("{}?state={}&{says}", of("redirect_uri"), of("state"))));
+    };
+    lumenna.sign_in_calendars(CalendarSignIn { in_app: true, ..to(service) }, Some(&page)).await
+}
+
+#[tokio::test]
+async fn a_sign_in_whose_page_comes_back_to_the_app_is_renewed_as_the_app_it_was_made_on() {
+    let (_answers, asked) = service(google).await;
+    let (_dir, lumenna) = open_store();
+    let scheme = "com.googleusercontent.apps.1-phone";
+    let closed = sign_in_in_the_app(&lumenna, "google", scheme, None).await.unwrap();
+    assert_eq!((closed.announcement.as_str(), lumenna.accounts().unwrap().len()), ("", 0), "closed, nothing is said");
+    let refused = sign_in_in_the_app(&lumenna, "google", scheme, Some("error=access_denied")).await.unwrap_err();
+    assert_eq!(refused.message(), "Google was not allowed: nothing was signed in.");
+    sign_in_in_the_app(&lumenna, "google", scheme, Some("code=c")).await.unwrap();
+    let account = lumenna.accounts().unwrap().remove(0);
+    let Secret::SignIn(grant) = lumenna.account_secret(&account.id).unwrap() else { panic!("no sign-in") };
+    assert_eq!(grant.client.as_deref(), Some("1-phone.apps.googleusercontent.com"));
+
+    // As another of the person's devices has it once it is handed over, a computer or a watch: the same.
+    let over = Some(lumenna_core::time::now() - SignedDuration::from_secs(1));
+    lumenna.replace_account_secret(&account.id, &Secret::SignIn(signin::Grant { until: over, ..grant })).unwrap();
+    let access = lumenna.account_access(&account.id, &online::Which::Google.service(false)).await.unwrap();
+    assert_eq!(access, "renewed");
+    let Secret::SignIn(renewed) = lumenna.account_secret(&account.id).unwrap() else { panic!("no sign-in") };
+    assert_eq!(renewed.client.as_deref(), Some("1-phone.apps.googleusercontent.com"), "and again the next time");
+    let asked = asked.lock().unwrap();
+    let tokens: Vec<&String> = asked.iter().filter(|(at, _)| at.path() == "/token").map(|(_, read)| read).collect();
+    assert_eq!(tokens.len(), 2);
+    for read in tokens {
+        assert!(read.contains("client_id=1-phone.apps.googleusercontent.com") && !read.contains("client_secret"), "{read}");
+    }
+}
+
+#[tokio::test]
+async fn microsoft_comes_back_to_the_app_by_its_own_name_as_the_client_it_is_everywhere() {
+    let (_answers, asked) = service(|_| (403, json!({}))).await;
+    let (_dir, lumenna) = open_store();
+    let _ = sign_in_in_the_app(&lumenna, "outlook", lumenna_records::words::PACKAGE_ID, Some("code=c")).await;
+    let asked = asked.lock().unwrap();
+    assert!(asked[0].1.contains("client_id=lumenna"), "{}", asked[0].1);
+}
+
 #[tokio::test]
 async fn a_sign_in_not_allowed_or_begun_again_adds_nothing() {
     let (_answers, _asked) = service(|_| (403, json!({ "error": { "errors": [{ "reason": "insufficientPermissions" }] } }))).await;
@@ -181,9 +232,9 @@ async fn a_sign_in_not_allowed_or_begun_again_adds_nothing() {
     // Let in, but not to the calendars.
     let refused = sign_in(&lumenna, "google", "code=c").await.unwrap_err();
     assert!(refused.message().contains("did not let Lumenna see your calendars"), "{refused}");
-    assert!(lumenna.sign_in_calendars(to("google"), None).await.unwrap_err().message().contains("on a computer"));
+    assert!(lumenna.sign_in_calendars(to("google"), None).await.unwrap_err().message().contains("on a computer, an iPhone or an iPad"));
     // Left in the browser, it goes quietly once another is begun.
-    let nobody = |_| {};
+    let nobody = |_, _| {};
     let left = lumenna.sign_in_calendars(to("outlook"), Some(&nobody));
     let again = async {
         tokio::task::yield_now().await;

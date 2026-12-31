@@ -15,6 +15,7 @@ use lumenna_app::words::ThisDevice;
 use lumenna_app::{Abilities, Capitals, ViewModel};
 use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::LumennaError;
+use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::maps::Maps;
 
 /// The app over this device's store, and what it last left to draw.
@@ -42,7 +43,7 @@ impl Model {
         // A block's place opens in GNOME Maps, else in the browser.
         let kept = crate::device_data::DeviceData::new();
         let (calendars, contacts) = kept.as_ref().map_or((false, false), |kept| (kept.has_calendars(), kept.has_contacts()));
-        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, draws: true, prints: true, browser: true, ..Abilities::default() }));
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, draws: true, prints: true, browser: ComesBack::ToAPort, ..Abilities::default() }));
         if let Some(kept) = kept {
             kept.follow(&device);
             device.read_apps_with(Arc::new(kept));

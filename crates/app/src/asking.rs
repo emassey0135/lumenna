@@ -3,7 +3,7 @@
 
 use crux_core::Command;
 use crux_core::render::render;
-use lumenna_records::calendar_accounts::CalendarSignIn;
+use lumenna_records::calendar_accounts::{CalendarSignIn, ComesBack};
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered, resolve, templates};
 
@@ -240,10 +240,11 @@ impl Lumenna {
                     Opening {
                         addresses: lumenna_records::maps::map_links(&given, model.abilities.maps),
                         unopened: lumenna_records::maps::no_map(&given),
+                        back: None,
                         screen: 0,
                     }
                 } else if let Some(address) = lumenna_core::outside::address(&given) {
-                    Opening { unopened: lumenna_records::maps::no_opener(&given), addresses: vec![address], screen: 0 }
+                    Opening { unopened: lumenna_records::maps::no_opener(&given), addresses: vec![address], back: None, screen: 0 }
                 } else {
                     return refused(lumenna_records::maps::unopened(&given));
                 };
@@ -514,6 +515,7 @@ impl Lumenna {
             Purpose::Action(action) if action.kind == ActionKind::SignIn => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 let Ok(signing) = CalendarSignIn::to(&id) else { return Command::done() };
+                let signing = CalendarSignIn { in_app: model.abilities.browser == ComesBack::ToTheApp, ..signing };
                 *open = Open::new(Purpose::SignIn(signing));
                 render()
             }

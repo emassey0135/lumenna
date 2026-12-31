@@ -56,6 +56,17 @@ pub struct Service {
     pub extra: Vec<(String, String)>,
 }
 
+impl Service {
+    /// This one as it knows Lumenna by `client`, where a sign-in says one: what it calls a secret is that of
+    /// the client it gave it to alone.
+    fn as_known_to(&self, client: Option<&str>) -> Self {
+        match client.filter(|client| *client != self.client) {
+            Some(client) => Self { client: client.to_owned(), client_secret: None, ..self.clone() },
+            None => self.clone(),
+        }
+    }
+}
+
 /// What signing in gave. Secret, all of it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
@@ -65,6 +76,10 @@ pub struct Grant {
     pub refresh: Option<String>,
     /// When it runs out, where the service said.
     pub until: Option<Timestamp>,
+    /// What the service knew Lumenna as when it was made, which it is renewed as on whatever device: a
+    /// service can know the app on a phone apart from one on a computer.
+    #[serde(default)]
+    pub client: Option<String>,
 }
 
 impl fmt::Debug for Grant {
@@ -108,6 +123,12 @@ impl SigningIn {
     /// If there is no randomness to be had.
     pub fn new(service: Service, redirect: impl Into<String>) -> Result<Self> {
         Ok(Self { service, redirect: redirect.into(), state: unguessable()?, verifier: unguessable()? })
+    }
+
+    /// The scheme of the address it comes back to, for a page that comes back to the app.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    pub(super) fn scheme(&self) -> Option<String> {
+        self.redirect.split_once(':').map(|(scheme, _)| scheme.to_owned())
     }
 
     /// Where to send the person's browser.
@@ -196,11 +217,12 @@ impl<'de> Deserialize<'de> for Seconds {
 
 impl Answer {
     /// What it grants, kept with `held`'s own renewal where it gives no other.
-    fn grant(self, held: Option<&Grant>, now: Timestamp) -> Option<Grant> {
+    fn grant(self, held: Option<&Grant>, service: &Service, now: Timestamp) -> Option<Grant> {
         Some(Grant {
             access: self.access_token.filter(|token| !token.is_empty())?,
             refresh: self.refresh_token.filter(|token| !token.is_empty()).or_else(|| held?.refresh.clone()),
             until: self.expires_in.and_then(|seconds| now.checked_add(SignedDuration::from_secs(seconds.0)).ok()),
+            client: Some(service.client.clone()),
         })
     }
 }
@@ -322,7 +344,7 @@ impl Lumenna {
             ("code_verifier", signing.verifier.as_str()),
         ];
         let answer = ask(&signing.service, &signing.service.token, &form).await?;
-        answer.grant(None, lumenna_core::time::now()).map(Secret::SignIn).ok_or_else(|| refused(&signing.service.title))
+        answer.grant(None, &signing.service, lumenna_core::time::now()).map(Secret::SignIn).ok_or_else(|| refused(&signing.service.title))
     }
 
     /// Begins a sign-in to `service` that is made on another device, with a code.
@@ -370,7 +392,7 @@ impl Lumenna {
             // Offline for a moment is no answer: it is asked again until the code runs out.
             let Ok(answer) = ask(&waiting.service, &waiting.service.token, &form).await else { continue };
             match answer.error.as_deref() {
-                None => return answer.grant(None, lumenna_core::time::now()).map(Secret::SignIn).ok_or_else(|| refused(&title)),
+                None => return answer.grant(None, &waiting.service, lumenna_core::time::now()).map(Secret::SignIn).ok_or_else(|| refused(&title)),
                 Some("authorization_pending") => {}
                 Some("slow_down") => waiting.every += Duration::from_secs(5),
                 Some("access_denied") => return Err(LumennaError::new(format!("{title} was not allowed: nothing was signed in."))),
@@ -412,6 +434,7 @@ impl Lumenna {
             let again = || LumennaError::new(format!("{} has signed this device out: sign in again.", service.title));
             let later = || LumennaError::new(format!("{} cannot renew this sign-in now. Try again later.", service.title));
             let refresh = grant.refresh.as_deref().ok_or_else(again)?;
+            let service = &service.as_known_to(grant.client.as_deref());
             let answer = match ask(service, &service.token, &[("grant_type", "refresh_token"), ("refresh_token", refresh)]).await {
                 Err(_) if good() => return Ok(grant.access),
                 answer => answer?,
@@ -427,7 +450,7 @@ impl Lumenna {
                     Err(later())
                 };
             }
-            let renewed = match answer.grant(Some(&grant), lumenna_core::time::now()) {
+            let renewed = match answer.grant(Some(&grant), service, lumenna_core::time::now()) {
                 Some(renewed) => renewed,
                 None if good() => return Ok(grant.access),
                 None => return Err(later()),

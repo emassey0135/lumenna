@@ -35,8 +35,24 @@ enum How {
         password: (&'static str, &'static str),
     },
     /// In the person's browser, which the service knows Lumenna by: its `client`, and what some give an
-    /// app like this under the name of a secret, which is in every copy of it.
-    Browser { client: &'static str, client_secret: Option<&'static str> },
+    /// app like this under the name of a secret, which is in every copy of it. `phone` is what it knows it
+    /// as where the page comes back to the app itself, for a service that has that registered apart.
+    Browser { client: &'static str, client_secret: Option<&'static str>, phone: Option<&'static str> },
+}
+
+/// Where the page a service is signed in to on comes back to, as a device has it.
+#[boltffi::data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComesBack {
+    /// Nowhere here: another of the person's devices signs in, and hands the account over.
+    #[default]
+    Nowhere,
+    /// A port of this device's own, from the person's browser: a computer's.
+    ToAPort,
+    /// The app itself, which shows the page in a sheet of its platform's own and is given the address it
+    /// came to: an iPhone's and an iPad's.
+    ToTheApp,
 }
 
 impl CalendarService {
@@ -49,16 +65,18 @@ impl CalendarService {
         }
     }
 
-    /// What it knows Lumenna as, for one signed in to in the browser, and what it calls that's secret.
+    /// What it knows Lumenna as, for one signed in to in the browser, and what it calls that's secret:
+    /// `in_app`, where the page comes back to the app.
     #[must_use]
-    pub const fn client(&self) -> Option<(&'static str, Option<&'static str>)> {
+    pub const fn client(&self, in_app: bool) -> Option<(&'static str, Option<&'static str>)> {
         match self.how {
             How::Password { .. } => None,
-            How::Browser { client, client_secret } => Some((client, client_secret)),
+            How::Browser { phone: Some(client), .. } if in_app => Some((client, None)),
+            How::Browser { client, client_secret, .. } => Some((client, client_secret)),
         }
     }
 
-    /// Whether it is signed in to in the browser, which only a computer comes back from.
+    /// Whether it is signed in to in the browser, which not every device is come back to from.
     #[must_use]
     pub const fn is_in_browser(&self) -> bool {
         matches!(self.how, How::Browser { .. })
@@ -66,8 +84,13 @@ impl CalendarService {
 
     /// Whether it is offered: one Lumenna is not registered with yet takes no sign-in, though a
     /// developer's build has it there.
-    fn is_offered(&self) -> bool {
-        cfg!(debug_assertions) || self.client().is_none_or(|(client, _)| !client.is_empty())
+    fn is_offered(&self, in_app: bool) -> bool {
+        cfg!(debug_assertions) || self.client(in_app).is_none_or(|(client, _)| !client.is_empty())
+    }
+
+    /// Whether some device of the person's is offered it.
+    fn is_offered_anywhere(&self) -> bool {
+        self.is_offered(false) || self.is_offered(true)
     }
 }
 
@@ -75,8 +98,8 @@ impl CalendarService {
 pub const SERVICES: [CalendarService; 6] = [
     // What Lumenna is registered as with each is not a secret: neither is any use without the person's own
     // yes in their browser.
-    CalendarService { id: "google", title: "Google", account: "Google", how: How::Browser { client: "", client_secret: Some("") } },
-    CalendarService { id: "outlook", title: "Outlook or Microsoft 365", account: "Microsoft", how: How::Browser { client: "", client_secret: None } },
+    CalendarService { id: "google", title: "Google", account: "Google", how: How::Browser { client: "", client_secret: Some(""), phone: Some("") } },
+    CalendarService { id: "outlook", title: "Outlook or Microsoft 365", account: "Microsoft", how: How::Browser { client: "", client_secret: None, phone: None } },
     CalendarService {
         id: "icloud",
         title: "iCloud",
@@ -129,7 +152,7 @@ pub const SERVICES: [CalendarService; 6] = [
 ];
 
 /// Said where a sign-in's page cannot be opened, whose address would say nothing to anybody.
-pub const NOT_OPENED: &str = "Your browser could not be opened to sign in.";
+pub const NOT_OPENED: &str = "The page to sign in on could not be opened.";
 
 /// Whether an account with `service` is one whose calendars are read.
 #[must_use]
@@ -160,6 +183,9 @@ pub struct CalendarSignIn {
     /// Whether they said yes to signing in in their browser, for a service that is.
     #[serde(default)]
     pub agreed: bool,
+    /// Whether the page they do so on comes back to the app itself ([`ComesBack::ToTheApp`]).
+    #[serde(default)]
+    pub in_app: bool,
 }
 
 impl fmt::Debug for CalendarSignIn {
@@ -176,8 +202,8 @@ impl CalendarSignIn {
     /// If there is none, saying which there are.
     pub fn to(named: &str) -> Result<Self> {
         let named = named.trim();
-        let found = SERVICES.iter().filter(|one| one.is_offered()).find(|one| [one.id, one.title, one.account].iter().any(|name| name.eq_ignore_ascii_case(named)));
-        let known = || listed(&SERVICES.iter().filter(|one| one.is_offered()).map(|one| one.id).collect::<Vec<_>>());
+        let found = SERVICES.iter().filter(|one| one.is_offered_anywhere()).find(|one| [one.id, one.title, one.account].iter().any(|name| name.eq_ignore_ascii_case(named)));
+        let known = || listed(&SERVICES.iter().filter(|one| one.is_offered_anywhere()).map(|one| one.id).collect::<Vec<_>>());
         let found = found.ok_or_else(|| LumennaError::new(format!("Lumenna signs in to no '{named}' for calendars; it does to {}", known())))?;
         Ok(Self { service: found.id.to_owned(), ..Self::default() })
     }
@@ -203,10 +229,11 @@ impl CalendarSignIn {
         let service = self.service().ok()?;
         let How::Password { server, user, password } = service.how else {
             let account = service.account;
+            let (opens, yes) = if self.in_app { (format!("A page of {account}'s opens"), "Open Page") } else { ("Your browser opens".to_owned(), "Open Browser") };
             return (!self.agreed).then(|| Question::Confirm {
                 title: format!("Sign In to {}", service.title),
-                message: format!("Your browser opens, and {account} asks there whether Lumenna may see your calendars. Lumenna changes nothing in them."),
-                yes: "Open Browser".to_owned(),
+                message: format!("{opens}, and {account} asks there whether Lumenna may see your calendars. Lumenna changes nothing in them."),
+                yes: yes.to_owned(),
             });
         };
         let ask = |(label, hint): (&str, &str), yes: &str| {
@@ -274,7 +301,7 @@ impl CalendarSignIn {
         if let Ok(service) = self.service()
             && service.is_in_browser()
         {
-            return format!("Sign in to {} in your browser", service.account);
+            return if self.in_app { format!("Opening {}'s page", service.account) } else { format!("Sign in to {} in your browser", service.account) };
         }
         format!("Asking {} for your calendars", self.service().map_or("the server", |service| if service.id == "caldav" { "the server" } else { service.title }))
     }
@@ -288,10 +315,10 @@ pub fn add() -> Action {
     Action::new(ActionKind::SignIn, Subject::Calendar, title, String::new()).asking(asks)
 }
 
-/// What [`add`] offers, those signed in to in a browser among them where one comes back from it (`browser`).
+/// What [`add`] offers, those signed in to in a browser among them where this device is come back to from it.
 #[must_use]
-pub fn services(browser: bool) -> Choices {
-    let offered = SERVICES.iter().filter(|one| one.is_offered() && (browser || !one.is_in_browser()));
+pub fn services(browser: ComesBack) -> Choices {
+    let offered = SERVICES.iter().filter(|one| one.is_offered(browser == ComesBack::ToTheApp) && (browser != ComesBack::Nowhere || !one.is_in_browser()));
     let choices: Vec<Choice> = offered.map(|one| Choice { id: one.id.to_owned(), title: one.title.to_owned(), ..Choice::default() }).collect();
     Choices { announcement: count_line(choices.len(), "service"), notices: Vec::new(), choices }
 }
