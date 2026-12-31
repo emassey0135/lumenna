@@ -97,7 +97,7 @@ fn seen_by(doc: &mut Doc) -> Seen {
 pub(crate) type Erased = BTreeSet<String>;
 
 /// How often each thing was erased, by the same names.
-pub(crate) type Times = BTreeMap<String, usize>;
+type Times = BTreeMap<String, usize>;
 
 /// The text of a value read whole, if it is text.
 fn raw_text(raw: &Raw) -> Option<String> {
@@ -137,19 +137,35 @@ fn times(docs: &Documents) -> Times {
     times
 }
 
-/// How often each of `names` has been erased once it is erased from `docs`.
-pub(crate) fn once_more(docs: &Documents, names: &Erased) -> Times {
-    let times = times(docs);
-    let more = |name: &String| times.get(name).map_or(1, |times| times + usize::from(docs.has(name)));
-    names.iter().map(|name| (name.clone(), more(name))).collect()
+/// What a history begun again says was erased, beside what the one before it did.
+pub(crate) struct More {
+    /// How often, by now.
+    times: Times,
+    /// Those that go. Any other was had again since.
+    pub(crate) gone: Erased,
 }
 
-/// What `mine` has erased, and how often, that `newer` has not, or not as often: having gone there
-/// too, a third device that had it again since the time before would be told of that time alone.
-pub(crate) fn lacking(newer: &Documents, mine: &Documents) -> Times {
-    let (theirs, mut ours, gone) = (times(newer), times(mine), erased(mine));
-    ours.retain(|name, times| gone.contains(name) && theirs.get(name) < Some(times));
-    ours
+impl More {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.times.is_empty()
+    }
+
+    /// `names`, erased from `docs`.
+    pub(crate) fn erased(docs: &Documents, names: &Erased) -> Self {
+        let times = times(docs);
+        let more = |name: &String| times.get(name).map_or(1, |times| times + usize::from(docs.has(name)));
+        Self { times: names.iter().map(|name| (name.clone(), more(name))).collect(), gone: names.clone() }
+    }
+
+    /// What `mine` has erased that `newer` has not, or not as often. That is said of what is gone from both,
+    /// or here in both, too: a third device tells by it whether what it has, or lacks, is from before.
+    pub(crate) fn lacking(newer: &Documents, mine: &Documents) -> Self {
+        let theirs = times(newer);
+        let mut times = times(mine);
+        times.retain(|name, times| theirs.get(name) < Some(times));
+        let gone = times.keys().filter(|name| !mine.has(name)).cloned().collect();
+        Self { times, gone }
+    }
 }
 
 /// How often each task's date was put off before this generation began, by task.
@@ -259,20 +275,20 @@ impl<'a> Gone<'a> {
 }
 
 /// Every loaded document of `docs`, begun again as generation `generation` holding what each
-/// holds now, less `more` and everything erased before: the documents a real erasure leaves.
+/// holds now, less what `more` says went and everything erased before: the documents a real erasure leaves.
 /// `postponed` is the tally the old history held. `heads` are what each document is said to have
 /// been rebuilt from, when `docs` holds more than any other device could.
 pub(crate) fn rebuild(
     docs: &mut Documents,
     generation: &str,
-    more: &Times,
+    more: &More,
     postponed: &BTreeMap<String, u32>,
     heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
     let from = of(docs);
-    let erased: Erased = erased(docs).into_iter().chain(more.keys().cloned()).collect();
+    let erased: Erased = erased(docs).into_iter().chain(more.gone.iter().cloned()).collect();
     let mut times = times(docs);
-    times.extend(more.iter().map(|(name, times)| (name.clone(), *times)));
+    times.extend(more.times.iter().map(|(name, times)| (name.clone(), *times)));
     let named: Vec<&String> = times.iter().flat_map(|(name, times)| std::iter::repeat_n(name, *times)).collect();
     let gone = Gone::of(&erased, docs);
     let keep = |collection: &str, key: &str, raw: &Raw| gone.keeps(collection, key, raw);

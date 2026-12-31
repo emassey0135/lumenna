@@ -1141,7 +1141,7 @@ impl Store {
             let mut newer = staging.docs.fork();
             crate::generation::fold_in(&mut newer, &mut self.docs, &began)?;
             newer.note_devices();
-            let more = crate::generation::lacking(&newer, &self.docs);
+            let more = crate::generation::More::lacking(&newer, &self.docs);
             let erased_again = !more.is_empty();
             let (mut now, now_is) = if erased_again {
                 // Said to be rebuilt from what was received: what this device folded in, no
@@ -1185,7 +1185,7 @@ impl Store {
             let postponed = self.postponements.iter().map(|(task, count)| (task.to_string(), *count)).collect();
             let from = self.generation.clone();
             let generation = self.mint_after(from.as_deref());
-            let more = crate::generation::once_more(&self.docs, &erased);
+            let more = crate::generation::More::erased(&self.docs, &erased);
             let mut fresh = begun_again(&mut self.docs, &generation, &more, postponed, None)?;
             if self.replace(&mut fresh, &generation, from.as_deref(), seen)? {
                 return Ok(Erasure { generation, erased: erased.difference(&before).count() });
@@ -1759,15 +1759,15 @@ fn from_disk(
 }
 
 /// `docs` begun again as `generation` ([`crate::generation::rebuild`]), its tally of `postponed`
-/// without the tasks `more` names.
+/// without the tasks `more` says went.
 fn begun_again(
     docs: &mut Documents,
     generation: &str,
-    more: &crate::generation::Times,
+    more: &crate::generation::More,
     mut postponed: BTreeMap<String, u32>,
     heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
-    postponed.retain(|task, _| !more.contains_key(&format!("tasks/{task}")));
+    postponed.retain(|task, _| !more.gone.contains(&format!("tasks/{task}")));
     crate::generation::rebuild(docs, generation, more, &postponed, heads)
 }
 

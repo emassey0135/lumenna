@@ -679,6 +679,62 @@ fn a_calendar_followed_anew_or_erased_again_is_so_on_a_device_that_heard_of_neit
 }
 
 #[test]
+fn a_calendar_erased_twice_and_followed_a_third_time_stays_though_another_device_heard_of_one_erasure() {
+    let mut stores = [(); 3].map(|()| Store::open_in_memory().unwrap());
+    let [a, b, c] = &mut stores;
+    let blocks = [meeting("Review", date(2030, 4, 2), "")];
+    let source = follow(a, "Work", &blocks, 0);
+    erase_calendar(a, &source.id, 10);
+    sync_through(a, b);
+    follow(a, "Work", &blocks, 20);
+    erase_calendar(a, &source.id, 30);
+    sync_through(a, c);
+    follow(a, "Work", &blocks, 40);
+    // Its history is the newest, and has the calendar erased once.
+    begin_again(b);
+    sync_through(a, b);
+    sync_through(a, c);
+    sync_through(b, c);
+    for store in [a, b, c] {
+        assert_eq!((there(store).len(), followed(store)), (1, 1));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases.min(4096) / 16, ..ProptestConfig::default() })]
+
+    /// Each step is a device's: following the calendar or erasing it, whichever it can, once it has heard
+    /// of the last time either was done; erasing something else; or syncing with another.
+    #[test]
+    fn a_calendar_is_followed_or_erased_everywhere_as_was_done_last(steps in prop::collection::vec((0..4_usize, 0..4_usize, 0..6_u8), 1..24)) {
+        let mut stores = [(); 4].map(|()| Store::open_in_memory().unwrap());
+        let blocks = [meeting("Review", date(2030, 4, 2), "")];
+        let id = external::calendar_id("ics", "Work").to_string();
+        // How many of the times each has heard of.
+        let (mut heard, mut done) = ([0; 4], 0);
+        for (second, (of, with, what)) in (0..).zip(steps) {
+            match what {
+                0 | 1 if heard[of] == done => {
+                    if done % 2 == 0 { drop(follow(&mut stores[of], "Work", &blocks, second)) } else { erase_calendar(&mut stores[of], &id, second) }
+                    done += 1;
+                    heard[of] = done;
+                }
+                2 => begin_again(&mut stores[of]),
+                _ if of != with => {
+                    let [a, b] = stores.get_disjoint_mut([of, with]).unwrap();
+                    sync_through(a, b);
+                    let both = heard[of].max(heard[with]);
+                    (heard[of], heard[with]) = (both, both);
+                }
+                _ => {}
+            }
+            let has = heard[of] % 2;
+            prop_assert_eq!((there(&mut stores[of]).len(), followed(&mut stores[of])), (has, has), "step {}, device {}", second, of);
+        }
+    }
+}
+
+#[test]
 fn undoing_the_adding_of_a_calendar_takes_what_it_has_said_of_a_meeting_since_and_leaves_one_another_has() {
     // Another calendar says it has it too, or its own says something new of it, before the undo.
     for another in [false, true] {
