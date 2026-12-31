@@ -71,14 +71,14 @@ function Form(props: { form: BlockFormView; refusals: number }) {
     switch (field.kind) {
       case FieldKind.Toggle:
         return (
-          <Checkbox key={field.key} className="check" isSelected={Boolean(value)} onChange={(on) => set(field, on)}>
+          <Checkbox key={field.key} className="check" autoFocus={first} isSelected={Boolean(value)} onChange={(on) => set(field, on)}>
             <span className="box" aria-hidden="true" />
             {field.label}
           </Checkbox>
         );
       case FieldKind.Choice:
         return (
-          <Select key={field.key} className="field" value={String(value)} onChange={(chosen) => set(field, String(chosen))}>
+          <Select key={field.key} className="field" autoFocus={first} value={String(value)} onChange={(chosen) => set(field, String(chosen))}>
             <Label>{field.label}</Label>
             <Button>
               <SelectValue />
@@ -96,7 +96,7 @@ function Form(props: { form: BlockFormView; refusals: number }) {
         );
       case FieldKind.Lines:
         return (
-          <TextField key={field.key} className="field" value={String(value)} onChange={(text) => set(field, text)}>
+          <TextField key={field.key} className="field" autoFocus={first} value={String(value)} onChange={(text) => set(field, text)}>
             <Label>{field.label}</Label>
             <TextArea rows={3} placeholder={field.example || undefined} />
             {help}
@@ -107,7 +107,7 @@ function Form(props: { form: BlockFormView; refusals: number }) {
         // A block's Tasks from is the filter language, which completes.
         if (field.syntax != null) {
           return (
-            <CompletingField key={field.key} label={field.label} value={line} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
+            <CompletingField key={field.key} autoFocus={first} label={field.label} value={line} onChange={(text) => set(field, text)} syntax={field.syntax} description={field.hint} placeholder={field.example || undefined} />
           );
         }
         const typed = (

@@ -504,3 +504,32 @@ test("a month is drawn as a grid whose days stand for the list's", async ({ page
   await cells.nth(14).dblclick();
   await expect(main.getByRole("button", { name: "Next day" })).toBeVisible();
 });
+
+test("a calendar's event opens on the first field that is the person's, whatever kind it is", async ({ page, context }) => {
+  const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+  await context.route("https://calendar.example/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "text/calendar",
+      body: `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:${day}T090000\r\nDTEND:${day}T093000\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`,
+    }),
+  );
+  await open(page);
+  await page.getByRole("navigation", { name: "Places" }).getByRole("row", { name: /^Calendars/ }).focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Add calendar", exact: true }).click();
+  await page.getByRole("textbox", { name: "Address" }).fill("https://calendar.example/work.ics");
+  await page.keyboard.press("Enter");
+  // Followed, it is the place shown; Enter there shows the event on its day.
+  const event = page.getByRole("main").getByRole("row", { name: /Standup/ }).first();
+  await event.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Next day" })).toBeVisible();
+  await expect(event).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Every occurrence" }).click();
+  const form = page.getByRole("dialog", { name: /Standup/ });
+  await expect(form).toBeVisible();
+  // Its name, start and length are the calendar's, so not here; the kind is a list of choices.
+  await expect(form.getByRole("button", { name: /Kind/ })).toBeFocused();
+});

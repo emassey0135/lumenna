@@ -61,14 +61,14 @@ class AppModel(
      * page; and whether [links] into Lumenna reach it. Whether it has calendars and contacts of its own
      * to hand over is what it finds ([Core.apps]). Every Android device keeps backups on a schedule, and opens a place in the maps the
      * person chose (`geo:`). One that [prints] gives a page to Android's own printing, and any other is
-     * given it as a file to keep.
+     * given it as a file to keep; one that [draws] shows a day beside its list, which no braille device does.
      */
-    fun able(files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false) =
+    fun able(files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false) =
         send(
             ShellEvent.Abilities(
                 Abilities(
                     files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = true, prints = prints,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints,
                 ),
             ),
         )

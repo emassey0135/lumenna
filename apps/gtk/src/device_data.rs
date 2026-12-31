@@ -61,6 +61,8 @@ impl Kind {
     /// What asks for everything one holds that is of use here.
     fn query(self) -> &'static str {
         match self {
+            // What is long over too: asked for by when it is, a day moved out of that time would be left
+            // out, and look to be where its rule has it.
             Self::Calendar => "#t",
             Self::AddressBook => "(or (exists \"birth_date\") (exists \"anniversary\"))",
         }
@@ -215,9 +217,9 @@ impl DeviceData {
     /// What the calendar that is `source` holds, as one of iCalendar's, with the zones its events name.
     fn icalendar(&self, source: &str) -> Option<String> {
         let (events, (bus, path)) = self.holds(Kind::Calendar, source)?;
-        let zones: BTreeSet<&str> = events.iter().flat_map(|event| zones_in(event)).collect();
+        let zones: BTreeSet<String> = events.iter().flat_map(|event| zones_in(event)).collect();
         let explained = zones.into_iter().filter_map(|zone| {
-            let zone = ask(&self.bus, &bus, &path, &format!("{SERVICE}.Calendar"), "GetTimezone", Some(&(zone,).into()))?;
+            let zone = ask(&self.bus, &bus, &path, &format!("{SERVICE}.Calendar"), "GetTimezone", Some(&(zone.as_str(),).into()))?;
             Some(zone.child_value(0).str()?.trim().to_owned())
         });
         let mut text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n".to_owned();
@@ -253,14 +255,28 @@ impl DeviceApps for DeviceData {
 }
 
 /// The zones `event` names.
-fn zones_in(event: &str) -> impl Iterator<Item = &str> {
-    event.lines().filter_map(|line| {
+fn zones_in(event: &str) -> Vec<String> {
+    // A long line goes on in the next, after a blank.
+    let whole = event.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
+    let zone = |line: &str| {
         let named = line.split_once(";TZID=")?.1;
         match named.strip_prefix('"') {
-            Some(quoted) => quoted.split_once('"').map(|(zone, _)| zone),
-            None => named.split([':', ';']).next(),
+            Some(quoted) => quoted.split_once('"').map(|(zone, _)| zone.to_owned()),
+            None => named.split([':', ';']).next().map(str::to_owned),
         }
-    })
+    };
+    whole.lines().filter_map(zone).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zones_in;
+
+    #[test]
+    fn a_zone_named_over_two_lines_is_found_whole() {
+        let event = "BEGIN:VEVENT\r\nDTSTART;TZID=\"/freeassociation.sourceforge.net/America/Indiana/Indianap\r\n olis\":20270108T090000\r\nDTEND;TZID=Europe/Berlin:20270108T100000\r\nSUMMARY:A\r\nEND:VEVENT";
+        assert_eq!(zones_in(event), ["/freeassociation.sourceforge.net/America/Indiana/Indianapolis", "Europe/Berlin"]);
+    }
 }
 
 /// What `bus` answers; none where it could not.

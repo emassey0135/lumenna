@@ -289,7 +289,7 @@ fun LumennaApp(
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     LaunchedEffect(core) {
-        core.app.able(files = true, ownAbout = false, links = true, prints = true)
+        core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }

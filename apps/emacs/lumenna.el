@@ -1048,13 +1048,14 @@ it asks is asked."
   (let ((titles (mapcar (lambda (a) (cons (plist-get a :title) a)) actions)))
     (cdr (assoc (completing-read prompt titles nil t) titles))))
 
-(defun lumenna-act-kind (kinds)
-  "Do the action of one of KINDS that point's row offers.
+(defun lumenna-act-kind (kinds &optional at)
+  "Do the action of one of KINDS that the row at AT, or at point, offers.
 Where it offers several (one Stop Waiting per task waited for), choose one;
 where it offers none, the app runs what the row's own task offers, or says why
 not."
-  (let* ((actions (lumenna-actions))
-         (row (lumenna--row-here))
+  (let* ((here (lambda (of) (save-excursion (goto-char (or at (point))) (funcall of))))
+         (actions (funcall here #'lumenna-actions))
+         (row (funcall here #'lumenna--row-here))
          (matching (seq-filter (lambda (a) (member (plist-get a :kind) kinds)) actions)))
     (cond ((cdr matching) (lumenna-act (lumenna--choose-action (lumenna--prompt (lumenna-words :which)) matching) row))
           (matching (lumenna-act (car matching) row))

@@ -287,7 +287,7 @@ fun WearApp(
     // Import; backups kept on a schedule in its own storage (`backUpIfDue`), with Back up now; and
     // no About of its own, so About is a settings page.
     LaunchedEffect(core) {
-        core.app.able(files = false, ownAbout = false, links = false)
+        core.app.able(files = false, ownAbout = false, links = false, draws = true)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(core) { core.app.openings.collect { openFromWatch(context, core, it) } }

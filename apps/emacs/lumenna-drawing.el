@@ -225,17 +225,29 @@ A day of a week is marked by its title, not by everything on it."
                 (action (x-popup-menu event (list title (cons title (mapcar (lambda (a) (cons (plist-get a :title) a)) actions))))))
       (lumenna-act action (lumenna--row-here)))))
 
+(defvar lumenna-drawing--pressed nil
+  "The block the mouse button went down on, and its line: (BLOCK . LINE).
+The drawing may be drawn again before the button is let go of.")
+
+(defun lumenna-drawing-press (event)
+  "Remember the block EVENT, the mouse button going down, is on, to drag it."
+  (interactive "e")
+  (let* ((from (event-start event)) (at (posn-point from)))
+    (setq lumenna-drawing--pressed
+          (with-current-buffer (window-buffer (posn-window from))
+            (when-let* ((at) (block (get-text-property at 'lumenna-block))) (cons block (line-number-at-pos at)))))))
+
 (defun lumenna-drawing-drag (event)
-  "Move the block EVENT, a drag, began on to where it ended.
+  "Move the block the button went down on to where EVENT, a drag, ended.
 Dragged by its last line, it is its end that moves."
   (interactive "e")
   (let* ((from (event-start event)) (to (event-end event)) (window (posn-window from))
-         (source lumenna-drawing--source))
-    (when (and (eq window (posn-window to)) (posn-point from) (posn-point to) (buffer-live-p source))
+         (source (buffer-local-value 'lumenna-drawing--source (window-buffer window))))
+    (when (and (eq window (posn-window to)) (posn-point to) (buffer-live-p source))
       (with-selected-window window
-        (when-let* ((block (get-text-property (posn-point from) 'lumenna-block))
-                    ((eq t (lumenna-call "app.dragged" :screen (buffer-local-value 'lumenna--screen source) :block block
-                                         :row (1- (line-number-at-pos (posn-point from)))
+        (when-let* ((pressed lumenna-drawing--pressed)
+                    ((eq t (lumenna-call "app.dragged" :screen (buffer-local-value 'lumenna--screen source) :block (car pressed)
+                                         :row (1- (cdr pressed))
                                          :to (1- (line-number-at-pos (posn-point to)))))))
           ;; One that repeats asks which days, as its form does.
           (with-current-buffer source (lumenna--follow)))))))
@@ -265,6 +277,7 @@ Dragged by its last line, it is its end that moves."
   "<mouse-1>" #'lumenna-drawing-visit
   "<double-mouse-1>" #'lumenna-drawing-open
   "<mouse-3>" #'lumenna-drawing-act
+  "<down-mouse-1>" #'lumenna-drawing-press
   "<drag-mouse-1>" #'lumenna-drawing-drag
   "V" #'lumenna-drawing-quit
   "q" #'lumenna-drawing-quit)

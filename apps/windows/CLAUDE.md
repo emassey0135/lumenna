@@ -355,6 +355,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   same way, with no bottom row (`scroll::lay_out`, from `Detail::layout`).
   `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
   window asks for no more than the screen has (`WM_GETMINMAXINFO`).
+- **No calendars of this PC's own are offered**: Windows' store of them (`AppointmentManager`) held what
+  its Mail and Calendar app kept, which Microsoft ended in 2024, and the Outlook that took its place puts
+  nothing there. A calendar is followed by its address or its account.
 - **The drawing** (`timeline.rs`, `ViewModel::drawing`) is a window of the app's own in the list's pane,
   painted with Direct2D as `lumenna_app::paint` lays it out, in the message font. UI Automation is told it
   is neither control nor content (`Hidden`), it takes no focus, and a press puts its row in hand in the

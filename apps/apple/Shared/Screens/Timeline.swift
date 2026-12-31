@@ -81,6 +81,8 @@ private struct Timeline: View {
     @State private var grabbed: CGFloat = 0
     /// Whether the drag under way was given up with Escape.
     @State private var givenUp = false
+    /// Whether a drag is under way, which the system ends however the drag does.
+    @GestureState private var dragging = false
     @State private var escape: Any?
 
     private var height: CGFloat { max(viewport, CGFloat(drawing.lines) * line) }
@@ -229,6 +231,9 @@ private struct Timeline: View {
                 }
             }
             .coordinateSpace(.named("space"))
+            // One the system took over, or that went with its screen, ends without being let go of.
+            .onChange(of: dragging) { _, still in if !still { letGo() } }
+            .onDisappear(perform: letGo)
         }
     }
 
@@ -266,6 +271,7 @@ private struct Timeline: View {
 
     private func drag(_ at: Int, _ given: LumennaApp.DrawnBox, _ grip: LumennaApp.Grip, _ size: CGSize, _ near: @escaping (CGFloat) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("space"))
+            .updating($dragging) { _, dragging, _ in dragging = true }
             .onChanged { moved in
                 guard !givenUp else { return }
                 if ghost == nil {

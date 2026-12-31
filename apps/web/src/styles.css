@@ -773,7 +773,8 @@ main {
 }
 
 /* A finger scrolls over every block but the one in hand, which it drags. */
-.timeline .moves.taken {
+.timeline .moves.taken,
+.timeline .taken > .end {
   touch-action: none;
 }
 

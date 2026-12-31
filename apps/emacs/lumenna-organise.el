@@ -47,10 +47,14 @@ what it says, as in Client=Acme.")
   "Read the calendar at point again now.")
 (lumenna-define-action lumenna-act-sets ("sets")
   "Say which sets the calendar at point is in.")
-(lumenna-define-action lumenna-act-sign-in ("sign_in")
-  "Sign in to a service that keeps calendars, and follow every one there.")
-(lumenna-define-action lumenna-act-show-only ("show_only")
-  "Show the calendars of one set and hide the rest.")
+(defun lumenna-act-sign-in ()
+  "Sign in to a service that keeps calendars, and follow every one there."
+  (interactive)
+  (lumenna-act-kind '("sign_in") (point-min)))
+(defun lumenna-act-show-only ()
+  "Show the calendars of one set and hide the rest."
+  (interactive)
+  (lumenna-act-kind '("show_only") (point-min)))
 (lumenna-define-action lumenna-act-change-query ("change_query")
   "Change the query of the saved filter at point.")
 

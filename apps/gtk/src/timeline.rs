@@ -256,6 +256,8 @@ pub struct Timeline {
     scroller: gtk::ScrolledWindow,
     /// Beside the list, and too little room for both: which of them applies.
     beside: adw::Breakpoint,
+    /// Where there is no room for it over the list, nor beside it.
+    short: adw::Breakpoint,
     fits: Cell<bool>,
     /// What it was last scrolled for (`Drawing::shows`).
     shown: RefCell<String>,
@@ -286,7 +288,7 @@ impl Timeline {
         let widget = adw::BreakpointBin::builder().width_request(160).height_request(120).vexpand(true).child(&both).build();
         let beside = adw::Breakpoint::new(wide_enough(false));
         beside.add_setter(&both, "orientation", Some(&gtk::Orientation::Horizontal.to_value()));
-        let short = adw::Breakpoint::new(condition("max-height: 299px and max-width: 559px"));
+        let short = adw::Breakpoint::new(too_short(false));
         let timeline = Rc::new(Self {
             widget,
             both,
@@ -295,6 +297,7 @@ impl Timeline {
             body,
             scroller,
             beside: beside.clone(),
+            short: short.clone(),
             fits: Cell::new(true),
             shown: RefCell::default(),
             dragging: RefCell::default(),
@@ -496,6 +499,7 @@ impl Timeline {
         self.show();
         let Some(drawing) = drawing else { return };
         self.beside.set_condition(Some(&wide_enough(!drawing.columns.is_empty())));
+        self.short.set_condition(Some(&too_short(!drawing.columns.is_empty())));
         // Another day opens where the core says; the same one stays as it was scrolled.
         if self.shown.replace(drawing.shows.clone()) != drawing.shows {
             let (weak, open_at) = (Rc::downgrade(self), f64::from(drawing.open_at));
@@ -515,7 +519,17 @@ impl Timeline {
 
 /// Where there is room beside the list: a week's columns need more of it than a day.
 fn wide_enough(columns: bool) -> adw::BreakpointCondition {
-    condition(if columns { "min-width: 820px" } else { "min-width: 560px" })
+    condition(&format!("min-width: {}px", least(columns)))
+}
+
+/// Where it would be over the list with too little height for both.
+fn too_short(columns: bool) -> adw::BreakpointCondition {
+    condition(&format!("max-height: 299px and max-width: {}px", least(columns) - 1))
+}
+
+/// The least width in which it is beside the list.
+const fn least(columns: bool) -> u32 {
+    if columns { 820 } else { 560 }
 }
 
 /// One of the conditions written here.

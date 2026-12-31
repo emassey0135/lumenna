@@ -1623,6 +1623,9 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
           (setq from (list window (point) '(0 . 0) 0))
           (forward-line 2)
           (setq to (list window (point) '(0 . 0) 0))
+          (lumenna-drawing-press (list 'down-mouse-1 from))
+          ;; Drawn again before the button is let go of, it is still the block it went down on.
+          (let ((inhibit-read-only t)) (remove-text-properties (point-min) (point-max) '(lumenna-block nil)))
           (lumenna-drawing-drag (list 'drag-mouse-1 from to))))
       (with-current-buffer list
         (lumenna-test--goto "Write the report")
@@ -1869,6 +1872,18 @@ Its id."
       (lumenna-test--answering (t)
         (lumenna-task-delete))
       (should (equal (lumenna-test--titles "deleted") nil)))))
+
+(ert-deftest lumenna-what-the-calendars-heading-offers-is-done-from-any-line-of-its-list ()
+  (lumenna-test--with-store
+    (lumenna-calendars)
+    (goto-char (point-max))
+    (let (offered)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt table &rest _) (setq offered (all-completions "" table)) (signal 'quit nil))))
+        (condition-case nil (lumenna-act-sign-in) (quit nil)))
+      (should (member "iCloud" offered)))
+    ;; With none in a set there is nothing to show only, which the app says.
+    (should-error (lumenna-act-show-only) :type 'user-error)))
 
 (ert-deftest lumenna-a-project-and-a-saved-filter-take-a-colour-by-its-key-as-a-label-does ()
   (dolist (map (list lumenna-projects-mode-map lumenna-labels-mode-map lumenna-filters-mode-map))
