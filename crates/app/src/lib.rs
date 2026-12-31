@@ -477,6 +477,21 @@ impl Event {
         }
     }
 
+    /// The store an answer carries, as it was left.
+    fn store(self) -> Option<Arrival> {
+        match self {
+            Event::Answered(answer) | Event::Wrote(_, answer) => match answer {
+                HostAnswer::Wrote(_, store)
+                | HostAnswer::Found(_, store)
+                | HostAnswer::Imported(_, store)
+                | HostAnswer::Followed(_, _, store)
+                | HostAnswer::Applied(_, store) => store,
+                HostAnswer::Devices(_) | HostAnswer::Listed(_) | HostAnswer::Saved(_) => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether the person did it, rather than the store, the network or the shell's own clock.
     fn is_the_persons(&self) -> bool {
         !matches!(
@@ -570,14 +585,17 @@ impl App for Lumenna {
             let given_up = model.close(closed).map_or_else(Command::done, |screen| network::give_up(&screen));
             return render().and(given_up);
         }
-        // A screen opens with the person's first event on it; an answer for one closed since
-        // goes nowhere.
-        match model.screens.get(&screen) {
-            None if !event.is_the_persons() => return Command::done(),
-            Some(open) if closings.is_some_and(|then| then != open.closings) && event.is_its_screens() => return Command::done(),
-            _ => {}
+        // A screen opens with the person's first event on it; an answer for one closed since goes nowhere, but
+        // the store it carries is everyone's, and what was asked for the device the first screen takes.
+        let closed = match model.screens.get(&screen) {
+            None => !event.is_the_persons(),
+            Some(open) => closings.is_some_and(|then| then != open.closings),
+        };
+        match event {
+            event if closed && event.is_its_screens() => event.store().map_or_else(Command::done, |store| self.update(Event::Arrived(store), model)),
+            event if closed => self.on(0, event, model),
+            event => self.on(screen, event, model),
         }
-        self.on(screen, event, model)
     }
 
     fn view(&self, model: &Model) -> Views {

@@ -715,3 +715,51 @@ pub struct Left {
     /// The last filter typed that read.
     pub read: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use crux_core::App;
+
+    use super::*;
+    use crate::{DueEvent, HostAnswer, Lumenna};
+
+    fn arrival() -> Arrival {
+        Arrival { snapshot: Arc::default(), now: jiff::ZonedDateTime::now() }
+    }
+
+    /// What `screen` asks the host as `event` happens, answered with `answer` only once the screen is closed;
+    /// what that then leaves for the shell.
+    fn answered_once_closed(model: &mut Model, screen: ScreenId, event: Event, answer: HostAnswer) -> Vec<Effect> {
+        let app = Lumenna;
+        let mut asked = app.update(Event::On(screen, Box::new(event)), model);
+        let mut request = asked.effects().find_map(|effect| if let Effect::Host(request) = effect { Some(request) } else { None }).expect("asks the host");
+        let _ = app.update(Event::CloseScreen(screen), model).effects().count();
+        request.resolve(answer).expect("waits for its answer");
+        let back: Vec<Event> = asked.events().collect();
+        back.into_iter().flat_map(|event| app.update(event, model).effects().collect::<Vec<_>>()).collect()
+    }
+
+    #[test]
+    fn what_a_closed_screen_asked_for_leaves_the_store_to_the_others_and_says_nothing() {
+        for screen in [0, 1] {
+            let mut model = Model::default();
+            let _ = Lumenna.update(Event::Arrived(arrival()), &mut model);
+            let left = arrival();
+            let refused = Err(lumenna_records::LumennaError::new("Nothing to undo"));
+            let effects = answered_once_closed(&mut model, screen, Event::Undo, HostAnswer::Wrote(Box::new(refused), Some(left.clone())));
+            assert!(model.screens[&0].store == Some(left), "the store as the write left it");
+            assert!(effects.iter().all(|effect| matches!(effect, Effect::Render(_))), "nothing is said for screen {screen}: {effects:?}");
+        }
+    }
+
+    #[test]
+    fn a_look_for_reminders_from_a_closed_screen_is_not_waited_for_for_good() {
+        let mut model = Model::default();
+        let _ = Lumenna.update(Event::Arrived(arrival()), &mut model);
+        let _ = Lumenna.update(Event::On(1, Box::new(Event::Open(Place::Tasks))), &mut model);
+        let failed = HostAnswer::Found(Err(lumenna_records::LumennaError::new("busy")), None);
+        answered_once_closed(&mut model, 1, Event::Due(DueEvent::LookBack), failed);
+        assert!(!model.screens[&0].looking);
+        assert!(!model.screens.contains_key(&1));
+    }
+}

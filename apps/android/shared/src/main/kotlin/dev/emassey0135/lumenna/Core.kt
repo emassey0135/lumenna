@@ -190,7 +190,7 @@ class Core private constructor(
      */
     fun say(text: String) {
         if (text.isBlank()) return
-        val shown = if (first == null && !firstOpen) beside.lastOrNull() ?: this else this
+        val shown = if (first == null && (!firstOpen || firstKept)) beside.lastOrNull() ?: this else this
         shown.spoken.tryEmit(text)
     }
 
