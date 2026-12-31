@@ -778,6 +778,25 @@ targets:
         TEST_TARGET_NAME: LumennaMac
         GENERATE_INFOPLIST_FILE: YES
 
+  # What only the Mac itself can answer, inside the app: its calendars, contacts and reminders. The rest
+  # of what the Mac app shares with the iPhone's is tested there.
+  LumennaMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: LumennaTests
+        includes:
+          - DeviceDataTests.swift
+          - Waiting.swift
+    dependencies:
+      - target: LumennaMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMENNA_PACKAGE_ID).mac.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Lumenna.app/Contents/MacOS/Lumenna
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Generated/App/include
+
 schemes:
   Lumenna:
     build:
@@ -801,9 +820,15 @@ schemes:
     build:
       targets:
         LumennaMac: all
+        LumennaMacTests: [test]
         LumennaMacUITests: [test]
     test:
+      # The app the tests run in opens a store of its own, never the person's.
+      environmentVariables:
+        LUMENNA_TEST_PROFILE: unit-tests
+        LUMENNA_NO_SYNC: "1"
       targets:
+        - LumennaMacTests
         - LumennaMacUITests
   # The Mac App Store edition: the same target, built in its own configuration.
   LumennaMacAppStore:

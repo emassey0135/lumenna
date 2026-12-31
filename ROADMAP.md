@@ -69,10 +69,12 @@ Done, but for what needs files or accounts of other companies' apps:
     (no paid audit), and an unverified one is limited to 100 people and warns them.
   - They are signed in to **on a computer, an iPhone or an iPad** (`Abilities::browser`). A watch and a braille
     reader are handed an account. A page is not: Google gives one no sign-in that can be renewed, only an hour's
-    access at a time, each asked for by a press. **Android** waits for what Google's console offers: its own way
-    there (Play services) gives the app no sign-in it could hand to another device, and the way the iPhone has
-    needs the "custom URI scheme" setting of an Android client, which Google's pages disagree about. Microsoft's
-    alone could come back to the app there now, and waits to be added together with Google's. A phone reads
+    access at a time, each asked for by a press, unless a server of ours held the sign-in. **Android** can have
+    it as the iPhone does, which is how DAVx5, FairEmail and Thunderbird sign in to Google there with no Play
+    services: the browser comes back to the app by a scheme of its package's name, for an Android client whose
+    Advanced Settings have the custom URI scheme turned on (off at first since 2023; Google's guide says such
+    schemes are no longer supported, so see that the setting is there). Google's own way (Play services) gives
+    the app no sign-in it could hand to another device. A phone reads
     the calendars it has itself meanwhile, whoever keeps them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.

@@ -7,16 +7,23 @@ import XCTest
 /// What this device's own apps hold, as the core is handed it. A rule's words need nobody's leave; the
 /// rest reads calendars, contacts and reminders the test makes, where the simulator was told it may
 /// (`xcrun simctl privacy <device> grant calendar|reminders|contacts dev.emassey0135.lumenna`, as
-/// `test-all.sh` does), and is skipped where it was not.
+/// `test-all.sh` does), and is skipped where it was not. On a Mac it is skipped but in a throwaway VM, which
+/// says so (`test-mac-vm.sh`): a Mac in use holds its person's own.
 @MainActor
 final class DeviceDataTests: XCTestCase {
-    private let store = EKEventStore()
+    private lazy var store = EKEventStore()
     private var made: [EKCalendar] = []
 
     override func tearDown() async throws {
         for calendar in made {
             try? store.removeCalendar(calendar, commit: true)
         }
+    }
+
+    private func onlyOnAThrowawayDevice() throws {
+        #if os(macOS)
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DEVICE_DATA"] != nil, "this Mac's own are its person's")
+        #endif
     }
 
     private func calendar(_ kind: EKEntityType, _ title: String) throws -> EKCalendar {
@@ -54,6 +61,7 @@ final class DeviceDataTests: XCTestCase {
     }
 
     func testTheCalendarsHereAreFollowedEachEventOnTheDaysTheDeviceHasItOn() throws {
+        try onlyOnAThrowawayDevice()
         try XCTSkipUnless(EKEventStore.authorizationStatus(for: .event) == .fullAccess, "not allowed to read calendars here")
         let work = try calendar(.event, "Lumenna Work")
         let standup = EKEvent(eventStore: store)
@@ -98,6 +106,7 @@ final class DeviceDataTests: XCTestCase {
     }
 
     func testRemindersAreHandedOverWithWhatIsSaidOfThem() throws {
+        try onlyOnAThrowawayDevice()
         try XCTSkipUnless(EKEventStore.authorizationStatus(for: .reminder) == .fullAccess, "not allowed to read reminders here")
         let list = try calendar(.reminder, "Lumenna Shopping")
         let milk = EKReminder(eventStore: store)
@@ -113,6 +122,7 @@ final class DeviceDataTests: XCTestCase {
     }
 
     func testAContactsBirthdayAndAnniversaryAreHandedOver() throws {
+        try onlyOnAThrowawayDevice()
         try XCTSkipUnless(CNContactStore.authorizationStatus(for: .contacts) == .authorized, "not allowed to read contacts here")
         let contacts = CNContactStore()
         let kim = CNMutableContact()

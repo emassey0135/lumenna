@@ -54,6 +54,16 @@ pluginkit -a "$PWD"/Products/Debug/Lumenna.app/Contents/PlugIns/LumennaShareMac.
 pluginkit -e use -i dev.emassey0135.lumenna.share
 pluginkit -m -v -p com.apple.share-services -i dev.emassey0135.lumenna.share
 export TEST_RUNNER_SHARES=1
+# This VM's calendars, contacts and reminders, which nobody's are: the tests make what they read. The tests
+# inside the app are allowed them, as System Settings would; the UI test takes that back, is asked, and allows it.
+export TEST_RUNNER_DEVICE_DATA=1
+# Where they are kept is another place in each macOS, so the service that keeps them says.
+print admin | sudo -S true 2> /dev/null
+allowed=$(sudo lsof -a -p "$(pgrep -x -U "$USER" tccd | head -1)" -Fn 2> /dev/null | sed -n 's/^n\(.*\/TCC\.db\)$/\1/p' | head -1)
+for data in Calendar Reminders AddressBook; do
+  sudo sqlite3 "$allowed" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version) VALUES ('kTCCService$data', 'dev.emassey0135.lumenna', 0, 2, 2, 1)"
+done
+killall tccd 2> /dev/null || true
 xcodebuild test-without-building -xctestrun Products/*.xctestrun -destination 'platform=macOS' \
   -collect-test-diagnostics never -resultBundlePath "$TART_ARTIFACTS/Result.xcresult" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \

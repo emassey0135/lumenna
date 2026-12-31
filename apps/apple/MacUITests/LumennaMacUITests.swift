@@ -1015,6 +1015,31 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
+    /// The Mac's own calendars, added as a person adds them: Lumenna's question, then macOS's.
+    func testTheCalendarsOfThisMacAreAddedOncePermissionIsGiven() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["DEVICE_DATA"] == nil, "this Mac's own calendars are its person's")
+        // Nobody asked yet, whatever the tests inside the app were allowed.
+        app.terminate()
+        app.resetAuthorizationStatus(for: .calendar)
+        app.launch()
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.toolbars.buttons["Accounts"].click()
+        let add = settings.buttons["Add Calendars on This Device…"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), settings.debugDescription)
+        add.click()
+        sheetButton("Add Calendars")
+        let system = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
+        let allow = system.buttons["Allow Full Access"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), system.debugDescription + app.debugDescription)
+        XCTAssertTrue(system.staticTexts.containing(NSPredicate(format: "value CONTAINS 'never changes them'")).firstMatch.exists, "it says why")
+        allow.click()
+        settings.typeKey("w", modifierFlags: .command)
+        // The one every Mac starts with.
+        XCTAssertTrue(sidebarRow("Calendar").waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// The default reminders are phrases saved when committed, never a keystroke at a time; a
     /// refused one stays in its field with the core's reason.
     func testADefaultReminderIsSavedOnReturnAndARefusalStaysWithItsField() {
