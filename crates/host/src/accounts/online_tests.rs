@@ -66,7 +66,7 @@ fn person(says: &'static str) -> impl Fn(String) {
         let of = |name: &str| asked.query_pairs().find(|(is, _)| is == name).map(|(_, value)| value.into_owned()).unwrap();
         assert_eq!((of("response_type"), of("code_challenge_method")), ("code".to_owned(), "S256".to_owned()));
         let back = format!("{}/?state={}&{says}", of("redirect_uri"), of("state"));
-        tokio::spawn(reqwest::get(back));
+        tokio::spawn(signin::client(signin::Redirects::Refused).unwrap().get(back).send());
     }
 }
 
@@ -211,6 +211,14 @@ async fn what_is_answered_in_part_or_too_often_changes_nothing() {
         assert!(why.message().contains(says), "{status}: {why}");
         assert_eq!(on(&lumenna, first, second), had);
     }
+    // Nor does an event it says no time of.
+    *answers.lock().unwrap() = Box::new(|at| {
+        let (status, body) = google(at);
+        (status, serde_json::from_str(&body.to_string().replace("\"start\"", "\"begins\"")).unwrap())
+    });
+    let why = lumenna.update_calendar("Kim").await.unwrap_err();
+    assert!(why.message().contains("does not read"), "{why}");
+    assert_eq!(on(&lumenna, first, second), had);
 }
 
 fn microsoft(at: &Url) -> (u16, Value) {
@@ -273,9 +281,16 @@ async fn microsofts_repeating_events_are_on_the_days_it_has_them_on() {
 #[tokio::test]
 async fn a_sign_in_goes_to_no_other_place_a_page_names() {
     let elsewhere = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = elsewhere.local_addr().unwrap().port();
-    let (_answers, _asked) = service(move |_| (200, json!({ "@odata.nextLink": format!("http://127.0.0.1:{port}/more"), "value": [] }))).await;
-    let (_dir, lumenna) = open_store();
-    assert!(sign_in(&lumenna, "outlook", "code=c").await.is_err());
+    for next in [format!("http://{}/more", elsewhere.local_addr().unwrap()), "more".to_owned()] {
+        let (_answers, _asked) = service(move |at| {
+            let (status, mut body) = microsoft(at);
+            body["@odata.nextLink"] = next.as_str().into();
+            (status, body)
+        })
+        .await;
+        let (_dir, lumenna) = open_store();
+        let why = sign_in(&lumenna, "outlook", "code=c").await.unwrap_err();
+        assert!(why.message().contains("Lumenna"), "not taken for all there is: {why}");
+    }
     assert!(tokio::time::timeout(std::time::Duration::from_millis(100), elsewhere.accept()).await.is_err());
 }

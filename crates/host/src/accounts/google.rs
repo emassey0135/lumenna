@@ -133,6 +133,10 @@ pub(super) async fn holds(online: &Online, calendar: &Listed, from: Timestamp, t
     let query = [("singleEvents", "false"), ("showDeleted", "false"), ("maxAttendees", "1"), ("maxResults", "1000"), ("timeMin", &from), ("timeMax", &to), ("fields", fields)];
     let mut events: Vec<Event> = Vec::new();
     online.pages(online.at(&["calendars", &calendar.at, "events"], &query), &[], next, |page: Page<Event>| events.extend(page.items)).await?;
+    // Only of one called off is no more said than that. Any other left out would look removed.
+    if events.iter().any(|event| event.status != "cancelled" && event.start.at().is_none()) {
+        return Err(online.unread());
+    }
     Ok(as_icalendar(events, calendar.zone.as_deref(), online.clock.now.time_zone()))
 }
 

@@ -1185,7 +1185,8 @@ impl Store {
             let postponed = self.postponements.iter().map(|(task, count)| (task.to_string(), *count)).collect();
             let from = self.generation.clone();
             let generation = self.mint_after(from.as_deref());
-            let mut fresh = begun_again(&mut self.docs, &generation, &erased, postponed, None)?;
+            let more = crate::generation::once_more(&self.docs, &erased);
+            let mut fresh = begun_again(&mut self.docs, &generation, &more, postponed, None)?;
             if self.replace(&mut fresh, &generation, from.as_deref(), seen)? {
                 return Ok(Erasure { generation, erased: erased.difference(&before).count() });
             }
@@ -1762,11 +1763,11 @@ fn from_disk(
 fn begun_again(
     docs: &mut Documents,
     generation: &str,
-    more: &crate::generation::Erased,
+    more: &crate::generation::Times,
     mut postponed: BTreeMap<String, u32>,
     heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
-    postponed.retain(|task, _| !more.contains(&format!("tasks/{task}")));
+    postponed.retain(|task, _| !more.contains_key(&format!("tasks/{task}")));
     crate::generation::rebuild(docs, generation, more, &postponed, heads)
 }
 

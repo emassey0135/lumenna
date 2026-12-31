@@ -209,6 +209,8 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   (`generation::named`, for backups to be deleted by) and is not erased (`generation::erased`).
   One erased again is named once more, which is how two devices' histories tell that from an erasure
   before it was had again (`generation::lacking`).
+  A device that has one again goes over to a history that only knows it erased with all it has had of it
+  since, none of which counts as in the base (`fold_in`'s `again`), its map the next of its name.
   Only the person's own asking brings a source back (`Store::take_in_recorded`), never a reading of it.
 - **What only the history held is carried**: core's `postponed`, the tally `Store::tally`
   adds to. Anything else read from history needs the same.

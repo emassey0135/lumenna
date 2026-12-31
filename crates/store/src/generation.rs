@@ -96,6 +96,9 @@ fn seen_by(doc: &mut Doc) -> Seen {
 /// What a generation has erased, as `<collection>/<key>`.
 pub(crate) type Erased = BTreeSet<String>;
 
+/// How often each thing was erased, by the same names.
+pub(crate) type Times = BTreeMap<String, usize>;
+
 /// The text of a value read whole, if it is text.
 fn raw_text(raw: &Raw) -> Option<String> {
     match raw {
@@ -125,7 +128,7 @@ pub(crate) fn named(docs: &Documents) -> Erased {
 
 /// How often `docs` erased each thing it ever did: its name is there once for each. One had again and
 /// erased a second time is told by that from one that only was erased before it was had again.
-fn times(docs: &Documents) -> BTreeMap<String, usize> {
+fn times(docs: &Documents) -> Times {
     let named = docs.core_ref().root_text("erased").and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok());
     let mut times = BTreeMap::new();
     for name in named.unwrap_or_default() {
@@ -134,12 +137,19 @@ fn times(docs: &Documents) -> BTreeMap<String, usize> {
     times
 }
 
-/// What `mine` has erased that `newer` has not, or has only had again since an erasure before the last.
-pub(crate) fn lacking(newer: &Documents, mine: &Documents) -> Erased {
-    let (theirs, ours, gone) = (times(newer), times(mine), erased(newer));
-    let mut lacking = erased(mine);
-    lacking.retain(|name| !gone.contains(name) && ours.get(name) > theirs.get(name));
-    lacking
+/// How often each of `names` has been erased once it is erased from `docs`.
+pub(crate) fn once_more(docs: &Documents, names: &Erased) -> Times {
+    let times = times(docs);
+    let more = |name: &String| times.get(name).map_or(1, |times| times + usize::from(docs.has(name)));
+    names.iter().map(|name| (name.clone(), more(name))).collect()
+}
+
+/// What `mine` has erased, and how often, that `newer` has not, or not as often: having gone there
+/// too, a third device that had it again since the time before would be told of that time alone.
+pub(crate) fn lacking(newer: &Documents, mine: &Documents) -> Times {
+    let (theirs, mut ours, gone) = (times(newer), times(mine), erased(mine));
+    ours.retain(|name, times| gone.contains(name) && theirs.get(name) < Some(times));
+    ours
 }
 
 /// How often each task's date was put off before this generation began, by task.
@@ -160,7 +170,7 @@ fn of_something_in(erased: &Erased, raw: &Raw) -> bool {
 /// What goes with what was erased, worked out once from the documents: the tasks erased, and
 /// the reminders that go with them or were erased themselves, whose acknowledgements go too.
 pub(crate) struct Gone<'a> {
-    erased: &'a Erased,
+    pub(crate) erased: &'a Erased,
     tasks: BTreeSet<String>,
     reminders: BTreeSet<String>,
     /// Acknowledgements, by `<reminder>@<date>`, that say they were for something erased.
@@ -255,19 +265,14 @@ impl<'a> Gone<'a> {
 pub(crate) fn rebuild(
     docs: &mut Documents,
     generation: &str,
-    more: &Erased,
+    more: &Times,
     postponed: &BTreeMap<String, u32>,
     heads: Option<&BTreeMap<DocId, Vec<ChangeHash>>>,
 ) -> Result<Documents> {
     let from = of(docs);
-    let erased: Erased = erased(docs).union(more).cloned().collect();
+    let erased: Erased = erased(docs).into_iter().chain(more.keys().cloned()).collect();
     let mut times = times(docs);
-    for name in more {
-        let times = times.entry(name.clone()).or_default();
-        if *times == 0 || docs.has(name) {
-            *times += 1;
-        }
-    }
+    times.extend(more.iter().map(|(name, times)| (name.clone(), *times)));
     let named: Vec<&String> = times.iter().flat_map(|(name, times)| std::iter::repeat_n(name, *times)).collect();
     let gone = Gone::of(&erased, docs);
     let keep = |collection: &str, key: &str, raw: &Raw| gone.keeps(collection, key, raw);
@@ -304,12 +309,11 @@ pub(crate) fn rebuild(
 pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTreeMap<DocId, Vec<ChangeHash>>) -> Result<()> {
     let my_generation = of(mine);
     let generation = of(newer).unwrap_or_default();
-    let mut erased = erased(newer);
     // What this device erased as often, and has had again since, is not what the newer one means.
     let (theirs, ours) = (times(newer), times(mine));
-    erased.retain(|name| !(ours.contains_key(name) && ours.get(name) >= theirs.get(name) && mine.has(name)));
-    let gone = Gone::of(&erased, mine);
-    let keep = |collection: &str, key: &str, raw: &Raw| gone.keeps(collection, key, raw);
+    let (again, erased): (Erased, Erased) =
+        erased(newer).into_iter().partition(|name| ours.contains_key(name) && ours.get(name) >= theirs.get(name) && mine.has(name));
+    let (gone, again) = (Gone::of(&erased, mine), Gone::of(&again, mine));
     for doc in mine.iter_mut() {
         let id = doc.id();
         let theirs = newer.get_mut(id);
@@ -324,7 +328,7 @@ pub(crate) fn fold_in(newer: &mut Documents, mine: &mut Documents, began: &BTree
             None => (Vec::new(), false),
         };
         let mut base = doc.at(&base)?;
-        theirs.fold(&mut base, doc, &keep, &generation, apart)?;
+        theirs.fold(&mut base, doc, &gone, &again, &generation, apart)?;
     }
     Ok(())
 }

@@ -31,6 +31,7 @@ use lumenna_core::id::ProjectId;
 use lumenna_core::snapshot::Snapshot;
 
 use crate::error::{Result, StoreError};
+use crate::generation::Gone;
 use crate::records::{Record, read_settings, write_settings};
 use crate::seen::Seen;
 use crate::value::{Reader, Writer};
@@ -1777,7 +1778,7 @@ impl Doc {
     /// What changed in `mine` since `base`, written into this document, another history of the
     /// same records, field by field: a device taking in a newer generation, `generation`, keeps
     /// what it did that the rebuild never saw. Where this document changed a field too, its
-    /// value stands, as the newer history's. Each record `keep` refuses is left alone.
+    /// value stands, as the newer history's. Each record `gone` does not keep is left alone.
     ///
     /// `apart` says the two histories parted before this device's own rebuild, which `base` is.
     /// It then holds what this device alone had made before it as though both had, so a whole
@@ -1785,19 +1786,22 @@ impl Doc {
     /// without erasing comes back, and none it never had is lost. A device is not: one
     /// unpaired would be trusted again.
     ///
+    /// What this device had `again` after erasing it, the newer history says went, and is made there
+    /// anew: what the base had of it was before that.
+    ///
     /// Every device taking the same generation in folds into the same history, so what it writes
     /// there is written by changes every device makes alike ([`Maker`]): written with this
     /// device's own actor, a record another device folded too would be two maps, of which merge
     /// keeps one and loses whatever was written into the other, and each field two values, of
     /// which an edit made after on one device would replace only its own.
-    pub(crate) fn fold(&mut self, base: &mut Self, mine: &mut Self, keep: Keep<'_>, generation: &str, apart: bool) -> Result<()> {
+    pub(crate) fn fold(&mut self, base: &mut Self, mine: &mut Self, gone: &Gone<'_>, again: &Gone<'_>, generation: &str, apart: bool) -> Result<()> {
         let began = base.heads();
         let mut since = mine.doc.get_changes(&began);
         // In one order wherever they are held, which is not the one they arrived in: each after
         // those it follows on from, whose operations are all numbered below its own.
         since.sort_by_key(|change| (change.start_op(), change.hash()));
         let rebuild = self.rebuild_change().map(|change| change.hash());
-        let mut maker = Maker::new(self.id, generation, rebuild, began, &since);
+        let mut maker = Maker::new(self.id, generation, rebuild, began, &since, again.erased);
         let roots: std::collections::BTreeSet<String> = base.doc.keys(ROOT).chain(mine.doc.keys(ROOT)).collect();
         self.take_gone(mine.gone())?;
         for root in roots {
@@ -1805,6 +1809,7 @@ impl Doc {
                 continue;
             }
             let (Some(mut was), Some(now)) = (base.entries(&root), mine.entries(&root)) else { continue };
+            was.retain(|key, raw| again.keeps(&root, key, raw));
             if apart && root != Device::COLLECTION {
                 let theirs = self.entries(&root).unwrap_or_default();
                 // An inline record's fields are keys of their own, `<record>/<field>`.
@@ -1819,7 +1824,7 @@ impl Doc {
                 .into_iter()
                 .filter(|key| {
                     let (b, m) = (was.get(*key), now.get(*key));
-                    b != m && m.or(b).is_some_and(|raw| keep(&root, key, raw))
+                    b != m && m.or(b).is_some_and(|raw| gone.keeps(&root, key, raw))
                 })
                 .collect();
             if keys.is_empty() {
@@ -2018,8 +2023,10 @@ impl Mine<'_> {
 ///
 /// Only where the newer history has written the field since its own rebuild does this
 /// device's value go on top with its own actor, as any edit does.
-struct Maker {
+struct Maker<'a> {
     doc: DocId,
+    /// What this device had again since it was erased.
+    again: &'a crate::generation::Erased,
     generation: String,
     /// The newer history's rebuild, where it began with one.
     rebuild: Option<ChangeHash>,
@@ -2039,8 +2046,8 @@ struct Maker {
     states: BTreeMap<ChangeHash, AutoCommit>,
 }
 
-impl Maker {
-    fn new(doc: DocId, generation: &str, rebuild: Option<ChangeHash>, began: Vec<ChangeHash>, since: &[automerge::Change]) -> Self {
+impl<'a> Maker<'a> {
+    fn new(doc: DocId, generation: &str, rebuild: Option<ChangeHash>, began: Vec<ChangeHash>, since: &[automerge::Change], again: &'a crate::generation::Erased) -> Self {
         let mut history: BTreeMap<(String, String), Vec<automerge::ScalarValue>> = BTreeMap::new();
         let mut within = Vec::new();
         for change in since {
@@ -2055,6 +2062,7 @@ impl Maker {
         }
         Self {
             doc,
+            again,
             generation: generation.to_owned(),
             rebuild,
             began,
@@ -2330,8 +2338,14 @@ impl Maker {
             matches!(doc.get(ROOT, **name), Ok(Some((Value::Object(ObjType::Map), at))) if at == *obj)
         });
         let Some(collection) = collection else { return Ok(None) };
-        let Some(made) = Alike::new(self.doc, collection, key, 0)? else { return Ok(None) };
-        if doc.get_change_meta_by_hash(&made.hash).is_none() {
+        let Some(mut made) = Alike::new(self.doc, collection, key, 0)? else { return Ok(None) };
+        let held = |doc: &mut AutoCommit, made: &Alike| doc.get_change_meta_by_hash(&made.hash).is_some();
+        // One erased there and had again here is the next of that name, as where it is made again.
+        if held(doc, &made) && self.again.contains(&format!("{collection}/{key}")) {
+            let Some(next) = Alike::new(self.doc, collection, key, 1)? else { return Ok(None) };
+            made = next;
+        }
+        if !held(doc, &made) {
             doc.load_incremental(&made.bytes)?;
         }
         for inside in Alike::inside(collection) {

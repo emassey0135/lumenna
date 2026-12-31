@@ -18,7 +18,7 @@
 
 mod convert;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use jiff::civil;
@@ -206,6 +206,27 @@ impl Rule {
         // Its first interval may be only in part after its anchor, so two are left before `start`.
         let on = anchor.duration_until(start).as_hours() / 24 / (longest * interval) - 2;
         if on > 0 { anchor.checked_add(of(on * interval)).unwrap_or(anchor) } else { anchor }
+    }
+
+    /// Those of `days` that the rule, anchored at `anchor`, gives, however far apart they are.
+    ///
+    /// # Errors
+    ///
+    /// If the rule cannot be anchored, or goes on for more than [`MAX_SEARCH`] steps between them.
+    pub fn given(&self, anchor: civil::Date, days: &BTreeSet<civil::Date>) -> Result<BTreeSet<civil::Date>, RecurError> {
+        let mut given = BTreeSet::new();
+        let (Some(first), Some(last)) = (days.first(), days.last()) else { return Ok(given) };
+        for (steps, datetime) in self.anchored(self.nearer(anchor, *first))?.into_iter().enumerate() {
+            let date = convert::from_engine(&datetime);
+            if date.is_some_and(|date| date > *last) {
+                break;
+            }
+            if steps >= MAX_SEARCH {
+                return Err(RecurError::TooMany { rrule: self.text.clone(), limit: MAX_SEARCH });
+            }
+            given.extend(date.filter(|date| *date >= anchor && days.contains(date)));
+        }
+        Ok(given)
     }
 
     /// Every occurrence within `range`, with the rule anchored at `anchor`.

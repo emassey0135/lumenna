@@ -28,7 +28,7 @@ const EVENT: &str = "id,iCalUId,subject,body,location,start,end,isAllDay,isCance
 #[derive(Deserialize)]
 struct Page<T> {
     #[serde(rename = "@odata.nextLink")]
-    next: Option<String>,
+    next: Option<Url>,
     #[serde(default = "Vec::new")]
     value: Vec<T>,
 }
@@ -186,7 +186,7 @@ impl Recurrence {
 pub(super) async fn calendars(online: &Online) -> Result<(String, Vec<Listed>)> {
     let first = online.at(&["me", "calendars"], &[("$top", "100"), ("$select", "id,name,hexColor,isDefaultCalendar,owner")]);
     let mut entries: Vec<Entry> = Vec::new();
-    online.pages(first, &[], next(online), |page: Page<Entry>| entries.extend(page.value)).await?;
+    online.pages(first, &[], next, |page: Page<Entry>| entries.extend(page.value)).await?;
     let whose = entries.iter().find(|entry| entry.is_default_calendar == Some(true)).and_then(|entry| entry.owner.as_ref()?.address.clone());
     let listed = entries.into_iter().map(|entry| {
         let named = entry.name.filter(|name| !name.trim().is_empty());
@@ -206,15 +206,15 @@ pub(super) async fn calendars(online: &Online) -> Result<(String, Vec<Listed>)> 
 }
 
 /// Where the page after one is.
-fn next<T>(online: &Online) -> impl Fn(&Page<T>, &Url) -> Option<Url> {
-    |page, _| online.on(page.next.as_deref()?)
+fn next<T>(page: &Page<T>, _: &Url) -> Option<Url> {
+    page.next.clone()
 }
 
 pub(super) async fn holds(online: &Online, calendar: &Listed, from: Timestamp, to: Timestamp) -> Result<String> {
     let (starts, ends) = (from.to_string(), to.to_string());
     let query = [("startDateTime", starts.as_str()), ("endDateTime", &ends), ("$top", "500"), ("$select", EVENT)];
     let mut days: Vec<Event> = Vec::new();
-    online.pages(online.at(&["me", "calendars", &calendar.at, "calendarView"], &query), &[PREFER], next(online), |page: Page<Event>| days.extend(page.value)).await?;
+    online.pages(online.at(&["me", "calendars", &calendar.at, "calendarView"], &query), &[PREFER], next, |page: Page<Event>| days.extend(page.value)).await?;
     days.retain(|day| !day.is_off());
     let repeating: BTreeSet<&String> = days.iter().filter_map(|day| day.series_master_id.as_ref()).collect();
     let mut series: Vec<Event> = Vec::new();

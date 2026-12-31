@@ -10,7 +10,7 @@
 //! repeating event.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::{Offset, TimeZone};
@@ -18,7 +18,7 @@ use jiff::{SignedDuration, Timestamp};
 use lumenna_core::external::Told;
 use lumenna_core::model::{BlockKind, BlockSeries, DayChange, ExceptionAction, TzName};
 use lumenna_core::outside;
-use lumenna_core::recur::{self, Rule};
+use lumenna_core::recur::Rule;
 
 use crate::values::Clock;
 use crate::{LARGEST, MOST_TASKS, Refusal, windows_zones};
@@ -634,20 +634,16 @@ impl Reader<'_> {
                 None => events.odd(EventOdd::Rule),
             }
         }
-        let first = series.rrule.as_deref().and_then(|rule| Rule::parse(rule).ok()?.first_from(series.start_date).ok());
+        let rule = series.rrule.as_deref().and_then(|rule| Rule::parse(rule).ok());
+        let first = rule.as_ref().and_then(|rule| rule.first_from(series.start_date).ok());
         if first.is_some_and(|first| first != Some(series.start_date)) {
             // Its first day is one of its days whatever its rule says (RFC 5545, 3.8.5.3).
             apart.insert(apart_id(uid, &At::Day(series.start_date), None, None), alone(&series, series.start_date));
         }
         let added = || whole.lines("RDATE").flat_map(|line| self.each(line)).map(|(added, _)| added);
         // Those of the days added that its rule gives already, each of which is one day and not two.
-        let added_on = || added().map(|added| added.by(zone.as_ref()).date());
-        let given: BTreeSet<Date> = match (added_on().min(), added_on().max()) {
-            (Some(first), Some(last)) if series.is_recurring() => {
-                recur::expand(&series, |_| None, &(first..=last)).unwrap_or_default().into_iter().map(|day| day.date).collect()
-            }
-            _ => BTreeSet::new(),
-        };
+        let on = added().map(|added| added.by(zone.as_ref()).date()).filter(|day| series.end_date.is_none_or(|end| *day <= end)).collect();
+        let given = rule.and_then(|rule| rule.given(series.start_date, &on).ok()).unwrap_or_default();
         for added in added() {
             let at = added.by(zone.as_ref());
             // One that names a day alone is at the event's own time.
@@ -921,6 +917,10 @@ mod tests {
         let twice = "DTSTART:20270104T090000\nRRULE:FREQ=DAILY;COUNT=3\nRDATE:20270105T090000,20270106T150000";
         assert_eq!(shown(&event(twice)), ["4 9", "5 9", "6 15", "6 9"]);
         assert_eq!(shown(&event(&format!("{twice}\nEXDATE:20270105T090000"))), ["4 9", "6 15", "6 9"]);
+        // However far apart they are.
+        let far = "DTSTART:20270104T090000\nRRULE:FREQ=DAILY\nRDATE:20270105T090000,20670105T090000\nEXDATE:20270105T090000,20670105T090000";
+        let far = events(&event(far));
+        assert_eq!((far.blocks.len(), far.blocks[0].days.len()), (1, 2));
         // The event itself, whose other days are only added.
         assert_eq!(shown(&event("DTSTART:20270104T090000\nRDATE:20270106T090000\nEXDATE:20270104T090000")), ["6 9"]);
         let days = event("DTSTART:20270104T090000\nRDATE:20270106T090000");

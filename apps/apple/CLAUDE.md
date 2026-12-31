@@ -301,7 +301,7 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   where a click while it closes is lost). A contrast finding is looked at again, once, two
   seconds on, for text still fading in on a slow runner; text that fails at rest fails both
   looks. Exemptions, all narrow: "potentially inaccessible text" on `NamedRow` screens and of the day's
-  drawing (`readsTheDrawing`), the
+  drawing (`readsTheDrawing`, on the iPad behind a sheet too, `overADay`), the
   keyboard's `TUIPredictionViewCell`, a navigation bar's own title clipped (a record's name
   makes it any length, and the iPad's narrow column leaves even "Inbox" little room beside a
   list's Undo, Redo, New and Place Actions; UIKit shows it whole in the large content viewer:

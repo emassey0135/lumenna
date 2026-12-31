@@ -156,10 +156,9 @@ impl Online {
         at
     }
 
-    /// `next`, where the service says its next page is, if it is a page of its own: what is asked with is
-    /// its alone.
-    pub(super) fn on(&self, next: &str) -> Option<Url> {
-        Url::parse(next).ok().filter(|next| next.origin() == self.api.origin())
+    /// Why nothing is taken of an answer that is not as it should be.
+    pub(super) fn unread(&self) -> LumennaError {
+        LumennaError::new(format!("{} answered with something {NAME} does not read", self.which.title()))
     }
 
     /// What is answered at `at`, asked with `headers` beside the sign-in.
@@ -172,7 +171,7 @@ impl Online {
         let (status, read) = signin::send(request, title, LARGEST).await?;
         let busy = || LumennaError::new(format!("{title} cannot answer now. Try again later."));
         match status {
-            200..300 => serde_json::from_slice(&read).map_err(|_| LumennaError::new(format!("{title} answered with something {NAME} does not read"))),
+            200..300 => serde_json::from_slice(&read).map_err(|_| self.unread()),
             401 => Err(LumennaError::new(format!("{title} has signed this device out: sign in again."))),
             404 => Err(LumennaError::new("it is no longer there")),
             403 => {
@@ -186,11 +185,12 @@ impl Online {
         }
     }
 
-    /// Every page from `first` on, as `next` finds where each page's next is, and `each` takes one.
+    /// Every page from `first` on, as `next` finds where each page's next is, and `each` takes one. None is
+    /// asked for anywhere but of the service, whose alone what it is asked with is.
     pub(super) async fn pages<T: DeserializeOwned>(&self, first: Url, headers: &[(&str, &str)], next: impl Fn(&T, &Url) -> Option<Url>, mut each: impl FnMut(T)) -> Result<()> {
         let mut at = Some(first);
         for _ in 0..MOST_PAGES {
-            let Some(page) = at.take() else { return Ok(()) };
+            let Some(page) = at.take_if(|page| page.origin() == self.api.origin()) else { break };
             let answer: T = self.ask(page.clone(), headers).await?;
             at = next(&answer, &page);
             each(answer);

@@ -612,33 +612,68 @@ fn a_calendar_erased_for_good_and_followed_anew_stays_with_all_it_has_whenever_t
     }
 }
 
+/// Erases the calendar `id` for good, with all else deleted.
+fn erase_calendar(store: &mut Store, id: &str, second: i64) {
+    let snapshot = store.snapshot().0;
+    store.apply_recorded(&calendars::remove(&snapshot, id.parse().unwrap(), at(second)).unwrap()).unwrap();
+    let everything = purge_everything(&store.snapshot().0).unwrap();
+    store.erase_all(everything).unwrap();
+}
+
 #[test]
 fn a_calendar_erased_a_second_time_stays_erased_whichever_devices_history_is_the_newer() {
     for erased_last in [false, true] {
         let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
         let blocks = [meeting("Review", date(2030, 4, 2), "")];
-        let erase = |store: &mut Store, id: &str, second| {
-            let snapshot = store.snapshot().0;
-            store.apply_recorded(&calendars::remove(&snapshot, id.parse().unwrap(), at(second)).unwrap()).unwrap();
-            let everything = purge_everything(&store.snapshot().0).unwrap();
-            store.erase_all(everything).unwrap();
-        };
         let source = follow(&mut a, "Work", &blocks, 0);
-        erase(&mut a, &source.id, 10);
+        erase_calendar(&mut a, &source.id, 10);
         follow(&mut a, "Work", &blocks, 20);
         sync_through(&mut a, &mut b);
         assert_eq!((there(&mut b).len(), followed(&mut b)), (1, 1));
         // Erased again on one, while the other erases something of its own.
         if erased_last {
             begin_again(&mut b);
-            erase(&mut a, &source.id, 30);
+            erase_calendar(&mut a, &source.id, 30);
         } else {
-            erase(&mut a, &source.id, 30);
+            erase_calendar(&mut a, &source.id, 30);
             begin_again(&mut b);
         }
         sync_through(&mut a, &mut b);
         for store in [&mut a, &mut b] {
             assert_eq!((there(store).len(), followed(store)), (0, 0), "erased last: {erased_last}");
+        }
+    }
+}
+
+#[test]
+fn a_calendar_followed_anew_or_erased_again_is_so_on_a_device_that_heard_of_neither() {
+    for erased_again in [false, true] {
+        let mut stores = [(); 4].map(|()| Store::open_in_memory().unwrap());
+        let [a, b, c, d] = &mut stores;
+        let off = BTreeMap::from([(date(2030, 4, 2), ExceptionAction::Cancelled)]);
+        let blocks = [Told { days: off, ..meeting("Review", date(2030, 4, 2), "") }];
+        let source = follow(a, "Work", &blocks, 0);
+        erase_calendar(a, &source.id, 10);
+        sync_through(a, b);
+        follow(a, "Work", &blocks, 20);
+        sync_through(a, c);
+        sync_through(a, d);
+        if erased_again {
+            erase_calendar(a, &source.id, 30);
+        }
+        // Its history is the newest, and has the calendar erased once.
+        begin_again(b);
+        sync_through(a, b);
+        sync_through(b, c);
+        // Two that have it go over to the one history apart.
+        sync_through(a, d);
+        sync_through(c, d);
+        sync_through(b, d);
+        sync_through(a, d);
+        let has = usize::from(!erased_again);
+        for store in [a, b, c, d] {
+            let days = store.snapshot().0.exceptions.len();
+            assert_eq!((there(store).len(), followed(store), days), (has, has, has), "erased again: {erased_again}");
         }
     }
 }
