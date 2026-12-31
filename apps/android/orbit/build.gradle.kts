@@ -18,6 +18,7 @@ android {
         applicationId = rootProject.extra["lumennaPackageId"] as String
         // The Orbit devices run Android 11, and stay there.
         minSdk = 30
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 30
         versionCode = rootProject.extra["lumennaVersionCode"] as Int
         versionName = rootProject.extra["lumennaVersion"] as String
@@ -25,6 +26,9 @@ android {
         // Both devices are MediaTek 64-bit.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+
+    // Signing in on a service's page, tested in each app that does it.
+    sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/signInTest/kotlin")
 
     buildTypes {
         release {
@@ -58,4 +62,6 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.work.runtime)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

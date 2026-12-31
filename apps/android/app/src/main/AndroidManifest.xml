@@ -26,7 +26,7 @@
     <queries>
         <provider android:authorities="com.android.calendar" />
         <provider android:authorities="com.android.contacts" />
-        <!-- Whether the person's browser has a tab to sign in to a calendar service in (SignInPage). -->
+        <!-- Whether the person's browser has a tab to sign in to a calendar service in (SignInActivity). -->
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
@@ -128,6 +128,14 @@
                 <action android:name="android.app.appfunctions.AppFunctionService" />
             </intent-filter>
         </service>
+        <!-- The page a calendar service is signed in to on, in a task of its own over which the browser's
+             tab is: what brings the app to the front leaves it be. -->
+        <activity
+            android:name="dev.emassey0135.lumenna.SignInActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.signin"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Links into Lumenna, and what is shared with it or selected in another app: handed on to
              the app in its own task, which adds nothing the core would not from any link. -->
         <activity
@@ -142,14 +150,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lumenna" />
             </intent-filter>
-            <!-- Where the page a calendar service is signed in to on comes back to (SignInPage), from a
-                 browser that opens it as a link. Another app may claim it too, and gains nothing: only
-                 what asked can finish with the address. -->
+            <!-- Where the page a calendar service is signed in to on comes back to (SignInActivity), from a
+                 browser that opens it as a link: what Google and Microsoft know Lumenna's apps by, whatever
+                 this one's package. Another app may claim it too, and gains nothing: only what asked can
+                 finish with the address. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${applicationId}" />
+                <data android:scheme="dev.emassey0135.lumenna" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

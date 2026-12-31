@@ -106,16 +106,20 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   (`goAsync`); a backup, an export and an import are off it too.
 - **What the device signs in with is sealed with a key the Keystore wraps** (`KeystoreKey`, handed to
   the core by `Core`): asked only once there is an account, since the Keystore is slow to answer.
-- **Google and Microsoft are signed in to over the app, in the person's own browser** (`SignInPage`, for an
-  `Opening` with a `back`; the phone alone), never in a WebView, which Google refuses, nor through Play services,
-  whose sign-in could go to no other device. Where the page came to is handed over in one of two ways, and both
-  must work: Chrome's Auth Tab gives it back as the activity's result; any other browser opens it as a link of the
-  app's own name (`${applicationId}:`, `FromOutsideActivity`, which goes to the core as every link does and closes
-  the tab), and its tab then says it was closed, which is not the person giving up (`SignedIn`, which knows whose page is up, so that no other link closes it). A browser
-  with no tabs at all, asked for a result, would say at once there was none, so it is only opened. `SignInTest` plays
-  the service and goes through the device's real browser (`LUMENNA_TEST_SIGN_IN`): Auth Tab on the newest
-  emulator, no tabs on Android 8.1's and 9's. It touches the page, since Chrome takes no accessibility
-  action from a test.
+- **Google and Microsoft are signed in to in the person's own browser** (`SignInActivity`, shared's, for an
+  `Opening` with a `back`, which `Outside.open` hands it: the phone, the Orbit and the BrailleSense, but no
+  watch), never in a WebView, which Google refuses, nor through Play services, whose sign-in could go to no other
+  device. **It is a task of its own, the browser's tab over it**, since bringing a `singleTask` app to the front (the
+  Orbit's and the BrailleSense's) closes whatever is over it there, a page half signed in to among it. Where the
+  page came to is handed over in one of two ways, and both must work: Chrome's Auth Tab gives it back as the
+  activity's result; any other browser opens it as a link (`FromOutsideActivity`), and only the link of the sign-in
+  whose page is up closes one. That link's scheme is `dev.emassey0135.lumenna` in every app, the BrailleSense's
+  too, whose package is another: it is what each service has registered. A browser with no tabs at all, asked for a
+  result, would say at once there was none, so it is only opened. `SignInTest` (`shared/src/signInTest`, in each of
+  the three apps' `androidTest`) plays the service and goes through the device's real browser
+  (`LUMENNA_TEST_SIGN_IN`): Auth Tab on the newest emulator, no tabs on Android 8.1's and 9's. It touches the page,
+  since Chrome takes no accessibility action from a test. The Orbit's and the BrailleSense's run on an emulator,
+  the latter with the device's settings stood in for (`NoSettings`).
 - **A block's meeting and place are opened by the activity in front** (`AppModel.openings`,
   `Outside.open`): a plain view intent, so a meeting's own app, the browser or the maps the person
   chose takes it, on the Orbit devices and the BrailleSense as on a phone; none that does is found by

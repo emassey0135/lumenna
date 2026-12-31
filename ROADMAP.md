@@ -64,15 +64,18 @@ Done, but for what needs files or accounts of other companies' apps:
     Android one for the package of that name and its signing key's fingerprint (`apps` there), the custom URI
     scheme turned on under its Advanced Settings. That has been off at first since 2023, and Google's guide says
     such schemes are no longer supported: if the setting is not there, Google is left out on Android
-    (`AppClients::android` empty, which a release then does not offer) and Microsoft stays. Microsoft: an app registration for any organization's accounts and personal ones, for
-    mobile and desktop, coming back to `http://localhost` and to `dev.emassey0135.lumenna://signed-in`. Then try
+    (`AppClients::android` empty, which a release then does not offer) and Microsoft stays. The BrailleSense
+    signs in as the same client, by the same scheme. Microsoft: an app registration for any organization's
+    accounts and personal ones, for mobile and desktop, coming back to `http://localhost` and to `dev.emassey0135.lumenna://signed-in`. Then try
     both with real accounts, and one handed over: each device renews it on its own, for services that
     leave the older sign-in good (Microsoft says it does, and Google's answer to a renewal shows no
     new one). Google's scopes are sensitive: an app used by the public needs its OAuth verification
     (no paid audit), and an unverified one is limited to 100 people and warns them.
-  - They are signed in to **on a computer, a phone or a tablet** (`Abilities::browser`), on Android as DAVx5,
-    FairEmail and Thunderbird do it, with no Play services. A watch and a braille reader are handed an account. A
-    page is too: Google gives one alone no sign-in that can be renewed, only an hour's access at a time, each asked
+  - They are signed in to **on a computer (a BTSpeak or a BT Braille among them), a phone, a tablet, a
+    BrailleSense or an Orbit device** (`Abilities::browser`), on Android as DAVx5, FairEmail and Thunderbird do it,
+    with no Play services. To try on the devices: that Google takes BT Web, that Lumenna goes on while a BTSpeak is
+    on its desktop, and the page in the BrailleSense's Chrome and in Chrome beside Satellite. A watch and a
+    HumanWare reader are handed an account. A page is too: Google gives one alone no sign-in that can be renewed, only an hour's access at a time, each asked
     for by a press. With the enclave peer (5) a page signs in by itself.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.

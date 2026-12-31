@@ -279,7 +279,7 @@ class AppModel(
         worded.value = app.lines()
         app.send(ShellEvent.Clock(clock))
         app.send(ShellEvent.Capitals(Capitals.SENTENCE))
-        able(files = true, ownAbout = true, links = true)
+        able(files = true, ownAbout = true, links = true, browser = ComesBack.TO_AN_ANDROID_APP)
     }
 }
 

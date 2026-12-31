@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import android.app.ActivityManager
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Rect
@@ -10,9 +11,9 @@ import android.system.Os
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.emassey0135.lumenna.app.ActingOn
+import dev.emassey0135.lumenna.app.ActionKind
 import dev.emassey0135.lumenna.app.Answer
 import dev.emassey0135.lumenna.app.SettingsEvent
 import dev.emassey0135.lumenna.app.ShellEvent
@@ -30,13 +31,13 @@ import org.junit.Test
 /**
  * Signing in to a calendar service on its page, over the app in the device's own browser: Chrome is the
  * real one, and the service is this test's, on a port of the device's. In the app itself, since the page
- * comes back to it.
+ * comes back to it: run in each app that signs in (the phone's, the Orbit's, the BrailleSense's), whose
+ * manifest and first screen are its own.
  */
 class SignInTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val service = Service()
-    private lateinit var app: ActivityScenario<MainActivity>
     private lateinit var core: Core
 
     @Before
@@ -45,8 +46,9 @@ class SignInTest {
         // The system's own question, which would be over the app.
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         Os.setenv("LUMENNA_TEST_SIGN_IN", "http://127.0.0.1:${service.port}", true)
-        core = (context.applicationContext as LumennaApplication).core.getOrThrow()
-        app = ActivityScenario.launch(MainActivity::class.java)
+        core = (context.applicationContext as CoreHolder).core.getOrThrow()
+        toTheFront()
+        until("the app is in front") { instrumentation.uiAutomation.rootInActiveWindow?.packageName == context.packageName }
     }
 
     @After
@@ -54,7 +56,6 @@ class SignInTest {
         // This store is the app's own on this device: it is left as it was.
         if (::core.isInitialized) {
             send(ShellEvent.Undo)
-            app.close()
         }
         Os.unsetenv("LUMENNA_TEST_SIGN_IN")
         service.close()
@@ -82,16 +83,21 @@ class SignInTest {
     }
 
     @Test
-    fun anothersLinkAndAnEarlierPageClosingLeaveTheSignInWaiting() {
+    fun anothersLinkAndTheAppBroughtToTheFrontLeaveTheSignInWaiting() {
+        // One without has a window of its own, which nothing of the app's is over or under.
+        assumeTrue("no browser with tabs for other apps", context.packageManager.queryIntentServices(Intent("android.support.customtabs.action.CustomTabsService"), 0).isNotEmpty())
         openPage()
         pageIsUp()
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("${context.packageName}:/signed-in?state=another&code=theirs")).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(Intent.ACTION_VIEW, Uri.parse("dev.emassey0135.lumenna:/signed-in?state=another&code=theirs")).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         until("the app is over it") { instrumentation.uiAutomation.rootInActiveWindow?.packageName == context.packageName }
-        instrumentation.runOnMainSync { SignInPage.ended(core, "an earlier one", null) }
-        // Its page is still there, under the app.
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        toTheFront()
+        Thread.sleep(1_000)
+        // Its page is still there, in Recents: the task it was left as.
+        val pages = context.getSystemService(ActivityManager::class.java).appTasks.filter { it.taskInfo?.baseIntent?.component?.className == SignInActivity::class.java.name }
+        assertEquals(1, pages.size)
+        pages.single().moveToFront()
         allow()
         until("its calendar is followed") { core.app.view.value!!.sidebar.any { it.title == service.calendar } }
     }
@@ -114,6 +120,8 @@ class SignInTest {
         until("its calendar is followed") { core.app.view.value!!.sidebar.any { it.title == service.calendar } }
     }
 
+    private fun toTheFront() = context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!)
+
     private fun send(event: ShellEvent) = instrumentation.runOnMainSync { core.app.send(event) }
 
     /** Asks to sign in to Google, as far as its page. */
@@ -122,7 +130,7 @@ class SignInTest {
         send(ShellEvent.Settings(SettingsEvent.Close))
         until("they are closed") { core.app.view.value?.let { it.settings == null } == true }
         send(ShellEvent.Settings(SettingsEvent.Open))
-        fun offered() = core.app.view.value?.settings?.pages?.firstOrNull { it.id == "accounts" }?.offered?.firstOrNull { it.sentence == "Add calendar account" }
+        fun offered() = core.app.view.value?.settings?.pages?.firstOrNull { it.id == "accounts" }?.offered?.firstOrNull { it.kind == ActionKind.SIGN_IN }
         until("it is offered") { offered() != null }
         send(ShellEvent.ActOn(ActingOn.Settings, offered()!!))
         until("it asks which") { core.app.view.value!!.asking != null }
@@ -233,7 +241,7 @@ class SignInTest {
 
         private fun page(asked: Uri): Pair<String, String> = when (asked.path) {
             "/authorize" -> "text/html; charset=utf-8" to
-                "<!DOCTYPE html><title>Sign in</title><h1>May Lumenna see your calendars?</h1><form method=\"post\" action=\"/allowed\"><button style=\"position:fixed;inset:0;top:4em;width:100%\">Allow</button></form>"
+                "<!DOCTYPE html><title>Sign in</title><h1>May Lumenna see your calendars?</h1><form method=\"post\" action=\"/allowed\"><button style=\"position:fixed;left:0;top:8em;width:100%;height:80%\">Allow</button></form>"
             "/token" -> "application/json" to "{\"access_token\": \"a\", \"refresh_token\": \"r\", \"expires_in\": 3600}"
             "/users/me/calendarList" -> "application/json" to
                 "{\"items\": [{\"id\": \"$calendar\", \"summary\": \"$calendar\", \"primary\": true, \"selected\": true, \"accessRole\": \"owner\", \"timeZone\": \"UTC\"}]}"

@@ -16,12 +16,16 @@ android {
         applicationId = "com.extra.han.lumenna"
         // The shared core's. The BrailleSense 7 has Android 15, the 6 Android 12, or 10 where it was never updated.
         minSdk = 28
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
         versionCode = rootProject.extra["lumennaVersionCode"] as Int
         versionName = rootProject.extra["lumennaVersion"] as String
         resValue("string", "app_name", rootProject.extra["lumennaName"] as String)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+
+    // Signing in on a service's page, tested in each app that does it.
+    sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/signInTest/kotlin")
 
     buildTypes {
         release {
@@ -56,4 +60,6 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.androidx.core)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

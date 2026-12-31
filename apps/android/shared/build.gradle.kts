@@ -56,6 +56,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    lint {
+        // `SignInActivity` is a ComponentActivity and uses no fragments; Play Services brings an old
+        // Fragment library, which this check takes for one that is in use.
+        disable += "InvalidFragmentVersionForActivityResult"
+    }
 }
 
 androidComponents {
@@ -86,6 +92,8 @@ dependencies {
     implementation(libs.work.runtime)
     // Reminders' notifications, with the bridge tag the watch app turns bridging off for.
     implementation(libs.androidx.core)
+    // The page a calendar service is signed in to on (`SignInActivity`), in the person's browser.
+    implementation(libs.androidx.browser)
     // The watch's own link to its phone (WatchLink), preferred to Iroh while they are near.
     api(libs.play.wearable)
     // What decides nothing about Android, tested on the JVM: no device, and none of the core's

@@ -293,12 +293,7 @@ fun LumennaApp(
         core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val signIn = rememberSignInPage(core)
-    LaunchedEffect(core) {
-        core.app.openings.collect { opening ->
-            opening.back?.let { signIn.show(opening, it) } ?: Outside.open(context, core, opening)
-        }
-    }
+    LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
 
     // The core's sentence for each change, said politely: a snackbar is a live region, and
     // Material gives it the time the person's accessibility settings ask for. A newer one takes
