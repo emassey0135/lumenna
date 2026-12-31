@@ -177,6 +177,18 @@ crosses the FFI.
   the person chose that (Use on Another Device). The device list says which accounts each device has,
   by name alone. No import, calendar or tool keeps a token of its own. Settings' Accounts page is the
   core's (`records::accounts`): a line each, and all that can be done with them as the page's `offered`.
+- **A hook does something of the person's when something happens** (`core::hooks`, `records::hooks`, the host's
+  `hooks.rs`, `lum hook`, Settings' Hooks page): kept on this device alone and never synced, exported or
+  offered to an assistant, a link or an automation, since one that runs a program would run it for whoever can
+  write a document. It runs after the change and can refuse nothing. **What happened is told by comparing the
+  store with what the hook last saw**, so nothing that writes says so, and a new kind of change reaches hooks
+  by being told apart there. A shell sets nothing up: the page's questions are the app's (`HookDraft`), and a
+  shell gives only what its platform alone can do (`Hands`, `HookHands` over the FFI: notifications, the
+  sandboxed Mac's scripts and shortcuts, a message to an Android app of the person's choosing, whichever it
+  is) and says so in its `HookAbilities`; one that never calls `run_hooks_with` has no Hooks page (iOS, the
+  watches, the web). What happened is often somebody else's words, an invitation's title: a program is told
+  it in its environment (`LUMENNA_TITLE`) and as JSON on its standard input, never in its line, whatever the
+  program: a shell, or whatever it hands its arguments to, could run it.
 - **Two projects or labels of one name are told apart, and merged only when asked**: a project
   offers Merge Into only while another has its name (`Snapshot::namesakes_of`), its pick those
   others, each with what tells it apart; a label always does, one of its own name first

@@ -80,6 +80,10 @@ impl Lumenna {
                     store.back_up_to(&policy, Timestamp::now())?;
                 }
             }
+            // What came of this device's hooks names what they were set off by.
+            for (key, _) in store.local_values(crate::HOOK_LOG)? {
+                store.remove_local_value(&key)?;
+            }
             store.set_local_value(BACKUPS_OF, generation.as_bytes())?;
         }
         Ok(())

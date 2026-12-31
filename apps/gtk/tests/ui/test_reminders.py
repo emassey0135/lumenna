@@ -67,6 +67,40 @@ class DeliveryTest(unittest.TestCase):
         self.assertIn("Call the bank", shown["body"])
 
 
+class HookTest(unittest.TestCase):
+    def test_a_hook_added_in_settings_shows_a_notification_when_what_it_waits_for_happens(self):
+        notifications = Notifications()
+        self.addCleanup(notifications.stop)
+        session = Session([])
+        self.addCleanup(session.close)
+        session.press("Control+comma")
+        session.wait_for_window("Settings")
+        tabs = [tab.get_name() for tab in session.find_all("page tab")]
+        session.press(*["Control+Page_Down"] * tabs.index("Hooks"))
+        session.tab_to("Add a Hook…")
+        session.press("Return")
+        # A question at a time, the first choice of each: a task added, any task, a notification.
+        session.wait_for_window("What should the hook wait for?")
+        self.assertIn("'A task is added'", session.focus())
+        session.press("Return")
+        session.wait_for_window("Only for some tasks?")
+        session.press("Return")
+        session.wait_for_window("What should the hook do?")
+        self.assertIn("'Show a notification'", session.focus())
+        session.press("Return")
+        session.wait_for_window("What should the notification say?")
+        session.press("Control+a")
+        session.type("there is more to do")
+        session.said(within=0)
+        session.press("Return", wait=1)
+        session.wait_for_window("Settings")
+        self.assertTrue(any("Added the hook" in one for one in session.said()))
+        self.assertEqual(session.focus(), "[button] 'Add a Hook…'", "back where it was")
+        session.lum("task", "add", "Call the bank")
+        _, shown = notifications.wait_for("Lumenna")
+        self.assertEqual(shown["body"], "there is more to do")
+
+
 class ListTest(unittest.TestCase):
     def setUp(self):
         self.session = Session([("task", "add", "Call the bank tomorrow at 15:00")])

@@ -35,6 +35,7 @@ pub mod fields;
 pub mod form;
 pub mod glance;
 pub mod history;
+pub mod hooks;
 pub mod launch;
 pub mod links;
 pub mod lists;

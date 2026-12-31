@@ -75,8 +75,9 @@ impl Lumenna {
                 let service = Arc::clone(&service);
                 Arc::new(move |reach| service.sync_now(reach))
             }),
-            // The app takes them itself.
-            backups: false,
+            // The app does it all itself.
+            stands_alone: false,
+            hands: self.hands(),
             apps,
         };
         let endpoint = Endpoint::serve(self.directory.clone(), host, move || service.is_running());

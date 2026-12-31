@@ -1023,7 +1023,7 @@ impl Lumenna {
             Event::Pairing(which, answer) => self.pairing(which, answer, model),
             Event::Answered(HostAnswer::Devices(result)) => self.devices_listed(result, model),
             Event::Answered(HostAnswer::Found(result, store)) => self.found(result, store, model),
-            Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
+            Event::Answered(HostAnswer::Listed(result)) => self.listed(*result, model),
             Event::Answered(HostAnswer::Saved(result)) => self.saved(*result, model.abilities.prints),
             Event::Answered(HostAnswer::Imported(result, store)) => self.imported(*result, store, model),
             Event::Answered(HostAnswer::Followed(result, back, store)) => self.imported(result.map(crate::host::Took::Said), store, model).and(open_back(back)),

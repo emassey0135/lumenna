@@ -297,11 +297,11 @@ fn is_browser(device: &Device) -> bool {
     device.platform.eq_ignore_ascii_case("web")
 }
 
-/// Whether running `action` asks a service something, which whoever runs it does off its own thread.
+/// Whether running `action` asks a service something, or waits on a program, which whoever runs it does off its own thread.
 #[must_use]
 pub fn needs_network(action: &Action) -> bool {
     use ActionKind as K;
-    matches!((action.subject, action.kind), (Subject::Account, K::ImportFrom | K::ImportReminders) | (Subject::Calendar, K::New | K::Update | K::FollowDevice | K::FollowBirthdays))
+    matches!((action.subject, action.kind), (Subject::Account, K::ImportFrom | K::ImportReminders) | (Subject::Calendar, K::New | K::Update | K::FollowDevice | K::FollowBirthdays) | (Subject::Hook, K::Try))
 }
 
 /// Whether the line `action` asks for is a secret, such as a service's token. A calendar's address may
@@ -316,6 +316,9 @@ pub fn asks_a_secret(action: &Action) -> bool {
 pub fn asking(action: &Action) -> String {
     if let Some(said) = crate::device::asking(action.kind) {
         return said.to_owned();
+    }
+    if action.subject == Subject::Hook {
+        return "Trying the hook".to_owned();
     }
     if action.subject == Subject::Calendar {
         return action.other.as_ref().map_or_else(|| "Reading the calendar".to_owned(), |name| format!("Updating {name}"));

@@ -461,6 +461,13 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   unless `over_touch_reader`. Its semantics are cleared, leaving a test tag. A drag is counted from the
   press, or the touch slop would be lost from it. The watch's is a narrow bar over the day's rows
   (`wear/…/DayBar.kt`), an item of the list that no key stands for.
+- **Hooks (`shared/…/Hooks.kt`) are looked for by broadcast, not by a service**: as the store changes while the
+  app runs, as a sync in the background ends, and at an exact alarm for the clock's next event
+  (`look_for_hooks` says when), which `ReminderReceiver` takes. **An event goes to the one app the person
+  chose** (`setPackage`), whichever automation app it is, or any other, its name and extras plain text (`event`, `title`,
+  `json`): never a plugin's protocol, which only some have, nor a broadcast any app could read. The apps
+  offered are those with an icon, those that receive others' plugins first (`<queries>` in each app's
+  manifest, never every package). The phone, the Orbit devices and the BrailleSense have them; a watch none.
 
 ## The Wear OS app
 

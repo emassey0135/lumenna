@@ -28,6 +28,34 @@ impl Lumenna {
         Ok(None)
     }
 
+    /// This device's hooks, for Settings' page of them: none where nothing runs any.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read.
+    pub fn listed_hooks(&self) -> Result<Option<lumenna_records::hooks::HookList>> {
+        #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+        if self.hands.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
+            return self.hooks().map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Keeps a hook as Settings' questions made it ([`save_hook`](Self::save_hook)).
+    ///
+    /// # Errors
+    ///
+    /// As it, or where nothing runs any.
+    pub fn keep_hook(&self, hook: lumenna_records::hooks::Hook) -> Result<crate::types::Change> {
+        #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+        return self.save_hook(hook);
+        #[cfg(not(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown")))))]
+        {
+            let _ = hook;
+            Err(LumennaError::new("no hooks run on this device"))
+        }
+    }
+
     /// Every setting, in a fixed order — or the one named by `key`. The device's own settings
     /// come last.
     ///

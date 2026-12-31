@@ -7,7 +7,7 @@ import dev.emassey0135.lumenna.widgets.Widgets
 /** Holds the one open store for the life of the process. */
 class LumennaApplication : Application(), CoreHolder, GlanceShower {
     /** Opened on first use, so a failure to open is shown in the activity rather than crashing. */
-    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), apps = DeviceData(this)) } }
+    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), apps = DeviceData(this), hooks = Hooks(this)) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -21,6 +21,7 @@ class LumennaApplication : Application(), CoreHolder, GlanceShower {
                 // Reminders are armed now and after every change to the store (`Reminders.follow`),
                 // and the widgets drawn again then and at each moment their glance names.
                 Reminders.follow(this, it)
+                Hooks.follow(this, it)
                 Glances.follow(this, it)
                 // The system's search index too (`SearchIndex`).
                 SearchIndex.follow(this, it)

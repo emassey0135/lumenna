@@ -573,6 +573,8 @@ targets:
     platform: iOS
     sources:
       - path: LumennaTests
+        excludes:
+          - MacHooksTests.swift
       # The widgets' model, which the extension has apart from the app.
       - path: Widgets
         includes:
@@ -667,6 +669,8 @@ targets:
         NSCalendarsFullAccessUsageDescription: Lumenna shows the events of your calendars among your blocks, and never changes them.
         NSContactsUsageDescription: Lumenna shows the birthdays and anniversaries of your contacts as a calendar, and keeps nothing else of them.
         NSRemindersFullAccessUsageDescription: Lumenna imports your reminders as tasks when you ask it to, and never changes them.
+        # Asked for once a hook first runs a shortcut, in the App Store edition (Mac/Core/Hooks.swift).
+        NSAppleEventsUsageDescription: Lumenna runs a shortcut of yours when a hook you set up asks for it.
         NSBonjourServices:
           - _lumenna._udp
           - _lumenna-pair._udp
@@ -787,6 +791,7 @@ targets:
       - path: LumennaTests
         includes:
           - DeviceDataTests.swift
+          - MacHooksTests.swift
           - Waiting.swift
     dependencies:
       - target: LumennaMac

@@ -54,7 +54,7 @@ pub enum Answered {
     /// One of its buttons, by the core's id (`carry`, `replan`, `dismiss`, `snooze`), for the
     /// firings it is about.
     Button { id: String, firings: Vec<ReminderFiring> },
-    /// The summary of what was missed: open the window.
+    /// The summary of what was missed, or what a hook said: open the window.
     Summary,
 }
 
@@ -140,6 +140,17 @@ impl Toasts {
         });
     }
 
+    /// What one of this device's hooks says. Its body opens the window.
+    pub fn hook(&self, text: &str, window: Poster) {
+        let xml = format!(r#"<toast launch="open"><visual><binding template="ToastGeneric"><text>{}</text></binding></visual></toast>"#, escape(text));
+        // One of its own each time: two that say the same are two things that happened.
+        let mut hasher = DefaultHasher::new();
+        (std::time::SystemTime::now(), text).hash(&mut hasher);
+        self.show(&xml, format!("{:016x}", hasher.finish()), Vec::new(), move |_| {
+            window.send(WM_REMINDER, Answered::Summary);
+        });
+    }
+
     /// The firings of the toasts shown, for the core to say which are dealt with
     /// (`Device::reminders_dealt_with`).
     pub fn firings(&self) -> Vec<ReminderFiring> {
@@ -150,7 +161,8 @@ impl Toasts {
     /// app, or its task done.
     pub fn withdraw(&self, gone: &[ReminderFiring]) {
         self.shown.borrow_mut().retain(|shown| {
-            let keep = !shown.firings.iter().all(|firing| gone.contains(firing));
+            // One a hook showed stands for no reminder, and stays until it is dealt with.
+            let keep = shown.firings.is_empty() || !shown.firings.iter().all(|firing| gone.contains(firing));
             if !keep {
                 hide(&self.notifier, shown);
             }

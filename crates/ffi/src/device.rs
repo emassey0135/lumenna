@@ -19,6 +19,10 @@ use lumenna_records::proposals::{DayPins, DayPlan, Replan, ReplanChange, ReplanP
 use lumenna_app::glance::GlanceEntry;
 use lumenna_app::typing::{Line, LineView};
 use lumenna_records::assistant::{Argument, Assisted};
+#[cfg(feature = "network")]
+use lumenna_host::hooks::{Hands, HookService};
+#[cfg(feature = "network")]
+use lumenna_records::hooks::{HookAbilities, HookApp};
 use lumenna_records::automation::{Automated, AutomationChoice, AutomationGiven};
 use lumenna_records::controls::TimerControl;
 use lumenna_records::energy::EnergyToday;
@@ -147,6 +151,64 @@ impl lumenna_host::accounts::DeviceData for HandedOver {
     }
 }
 
+/// What only the platform can do for this device's hooks (`lumenna_host::hooks::Hands`): called off whatever
+/// thread draws, and waited for. Each that does something says why it could not, or nothing.
+#[cfg(feature = "network")]
+#[export]
+pub trait HookHands: Send + Sync {
+    /// What hooks can do here.
+    fn abilities(&self) -> HookAbilities;
+    /// The apps a message can be sent to, where one can.
+    fn apps(&self) -> Vec<HookApp>;
+    /// A hook was added or changed: a platform that wakes the app for them looks again
+    /// ([`Device::look_for_hooks`]), off this thread, since when to be woken may be sooner.
+    fn changed(&self);
+    /// Shows a notification that says `text`.
+    fn notify(&self, text: String) -> Option<String>;
+    /// Runs the script `line` begins with, of those the person put where this app may run them, with the
+    /// rest of it as its arguments and `input` on its standard input. Asked only where `HookPrograms::Scripts`.
+    fn script(&self, line: Vec<String>, input: String) -> Option<String>;
+    /// Runs the shortcut called `name` with `input`. Asked only where `shortcuts`, and programs are not `Any`.
+    fn shortcut(&self, name: String, input: String) -> Option<String>;
+    /// Sends `message` to the app `package`, with what is `told`, each by its name. Asked only where `apps`.
+    fn message(&self, package: String, message: String, told: Vec<AutomationGiven>) -> Option<String>;
+}
+
+/// [`HookHands`] of the platform's, as the host has them.
+#[cfg(feature = "network")]
+struct Handed(Arc<dyn HookHands>);
+
+#[cfg(feature = "network")]
+impl Hands for Handed {
+    fn abilities(&self) -> HookAbilities {
+        self.0.abilities()
+    }
+
+    fn apps(&self) -> Vec<HookApp> {
+        self.0.apps()
+    }
+
+    fn changed(&self) {
+        self.0.changed();
+    }
+
+    fn notify(&self, text: &str) -> Option<String> {
+        self.0.notify(text.to_owned())
+    }
+
+    fn script(&self, line: Vec<String>, input: String) -> Option<String> {
+        self.0.script(line, input)
+    }
+
+    fn shortcut(&self, name: String, input: String) -> Option<String> {
+        self.0.shortcut(name, input)
+    }
+
+    fn message(&self, package: String, message: String, told: Vec<(String, String)>) -> Option<String> {
+        self.0.message(package, message, told.into_iter().map(|(name, text)| AutomationGiven { name, text }).collect())
+    }
+}
+
 /// This device's store, opened.
 #[export]
 pub struct Device {
@@ -155,6 +217,9 @@ pub struct Device {
     reminders: Mutex<Option<Arc<ReminderLock>>>,
     /// The Apple Watch's exchange with its phone, on either side of it.
     link: Arc<PhoneLink>,
+    /// This device's hooks, while this process runs them or waits its turn to.
+    #[cfg(feature = "network")]
+    hooks: Mutex<Option<HookService>>,
     /// This device kept in sync from here, by a process with no screens: BTSpeak's service.
     #[cfg(feature = "rpc")]
     syncing: Mutex<Option<Syncing>>,
@@ -187,12 +252,25 @@ impl Device {
     }
 }
 
+/// An app linked as Rust gives the host's own trait, whose default is what a computer does by itself.
+#[cfg(feature = "network")]
+impl Device {
+    /// Runs this device's hooks with `hands`, until [`Device::stop_hooks`]: from now if no other process
+    /// does, else when it stops. Before the app starts, so its settings list them.
+    pub fn run_hooks_by(&self, hands: Arc<dyn Hands>) {
+        self.lumenna.run_hooks_with(hands);
+        self.start_hooks();
+    }
+}
+
 impl Device {
     fn opened(lumenna: Arc<Lumenna>) -> Device {
         Device {
             link: PhoneLink::new(Arc::clone(&lumenna)),
             lumenna,
             reminders: Mutex::new(None),
+            #[cfg(feature = "network")]
+            hooks: Mutex::new(None),
             #[cfg(feature = "rpc")]
             syncing: Mutex::new(None),
         }
@@ -635,6 +713,40 @@ impl Device {
     /// something to seal or open.
     pub fn keep_accounts_with(&self, key: Arc<dyn AccountsKey>) {
         self.lumenna.keep_accounts_with(move || key.key());
+    }
+
+    /// Has `hands` do for this device's hooks what only the platform can: before the app starts, so its
+    /// settings list them. [`Device::start_hooks`] or [`Device::look_for_hooks`] then runs them.
+    pub fn run_hooks_with(&self, hands: Arc<dyn HookHands>) {
+        self.lumenna.run_hooks_with(Arc::new(Handed(hands)));
+    }
+
+    /// Runs this device's hooks until [`Device::stop_hooks`]: from now if no other process does, else once
+    /// it stops. Asked again meanwhile, it changes nothing.
+    pub fn start_hooks(&self) {
+        let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+        if hooks.is_none() {
+            *hooks = Some(self.lumenna.start_hooks());
+        }
+    }
+
+    /// Stops running this device's hooks from here, once what one is doing is done.
+    pub fn stop_hooks(&self) {
+        let running = self.hooks.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(running) = running {
+            running.stop();
+        }
+    }
+
+    /// Runs this device's hooks for what has happened since they were last run, for a platform that wakes the
+    /// app rather than let it stay running (Android), and says when the clock next has something for one, in
+    /// milliseconds since 1970: when to be woken again.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read or written.
+    pub fn look_for_hooks(&self) -> Result<Option<i64>, LumennaError> {
+        Ok(self.lumenna.look_once_for_hooks()?.map(|next| next.as_millisecond()))
     }
 
     /// Reads what this device's own apps hold through `apps`: its calendars, its contacts' birthdays.

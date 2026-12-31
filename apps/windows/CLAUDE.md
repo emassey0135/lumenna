@@ -371,4 +371,7 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   in a modal dialog, so `focus:` uses `WM_NEXTDLGCTL`, on the first *focusable* element of
   the name: a dialog's label is named like its field, and comes first. PowerShell's managed
   `System.Windows.Automation` is no substitute: under x64 emulation it saw unnamed panes.
-
+- **A settings page of what the app says** (Accounts, Hooks: `is_told`) is a read-only list of lines over a
+  button for each thing offered, both drawn from the view as they change.
+- **What a hook shows is a toast with no buttons** (`Toasts::hook`), which stands for no reminder, so taking a
+  reminder's away (`withdraw`) leaves it.

@@ -7,6 +7,7 @@ import dev.emassey0135.lumenna.CoreHolder
 import dev.emassey0135.lumenna.DeviceData
 import dev.emassey0135.lumenna.GlanceShower
 import dev.emassey0135.lumenna.Glances
+import dev.emassey0135.lumenna.Hooks
 import dev.emassey0135.lumenna.TimerNotification
 import dev.emassey0135.lumenna.Reminders
 import dev.emassey0135.lumenna.Ringer
@@ -17,7 +18,7 @@ import dev.emassey0135.orbit.Foreground
 
 /** Holds the one open store for the life of the process, and keeps reminders and sync going. */
 class OrbitApplication : Application(), CoreHolder, GlanceShower, Ringer {
-    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), apps = DeviceData(this)) } }
+    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), apps = DeviceData(this), hooks = Hooks(this)) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -25,6 +26,7 @@ class OrbitApplication : Application(), CoreHolder, GlanceShower, Ringer {
         Thread({
             core.getOrNull()?.let {
                 Reminders.follow(this, it)
+                Hooks.follow(this, it)
                 // What follows the glance's moments: here only a running timer's notification.
                 Glances.follow(this, it)
             }

@@ -25,6 +25,7 @@ mod device_data;
 mod fields;
 mod files;
 mod help;
+mod hooks;
 mod menus;
 mod model;
 mod pairing;

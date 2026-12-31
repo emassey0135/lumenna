@@ -48,6 +48,15 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[page tab] 'Planning' selected")
         self.session.press("Control+Page_Up")
         self.assertEqual(self.session.focus(), "[page tab] 'General' selected")
+        # The tabs are a column, so Down goes on too.
+        self.session.press("Down")
+        self.assertEqual(self.session.focus(), "[page tab] 'Planning' selected")
+
+    def test_every_tab_is_on_a_small_screen(self):
+        for tab in self.session.find_all("page tab"):
+            extents = Atspi.Component.get_extents(tab, Atspi.CoordType.WINDOW)
+            self.assertLess(extents.x + extents.width, 400, tab.get_name())
+            self.assertLess(extents.y + extents.height, 600, tab.get_name())
 
     def test_the_tabs_are_the_pages_this_device_lists(self):
         tabs = [tab.get_name() for tab in self.session.find_all("page tab")]

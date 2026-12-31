@@ -688,6 +688,12 @@ What the App Store edition does differently, and why:
 - **The login item and the global shortcuts are the same code**: `SMAppService.mainApp` is the
   sandbox's own way to open at login, and Carbon's `RegisterEventHotKey` needs no entitlement.
 - **Settings offers every setting in both**: none of the core's applies to one edition alone.
+- **Hooks (`Mac/Core/Hooks.swift`) run no program of the person's own choosing there**: the sandbox starts none
+  outside the app. A script runs from the one folder a sandboxed app may run them from and not write to
+  (`~/Library/Application Scripts/<bundle identifier>`, `NSUserUnixTask`), and a shortcut through Shortcuts
+  Events, by an Apple event of its own, which needs the scripting target `com.apple.shortcuts.run` in the
+  entitlements and the person's yes the first time. The direct download runs any program, and shortcuts with
+  `/usr/bin/shortcuts`, both the core's own code.
 - **CI builds both, unsigned**, and checks the App Store edition carries no `lum`. Unsigned,
   neither is sandboxed and neither has its group: the sandbox, the group container and the
   bookmark take effect only in a signed build, and are checked by hand.

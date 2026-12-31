@@ -10,6 +10,8 @@
 //! takes ([`arguments`]), what each answer gives back ([`outputs`], [`automated`]) and the line
 //! that sums up an action set up ([`summary`]). A platform draws them and decides nothing.
 
+use jiff::ZonedDateTime;
+use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
 use crate::assistant::{Argument, ArgumentValue, AssistantOperation, Assisted, ParameterKind};
@@ -201,6 +203,37 @@ pub fn priority_choices() -> Vec<AutomationChoice> {
     crate::form::priorities().into_iter().map(|c| AutomationChoice { value: c.id, title: c.title, detail: None }).collect()
 }
 
+/// What a parameter of `kind` can be given, of what `snapshot` holds: none for one that is only typed,
+/// or that only the planner can offer ([`ParameterKind::Choice`]).
+///
+/// # Errors
+///
+/// If a listing cannot be made.
+pub fn choices(snapshot: &Snapshot, kind: ParameterKind, now: &ZonedDateTime) -> Result<Vec<AutomationChoice>> {
+    let choice = |value: &str, title: &str, detail: Option<String>| AutomationChoice {
+        value: value.to_owned(),
+        title: title.to_owned(),
+        detail: detail.filter(|d| !d.is_empty()),
+    };
+    let plan = || crate::plan::plan(snapshot, now.date(), now);
+    Ok(match kind {
+        ParameterKind::Task => crate::lists::tasks(snapshot, "", now)?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
+        ParameterKind::Project => crate::lists::projects(snapshot)?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
+        ParameterKind::Labels => crate::lists::labels(snapshot)?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
+        ParameterKind::Template => crate::templates::templates(snapshot).templates.iter().map(|t| choice(&t.name, &t.name, None)).collect(),
+        ParameterKind::Calendar => crate::calendars::calendars(snapshot).calendars.iter().map(|c| choice(&c.name, &c.name, Some(c.detail.clone()))).collect(),
+        ParameterKind::Priority => priority_choices(),
+        ParameterKind::Flag => flag_choices(),
+        ParameterKind::Block => plan()?.blocks.iter().map(|b| choice(&b.id, &b.title, Some(b.when.clone()))).collect(),
+        ParameterKind::Series => crate::plan::blocks(snapshot, now.date())?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
+        ParameterKind::Reminder => crate::reminders::reminders_set(snapshot).reminders.iter().map(|r| choice(&r.id, &r.about, Some(r.when()))).collect(),
+        ParameterKind::Sitting => {
+            plan()?.blocks.iter().flat_map(|b| b.assignments.iter().map(move |s| choice(&s.id, &s.title, Some(b.title.clone())))).collect()
+        }
+        _ => Vec::new(),
+    })
+}
+
 /// What `op` was given as text, typed as its parameters take it, leaving out what was left
 /// empty. A flag takes yes or no, a priority 1 to 4 (or p1 to p4), minutes a length ("45",
 /// "1h30m"), labels names separated by commas.
@@ -257,13 +290,22 @@ pub fn arguments(op: &AssistantOperation, given: Vec<AutomationGiven>) -> Result
 /// If the operation may not run unattended, something it needs is left empty, or a value is not
 /// what its parameter takes.
 pub fn check(id: &str, given: Vec<AutomationGiven>) -> Result<()> {
+    check_but(id, given, |text| text.contains('%'))
+}
+
+/// [`check`], a value `later` says is known only as it runs left to be checked then.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn check_but(id: &str, given: Vec<AutomationGiven>, later: impl Fn(&str) -> bool) -> Result<()> {
     let op = operation(id)?;
     for parameter in op.parameters.iter().filter(|p| !p.optional) {
         if !given.iter().any(|g| g.name == parameter.name && !g.text.trim().is_empty()) {
             return Err(LumennaError::new(format!("{} cannot be left empty.", parameter.title)));
         }
     }
-    arguments(&op, given.into_iter().filter(|g| !g.text.contains('%')).collect()).map(|_| ())
+    arguments(&op, given.into_iter().filter(|g| !later(&g.text)).collect()).map(|_| ())
 }
 
 /// The line that sums up an action set up, for the app running it to list it by: the

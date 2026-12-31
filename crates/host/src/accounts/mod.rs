@@ -25,6 +25,31 @@ mod online_tests;
 pub mod signin;
 pub(crate) mod uses;
 
+/// Where an event is sent, as a hook has it: over https, or http on the person's own network alone.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+pub(crate) fn event_address(address: &str) -> Result<url::Url> {
+    let read = lumenna_records::hooks::read_address(address)?;
+    let url = url::Url::parse(&read).map_err(|_| LumennaError::new("that is not a web address"))?;
+    if !dav::is_private_or_sealed(&url) {
+        return Err(LumennaError::new("what happens is sent over https alone, but on your own network"));
+    }
+    Ok(url)
+}
+
+/// Posts `event`, JSON, to `address`, and says which host took it. What it answers is not read, nor is a
+/// redirect followed.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+pub(crate) async fn post_event(address: &str, event: String) -> Result<String> {
+    let url = event_address(address)?;
+    let host = url.host_str().unwrap_or_default().to_owned();
+    let request = signin::client(signin::Redirects::Refused)?.post(url).header("Content-Type", "application/json").body(event);
+    let answer = request.send().await.map_err(|_| LumennaError::new(format!("{host} could not be reached")))?;
+    if !answer.status().is_success() {
+        return Err(LumennaError::new(format!("{host} answered {}", answer.status().as_u16())));
+    }
+    Ok(host)
+}
+
 /// A sign-in waiting for its page to come back to the app: how that is known, and what tells it where.
 pub(crate) type ComingBack = (signin::Answers, tokio::sync::oneshot::Sender<Option<String>>);
 

@@ -95,6 +95,9 @@ is the SDK's to reach.
   shared library, so the workspace's tests leave this crate out on macOS and Windows
   (`--exclude lumenna-bread` in CI's `rust` matrix).
 
+- **A hook's notification is a toast of LibreBraille's** (`Hooks`, `src/state.rs`), over whatever app is in
+  front; one shown before the app's screens are up is lost. Its programs run one at a time.
+
 ## Tests
 
 `src/tests`: the shell over a real store on a fake reader (`tests/reader.rs`, bread-ui's `Native`

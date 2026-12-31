@@ -33,6 +33,8 @@ impl Model {
     /// whether it opens at sign-in (`autostart`).
     pub fn open(directory: &std::path::Path, clock: &crate::clock::Locale, autostart: &crate::autostart::Autostart) -> Result<Self, LumennaError> {
         let device = Arc::new(Device::new(directory.display().to_string())?);
+        // Before the app starts, so its settings list them.
+        device.run_hooks_by(Arc::new(crate::hooks::Desktop));
         let app = App::new(&device, "linux".to_owned(), Arc::new(clock.formats()), Arc::new(Relay))?;
         let view = app.view();
         let lines = app.lines();

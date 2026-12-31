@@ -169,3 +169,8 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
   side window, beside the list or under it in a narrower frame, asked for again after each turn of the list's screen, and not a turn's.
   Nothing of it is ever said. The columns' titles are the header line, and the list's line at point is marked
   here, since the app does not hear of point moving. What a drag moves is the core's (`app.dragged`), by the block and row the button went down on, remembered then since the drawing may be drawn again, and the row it was let go of; unlike the other apps' it is not drawn on its way, since the text is the core's, and the app says the new time.
+- **Hooks are followed over RPC** (`lumenna--follow-happenings`, `hook.follow`): each thing that happens is
+  asked for only while `lumenna-happened-functions` holds something, looked at again at each tick, and every
+  function is called from a timer, since one may ask the server something, which inside the reading of a
+  notification would wait on itself. What a hook of this device's shows (`lumenna/notify`) comes only from a
+  `lum rpc` of Emacs's own; a desktop app or the daemon shows it itself.

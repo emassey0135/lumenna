@@ -44,30 +44,25 @@ pub(crate) fn tasks_selected(snapshot: &Snapshot, query: &str, now: &ZonedDateTi
 /// How a listing's rows are read: as a list shows them, or what the query selects alone.
 type RowsOf = fn(&Snapshot, &Expr, &Context<'_>, lumenna_core::filter::Sort, bool) -> Vec<Row>;
 
+/// The names in a query that nothing here has.
+pub(crate) fn unresolved(expr: &Expr, snapshot: &Snapshot) -> Vec<Unresolved> {
+    let of = |name: lumenna_core::filter::Unresolved| Unresolved { kind: name_kind(name.kind).to_owned(), name: name.name, suggestion: name.suggestion };
+    expr.unresolved(snapshot).into_iter().map(of).collect()
+}
+
+/// That nothing here has the name, as a notice.
+pub(crate) fn not_called(name: &Unresolved) -> String {
+    let hint = name.suggestion.as_deref().map_or_else(String::new, |near| format!(" — did you mean '{near}'?"));
+    format!("no {} called '{}'{hint}", name.kind, name.name)
+}
+
 fn tasks_with(snapshot: &Snapshot, place: Option<&Place>, query: &str, now: &ZonedDateTime, rows_of: RowsOf) -> Result<Rows> {
     let (expr, sort) = resolve::list_query(snapshot, query)?;
     let named = place.map(Place::named).unwrap_or_default();
     let cx = Context::new(snapshot, now).within(named);
 
-    let unresolved: Vec<Unresolved> = expr
-        .unresolved(snapshot)
-        .into_iter()
-        .map(|name| Unresolved {
-            kind: name_kind(name.kind).to_owned(),
-            name: name.name,
-            suggestion: name.suggestion,
-        })
-        .collect();
-    let notices: Vec<String> = unresolved
-        .iter()
-        .map(|name| {
-            let hint = name
-                .suggestion
-                .as_deref()
-                .map_or_else(String::new, |near| format!(" — did you mean '{near}'?"));
-            format!("no {} called '{}'{hint}", name.kind, name.name)
-        })
-        .collect();
+    let unresolved = unresolved(&expr, snapshot);
+    let notices: Vec<String> = unresolved.iter().map(not_called).collect();
 
     let order = sort.unwrap_or(snapshot.settings.task_order);
     // A project's own listing is headed by its sections, and shows everything not done in it,

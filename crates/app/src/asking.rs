@@ -4,6 +4,7 @@
 use crux_core::Command;
 use crux_core::render::render;
 use lumenna_records::calendar_accounts::CalendarSignIn;
+use lumenna_records::hooks::{self, HookDraft};
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered, resolve, templates};
 
@@ -45,6 +46,10 @@ pub enum Purpose {
     OpenFile(Importing, Question),
     /// The next thing signing in to a calendar service asks, one at a time: what was answered so far.
     SignIn(CalendarSignIn),
+    /// The next thing setting up a hook asks, one at a time.
+    Hook(Box<HookDraft>),
+    /// Which hook to try, change or delete.
+    ManageHooks,
     /// What to print, with this day in hand.
     Print(jiff::civil::Date),
 }
@@ -114,7 +119,7 @@ impl Open {
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
             Purpose::Action(action) | Purpose::PickDay(action) | Purpose::TemplateDay(action, _) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates | Purpose::SignIn(_) | Purpose::Print(_) => None,
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates | Purpose::SignIn(_) | Purpose::Hook(_) | Purpose::ManageHooks | Purpose::Print(_) => None,
         }
     }
 
@@ -135,6 +140,8 @@ impl Open {
             Purpose::ManageTemplates => templates::manage_question(),
             Purpose::Print(_) => lumenna_records::paper::question(),
             Purpose::SignIn(signing) => signing.question().expect("one is asked only while something is left to ask"),
+            Purpose::Hook(draft) => draft.question().expect("one is asked only while something is left to ask"),
+            Purpose::ManageHooks => hooks::manage_question(),
             Purpose::NewFilter(name) => {
                 let mut steps = lumenna_records::new_filter_questions();
                 if name.is_some() { steps.swap_remove(1) } else { steps.swap_remove(0) }
@@ -212,6 +219,20 @@ fn share(block: String, notes: bool, model: &mut Screen) -> Command<Effect, Even
 impl Lumenna {
     pub(crate) fn perform(&self, action: Action, model: &mut Screen) -> Command<Effect, Event> {
         match action.kind {
+            // The hooks are this device's, which the host lists beside the settings: not in the store.
+            ActionKind::New | ActionKind::Edit | ActionKind::ManageHooks if action.subject == Subject::Hook => {
+                let Some(hooks) = model.settings.as_ref().and_then(|settings| settings.hooks.as_ref()) else {
+                    return refused(lumenna_records::no_longer_here());
+                };
+                if action.kind == ActionKind::ManageHooks {
+                    let choices = hooks.choices();
+                    let said = choices.announcement.clone();
+                    model.open = Some(Open { choices: Some(choices), ..Open::new(Purpose::ManageHooks) });
+                    return render().and(say(said));
+                }
+                let Some(draft) = hooks.draft(&action.target) else { return refused(lumenna_records::no_longer_here()) };
+                return self.ask_of_hook(draft, model);
+            }
             // A sidebar row folds in the sidebar: its key, not a row of the list.
             ActionKind::Expand | ActionKind::Collapse if action.target.starts_with("place:") || action.target.starts_with("group:") => {
                 let expand = action.kind == ActionKind::Expand;
@@ -360,6 +381,33 @@ impl Lumenna {
                 model.open = Some(Open::new(Purpose::Action(action)));
                 render()
             }
+        }
+    }
+
+    /// Asks the next thing `draft` needs, or keeps the hook once there is nothing left, that question open
+    /// until it is kept.
+    fn ask_of_hook(&self, draft: HookDraft, model: &mut Screen) -> Command<Effect, Event> {
+        let Some(store) = &model.store else { return Command::done() };
+        if draft.question().is_none() {
+            let hook = match draft.finished() {
+                Ok(hook) => hook,
+                Err(error) => return refused(error.message()),
+            };
+            let Some(open) = &mut model.open else { return Command::done() };
+            let asked = open.clone();
+            let (number, sent) = write(model, HostRequest::KeepHook(Box::new(hook)), For::Act(asked));
+            if let Some(open) = &mut model.open {
+                open.writing = Some(number);
+            }
+            return sent;
+        }
+        match draft.choices(&store.snapshot, &store.now) {
+            Ok(choices) => {
+                let said = choices.as_ref().map(|choices| choices.announcement.clone());
+                model.open = Some(Open { choices, ..Open::new(Purpose::Hook(Box::new(draft))) });
+                said.map_or_else(render, |said| render().and(say(said)))
+            }
+            Err(error) => refused(error.message()),
         }
     }
 
@@ -554,6 +602,27 @@ impl Lumenna {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 share(action.target, id == lumenna_records::actions::WITH_NOTES, model)
             }
+            Purpose::Hook(draft) => {
+                let Some(store) = &model.store else { return Command::done() };
+                match draft.answered(&answer, &store.snapshot) {
+                    Ok(draft) => self.ask_of_hook(draft, model),
+                    Err(error) => {
+                        open.refusal = Some(error.message().to_owned());
+                        model.refusals += 1;
+                        render()
+                    }
+                }
+            }
+            Purpose::ManageHooks => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                let hooks = model.settings.as_ref().and_then(|settings| settings.hooks.as_ref());
+                let Some(hook) = hooks.and_then(|hooks| hooks.hooks.iter().find(|hook| hook.hook.id == id)) else {
+                    model.open = None;
+                    return render().and(refused(lumenna_records::no_longer_here()));
+                };
+                *open = Open::new(Purpose::Which(hook.actions.clone()));
+                render()
+            }
             Purpose::ManageTemplates => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 let Some(store) = &model.store else { return Command::done() };
@@ -678,8 +747,8 @@ impl Lumenna {
                 if open.action().is_some_and(|action| matches!(action.kind, ActionKind::Duplicate | ActionKind::NewFromTemplate)) {
                     model.hold_block(change);
                 }
-                // Nor are the accounts, on Settings' own page of them, a calendar's address among them.
-                if model.settings.is_some() && (matches!(open.purpose, Purpose::SignIn(_)) || open.action().is_some_and(|action| matches!(action.subject, Subject::Account | Subject::Calendar))) {
+                // Nor are the accounts, on Settings' own page of them, a calendar's address among them, nor the hooks.
+                if model.settings.is_some() && (matches!(open.purpose, Purpose::SignIn(_) | Purpose::Hook(_)) || open.action().is_some_and(|action| matches!(action.subject, Subject::Account | Subject::Calendar | Subject::Hook))) {
                     listing = host(HostRequest::Settings);
                 }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);
@@ -905,7 +974,8 @@ fn actions_on(on: &crate::ActingOn, model: &Screen) -> Option<Vec<Action>> {
         }
         ActingOn::Settings => model.settings.as_ref().map(|settings| {
             let accounts = settings.accounts.iter().flat_map(lumenna_records::accounts::AccountList::all_actions).cloned();
-            lumenna_records::actions::store_actions().into_iter().chain(accounts).collect()
+            let hooks = settings.hooks.iter().flat_map(hooks::HookList::page_actions);
+            lumenna_records::actions::store_actions().into_iter().chain(accounts).chain(hooks).collect()
         }),
         ActingOn::ScreenAction => Some(Vec::new()),
     }

@@ -103,6 +103,8 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::FollowDevice, "d"),
     (K::FollowBirthdays, "b"),
     (K::ImportReminders, "r"),
+    // The Hooks page's.
+    (K::ManageHooks, "h"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind
@@ -129,7 +131,7 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
 
 /// The letter of each settings page, by `SettingsPage::id`.
 const PAGE_LETTERS: &[(&str, &str)] =
-    &[("general", "g"), ("planning", "p"), ("reminders", "m"), ("devices", "d"), ("backups", "b"), ("export", "e"), ("energy", "n"), ("braille", "l"), ("accounts", "a")];
+    &[("general", "g"), ("planning", "p"), ("reminders", "m"), ("devices", "d"), ("backups", "b"), ("export", "e"), ("energy", "n"), ("braille", "l"), ("accounts", "a"), ("hooks", "h")];
 
 /// The letter of each settings page's button, by `SettingsButton::id`, and of pairing's two ways on
 /// the devices screen that button opens: `find` keeps Pair a Device's own letter, the way most take,

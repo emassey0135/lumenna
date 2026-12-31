@@ -106,3 +106,8 @@ real profile.
   one away at once. Any request with an `Origin` is refused. No TLS. Its tests use rmcp's own
   client (`tests/mcp_http.rs`), which needs a rustls provider installed first: reqwest is built
   without one in this tree.
+- **`lum hook add` sets a hook up in one line** (`--when`, `--only`, and one of `--notify`, `--post`,
+  `--shortcut`, `--do OPERATION --with name=value` or `-- PROGRAM ARGS…`), through the same `Hook::check` as the
+  Settings page; `change` keeps what it is not given. The program is what follows `--`, taken as argv, no shell between. `lum` runs none by itself: a
+  hook added while neither an app, the daemon nor a `lum rpc` runs is kept, and `lum hook list` says that nothing
+  is running them.

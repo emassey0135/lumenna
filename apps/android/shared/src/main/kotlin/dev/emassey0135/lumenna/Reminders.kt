@@ -670,7 +670,8 @@ object Reminders {
             try {
                 handle(app, intent)
             } finally {
-                pending.finish()
+                // Alarms go when the device starts or the clock is moved, the hooks' own with them.
+                if (intent.action == REARM) Hooks.lookAsync(app, pending::finish) else pending.finish()
             }
         }
     }
@@ -839,12 +840,14 @@ object Reminders {
 }
 
 /**
- * Alarms going off and a notification's buttons: the app's own intents, never another's. The
+ * Alarms going off, a hook's too, and a notification's buttons: the app's own intents, never another's. The
  * broadcast is held open while reminders' thread does the work, which reads and writes the
  * store: on the main thread it held up the screens, and a cold start opened the store there too.
  */
 class ReminderReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.handleAsync(this, context, intent)
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Hooks.LOOK) Hooks.lookAsync(context, goAsync()::finish) else Reminders.handleAsync(this, context, intent)
+    }
 }
 
 /**

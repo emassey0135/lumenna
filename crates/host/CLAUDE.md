@@ -173,3 +173,16 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   (`Apps::keeps_in_sync`); wherever the process's own service syncs, it never does.
 - **`lum rpc` takes backups at start and hourly** (`Host::backups`), as the CLI takes them
   before a command; a daemon or app serving the address takes its own.
+- **Hooks (`hooks.rs`) are run by one process at a time**, by `hooks.lock` (`take_hooks`), never the sync
+  lock: an app, the daemon, or `lum rpc` for as long as its client is there. Each hook and what it last saw
+  (the documents' heads and the generation, `Store::standing`, read back by `snapshot_at`) are lines of the
+  device's own settings, so whichever process takes over goes on from there. What it saw is written before it
+  does anything: at most once, never twice. A read of the past that the store cannot make (a restore, an
+  erasure) starts afresh rather than tell of everything as new.
+- **A hook's own change is its own** (`since`): a hook in the chain that led to it is not set off by it. A
+  program's change cannot be told from a person's, so one set off in look after look is turned off and says so
+  (`MOST_LOOKS`, counted in `Lumenna::lately` for a platform whose every look is its own).
+- **`hook.list`, `hook.try {hook}` and `hook.follow {ahead, happened, notify}`** are RPC's: with `happened`,
+  each thing that happens from then on is a `lumenna/happened` notification (a `Told`, as a program is given
+  it), and with `notify`, what a hook shows is `lumenna/notify {text}` where the server is the client's own.
+  Adding one is `lum hook add`'s and the app's alone.

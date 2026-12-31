@@ -1514,6 +1514,37 @@ fn assist_sets_reminders_and_moves_and_cancels_one_day_of_a_block() {
 }
 
 #[test]
+fn a_hook_is_added_listed_tried_and_deleted_and_says_so_with_nothing_running_it() {
+    let lum = Lum::new();
+    lum.ok(&["task", "add", "Report"]);
+    lum.ok(&["hook", "add", "--when", "task-completed", "--only", "p4", "--do", "add_task", "--with", "text=File {title}"]);
+    lum.ok(&["hook", "add", "--when", "block-started", "--late", "2m", "--post", "https://example.com/secret-key"]);
+    let list = lum.ok(&["hook", "list"]);
+    assert!(list.contains("1. When a task is completed, if it matches p4, add a task, with "), "{list}");
+    assert!(list.contains("2. When a block starts, send it to example.com."), "{list}");
+    assert!(json(&lum.ok(&["--json", "hook", "list"]))["notices"][0].as_str().unwrap().starts_with("Nothing on this device is running hooks"));
+    lum.ok(&["hook", "try", "1"]);
+    assert!(lum.ok(&["task", "list"]).contains("File Report"));
+    lum.ok(&["hook", "change", "1", "--only", "p1"]);
+    lum.ok(&["hook", "change", "2", "--when", "block-upcoming", "--ahead", "5m", "--notify", "Soon: {title}"]);
+    let list = lum.ok(&["hook", "list"]);
+    assert!(list.contains("1. When a task is completed, if it matches p1, add a task, with "), "what is not given stays: {list}");
+    assert!(list.contains("2. When a block is 5 minutes away, show “Soon: {title}”."), "{list}");
+    lum.ok(&["hook", "off", "2"]);
+    assert!(lum.ok(&["hook", "list"]).contains("Turned off"));
+    lum.ok(&["hook", "rm", "1", "--yes"]);
+    assert!(lum.fails(&["hook", "rm", "2", "--yes"]).contains("there is no hook 2"));
+
+    assert!(lum.fails(&["hook", "add", "--when", "task-added"]).contains("one thing for it to do"));
+    assert!(lum.fails(&["hook", "add", "--notify", "a"]).contains("--when"));
+    assert!(lum.fails(&["hook", "add", "--when", "task-added", "--", "say", "{title}"]).contains("LUMENNA_TITLE"));
+    assert!(lum.fails(&["hook", "add", "--when", "task-added", "--ahead", "5m", "--notify", "a"]).contains("block-upcoming"));
+    assert!(lum.fails(&["hook", "add", "--when", "task-added", "--notify", "{name}"]).contains("{name}"));
+    let added = json(&lum.ok(&["--json", "hook", "add", "--when", "task-added", "--only", "#Nowhere", "--notify", "a"]));
+    assert_eq!(added["notices"][0], "no project called 'Nowhere'");
+}
+
+#[test]
 fn complete_offers_what_the_quick_add_field_and_the_store_offer() {
     let lum = Lum::new();
     lum.ok(&["project", "add", "Home Office"]);
@@ -1656,6 +1687,10 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::SignIn => &[&["calendar", "sign-in", "caldav", "--server", "http://dav.example.com", "--user", "kim"]],
         // Handed over by an app alone, which its platform asks for.
         K::FollowDevice | K::FollowBirthdays | K::ImportReminders => &[],
+        K::Try => &[&["hook", "add", "--when", "task-added", "--do", "add_task", "--with", "text=After {title}"], &["hook", "try", "1"]],
+        K::TurnOn => &[&["hook", "add", "--when", "day-started", "--notify", "Morning"], &["hook", "on", "1"]],
+        K::TurnOff => &[&["hook", "add", "--when", "block-upcoming", "--ahead", "5m", "--post", "https://example.com/a"], &["hook", "off", "1"]],
+        K::ManageHooks => &[&["hook", "list"], &["hook", "add", "--when", "task-completed", "--", "/bin/true"], &["hook", "log", "1"], &["hook", "rm", "1", "--yes"]],
         K::Sets => &[&["calendar", "sets", "Work", "Office, Travel"], &["calendar", "sets", "Work"]],
         K::Update => &[
             &["calendar", "add", "not an address"],

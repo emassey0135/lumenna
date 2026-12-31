@@ -121,6 +121,25 @@ device (`w` copies it), or `C-u P` to enter the code the other device shows. Bot
 whether the same three words show on the other. `c` gives a pairing up, and so does killing the
 buffer.
 
+## Hooks
+
+A hook does something when something happens: a task added or done, a timer started, a block about to start.
+Set one up in Settings, under Hooks, a question at a time, or with `lum hook add`. While Emacs is what is
+connected to the store, with no Lumenna app or `lum daemon` running, it runs this device's hooks, saying and
+showing what they show.
+
+To have Elisp of your own called instead, add a function to `lumenna-happened-functions`. It is given a
+plist: `:event`, such as `"block-started"`, the `:task` or `:block`, and `:facts`, the same as text.
+
+```elisp
+(defun my-focus (happened)
+  (when (equal (plist-get happened :event) "block-started")
+    (message "Time for %s" (plist-get (plist-get happened :facts) :block_title))))
+(add-hook 'lumenna-happened-functions #'my-focus)
+```
+
+`lumenna-happened-ahead` is how many minutes ahead `"block-upcoming"` comes, 10 at first.
+
 ## Reminders
 
 While Emacs runs, `lumenna-reminders-mode` gives this device's reminders: every twenty

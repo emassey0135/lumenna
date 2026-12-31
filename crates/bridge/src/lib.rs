@@ -133,7 +133,11 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         HostRequest::AddBlock(block) => wrote(lumenna.add_block(block)),
         HostRequest::EditBlock { series, edit, scope } => wrote(lumenna.edit_block(&series, edit, scope)),
         HostRequest::AddFilter { name, query } => wrote(lumenna.add_filter(&name, &query)),
-        HostRequest::Settings => HostAnswer::Listed(lumenna.settings(None).and_then(|settings| Ok((settings, lumenna.listed_accounts()?)))),
+        HostRequest::Settings => {
+            let listing = |settings| Ok(lumenna_app::host::Listing { settings, accounts: lumenna.listed_accounts()?, hooks: lumenna.listed_hooks()? });
+            HostAnswer::Listed(Box::new(lumenna.settings(None).and_then(listing)))
+        }
+        HostRequest::KeepHook(hook) => wrote(lumenna.keep_hook(*hook)),
         HostRequest::SetSetting { key, value } => wrote(lumenna.set_setting(&key, &value)),
         HostRequest::Backup => HostAnswer::Saved(Box::new(lumenna.backup_file().map(|file| {
             let said = spoken(&file.announcement, &file.notices);

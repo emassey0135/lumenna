@@ -21,6 +21,15 @@
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
+        <!-- The apps a hook can tell of what happens, of which its person chooses one, and which of
+             them run plug-ins, as those that automate a phone do (Hooks). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="com.twofortyfouram.locale.intent.action.REQUEST_QUERY" />
+        </intent>
     </queries>
     <!-- A backup folder the person chooses, which the core writes into by its path: Android lets an
          app without all-files access do that only in shared folders, for files it made there. -->

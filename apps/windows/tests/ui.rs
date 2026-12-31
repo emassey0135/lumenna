@@ -366,8 +366,8 @@ fn every_control_in_the_main_window_is_named() {
 /// page a desktop leaves out.
 fn shown_settings_pages() -> Vec<String> {
     let background = Some((lumenna_records::background::BackgroundKind::WindowsSignIn, false));
-    let today = jiff::civil::date(2026, 1, 1);
-    lumenna_app::settings::view(&lumenna_app::settings::Settings::default(), background, lumenna_app::Abilities::default(), today, true, false)
+    let now = jiff::ZonedDateTime::now();
+    lumenna_app::settings::view(&lumenna_app::settings::Settings::default(), background, lumenna_app::Abilities::default(), &now, true, false)
         .pages
         .into_iter()
         .map(|page| page.title)
@@ -2106,6 +2106,47 @@ fn space_on_a_trashed_task_restores_it() {
     assert!(restored.is_some(), "{:?}", in_the_trash(&app));
     let open: Vec<String> = app.store().list_tasks("").unwrap().rows.into_iter().map(|r| r.title).collect();
     assert_eq!(open, ["Old receipt"]);
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_hook_added_in_settings_shows_a_notification_when_what_it_waits_for_happens() {
+    use windows::UI::Notifications::ToastNotificationManager;
+    use windows::core::HSTRING;
+
+    const ID: &str = "dev.emassey0135.Lumenna.UiTest";
+    let app = App::launch_with(&[("LUMENNA_APP_ID", ID)], |_| {});
+    app.post(&[SETTINGS, "select:Hooks"]);
+    let asks = |what: &str| {
+        automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains(what)).then_some(())).unwrap_or_else(|| panic!("no {what}: {:#?}", app.front()));
+    };
+    asks("Button 'Add a Hook...'");
+    app.post(&["invoke:Add a Hook..."]);
+    // A question at a time, the first choice of each: a task added, any task, a notification.
+    asks("What should the hook wait for?");
+    assert!(app.focus().contains("A task is added"), "{}", app.focus());
+    app.post(&["enter"]);
+    asks("Only for some tasks?");
+    app.post(&["enter"]);
+    asks("What should the hook do?");
+    assert!(app.focus().contains("Show a notification"), "{}", app.focus());
+    app.post(&["enter"]);
+    asks("What should the notification say?");
+    app.post(&["typed:there is more to do", "enter"]);
+    asks("Button 'Try, Change or Delete a Hook...'");
+    app.post(&["focus:Hooks:"]);
+    assert!(app.focus().contains("there is more to do"), "the page says it: {}", app.focus());
+    app.post(&["esc"]);
+    app.store().add_task("Call the bank").unwrap();
+    let history = ToastNotificationManager::History().unwrap();
+    let shown = automation::wait(Duration::from_secs(15), || {
+        let toasts = history.GetHistoryWithId(&HSTRING::from(ID)).ok()?;
+        (0..toasts.Size().ok()?).find_map(|i| toasts.GetAt(i).ok()?.Content().ok()?.GetXml().ok().map(|x| x.to_string_lossy()))
+    });
+    let _ = history.ClearWithId(&HSTRING::from(ID));
+    windows_registry_forget(ID);
+    let xml = shown.expect("a toast was shown");
+    assert!(xml.contains("there is more to do"), "{xml}");
 }
 
 #[test]

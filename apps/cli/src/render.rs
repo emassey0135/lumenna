@@ -187,6 +187,14 @@ fn text(response: &Response, clock: Clock) {
                 println!("{line}");
             }
         }
+        Outcome::Hooks(list) => {
+            println!("{}", response.announcement());
+            let now = jiff::Timestamp::now();
+            for (at, hook) in list.hooks.iter().enumerate() {
+                let last = hook.last(now).map(|last| format!(" {last}.")).unwrap_or_default();
+                println!("{}. {}.{last}", at + 1, hook.line);
+            }
+        }
         // An export to standard output is the payload itself, exactly, so it can be piped
         // or redirected into a file that is nothing but the export.
         Outcome::Shared(event) => match &event.content {

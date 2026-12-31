@@ -10,6 +10,7 @@ use lumenna_app::{
 use lumenna_bridge::{Shell, Stack, Store, shell, stack};
 use lumenna_host::Lumenna;
 use lumenna_records::calendar_accounts::ComesBack;
+use lumenna_records::hooks::{HookAbilities, HookApp, HookPrograms};
 use lumenna_records::places::{Place, SidebarKind};
 use lumenna_records::{ActionKind, Answer, PairBy, PairingNote, Question};
 
@@ -102,6 +103,23 @@ impl<N: EffectMiddleware<Op = NetworkRequest> + 'static> Session<N> {
     }
 }
 
+struct Hands;
+
+impl lumenna_host::hooks::Hands for Hands {
+    fn abilities(&self) -> HookAbilities {
+        HookAbilities { runs: true, programs: HookPrograms::Any, shortcuts: false, apps: true }
+    }
+
+    fn apps(&self) -> Vec<HookApp> {
+        let app = |name: &str, automates| HookApp { package: format!("com.example.{}", name.to_lowercase()), name: name.to_owned(), automates };
+        vec![app("Calculator", false), app("Tasks", true), app("Automator", true)]
+    }
+
+    fn notify(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
 struct App {
     session: Session<StandIn>,
     asked: Asked,
@@ -113,13 +131,24 @@ struct App {
 
 impl App {
     fn new() -> Self {
+        Self::over(|_| ())
+    }
+
+    /// One over a store that `prepare` has had first.
+    fn over(prepare: impl FnOnce(&Lumenna)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let profile = dir.path().join("profile");
         let lumenna = Lumenna::open(profile.to_str().unwrap()).unwrap();
+        prepare(&lumenna);
         let asked = Asked::default();
         let (session, shell) = Session::new(lumenna, StandIn(asked.clone()));
         assert_eq!(shell.first(), Some(&Shell::Render));
         Self { session, asked, seen: 0, _dir: dir, profile }
+    }
+
+    /// One on a device that runs hooks, with one app to tell.
+    fn with_hooks() -> Self {
+        Self::over(|lumenna| lumenna.run_hooks_with(Arc::new(Hands)))
     }
 
     /// What the network has been asked since the test last looked.
@@ -1173,6 +1202,117 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     let done = lumenna_records::types::Change { changed: true, ..lumenna_records::types::Change::unchanged("Imported 3 tasks from Todoist") };
     app.answer_network(asked[0].0, NetworkAnswer::Acted(Box::new(Ok(done))));
     assert!(app.view().asking.is_none());
+}
+
+/// The hooks page's button titled `title`, pressed.
+fn press_hooks(app: &mut App, title: &str) -> Vec<Shell> {
+    let offered = page(app, "hooks").offered.into_iter().find(|offered| offered.title == title).unwrap_or_else(|| panic!("no {title}"));
+    app.send(Event::ActOn(ActingOn::Settings, offered))
+}
+
+/// The titles a pick open offers.
+fn offered(app: &App) -> Vec<String> {
+    app.view().asking.and_then(|asking| asking.choices).expect("a pick is open").choices.into_iter().map(|choice| choice.title).collect()
+}
+
+fn answer(app: &mut App, text: &str) -> Vec<Shell> {
+    app.send(Event::Answer(Answer::Text { text: text.to_owned() }))
+}
+
+/// What a line open asks: its label, what it starts with and its button.
+fn line_asked(app: &App) -> (String, String, String) {
+    let asking = app.view().asking.expect("something is asked");
+    let Question::Text { label, initial, yes, .. } = asking.question else { panic!("{:?}", asking.question) };
+    (label, initial, yes)
+}
+
+#[test]
+fn a_device_that_runs_no_hooks_lists_no_page_of_them() {
+    let mut app = App::new();
+    app.send(Event::Settings(SettingsEvent::Open));
+    assert!(app.view().settings.unwrap().pages.iter().all(|page| page.id != "hooks"));
+}
+
+#[test]
+fn a_hook_is_set_up_a_question_at_a_time_and_changed_from_what_it_was() {
+    let mut app = App::with_hooks();
+    app.send(Event::Settings(SettingsEvent::Open));
+    assert_eq!(page(&app, "hooks").lines, ["There are no hooks on this device."]);
+    assert_eq!(said(&press_hooks(&mut app, "Add a Hook")), ["18 events"]);
+    pick(&mut app, "A block is coming up");
+    assert_eq!(line_asked(&app), ("Time before".to_owned(), "10 minutes".to_owned(), "Continue".to_owned()));
+    answer(&mut app, "15m");
+    assert_eq!(line_asked(&app).0, "Words in the title");
+    answer(&mut app, "");
+    assert_eq!(offered(&app), ["Show a notification", "Do something in Lumenna", "Run a program or a script", "Tell another app", "Send it to a web address"]);
+    pick(&mut app, "Tell another app");
+    assert_eq!(offered(&app), ["Automator", "Tasks", "Calculator"], "those that automate first");
+    pick(&mut app, "Automator");
+    assert_eq!(line_asked(&app).1, "dev.emassey0135.lumenna.HOOK");
+    answer(&mut app, "soon");
+    assert_eq!(line_asked(&app), ("At most".to_owned(), "5 minutes".to_owned(), "Add Hook".to_owned()));
+    assert_eq!(said(&answer(&mut app, "1m")), ["Added the hook"]);
+    assert!(app.view().asking.is_none());
+    assert_eq!(page(&app, "hooks").lines, ["When a block is 15 minutes away, tell Automator."]);
+
+    // What it was comes first and filled in, and what is wrong stays in the question.
+    press_hooks(&mut app, "Try, Change or Delete a Hook");
+    pick(&mut app, "When a block is 15 minutes away, tell Automator");
+    assert_eq!(asked_answers(&app), ["Try It Now", "Change Hook", "Turn Off", "Delete Hook"]);
+    choose(&mut app, "Change Hook");
+    assert_eq!(offered(&app)[0], "A block is coming up");
+    pick(&mut app, "A task is completed");
+    answer(&mut app, "(p1");
+    assert!(app.view().asking.unwrap().refusal.is_some());
+    answer(&mut app, "p1");
+    assert_eq!(offered(&app)[0], "Tell another app");
+    pick(&mut app, "Show a notification");
+    assert_eq!(line_asked(&app), ("Notification".to_owned(), "{title}".to_owned(), "Save".to_owned()));
+    answer(&mut app, "Done: {name}");
+    let asking = app.view().asking.unwrap();
+    assert!(asking.refusal.unwrap().contains("nothing is filled in for {name}") && asking.typed.as_deref() == Some("Done: {name}"));
+    assert_eq!(said(&answer(&mut app, "Done: {title}")), ["Changed the hook"]);
+    assert_eq!(page(&app, "hooks").lines, ["When a task is completed, if it matches p1, show “Done: {title}”."]);
+
+    press_hooks(&mut app, "Try, Change or Delete a Hook");
+    let only = offered(&app).remove(0);
+    pick(&mut app, &only);
+    choose(&mut app, "Turn Off");
+    assert!(page(&app, "hooks").lines[0].ends_with("Turned off."));
+    press_hooks(&mut app, "Try, Change or Delete a Hook");
+    let only = offered(&app).remove(0);
+    pick(&mut app, &only);
+    choose(&mut app, "Delete Hook");
+    assert!(matches!(app.view().asking.unwrap().question, Question::Confirm { .. }));
+    assert_eq!(said(&app.send(Event::Answer(Answer::Yes))), ["Deleted the hook"]);
+    assert_eq!(page(&app, "hooks").offered.len(), 1);
+}
+
+#[test]
+fn a_hook_that_does_something_in_lumenna_is_given_the_task_it_happened_to() {
+    let mut app = App::with_hooks();
+    app.add("Report");
+    app.send(Event::Settings(SettingsEvent::Open));
+    press_hooks(&mut app, "Add a Hook");
+    pick(&mut app, "A task is added");
+    answer(&mut app, "");
+    pick(&mut app, "Do something in Lumenna");
+    let doing = offered(&app).into_iter().find(|title| title.contains("Complete")).expect("completing is offered");
+    pick(&mut app, &doing);
+    assert_eq!(offered(&app)[..2], ["The task it happened to", "Report"]);
+    assert_eq!(pick(&mut app, "The task it happened to").last().unwrap(), "Added the hook");
+    assert_eq!(page(&app, "hooks").lines, ["When a task is added, complete a task, with the task it happened to."]);
+}
+
+/// The answers a question of a few offers.
+fn asked_answers(app: &App) -> Vec<String> {
+    let Question::Choose { answers, .. } = app.view().asking.expect("a choice is open").question else { panic!("it is a choice") };
+    answers.into_iter().map(|answer| answer.title).collect()
+}
+
+fn choose(app: &mut App, title: &str) -> Vec<Shell> {
+    let at = asked_answers(app).iter().position(|answer| answer == title).unwrap();
+    app.send(Event::Answer(Answer::Picked { id: at.to_string(), length: None }))
 }
 
 /// A calendar called Work, published at an address of this machine, with an event tomorrow; read once.

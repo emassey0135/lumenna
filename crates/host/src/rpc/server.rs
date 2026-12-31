@@ -13,6 +13,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::api::{self, Response};
+use crate::hooks::{Hands, Looks};
+use lumenna_records::hooks::HookAbilities;
 
 /// How often to look for changes another process wrote.
 ///
@@ -30,6 +32,12 @@ const CHANGED: &str = "lumenna/changed";
 /// What a pairing tells its client while it runs: the code to give the other device, the words to
 /// compare with the number their answer names, and what happened as it goes on.
 const PAIRING: &str = "lumenna/pairing";
+
+/// What happened, as a program a hook runs is told it, to a client that asked (`hook.follow`).
+const HAPPENED: &str = "lumenna/happened";
+
+/// A notification one of this device's hooks shows, to a client that shows them (`hook.follow`).
+const NOTIFY: &str = "lumenna/notify";
 
 /// Every method this server answers: the app's, then every one in [`TAKES`].
 fn methods() -> impl Iterator<Item = &'static str> {
@@ -198,6 +206,9 @@ const TAKES: &[(&str, &[&str])] = &[
     ("account.import", &["account"]),
     ("account.share", &["account", "device"]),
     ("account.rm", &["account"]),
+    ("hook.list", &[]),
+    ("hook.try", &["hook"]),
+    ("hook.follow", &["ahead", "happened", "notify"]),
     ("device.list", &[]),
     ("device.rename", &["device", "name"]),
     ("device.unpair", &["device"]),
@@ -277,9 +288,12 @@ pub struct Host {
     pub platform: String,
     /// The holder's round, when this process holds the endpoint.
     pub sync: Option<SyncHook>,
-    /// Whether this server takes the automatic backup, at start and hourly. A server of a
-    /// client's own does; one inside a process that already takes them does not.
-    pub backups: bool,
+    /// Whether this server is a client's own, and so does what whatever stays running does: the
+    /// automatic backup, at start and hourly, and this device's hooks. One inside a process that
+    /// already does does not.
+    pub stands_alone: bool,
+    /// What does for this device's hooks what only the platform can; none where they are not run.
+    pub hands: Option<Arc<dyn Hands>>,
     /// The app, for a client that asks for it (`app.*`); none where nobody gave one.
     pub apps: Option<Arc<dyn Apps>>,
 }
@@ -307,6 +321,8 @@ struct Server {
     reminders: Mutex<Option<Arc<crate::ReminderLock>>>,
     /// This client's app, once it asked for it; gone with the connection.
     app: Mutex<Option<Box<dyn AppSession>>>,
+    /// What this client is told of what happens, once it asked.
+    following: Mutex<Option<Following>>,
 }
 
 /// Where replies go, and the framing to write with.
@@ -330,7 +346,7 @@ pub fn serve_streams(
     out: Box<dyn Write + Send>,
     host: Host,
 ) -> std::io::Result<()> {
-    if host.backups {
+    if host.stands_alone {
         back_up_if_due(&lumenna);
     }
     let server = Arc::new(Server {
@@ -341,7 +357,12 @@ pub fn serve_streams(
         pairing: Mutex::new(None),
         reminders: Mutex::new(None),
         app: Mutex::new(None),
+        following: Mutex::new(None),
     });
+    if let Some(hands) = server.host.hands.clone() {
+        server.lumenna.run_hooks_with(if server.host.stands_alone { Arc::new(Through { hands, server: Arc::downgrade(&server) }) } else { hands });
+    }
+    let hooks = server.host.stands_alone.then(|| server.lumenna.start_hooks());
 
     let watcher = Arc::clone(&server);
     std::thread::spawn(move || watch(&watcher));
@@ -368,6 +389,7 @@ pub fn serve_streams(
     if let Some(pairing) = server.pairing.lock().ok().and_then(|p| p.clone()) {
         pairing.give_up();
     }
+    drop(hooks);
     // The app's threads stop with it.
     server.app.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     result
@@ -391,7 +413,7 @@ fn watch(server: &Server) {
     while server.running.load(Ordering::Relaxed) {
         std::thread::sleep(POLL);
         since_backup_check += POLL;
-        if server.host.backups && since_backup_check >= BACKUP_CHECK {
+        if server.host.stands_alone && since_backup_check >= BACKUP_CHECK {
             since_backup_check = Duration::ZERO;
             back_up_if_due(&server.lumenna);
         }
@@ -416,6 +438,49 @@ fn watch(server: &Server) {
             })),
             Ok(false) => {}
         }
+        follow(server);
+    }
+}
+
+/// Tells a client that asked what happened since it was last told, an event at a time.
+fn follow(server: &Server) {
+    let mut following = server.following.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(Following { looks, ahead_mins, happened: true, .. }) = following.as_mut() else { return };
+    // One that cannot be read now is told of at the next look.
+    for told in server.lumenna.what_happened(looks, *ahead_mins, &jiff::ZonedDateTime::now()).unwrap_or_default() {
+        server.send(&json!({ "jsonrpc": "2.0", "method": HAPPENED, "params": told }));
+    }
+}
+
+/// A client told what happens, for hooks of its own (`hook.follow`).
+struct Following {
+    looks: Looks,
+    /// How long before its block one upcoming is told of.
+    ahead_mins: u32,
+    /// Whether it is told what happens.
+    happened: bool,
+    /// Whether it shows this device's hooks' notifications.
+    notifies: bool,
+}
+
+/// The hands of a server of a client's own: the client shows the notifications, where it said it does.
+struct Through {
+    hands: Arc<dyn Hands>,
+    server: std::sync::Weak<Server>,
+}
+
+impl Hands for Through {
+    fn abilities(&self) -> HookAbilities {
+        self.hands.abilities()
+    }
+
+    fn notify(&self, text: &str) -> Option<String> {
+        let client = self.server.upgrade().filter(|server| {
+            server.following.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|one| one.notifies)
+        });
+        let Some(client) = client else { return self.hands.notify(text) };
+        client.send(&json!({ "jsonrpc": "2.0", "method": NOTIFY, "params": { "text": text } }));
+        None
     }
 }
 
@@ -966,6 +1031,20 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "account.import" => Response::new(l.act_online_now(l.importing_again(&text_of(params, "account")?)?, crate::Answer::Yes)?),
         "account.share" => Response::new(l.hand_over_account(&l.find_account(&text_of(params, "account")?)?.id, &text_of(params, "device")?)?),
         "account.rm" => Response::new(l.take_away_account(&l.find_account(&text_of(params, "account")?)?.id)?),
+        "hook.list" => Response::new(l.hooks()?),
+        "hook.try" => Response::new(l.try_hook(&text_of(params, "hook")?)?),
+        // From here on: what happened before is no news to one that was not there.
+        "hook.follow" => {
+            let ahead_mins = maybe_text(params, "ahead")?.map_or(Ok(10), |ahead| crate::resolve::minutes(&ahead))?;
+            let asks = |what: &str| params.get(what).and_then(Value::as_bool).unwrap_or(false);
+            let (happened, notifies) = (asks("happened"), asks("notify"));
+            let mut looks = Looks::default();
+            if happened {
+                l.what_happened(&mut looks, ahead_mins, &jiff::ZonedDateTime::now())?;
+            }
+            *server.following.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Following { looks, ahead_mins, happened, notifies });
+            Response::new(crate::Change::unchanged("What happens is told from now on"))
+        }
         "device.list" => Response::new(l.devices()?),
         "device.rename" => Response::new(l.rename_device(&text_of(params, "device")?, &name()?)?),
         "device.unpair" => Response::new(l.unpair_device(&text_of(params, "device")?)?),

@@ -380,32 +380,14 @@ impl Lumenna {
         else {
             return Ok(Vec::new());
         };
-        let choice = |value: &str, title: &str, detail: Option<String>| AutomationChoice {
-            value: value.to_owned(),
-            title: title.to_owned(),
-            detail: detail.filter(|d| !d.is_empty()),
-        };
-        Ok(match kind {
-            ParameterKind::Task => self.list_tasks("")?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
-            ParameterKind::Project => self.list_projects()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
-            ParameterKind::Labels => self.list_labels()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
-            ParameterKind::Template => self.list_templates()?.templates.iter().map(|t| choice(&t.name, &t.name, None)).collect(),
-            ParameterKind::Calendar => self.list_calendars()?.calendars.iter().map(|c| choice(&c.name, &c.name, Some(c.detail.clone()))).collect(),
-            ParameterKind::Priority => automation::priority_choices(),
-            ParameterKind::Flag => automation::flag_choices(),
-            ParameterKind::Block => self.plan(None)?.blocks.iter().map(|b| choice(&b.id, &b.title, Some(b.when.clone()))).collect(),
-            ParameterKind::Series => self.list_blocks()?.rows.iter().map(|r| choice(&r.id, &r.title, r.due.clone())).collect(),
-            ParameterKind::Reminder => self.reminders_set()?.reminders.iter().map(|r| choice(&r.id, &r.about, Some(r.when()))).collect(),
-            ParameterKind::Sitting => self
-                .plan(None)?
-                .blocks
-                .iter()
-                .flat_map(|b| b.assignments.iter().map(move |s| choice(&s.id, &s.title, Some(b.title.clone()))))
-                .collect(),
-            ParameterKind::Choice => {
-                self.what_should_i_work_on(None)?.choices.iter().map(|c| choice(&c.id, &c.title, c.reason.clone())).collect()
-            }
-            _ => Vec::new(),
+        if kind == ParameterKind::Choice {
+            let choices = self.what_should_i_work_on(None)?.choices.into_iter();
+            return Ok(choices.map(|c| AutomationChoice { value: c.id, title: c.title, detail: c.reason.filter(|why| !why.is_empty()) }).collect());
+        }
+        let now = jiff::ZonedDateTime::now();
+        self.with(|store| {
+            store.load_year(now.date().year())?;
+            automation::choices(&crate::repaired(store), kind, &now)
         })
     }
 }

@@ -328,6 +328,37 @@ impl Store {
         (snapshot, report)
     }
 
+    /// Where the store stands, but for the list of devices, as text to keep on this device: what
+    /// [`snapshot_at`](Self::snapshot_at) reads back. Only the years loaded are in it.
+    #[must_use]
+    pub fn standing(&mut self) -> String {
+        let docs = self.docs.iter_mut().filter(|doc| doc.id() != DocId::Devices);
+        let heads: Vec<_> = docs.map(|doc| (doc.id().name(), doc.heads())).collect();
+        crate::doc::heads_to_text(heads.iter().map(|(name, heads)| (name.clone(), heads.as_slice())))
+    }
+
+    /// What the store held when it stood at `standing`, of this same generation: a year not in it had
+    /// nothing in it yet. None where it was never there, such as before a restore.
+    ///
+    /// # Errors
+    ///
+    /// If a document cannot be read back so far.
+    pub fn snapshot_at(&mut self, standing: &str) -> Result<Option<Snapshot>> {
+        let mut snapshot = Snapshot::default();
+        for (name, heads) in crate::doc::heads_from_text(standing) {
+            let Some(id) = DocId::parse(&name) else { return Ok(None) };
+            if let DocId::Blocks(year) = id {
+                self.load_year(year)?;
+            }
+            let Some(doc) = self.docs.iter_mut().find(|doc| doc.id() == id) else { return Ok(None) };
+            if heads.is_empty() || !heads.iter().all(|head| doc.has_change(head)) {
+                return Ok(None);
+            }
+            crate::doc::absorb(&mut snapshot, id, &doc.at(&heads)?.part(&mut Vec::new()));
+        }
+        Ok(Some(snapshot))
+    }
+
     /// Reads the core document's new changes into how often each task's date was moved later,
     /// when it has moved since it was last read.
     fn tally(&mut self) {

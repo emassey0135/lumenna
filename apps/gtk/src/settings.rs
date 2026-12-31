@@ -71,7 +71,8 @@ fn mnemonic(key: &str, title: &str, used: &mut Vec<char>) -> char {
     letter
 }
 
-/// The pages and the row of tabs over them.
+/// The pages and the column of tabs beside them: beside, since a row of all the pages' names was wider than
+/// many a screen, and a window wider than the screen has its lists' choices nowhere to open.
 ///
 /// A stack switcher, not a notebook: a notebook keeps keyboard focus itself, so Orca reached
 /// its tab bar as an unnamed "grouping". A stack switcher's tabs take focus and are read as
@@ -230,7 +231,7 @@ pub fn show(app: &Rc<App>, page: &str) {
         devices = devices.or(built.devices);
         offers.push((built.offers, RefCell::default()));
     }
-    let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).margin_top(6).build();
+    let switcher = gtk::StackSwitcher::builder().stack(&stack).orientation(gtk::Orientation::Vertical).valign(gtk::Align::Start).margin_top(6).margin_start(6).build();
     let tabs = Rc::new(Tabs { stack: stack.clone(), switcher: switcher.clone(), ids });
     tabs.go(index, false);
     {
@@ -254,8 +255,8 @@ pub fn show(app: &Rc<App>, page: &str) {
                 return glib::Propagation::Proceed;
             }
             match key {
-                gdk::Key::Right | gdk::Key::KP_Right => tabs.step(1, true),
-                gdk::Key::Left | gdk::Key::KP_Left => tabs.step(-1, true),
+                gdk::Key::Right | gdk::Key::KP_Right | gdk::Key::Down | gdk::Key::KP_Down => tabs.step(1, true),
+                gdk::Key::Left | gdk::Key::KP_Left | gdk::Key::Up | gdk::Key::KP_Up => tabs.step(-1, true),
                 gdk::Key::Home | gdk::Key::KP_Home => tabs.go(0, true),
                 gdk::Key::End | gdk::Key::KP_End => tabs.go(tabs.ids.len().saturating_sub(1), true),
                 _ => return glib::Propagation::Proceed,
@@ -265,14 +266,15 @@ pub fn show(app: &Rc<App>, page: &str) {
     }
     switcher.add_controller(arrows);
 
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&switcher);
+    stack.set_hexpand(true);
     body.append(&stack);
     let window = gtk::Window::builder()
         .title(crate::command_title("settings"))
         .transient_for(&app.window)
         .destroy_with_parent(true)
-        .default_width(560)
+        .default_width(720)
         .default_height(480)
         .child(&body)
         .build();
@@ -369,8 +371,10 @@ impl Window {
         if *drawn.borrow() == now {
             return;
         }
-        // The button pressed may be one that goes: focus stays among them.
-        let within = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(area));
+        // Focus stays on the button pressed, or among them all where that is one that goes.
+        let within = gtk::prelude::GtkWindowExt::focus(&self.window).filter(|focus| focus.is_ancestor(area));
+        let named = |widget: &gtk::Widget| Some(widget.downcast_ref::<gtk::Button>()?.label()?.replace('_', ""));
+        let pressed = within.as_ref().and_then(named);
         while let Some(child) = area.first_child() {
             area.remove(&child);
         }
@@ -398,8 +402,11 @@ impl Window {
             let label = gtk::Label::builder().label(caption).wrap(true).xalign(0.0).css_classes(["caption"]).build();
             area.append(&label);
         }
-        if within && let Some(first) = area.first_child() {
-            first.grab_focus();
+        if within.is_some() {
+            let mut drawn = std::iter::successors(area.first_child(), WidgetExt::next_sibling);
+            if let Some(widget) = drawn.find(|widget| pressed.is_some() && named(widget) == pressed).or_else(|| area.first_child()) {
+                widget.grab_focus();
+            }
         }
         *drawn.borrow_mut() = now;
     }

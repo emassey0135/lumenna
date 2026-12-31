@@ -49,6 +49,8 @@ mod imports;
 #[cfg(feature = "link")]
 mod link;
 mod links;
+#[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+pub mod hooks;
 mod organise;
 mod places_ops;
 mod review_ops;
@@ -115,6 +117,9 @@ pub use types::*;
 /// compatibility contract. Bumped when a shape changes in a way a reader could not survive.
 pub const CONTRACT: u32 = 1;
 
+/// What begins the key of what came of each of this device's hooks, among the store's local values.
+pub(crate) const HOOK_LOG: &str = "hook-log:";
+
 /// One open store, and everything that can be done with it.
 ///
 /// Safe to share between threads: each operation takes the store for as long as it runs.
@@ -144,6 +149,12 @@ pub struct Lumenna {
     /// What hands over what this device's own apps hold ([`read_device_with`](Self::read_device_with)).
     #[cfg(feature = "sync")]
     device_data: Arc<Mutex<Option<Arc<dyn accounts::DeviceData>>>>,
+    /// What does for hooks what only the platform can ([`run_hooks_with`](Self::run_hooks_with)).
+    #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+    hands: Arc<Mutex<Option<Arc<dyn hooks::Hands>>>>,
+    /// When its hooks were lately set off, to tell one that sets itself off.
+    #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+    lately: hooks::Lately,
     /// Tells a sign-in waiting for the person's browser that it is given up.
     #[cfg(feature = "sync")]
     signing_in: Arc<tokio::sync::Notify>,
@@ -268,6 +279,10 @@ impl Lumenna {
             accounts_key: Arc::default(),
             #[cfg(feature = "sync")]
             device_data: Arc::default(),
+            #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+            hands: Arc::default(),
+            #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+            lately: Arc::default(),
             #[cfg(feature = "sync")]
             signing_in: Arc::default(),
             #[cfg(feature = "sync")]
@@ -280,7 +295,17 @@ impl Lumenna {
     /// recorded in the store once done.
     #[cfg(feature = "sync")]
     fn beside(&self) -> Self {
-        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), signing_in: Arc::clone(&self.signing_in), coming_back: Arc::clone(&self.coming_back), ..Self::over(self.shared(), self.directory.clone()) }
+        Self {
+            accounts_key: Arc::clone(&self.accounts_key),
+            device_data: Arc::clone(&self.device_data),
+            #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+            hands: Arc::clone(&self.hands),
+            #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+            lately: Arc::clone(&self.lately),
+            signing_in: Arc::clone(&self.signing_in),
+            coming_back: Arc::clone(&self.coming_back),
+            ..Self::over(self.shared(), self.directory.clone())
+        }
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync

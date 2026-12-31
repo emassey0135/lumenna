@@ -354,7 +354,7 @@ final class LumennaMacUITests: XCTestCase {
         // By identifier: the window takes each tab's name as its title.
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["General", "Planning", "Reminders", "Devices and Sync", "Backups", "Export and Import", "Energy", "Accounts"] {
+        for tab in ["General", "Planning", "Reminders", "Devices and Sync", "Backups", "Export and Import", "Energy", "Accounts", "Hooks"] {
             settings.toolbars.buttons[tab].click()
             if tab != "Devices and Sync" {
                 // One level: a scroll area named for the page, not a group around one.
@@ -535,6 +535,38 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertFalse(settings.textFields["Link token"].exists)
         links.click()
         XCTAssertTrue(settings.textFields["Link token"].waitForExistence(timeout: 5), settings.debugDescription)
+    }
+
+    /// A hook is set up a question at a time, and what it runs is run when what it waits for happens.
+    func testAHookAddedInSettingsRunsItsProgramWhenATaskIsAdded() throws {
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.toolbars.buttons["Hooks"].click()
+        let add = settings.buttons["Add a Hook…"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), settings.debugDescription)
+        try audit("settings, Hooks", in: settings)
+        add.click()
+        let asked = { (what: String) in
+            XCTAssertTrue(self.text(containing: what, in: self.app.sheets.firstMatch).waitForExistence(timeout: 5), "\(what) \(self.app.debugDescription)")
+        }
+        asked("What should the hook wait for?")
+        pick("A task is added", with: "Continue")
+        asked("Only for some tasks?")
+        sheetButton("Continue")
+        asked("What should the hook do?")
+        pick("Run a program", with: "Continue")
+        asked("Which program or script?")
+        let made = FileManager.default.temporaryDirectory.appendingPathComponent("hook ran \(profile)")
+        defer { try? FileManager.default.removeItem(at: made) }
+        answer("/usr/bin/touch \"\(made.path)\"", with: "Add Hook")
+        XCTAssertTrue(text(containing: "When a task is added, run touch", in: settings).waitForExistence(timeout: 5), settings.debugDescription)
+        settings.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+        addTask("Call the bank")
+        let ran = NSPredicate { _, _ in FileManager.default.fileExists(atPath: made.path) }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: ran, evaluatedWith: nil)], timeout: 15), .completed)
     }
 
     func testAddingToClaudeDesktopSaysWhereItIsNotInstalled() throws {

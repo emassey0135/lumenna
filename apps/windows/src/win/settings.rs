@@ -91,7 +91,7 @@ impl Sheet {
             if !settings.is_empty() {
                 page.draw(&settings, still);
             }
-            page.draw_accounts(view);
+            page.draw_told(view);
             page.draw_devices(app, view, lines);
         }
         // A line refused stays as typed, and why is said once, over the sheet.
@@ -355,9 +355,9 @@ const EXPORT: u16 = 500;
 /// What is done from a page, a button each, from here: last of all, as there may be any number.
 const OFFERED: u16 = 1000;
 
-// Accounts: what this device signs in with, and what is said of that, above its buttons.
-const ACCOUNTS: u16 = 310;
-const ACCOUNTS_CAPTION: u16 = 311;
+// A page of what the app says (Accounts, Hooks), and what is said of that, above its buttons.
+const TOLD: u16 = 310;
+const TOLD_CAPTION: u16 = 311;
 /// How wide its controls are: clear of the page's scroll bar, since it may come to need one.
 const BESIDE_BAR: i16 = INNER - 11;
 
@@ -391,6 +391,12 @@ struct Page {
 impl Page {
     fn is(&self, id: &str) -> bool {
         self.page.id == id
+    }
+
+    /// Whether it is lines the app says and what is done of them, both of which change while it is open: what
+    /// this device signs in with, its hooks.
+    fn is_told(&self) -> bool {
+        self.is("accounts") || self.is("hooks")
     }
 
     fn described(&self, key: &str) -> Option<&Setting> {
@@ -480,19 +486,18 @@ impl Page {
         self.offer_device(page);
     }
 
-    /// Draws what this device signs in with, and a button for all that can be done with each, on
-    /// Accounts, once the page exists. The buttons there already stay, so focus does: beside them more
+    /// Draws what such a page says, and a button for all that can be done, once the page exists. The buttons there already stay, so focus does: beside them more
     /// are made, or those over taken away.
-    fn draw_accounts(&self, view: &ViewModel) {
+    fn draw_told(&self, view: &ViewModel) {
         let page = self.hwnd.get();
-        if page.is_invalid() || !self.is("accounts") {
+        if page.is_invalid() || !self.is_told() {
             return;
         }
         let Some(shown) = view.settings.iter().flat_map(|s| &s.pages).find(|shown| shown.id == self.page.id) else { return };
-        let accounts = dialog::item(page, ACCOUNTS);
+        let told = dialog::item(page, TOLD);
         let lines = shown.lines.join("\r\n");
-        if controls::text(accounts) != lines {
-            controls::set_text(accounts, &lines);
+        if controls::text(told) != lines {
+            controls::set_text(told, &lines);
         }
         let made = |index: usize| dialog::item(page, OFFERED + index as u16);
         let was = self.offered.replace(shown.offered.clone());
@@ -501,7 +506,7 @@ impl Page {
         }
         scroll::change(page, || {
             let font = controls::send(page, WM_GETFONT, 0, 0);
-            let mut top = scroll::place(page, dialog::item(page, ACCOUNTS_CAPTION)).bottom + dialog::pixels(page, 0, 0, 0, 6).bottom;
+            let mut top = scroll::place(page, dialog::item(page, TOLD_CAPTION)).bottom + dialog::pixels(page, 0, 0, 0, 6).bottom;
             let labels = self.labels();
             for (index, label) in labels.iter().enumerate() {
                 let mut button = made(index);
@@ -516,7 +521,7 @@ impl Page {
             }
             let over = (labels.len()..).map(made).take_while(|button| !button.is_invalid()).collect::<Vec<_>>();
             if over.contains(&controls::focused()) {
-                controls::focus(accounts);
+                controls::focus(told);
             }
             for button in over {
                 unsafe {
@@ -527,7 +532,7 @@ impl Page {
         });
     }
 
-    /// What Accounts' buttons are called, in order, each with its access key.
+    /// What such a page's buttons are called, in order, each with its access key.
     fn labels(&self) -> Vec<String> {
         let mut taken = Vec::new();
         keyed(&self.page.title, &mut taken);
@@ -739,13 +744,13 @@ impl Dialog for Page {
         }
         *self.buttons.borrow_mut() = buttons;
 
-        // Accounts: what this device signs in with; the buttons go under the caption as they are drawn.
-        if self.is("accounts") {
+        // What the app says there; the buttons go under the caption as they are drawn.
+        if self.is_told() {
             let lines = (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0 | WS_BORDER.0 | WS_TABSTOP.0;
             template = template
                 .item(Class::Static, &format!("{}:", keyed(&self.page.title, &mut taken)), u16::MAX, 0, LEFT, y, BESIDE_BAR, 9)
-                .item(Class::Edit, "", ACCOUNTS, lines, LEFT, y + 10, BESIDE_BAR, 50)
-                .item(Class::Static, &self.page.caption, ACCOUNTS_CAPTION, SS_NOPREFIX.0, LEFT, y + 64, BESIDE_BAR, 9 * (lines_of(&self.page.caption) + 1));
+                .item(Class::Edit, "", TOLD, lines, LEFT, y + 10, BESIDE_BAR, 50)
+                .item(Class::Static, &self.page.caption, TOLD_CAPTION, SS_NOPREFIX.0, LEFT, y + 64, BESIDE_BAR, 9 * (lines_of(&self.page.caption) + 1));
             return template;
         }
         // What is done from any other page, after the rest, its caption under it.
@@ -826,7 +831,7 @@ impl Dialog for Page {
                 a11y::set_description(dialog::item(page, OFFERED + index as u16), &self.page.offered_caption);
             }
         }
-        app::with(|app| self.draw_accounts(&app.crux.view()));
+        app::with(|app| self.draw_told(&app.crux.view()));
         // As described, until the app's own settings arrive.
         let known: Vec<(Setting, String)> = self.described.iter().map(|s| (s.clone(), s.value.clone())).collect();
         self.draw(&known, true);

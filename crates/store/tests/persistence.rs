@@ -396,3 +396,27 @@ fn several_processes_opening_a_new_store_at_once_all_get_it() {
         }
     }
 }
+
+#[test]
+fn the_store_is_read_as_it_stood_when_its_standing_was_kept_a_year_begun_since_left_out() {
+    let dir = scratch();
+    let mut store = Store::open(&dir.path().join("profile.sqlite")).unwrap();
+    let project = Project::inbox();
+    let task = Task::new(project.id, "as it was", OrderKey::middle());
+    store.write(|docs| docs.put_project(&project, None).and_then(|()| docs.put_task(&task, None))).unwrap();
+    let stood = store.standing();
+    assert_eq!(store.snapshot_at(&stood).unwrap().unwrap(), store.snapshot().0);
+
+    let block = BlockSeries::one_off("Focus", BlockKind::Work, date(2026, 5, 4), time(9, 0, 0, 0), 60).unwrap();
+    let after = Task { title: "since".to_owned(), ..task.clone() };
+    store.write(|docs| docs.put_task(&after, Some(&task)).and_then(|()| docs.put_series(&block, None))).unwrap();
+    assert_ne!(store.standing(), stood);
+    let before = store.snapshot_at(&stood).unwrap().unwrap();
+    assert_eq!((before.tasks[&task.id].title.as_str(), before.series.len()), ("as it was", 0));
+    assert_eq!(store.snapshot().0.tasks[&task.id].title, "since", "reading back changes nothing");
+
+    // Somewhere this store never was.
+    let mut other = Store::open(&dir.path().join("other.sqlite")).unwrap();
+    other.write(|docs| docs.put_task(&task, None)).unwrap();
+    assert!(store.snapshot_at(&other.standing()).unwrap().is_none());
+}

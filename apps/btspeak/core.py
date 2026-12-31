@@ -170,6 +170,41 @@ class _Locale:
         return f"{said} {year}" if with_year else said
 
 
+class HookHands:
+    """What this device's hooks are given to act with (`HookHands`): a program, which the core runs, and
+    a notification, which is given as a reminder is."""
+
+    def abilities(self):
+        module = native()
+        return module.HookAbilities(runs=True, programs=module.HookPrograms.ANY, shortcuts=False, apps=False)
+
+    def apps(self) -> list:
+        return []
+
+    def changed(self) -> None:
+        """Always running, it looks of itself."""
+
+    def notify(self, text: str) -> str | None:
+        import reminders  # here: reminders imports this module
+
+        reminders.chime()
+        try:
+            reminders.say(text)
+        except Exception as error:  # noqa: BLE001 - kept with the hook, in the device's own words
+            return str(error)
+        return None
+
+    # Never asked of a device that runs programs, and has no Shortcuts and no app to tell.
+    def script(self, line: list[str], input: str) -> str | None:  # noqa: A002 - the core's name
+        return None
+
+    def shortcut(self, name: str, input: str) -> str | None:  # noqa: A002 - the core's name
+        return None
+
+    def message(self, package: str, message: str, told: list) -> str | None:
+        return None
+
+
 class Core:
     """One open store and the app over it."""
 
@@ -185,6 +220,8 @@ class Core:
             self.device = module.Device(str(self.profile))
         except Exception as error:  # noqa: BLE001 - the core's own refusal
             raise LumennaError(native().store_unopened(refused(error))) from error
+        # Before the app starts, so its settings list them.
+        self.device.run_hooks_with(HookHands())
         self.turns: queue.Queue = queue.Queue()
         self.arrived = threading.Event()
         self._locale = _Locale()

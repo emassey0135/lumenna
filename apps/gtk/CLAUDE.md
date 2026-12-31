@@ -287,7 +287,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   name (`prompts::check`); a button is named by its text whatever label it is given;
   read-only text is a non-editable entry, since a label named by the label above reads as
   that name.
-- **Settings' tabs are a `GtkStackSwitcher`, not a notebook.** A notebook keeps focus
+- **Settings' tabs are a `GtkStackSwitcher`, not a notebook**, in a column beside the page: every page's name in
+  a row was wider than a small screen, where a drop-down then cannot open. A notebook keeps focus
   itself, so Orca reaches its tab bar as an unnamed "grouping". Only the current tab is
   focusable, so the row is one Tab stop; the arrows and Ctrl+Tab/Page Up/Down are ours.
 - **GTK adds "Alt+" and the mnemonic to a menu item's key shortcuts**, after whatever the
@@ -389,3 +390,6 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   OrbStack's: this checkout, uncommitted changes too, each test file in a session of its own, all
   at once: some two minutes, and twenty seconds for one test (`test-container.sh
   test_tasks.TaskListTest.test_…`). `ORCA=1` as above. Ubuntu 26.04's GTK 4.22, where CI has Arch's.
+- **What hooks do here** is `src/hooks.rs`: notifications through `GApplication`, and any program, but in a
+  Flatpak none, since only the right to talk to `org.freedesktop.Flatpak` would let one start, which opens the
+  whole system. A program run from the AppImage is not given the AppImage's own library folders.

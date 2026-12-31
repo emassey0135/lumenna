@@ -245,7 +245,7 @@ pub(super) fn server_address(typed: &str) -> Result<Url> {
     let given = if typed.contains("://") { typed.to_owned() } else { format!("https://{typed}") };
     let url = Url::parse(&given).ok().filter(|url| ["https", "http"].contains(&url.scheme()) && url.host_str().is_some_and(|host| !host.is_empty()));
     let mut url = url.ok_or_else(|| LumennaError::new(format!("'{typed}' is not a server's address, such as dav.example.com")))?;
-    if !may_have_password(&url) {
+    if !is_private_or_sealed(&url) {
         return Err(LumennaError::new("A password is sent over https alone: a server that is not on your own network needs an address that begins with https"));
     }
     // Who signs in is asked by itself.
@@ -256,7 +256,8 @@ pub(super) fn server_address(typed: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn may_have_password(url: &Url) -> bool {
+/// Whether what is sent to `url` is read by nobody on the way.
+pub(super) fn is_private_or_sealed(url: &Url) -> bool {
     url.scheme() == "https" || (url.scheme() == "http" && is_near(url))
 }
 
@@ -304,7 +305,7 @@ impl Server {
     /// Whether the password may be sent to `url`, wherever the server says that is: never over http once it
     /// has gone to it over https (`sealed`).
     fn may_go(sealed: bool, url: &Url) -> bool {
-        may_have_password(url) && (url.scheme() == "https" || !sealed)
+        is_private_or_sealed(url) && (url.scheme() == "https" || !sealed)
     }
 
     /// Asks `at` with `method`, of itself or, at a depth of one, of what is in it too, and gives what is

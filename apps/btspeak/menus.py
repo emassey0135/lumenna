@@ -54,6 +54,8 @@ def run(core: Core) -> int:
     # Syncing runs while the app does, beside the daemon or in its place; so does giving
     # reminders, unless the background service already gives them.
     core.app.in_front(True)
+    # And running this device's hooks, once the service does not.
+    core.device.start_hooks()
     giving = reminders.give_in_background(reminders.Giver(open_store=lambda: core.device))
     try:
         home(session)
@@ -63,6 +65,7 @@ def run(core: Core) -> int:
         return 1
     finally:
         giving()
+        core.device.stop_hooks()
         core.app.in_front(False)
     return 0
 

@@ -23,6 +23,7 @@ use anstream::eprint;
 use anstream::eprintln;
 use lumenna_app::words::{ThisDevice, device_named};
 use lumenna_host::fields::{pairing_match, pairing_note};
+use lumenna_host::hooks::Computer;
 use lumenna_host::{LumennaError, PairBy, PairingAnswers, PairingStep, Reach, SyncListener, pairing_words, sentence_case};
 
 use crate::api::Response;
@@ -236,10 +237,14 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
             let service = Arc::clone(&service);
             Arc::new(move |reach| service.sync_now(reach))
         }),
-        // The daemon takes them itself, below.
-        backups: false,
+        // The daemon does it all itself, here and below.
+        stands_alone: false,
+        hands: Some(Arc::new(Computer)),
         apps: Some(Arc::new(lumenna_ffi::rpc::Apps { platform: platform().to_owned(), keeps_in_sync: None })),
     };
+    let shared = profile.shared();
+    shared.run_hooks_with(Arc::new(Computer));
+    let _hooks = shared.start_hooks();
     let holding = Arc::clone(&service);
     let endpoint = lumenna_host::rpc::Endpoint::serve(profile.directory().to_path_buf(), host, move || holding.is_running());
 
@@ -342,8 +347,8 @@ pub(crate) fn serve_rpc(profile: &Profile) -> Result<()> {
         device_name: default_name(),
         platform: platform().to_owned(),
         sync: None,
-        // Something that stays running, so it takes the backup when one is due.
-        backups: true,
+        stands_alone: true,
+        hands: Some(Arc::new(Computer)),
         // Nothing else holds the endpoint, or this would have relayed: the client's app keeps
         // the device in sync, once paired, as every app does.
         apps: Some(Arc::new(lumenna_ffi::rpc::Apps { platform: platform().to_owned(), keeps_in_sync: Some(default_name()) })),

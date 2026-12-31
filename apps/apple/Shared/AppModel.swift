@@ -42,6 +42,11 @@ final class AppModel {
         // Weakly: the device keeps what it reads through.
         held.follow { [weak device] in device?.appsChanged() }
         #endif
+        #if os(macOS)
+        // Before the app starts, so its settings list them. A phone or a watch keeps nothing running to.
+        device.runHooksWith(hands: HookHands())
+        device.startHooks()
+        #endif
         app = try LumennaApp.App(device: device, platform: platform, locale: Writing(), shell: relay)
         view = app.view()
         lines = app.lines()

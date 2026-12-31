@@ -11,6 +11,7 @@ use crux_core::capability::Operation;
 use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::accounts::AccountList;
+use lumenna_records::hooks::HookList;
 use lumenna_records::{Action, Answer, Change, LumennaError};
 
 /// The store as it stands, and the moment it was read at.
@@ -90,7 +91,9 @@ pub enum HostRequest {
         /// Its query.
         query: String,
     },
-    /// Every setting, each describing itself.
+    /// A hook of this device's, new or changed (`lumenna_records::hooks::HookDraft::finished`).
+    KeepHook(Box<lumenna_records::hooks::Hook>),
+    /// Every setting, each describing itself, and what else Settings lists.
     Settings,
     /// Apply a setting.
     SetSetting {
@@ -177,6 +180,17 @@ pub enum Took {
     Asks(Importing, lumenna_records::types::ImportQuestion),
 }
 
+/// What Settings lists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listing {
+    /// Every setting.
+    pub settings: lumenna_records::types::SettingList,
+    /// What this device signs in with, none where it signs in to nothing by itself (the Apple Watch).
+    pub accounts: Option<AccountList>,
+    /// Its hooks, none where no hooks run.
+    pub hooks: Option<HookList>,
+}
+
 /// What the host answered.
 #[derive(Debug, Clone)]
 pub enum HostAnswer {
@@ -187,9 +201,8 @@ pub enum HostAnswer {
     Devices(Result<lumenna_records::types::DeviceList, LumennaError>),
     /// What came due, and the store as it was read then.
     Found(Result<lumenna_records::reminders::DueReminders, LumennaError>, Option<Arrival>),
-    /// Every setting, and what this device signs in with, none where it signs in to nothing by itself
-    /// (the Apple Watch).
-    Listed(Result<(lumenna_records::types::SettingList, Option<AccountList>), LumennaError>),
+    /// What Settings lists.
+    Listed(Box<Result<Listing, LumennaError>>),
     /// A file to save, and what to say about it.
     Saved(Box<Result<(crate::SaveFile, String), LumennaError>>),
     /// What an import did, or has to ask first, and the store just after it.

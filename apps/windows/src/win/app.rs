@@ -64,6 +64,7 @@ use super::tray::{self, WM_SHOW_RUNNING, WM_TRAY};
 use super::view::{Metrics, View};
 use super::{a11y, core::sentence};
 use lumenna_records::calendar_accounts::ComesBack;
+use lumenna_records::hooks::{HookAbilities, HookPrograms};
 use lumenna_records::places::{Place, SidebarGroup};
 use lumenna_records::reminders::ReminderFiring;
 use crate::{keys, profile, speech};
@@ -92,6 +93,26 @@ type Deferred = Box<dyn FnOnce(&App)>;
 
 /// Something a thread beside the window hands back to it to finish.
 type Then = Box<dyn FnOnce(&App) + Send>;
+
+/// What this device's hooks are given to act with here: this window's own toasts, and programs.
+struct Hooks(Poster);
+
+impl lumenna_ffi::Hands for Hooks {
+    fn abilities(&self) -> HookAbilities {
+        HookAbilities { runs: true, programs: HookPrograms::Any, shortcuts: false, apps: false }
+    }
+
+    fn notify(&self, text: &str) -> Option<String> {
+        let (text, window) = (text.to_owned(), self.0);
+        let then: Then = Box::new(move |app: &App| {
+            if let Some(toasts) = &app.toasts {
+                toasts.hook(&text, window);
+            }
+        });
+        window.send(WM_THEN, then);
+        None
+    }
+}
 
 /// The icon chosen from the keyboard: `NIN_SELECT | NINF_KEY`, which the bindings lack.
 const NIN_KEYSELECT: u32 = windows::Win32::UI::Shell::NIN_SELECT | 1;
@@ -374,6 +395,8 @@ impl App {
             let _ = SetWindowPos(toolbar.hwnd, Some(panes[0]), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         let relay = Arc::new(Relay(Poster::new(main)));
+        // Before the app starts, so its settings list them.
+        device.run_hooks_by(Arc::new(Hooks(Poster::new(main))));
         let crux = match lumenna_ffi::App::new(&device, "windows".to_owned(), Arc::new(Formats), relay) {
             Ok(crux) => crux,
             Err(error) => {

@@ -19,6 +19,7 @@ pub mod emoji;
 pub mod external;
 pub mod filter;
 pub mod history;
+pub mod hooks;
 pub mod id;
 pub mod lived;
 pub mod model;

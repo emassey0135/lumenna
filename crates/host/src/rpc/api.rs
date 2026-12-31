@@ -145,6 +145,8 @@ pub enum Outcome {
     Devices(DeviceList),
     /// What this device signs in with.
     Accounts(AccountList),
+    /// This device's hooks.
+    Hooks(lumenna_records::hooks::HookList),
     /// What a picker offers.
     Choices(Choices),
     /// Reminders to give.
@@ -217,6 +219,7 @@ outcomes!(
     SyncStatus(SyncStatus),
     Devices(DeviceList),
     Accounts(AccountList),
+    Hooks(lumenna_records::hooks::HookList),
     Choices(Choices),
     DueReminders(crate::DueReminders),
     Reminders(crate::ReminderList),

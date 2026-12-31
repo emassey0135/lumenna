@@ -426,7 +426,8 @@ fn a_local_only_sync_request_never_uses_an_internet_enabled_holder_unrestricted(
         device_name: "laptop".to_owned(),
         platform: "linux".to_owned(),
         sync: Some(Arc::new(hook)),
-        backups: false,
+        stands_alone: false,
+        hands: None,
         apps: None,
     };
     let served = lumenna_host::rpc::Endpoint::serve(dir.path().join("a"), host, || true);

@@ -130,6 +130,13 @@ Its buttons are the core's words, and each is the app's to carry out."
 
 (add-hook 'lumenna-turned-functions #'lumenna-reminders--noticed)
 
+(defun lumenna-reminders--hook-notified (text)
+  "Show TEXT, which one of this device's hooks shows, as a desktop notification."
+  (when (lumenna-reminders--desktop-p)
+    (ignore-errors (notifications-notify :title (lumenna--name) :body text :app-name (lumenna--name)))))
+
+(add-hook 'lumenna-notify-functions #'lumenna-reminders--hook-notified)
+
 (defun lumenna-reminders-deliver ()
   "Ask what came due, and give it.  In the background; Emacs stays free."
   (interactive)

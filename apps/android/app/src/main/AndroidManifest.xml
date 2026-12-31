@@ -31,6 +31,15 @@
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
+        <!-- The apps a hook can tell of what happens, of which its person chooses one, and which of
+             them run plug-ins, as those that automate a phone do (Hooks). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="com.twofortyfouram.locale.intent.action.REQUEST_QUERY" />
+        </intent>
     </queries>
 
     <!-- The store is not backed up to Google: it lives in no-backup storage, and syncing between

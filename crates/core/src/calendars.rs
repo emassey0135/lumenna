@@ -78,18 +78,23 @@ pub fn is_in(calendar: &Calendar, name: &str) -> bool {
     calendar.sets.iter().any(|set| folded(set) == folded(name))
 }
 
+/// Whether `series` is shown: the person's own, one opened from a file, which is theirs whatever calendar
+/// has it too, or one a calendar followed and not hidden has.
+#[must_use]
+pub fn is_shown(snapshot: &Snapshot, series: &BlockSeries) -> bool {
+    let elsewhere = series.external.as_ref().is_some_and(|external| external.source.parse::<CalendarId>().is_ok());
+    !elsewhere || having(series).any(|id| live(snapshot, id).is_ok_and(|calendar| !calendar.hidden))
+}
+
 /// Leaves out of `snapshot` every block that only calendars not followed and shown have: hidden, removed
 /// here while another device fetched an event for it, or gone altogether, as undoing the adding of one
 /// leaves it. What a hidden one gives to do stays: a day is made clearer without its events, and an
 /// assignment out of sight would only be late.
 pub fn leave_out_hidden(snapshot: &mut Snapshot) {
-    let shown: BTreeSet<CalendarId> = followed(snapshot).into_iter().filter(|c| !c.hidden).map(|c| c.id).collect();
-    snapshot.series.retain(|_, series| {
-        // One in the trash is listed nowhere already, and what empties the trash looks for it there.
-        // One opened from a file is the person's own, whatever calendar has it too.
-        let elsewhere = series.external.as_ref().is_some_and(|external| external.source.parse::<CalendarId>().is_ok());
-        series.deleted_at.is_some() || !elsewhere || having(series).any(|id| shown.contains(&id))
-    });
+    let mut series = std::mem::take(&mut snapshot.series);
+    // One in the trash is listed nowhere already, and what empties the trash looks for it there.
+    series.retain(|_, series| series.deleted_at.is_some() || is_shown(snapshot, series));
+    snapshot.series = series;
 }
 
 fn changed(before: &Calendar, after: Calendar) -> Change {

@@ -9,6 +9,7 @@ use crux_core::Command;
 use crux_core::render::render;
 use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::accounts::AccountList;
+use lumenna_records::hooks::HookList;
 use lumenna_records::LumennaError;
 use lumenna_records::background::{BackgroundKind, KEY as BACKGROUND, background_words};
 use lumenna_records::types::{ExportFormat, Setting};
@@ -211,6 +212,8 @@ pub struct Settings {
     pub list: Option<Vec<Setting>>,
     /// What this device signs in with, once the host has said, where it does at all.
     pub accounts: Option<AccountList>,
+    /// This device's hooks, once the host has said, where any run on it.
+    pub hooks: Option<HookList>,
     /// Lines typed and not yet applied, by key.
     pub typed: BTreeMap<String, String>,
     /// What was wrong with a line applied, by key.
@@ -305,7 +308,7 @@ impl crux_core::capability::Operation for SaveFile {
 /// has (keeping Lumenna running in the background only where the shell offers it, once the store
 /// has listed them only those it lists), and a page left with no setting and no button not
 /// listed at all, so no shell filters the pages itself.
-fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abilities, own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
+fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abilities, now: jiff::Timestamp, own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
     let listed: Option<std::collections::BTreeSet<&str>> = settings.list.as_ref().map(|list| {
         list.iter().map(|setting| setting.key.as_str()).chain(background.map(|_| BACKGROUND)).collect()
     });
@@ -332,6 +335,10 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
                 page.lines = accounts.lines();
                 page.offered = accounts.offered().into_iter().filter(|offered| abilities.offers(offered.kind)).collect();
             }
+            if let Some(hooks) = settings.hooks.as_ref().filter(|_| page.id == "hooks") {
+                page.lines = hooks.lines(now);
+                page.offered = hooks.offered();
+            }
             if page.id == "export" && !abilities.files {
                 page.only_erasing(sentence);
             }
@@ -339,21 +346,21 @@ fn pages(settings: &Settings, background: Option<BackgroundKind>, abilities: Abi
             if page.id == "about" && abilities.own_about {
                 return None;
             }
-            // The accounts come with the settings: a sheet of tabs is made before those do.
-            let coming = page.id == "accounts" && settings.list.is_none();
+            // The accounts and the hooks come with the settings: a sheet of tabs is made before those do.
+            let coming = matches!(page.id.as_str(), "accounts" | "hooks") && settings.list.is_none();
             (coming || !page.keys.is_empty() || !page.buttons.is_empty() || !page.lines.is_empty() || !page.offered.is_empty()).then_some(page)
         })
         .collect()
 }
 
-/// Settings as shown, the exports named for `today`, with keeping Lumenna running in the
+/// Settings as shown, the exports named for the day `now` is on, with keeping Lumenna running in the
 /// background where the shell offers it (`background`, as the shell last said).
 #[must_use]
 pub fn view(
     settings: &Settings,
     background: Option<(BackgroundKind, bool)>,
     abilities: Abilities,
-    today: jiff::civil::Date,
+    now: &jiff::ZonedDateTime,
     own_clock: bool,
     sentence: bool,
 ) -> SettingsView {
@@ -382,13 +389,13 @@ pub fn view(
         .map(|export| ExportChoice {
             format: export.format,
             label: export.label.trim_end_matches("...").to_owned(),
-            name: lumenna_records::exports::export_name(export.format, today),
+            name: lumenna_records::exports::export_name(export.format, now.date()),
         })
         .collect();
     SettingsView {
         settings: rows,
         exports,
-        pages: pages(settings, background.map(|(kind, _)| kind), abilities, own_clock, sentence),
+        pages: pages(settings, background.map(|(kind, _)| kind), abilities, now.timestamp(), own_clock, sentence),
         words: lumenna_records::fields::setting_words(),
     }
 }
@@ -463,12 +470,13 @@ impl Lumenna {
         }
     }
 
-    pub(crate) fn listed(&self, result: Result<(lumenna_records::types::SettingList, Option<AccountList>), LumennaError>, model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn listed(&self, result: Result<crate::host::Listing, LumennaError>, model: &mut Screen) -> Command<Effect, Event> {
         let Some(settings) = &mut model.settings else { return Command::done() };
         match result {
-            Ok((list, accounts)) => {
-                settings.list = Some(list.settings);
-                settings.accounts = accounts;
+            Ok(listing) => {
+                settings.list = Some(listing.settings.settings);
+                settings.accounts = listing.accounts;
+                settings.hooks = listing.hooks;
                 render()
             }
             Err(error) => say(error.message()),

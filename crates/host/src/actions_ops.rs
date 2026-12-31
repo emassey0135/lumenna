@@ -297,6 +297,10 @@ impl Lumenna {
             (S::Account, K::Delete) => self.take_away_account(target),
             #[cfg(feature = "sync")]
             (S::Account, K::HandOver) => self.hand_over_account(target, &answer_pick(&answer)?.0),
+            #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+            (S::Hook, K::TurnOn | K::TurnOff) => self.turn_hook(target, action.kind == K::TurnOn),
+            #[cfg(all(feature = "sync", not(all(target_family = "wasm", target_os = "unknown"))))]
+            (S::Hook, K::Delete) => self.delete_hook(target),
             _ => Err(LumennaError::new(format!("{} is not something this build can do", action.title))),
         }
     }

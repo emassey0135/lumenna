@@ -122,6 +122,12 @@ impl Lumenna {
         if !lumenna_records::accounts::needs_network(&action) {
             return self.act(action, answer);
         }
+        #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+        if action.subject == Subject::Hook {
+            let (hooks, target) = (self.beside(), action.target.clone());
+            // It waits on a program, or on a runtime of its own.
+            return tokio::task::spawn_blocking(move || hooks.try_hook(&target)).await.map_err(|error| LumennaError::new(error.to_string()))?;
+        }
         if action.kind == ActionKind::ImportReminders {
             return self.import_reminders().await;
         }

@@ -36,6 +36,8 @@ class Core(
     val platform: String = "android",
     /** What this device's own apps hold, where it is one that has them (`DeviceData`): not a watch. */
     val apps: DeviceData? = null,
+    /** What this device does for its hooks, where it has any: not a watch. */
+    val hooks: Hooks? = null,
 ) {
     val device: Device
 
@@ -46,6 +48,10 @@ class Core(
         apps?.let {
             it.changed = device::appsChanged
             device.readAppsWith(it)
+        }
+        hooks?.let {
+            it.device = device
+            device.runHooksWith(it)
         }
     }
 

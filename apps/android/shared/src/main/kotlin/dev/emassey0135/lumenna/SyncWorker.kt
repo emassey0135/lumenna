@@ -33,6 +33,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
             core.syncRound()
             // What arrived may move a reminder, and the app may not be running to see it.
             Reminders.arm(applicationContext, core)
+            Hooks.look(applicationContext, core)
             // Anything that arrived is shown if the app is open.
             Handler(Looper.getMainLooper()).post { core.changed() }
             Result.success()

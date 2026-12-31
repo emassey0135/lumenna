@@ -231,3 +231,6 @@ test with a newer one (`PYTHON=…`).
   Erase Permanently's warning), how to write a quick-add line and a filter, pairing's steps, and
   what the exports and backups hold. Keep the topics in step with Home and the screens' menus
   until then.
+- **Hooks run in whichever is there, the app or the background service** (`HookHands` in `core.py`,
+  `background.py`), as reminders do, one at a time by the core's own lock: a notification is said and put on
+  the display as a reminder's is.

@@ -81,6 +81,24 @@ such as a pairing's words to compare.")
 What the app opened by itself -- a proposal, a reminder list -- is opened
 from here, in a buffer of its own.")
 
+(defvar lumenna-happened-functions nil
+  "Called with each thing that happens in Lumenna, on whichever device, a plist.
+Its `:event' is what happened, as `lum hook add --when' names them:
+\"task-completed\", \"block-started\".  Its `:task' or `:block' is what it
+happened to, as `lum --json' writes one, and its `:facts' name the `:title', the
+`:date' and the like as text.  Called while Emacs is connected, for what happens
+from then on; one that signals an error is reported, and stops no other.
+
+This device's own hooks, which do a thing with nothing written in Elisp, are
+in Settings, under Hooks.")
+
+(defcustom lumenna-happened-ahead 10
+  "How many minutes before a block starts it is told of as upcoming."
+  :type 'natnum)
+
+(defvar lumenna-notify-functions nil
+  "Called with a text one of this device's hooks shows, after it is said.")
+
 (defface lumenna-heading '((t :inherit bold))
   "A list's heading.")
 
@@ -192,10 +210,35 @@ The daemon's socket if it answers, else a `lum rpc' of its own."
         (jsonrpc-notify connection 'app.send (list :screen 0 :event (list :PairingAs (list :called (plist-get lumenna--words :this_device) :nearby t))))
         ;; A service is signed in to in the browser `browse-url' opens.
         (jsonrpc-notify connection 'app.send (list :screen 0 :event (list :Abilities (list :browser "to_a_port"))))
+        (setq lumenna--following nil)
+        (lumenna--follow-happenings)
         (lumenna--reopen-screens left))
       (lumenna--start-ticking)
       (run-hooks 'lumenna-connected-hook)))
   lumenna--connection)
+
+(defvar lumenna--following nil
+  "What the server was last asked to tell of: `(HAPPENED AHEAD)'.")
+
+(defun lumenna--follow-happenings ()
+  "Ask to be told what happens, while there is a function for it to be told to.
+And for what this device's hooks show, where no other process runs them."
+  (let ((wanted (list (and lumenna-happened-functions t) lumenna-happened-ahead)))
+    (unless (equal wanted lumenna--following)
+      (setq lumenna--following wanted)
+      (jsonrpc-async-request lumenna--connection 'hook.follow
+                             (list :notify t :happened (if (car wanted) t :json-false)
+                                   :ahead (number-to-string (cadr wanted)))
+                             ;; An older `lum' has no hooks, and that is no matter here.
+                             :success-fn #'ignore :error-fn #'ignore :timeout-fn #'ignore))))
+
+(defun lumenna--happened (event)
+  "Call each of `lumenna-happened-functions' with EVENT, an error stopping no other."
+  (run-hook-wrapped 'lumenna-happened-functions
+                    (lambda (function)
+                      (condition-case err (funcall function event)
+                        (error (message "%s: %s" function (error-message-string err))))
+                      nil)))
 
 (defun lumenna--leave-screens ()
   "Ready the buffers drawing screens for a new connection, and return them.
@@ -326,6 +369,11 @@ Every speech system reads the echo area."
   "Handle notification METHOD with PARAMS from the server."
   (pcase method
     ('lumenna/turn (lumenna--turned params))
+    ;; Once what the server is saying has been read: a function of the person's may ask it more.
+    ('lumenna/happened (run-at-time 0 nil #'lumenna--happened params))
+    ('lumenna/notify (let ((text (plist-get params :text)))
+                       (funcall lumenna-announce-function text nil)
+                       (run-hook-with-args 'lumenna-notify-functions text)))
     ;; Another process wrote: the app takes it in, and its turns redraw.
     ('lumenna/changed (run-at-time 0 nil #'lumenna--tick))))
 
@@ -568,6 +616,8 @@ Say so where Emacs has nothing for any of its addresses."
   "Have the app take in what changed elsewhere, or a new minute."
   (when (and lumenna--connection (jsonrpc-running-p lumenna--connection))
     (jsonrpc-notify lumenna--connection 'app.tick (make-hash-table))
+    ;; A function added, or the last taken away, since.
+    (lumenna--follow-happenings)
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
         (when (and lumenna--source (derived-mode-p 'lumenna-list-mode))

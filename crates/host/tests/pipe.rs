@@ -18,7 +18,8 @@ fn serve(directory: &Path) -> Endpoint {
         device_name: "Test".to_owned(),
         platform: "windows".to_owned(),
         sync: None,
-        backups: false,
+        stands_alone: false,
+        hands: None,
         apps: None,
     };
     Endpoint::serve(directory.to_path_buf(), host, || true)

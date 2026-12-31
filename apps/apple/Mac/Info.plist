@@ -50,6 +50,8 @@
 	<string>public.app-category.productivity</string>
 	<key>LumennaAppGroup</key>
 	<string>$(LUMENNA_APP_GROUP)</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Lumenna runs a shortcut of yours when a hook you set up asks for it.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lumenna._udp</string>

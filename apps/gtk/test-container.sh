@@ -36,7 +36,8 @@ ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:/usr/local
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 IMAGE
 
-# At the path it has here: cargo tells two checkouts apart by it, sharing what they depend on.
+# At the path it has here. Two checkouts share what they depend on; their own crates are built again for
+# whichever is built next, since cargo takes one's for the other's wherever its files are the older.
 exec docker run --rm --init --shm-size 1g \
   --volume "$root:$root:ro" --volume "$logs:/logs" \
   --volume lumenna-gtk-target:/target --volume lumenna-cargo:/opt/cargo/registry \
@@ -45,6 +46,9 @@ exec docker run --rm --init --shm-size 1g \
 set -uo pipefail
 # Copied out while no other run is building: a run in another checkout builds to the same place.
 flock /target/.lumenna-lock sh -c "
+  if [ \"\$(cat /target/.lumenna-checkout 2> /dev/null)\" != \"'"$root"'\" ]; then
+    cargo clean --quiet --workspace --manifest-path ../../../../Cargo.toml && echo \"'"$root"'\" > /target/.lumenna-checkout
+  fi &&
   cargo build --locked --quiet --manifest-path ../../../../Cargo.toml -p lumenna-gtk -p lumenna-cli &&
   cp /target/debug/lumenna-gtk /target/debug/lum /tmp/" || exit 1
 export LUMENNA_GTK=/tmp/lumenna-gtk LUM=/tmp/lum

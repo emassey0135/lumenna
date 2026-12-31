@@ -54,7 +54,9 @@ use lumenna_records::{Completions, LumennaError, Syntax};
 
 pub use device::{Device, read_file, read_path, save_file};
 #[cfg(feature = "network")]
-pub use device::{DeviceApps, LinkStream};
+pub use device::{DeviceApps, HookHands, LinkStream};
+#[cfg(feature = "network")]
+pub use lumenna_host::hooks::{Computer, Hands};
 #[cfg(feature = "network")]
 pub use lumenna_host::accounts::people_in;
 pub use lumenna_app::ShellEvent;

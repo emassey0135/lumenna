@@ -118,6 +118,8 @@ pub struct ShellWords {
     pub hotkeys: HotKeyWords,
     /// A braille device's own screens and key help.
     pub braille: BrailleWords,
+    /// Why a hook could not do its thing here.
+    pub hooks: HookWords,
     /// Yes and No, for a question a shell asks as a choice of the two.
     pub yes_no: Vec<Choice>,
 
@@ -480,6 +482,27 @@ pub struct BrailleWords {
     pub open_reminder: String,
 }
 
+/// Why the platform could not do what a hook of this device's asked, as `HookHands` gives it back: each what
+/// came of the hook, kept and shown with it.
+#[data]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookWords {
+    /// What their notifications are called in the system's settings: "Hooks".
+    pub channel: String,
+    /// What those are, there.
+    pub channel_description: String,
+    /// The person allows Lumenna no notifications.
+    pub notifications_off: String,
+    /// The script named is not where this app may run one from.
+    pub no_script: String,
+    /// There is no shortcut of the name.
+    pub no_shortcut: String,
+    /// The person did not let Lumenna run shortcuts.
+    pub shortcuts_off: String,
+    /// The app a message is for is not on this device now.
+    pub app_gone: String,
+}
+
 /// A command and its name (`ShellWords::commands`).
 #[data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -780,6 +803,10 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::FollowDevice => "Add Calendars on This Device",
         K::FollowBirthdays => "Add Birthdays from Contacts",
         K::ImportReminders => "Import from Reminders",
+        K::Try => "Try It Now",
+        K::TurnOn => "Turn On",
+        K::TurnOff => "Turn Off",
+        K::ManageHooks => "Try, Change or Delete a Hook",
     };
     title.to_owned()
 }
@@ -800,6 +827,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
         K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update, K::SignIn,
         K::FollowDevice, K::FollowBirthdays, K::ImportReminders,
+        K::Try, K::TurnOn, K::TurnOff, K::ManageHooks,
     ]
 };
 
@@ -935,6 +963,15 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         folder: folder_words(this_device, sentence),
         read_back: read_back_words(sentence),
         hotkeys: hotkey_words(),
+        hooks: HookWords {
+            channel: "Hooks".to_owned(),
+            channel_description: "What the hooks you set up show".to_owned(),
+            notifications_off: "notifications are turned off for Lumenna".to_owned(),
+            no_script: "there is no script of that name in the folder Lumenna may run them from".to_owned(),
+            no_shortcut: "there is no shortcut of that name".to_owned(),
+            shortcuts_off: "Lumenna may not run shortcuts: allow it to use Shortcuts Events in System Settings, Privacy & Security, Automation".to_owned(),
+            app_gone: "it is not on this device any more".to_owned(),
+        },
         braille: BrailleWords {
             main_menu: c("Main Menu"),
             key_help: c("Key Help"),

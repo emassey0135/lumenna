@@ -8,6 +8,7 @@ import dev.emassey0135.lumenna.CoreHolder
 import dev.emassey0135.lumenna.DeviceData
 import dev.emassey0135.lumenna.GlanceShower
 import dev.emassey0135.lumenna.Glances
+import dev.emassey0135.lumenna.Hooks
 import dev.emassey0135.lumenna.TimerNotification
 import dev.emassey0135.lumenna.Reminders
 import dev.emassey0135.lumenna.Ringer
@@ -25,7 +26,7 @@ class BrailleSenseApplication : Application(), CoreHolder, GlanceShower, Ringer 
         thisDevice = ThisDevice.DEVICE
     }
 
-    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), MainActivity.PLATFORM, DeviceData(this)) } }
+    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), MainActivity.PLATFORM, DeviceData(this), Hooks(this)) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +34,7 @@ class BrailleSenseApplication : Application(), CoreHolder, GlanceShower, Ringer 
         Thread({
             core.getOrNull()?.let {
                 Reminders.follow(this, it)
+                Hooks.follow(this, it)
                 // What follows the glance's moments: here only a running timer's notification.
                 Glances.follow(this, it)
             }

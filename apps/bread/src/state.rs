@@ -10,13 +10,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use bread_ui::{Ctx, FormKey, Item, ScreenKey, Sender};
+use bread_ui::{Ctx, Feedback, FormKey, Item, Notice, ScreenKey, Sender};
 use lumenna_app::dialog::DialogShown;
 use lumenna_app::lines::Lines;
 use lumenna_app::screen::{ScreenChange, ScreenView, said_together};
 use lumenna_app::words::{ShellWords, ThisDevice};
 use lumenna_app::{Abilities, Capitals, DetailsEvent, HeldView, Side, ViewModel};
-use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
+use lumenna_ffi::{App, Device, Hands, Shell, ShellEvent, Turn};
+use lumenna_records::hooks::{HookAbilities, HookPrograms};
 use lumenna_records::proposals::TimeStyle;
 
 /// What this device says it runs, in pairing.
@@ -121,6 +122,8 @@ impl Lumenna {
         let clock = Arc::new(crate::clock::Clock::default());
         let style = crate::clock::setting(&device);
         clock.set(style);
+        // Before the app starts, so its settings list them. They run whatever is in front, as reminders do.
+        device.run_hooks_by(Arc::new(Hooks(Arc::clone(&relay))));
         let app = App::new(&device, PLATFORM.to_owned(), clock.clone(), relay.clone()).map_err(|e| e.to_string())?;
         // Sentence case, as the readers' own menus write theirs: a capital costs a cell.
         let capitals = Capitals::Sentence;
@@ -454,6 +457,23 @@ impl Relay {
             Some(sender) => sender.send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui)),
             None => relay.waiting.push(turn),
         }
+    }
+}
+
+/// What this reader's hooks are given to act with: a notification of the reader's own, over whatever is in
+/// front, and the scripts the person put on it.
+struct Hooks(Arc<Relay>);
+
+impl Hands for Hooks {
+    fn abilities(&self) -> HookAbilities {
+        HookAbilities { runs: true, programs: HookPrograms::Any, shortcuts: false, apps: false }
+    }
+
+    fn notify(&self, text: &str) -> Option<String> {
+        let relay = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = text.to_owned();
+        relay.sender.as_ref()?.send(move |_: &mut Lumenna, ui| ui.toast(Notice::new(text).sound(Feedback::Code(3)).log()));
+        None
     }
 }
 

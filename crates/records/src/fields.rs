@@ -1048,6 +1048,8 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
         ),
         // Its lines and buttons are the accounts this device holds, which the app puts in.
         page("accounts", "Accounts", "What this device signs in with, to import from", crate::accounts::CAPTION, Vec::new(), Vec::new()),
+        // Its lines and buttons are this device's hooks, which the app puts in.
+        page("hooks", "Hooks", "What this device does when something happens in Lumenna", crate::hooks::CAPTION, Vec::new(), Vec::new()),
         // About, for a device with no About of its own (no menu bar's, no Home's): what Lumenna
         // is, a line each.
         SettingsPage {

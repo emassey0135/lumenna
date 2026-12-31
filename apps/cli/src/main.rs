@@ -33,6 +33,7 @@ mod service;
 
 use lumenna_host::ActionKind;
 use lumenna_records::calendar_accounts::CalendarSignIn;
+use lumenna_records::hooks::{Hook, HookAction};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -269,6 +270,10 @@ pub(crate) enum Command {
         #[arg(long)]
         minutes: Option<u32>,
     },
+
+    /// Have something done when something happens in Lumenna, on this device.
+    #[command(subcommand)]
+    Hook(HookCommand),
 
     /// Read or change settings.
     #[command(subcommand)]
@@ -1607,6 +1612,150 @@ pub(crate) enum AccountCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum HookCommand {
+    /// Add a hook. Give one thing for it to do: --notify, --post, --shortcut, --do, or a program after --.
+    ///
+    /// Hooks are this device's alone, and run while Lumenna's app, `lum daemon` or `lum rpc` is running,
+    /// whichever device a change was made on. What happened is given to a program as JSON on its standard
+    /// input and in its environment (LUMENNA_EVENT, LUMENNA_TITLE, LUMENNA_TASK, LUMENNA_BLOCK and more), and
+    /// in the text of a notification or an operation as {title}, {task}, {project}, {block}, {block_title}, {date}, {start} and {end}.
+    ///
+    /// For example: lum hook add --when block-started --only Focus -- /home/kim/bin/quiet on
+    Add(Box<HookSays>),
+    /// Change a hook: what is given here, the rest as it was.
+    #[command(visible_alias = "edit")]
+    Change {
+        /// Its number in the list, or its identifier.
+        hook: String,
+        #[command(flatten)]
+        says: Box<HookSays>,
+    },
+    /// List this device's hooks, numbered, with what came of each last.
+    List,
+    /// Show what came of a hook lately.
+    Log {
+        /// Its number in the list, or its identifier.
+        hook: String,
+    },
+    /// Do what a hook does now, for something it could have waited for.
+    Try {
+        /// Its number in the list, or its identifier.
+        hook: String,
+    },
+    /// Turn a hook on again, for what happens from now on.
+    On {
+        /// Its number in the list, or its identifier.
+        hook: String,
+    },
+    /// Turn a hook off, and keep it.
+    Off {
+        /// Its number in the list, or its identifier.
+        hook: String,
+    },
+    /// Delete a hook.
+    #[command(visible_alias = "delete")]
+    Rm {
+        /// Its number in the list, or its identifier.
+        hook: String,
+        /// Skip the confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// A hook, as it is typed.
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("does").args(["notify", "post", "shortcut", "operation", "program"])))]
+pub(crate) struct HookSays {
+    /// What it waits for.
+    #[arg(long, value_name = "EVENT", value_parser = lumenna_core::hooks::Event::ALL.map(lumenna_core::hooks::Event::as_str))]
+    when: Option<String>,
+    /// How long before its block, for block-upcoming, such as 10m.
+    #[arg(long, value_name = "TIME")]
+    ahead: Option<String>,
+    /// Only tasks that match this filter, or blocks with these words in their title.
+    #[arg(long, value_name = "FILTER")]
+    only: Option<String>,
+    /// How late one that waits for a time may still be done, such as 5m.
+    #[arg(long, value_name = "TIME")]
+    late: Option<String>,
+    /// Show a notification that says this.
+    #[arg(long, value_name = "TEXT")]
+    notify: Option<String>,
+    /// Post what happened, as JSON, to this address.
+    #[arg(long, value_name = "ADDRESS")]
+    post: Option<String>,
+    /// Run a shortcut, on a Mac.
+    #[arg(long, value_name = "NAME")]
+    shortcut: Option<String>,
+    /// Do one of Lumenna's operations, as `lum assist --list` names them.
+    #[arg(long = "do", value_name = "OPERATION")]
+    operation: Option<String>,
+    /// What to give the operation, such as text='Follow up on {title}'.
+    #[arg(long, value_name = "NAME=VALUE", requires = "operation")]
+    with: Vec<String>,
+    /// Run this program, given these arguments, with no shell.
+    #[arg(last = true, value_name = "PROGRAM")]
+    program: Vec<String>,
+}
+
+impl HookSays {
+    /// The hook these make of `was`, or a new one.
+    fn hook(&self, was: Option<Hook>) -> Result<Hook> {
+        let mins = |text: &Option<String>| text.clone().map(lumenna_host::parse_minutes).transpose();
+        let event = match (&self.when, &was) {
+            (Some(when), _) => lumenna_core::hooks::Event::read(when).ok_or_else(|| CliError::Message(format!("there is no event called {when}")))?,
+            (None, Some(was)) => was.event,
+            (None, None) => return Err(CliError::Message("say what it waits for, such as --when task-completed".to_owned())),
+        };
+        let upcoming = event == lumenna_core::hooks::Event::BlockUpcoming;
+        if self.ahead.is_some() && !upcoming {
+            return Err(CliError::Message("--ahead is for block-upcoming".to_owned()));
+        }
+        let action = if let Some(text) = &self.notify {
+            HookAction::Notify { text: text.clone() }
+        } else if let Some(address) = &self.post {
+            HookAction::Web { address: address.clone() }
+        } else if let Some(name) = &self.shortcut {
+            HookAction::Shortcut { name: name.clone() }
+        } else if let Some(id) = &self.operation {
+            let read = |one: &String| {
+                let (name, text) = one.split_once('=').ok_or_else(|| CliError::Message(format!("'{one}' is not a name and a value, such as text=Report")))?;
+                Ok(lumenna_records::automation::AutomationGiven { name: name.trim().to_owned(), text: text.to_owned() })
+            };
+            HookAction::Operation { id: id.clone(), given: self.with.iter().map(read).collect::<Result<_>>()? }
+        } else if !self.program.is_empty() {
+            HookAction::Program { line: self.program.clone() }
+        } else if let Some(was) = &was {
+            was.action.clone()
+        } else {
+            return Err(CliError::Message("give one thing for it to do: --notify, --post, --shortcut, --do, or a program after --".to_owned()));
+        };
+        // A filter is no words of a title, nor the other way round.
+        let same = was.as_ref().filter(|was| was.event.kind() == event.kind());
+        Ok(Hook {
+            id: was.as_ref().map(|was| was.id.clone()).unwrap_or_default(),
+            event,
+            ahead_mins: mins(&self.ahead)?.or(was.as_ref().map(|was| was.ahead_mins).filter(|mins| upcoming && *mins > 0)).unwrap_or(if upcoming { 10 } else { 0 }),
+            only: self.only.clone().or(same.map(|was| was.only.clone())).unwrap_or_default(),
+            action,
+            late_mins: mins(&self.late)?.or(was.as_ref().map(|was| was.late_mins)).unwrap_or(lumenna_records::hooks::LATE_MINS),
+            on: true,
+        })
+    }
+}
+
+/// The hook `named` by its number in the list or its identifier.
+fn hook_named(profile: &Profile, named: &str) -> Result<lumenna_records::hooks::HookView> {
+    let mut hooks = profile.hooks()?.hooks;
+    let at = match named.parse::<usize>() {
+        Ok(number) => number.checked_sub(1).filter(|at| *at < hooks.len()),
+        Err(_) => hooks.iter().position(|hook| !named.is_empty() && hook.hook.id.starts_with(named)),
+    };
+    at.map(|at| hooks.swap_remove(at)).ok_or_else(|| CliError::Message(format!("there is no hook {named} on this device; `lum hook list` numbers them")))
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     /// Print a setting, or all of them.
     Get {
@@ -2100,6 +2249,39 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 Response::new(profile.take_away_account(&account.id)?)
             }
         },
+        Command::Hook(command) => {
+            profile.run_hooks_with(std::sync::Arc::new(lumenna_host::hooks::Computer));
+            match command {
+                HookCommand::Add(says) => Response::new(profile.save_hook(says.hook(None)?)?),
+                HookCommand::Change { hook, says } => {
+                    let was = hook_named(profile, hook)?.hook;
+                    Response::new(profile.save_hook(says.hook(Some(was))?)?)
+                }
+                HookCommand::List => {
+                    let mut list = profile.hooks()?;
+                    // Nothing has the right to: nothing runs them.
+                    if list.hooks.iter().any(|hook| hook.hook.on) && profile.take_hooks()?.is_some() {
+                        list.notices.push(lumenna_records::hooks::NOT_RUNNING.to_owned());
+                    }
+                    Response::new(list)
+                }
+                HookCommand::Log { hook } => {
+                    let line = |run: lumenna_records::hooks::HookRun| format!("{}, {}: {}", run.at, if run.done { "done" } else { "not done" }, run.said);
+                    let runs: Vec<String> = hook_named(profile, hook)?.runs.into_iter().map(line).collect();
+                    Response::unchanged(if runs.is_empty() { "nothing has set it off yet".to_owned() } else { runs.join("\n") })
+                }
+                HookCommand::Try { hook } => Response::new(profile.try_hook(&hook_named(profile, hook)?.hook.id)?),
+                HookCommand::On { hook } => Response::new(profile.turn_hook(&hook_named(profile, hook)?.hook.id, true)?),
+                HookCommand::Off { hook } => Response::new(profile.turn_hook(&hook_named(profile, hook)?.hook.id, false)?),
+                HookCommand::Rm { hook, yes } => {
+                    let hook = hook_named(profile, hook)?;
+                    if !confirmed(&hook.actions, ActionKind::Delete, *yes, false)? {
+                        return Ok(Response::unchanged("nothing was deleted"));
+                    }
+                    Response::new(profile.delete_hook(&hook.hook.id)?)
+                }
+            }
+        }
         Command::Device(DeviceCommand::List) => return network::list_devices(profile),
         Command::Device(DeviceCommand::Rename { device, name }) => {
             return network::rename_device(profile, device, name);
@@ -2384,6 +2566,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Settings(_)
         | Outcome::Timer(_)
         | Outcome::Choices(_)
+        | Outcome::Hooks(_)
         | Outcome::History(_)
         | Outcome::Replan(_)
         | Outcome::DayPlan(_)

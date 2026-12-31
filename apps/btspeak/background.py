@@ -6,9 +6,9 @@ One process, as Blazie asks of a background service, doing what the daemon and a
 desktop app do: it keeps the device in sync (`Device::keep_in_sync`), holding its endpoint, or
 waiting its turn while another process holds it, and serving the command surface at the
 profile's address while it holds it, so the app's Sync now runs its round here; it gives the
-reminders as they come (`reminders.Giver`); and it takes the automatic backups when they are
-due. While the app runs, the app waits its turn for the endpoint and for the right to give
-reminders, which the core gives one process at a time.
+reminders as they come (`reminders.Giver`); it runs this device's hooks; and it takes the automatic backups when they are
+due. While the app runs, the app waits its turn for the endpoint, for the right to give
+reminders and for the hooks, which the core gives one process at a time.
 
 It runs as a systemd user service (`system/lumenna-background.service`, which `service.py`
 links in only when it is turned on from the app's Settings), and is turned off there, which
@@ -56,6 +56,8 @@ def keep_in_sync(device) -> None:
 def run(device, giver: reminders.Giver) -> None:
     """Gives reminders and takes the backups until stopped, keeping the device in sync."""
     keep_in_sync(device)
+    device.run_hooks_with(core.HookHands())
+    device.start_hooks()
     backed_up = None
     try:
         while True:
@@ -73,6 +75,7 @@ def run(device, giver: reminders.Giver) -> None:
             time.sleep(giver.pause())
     finally:
         giver.let_go()
+        device.stop_hooks()
         device.stop_syncing()
 
 

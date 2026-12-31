@@ -510,6 +510,29 @@ identifier of its own."
     (should (derived-mode-p 'lumenna-settings-mode))
     (lumenna-test--goto "Erase Everything Deleted")))
 
+(ert-deftest lumenna-a-hook-set-up-in-settings-shows-what-it-says-and-functions-hear-what-happens ()
+  (lumenna-test--with-store
+    (let (said heard)
+      (let ((lumenna-announce-function (lambda (announcement _notices) (push announcement said)))
+            (lumenna-happened-functions (list (lambda (_) (error "One of the person's"))
+                                              (lambda (event) (push event heard)))))
+        (lumenna-settings)
+        (lumenna-test--goto "Add a Hook")
+        ;; When, only which, what it does, what it says.
+        (lumenna-test--answering ("A task is added" "" "Show a notification" "New: {title}")
+          (lumenna-activate))
+        (lumenna-test--goto "When a task is added, show “New: {title}”.")
+        (lumenna--tick)
+        (should (equal lumenna--following '(t 10)))
+        (lumenna-call "task.add" :text "Report")
+        (with-timeout (20 (ert-fail (list "not heard of" said heard)))
+          (while (not (and heard (member "New: Report" said))) (accept-process-output nil 0.1)))
+        (let ((event (car heard)))
+          (should (equal (plist-get event :event) "task-added"))
+          (should (equal (plist-get (plist-get event :task) :title) "Report"))
+          (should (equal (plist-get (plist-get event :facts) :title) "Report")))
+        (should (= (length heard) 1))))))
+
 (ert-deftest lumenna-settings-say-what-this-device-signs-in-with-and-import-with-a-token-asked-for ()
   (lumenna-test--with-store
     (lumenna-settings)

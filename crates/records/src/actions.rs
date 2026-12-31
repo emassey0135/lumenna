@@ -208,6 +208,14 @@ pub enum ActionKind {
     FollowBirthdays,
     /// Import what Apple's Reminders holds, which only its own devices hand over.
     ImportReminders,
+    /// Do what a hook does now, for something it could have waited for ([`crate::hooks`]).
+    Try,
+    /// Have a hook do what it does again.
+    TurnOn,
+    /// Leave a hook as it is, doing nothing.
+    TurnOff,
+    /// Choose a hook, to try, change or delete it.
+    ManageHooks,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -248,6 +256,8 @@ pub enum Subject {
     Account,
     /// A calendar followed, by identifier.
     Calendar,
+    /// A hook of this device's, by its identifier here.
+    Hook,
 }
 
 /// An action as a view offers it, in short: what it is called and does, and what it asks in
