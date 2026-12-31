@@ -411,6 +411,16 @@ class Session:
                     return Atspi.Text.get_text(label, 0, -1)
         return ""
 
+    def next_menu_item(self, seconds=3):
+        """Moves down a menu, giving the item come to once focus is there: a slow machine takes a
+        while to move it."""
+        was = self.menu_item()
+        self.press("Down", wait=0.2)
+        end = time.monotonic() + seconds
+        while self.menu_item() in ("", was) and time.monotonic() < end:
+            pump(0.1)
+        return self.menu_item()
+
     def find(self, role, name=None):
         """The first accessible with this role, and name if given, anywhere in the app."""
         return _find(self.app, lambda a: a.get_role_name() == role and (name is None or a.get_name() == name))

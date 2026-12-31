@@ -10,9 +10,9 @@ use lumenna_host::{Lumenna, NewBlock};
 use lumenna_records::automation::AutomationGiven;
 use lumenna_records::hooks::{Hook, HookAbilities, HookAction, HookApp, HookPrograms};
 
-/// Keeps what it is asked to do.
+/// Keeps what it is asked to do, and what is done meanwhile, once.
 #[derive(Default)]
-struct Asked(Mutex<Vec<String>>);
+struct Asked(Mutex<Vec<String>>, Mutex<Option<Box<dyn FnOnce() + Send>>>);
 
 impl Hands for Asked {
     fn abilities(&self) -> HookAbilities {
@@ -26,6 +26,9 @@ impl Hands for Asked {
     fn notify(&self, text: &str) -> Option<String> {
         self.0.lock().unwrap().push(text.to_owned());
         assert_ne!(text, "crash", "as a process that ends while it runs one");
+        if let Some(meanwhile) = self.1.lock().unwrap().take() {
+            meanwhile();
+        }
         None
     }
 
@@ -227,7 +230,8 @@ fn a_great_many_at_once_are_not_all_told() {
 #[test]
 fn a_hook_set_off_look_after_look_is_turned_off() {
     let mut device = Device::new();
-    device.says(Event::TaskAdded, "", "{title}");
+    device.hook(Event::TaskAdded, "", HookAction::App { package: "com.example.auto".to_owned(), name: "Auto".to_owned(), message: "MINE".to_owned() });
+    let showing = device.says(Event::TaskCompleted, "", "{title}");
     let mut said = Vec::new();
     for n in 0..40 {
         device.add(&format!("Task {n}x"));
@@ -238,6 +242,25 @@ fn a_hook_set_off_look_after_look_is_turned_off() {
     assert!(said.last().unwrap().starts_with("Turned off a hook: it ran again and again"), "{said:?}");
     assert_eq!(said.len(), 31);
     assert!(!device.lumenna.hooks().unwrap().hooks[0].hook.on);
+
+    for task in device.lumenna.list_tasks("").unwrap().rows {
+        device.lumenna.complete_task(&task.id).unwrap();
+        assert_eq!(device.look().len(), 1);
+    }
+    assert!(device.lumenna.hooks().unwrap().hooks.iter().any(|hook| hook.hook.id == showing && hook.hook.on), "a notification sets nothing off");
+}
+
+#[test]
+fn a_hook_turned_off_while_it_runs_does_nothing_for_the_rest_of_what_happened() {
+    let mut device = Device::new();
+    let id = device.says(Event::TaskAdded, "", "{title}");
+    device.add("Report");
+    device.add("Letter");
+    let lumenna = Arc::clone(&device.lumenna);
+    *device.asked.1.lock().unwrap() = Some(Box::new(move || {
+        lumenna.turn_hook(&id, false).unwrap();
+    }));
+    assert_eq!(device.look().len(), 1);
 }
 
 #[test]

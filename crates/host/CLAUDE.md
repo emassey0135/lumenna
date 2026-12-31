@@ -181,7 +181,8 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   erasure) starts afresh rather than tell of everything as new.
 - **A hook's own change is its own** (`since`): a hook in the chain that led to it is not set off by it. A
   program's change cannot be told from a person's, so one set off in look after look is turned off and says so
-  (`MOST_LOOKS`, counted in `Lumenna::lately` for a platform whose every look is its own).
+  (`MOST_LOOKS`, counted in `Lumenna::lately` for a platform whose every look is its own), but one that only
+  notifies, which changes nothing.
 - **`hook.list`, `hook.try {hook}` and `hook.follow {ahead, happened, notify}`** are RPC's: with `happened`,
   each thing that happens from then on is a `lumenna/happened` notification (a `Told`, as a program is given
   it), and with `notify`, what a hook shows is `lumenna/notify {text}` where the server is the client's own.

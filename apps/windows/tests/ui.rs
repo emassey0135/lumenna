@@ -1123,8 +1123,14 @@ fn print_asks_what_and_opens_windows_own_print_dialog_on_it() {
     assert!(asked.iter().any(|line| line.contains("Window 'Print'")), "{asked:#?}");
     app.post(&["enter"]);
     // The web view starts, lays the page out, and has Windows open its dialog, which is a window of
-    // neither the app's nor the test's.
-    let dialog = automation::wait(Duration::from_secs(60), || app.automation.window_titled(" - Print"));
+    // neither the app's nor the test's: "Microsoft Edge WebView2 - Print", or on Server only "Print",
+    // as the app's own question was, which is gone by then.
+    let dialog = automation::wait(Duration::from_secs(60), || {
+        if app.front().iter().any(|line| line.contains("Window 'Print'")) {
+            return None;
+        }
+        app.automation.window_titled(" - Print").or_else(|| app.automation.window_named("Print"))
+    });
     let dialog = dialog.unwrap_or_else(|| panic!("no print dialog: {:#?} {:#?}", app.automation.titles(), app.front()));
     assert!(automation::holds_web_view(app.window));
     // Closed, the web view is let go of, whose processes would stay as long as the app.

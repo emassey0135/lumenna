@@ -360,8 +360,7 @@ class TaskListTest(unittest.TestCase):
         self.session.press("Shift+F10")
         offered = [self.session.menu_item()]
         while offered[-1] != "Erase Permanently…" and len(offered) < 6:
-            self.session.press("Down", wait=0.2)
-            offered.append(self.session.menu_item())
+            offered.append(self.session.next_menu_item())
         self.assertEqual(offered, ["Restore", "Delete from Trash…", "Erase Permanently…"])
         self.session.press("Return")
         self.assertEqual(self.session.wait_for_alert(), "Erase Buy milk permanently?")

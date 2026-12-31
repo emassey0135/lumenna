@@ -94,6 +94,13 @@ final class LumennaUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Opens what the cell stands for, once it is there: a slow machine draws a tab's list after the tab.
+    private func open(_ text: String) {
+        let cell = cell(containing: text)
+        XCTAssertTrue(cell.waitForExistence(timeout: 15), "no row says \(text)")
+        cell.tap()
+    }
+
     /// A cell, scrolled to first: a list makes no cell for a row off the screen, which on a
     /// small phone at a large text size is most of them.
     private func reveal(_ text: String) -> XCUIElement {
@@ -113,6 +120,17 @@ final class LumennaUITests: XCTestCase {
     /// Shows a row's swipe actions, as VoiceOver lists them.
     private func reveal(actionsOf row: XCUIElement, leading: Bool = false) {
         if leading { row.swipeRight() } else { row.swipeLeft() }
+    }
+
+    /// Swipes `row` and presses `action`: again where the first swipe came while the list was still moving,
+    /// which on a slow machine shows nothing.
+    private func press(_ action: String, onSwiped row: XCUIElement) {
+        let button = app.buttons[action].firstMatch
+        for _ in 0..<3 {
+            reveal(actionsOf: row)
+            if button.waitForExistence(timeout: 3) { break }
+        }
+        button.tap()
     }
 
     /// Opens a row's long-press menu, which holds every one of its actions, and chooses one.
@@ -325,7 +343,7 @@ final class LumennaUITests: XCTestCase {
             tab("Upcoming")
         } else {
             tab("Browse")
-            cell(containing: "Upcoming").tap()
+            open("Upcoming")
         }
         let rows = app.buttons.matching(NSPredicate(format: "label == 'essay'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
@@ -345,7 +363,7 @@ final class LumennaUITests: XCTestCase {
 
     func testATasksProjectIsChosenFromTheProjects() throws {
         tab("Browse")
-        cell(containing: "Projects").tap()
+        open("Projects")
         app.buttons["New Project"].tap()
         answer("Work", with: "Add")
         XCTAssertTrue(cell(containing: "Work").waitForExistence(timeout: 5))
@@ -750,7 +768,7 @@ final class LumennaUITests: XCTestCase {
         setStart((hour: "11", minute: "00", period: "PM"))
         app.buttons["Break"].tap()
         let takes = app.switches["Takes tasks"]
-        if !takes.isHittable { app.swipeUp() }
+        if !(takes.waitForExistence(timeout: 5) && takes.isHittable) { app.swipeUp() }
         // Still for a moment first: a tap while the form still glides after the swipe only
         // stops it, and on a runner the break was saved taking no tasks.
         // Up to six seconds: on a slow runner the glide outlasted three, and the tap, landing
@@ -776,8 +794,7 @@ final class LumennaUITests: XCTestCase {
 
         let block = app.cells.containing(NSPredicate(format: "value CONTAINS 'takes tasks'")).firstMatch
         XCTAssertTrue(block.waitForExistence(timeout: 5), "the details say what differs from the kind")
-        reveal(actionsOf: block)
-        app.buttons["Assign a Task"].tap()
+        press("Assign a Task", onSwiped: block)
         app.row("read the paper").tap()
         XCTAssertTrue(app.alerts["Planned Length"].waitForExistence(timeout: 5))
         press(alertButton: "Save")
@@ -796,13 +813,11 @@ final class LumennaUITests: XCTestCase {
         }
 
         // A block with sittings under it folds, so they can be skipped past.
-        reveal(actionsOf: block)
-        app.buttons["Collapse"].tap()
+        press("Collapse", onSwiped: block)
         XCTAssertTrue(sitting.waitForNonExistence(timeout: 5), "collapsing hides the sittings")
         let collapsed = app.cells.containing(NSPredicate(format: "value CONTAINS 'collapsed'")).firstMatch
         XCTAssertTrue(collapsed.waitForExistence(timeout: 5), "the block says it is collapsed")
-        reveal(actionsOf: collapsed)
-        app.buttons["Expand"].tap()
+        press("Expand", onSwiped: collapsed)
         XCTAssertTrue(sitting.waitForExistence(timeout: 5), "expanding shows them again")
     }
 
@@ -820,16 +835,14 @@ final class LumennaUITests: XCTestCase {
 
         let block = cell(containing: "Writing")
         XCTAssertTrue(block.waitForExistence(timeout: 5))
-        reveal(actionsOf: block)
-        app.buttons["Assign a Task"].tap()
+        press("Assign a Task", onSwiped: block)
         app.row("write the chapter").tap()
         XCTAssertTrue(app.alerts["Planned Length"].waitForExistence(timeout: 5), "asks how long, and can be left empty")
         press(alertButton: "Save")
 
         let sitting = app.row("write the chapter")
         XCTAssertTrue(sitting.waitForExistence(timeout: 5))
-        reveal(actionsOf: sitting)
-        app.buttons["Start Timer"].tap()
+        press("Start Timer", onSwiped: sitting)
         XCTAssertTrue(
             app.cells.containing(NSPredicate(format: "value CONTAINS 'in progress'")).firstMatch
                 .waitForExistence(timeout: 5)
@@ -840,13 +853,13 @@ final class LumennaUITests: XCTestCase {
 
     func testAProjectHoldsTheTasksAddedInIt() throws {
         tab("Browse")
-        cell(containing: "Projects").tap()
+        open("Projects")
         app.buttons["New Project"].tap()
         answer("Work", with: "Add")
         XCTAssertTrue(cell(containing: "Work").waitForExistence(timeout: 5))
         try audit()
 
-        cell(containing: "Work").tap()
+        open("Work")
         app.buttons["New Task"].tap()
         let field = app.textViews["Task"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -865,13 +878,13 @@ final class LumennaUITests: XCTestCase {
 
     func testLabelsAndSavedFiltersCanBeMade() throws {
         tab("Browse")
-        cell(containing: "Labels").tap()
+        open("Labels")
         app.buttons["New Label"].tap()
         answer("calls", with: "Add")
         XCTAssertTrue(cell(containing: "calls").waitForExistence(timeout: 5))
         goBack()
 
-        cell(containing: "Saved Filters").tap()
+        open("Saved Filters")
         app.buttons["New Saved Filter"].tap()
         answer("Urgent", with: "Next")
         // The query is in the filter language, so it is asked in a sheet that completes it.
@@ -897,11 +910,10 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(task.waitForNonExistence(timeout: 5))
 
         tab("Browse")
-        cell(containing: "Trash").tap()
+        open("Trash")
         let trashed = row("throw me away")
         XCTAssertTrue(trashed.waitForExistence(timeout: 5))
-        reveal(actionsOf: trashed)
-        app.buttons["Restore"].tap()
+        press("Restore", onSwiped: trashed)
         XCTAssertTrue(trashed.waitForNonExistence(timeout: 5))
 
         tab("Tasks")
@@ -982,7 +994,7 @@ final class LumennaUITests: XCTestCase {
         goBack()
 
         tab("Browse")
-        cell(containing: "Trash").tap()
+        open("Trash")
         XCTAssertTrue(app.navigationBars["Trash"].waitForExistence(timeout: 5))
         settle()
         XCTAssertFalse(row("the secret").exists, "erased, so not in the trash")
@@ -1109,7 +1121,7 @@ final class LumennaUITests: XCTestCase {
             throw XCTSkip("no device is waiting to pair")
         }
         tab("Settings")
-        cell(containing: "Devices and Sync").tap()
+        open("Devices and Sync")
         app.buttons["Pair a Device"].tap()
         let entry = app.field("Code from the other device")
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -1212,8 +1224,7 @@ final class LumennaUITests: XCTestCase {
         let cancelled = app.cells.containing(NSPredicate(format: "value == 'cancelled for this day'")).firstMatch
         XCTAssertTrue(cancelled.waitForExistence(timeout: 5))
         try audit()
-        reveal(actionsOf: cancelled)
-        app.buttons["Restore This Day"].tap()
+        press("Restore This Day", onSwiped: cancelled)
         XCTAssertTrue(cancelled.waitForNonExistence(timeout: 5))
         XCTAssertTrue(cell(containing: "Run").exists)
     }
@@ -1243,8 +1254,7 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(own.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(cell(containing: "5 minutes before it starts").exists, "its own replaces the default")
         // Its time is changed over its own words, and the list stays.
-        reveal(actionsOf: own)
-        app.buttons["Change Time"].tap()
+        press("Change Time", onSwiped: own)
         let time = app.alerts.textFields.firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 5), "asked over the list")
         XCTAssertEqual(time.value as? String, "10m after end", "from what it is set for")
@@ -1253,8 +1263,7 @@ final class LumennaUITests: XCTestCase {
         press(alertButton: "Save")
         let changed = cell(containing: "When it ends")
         XCTAssertTrue(changed.waitForExistence(timeout: 5), app.debugDescription)
-        reveal(actionsOf: changed)
-        app.buttons["Remove Reminder"].tap()
+        press("Remove Reminder", onSwiped: changed)
         XCTAssertTrue(cell(containing: "5 minutes before it starts").waitForExistence(timeout: 5), "the default again")
     }
 
@@ -1270,7 +1279,7 @@ final class LumennaUITests: XCTestCase {
         // Every day, so it is on today whatever day the test runs.
         addBlock("Standup", repeating: "every day")
         tab("Browse")
-        cell(containing: "Blocks").tap()
+        open("Blocks")
         let standup = row("Standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 5))
         XCTAssertTrue((standup.value as? String)?.contains("every day") == true, "\(standup.value ?? "")")
@@ -1279,8 +1288,7 @@ final class LumennaUITests: XCTestCase {
         XCTAssertEqual(app.field("Repeats").scrolledTo(in: app).value as? String, "every day")
         // The sheet's close button: "Cancel" on iPhone, an X called "Close" on iPad.
         app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch.tap()
-        reveal(actionsOf: standup)
-        app.buttons["Delete Block"].tap()
+        press("Delete Block", onSwiped: standup)
         press(alertButton: "Delete Block")
         XCTAssertTrue(standup.waitForNonExistence(timeout: 5))
     }
@@ -1310,7 +1318,7 @@ final class LumennaUITests: XCTestCase {
 
     func testUndoIsOfferedOnBrowseScreensToo() throws {
         tab("Browse")
-        cell(containing: "Projects").tap()
+        open("Projects")
         app.buttons["New Project"].tap()
         answer("Work", with: "Add")
         let work = app.row("Work")

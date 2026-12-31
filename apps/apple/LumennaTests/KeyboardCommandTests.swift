@@ -102,7 +102,10 @@ final class KeyboardCommandTests: XCTestCase {
         // The buttons over its rows, and the rest in its menu.
         let weeks = try XCTUnwrap(front(root))
         XCTAssertEqual(core.app.view.screenActions.filter(ScreenActionBar.moves).map(\.title), ["Previous Month", "Next Month", "Go to Day", "This Month"])
-        let menu = try XCTUnwrap(weeks.navigationItem.rightBarButtonItems?.first?.menu)
+        // Before iOS 26 the item says them by group alone once SwiftUI has had it.
+        let bar = weeks.navigationItem
+        let items = bar.rightBarButtonItems ?? bar.trailingItemGroups.flatMap(\.barButtonItems)
+        let menu = try XCTUnwrap(items.compactMap(\.menu).first)
         XCTAssertEqual(menu.children.map(\.title), ["Week", "Month", "Quarter", "Year", "Print"])
     }
 

@@ -438,6 +438,10 @@ impl Lumenna {
                     if *count > MOST_AT_ONCE {
                         continue;
                     }
+                    // Turned off, changed or deleted while another ran, it does nothing more as it was.
+                    if !self.stands(hook)? {
+                        continue;
+                    }
                     match self.run(hook, &happened, (&before, &after), now) {
                         Ok(said) => self.log(hook, true, &said)?,
                         Err(why) => self.log(hook, false, why.message())?,
@@ -459,6 +463,10 @@ impl Lumenna {
             let Some(count) = counts.get(hook.id.as_str()) else { continue };
             if *count > MOST_AT_ONCE {
                 self.log(hook, false, &format!("there were {} more at once", count - MOST_AT_ONCE))?;
+            }
+            // A notification changes nothing, so it cannot set itself off however often it is shown.
+            if matches!(hook.action, HookAction::Notify { .. }) {
+                continue;
             }
             let looping = {
                 let mut lately = self.lately.lock().unwrap_or_else(PoisonError::into_inner);
@@ -598,6 +606,12 @@ impl Lumenna {
             }
         }
         Ok(())
+    }
+
+    /// Whether `hook` is still on, and as it was read.
+    fn stands(&self, hook: &Hook) -> Result<bool> {
+        let kept = self.store().local_value(&format!("{HOOK}{}", hook.id))?;
+        Ok(kept.is_some_and(|kept| serde_json::from_slice::<Hook>(&kept).is_ok_and(|kept| kept == *hook)))
     }
 
     /// Keeps what came of `hook`, the newest first.
