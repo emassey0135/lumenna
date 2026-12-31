@@ -2,21 +2,16 @@
 //! binary, since the assistant's operations take the clock as it is, and this one sets its
 //! zone so that the clock reads midday: in the last minutes of a day nothing would start.
 
+#[path = "shared/midday.rs"]
+mod midday;
+
 use lumenna_host::Lumenna;
 use lumenna_records::assistant::Assisted;
-
-/// A zone, as POSIX writes it, where the clock now reads between noon and one.
-fn midday() -> String {
-    let hour = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 3600 % 24;
-    let ahead = (12 - hour as i64 + 36) % 24 - 12;
-    // A POSIX zone counts west of Greenwich as positive.
-    format!("LUM{}", -ahead)
-}
 
 #[test]
 fn an_assistant_reads_the_timer_presses_it_and_pauses_and_stops_it_without_naming_a_sitting() {
     // SAFETY: the binary's only test, setting the zone before anything reads it or the clock.
-    unsafe { std::env::set_var("TZ", midday()) };
+    unsafe { std::env::set_var("TZ", midday::zone()) };
     let directory = tempfile::tempdir().unwrap();
     let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
     let refused = lumenna.assist("stop_timer", Vec::new()).unwrap_err();
