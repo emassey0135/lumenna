@@ -76,6 +76,9 @@ class Core private constructor(
 
     @Volatile
     private var firstOpen = false
+
+    /** Its window is gone for Android to make again: the screen is that one's still. */
+    private var firstKept = false
     private val inFront = mutableSetOf<Core>()
 
     /** Whether a window of the app is in front, where the person can be asked something. From any thread. */
@@ -97,11 +100,15 @@ class Core private constructor(
      */
     fun window(place: String? = null, again: String? = null): Core {
         beside.firstOrNull { it.window == again }?.let { return it }
+        if (firstKept && again == window) {
+            firstKept = false
+            return this
+        }
         if (!firstOpen) {
             firstOpen = true
             opensOn = place
             // Another window's question or line may still be open there, which are not this one's.
-            if (appOpened && again != window) app.startOver()
+            if (appOpened) app.startOver()
             return this
         }
         return Core(directory, platform, apps, hooks, this).also {
@@ -117,7 +124,8 @@ class Core private constructor(
     fun windowClosed(again: Boolean = false) {
         stopSyncing()
         if (first == null) {
-            firstOpen = false
+            firstOpen = again
+            firstKept = again
         } else if (!again) {
             first.beside -= this
             if (appOpened) app.close()

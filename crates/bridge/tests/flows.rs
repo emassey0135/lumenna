@@ -2008,7 +2008,30 @@ fn a_pairing_whose_screen_goes_or_opens_again_is_given_up_and_no_longer_heard() 
     pair(&mut app, PairEvent::Wait);
     app.network();
     app.send(Event::CloseScreen(0));
-    assert!(app.network().iter().any(|(_, asked)| *asked == NetworkRequest::CancelPairing), "and with its screen");
+    let left = app.network();
+    assert!(left.iter().any(|(_, asked)| *asked == NetworkRequest::CancelPairing), "and with its screen");
+}
+
+#[test]
+fn what_the_first_window_asked_for_before_it_closed_never_reaches_the_next() {
+    use lumenna_app::PairEvent;
+    let mut app = App::new();
+    let waits = |app: &mut App| {
+        app.send(Event::Devices(lumenna_app::DevicesEvent::Show));
+        pair(app, PairEvent::Open("Test phone".to_owned()));
+        app.network();
+        pair(app, PairEvent::Wait);
+        app.network()[0].0
+    };
+    let left = waits(&mut app);
+    app.send(Event::CloseScreen(0));
+    app.network();
+    let now = waits(&mut app);
+    let asked = |number| NetworkAnswer::Words { number, words: vec!["apple".to_owned(), "river".to_owned(), "stone".to_owned()] };
+    app.answer_network(left, asked(1));
+    assert!(app.view().devices.unwrap().pairing.unwrap().words.is_none(), "another window's words");
+    app.answer_network(now, asked(2));
+    assert!(app.view().devices.unwrap().pairing.unwrap().words.is_some());
 }
 
 #[test]

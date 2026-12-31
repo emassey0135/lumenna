@@ -111,18 +111,20 @@ impl lumenna_ffi::Hands for Hooks {
 
     fn notify(&self, text: &str) -> Option<String> {
         let (text, window) = (text.to_owned(), self.0);
+        use std::sync::mpsc::RecvTimeoutError;
         let (answer, answered) = std::sync::mpsc::channel();
         // Posted and not sent: Windows' notifications are another process's, which nothing handling a
         // message sent from another thread may call.
         let then: Then = Box::new(move |app: &App| {
-            let _ = answer.send(app.toasts.as_ref().map(|toasts| toasts.hook(&text, window)));
+            let _ = answer.send(app.toasts.as_ref().filter(|toasts| toasts.allowed()).map(|toasts| toasts.hook(&text, window)));
         });
         window.send(WM_THEN, then);
         match answered.recv_timeout(std::time::Duration::from_secs(5)) {
             // Not answered yet, it is given once the window gets to it.
-            Ok(Some(Ok(()))) | Err(_) => None,
+            Ok(Some(Ok(()))) | Err(RecvTimeoutError::Timeout) => None,
             Ok(Some(Err(error))) => Some(error.message()),
-            Ok(None) => Some(super::words().hooks.notifications_off.clone()),
+            // None may be shown, or the window went before it could be.
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => Some(super::words().hooks.notifications_off.clone()),
         }
     }
 }

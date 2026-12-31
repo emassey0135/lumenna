@@ -162,6 +162,7 @@ class WindowsTest {
         rule.runOnIdle { first.app.send(ShellEvent.Key("go-to-day")) }
         rule.waitUntil(5_000) { first.app.view.value?.asking != null }
         rule.runOnIdle { first.windowClosed(again = true) }
+        assertNotSame("kept for the window made again", first, rule.runOnIdle { first.window() })
         assertFalse(rule.runOnIdle { first.window(again = first.window) }.app.view.value!!.asking == null)
         rule.runOnIdle { first.windowClosed() }
         assertNull("another window's question is not this one's", rule.runOnIdle { first.window() }.app.view.value!!.asking)

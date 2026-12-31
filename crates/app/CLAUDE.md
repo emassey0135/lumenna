@@ -20,14 +20,14 @@ contract with every shell; this is how the app keeps it.
 - **The app is screens** (`Model::screens`, each a `Screen`): a window, an Emacs buffer, a tab,
   each with its own place, row in hand, folding, filter, question open, forms and landing. An
   event goes to one (`Event::On(screen, event)`; screen 0 without one), and what it asks for
-  comes back to it (`map_event`), as what it says is said there (`Announce::screen`,
+  comes back to it (`map_event`, `Event::Back`), as what it says is said there (`Announce::screen`,
   `bridge::shell_on`). What the device holds alike — the store, the clock and capitals, what the
   shell keeps running in the background, the moment proposals are made against, reminders due,
   syncing — every screen holds a copy of, given to the others after each turn
   (`Screen::share`); the store, the clock and the capitals arriving are taken in by every
   screen. A screen opens with the person's first event on it, over the store as another holds
   it, and `CloseScreen` closes it: an answer that comes back for it afterwards goes nowhere. The
-  first is only put back to how a new one opens (`Model::close`). The
+  first is only put back to how a new one opens (`Model::close`), and what it had asked for itself is dropped alike (`Screen::closings`). The
   view is every screen's (`Views`); a shell draws its own (`Views::screen`). Through
   `lumenna-ffi` a shell addresses a screen with `App::send_on`, `view_on`, `lines_on` and
   `close_screen`, and each `Turn` names its screen: one per screen with a view it has not drawn

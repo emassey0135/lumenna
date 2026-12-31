@@ -14,7 +14,7 @@ use lumenna_app::Due;
 use lumenna_records::reminders::{DueReminder, ReminderFiring};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
-use windows::UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier};
+use windows::UI::Notifications::{NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::{HSTRING, IInspectable, Interface};
 
@@ -156,6 +156,12 @@ impl Toasts {
         self.show(&xml, format!("{:016x}", hasher.finish()), Vec::new(), move |_| {
             window.send(WM_REMINDER, Answered::Summary);
         })
+    }
+
+    /// Whether Windows shows them: showing one while they are turned off succeeds all the same. Windows may
+    /// not know an app that has shown none yet, which is not to say it may not.
+    pub fn allowed(&self) -> bool {
+        self.notifier.Setting().map_or(true, |setting| setting == NotificationSetting::Enabled)
     }
 
     /// The firings of the toasts shown, for the core to say which are dealt with

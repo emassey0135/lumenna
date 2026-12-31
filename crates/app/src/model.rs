@@ -58,6 +58,7 @@ impl Model {
                 landing: was.landing,
                 went: was.went,
                 refusals: was.refusals,
+                closings: was.closings + 1,
                 ..Screen::default()
             };
             screen.share(&was);
@@ -202,6 +203,9 @@ pub struct Screen {
     pub acting: Option<crate::held::Side>,
     /// Whether this screen watches the store already: Start is taken once.
     pub watching: bool,
+    /// How many times the first screen has been closed: what it asked for before then is not for whoever
+    /// has it now (`Event::Back`).
+    pub closings: u64,
     /// What the shell can do that settings depend on (`Event::Abilities`). The device's.
     pub abilities: crate::settings::Abilities,
     /// Whether Home is shown (`Event::Home`), over the place left: until a place is opened.

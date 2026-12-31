@@ -805,7 +805,7 @@ final class LumennaMacUITests: XCTestCase {
         row.click()
         app.typeKey(.space, modifierFlags: [])
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "done there")
-        app.typeKey("3", modifierFlags: .command)
+        app.typeKey("2", modifierFlags: .command)
         XCTAssertTrue(window(showing: "Tasks").waitForExistence(timeout: 5), "a command goes to the one in front")
         XCTAssertTrue(window(showing: "The Day").exists, "and to it alone")
         app.typeKey("w", modifierFlags: .command)

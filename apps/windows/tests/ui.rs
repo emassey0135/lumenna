@@ -590,7 +590,8 @@ fn a_project_renamed_from_the_sidebar_is_shown_under_its_new_name_its_row_still_
     });
     app.reach("Garden");
     app.post(&["f2"]);
-    assert!(app.front().iter().any(|l| l.contains("Edit") && l.contains("FOCUSED")), "F2 asks for the name: {:#?}", app.front());
+    let asked = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Edit") && l.contains("FOCUSED")).then_some(()));
+    assert!(asked.is_some(), "F2 asks for the name: {:#?}", app.front());
     app.post(&["text:Allotment", "enter"]);
     let renamed = automation::wait(Duration::from_secs(5), || app.focus().contains("TreeItem 'Allotment").then_some(()));
     assert!(renamed.is_some(), "the sidebar's row in hand follows the rename: {}", app.focus());

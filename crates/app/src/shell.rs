@@ -239,6 +239,7 @@ impl TryFrom<Event> for ShellEvent {
             // Start is the app's own too, sent once as it is made: a second would watch twice.
             Event::Start
             | Event::On(..)
+            | Event::Back(..)
             | Event::CloseScreen(_)
             | Event::SyncStarted(_)
             | Event::Synced(_)

@@ -190,9 +190,11 @@ pub enum DayMove {
 /// What happens: what the person does, and what the host answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    /// An event on a screen other than the first, or the answer to what one asked. An event
-    /// without one is screen 0's.
+    /// An event on a screen other than the first. An event without one is screen 0's.
     On(ScreenId, Box<Event>),
+    /// What a screen asked for comes back to it, with how many times it had been closed when it asked
+    /// (`Screen::closings`): the first is closed and is there still, for another window.
+    Back(ScreenId, u64, Box<Event>),
     /// The screen is closed: a window shut, a buffer killed. What it had asked for that comes
     /// back afterwards is dropped. The first, the app's own, stays with nothing open on it, for the
     /// next window that draws it.
@@ -451,7 +453,7 @@ impl Event {
     /// The screen it is for, and the event itself.
     fn addressed(self) -> (ScreenId, Event) {
         match self {
-            Event::On(screen, event) => (screen, event.addressed().1),
+            Event::On(screen, event) | Event::Back(screen, _, event) => (screen, event.addressed().1),
             event => (0, event),
         }
     }
@@ -463,6 +465,16 @@ impl Event {
             self,
             Event::Arrived(_) | Event::Clock(_) | Event::ClockSetting(_) | Event::Capitals(_) | Event::Checkboxes(_) | Event::PairingAs { .. } | Event::PlanFrom(_) | Event::Abilities(_)
         )
+    }
+
+    /// Whether it answers what one screen asked for itself, rather than for the device: a sync, a reminder
+    /// found or the setting to go on in the background is for whichever window there is.
+    fn is_its_screens(&self) -> bool {
+        match self {
+            Event::Answered(answer) => !matches!(answer, HostAnswer::Found(..)),
+            Event::Wrote(..) | Event::Browse { .. } | Event::Pairing(..) => true,
+            _ => false,
+        }
     }
 
     /// Whether the person did it, rather than the store, the network or the shell's own clock.
@@ -548,6 +560,7 @@ impl App for Lumenna {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
+        let closings = if let Event::Back(_, closings, _) = &event { Some(*closings) } else { None };
         let (screen, event) = event.addressed();
         if event.is_everyones() {
             let screens: Vec<ScreenId> = model.screens.keys().copied().collect();
@@ -559,8 +572,10 @@ impl App for Lumenna {
         }
         // A screen opens with the person's first event on it; an answer for one closed since
         // goes nowhere.
-        if !model.screens.contains_key(&screen) && !event.is_the_persons() {
-            return Command::done();
+        match model.screens.get(&screen) {
+            None if !event.is_the_persons() => return Command::done(),
+            Some(open) if closings.is_some_and(|then| then != open.closings) && event.is_its_screens() => return Command::done(),
+            _ => {}
         }
         self.on(screen, event, model)
     }
@@ -880,10 +895,12 @@ impl Lumenna {
     /// `event` on screen `id`: what it asks for comes back to the same screen, and what it
     /// says is that screen's to say. What the device holds alike goes to every other screen.
     fn on(&self, id: ScreenId, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        let command = self.turn(event, model.screen(id));
+        let screen = model.screen(id);
+        let closings = screen.closings;
+        let command = self.turn(event, screen);
         model.share(id);
         command
-            .map_event(move |event| Event::On(id, Box::new(event)))
+            .map_event(move |event| Event::Back(id, closings, Box::new(event)))
             .map_effect(move |effect| effect.said_on(id))
     }
 
@@ -963,7 +980,7 @@ impl Lumenna {
     fn dispatch(&self, event: Event, model: &mut Screen) -> Command<Effect, Event> {
         match event {
             // Taken apart before a screen's turn.
-            Event::On(..) | Event::CloseScreen(_) => Command::done(),
+            Event::On(..) | Event::Back(..) | Event::CloseScreen(_) => Command::done(),
             // Once: a second would watch the store twice.
             Event::Start if model.watching => Command::done(),
             Event::Start => {

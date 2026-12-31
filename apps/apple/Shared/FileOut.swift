@@ -82,9 +82,9 @@ enum FileOut {
         if let window = window(model) { panel.beginSheetModal(for: window, completionHandler: save) } else { panel.begin(completionHandler: save) }
     }
     #else
-    /// What is in front, to put a sheet over.
-    fileprivate static var front: UIViewController? {
-        let scene = UIWindowScene.asking
+    /// What is in front in the window `model` draws, to put a sheet over.
+    fileprivate static func front(_ model: AppModel) -> UIViewController? {
+        let scene = model.scene ?? .asking
         var front = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
         while let next = front?.presentedViewController, !next.isBeingDismissed { front = next }
         return front
@@ -94,7 +94,7 @@ enum FileOut {
     fileprivate static func middle(_ view: UIView) -> CGRect { CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
 
     private static func share(_ url: URL, from model: AppModel) {
-        guard let front, let view = front.view else { return }
+        guard let front = front(model), let view = front.view else { return }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         sheet.popoverPresentationController?.sourceView = view
@@ -106,7 +106,7 @@ enum FileOut {
     /// Into Files, or wherever else a provider offers. What it was made from is the system's to clear.
     private static func keep(_ file: LumennaApp.SaveFile, from model: AppModel) {
         guard let url = written(file, from: model) else { return }
-        front?.present(UIDocumentPickerViewController(forExporting: [url]), animated: true)
+        front(model)?.present(UIDocumentPickerViewController(forExporting: [url]), animated: true)
     }
     #endif
 }
@@ -154,7 +154,7 @@ private final class Printing: NSObject, WKNavigationDelegate {
         printing.printInfo = info
         printing.printFormatter = web.viewPrintFormatter()
         let done: UIPrintInteractionController.CompletionHandler = { [weak self] _, _, _ in self?.done() }
-        if UIDevice.current.userInterfaceIdiom == .pad, let view = FileOut.front?.view {
+        if UIDevice.current.userInterfaceIdiom == .pad, let view = FileOut.front(model)?.view {
             printing.present(from: FileOut.middle(view), in: view, animated: true, completionHandler: done)
         } else {
             printing.present(animated: true, completionHandler: done)
