@@ -10,6 +10,7 @@
 //! already.
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use jiff::Timestamp;
 use lumenna_core::external::calendar_id;
@@ -192,6 +193,9 @@ pub(super) struct Server {
     address: Url,
     user: String,
     password: String,
+    /// Whether it has answered over https, or its address says it does: no password goes there over http then,
+    /// wherever an answer says to ask next.
+    sealed: AtomicBool,
 }
 
 /// Why a question was not answered.
@@ -256,10 +260,12 @@ fn zone_of(text: &str) -> Option<String> {
 
 impl Server {
     pub(super) fn new(title: &str, address: &str, user: &str, password: &str) -> Result<Self> {
+        let address = server_address(address)?;
         Ok(Self {
             client: signin::client(Redirects::Refused)?,
             title: title.to_owned(),
-            address: server_address(address)?,
+            sealed: AtomicBool::new(address.scheme() == "https"),
+            address,
             user: user.to_owned(),
             password: password.to_owned(),
         })
@@ -275,21 +281,22 @@ impl Server {
         signin::unreached(&self.title)
     }
 
-    /// Whether the password may be sent to `url`, wherever the server says that is: never over http where the
-    /// person's own address for it is https, nor on from an answer that came over https (`from`).
-    fn may_go(&self, from: &Url, url: &Url) -> bool {
-        may_have_password(url) && (url.scheme() == "https" || (self.address.scheme() == "http" && from.scheme() == "http"))
+    /// Whether the password may be sent to `url`, wherever the server says that is: never over http once it
+    /// has gone to it over https (`sealed`).
+    fn may_go(sealed: bool, url: &Url) -> bool {
+        may_have_password(url) && (url.scheme() == "https" || !sealed)
     }
 
     /// Asks `at` with `method`, of itself or, at a depth of one, of what is in it too, and gives what is
     /// answered of each.
     async fn ask(&self, method: &str, at: &Url, depth: &str, body: &str) -> std::result::Result<Vec<About>, Not> {
         let mut at = at.clone();
-        let mut from = at.clone();
+        let mut sealed = self.sealed.load(Ordering::Relaxed);
         for _ in 0..=MOST_REDIRECTS {
-            if !self.may_go(&from, &at) {
+            if !Self::may_go(sealed, &at) {
                 return Err(Not::Answered(LumennaError::new(format!("{} keeps it where a password could be read on the way there", self.title))));
             }
+            sealed |= at.scheme() == "https";
             let method = Method::from_bytes(method.as_bytes()).map_err(|_| self.unreached())?;
             let request = self
                 .client
@@ -305,12 +312,13 @@ impl Server {
                 207 => {
                     let read = Element::read(&answer.body).filter(|read| read.name == "multistatus");
                     let read = read.ok_or_else(|| LumennaError::new(format!("{} answered with something Lumenna does not read. Try again.", self.title)))?;
+                    self.sealed.store(sealed, Ordering::Relaxed);
                     return Ok(abouts(&read, &at));
                 }
                 301 | 302 | 307 | 308 => {
                     let to = answer.headers.get("location").and_then(|to| to.to_str().ok());
                     let to = to.and_then(|to| at.join(to).ok()).ok_or(Not::There)?;
-                    from = std::mem::replace(&mut at, to);
+                    at = to;
                 }
                 401 => return Err(Not::Answered(self.wrong())),
                 429 | 500.. => return Err(Not::Answered(self.unreached())),
@@ -452,10 +460,10 @@ mod tests {
     #[test]
     fn one_sent_on_from_https_goes_to_no_http() {
         let [near, far] = ["http://nas.local/", "https://nas.local/"].map(|at| Url::parse(at).unwrap());
-        let typed = |at: &Url| Server::new("CalDAV", at.as_str(), "kim", "secret").unwrap();
-        assert!(typed(&near).may_go(&near, &near) && typed(&near).may_go(&near, &far));
-        assert!(!typed(&near).may_go(&far, &near), "a password that went sealed is not then sent in the open");
-        assert!(!typed(&far).may_go(&near, &near));
+        assert!(Server::may_go(false, &near) && Server::may_go(false, &far) && Server::may_go(true, &far));
+        assert!(!Server::may_go(true, &near), "a password that went sealed is not then sent in the open");
+        let sealed = |at: &Url| Server::new("CalDAV", at.as_str(), "kim", "secret").unwrap().sealed.into_inner();
+        assert!(sealed(&far) && !sealed(&near));
     }
 
     #[test]

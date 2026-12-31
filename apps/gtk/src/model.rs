@@ -41,8 +41,8 @@ impl Model {
         app.send(ShellEvent::PairingAs { called: crate::words().this_device.clone(), nearby: true });
         // A block's place opens in GNOME Maps, else in the browser.
         let kept = crate::device_data::DeviceData::new();
-        let contacts = kept.as_ref().is_some_and(crate::device_data::DeviceData::has_contacts);
-        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars: kept.is_some(), contacts, ..Abilities::default() }));
+        let (calendars, contacts) = kept.as_ref().map_or((false, false), |kept| (kept.has_calendars(), kept.has_contacts()));
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, ..Abilities::default() }));
         if let Some(kept) = kept {
             kept.follow(&device);
             device.read_apps_with(Arc::new(kept));

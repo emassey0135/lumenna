@@ -334,6 +334,12 @@ impl Lumenna {
         Ok(self.store().set_local_value(&format!("{STATE}{account}"), &text)?)
     }
 
+    /// Keeps `state` where what is kept is still what `was`, and says whether it was.
+    fn replace_feed_state(&self, account: &str, was: Option<&[u8]>, state: &State) -> Result<bool> {
+        let text = serde_json::to_vec(state).map_err(|error| LumennaError::new(error.to_string()))?;
+        Ok(self.store().replace_local_value(&format!("{STATE}{account}"), was, &text)?)
+    }
+
     /// The accounts of this device whose calendars it reads, each with what is known of it.
     fn feeds(&self) -> Result<Vec<Followed>> {
         let mut feeds = Vec::new();
@@ -581,7 +587,8 @@ impl Lumenna {
             if !feed.state.calendars.is_empty() && !feed.state.calendars.keys().any(followed) {
                 // One followed on another of the person's devices may be this account's too, which its
                 // server alone can say.
-                let asked = within(feed.state.tried, EVERY, now) || !keeps_calendars(&feed.account.service) || !self.has_strays(&snapshot)?;
+                let answered = within(feed.state.tried, EVERY, now) && feed.state.problem.is_none();
+                let asked = answered || !keeps_calendars(&feed.account.service) || !self.has_strays(&snapshot)?;
                 if asked {
                     // With all it has followed no more, it is let go of once undoing that is unlikely.
                     if feed.state.calendars.values().all(|known| known.left.is_some_and(|left| now.duration_since(left) >= KEPT)) {
@@ -619,9 +626,11 @@ impl Lumenna {
     /// If the store cannot be read or written.
     pub fn device_changed(&self) -> Result<()> {
         for Followed { account, kept, state } in self.feeds()?.into_iter().filter(|feed| is_here(&feed.account.service) && !feed.state.changed) {
-            let text = serde_json::to_vec(&State { changed: true, ..state }).map_err(|error| LumennaError::new(error.to_string()))?;
-            // One being read, or changed since, is said of again by the next change.
-            self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &text)?;
+            let (mut kept, mut state) = (kept, state);
+            // Tried again where a reading kept something of it meanwhile: another change may be long in coming.
+            while !state.changed && !self.replace_feed_state(&account.id, kept.as_deref(), &State { changed: true, ..state })? {
+                (kept, state) = self.feed_state(&account.id)?;
+            }
         }
         Ok(())
     }
@@ -633,8 +642,7 @@ impl Lumenna {
             return Ok(None);
         }
         (state.reading, state.changed) = (Some(now), false);
-        let reading = serde_json::to_vec(&state).map_err(|error| LumennaError::new(error.to_string()))?;
-        let first = self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &reading)?;
+        let first = self.replace_feed_state(&account.id, kept.as_deref(), &state)?;
         Ok(first.then_some((account, state)))
     }
 
@@ -677,9 +685,14 @@ impl Lumenna {
         }
         // Taken away while it was read, there is nothing to keep of it.
         if self.accounts()?.iter().any(|held| held.id == account.id) {
-            // What changed while it was read may not be in what was.
-            state.changed |= self.feed_state(&account.id)?.1.changed;
-            self.keep_feed_state(&account.id, &state)?;
+            loop {
+                // What changed while it was read may not be in what was, up to when this is kept.
+                let (kept, now) = self.feed_state(&account.id)?;
+                state.changed |= now.changed;
+                if self.replace_feed_state(&account.id, kept.as_deref(), &state)? {
+                    break;
+                }
+            }
         }
         read
     }
@@ -1623,6 +1636,14 @@ mod tests {
         lumenna.act(remove("Work"), Answer::Yes).unwrap();
         lumenna.update_calendars().await.unwrap();
         age(&lumenna, KEPT);
+        // Its server not answering says nothing of whose Club is.
+        server.has("propfind /home/", 500, "", "");
+        for _ in 0..2 {
+            lumenna.update_calendars().await.unwrap();
+            assert_eq!(lumenna.accounts().unwrap().len(), 1);
+        }
+        server.keeps(&[("/home/work/", "Work", "1"), ("/home/club/", "Club", "2")]);
+        age(&lumenna, AGAIN);
         server.holds("/home/club/", &["Chess", "Go"]);
         assert!(lumenna.update_calendars().await.unwrap());
         assert_eq!((lumenna.accounts().unwrap().len(), titles(&lumenna, "Club").len()), (1, 2));

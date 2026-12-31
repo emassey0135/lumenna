@@ -93,8 +93,8 @@ class DeviceTest(unittest.TestCase):
     def test_birthdays_come_from_the_contacts_here(self):
         book = Kept("AddressBook", 10, "system-address-book")
         cards = [
-            f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Kim Lee\r\nN:Lee;Kim\r\nBDAY:1990-{self.today:%m-%d}\r\nEND:VCARD\r\n",
-            f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Sam Poe\r\nN:Poe;Sam\r\nX-EVOLUTION-ANNIVERSARY:2015-{self.today:%m-%d}\r\nEND:VCARD\r\n",
+            f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Kim Lee\r\nN:Lee;Kim\r\nBDAY:1992-{self.today:%m-%d}\r\nEND:VCARD\r\n",
+            f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Sam Poe\r\nN:Poe;Sam\r\nX-EVOLUTION-ANNIVERSARY:2016-{self.today:%m-%d}\r\nEND:VCARD\r\n",
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Nobody\r\nN:Nobody\r\nEND:VCARD\r\n",
         ]
         made = book.call("CreateContacts", "(asu)", cards, 0)[0]

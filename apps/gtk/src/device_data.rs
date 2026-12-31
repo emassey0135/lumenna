@@ -27,9 +27,9 @@ const PATIENCE: i32 = 60_000;
 /// Evolution Data Server, over the session's bus.
 pub struct DeviceData {
     bus: gio::DBusConnection,
-    /// The names it answers to: its sources, its calendars, its address books.
+    /// The names it answers to: its sources, and its calendars and address books where it has each.
     sources: String,
-    calendars: String,
+    calendars: Option<String>,
     books: Option<String>,
     /// The calendars and address books open, by their source: the name and the path each answers at.
     open: Mutex<HashMap<String, (String, String)>>,
@@ -77,7 +77,13 @@ impl DeviceData {
             let begins = format!("{SERVICE}.{what}");
             names.iter().find(|name| name.strip_prefix(&begins).is_some_and(|version| version.parse::<u32>().is_ok())).cloned()
         };
-        Some(Self { sources: named("Sources")?, calendars: named("Calendar")?, books: named("AddressBook"), bus, open: Mutex::default() })
+        let kept = Self { sources: named("Sources")?, calendars: named("Calendar"), books: named("AddressBook"), bus, open: Mutex::default() };
+        (kept.has_calendars() || kept.has_contacts()).then_some(kept)
+    }
+
+    /// Whether it keeps calendars.
+    pub fn has_calendars(&self) -> bool {
+        self.calendars.is_some()
     }
 
     /// Whether it keeps contacts.
@@ -166,7 +172,7 @@ impl DeviceData {
             return Some(open.clone());
         }
         let bus = match kind {
-            Kind::Calendar => &self.calendars,
+            Kind::Calendar => self.calendars.as_ref()?,
             Kind::AddressBook => self.books.as_ref()?,
         };
         let name = kind.name();
@@ -230,6 +236,7 @@ impl DeviceApps for DeviceData {
             let icalendar = Some(self.icalendar(&source.uid)?);
             Some(DeviceCalendar { id: source.uid, name: source.name, account: source.account, colour: source.colour, events: Vec::new(), icalendar })
         };
+        self.calendars.as_ref()?;
         Some(self.sources(Kind::Calendar)?.into_iter().filter_map(calendar).collect())
     }
 

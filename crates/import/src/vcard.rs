@@ -36,7 +36,14 @@ pub fn read_contacts(text: &str) -> Vec<Contact> {
 /// The day `line` says: `1990-05-12`, `19900512`, or `--0512` where the year is not said. One with no day
 /// (`1990-05`), or in words, is none.
 fn yearly(line: &Line) -> Option<Yearly> {
+    // What a person wrote in words is no day, whatever figures are in it.
+    if line.param("VALUE").is_some_and(|kind| kind.eq_ignore_ascii_case("text")) {
+        return None;
+    }
     let said = line.value.trim().split(['T', 't', ' ']).next()?;
+    if !said.chars().all(|char| char.is_ascii_digit() || char == '-') {
+        return None;
+    }
     let digits: String = said.chars().filter(char::is_ascii_digit).collect();
     let (year, rest) = match (said.starts_with("--"), digits.len()) {
         (true, 4) => (None, digits.as_str()),
@@ -64,7 +71,7 @@ mod tests {
         for yearless in ["BDAY:--0229", "BDAY:--02-29", "BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29"] {
             assert_eq!(day(yearless), Some((None, 2, 29)), "{yearless}");
         }
-        for none in ["BDAY:1990", "BDAY:1990-05", "BDAY:---12", "BDAY;VALUE=text:circa 1800", "BDAY:1990-02-30", "BDAY:", "NOTE:x"] {
+        for none in ["BDAY:1990", "BDAY:1990-05", "BDAY:---12", "BDAY;VALUE=text:circa 1800", "BDAY;VALUE=text:1990-05-12", "BDAY:1990-05-12?", "BDAY:1990-02-30", "BDAY:", "NOTE:x"] {
             assert_eq!(day(none), None, "{none}");
         }
     }
