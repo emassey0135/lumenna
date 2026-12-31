@@ -594,7 +594,7 @@ impl Maker<'_> {
         let weeks = usize::try_from(weeks).unwrap_or(1);
         let (wide, tall) = (1.0 / 7.0, 1.0 / whole(weeks));
         let place = |date: Date| usize::try_from(first.until(date).map_or(0, |span| span.get_days())).map_or((0, 0), |at| (at / 7, at % 7));
-        let boxes = agenda
+        let boxes: Vec<DrawnBox> = agenda
             .iter()
             .map(|AgendaDay { date, blocks, tasks }| {
                 let (row, column) = place(*date);
@@ -638,14 +638,14 @@ impl Maker<'_> {
         } else {
             Vec::new()
         };
-        Drawing { lines: to_u32(weeks) * if month { 6 } else { 2 }, columns, marks, boxes, ..Drawing::default() }
+        Drawing { lines: to_u32(weeks) * if month { 6 } else { 2 }, open_at: on_today(&boxes), columns, marks, boxes, ..Drawing::default() }
     }
 
     /// A year's months, three to a row, each saying what its row does.
     fn year(&self, day: Date, rows: &Rows) -> Drawing {
         let days = Period::Year.days(day, self.snapshot.settings.week_start);
         let today = self.now.date();
-        let boxes = rows
+        let boxes: Vec<DrawnBox> = rows
             .rows
             .iter()
             .enumerate()
@@ -666,8 +666,13 @@ impl Maker<'_> {
                 }
             })
             .collect();
-        Drawing { lines: 4 * 3, boxes, ..Drawing::default() }
+        Drawing { lines: 4 * 3, open_at: on_today(&boxes), boxes, ..Drawing::default() }
     }
+}
+
+/// Where a grid opens: on the row today is in, else at its top.
+fn on_today(boxes: &[DrawnBox]) -> f32 {
+    boxes.iter().find(|drawn| drawn.today).map_or(0.0, |today| today.top)
 }
 
 #[cfg(test)]
@@ -820,6 +825,7 @@ mod tests {
         assert!(near(first.left, 3.0 / 7.0) && near(first.top, 0.0), "1 October is a Thursday");
         let today = month.boxes.iter().find(|b| b.today).unwrap();
         assert_eq!(today.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "2 more"]);
+        assert!(near(month.open_at, today.top) && today.top > 0.0, "it opens on today's week");
         let quarter = of(Period::Quarter, &snapshot);
         assert_eq!((quarter.boxes.len() % 7, quarter.boxes[0].faded, quarter.boxes[3].title.as_str()), (0, true, "1 Oct"));
         let keys: Vec<String> = crate::period::period(&snapshot, Period::Quarter, on, &now()).unwrap().rows.into_iter().map(|row| row.id).collect();

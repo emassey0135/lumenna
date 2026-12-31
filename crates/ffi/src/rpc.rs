@@ -139,13 +139,13 @@ impl AppSession for Session {
                 let width = cell(params, "width")?;
                 serde_json::to_value(drawing.map(|drawing| lumenna_app::sketch::sketch(&drawing, width))).map_err(|e| e.to_string())?
             }
-            // The block at a cell of that dragged to another of its rows, and whether it is moved there or
-            // made longer or shorter by it.
+            // A block dragged from one row of that to another, and whether it is moved there or made longer
+            // or shorter by it. It is named, since what is at a place may be another by now.
             "dragged" => {
                 let drawing = self.app.drawing_on(screen()?);
-                let at = (cell(params, "row")?, cell(params, "column")?);
-                let (width, to) = (cell(params, "width")?, cell(params, "to")?);
-                let dropped = drawing.and_then(|drawing| lumenna_app::sketch::dropped(&drawing, width, at, to));
+                let block = params.get("block").and_then(Value::as_str).ok_or("no block")?;
+                let (row, to) = (cell(params, "row")?, cell(params, "to")?);
+                let dropped = drawing.and_then(|drawing| lumenna_app::sketch::dropped(&drawing, block, row, to));
                 let sent = dropped.and_then(|(grip, moved)| Some(ShellEvent::MoveBlock { block: moved.block?, grip, start: moved.start, end: moved.end }));
                 let moves = sent.is_some();
                 if let Some(event) = sent {

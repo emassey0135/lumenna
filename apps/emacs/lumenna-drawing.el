@@ -84,7 +84,8 @@
             (key (plist-get part :key)))
         (when-let* ((face (lumenna-drawing--face part))) (put-text-property from to 'face face))
         (unless (string-empty-p key)
-          (add-text-properties from to (list 'lumenna-drawn key 'mouse-face 'highlight)))))))
+          (add-text-properties from to (list 'lumenna-drawn key 'mouse-face 'highlight)))
+        (when-let* ((block (plist-get part :block))) (put-text-property from to 'lumenna-block block))))))
 
 (defun lumenna-drawing--draw (drawn)
   "Draw DRAWN, the core's, in this buffer, moving its window only to another day."
@@ -204,7 +205,8 @@ A day of a week is marked by its title, not by everything on it."
     (if (not (and key (buffer-live-p source)))
         (lumenna--refusal :nothing_to_do)
       (pop-to-buffer source)
-      (when-let* ((found (lumenna--find key))) (goto-char found))
+      ;; It may have gone, or be folded away, since this was drawn.
+      (goto-char (or (lumenna--find key) (lumenna--refusal :nothing_to_do)))
       (lumenna-drawing--hold))))
 
 (defun lumenna-drawing-open (event)
@@ -230,12 +232,13 @@ Dragged by its last line, it is its end that moves."
   (let* ((from (event-start event)) (to (event-end event)) (window (posn-window from))
          (source lumenna-drawing--source))
     (when (and (eq window (posn-window to)) (posn-point from) (posn-point to) (buffer-live-p source))
-      (let ((at (lambda (posn) (save-excursion (goto-char (posn-point posn)) (cons (1- (line-number-at-pos)) (current-column))))))
-        (pcase-let ((`(,row . ,column) (funcall at from)) (`(,to . ,_) (funcall at to)))
-          (when (eq t (lumenna-call "app.dragged" :screen (buffer-local-value 'lumenna--screen source)
-                                    :width (1- (window-body-width window)) :row row :column column :to to))
-            ;; One that repeats asks which days, as its form does.
-            (with-current-buffer source (lumenna--follow))))))))
+      (with-selected-window window
+        (when-let* ((block (get-text-property (posn-point from) 'lumenna-block))
+                    ((eq t (lumenna-call "app.dragged" :screen (buffer-local-value 'lumenna--screen source) :block block
+                                         :row (1- (line-number-at-pos (posn-point from)))
+                                         :to (1- (line-number-at-pos (posn-point to)))))))
+          ;; One that repeats asks which days, as its form does.
+          (with-current-buffer source (lumenna--follow)))))))
 
 (defun lumenna-drawing--hide ()
   "Put the drawing away."

@@ -153,7 +153,7 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front`, `app.complete` (at
   keystroke rate, straight from the store) and `app.drawn {screen, width}` (what the screen shows
   drawn in text, `lumenna_app::sketch`, asked for only while a client shows it) answer the rest, and
-  `app.dragged {screen, width, row, column, to}` moves the block at a cell of that, or changes its length. A client keeps no copy of any rule
+  `app.dragged {screen, block, row, to}` moves a block from a row of that to another, or changes its length. A client keeps no copy of any rule
   and writes no word of its own: there are no form helpers over RPC, since the app's own forms,
   questions and words are what a client draws, and every fixed word around them is
   `app.words {capitals, device}` (`lumenna_app::words::ShellWords`), asked for once. In a `lum rpc` of the client's own (nothing

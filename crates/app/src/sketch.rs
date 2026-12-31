@@ -59,6 +59,8 @@ pub struct SketchInk {
     pub key: String,
     /// Its colour, a bar's alone.
     pub swatch: Option<Swatch>,
+    /// The block it is of, where that can be dragged ([`dropped`]).
+    pub block: Option<String>,
 }
 
 /// How a part of a sketch is shown.
@@ -97,8 +99,15 @@ impl Canvas {
     }
 
     fn ink(&mut self, look: SketchLook, key: &str, swatch: Option<&Swatch>) -> usize {
-        self.inks.push(SketchInk { look, key: key.to_owned(), swatch: swatch.cloned() });
+        self.inks.push(SketchInk { look, key: key.to_owned(), swatch: swatch.cloned(), block: None });
         self.inks.len() - 1
+    }
+
+    /// Of a box, whose block it carries.
+    fn ink_of(&mut self, look: SketchLook, drawn: &DrawnBox, swatch: Option<&Swatch>) -> usize {
+        let ink = self.ink(look, &drawn.key, swatch);
+        self.inks[ink].block = drawn.block.clone().filter(|_| drawn.moves || drawn.stretches);
+        ink
     }
 
     /// Writes `text` in `row` from `from` to before `to`, an ellipsis ending what does not fit.
@@ -221,17 +230,13 @@ impl Plan {
     }
 }
 
-/// The block at the cell `(row, column)` of `drawing`'s sketch `width` cells wide, dragged to the row
-/// `to`: by its last row its end is, for another length, and by any other the whole of it. None where no
-/// block that can be is there, or it would be as it was.
+/// `block` dragged from the row `row` of `drawing`'s sketch to the row `to`: by its last row its end is,
+/// for another length, and by any other the whole of it. None where it is not in that row (it moved since
+/// the person saw it there), cannot be dragged, or would be as it was.
 #[must_use]
-pub fn dropped(drawing: &Drawing, width: usize, (row, column): (usize, usize), to: usize) -> Option<(Grip, DrawnBox)> {
-    let plan = Plan::of(drawing, width);
-    let is_there = |drawn: &&DrawnBox| {
-        let (from, to) = plan.across(drawn.left, drawn.width);
-        drawn.block.is_some() && plan.down(drawn).contains(&row) && (from..to).contains(&column)
-    };
-    let drawn = drawing.boxes.iter().rev().find(is_there)?;
+pub fn dropped(drawing: &Drawing, block: &str, row: usize, to: usize) -> Option<(Grip, DrawnBox)> {
+    let plan = Plan::of(drawing, LEAST);
+    let drawn = drawing.boxes.iter().find(|drawn| drawn.block.as_deref() == Some(block) && plan.down(drawn).contains(&row))?;
     let rows = plan.down(drawn);
     let grip = if drawn.stretches && rows.len() > 1 && row + 1 == rows.end { Grip::End } else { Grip::Whole };
     #[allow(clippy::cast_precision_loss)]
@@ -284,13 +289,13 @@ fn put(canvas: &mut Canvas, drawn: &DrawnBox, rows: std::ops::Range<usize>, (fro
         return;
     }
     let looks = |look| if drawn.faded { SketchLook::Faded } else { look };
-    let bar = canvas.ink(if drawn.look == BoxLook::Block { SketchLook::Bar } else { SketchLook::Quiet }, &drawn.key, drawn.swatch.as_ref());
+    let bar = canvas.ink_of(if drawn.look == BoxLook::Block { SketchLook::Bar } else { SketchLook::Quiet }, drawn, drawn.swatch.as_ref());
     if drawn.look == BoxLook::Travel {
         rows.for_each(|row| canvas.fill(row, (from, from + 1), TRAVEL, bar));
         return;
     }
-    let text = canvas.ink(looks(SketchLook::Text), &drawn.key, None);
-    let title = canvas.ink(looks(if drawn.today && drawn.look == BoxLook::Cell { SketchLook::Today } else { SketchLook::Title }), &drawn.key, None);
+    let text = canvas.ink_of(looks(SketchLook::Text), drawn, None);
+    let title = canvas.ink_of(looks(if drawn.today && drawn.look == BoxLook::Cell { SketchLook::Today } else { SketchLook::Title }), drawn, None);
     canvas.clear(rows.clone(), (from, to), text);
     if drawn.look != BoxLook::Task {
         rows.clone().for_each(|row| canvas.write(row, (from, from + 1), &BAR.to_string(), bar));
@@ -360,10 +365,11 @@ mod tests {
         let mut report = DrawnBox { block: Some("a".to_owned()), moves: true, stretches: true, start: 540, end: 660, ..block("Report", (0.0, 1.0), (540.0 / 1440.0, 120.0 / 1440.0)) };
         // A whole day, two rows to an hour.
         let drawing = |report: &DrawnBox| Drawing { lines: 48, boxes: vec![report.clone()], ..Drawing::default() };
-        let times = |drawing: &Drawing, row, to| dropped(drawing, 20, (row, 5), to).map(|(grip, moved)| (grip, moved.start, moved.end));
+        let times = |drawing: &Drawing, row, to| dropped(drawing, "a", row, to).map(|(grip, moved)| (grip, moved.start, moved.end));
         assert_eq!(times(&drawing(&report), 18, 20), Some((Grip::Whole, 600, 720)));
         assert_eq!(times(&drawing(&report), 21, 23), Some((Grip::End, 540, 720)));
         assert_eq!((times(&drawing(&report), 18, 18), times(&drawing(&report), 30, 20)), (None, None));
+        assert_eq!(dropped(&drawing(&report), "b", 18, 20), None, "another is there now");
         (report.moves, report.stretches) = (false, false);
         assert_eq!(times(&drawing(&report), 18, 20), None);
     }
