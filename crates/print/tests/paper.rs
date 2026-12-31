@@ -250,7 +250,7 @@ fn a_day_to_scale_is_a_line_to_each_half_hour_its_bars_under_each_other_whatever
         "#AA3#JJ",
         "#AA3#CJ",
         "#AB3#JJ =   ,LUNCH",
-        "#AB3#CJ =",
+        "#AB3#CJ G",
         "#JA3#JJ =   ,READ",
     ];
     assert_eq!(to_scale(&day, TimeStyle::TwelveHour, uncontracted()), expected);
@@ -280,14 +280,29 @@ fn a_block_that_starts_between_the_lines_to_scale_says_when_and_one_past_midnigh
 }
 
 #[test]
+fn days_whose_blocks_last_otherwise_are_never_the_same_to_scale() {
+    let made = |first, third| {
+        let day = day_of(&[("A", (9, 0), first), ("B", (9, 0), 30), ("C", (9, 30), third), ("D", (10, 0), 30)]);
+        timeline(&page(&day, None, DAY, &now(), TimeStyle::TwelveHour), uncontracted()).brf
+    };
+    assert_ne!(made(90, 30), made(60, 60));
+    let day = day_of(&[("Write", (9, 0), 60), ("Read", (10, 0), 30), ("Walk", (11, 0), 30)]);
+    assert_eq!(
+        to_scale(&day, TimeStyle::TwelveHour, uncontracted())[1..],
+        ["#JI3#JJ = ,WRITE", "#JI3#CJ G", "#AJ3#JJ = ,READ", "#AJ3#CJ", "#AA3#JJ = ,WALK"],
+        "one ends short of the next only where that is right under it"
+    );
+}
+
+#[test]
 fn names_that_run_over_to_scale_go_beside_the_lines_after_them_and_onto_their_own_only_where_those_have_names() {
     let long = "A meeting about the plans for the new building";
     let narrow = BraillePage { cells: 32, lines: 25, contracted: false };
     let day = day_of(&[(long, (9, 0), 90), ("Read", (10, 30), 30)]);
-    assert_eq!(to_scale(&day, TimeStyle::TwelveHour, narrow)[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "#JI3#CJ =   PLANS FOR THE NEW", "#AJ3#JJ =   BUILDING", "#AJ3#CJ = ,READ"]);
+    assert_eq!(to_scale(&day, TimeStyle::TwelveHour, narrow)[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "#JI3#CJ =   PLANS FOR THE NEW", "#AJ3#JJ G   BUILDING", "#AJ3#CJ = ,READ"]);
     let day = day_of(&[(long, (9, 0), 30), ("Read", (9, 30), 30)]);
     let lines = to_scale(&day, TimeStyle::TwelveHour, narrow);
-    assert_eq!(lines[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "        =   PLANS FOR THE NEW", "        =   BUILDING", "#JI3#CJ = ,READ"]);
+    assert_eq!(lines[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "        =   PLANS FOR THE NEW", "        G   BUILDING", "#JI3#CJ = ,READ"]);
 }
 
 #[test]

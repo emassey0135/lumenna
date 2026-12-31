@@ -13,7 +13,7 @@ use lumenna_records::paper::{marked_days, nothing, timeline_key, too_many_bars};
 use louis::{Direction, TableProvider, Translator};
 
 use crate::page::{Day, Entry, Month, Page};
-use crate::scale::{Scale, scale};
+use crate::scale::{Part, Scale, scale};
 
 /// A file made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,9 +37,10 @@ impl TableProvider for Offered {
     }
 }
 
-/// A cell with nothing in it, and one with all six dots.
+/// A cell with nothing in it, one with all six dots, and one without the lowest two.
 const BLANK: char = '\u{2800}';
 const FULL: char = '\u{283f}';
+const SHORT: char = '\u{281b}';
 
 /// Words as braille cells, and how many characters it had none for.
 struct Translated {
@@ -240,6 +241,14 @@ struct Scaled {
     over: bool,
 }
 
+/// A line of it, before it is put together.
+struct Row {
+    /// None for one names run over onto.
+    time: String,
+    bars: Vec<Part>,
+    name: String,
+}
+
 impl Maker {
     /// The title, `summary` of what is under it, and what is left out.
     fn opening(&mut self, page: &Page, summary: &str) {
@@ -305,7 +314,7 @@ impl Maker {
         let any = |is: &dyn Fn(&Scale, &Scaled) -> bool| scales.iter().zip(&drawn).any(|(scale, drawn)| scale.as_ref().zip(drawn.as_ref()).is_some_and(|(scale, drawn)| is(scale, drawn)));
         if any(&|_, _| true) {
             self.sheets.gap();
-            self.line(&timeline_key(any(&|scale, _| scale.bars > 1), any(&|scale, _| scale.between), any(&|_, drawn| drawn.over)), 0);
+            self.line(&timeline_key(any(&|scale, _| scale.bars > 1), any(&|scale, _| scale.under), any(&|scale, _| scale.between), any(&|_, drawn| drawn.over)), 0);
         }
         for ((day, scale), drawn) in page.days.iter().zip(scales).zip(drawn) {
             self.sheets.gap();
@@ -337,7 +346,7 @@ impl Maker {
         }
     }
 
-    /// `scale` in cells: each line its time, a full cell for each bar in a column of its own, and the names
+    /// `scale` in cells: each line its time, a cell for each bar in a column of its own, and the names
     /// that begin there, which run over beside the lines after it while those have none, and then onto lines
     /// with no time. None where the bars leave no room for names.
     fn scaled(&mut self, scale: &Scale) -> Option<Scaled> {
@@ -345,30 +354,38 @@ impl Maker {
         let times_take = times.iter().map(|time| time.chars().count()).max()? + 1;
         let room = self.sheets.cells.checked_sub(times_take + 2 * scale.bars).filter(|room| *room >= NAMES)?;
         let column = Sheets { cells: room, lines: self.sheets.lines, pages: Vec::new() };
-        let bars = |on: &[bool]| on.iter().flat_map(|on| [if *on { FULL } else { BLANK }, BLANK]).collect::<String>();
-        let no_time = String::from(BLANK).repeat(times_take);
-        let mut drawn = Scaled { lines: Vec::new(), over: false };
+        let mut rows: Vec<Row> = Vec::new();
+        // Names left over, onto lines of their own beside the bars of the line above, which end with the last.
+        let run_over = |rows: &mut Vec<Row>, names: std::vec::IntoIter<String>| {
+            for name in names {
+                let Some(above) = rows.last_mut() else { return };
+                let bars = above.bars.clone();
+                above.bars.iter_mut().filter(|part| **part == Part::End).for_each(|part| *part = Part::Bar);
+                rows.push(Row { time: String::new(), bars, name });
+            }
+        };
         let mut names = Vec::new().into_iter();
-        // The bars of the line above, which names that run over are still beside.
-        let mut above = String::new();
         for (line, time) in scale.lines.iter().zip(times) {
             if !line.names.is_empty() {
-                for name in names {
-                    drawn.lines.push(format!("{no_time}{above}{name}"));
-                    drawn.over = true;
-                }
                 let cells = self.words.cells(&line.names.join(", "));
-                names = column.wrapped(&cells, 0, IN).into_iter();
+                let begun = column.wrapped(&cells, 0, IN).into_iter();
+                run_over(&mut rows, std::mem::replace(&mut names, begun));
             }
-            above = bars(&line.bars);
-            let blanks = String::from(BLANK).repeat(times_take - time.chars().count());
-            drawn.lines.push(format!("{time}{blanks}{above}{}", names.next().unwrap_or_default()));
+            rows.push(Row { time, bars: line.bars.clone(), name: names.next().unwrap_or_default() });
         }
-        for name in names {
-            drawn.lines.push(format!("{no_time}{above}{name}"));
-            drawn.over = true;
-        }
-        Some(drawn)
+        run_over(&mut rows, names);
+        let over = rows.len() > scale.lines.len();
+        let line = |row: Row| {
+            let blanks = String::from(BLANK).repeat(times_take - row.time.chars().count());
+            let cell = |part: &Part| match part {
+                Part::Nothing => BLANK,
+                Part::Bar => FULL,
+                Part::End => SHORT,
+            };
+            let bars: String = row.bars.iter().flat_map(|part| [cell(part), BLANK]).collect();
+            format!("{}{blanks}{bars}{}", row.time, row.name)
+        };
+        Some(Scaled { lines: rows.into_iter().map(line).collect(), over })
     }
 
     /// `entries`, what is on a day, under its `heading`, which stays with the first of it: it is never the last thing

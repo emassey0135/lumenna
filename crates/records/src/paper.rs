@@ -79,13 +79,14 @@ pub const fn marked_days() -> &'static str {
 }
 
 /// What a braille timeline says before its first bar of how it is read: `beside`, whether it has bars beside
-/// each other, `between`, whether a block in it starts between its lines, and `over`, whether names run
+/// each other, `under`, whether one begins right under another, `between`, whether a block in it starts between its lines, and `over`, whether names run
 /// over onto lines of their own.
 #[must_use]
-pub fn timeline_key(beside: bool, between: bool, over: bool) -> String {
+pub fn timeline_key(beside: bool, under: bool, between: bool, over: bool) -> String {
     let mut said = "Each line is half an hour. A bar of full cells after the time is a block, as long as it lasts, its name beside its first line.".to_owned();
     for (is, more) in [
         (beside, " Bars side by side are blocks in the same half hour."),
+        (under, " Where one block follows right after another, the first ends in a cell without its lowest dots."),
         (between, " A time before a name is when that block starts, where it is not the line's."),
         (over, " A line with no time goes on with the names above it."),
     ] {
