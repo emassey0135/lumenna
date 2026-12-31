@@ -398,7 +398,7 @@ impl Lumenna {
             let id = calendar_id("caldav", one.at.as_str());
             let (mut known, mut feed, mut zone) = (Known::default(), None, None);
             // One that cannot be read now is followed all the same, and tried again.
-            let read = server.holds(&one.at, days(&now).0, days(&now).1).await;
+            let read = server.holds(&one, days(&now).0, days(&now).1).await;
             match read.and_then(|bytes| Ok((read_as(&bytes, &clock, zone_of(&one).as_ref())?, hash(&bytes)))) {
                 Ok(((read, its), held)) => {
                     known = Known { etag: one.tag.clone(), held: Some(held), taken: Some(now.date()), read: Some(now.timestamp()), ..known };
@@ -527,8 +527,9 @@ impl Lumenna {
             let snapshot = self.with(|store| Ok(repaired(store)))?;
             let followed = |id: &CalendarId| live(&snapshot, *id).is_ok();
             self.leave_calendars(&mut feed, followed, now)?;
-            if feed.account.service == SERVICE && !feed.state.calendars.keys().any(followed) {
-                // An address followed no more is let go of once undoing that is unlikely.
+            // One handed here by another device has none until it is read.
+            if !feed.state.calendars.is_empty() && !feed.state.calendars.keys().any(followed) {
+                // With all it has followed no more, it is let go of once undoing that is unlikely.
                 if feed.state.calendars.values().all(|known| known.left.is_some_and(|left| now.duration_since(left) >= KEPT)) {
                     self.take_away_account(&feed.account.id)?;
                 }
@@ -639,10 +640,10 @@ impl Lumenna {
         }
         for one in listed {
             let id = calendar_id("caldav", one.at.as_str());
+            let known = state.calendars.entry(id).or_default();
             if held.get(&id).is_some_and(|calendar| calendar.deleted_at.is_some()) {
                 continue;
             }
-            let known = state.calendars.entry(id).or_default();
             known.left = None;
             if !held.contains_key(&id) {
                 let zone = zone_of(&one).or_else(|| now.time_zone().iana_name().map(TzName::new));
@@ -655,7 +656,7 @@ impl Lumenna {
             let edit = if is_same {
                 Ok(Edit::nothing())
             } else {
-                match server.holds(&one.at, days(&now).0, days(&now).1).await {
+                match server.holds(&one, days(&now).0, days(&now).1).await {
                     Ok(bytes) => self.take_answer(id, known, &bytes, (one.tag, None), &now),
                     Err(error) => Err(error),
                 }
@@ -1329,11 +1330,22 @@ mod tests {
         let blocks = || lumenna.with(|store| Ok(store.snapshot().0.series.values().filter(|series| series.deleted_at.is_none()).count())).unwrap();
         lumenna.undo().unwrap();
         assert_eq!((calendars(&lumenna).len(), blocks()), (0, 0));
+        // Nor is the server asked any more, or what is made there would be followed.
+        server.asked();
+        lumenna.update_calendars().await.unwrap();
+        age(&lumenna, EVERY);
+        lumenna.update_calendars().await.unwrap();
+        assert!(server.asked().is_empty());
         lumenna.redo().unwrap();
         assert_eq!((calendars(&lumenna).len(), blocks()), (2, 2));
         // Signed in to again, it is the same account, and its password the new one.
         lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
         assert_eq!((lumenna.accounts().unwrap().len(), calendars(&lumenna).len()), (1, 2));
+        lumenna.undo().unwrap();
+        lumenna.update_calendars().await.unwrap();
+        age(&lumenna, KEPT);
+        lumenna.update_calendars().await.unwrap();
+        assert!(lumenna.accounts().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1388,13 +1400,46 @@ mod tests {
         server.keeps(&[("/home/work/", "Work", "2")]);
         let (_, _, whole) = server.pages.lock().unwrap()["report /home/work/ vevent"].clone();
         let half = whole.replacen("200 OK", "500 Oops", 1);
-        for body in [half.as_str(), &whole[..whole.len() - 40], "<html>Sign in</html>"] {
+        let missing = whole.replacen("200 OK", "404 Not Found", 1);
+        for body in [half.as_str(), missing.as_str(), &whole[..whole.len() - 40], "<html>Sign in</html>"] {
             server.has("report /home/work/ vevent", 207, "", body);
             age(&lumenna, EVERY);
             assert!(!lumenna.update_calendars().await.unwrap());
             assert_eq!(titles(&lumenna, "Work").len(), 2);
             assert!(lumenna.list_calendars().unwrap().calendars[0].fetched.as_ref().unwrap().contains("not since"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_list_of_things_to_do_is_asked_for_those_alone_and_kept_whole_where_it_is_not_answered() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("/home/list/", "List", "1")]);
+        let listed = |tag: &str| {
+            let mut pages = server.pages.lock().unwrap();
+            let home = &mut pages.get_mut("propfind /home/").unwrap().2;
+            *home = home.replace("\"VEVENT\"", "\"VTODO\"").replace("<getctag>1<", &format!("<getctag>{tag}<"));
+        };
+        listed("1");
+        let milk = calendar_of("BEGIN:VTODO\r\nUID:milk\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\n");
+        server.has("report /home/list/ vtodo", 207, "", &format!("<multistatus><response><href>/home/list/a.ics</href><propstat><prop><calendar-data>{milk}</calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"));
+        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        assert_eq!((added.announcement.as_str(), added.notices.len()), ("Added calendar List, 1 task", 0));
+        assert!(!server.asked().iter().any(|asked| asked.contains("vevent")));
+        server.has("report /home/list/ vtodo", 403, "", "");
+        listed("2");
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert_eq!(titles(&lumenna, "List"), ["Buy milk"]);
+    }
+
+    #[tokio::test]
+    async fn a_calendar_a_server_says_is_somewhere_a_password_could_be_read_is_never_asked() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("http://calendars.example.com/work/", "Work", "1")]);
+        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        assert!(added.notices[0].contains("a password could be read on the way"), "{:?}", added.notices);
     }
 
     /// Run against a real server where `LUMENNA_TEST_CALDAV` says one, an account of its own made for it:

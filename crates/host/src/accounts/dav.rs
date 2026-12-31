@@ -166,7 +166,12 @@ pub(super) struct Listed {
     pub zone: Option<String>,
     /// What moves when anything in it does, for a server that keeps such a thing.
     pub tag: Option<String>,
+    /// What it can hold, of [`KINDS`].
+    pub kinds: Vec<&'static str>,
 }
+
+/// What is read of a calendar: its events, and what is to be done.
+const KINDS: [&str; 2] = ["VEVENT", "VTODO"];
 
 /// An account with a CalDAV server.
 pub(super) struct Server {
@@ -259,11 +264,20 @@ impl Server {
         signin::unreached(&self.title)
     }
 
+    /// Whether the password may be sent to `url`, wherever the server says that is: never over http where the
+    /// person's own address for it is https.
+    fn may_go(&self, url: &Url) -> bool {
+        may_have_password(url) && (url.scheme() == "https" || self.address.scheme() == "http")
+    }
+
     /// Asks `at` with `method`, of itself or, at a depth of one, of what is in it too, and gives what is
     /// answered of each.
     async fn ask(&self, method: &str, at: &Url, depth: &str, body: &str) -> std::result::Result<Vec<About>, Not> {
         let mut at = at.clone();
         for _ in 0..=MOST_REDIRECTS {
+            if !self.may_go(&at) {
+                return Err(Not::Answered(LumennaError::new(format!("{} keeps it where a password could be read on the way there", self.title))));
+            }
             let method = Method::from_bytes(method.as_bytes()).map_err(|_| self.unreached())?;
             let request = self
                 .client
@@ -282,9 +296,8 @@ impl Server {
                     return Ok(abouts(&read, &at));
                 }
                 301 | 302 | 307 | 308 => {
-                    let to = answer.headers.get("location").and_then(|to| to.to_str().ok()).and_then(|to| at.join(to).ok());
-                    // Never from https to http, wherever that is.
-                    at = to.filter(|to| may_have_password(to) && (to.scheme() == "https" || at.scheme() == "http")).ok_or(Not::There)?;
+                    let to = answer.headers.get("location").and_then(|to| to.to_str().ok());
+                    at = to.and_then(|to| at.join(to).ok()).ok_or(Not::There)?;
                 }
                 401 => return Err(Not::Answered(self.wrong())),
                 429 | 500.. => return Err(Not::Answered(self.unreached())),
@@ -324,16 +337,12 @@ impl Server {
                 };
                 let Some(about) = found.into_iter().next() else { break };
                 if let Some(home) = about.leads_to("calendar-home-set") {
-                    // What the server says over https is not read on the way: it may not say otherwise.
-                    if may_have_password(&home) && (home.scheme() == "https" || at.scheme() == "http") {
-                        return Ok(home);
-                    }
-                    break;
+                    return Ok(home);
                 }
                 if about.is("calendar") {
                     return Ok(about.at);
                 }
-                next = about.leads_to("current-user-principal").filter(|who| may_have_password(who) && (who.scheme() == "https" || at.scheme() == "http"));
+                next = about.leads_to("current-user-principal");
             }
         }
         Err(self.no_calendars())
@@ -347,55 +356,57 @@ impl Server {
             Err(Not::There) => return Err(self.no_calendars()),
             Err(Not::Answered(error)) => return Err(error),
         };
-        let listed = found.into_iter().filter(|about| {
-            // One another app subscribes to elsewhere is only its address here, and one in the
-            // server's own trash is none.
-            let off = about.is("subscribed") || about.is("deleted-calendar");
-            let holds = |set: &Element| set.parts.iter().any(|part| ["VEVENT", "VTODO"].iter().any(|kind| part.of.eq_ignore_ascii_case(kind)));
-            about.is("calendar") && !off && about.property("supported-calendar-component-set").is_none_or(holds)
-        });
+        // One another app subscribes to elsewhere is only its address here, and one in the server's own trash
+        // is none.
+        let listed = found.into_iter().filter(|about| about.is("calendar") && !about.is("subscribed") && !about.is("deleted-calendar"));
         Ok(listed
-            .map(|about| {
+            .filter_map(|about| {
+                // One that says nothing of what it holds can hold anything (RFC 4791, 5.2.3).
+                let set = about.property("supported-calendar-component-set");
+                let can_hold = |kind: &&str| set.is_none_or(|set| set.parts.iter().any(|part| part.of.eq_ignore_ascii_case(kind)));
+                let kinds: Vec<&str> = KINDS.into_iter().filter(can_hold).collect();
+                if kinds.is_empty() {
+                    return None;
+                }
                 let last = about.at.path().trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-                Listed {
+                Some(Listed {
+                    kinds,
                     name: about.says("displayname").unwrap_or(last),
                     colour: about.says("calendar-color"),
                     zone: about.property("calendar-timezone").and_then(|zone| zone_of(&zone.text)),
                     tag: about.says("getctag").or_else(|| about.says("sync-token")),
                     at: about.at,
-                }
+                })
             })
             .collect())
     }
 
-    /// What the calendar at `at` holds, as iCalendar: its events between `from` and `to`, and all there is
-    /// to do.
-    pub(super) async fn holds(&self, at: &Url, from: Timestamp, to: Timestamp) -> Result<Vec<u8>> {
+    /// What `calendar` holds, as iCalendar: its events between `from` and `to`, and all there is to do.
+    pub(super) async fn holds(&self, calendar: &Listed, from: Timestamp, to: Timestamp) -> Result<Vec<u8>> {
         let when = |moment: Timestamp| moment.strftime("%Y%m%dT%H%M%SZ").to_string();
         let between = format!(r#"<c:time-range start="{}" end="{}"/>"#, when(from), when(to));
         let mut text = String::new();
-        for (kind, within) in [("VEVENT", between.as_str()), ("VTODO", "")] {
+        for kind in &calendar.kinds {
+            let within = if *kind == "VEVENT" { between.as_str() } else { "" };
             let asked = format!(
                 r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="{kind}">{within}</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
             );
-            let found = match self.ask("REPORT", at, "1", &asked).await {
+            let found = match self.ask("REPORT", &calendar.at, "1", &asked).await {
                 Ok(found) => found,
-                // One that keeps no such thing says so in more ways than one.
-                Err(Not::There) if kind == "VTODO" => continue,
-                Err(Not::There) => return Err(LumennaError::new(format!("{} no longer has it", self.title))),
+                Err(Not::There) => return Err(LumennaError::new(format!("{} did not say what it holds", self.title))),
                 Err(Not::Answered(error)) => return Err(error),
             };
             for about in found {
-                // What is missing from a whole answer is gone from there: one not whole is no answer.
-                if about.failed || about.status.is_some_and(|status| status >= 400 && status != 404) {
-                    return Err(LumennaError::new(format!("{} sent only part of it", self.title)));
+                // Gone since the server looked.
+                if about.status == Some(404) {
+                    continue;
                 }
-                if let Some(data) = about.property("calendar-data") {
-                    text += data.text.trim();
-                    text += "\r\n";
-                    if text.len() > lumenna_import::LARGEST {
-                        return Err(LumennaError::new("it holds more than Lumenna reads of a calendar at once"));
-                    }
+                // What is missing from a whole answer is gone from there: one not whole is no answer.
+                let data = about.property("calendar-data").map(|data| data.text.trim()).filter(|data| !data.is_empty() && !about.failed);
+                text += data.ok_or_else(|| LumennaError::new(format!("{} sent only part of it", self.title)))?;
+                text += "\r\n";
+                if text.len() > lumenna_import::LARGEST {
+                    return Err(LumennaError::new("it holds more than Lumenna reads of a calendar at once"));
                 }
             }
         }
