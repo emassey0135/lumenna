@@ -349,22 +349,23 @@ fn a_reminder_is_delivered_only_to_a_paired_device_and_already_everywhere_change
 #[test]
 fn a_task_held_to_a_time_zone_says_so_and_its_reminder_fires_at_that_zones_time() {
     let (_directory, lumenna) = open();
-    let task = lumenna.add_task("call London tomorrow at 3pm").unwrap().affected.tasks[0].clone();
+    let task = lumenna.add_task("call Delhi tomorrow at 3pm").unwrap().affected.tasks[0].clone();
     let add = lumenna.reminders_of(task.clone()).unwrap().actions.remove(0);
     lumenna.act(add, lumenna_host::Answer::Text { text: "at due".to_owned() }).unwrap();
     let floating: Timestamp = lumenna.upcoming_reminders(hours(48)).unwrap().due[0].at.parse().unwrap();
 
     let row = lumenna.list_tasks("").unwrap().rows.remove(0);
+    // One whose clock no machine this is run on keeps: a zone at the same time as here is not said.
     let zone = row.actions.iter().find(|a| a.title == "Time Zone").expect("a task due at a time offers it").clone();
     assert!(lumenna.act(zone.clone(), lumenna_host::Answer::Text { text: "Atlantis/Lost".to_owned() }).is_err());
-    lumenna.act(zone, lumenna_host::Answer::Text { text: "europe/london".to_owned() }).unwrap();
+    lumenna.act(zone, lumenna_host::Answer::Text { text: "asia/kolkata".to_owned() }).unwrap();
     let row = lumenna.list_tasks("").unwrap().rows.remove(0);
-    assert!(row.value.as_deref().unwrap_or_default().contains("Europe/London time"), "{:?}", row.value);
+    assert!(row.value.as_deref().unwrap_or_default().contains("Asia/Kolkata time"), "{:?}", row.value);
 
     let held: Timestamp = lumenna.upcoming_reminders(hours(48)).unwrap().due[0].at.parse().unwrap();
     let tomorrow = ZonedDateTime::now().date().tomorrow().unwrap();
-    let london = tomorrow.at(15, 0, 0, 0).in_tz("Europe/London").unwrap().timestamp();
-    assert_eq!(held, london, "3pm in London, wherever this device is");
+    let there = tomorrow.at(15, 0, 0, 0).in_tz("Asia/Kolkata").unwrap().timestamp();
+    assert_eq!(held, there, "3pm in Delhi, wherever this device is");
     let here = tomorrow.at(15, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap().timestamp();
     assert_eq!(floating, here, "a floating time is this device's");
 }
@@ -372,15 +373,15 @@ fn a_task_held_to_a_time_zone_says_so_and_its_reminder_fires_at_that_zones_time(
 #[test]
 fn a_task_held_to_a_time_zone_stays_held_to_it_when_its_due_date_moves() {
     let (_directory, lumenna) = open();
-    let task = lumenna.add_task("call London tomorrow at 3pm").unwrap().affected.tasks[0].clone();
-    lumenna.set_task_zone(&task, Some("Europe/London".to_owned())).unwrap();
+    let task = lumenna.add_task("call Delhi tomorrow at 3pm").unwrap().affected.tasks[0].clone();
+    lumenna.set_task_zone(&task, Some("Asia/Kolkata".to_owned())).unwrap();
     let edit = |due: &str| lumenna_host::TaskEdit { due: Some(due.to_owned()), ..Default::default() };
     lumenna.edit_task(&task, edit("in 2 days at 4pm")).unwrap();
     let value = |lumenna: &Lumenna| lumenna.list_tasks("").unwrap().rows.remove(0).value.unwrap_or_default();
-    assert!(value(&lumenna).contains("Europe/London time"), "{}", value(&lumenna));
+    assert!(value(&lumenna).contains("Asia/Kolkata time"), "{}", value(&lumenna));
     // A day alone has no time to hold to a zone.
     lumenna.edit_task(&task, edit("tomorrow")).unwrap();
-    assert!(!value(&lumenna).contains("Europe/London"), "{}", value(&lumenna));
+    assert!(!value(&lumenna).contains("Asia/Kolkata"), "{}", value(&lumenna));
 }
 
 /// A block under way that ends in an hour with Essay left short of its planned hour, its own
