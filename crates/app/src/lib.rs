@@ -400,7 +400,7 @@ pub(crate) fn network_request(request: NetworkRequest, then: fn(NetworkAnswer) -
     Command::request_from_shell(request).then_send(then)
 }
 
-/// Something told the network that needs no answer: the words' answer, giving up.
+/// Something told the network that needs no answer: the words' answer, giving up, reading the calendars.
 pub(crate) fn network_tell(request: NetworkRequest) -> Command<Effect, Event> {
     Command::request_from_shell(request).then_send(|_| Event::Pairing(0, NetworkAnswer::Done))
 }

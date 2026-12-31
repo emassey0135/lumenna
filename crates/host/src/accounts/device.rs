@@ -44,6 +44,11 @@ impl Lumenna {
         *self.device_data.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(data));
     }
 
+    /// Whether this process hands over what this device's own apps hold.
+    pub(super) fn reads_device(&self) -> bool {
+        self.device_data.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+
     /// What `read` gives of what this device holds, off the thread that asks: a platform may ask the
     /// person first.
     async fn read_here<T: Send + 'static>(&self, what: &str, read: impl FnOnce(&dyn DeviceData) -> Option<T> + Send + 'static) -> Result<T> {

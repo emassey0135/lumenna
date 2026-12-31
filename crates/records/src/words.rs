@@ -1062,6 +1062,11 @@ mod tests {
         assert_eq!(project.matches("CFBundleShortVersionString: $(MARKETING_VERSION)").count(), bundles, "every Apple target's version");
         assert_eq!(project.matches("CFBundleDisplayName: $(LUMENNA_NAME)").count(), bundles, "every Apple target's name");
         assert!(repo_file("apps/apple/metadata.sh").contains("LUMENNA_PACKAGE_ID = $PACKAGE_ID"), "metadata.sh writes the package's identifier");
+        // What the phone and the Mac ask to read of the device's own.
+        use crate::device::{WHY_CALENDARS, WHY_CONTACTS, WHY_REMINDERS};
+        for (key, why) in [("NSCalendarsFullAccess", WHY_CALENDARS), ("NSContacts", WHY_CONTACTS), ("NSRemindersFullAccess", WHY_REMINDERS)] {
+            assert_eq!(project.matches(&format!("{key}UsageDescription: {why}\n")).count(), 2, "why the Apple apps ask for {key}");
+        }
         // Every bundle and App Group builds on the workspace's identifier, so none says it itself;
         // but the Mac's group, named by its team alone to keep the socket's path short.
         for line in project.lines().map(str::trim) {

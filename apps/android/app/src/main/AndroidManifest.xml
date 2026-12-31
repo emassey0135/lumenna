@@ -19,6 +19,15 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- This device's own calendars, and its contacts' birthdays, read and never changed: each asked
+         for only as the person adds them (DeviceData). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <queries>
+        <provider android:authorities="com.android.calendar" />
+        <provider android:authorities="com.android.contacts" />
+    </queries>
+
     <!-- The store is not backed up to Google: it lives in no-backup storage, and syncing between
          paired devices is the way it reaches another. -->
     <application
@@ -29,6 +38,11 @@
         android:theme="@style/Theme.Lumenna">
         <!-- Not made again as the phone turns or a window is resized: the screens lay themselves
              out again, and quick add's line, a block being written and the screen gone to stay. -->
+        <activity
+            android:name="dev.emassey0135.lumenna.Asking"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|fontScale|density|locale|layoutDirection|fontWeightAdjustment|colorMode"

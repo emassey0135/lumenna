@@ -18,6 +18,16 @@ ipad=$(newest '^\s+iPad Pro 11-inch')
 # refused an SE ("Incompatible device").
 small=$(newest '^\s+iPhone [0-9]+e \(')
 
+# What the tests of this device's own calendars, contacts and reminders make and read
+# (DeviceDataTests), which they skip where nobody was asked. The clones tests share out over are
+# made of these devices, and keep it.
+for device in "$iphone" "$small" "$ipad"; do
+  xcrun simctl bootstatus "$device" -b >/dev/null
+  for data in calendar reminders contacts; do
+    xcrun simctl privacy "$device" grant "$data" dev.emassey0135.lumenna
+  done
+done
+
 results=${RESULTS:-/tmp/lumenna-ios.xcresult}
 rm -rf "$results"
 xcodebuild -project Lumenna.xcodeproj -scheme Lumenna \

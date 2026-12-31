@@ -1095,6 +1095,22 @@ fn page(app: &App, id: &str) -> lumenna_records::fields::SettingsPage {
 }
 
 #[test]
+fn calendars_are_read_again_as_the_minutes_pass_with_no_other_device_to_sync_with() {
+    let mut app = App::new();
+    app.session.tick();
+    assert!(app.network().is_empty(), "there is none to read");
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    host.keep_accounts_with(|| Some(vec![7; 32]));
+    host.act_online_now(lumenna_records::calendars::add(), Answer::Text { text: published() }).unwrap();
+    // The app opened again asks as it takes the store in, and not again until another minute.
+    let asked = Asked::default();
+    let (session, _) = Session::new(host, StandIn(asked.clone()));
+    session.tick();
+    let requests: Vec<NetworkRequest> = asked.0.lock().unwrap().iter().map(|(_, request, _)| request.clone()).collect();
+    assert_eq!(requests, [NetworkRequest::ReadCalendars]);
+}
+
+#[test]
 fn what_the_device_itself_holds_is_offered_only_where_its_platform_hands_it_over() {
     let mut app = App::new();
     app.send(Event::Settings(SettingsEvent::Open));

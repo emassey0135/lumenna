@@ -11,7 +11,7 @@ use crate::braille::RowPressed;
 use crate::host::{Arrival, For, HostRequest, Importing};
 use crate::model::Screen;
 use crate::network::NetworkRequest;
-use crate::{BlockEvent, Effect, Event, Lumenna, Opening, blockform, host, network_request, proposal, refused, say, spoken, write};
+use crate::{BlockEvent, Effect, Event, Lumenna, Opening, blockform, host, network_request, network_tell, proposal, refused, say, spoken, write};
 
 /// What a question open is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -661,12 +661,18 @@ impl Lumenna {
     }
 
     pub(crate) fn arrived(&self, store: Arrival, model: &mut Screen) -> Command<Effect, Event> {
+        // Each minute, which is as often as one can fall due.
+        let minute = |store: &Arrival| store.now.timestamp().as_second().div_euclid(60);
+        let reads = !store.snapshot.calendars.is_empty() && model.store.as_ref().is_none_or(|was| minute(was) != minute(&store));
         model.take(store);
         // Dismissed or snoozed elsewhere — another device, a notification's own button — is
         // dealt with here too.
         model.drop_acknowledged();
         model.settle();
         let mut more = render();
+        if reads {
+            more = more.and(network_tell(NetworkRequest::ReadCalendars));
+        }
         // A setting synced from elsewhere is shown as it now is; so is a device, a round's
         // outcome included.
         if model.settings.is_some() {

@@ -9,6 +9,15 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Reminders: alarms set again after the device starts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- This device's own calendars, and its contacts' birthdays, read and never changed: each asked
+         for only as the person adds them (DeviceData). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <queries>
+        <provider android:authorities="com.android.calendar" />
+        <provider android:authorities="com.android.contacts" />
+    </queries>
     <!-- A backup folder the person chooses, which the core writes into by its path: Android lets an
          app without all-files access do that only in shared folders, for files it made there. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
@@ -23,6 +32,11 @@
              the keypad to it and Satellite's launcher lists it beside Orbit's own apps. -->
         <meta-data android:name="orbit.self_voicing" android:value="true" />
 
+        <activity
+            android:name="dev.emassey0135.lumenna.Asking"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".OrbitActivity"
             android:exported="true"

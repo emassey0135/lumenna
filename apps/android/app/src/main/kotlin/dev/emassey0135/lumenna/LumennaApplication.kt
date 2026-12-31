@@ -7,7 +7,7 @@ import dev.emassey0135.lumenna.widgets.Widgets
 /** Holds the one open store for the life of the process. */
 class LumennaApplication : Application(), CoreHolder, GlanceShower {
     /** Opened on first use, so a failure to open is shown in the activity rather than crashing. */
-    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this)) } }
+    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), apps = DeviceData(this)) } }
 
     override fun onCreate() {
         super.onCreate()

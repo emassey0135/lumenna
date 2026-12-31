@@ -137,6 +137,15 @@ pub fn priority(priority: i32) -> Priority {
     }
 }
 
+/// What a platform says of why Lumenna asks to read this device's calendars, as it asks.
+pub const WHY_CALENDARS: &str = "Lumenna shows the events of your calendars among your blocks, and never changes them.";
+
+/// Why it asks for contacts.
+pub const WHY_CONTACTS: &str = "Lumenna shows the birthdays and anniversaries of your contacts as a calendar, and keeps nothing else of them.";
+
+/// Why it asks for Apple's Reminders.
+pub const WHY_REMINDERS: &str = "Lumenna imports your reminders as tasks when you ask it to, and never changes them.";
+
 fn asked(kind: ActionKind, subject: Subject, title: &str, message: &str, yes: &str) -> Action {
     let asks = Question::Confirm { title: format!("{title}?"), message: message.to_owned(), yes: yes.to_owned() };
     Action::new(kind, subject, title, String::new()).asking(asks)

@@ -35,6 +35,12 @@ final class AppModel {
     /// The app over the profile in `directory`, saying it runs `platform` in pairing.
     init(directory: URL, platform: String) throws {
         device = try LumennaApp.Device(directory: directory.path)
+        #if !os(watchOS)
+        // Calendar's, Contacts' and Reminders' data, which the core asks for once the person does.
+        let held = DeviceData()
+        device.readAppsWith(apps: held)
+        held.follow { [device] in device.appsChanged() }
+        #endif
         app = try LumennaApp.App(device: device, platform: platform, locale: Writing(), shell: relay)
         view = app.view()
         lines = app.lines()
@@ -49,7 +55,7 @@ final class AppModel {
         // an About of its own, so About is a settings page. The Mac does all of
         // it, and has its About box. Each opens a block's place in Apple's Maps.
         #if os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false)))
         #elseif os(macOS)
         // The direct download carries `lum`, which Claude Desktop runs; the App Store edition has none.
         #if APP_STORE
@@ -57,9 +63,9 @@ final class AppModel {
         #else
         let claudeDesktop = true
         #endif
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {

@@ -34,6 +34,8 @@ class Core(
     val directory: File,
     /** What this device says it runs, in pairing: "android", or "wearos" on a watch. */
     val platform: String = "android",
+    /** What this device's own apps hold, where it is one that has them (`DeviceData`): not a watch. */
+    val apps: DeviceData? = null,
 ) {
     val device: Device
 
@@ -41,6 +43,10 @@ class Core(
         directory.mkdirs()
         device = Device(directory.absolutePath)
         device.keepAccountsWith(KeystoreKey(File(directory, "accounts.key")))
+        apps?.let {
+            it.changed = device::appsChanged
+            device.readAppsWith(it)
+        }
     }
 
     /**

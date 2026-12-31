@@ -278,6 +278,12 @@ impl Runner {
                 self.store.tick();
                 NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
             }
+            NetworkRequest::ReadCalendars => {
+                if self.lumenna.update_calendars().await.unwrap_or_default() {
+                    self.store.tick();
+                }
+                NetworkAnswer::Done
+            }
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };

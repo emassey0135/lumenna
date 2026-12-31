@@ -32,6 +32,12 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   Following several is one write and one undo (`Store::take_in_recorded`).
   An address holds no sign-in, so it alone is sent on where it is redirected (`Redirects::Followed`),
   never from https to http.
+- **The app reads the calendars each minute they could be due, syncing or not** (`NetworkRequest::ReadCalendars`),
+  as the sync service does for a daemon: a person with one device never syncs. One process reads at a time.
+- **What the device's own apps hold is read by the app alone** (`device.rs`, `Secret::Here`): a process with no
+  reader (the daemon, `lum`) leaves it, and `device_changed` has it read a minute on, not an hour. A calendar
+  there is known by this device's identity and its own, so two devices with one calendar have two, whose
+  meetings are one block.
 - **A password goes only over https, or to a server on the person's own network** (`dav.rs`), wherever the
   server sends the question on to. `LUMENNA_TEST_CALDAV="<address> <user> <password>"` runs the one test
   against a real server, in a container.

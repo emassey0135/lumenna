@@ -257,6 +257,11 @@ targets:
         LumennaAppGroup: $(LUMENNA_APP_GROUP)
         # Iroh connects straight to paired devices on the same network when it can.
         NSLocalNetworkUsageDescription: Lumenna finds your other devices on this network and syncs with them directly.
+        # What is asked for only once the person adds this device's calendars or its contacts'
+        # birthdays, or imports from Reminders (Shared/DeviceData.swift), in the core's words.
+        NSCalendarsFullAccessUsageDescription: Lumenna shows the events of your calendars among your blocks, and never changes them.
+        NSContactsUsageDescription: Lumenna shows the birthdays and anniversaries of your contacts as a calendar, and keeps nothing else of them.
+        NSRemindersFullAccessUsageDescription: Lumenna imports your reminders as tasks when you ask it to, and never changes them.
         # The DNS-SD services Lumenna announces and browses (crates/sync/src/discovery). iOS
         # blocks any service type not listed here.
         NSBonjourServices:
@@ -657,6 +662,11 @@ targets:
               - com.apple.ical.ics
         LumennaAppGroup: $(LUMENNA_APP_GROUP)
         NSLocalNetworkUsageDescription: Lumenna finds your other devices on this network and syncs with them directly.
+        # What is asked for only once the person adds this device's calendars or its contacts'
+        # birthdays, or imports from Reminders (Shared/DeviceData.swift), in the core's words.
+        NSCalendarsFullAccessUsageDescription: Lumenna shows the events of your calendars among your blocks, and never changes them.
+        NSContactsUsageDescription: Lumenna shows the birthdays and anniversaries of your contacts as a calendar, and keeps nothing else of them.
+        NSRemindersFullAccessUsageDescription: Lumenna imports your reminders as tasks when you ask it to, and never changes them.
         NSBonjourServices:
           - _lumenna._udp
           - _lumenna-pair._udp

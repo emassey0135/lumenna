@@ -5,6 +5,7 @@ import android.content.Context
 import dev.emassey0135.braillesense.session.Foreground
 import dev.emassey0135.lumenna.Core
 import dev.emassey0135.lumenna.CoreHolder
+import dev.emassey0135.lumenna.DeviceData
 import dev.emassey0135.lumenna.GlanceShower
 import dev.emassey0135.lumenna.Glances
 import dev.emassey0135.lumenna.TimerNotification
@@ -24,7 +25,7 @@ class BrailleSenseApplication : Application(), CoreHolder, GlanceShower, Ringer 
         thisDevice = ThisDevice.DEVICE
     }
 
-    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), MainActivity.PLATFORM) } }
+    override val core: Result<Core> by lazy { runCatching { Core(Core.profileDirectory(this), MainActivity.PLATFORM, DeviceData(this)) } }
 
     override fun onCreate() {
         super.onCreate()

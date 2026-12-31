@@ -642,6 +642,13 @@ impl Device {
         self.lumenna.read_device_with(HandedOver(apps));
     }
 
+    /// Says that what this device's own apps hold is otherwise than it was, as the platform says it is:
+    /// the app reads it again soon.
+    pub fn apps_changed(&self) {
+        // Read within the hour all the same.
+        let _ = self.lumenna.device_changed();
+    }
+
     /// A round with every paired device now: on the sync service the app started, if it runs.
     /// The calendars due to be read are read after, for a platform that wakes the app only for this.
     pub fn sync_now(&self) -> Result<SyncReport, LumennaError> {

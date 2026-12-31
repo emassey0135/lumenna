@@ -58,6 +58,10 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   each app's Application is). Each app draws the app's questions once at its root
   (`AppQuestions`, `WearQuestions`). A shared file must not be named like one of the phone's in
   the same package: both compile to one `…Kt` class, and the dex keeps only one.
+- **This device's calendars and contacts are read in `DeviceData.kt`** from Android's providers, an event with its
+  days from `Instances`, and offered where the device has such a provider. A permission is asked from the core's
+  own thread by `Asking`, an activity of its own over whatever is shown. In a test, an event with days apart
+  needs a `_sync_id`, or Android expands none of its days.
 - **Gradle builds the core itself**: `buildCore<Variant>` runs `build-core.sh`, which builds each
   ABI's static library alone (`cargo rustc --crate-type staticlib`, for the root's whole-program
   reason, the NDK's clang at API 27 compiling the C its dependencies bring), then has `boltffi

@@ -58,11 +58,19 @@ class AppModel(
     /**
      * Tells the app what this device can do that the core cannot know: whether it saves and picks
      * [files], and whether it shows an About of its own ([ownAbout]), else About is a settings
-     * page; and whether [links] into Lumenna reach it. Every Android device keeps backups on a schedule, and opens a place in the maps the
+     * page; and whether [links] into Lumenna reach it. Whether it has calendars and contacts of its own
+     * to hand over is what it finds ([Core.apps]). Every Android device keeps backups on a schedule, and opens a place in the maps the
      * person chose (`geo:`).
      */
     fun able(files: Boolean, ownAbout: Boolean, links: Boolean) =
-        send(ShellEvent.Abilities(Abilities(files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false)))
+        send(
+            ShellEvent.Abilities(
+                Abilities(
+                    files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false,
+                ),
+            ),
+        )
 
     // The app's minutes, what is now and what is due, and what another process wrote: only
     // while the app is in front, where they are shown. Away, a tick each minute made a turn

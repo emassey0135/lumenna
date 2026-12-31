@@ -53,6 +53,9 @@ const READING: SignedDuration = SignedDuration::from_mins(3);
 /// How long the address of a calendar removed is kept, so that undoing that needs no address.
 const KEPT: SignedDuration = SignedDuration::from_hours(24);
 
+/// How long what this device's own apps say changed is waited for: a sync of theirs says so many times.
+const SETTLED: SignedDuration = SignedDuration::from_secs(60);
+
 /// How far back events are taken in, and how far ahead one no longer there is taken to be gone. Many
 /// calendars leave out what is over, so nothing before today is.
 const BACK: i64 = 30;
@@ -68,6 +71,8 @@ struct State {
     problem: Option<String>,
     /// When a process said it would read it.
     reading: Option<Timestamp>,
+    /// Whether this device's own apps have said that what they hold changed since it was.
+    changed: bool,
     /// Where a server says this person's calendars are listed.
     home: Option<String>,
     /// Its calendars, so that its address need not be opened to tell.
@@ -106,7 +111,7 @@ impl State {
     /// Whether it is to be read by now.
     fn is_due(&self, now: Timestamp) -> bool {
         let failed = self.problem.is_some() || self.calendars.values().any(|known| known.problem.is_some());
-        !self.is_being_read(now) && !within(self.tried, if failed { AGAIN } else { EVERY }, now)
+        !self.is_being_read(now) && !within(self.tried, if self.changed { SETTLED } else if failed { AGAIN } else { EVERY }, now)
     }
 }
 
@@ -564,6 +569,10 @@ impl Lumenna {
     pub async fn update_calendars(&self) -> Result<bool> {
         let mut changed = false;
         for mut feed in self.feeds()? {
+            // What the device itself holds is the app's alone to read, not the daemon's beside it.
+            if is_here(&feed.account.service) && !self.reads_device() {
+                continue;
+            }
             let now = lumenna_core::time::now();
             let snapshot = self.with(|store| Ok(repaired(store)))?;
             let followed = |id: &CalendarId| live(&snapshot, *id).is_ok();
@@ -598,13 +607,27 @@ impl Lumenna {
         crate::sync::runtime()?.block_on(self.update_calendars())
     }
 
+    /// Says that what this device's own apps hold is otherwise than it was, so that it is read again soon.
+    ///
+    /// # Errors
+    ///
+    /// If the store cannot be read or written.
+    pub fn device_changed(&self) -> Result<()> {
+        for Followed { account, kept, state } in self.feeds()?.into_iter().filter(|feed| is_here(&feed.account.service) && !feed.state.changed) {
+            let text = serde_json::to_vec(&State { changed: true, ..state }).map_err(|error| LumennaError::new(error.to_string()))?;
+            // One being read, or changed since, is said of again by the next change.
+            self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &text)?;
+        }
+        Ok(())
+    }
+
     /// Says that this process is about to read `feed`; none if another is, or said so first.
     fn about_to_read(&self, feed: Followed, now: Timestamp) -> Result<Option<(Account, State)>> {
         let Followed { account, kept, mut state } = feed;
         if state.is_being_read(now) {
             return Ok(None);
         }
-        state.reading = Some(now);
+        (state.reading, state.changed) = (Some(now), false);
         let reading = serde_json::to_vec(&state).map_err(|error| LumennaError::new(error.to_string()))?;
         let first = self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &reading)?;
         Ok(first.then_some((account, state)))
@@ -1441,7 +1464,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_calendars_a_device_has_are_followed_and_read_again_with_nobody_asked() {
-        let (_dir, lumenna) = open_store();
+        let (dir, lumenna) = open_store();
         let add = "Add Calendars on This Device";
         assert!(choose(&lumenna, add).await.unwrap_err().message().contains("does not read this device's calendars"));
         let holds = Holds::default();
@@ -1457,13 +1480,25 @@ mod tests {
         assert!(accounts[0].line.starts_with("Calendars on This Device, added"), "{}", accounts[0].line);
         assert_eq!(accounts[0].actions.iter().map(|action| action.kind).collect::<Vec<_>>(), [ActionKind::Delete], "there is nothing to hand over");
 
+        // The device says they changed: read a minute on, not an hour, and by the app alone.
+        lumenna.device_changed().unwrap();
+        assert!(!lumenna.update_calendars().await.unwrap() && holds.asked.lock().unwrap().len() == 2);
+        age(&lumenna, SETTLED);
+        let daemon = Lumenna::open(dir.path().to_str().unwrap()).unwrap();
+        assert!(!daemon.update_calendars().await.unwrap());
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert_eq!(*holds.asked.lock().unwrap(), [true, true, false]);
+        age(&lumenna, SETTLED);
+        lumenna.update_calendars().await.unwrap();
+        assert_eq!(holds.asked.lock().unwrap().len(), 3, "nothing changed since");
+
         // Read again later, with nobody there to ask; and once the person takes it back, what was read
         // stays.
         *holds.calendars.lock().unwrap() = Some(vec![on_device("1", "Work", "Google", &["Lunch"]), on_device("2", "Home", "iCloud", &["Dinner"]), on_device("3", "Home", "Google", &[])]);
         age(&lumenna, EVERY);
         assert!(lumenna.update_calendars().await.unwrap());
         assert_eq!(titles(&lumenna, "Work"), ["Lunch"]);
-        assert_eq!(*holds.asked.lock().unwrap(), [true, true, false]);
+        assert_eq!(holds.asked.lock().unwrap()[2..], [false, false]);
         *holds.calendars.lock().unwrap() = None;
         age(&lumenna, EVERY);
         assert!(!lumenna.update_calendars().await.unwrap());

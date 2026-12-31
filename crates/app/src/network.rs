@@ -52,6 +52,9 @@ pub enum NetworkRequest {
     },
     /// Sign in to a service that keeps calendars, and follow them. Answered as [`Act`](Self::Act) is.
     SignIn(Box<CalendarSignIn>),
+    /// Read the calendars followed here that are due, whether or not there is another device to sync
+    /// with. What they changed comes as any change to the store does.
+    ReadCalendars,
 }
 
 /// What the network answered.

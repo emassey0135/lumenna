@@ -56,6 +56,9 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
   at launch. A post-build phase fails the build on any `liblumenna_` reference. A launch is
   not proof it ran: check the process is alive, or the crash logs.
 - **Iroh needs `SystemConfiguration` and `Network`** linked.
+- **Calendar, Contacts and Reminders are read in `Shared/DeviceData.swift`**, never on the main thread,
+  and asked for only as the person adds them; the plist's sentences are the core's (`records::device`,
+  held by the metadata test). Its tests make real ones, skipped where `test-all.sh` has not granted them.
 - **A row owns what VoiceOver says**: every list row sets its own label (the title) and
   value (the rest of the app's line, whether it is folded, and the level where it changes:
   `AppModel.spoken`), its children ignored; left alone, a row says its secondary text twice.

@@ -59,8 +59,14 @@
 		<string>_lumenna._udp</string>
 		<string>_lumenna-pair._udp</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Lumenna shows the events of your calendars among your blocks, and never changes them.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Lumenna shows the birthdays and anniversaries of your contacts as a calendar, and keeps nothing else of them.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Lumenna finds your other devices on this network and syncs with them directly.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Lumenna imports your reminders as tasks when you ask it to, and never changes them.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

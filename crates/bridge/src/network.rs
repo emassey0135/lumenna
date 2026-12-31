@@ -272,6 +272,13 @@ impl Inner {
                 self.store.tick();
                 NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
             }
+            NetworkRequest::ReadCalendars => {
+                // Why one could not be read is said where the calendars are listed.
+                if self.lumenna.update_calendars_now().unwrap_or_default() {
+                    self.store.tick();
+                }
+                NetworkAnswer::Done
+            }
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };

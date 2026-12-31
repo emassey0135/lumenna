@@ -13,6 +13,15 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- This device's own calendars, and its contacts' birthdays, read and never changed: each asked
+         for only as the person adds them (DeviceData). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <queries>
+        <provider android:authorities="com.android.calendar" />
+        <provider android:authorities="com.android.contacts" />
+    </queries>
+
     <!-- Files chosen in the device's File Manager, which answers with a path alone and grants
          nothing: reading one Lumenna did not make, or writing outside the shared folders, needs
          all-files access, as the device's own Notepad holds. The person allows it under Settings
@@ -25,6 +34,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
+        <activity
+            android:name="dev.emassey0135.lumenna.Asking"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

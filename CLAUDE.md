@@ -152,6 +152,12 @@ crosses the FFI.
   (`take_in`, undo, removing one) takes the store's own snapshot. A meeting two calendars have is one block
   (`ExternalRef::also`), there while either has it and is shown. A set is a name on each calendar
   in it, and showing only one hides the rest: there is no set apart from its calendars.
+- **What a device's own apps hold is handed over as they have it** (`records::device`, `accounts/device.rs`,
+  `Device::read_apps_with`): its calendars and its contacts' birthdays, followed as an account's are but with
+  nothing to sign in with nor hand on, and Apple's Reminders, imported once. A shell gives neutral records (or
+  iCalendar), decides nothing, asks its platform's permission only where it `may_ask`, and gives none where the
+  person said no; `Abilities` says which it has. A repeating event is on the days the platform has it on,
+  whatever its rule alone would give.
 - **A file opened from outside is read back and asked about first** (`Event::OpenFile`,
   `Lumenna::open_file`), whatever it is, since nobody says who sent it; one the person picks in Settings
   is not. An event added so is then shown on its day. A shell hands over the file's name and bytes and
@@ -212,8 +218,8 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop }`; a shell
-  that never says can do all but the last): one that saves and picks no files (a watch) lists no exports,
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders }`; a shell
+  that never says can do all but the last four): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
   Claude Desktop. **About is the last page where a device has no About of its own**

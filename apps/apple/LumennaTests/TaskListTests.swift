@@ -187,7 +187,7 @@ final class TaskListTests: XCTestCase {
         settle { settings.page("accounts")?.offered.isEmpty == false }
         let page = try XCTUnwrap(settings.page("accounts"))
         XCTAssertEqual(page.lines, ["This device signs in with nothing."])
-        XCTAssertEqual(page.offered.map(\.title), ["Import from Todoist"])
+        XCTAssertEqual(page.offered.map(\.title), ["Import from Todoist", "Import from Reminders", "Add Calendar Account", "Add Calendars on This Device", "Add Birthdays from Contacts"])
         settings.act(page.offered[0])
         settle { core.app.view.asking != nil }
         guard case let .text(_, label, _, _, _, yes, _) = core.app.view.asking?.question else {
