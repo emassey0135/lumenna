@@ -49,6 +49,9 @@ const IDLE: Duration = Duration::from_secs(5);
 /// How often a process that does not hold the lock asks for it.
 const TRY: Duration = Duration::from_secs(5);
 
+/// How long what a hook is doing is waited for as they are stopped.
+const LAST: Duration = Duration::from_secs(3);
+
 /// How much of what came of a hook is kept.
 const KEPT_RUNS: usize = 10;
 
@@ -726,11 +729,15 @@ pub struct HookService {
 }
 
 impl HookService {
-    /// Stops running them, once what one is doing is done.
+    /// Stops running them, once what one is doing is done, or after a few seconds: a program that goes on
+    /// is not waited for by an app that is closing.
     pub fn stop(&self) {
         self.end();
         if let Some(thread) = self.thread.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            let _ = thread.join();
+            let by = std::time::Instant::now() + LAST;
+            while !thread.is_finished() && std::time::Instant::now() < by {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 

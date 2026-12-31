@@ -152,8 +152,8 @@ internal object Assistant {
 private fun Change.made() = ChangeMade(announcement, notices, changed, task?.whole())
 
 private fun TaskDetail.whole() = TaskWhole(
-    id, title, notes, project, section, parent, priority.toInt(), labels, fields.map { FieldKept(it.name, it.text) }, depends.map { it.title }, due, dueTime, repetition,
-    estimateMins?.toInt(), sittingMins?.toInt(), start, deadline, energy, state, history, streak, asking,
+    id, title, notes, project, section, parent, priority.toInt(), labels, fields.map { FieldKept(it.name, it.text) }, depends.map { it.line }, due, dueTime, repetition,
+    estimateMins?.toInt(), sittingMins?.toInt(), start, deadline, energy, state, history, streak, asking, ahead,
 )
 
 // A proposal goes back to the core whole, so each field is carried both ways.

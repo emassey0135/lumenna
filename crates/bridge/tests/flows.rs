@@ -2068,6 +2068,32 @@ fn a_reminder_due_is_listed_once_said_shown_and_dismissed() {
 }
 
 #[test]
+fn a_reminder_due_opens_what_it_is_about_and_stays_due() {
+    let mut app = App::new();
+    block(&mut app, "Deep work", "09:00", "tomorrow", None);
+    app.send(Event::Settings(SettingsEvent::Open));
+    app.send(Event::Settings(SettingsEvent::Set { key: "briefing".to_owned(), value: "08:55".to_owned() }));
+    let tz = jiff::tz::TimeZone::system();
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
+    let now = tomorrow.at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
+    let since = jiff::Timestamp::now().to_string();
+    app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
+    let due = app.view().due;
+    let of = |kind: &str| due.iter().find(|due| due.firings[0].kind == kind).unwrap_or_else(|| panic!("{kind}: {due:?}"));
+    assert!(due.iter().all(|due| due.opens), "{due:?}");
+    app.send(Event::Home);
+    let went = app.view().went;
+    app.send(Event::Due(lumenna_app::DueEvent::Open(of("day").id.clone())));
+    assert_eq!(app.view().place, Some(Place::Ahead));
+    assert!(app.view().went > went, "a shell follows it there");
+    app.send(Event::Due(lumenna_app::DueEvent::Open(of("block").id.clone())));
+    let view = app.view();
+    assert_eq!(view.place, Some(Place::Today));
+    assert_eq!(view.day.unwrap().date, tomorrow.to_string(), "the block's own day");
+    assert_eq!(view.due.len(), due.len(), "opening one deals with none");
+}
+
+#[test]
 fn a_sidebar_heading_folds_through_its_own_collapse_and_says_so() {
     let mut app = App::new();
     let shell = app.send(sidebar_action(&app, "Projects", ActionKind::Collapse));
@@ -2238,6 +2264,28 @@ fn a_new_screen_opens_over_the_store_and_a_closed_one_is_not_opened_again_by_it(
     block(&mut app, "Deep work", "09:00", "tomorrow", None);
     assert_eq!(app.view_on(1), ViewModel::default(), "the store moving leaves it closed");
     assert!(app.titles().contains(&"Buy milk".to_owned()), "the first screen goes on");
+}
+
+#[test]
+fn the_first_screen_closed_is_there_for_the_next_window_with_nothing_open_on_it() {
+    let mut app = App::new();
+    app.add("Buy milk");
+    app.send(Event::Filter("milk".to_owned()));
+    app.send(Event::Typing(lumenna_app::Typing::Open));
+    app.send(Event::Typing(lumenna_app::Typing::Text { text: "Half a tas".to_owned(), cursor: 10 }));
+    app.send(Event::Settings(SettingsEvent::Open));
+    app.send(Event::Key("rename".to_owned()));
+    let before = app.view();
+    assert!(before.line.is_some() && before.settings.is_some());
+
+    app.send(Event::CloseScreen(0));
+    let after = app.view();
+    assert!(after.line.is_none() && after.settings.is_none() && after.asking.is_none(), "{after:?}");
+    assert_eq!(after.place, before.place);
+    assert!(after.landing >= before.landing && after.went == before.went, "what a shell compares never goes back");
+    assert!(app.titles().contains(&"Buy milk".to_owned()));
+    app.add("Buy bread");
+    assert!(app.titles().contains(&"Buy bread".to_owned()), "and it goes on");
 }
 
 #[test]

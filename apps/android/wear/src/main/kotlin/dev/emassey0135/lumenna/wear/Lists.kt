@@ -42,6 +42,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import dev.emassey0135.lumenna.Core
@@ -273,7 +274,8 @@ fun TasksScreen(core: Core, navigator: Navigator, place: Place) {
             app.send(ShellEvent.Filter(it))
         }
         list?.refusal?.let { item { Text(it) } }
-        if (list != null && items.isEmpty()) item { Text(lines?.readback.orEmpty()) }
+        // How a filter was understood and how many it found, what Looking Ahead has to say, or that there is nothing.
+        lines?.readback?.takeIf { list != null && it.isNotEmpty() }?.let { said -> item { Text(said, style = MaterialTheme.typography.bodySmall) } }
         items.forEach { (shown, line) ->
             item {
                 val task = shown.row

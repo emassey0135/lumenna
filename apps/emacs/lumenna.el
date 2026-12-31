@@ -234,11 +234,21 @@ And for what this device's hooks show, where no other process runs them."
 
 (defun lumenna--happened (event)
   "Call each of `lumenna-happened-functions' with EVENT, an error stopping no other."
-  (run-hook-wrapped 'lumenna-happened-functions
+  (lumenna--tell 'lumenna-happened-functions event))
+
+(defun lumenna--tell (hook given)
+  "Call each function of HOOK with GIVEN, one that signals an error stopping no other."
+  (run-hook-wrapped hook
                     (lambda (function)
-                      (condition-case err (funcall function event)
+                      (condition-case err (funcall function given)
                         (error (message "%s: %s" function (error-message-string err))))
                       nil)))
+
+(defun lumenna--hook-shows (text)
+  "Say TEXT, which one of this device's hooks shows, and pass it on.
+Each of `lumenna-notify-functions' is called with it, an error stopping no other."
+  (funcall lumenna-announce-function text nil)
+  (lumenna--tell 'lumenna-notify-functions text))
 
 (defun lumenna--leave-screens ()
   "Ready the buffers drawing screens for a new connection, and return them.
@@ -371,9 +381,7 @@ Every speech system reads the echo area."
     ('lumenna/turn (lumenna--turned params))
     ;; Once what the server is saying has been read: a function of the person's may ask it more.
     ('lumenna/happened (run-at-time 0 nil #'lumenna--happened params))
-    ('lumenna/notify (let ((text (plist-get params :text)))
-                       (funcall lumenna-announce-function text nil)
-                       (run-hook-with-args 'lumenna-notify-functions text)))
+    ('lumenna/notify (run-at-time 0 nil #'lumenna--hook-shows (plist-get params :text)))
     ;; Another process wrote: the app takes it in, and its turns redraw.
     ('lumenna/changed (run-at-time 0 nil #'lumenna--tick))))
 

@@ -27,6 +27,7 @@ contract with every shell; this is how the app keeps it.
   (`Screen::share`); the store, the clock and the capitals arriving are taken in by every
   screen. A screen opens with the person's first event on it, over the store as another holds
   it, and `CloseScreen` closes it: an answer that comes back for it afterwards goes nowhere. The
+  first is only put back to how a new one opens (`Model::close`). The
   view is every screen's (`Views`); a shell draws its own (`Views::screen`). Through
   `lumenna-ffi` a shell addresses a screen with `App::send_on`, `view_on`, `lines_on` and
   `close_screen`, and each `Turn` names its screen: one per screen with a view it has not drawn

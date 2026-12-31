@@ -37,7 +37,7 @@ struct TaskListScreen: View {
                                 .onSubmit {
                                     typing = false
                                     // Typing is silent; finishing the filter says what it found.
-                                    Announcer.say(model.readback)
+                                    Announcer.say(model.readback, from: model.core.app)
                                 }
                                 .onChange(of: model.filter) { _, text in complete(text) }
                                 .accessibilityAction(named: CompletionWords.show) { showCompletions() }

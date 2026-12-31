@@ -58,7 +58,8 @@ class AppModel(
     private val screen: UInt = screens.numbers.getAndIncrement().toUInt()
 
     /** Whether its window has gone: an event sent after that would open its screen again. */
-    private var closed = false
+    var closed = false
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private val shown = MutableStateFlow<ViewModel?>(null)
@@ -124,7 +125,7 @@ class AppModel(
      */
     var described: ((dev.emassey0135.lumenna.app.ScreenView) -> Unit)? = null
 
-    /** What is on the screen now, with no changes (`App::screen_view`). */
+    /** What is on the first screen now, with no changes (`App::screen_view`): a device that speaks for itself has no other. */
     fun screenView(): dev.emassey0135.lumenna.app.ScreenView = app.screenView()
 
     /** The task form for the task the details show, as its controls (`App::task_form_on`); a shell drawing its own controls opens it. */
@@ -172,6 +173,13 @@ class AppModel(
         if (closed) return
         if (event is ShellEvent.Open) opening.of(event.field0)
         app.sendOn(screen, event)
+    }
+
+    /** The first screen, for a window other than the one that had it: with nothing left open on it. */
+    fun startOver() {
+        app.closeScreen(screen)
+        shown.value = app.viewOn(screen)
+        worded.value = app.linesOn(screen)
     }
 
     /** Its window has gone, and its screen with whatever was open there. */

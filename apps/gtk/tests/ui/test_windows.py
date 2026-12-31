@@ -2,6 +2,8 @@
 
 import unittest
 
+from gi.repository import Gio, GLib
+
 from harness import Session, _walk, pump
 from test_sidebar import SEED, Places
 
@@ -81,6 +83,30 @@ class WindowsTest(Places):
         # And one opened after it works as the first did.
         self.session.press("Control+Shift+w")
         self.wait_for_windows(2)
+
+    def close_from_outside(self, number):
+        """Closes the app's window `number` though another window has focus, as a desktop's overview does:
+        by its action on the bus."""
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        names = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames",
+                              None, None, Gio.DBusCallFlags.NONE, -1).unpack()[0]
+        name = next(name for name in names if name.startswith("dev.emassey0135.Lumenna"))
+        path = f"/{name.replace('.', '/').replace('-', '_')}/window/{number}"
+        bus.call_sync(name, path, "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("close-window", [], {})),
+                      None, Gio.DBusCallFlags.NONE, 10000)
+
+    def test_a_window_closed_under_its_dialog_takes_the_dialog_with_it(self):
+        self.open_on_work()
+        self.session.press("Control+n")
+        self.session.wait_for_window("New Task")
+        self.close_from_outside(2)
+        self.wait_for_windows(1)
+        # And the first still opens and closes its own.
+        self.session.wait_for_window("Work – Lumenna")
+        self.session.press("Control+n")
+        self.session.wait_for_window("New Task")
+        self.session.press("Escape")
+        self.wait_for_windows(1)
 
 
 if __name__ == "__main__":

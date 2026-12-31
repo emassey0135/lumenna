@@ -68,7 +68,7 @@ pairing with `lum`.
   identifier (`placeId`), never its name, which two can share. A reminder due's button is handed back
   by the reminder's id and the button's (`DueEvent::Press`), never mapped to an event here. Its
   text is a button before them that opens what it is about (its task, its block's day, the energy
-  check-in), as the other platforms' notifications do; focus still lands on the first of the
+  check-in, or Looking Ahead for the day's briefing), as the other platforms' notifications do; focus still lands on the first of the
   reminder's own (`data-button`). A summary of what was missed is about no one thing, and is text.
 - **Every fixed word is the core's, read once as the app starts** (`words.ts`, `loadWords`):
   its record of what a shell draws (`shell_words`, `ShellWords`, in sentence case as a browser

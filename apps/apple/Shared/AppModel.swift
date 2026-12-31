@@ -2,6 +2,8 @@ import Foundation
 import LumennaApp
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 /// The app itself (crates/app, through crates/ffi and BoltFFI), over this device's store:
@@ -28,6 +30,9 @@ final class AppModel {
     weak var scene: UIWindowScene?
     /// The window the last of those was for.
     private(set) static weak var asking: UIWindowScene?
+    #elseif os(macOS)
+    /// The window drawing it, which a file of its own goes over.
+    weak var window: NSWindow?
     #endif
 
     /// What to draw: the view model as the app last left it.
@@ -145,6 +150,13 @@ final class AppModel {
         app.closeScreen(screen: screen)
     }
 
+    /// The first screen, for a window other than the one that had it: with nothing left open on it.
+    func startOver() {
+        app.closeScreen(screen: screen)
+        view = app.viewOn(screen: screen)
+        lines = app.linesOn(screen: screen)
+    }
+
     /// Whether its window has gone: an event sent after that would open its screen again.
     private var closed = false
 
@@ -257,10 +269,10 @@ final class AppModel {
                 continue
             }
             #endif
-            Outside.open(opening)
+            Outside.open(opening, from: self)
         }
         #if !os(watchOS)
-        for file in files { MainActor.assumeIsolated { FileOut.take(file) } }
+        for file in files { MainActor.assumeIsolated { FileOut.take(file, from: self) } }
         #endif
         #if os(macOS)
         // What the person chose for opening at login: the system's to do, and the app told how

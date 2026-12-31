@@ -60,5 +60,9 @@ fn run() -> Result<(), String> {
     let app_activity = std::env::var("BREAD_ACTIVITY").ok().and_then(|a| a.parse().ok()).unwrap_or(0);
     let app = App::open(&Options { width: App::cells().or(Some(20)), widgets: true, ..options }).map_err(|e| e.to_string())?;
     let lumenna = state::Lumenna::open(&directory, app_activity)?;
-    bread_ui::run(app, lumenna, home::HomeScreen::default()).map_err(|e| e.to_string())
+    let device = std::sync::Arc::clone(&lumenna.device);
+    let ran = bread_ui::run(app, lumenna, home::HomeScreen::default()).map_err(|e| e.to_string());
+    // What a hook is doing is let finish.
+    device.stop_hooks();
+    ran
 }

@@ -4,11 +4,13 @@
 //!
 //! What is chosen, typed or drawn is some window's, and [`app`] is that one: the window whose turn is being
 //! drawn or whose dialog is being waited on ([`within`], which every future and wait keeps, [`kept`],
-//! [`later`]), else the one in front, by the window with focus or the one that is over.
+//! [`later`]), else the one in front, by the window with focus or the one that is over. What can come of a
+//! window that is not in front (it is closed from the overview, a field is left as another window is gone to)
+//! keeps whose it is ([`owner`]).
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use gtk::glib;
@@ -23,6 +25,8 @@ thread_local! {
     static HERE: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
     /// The screen of the window last seen in front.
     static FRONT: Cell<u32> = const { Cell::new(0) };
+    /// A dialog over no window, and the screen it is for.
+    static ALONE: RefCell<Option<(glib::WeakRef<gtk::Window>, u32)>> = const { RefCell::new(None) };
 }
 
 /// The window what runs now is for, once the app has started. Cloned out, so no borrow is held
@@ -60,7 +64,33 @@ fn with_focus() -> Option<Rc<App>> {
         if shown.is_some() {
             return shown;
         }
-        window = window.transient_for()?;
+        window = match window.transient_for() {
+            Some(over) => over,
+            None => return ALONE.with_borrow(|alone| alone.as_ref().filter(|(alone, _)| alone.upgrade().as_ref() == Some(&window)).and_then(|(_, screen)| of(*screen))),
+        };
+    }
+}
+
+/// `window` is a dialog of `app`'s that is over no window: its own is hidden.
+pub fn stands_alone(window: &gtk::Window, app: &App) {
+    ALONE.set(Some((window.downgrade(), app.model.screen)));
+}
+
+/// The window something was made for, whichever is in front as it is run.
+#[derive(Clone)]
+pub struct Owner(Option<Weak<App>>);
+
+/// The window what runs now is for, for a signal that can come while another is in front.
+pub fn owner() -> Owner {
+    Owner(app().map(|app| Rc::downgrade(&app)))
+}
+
+impl Owner {
+    /// Runs `run` for it: not at all once it has gone.
+    pub fn run(&self, run: impl FnOnce()) {
+        if let Some(app) = self.0.as_ref().and_then(Weak::upgrade) {
+            within(&app, run);
+        }
     }
 }
 
@@ -112,6 +142,9 @@ pub fn open(from: &App, place: Place) {
 pub fn closed(app: &Rc<App>) {
     within(app, crate::settings::close);
     app.model.close();
+    // With nothing left on its screen, whatever dialog it had open goes, and is held no more.
+    within(app, || app.draw_dialogs());
+    crate::window::menu_gone();
     ALL.with_borrow_mut(|all| all.retain(|kept| !Rc::ptr_eq(kept, app)));
 }
 

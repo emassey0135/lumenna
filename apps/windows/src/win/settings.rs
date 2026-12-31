@@ -501,7 +501,7 @@ impl Page {
         }
         let made = |index: usize| dialog::item(page, OFFERED + index as u16);
         let was = self.offered.replace(shown.offered.clone());
-        if was == shown.offered && !made(0).is_invalid() {
+        if was == shown.offered && made(0).is_invalid() == shown.offered.is_empty() {
             return;
         }
         scroll::change(page, || {
@@ -587,7 +587,12 @@ impl Page {
         let recorder = Recorder { kind, chosen: RefCell::new(None) };
         dialog::run(Some(sheet(page)), &recorder);
         let chosen = recorder.chosen.into_inner();
-        screens::on_first(|first| shortcuts::register_all(first.main));
+        // Not as Lumenna exits, which closes this too.
+        screens::on_first(|first| {
+            if !first.is_leaving() {
+                shortcuts::register_all(first.main);
+            }
+        });
         if let Some(keys) = chosen {
             self.set_shortcut(page, kind, Some(keys));
         }

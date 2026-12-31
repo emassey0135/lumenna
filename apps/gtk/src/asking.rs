@@ -88,6 +88,10 @@ fn ask(app: &Rc<App>, open: Asking, worded: Vec<String>) {
             asking(app, async move |app: Rc<App>| {
                 if let Some(refusal) = refusal {
                     prompts::tell(&window, &refusal).await;
+                    // Its window closed meanwhile, there is nothing to ask over.
+                    if app.model.is_closed() {
+                        return;
+                    }
                 }
                 if secret {
                     let text = prompts::ask_secret(&window, &title, &label, &hint, &yes).await;
@@ -125,6 +129,10 @@ fn ask(app: &Rc<App>, open: Asking, worded: Vec<String>) {
             asking(app, async move |app: Rc<App>| {
                 if let Some(refusal) = refusal {
                     prompts::tell(&window, &refusal).await;
+                    // Its window closed meanwhile, there is nothing to ask over.
+                    if app.model.is_closed() {
+                        return;
+                    }
                 }
                 let picked = prompts::pick(&window, &title, &lumenna_app::devices::marked(&crate::words().choices, 'h', '_'), &options, &yes).await.and_then(|index| offered.choices.get(index));
                 answer(&app, number, picked.map(|choice| Answer::Picked { id: choice.id.clone(), length: None }));

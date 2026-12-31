@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -37,7 +38,7 @@ import kotlinx.coroutines.launch
  */
 class Hooks(private val context: Context) : HookHands {
     /** Set by the store these are for ([Core]). */
-    internal var device: Device? = null
+    internal var core: Core? = null
 
     override fun abilities() = HookAbilities(runs = true, programs = HookPrograms.NONE, shortcuts = false, apps = true)
 
@@ -61,10 +62,15 @@ class Hooks(private val context: Context) : HookHands {
     private val names = ConcurrentHashMap<String, String>()
 
     override fun changed() {
-        device?.let { device -> work.execute { look(context, device) } }
+        core?.let { core -> work.execute { look(context, core) } }
     }
 
     override fun notify(text: String): String? {
+        // From Android 13 the person is asked, once, as for a reminder: where they are here to say.
+        if (core?.isInFront == true && Reminders.shouldAsk(context)) {
+            Reminders.asked(context)
+            Asking.wait(context, Manifest.permission.POST_NOTIFICATIONS)
+        }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, appWords.hooks.channel, NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -83,8 +89,13 @@ class Hooks(private val context: Context) : HookHands {
             .apply { open?.let { setContentIntent(PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)) } }
             .build()
         // One of its own each time: two that say the same are two things that happened.
-        manager.notify("hook ${System.currentTimeMillis()} ${count.incrementAndGet()}", 1, notification)
-        return null
+        return try {
+            manager.notify("hook ${System.currentTimeMillis()} ${count.incrementAndGet()}", 1, notification)
+            null
+        } catch (_: SecurityException) {
+            // Refused after the check.
+            appWords.hooks.notificationsOff
+        }
     }
 
     /** An intent to the one app chosen, called what it listens for, with what happened as its extras. */

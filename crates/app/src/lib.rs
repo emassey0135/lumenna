@@ -194,7 +194,8 @@ pub enum Event {
     /// without one is screen 0's.
     On(ScreenId, Box<Event>),
     /// The screen is closed: a window shut, a buffer killed. What it had asked for that comes
-    /// back afterwards is dropped.
+    /// back afterwards is dropped. The first, the app's own, stays with nothing open on it, for the
+    /// next window that draws it.
     CloseScreen(ScreenId),
     /// The app has started: watch the store.
     Start,
@@ -553,7 +554,7 @@ impl App for Lumenna {
             return Command::all(screens.into_iter().map(|screen| self.on(screen, event.clone(), model)));
         }
         if let Event::CloseScreen(closed) = event {
-            let given_up = model.screens.remove(&closed).map_or_else(Command::done, |screen| network::give_up(&screen));
+            let given_up = model.close(closed).map_or_else(Command::done, |screen| network::give_up(&screen));
             return render().and(given_up);
         }
         // A screen opens with the person's first event on it; an answer for one closed since
@@ -581,7 +582,7 @@ impl Lumenna {
     /// What a launch shortcut does (`lumenna_records::launch`): New Task opens quick add over
     /// the tasks, Today the day, What Should I Work On? the day with its question asked. One
     /// this build does not know does nothing.
-    fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
+    pub(crate) fn launch(&self, id: &str, model: &mut Screen) -> Command<Effect, Event> {
         if lumenna_records::links::is_signed_in(id) {
             return self.came_back(Some(id.to_owned()));
         }

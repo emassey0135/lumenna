@@ -730,7 +730,8 @@ impl Device {
         }
     }
 
-    /// Stops running this device's hooks from here, once what one is doing is done.
+    /// Stops running this device's hooks from here, once what one is doing is done, or in a few seconds: for an
+    /// app that is closing.
     pub fn stop_hooks(&self) {
         let running = self.hooks.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(running) = running {

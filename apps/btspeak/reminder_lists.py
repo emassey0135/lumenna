@@ -4,7 +4,7 @@ A task with a due date and every block offer Reminders (`r`): the app's list of 
 reminder (`a`), a phrase the core reads, asked again with the core's sentence when it cannot be
 read, and on each of its own Change time (Enter, `e`) and Remove reminder (the delete keys). The main menu's Reminders lists
 what came due over the last day and was not dealt with, whatever gave it — this app's service,
-or another device's dismissal not yet here — to dismiss (the delete keys) or snooze (`z`), at a
+or another device's dismissal not yet here — to open what it is about, to dismiss (the delete keys) or snooze (`z`), at a
 block's end that left work short to carry it forward (`f`), on an overrun to replan (`p`), and
 when a sitting's planned length ran out with its timer running to stop that timer (`t`), which
 the core says once and offers no Snooze for.
@@ -125,9 +125,19 @@ def due(session: Session) -> str:
         return actions.joined(said, actions.follow(session))
 
     def enter(row) -> str:
-        """The reminder's buttons, the core's in its order, asked which."""
-        which = choose({button.id: button.title for button in row.record.buttons}, row.title)
-        return press(row, which) if which is not None else ""
+        """What it is about, where it is about one thing, then its buttons, the core's in its order:
+        asked which."""
+        opening = {"open": core.words().open_about} if row.record.opens else {}
+        which = choose({**opening, **{button.id: button.title for button in row.record.buttons}}, row.title)
+        if which is None:
+            return ""
+        return about(row) if which == "open" else press(row, which)
+
+    def about(row) -> str:
+        """What a reminder is about, shown in its place: the app goes there, and Home follows."""
+        said = session.send(L.ShellEventDue(L.DueEventOpen(row.key)))
+        session.went_on()
+        return actions.joined(said, actions.follow(session))
 
     def button(row, which):
         return next((b for b in row.record.buttons if b.id == which), None)

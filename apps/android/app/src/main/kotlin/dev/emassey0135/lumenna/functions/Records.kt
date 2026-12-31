@@ -42,7 +42,7 @@ data class TaskWhole(
     val labels: List<String>,
     /** The person's own fields it has. */
     val fields: List<FieldKept>,
-    /** The titles of the tasks it waits for. */
+    /** The tasks it waits for, by title, each with how many days after it where it waits longer ("3 days after Order parts"). */
     val waitsFor: List<String>,
     /** When it is due, in words without the time ("due tomorrow"). */
     val due: String?,
@@ -68,6 +68,8 @@ data class TaskWhole(
     val streak: String?,
     /** The planner's question about it, in full, when it has one; `reconsider_task` answers it. */
     val asking: String?,
+    /** When it would be done with the blocks as they are, and what holds it back, where it waits for a task or has subtasks. */
+    val ahead: String?,
 )
 
 /** One of the person's own fields. */

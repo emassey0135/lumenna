@@ -148,6 +148,24 @@ class WindowsTest {
         rule.runOnIdle { first.windowClosed() }
         assertSame(first, rule.runOnIdle { first.window() })
     }
+
+    @Test
+    fun aWindowAndroidMakesAgainHasItsScreenBackAndAnotherTakingTheFirstsStartsWithNothingOpen() {
+        val beside = rule.runOnIdle { first.window() }
+        rule.runOnIdle { beside.app.send(ShellEvent.Key("go-to-day")) }
+        rule.waitUntil(5_000) { beside.app.view.value?.asking != null }
+        // Turned, or its size changed: closed to be made again.
+        rule.runOnIdle { beside.windowClosed(again = true) }
+        val again = rule.runOnIdle { first.window(again = beside.window) }
+        assertSame(beside, again)
+        assertFalse("its question is open still", again.app.view.value!!.asking == null)
+        rule.runOnIdle { first.app.send(ShellEvent.Key("go-to-day")) }
+        rule.waitUntil(5_000) { first.app.view.value?.asking != null }
+        rule.runOnIdle { first.windowClosed(again = true) }
+        assertFalse(rule.runOnIdle { first.window(again = first.window) }.app.view.value!!.asking == null)
+        rule.runOnIdle { first.windowClosed() }
+        assertNull("another window's question is not this one's", rule.runOnIdle { first.window() }.app.view.value!!.asking)
+    }
 }
 
 /** The app's own activity, with no test's clock over its screens. */

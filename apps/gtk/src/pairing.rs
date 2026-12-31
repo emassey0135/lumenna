@@ -78,11 +78,7 @@ pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: 
     let open = OPEN.with(Each::open);
     match (view, open) {
         (None, None) => {}
-        (None, Some(dialog)) => {
-            OPEN.with(|all| all.set(None));
-            dialog.take_back();
-            dialog.window.destroy();
-        }
+        (None, Some(_)) => close(),
         (Some(view), open) => {
             let dialog = open.unwrap_or_else(|| {
                 let dialog = build(parent, words.clone());
@@ -93,6 +89,15 @@ pub fn draw(app: &App, view: Option<&lumenna_app::network::PairingView>, words: 
             });
             dialog.show(app, view);
         }
+    }
+}
+
+/// Closes the screen, if it is open: the app has closed it, or Settings, which it is over, goes.
+pub fn close() {
+    if let Some(dialog) = OPEN.with(Each::open) {
+        OPEN.with(|all| all.set(None));
+        dialog.take_back();
+        dialog.window.destroy();
     }
 }
 
@@ -294,10 +299,10 @@ fn build(parent: &gtk::Window, words: PairingWords) -> Rc<Dialog> {
         });
     }
     {
-        let weak = Rc::downgrade(&dialog);
+        let (weak, owner) = (Rc::downgrade(&dialog), crate::windows::owner());
         window.connect_close_request(move |_| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.give_up();
+                owner.run(|| dialog.give_up());
             }
             glib::Propagation::Stop
         });

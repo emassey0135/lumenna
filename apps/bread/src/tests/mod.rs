@@ -1592,3 +1592,21 @@ fn a_letter_of_the_devices_screens_buttons_presses_it_from_any_row() {
     flow.settle();
     assert!(flow.reader.said.iter().any(|said| said.starts_with("Syncing")), "{:?}", flow.reader.said);
 }
+
+#[test]
+fn enter_on_a_reminder_due_first_offers_what_it_is_about_and_shows_it_over_home() {
+    let dir = tempfile::tempdir().expect("a profile of the test's own");
+    let device = lumenna_ffi::Device::new(dir.path().display().to_string()).expect("the store opens");
+    block_begun(&device, "Deep work", -3);
+    drop(device);
+    let mut flow = Flow::start_in(dir);
+    flow.look(4);
+    flow.enter("Reminders due");
+    let row = flow.rows().first().cloned().expect("the reminder");
+    flow.enter(&row);
+    flow.choose("Open what it is about");
+    let rows = flow.rows();
+    assert!(rows.iter().any(|row| row.contains("Deep work")), "today is shown: {rows:?}");
+    assert!(flow.lumenna.view.day.is_some() && flow.lumenna.view.home.is_none(), "over Home");
+    assert!(!flow.lumenna.view.due.is_empty(), "and it is still due");
+}

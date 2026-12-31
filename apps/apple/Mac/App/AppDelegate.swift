@@ -12,7 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The windows opened beside it, and whichever of them all was in front last, for a command chosen now.
     private var others: [MainWindowController] = []
     private weak var last: MainWindowController?
-    private var front: MainWindowController? { last ?? main }
+    private var front: MainWindowController? {
+        // One closed to the menu bar gives way to another still there.
+        [last, main].compactMap { $0 }.first(where: \.isThere) ?? others.last(where: \.isThere) ?? last ?? main
+    }
     private var settings: SettingsWindowController?
     private var quickAdd: QuickAddPanel?
     private var statusItem: NSStatusItem?
@@ -68,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         reminders?.stop()
+        core?.app.device.stopHooks()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -90,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// A widget tapped, a link into Lumenna opened from another app, or a calendar file opened with it.
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.compactMap { LaunchURL.launch(in: $0) { [weak self] in self?.main?.window?.showFailure($0) } }.forEach { Launches.shared.ask($0) }
+        urls.compactMap { LaunchURL.launch(in: $0) { [weak self] in self?.front?.window?.showFailure($0) } }.forEach { Launches.shared.ask($0) }
     }
 
     /// Launch `launch`: the window, on the app's place, which the window follows, with the task it
@@ -113,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func backUp() {
-        core.backUpIfDue { [weak self] message in self?.main?.window?.showFailure(message) }
+        core.backUpIfDue { [weak self] message in self?.front?.window?.showFailure(message) }
     }
 
     // MARK: - Windows

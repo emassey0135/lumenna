@@ -24,17 +24,26 @@ extension UIWindowScene {
 /// file to keep, a braille one, to where the person says.
 @MainActor
 enum FileOut {
-    static func take(_ file: LumennaApp.SaveFile) {
+    /// Takes `file`, over the window `model` draws.
+    static func take(_ file: LumennaApp.SaveFile, from model: AppModel) {
         switch file.purpose {
-        case .print: Printing.print(file)
-        case .share: if let url = written(file) { share(url) }
-        case .keep: keep(file)
+        case .print: Printing.print(file, from: model)
+        case .share: if let url = written(file, from: model) { share(url, from: model) }
+        case .keep: keep(file, from: model)
         }
     }
 
+    #if os(macOS)
+    /// The window it goes over: the one its screen is on, else, where that is put away, the one in front.
+    fileprivate static func window(_ model: AppModel) -> NSWindow? {
+        if let own = model.window, own.isVisible { return own }
+        return NSApp.mainWindow ?? NSApp.keyWindow
+    }
+    #endif
+
     /// `file` in a folder of its own, so that it goes by its own name whatever else is under way; said why
     /// where it cannot be.
-    private static func written(_ file: LumennaApp.SaveFile) -> URL? {
+    private static func written(_ file: LumennaApp.SaveFile, from model: AppModel) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sharing-\(UUID().uuidString)", isDirectory: true)
         let url = folder.appendingPathComponent(file.name)
         do {
@@ -42,18 +51,18 @@ enum FileOut {
             try Data(file.bytes).write(to: url)
             return url
         } catch {
-            failed(file, error)
+            failed(file, error, from: model)
             return nil
         }
     }
 
-    private static func failed(_ file: LumennaApp.SaveFile, _ error: Error) {
-        Announcer.say(LumennaApp.couldNotSave(what: file.name, reason: error.localizedDescription))
+    private static func failed(_ file: LumennaApp.SaveFile, _ error: Error, from model: AppModel) {
+        Announcer.say(LumennaApp.couldNotSave(what: file.name, reason: error.localizedDescription), from: model)
     }
 
     #if os(macOS)
-    private static func share(_ url: URL) {
-        guard let window = NSApp.mainWindow ?? NSApp.keyWindow, let content = window.contentView else { return }
+    private static func share(_ url: URL, from model: AppModel) {
+        guard let window = window(model), let content = window.contentView else { return }
         // Beside the row it is of, where the keyboard is, else under the window's middle.
         let list = window.firstResponder as? NSTableView
         let row = list.map { $0.selectedRow >= 0 ? $0.rect(ofRow: $0.selectedRow) : $0.visibleRect }
@@ -61,22 +70,22 @@ enum FileOut {
         picker.show(relativeTo: row ?? NSRect(x: content.bounds.midX, y: content.bounds.midY, width: 1, height: 1), of: list ?? content, preferredEdge: .minY)
     }
 
-    private static func keep(_ file: LumennaApp.SaveFile) {
+    private static func keep(_ file: LumennaApp.SaveFile, from model: AppModel) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = file.name
         panel.canCreateDirectories = true
         let save: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
             // The panel already asked about replacing a file that was there.
-            do { try Data(file.bytes).write(to: url, options: .atomic) } catch { failed(file, error) }
+            do { try Data(file.bytes).write(to: url, options: .atomic) } catch { failed(file, error, from: model) }
         }
-        if let window = NSApp.mainWindow ?? NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: save) } else { panel.begin(completionHandler: save) }
+        if let window = window(model) { panel.beginSheetModal(for: window, completionHandler: save) } else { panel.begin(completionHandler: save) }
     }
     #else
     /// What is in front, to put a sheet over.
     fileprivate static var front: UIViewController? {
         let scene = UIWindowScene.asking
-        var front = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+        var front = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
         while let next = front?.presentedViewController, !next.isBeingDismissed { front = next }
         return front
     }
@@ -84,7 +93,7 @@ enum FileOut {
     /// The middle of `view`, for an iPad's popover to be from.
     fileprivate static func middle(_ view: UIView) -> CGRect { CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
 
-    private static func share(_ url: URL) {
+    private static func share(_ url: URL, from model: AppModel) {
         guard let front, let view = front.view else { return }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -95,8 +104,8 @@ enum FileOut {
     }
 
     /// Into Files, or wherever else a provider offers. What it was made from is the system's to clear.
-    private static func keep(_ file: LumennaApp.SaveFile) {
-        guard let url = written(file) else { return }
+    private static func keep(_ file: LumennaApp.SaveFile, from model: AppModel) {
+        guard let url = written(file, from: model) else { return }
         front?.present(UIDocumentPickerViewController(forExporting: [url]), animated: true)
     }
     #endif
@@ -106,14 +115,16 @@ enum FileOut {
 /// own print dialog. The view is kept while the page loads and prints: nothing else holds it.
 @MainActor
 private final class Printing: NSObject, WKNavigationDelegate {
-    private static var under: Printing?
+    private static var under: Set<Printing> = []
 
     private let web: WKWebView
     private let name: String
+    private let model: AppModel
 
-    static func print(_ page: LumennaApp.SaveFile) { under = Printing(page) }
+    static func print(_ page: LumennaApp.SaveFile, from model: AppModel) { under.insert(Printing(page, from: model)) }
 
-    private init(_ page: LumennaApp.SaveFile) {
+    private init(_ page: LumennaApp.SaveFile, from model: AppModel) {
+        self.model = model
         let runningNothing = WKWebViewConfiguration()
         runningNothing.defaultWebpagePreferences.allowsContentJavaScript = false
         // As wide as a sheet, about, so that what is worked out before it prints is near what it prints.
@@ -133,7 +144,7 @@ private final class Printing: NSObject, WKNavigationDelegate {
         operation.jobTitle = name
         // A web view's has no size of its own, and prints nothing without one.
         operation.view?.frame = web.bounds
-        guard let window = NSApp.mainWindow ?? NSApp.keyWindow else { return done() }
+        guard let window = FileOut.window(model) else { return done() }
         operation.runModal(for: window, delegate: self, didRun: #selector(printed(_:success:contextInfo:)), contextInfo: nil)
         #else
         let printing = UIPrintInteractionController.shared
@@ -151,10 +162,11 @@ private final class Printing: NSObject, WKNavigationDelegate {
         #endif
     }
 
-    /// Lets go of the page, unless another is printing since.
-    private func done() {
-        if Self.under === self { Self.under = nil }
-    }
+    /// Lets go of the page.
+    private func done() { Self.under.remove(self) }
+
+    /// Not loaded, there is nothing to print.
+    func webView(_: WKWebView, didFail _: WKNavigation!, withError _: Error) { done() }
 
     #if os(macOS)
     @objc private func printed(_: NSPrintOperation, success _: Bool, contextInfo _: UnsafeMutableRawPointer?) { done() }

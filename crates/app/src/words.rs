@@ -273,6 +273,8 @@ pub struct ShellWords {
     pub no_settings_page: String,
     /// A list with nothing in it, where the core gives nothing else: "Nothing here".
     pub nothing_here: String,
+    /// What opens a reminder due's task, block or launch (`DueEvent::Open`): "Open What It Is About".
+    pub open_about: String,
     /// The reminders due, when none are: "Nothing has come due."
     pub nothing_due: String,
     /// A day with nothing in it: "Nothing planned."
@@ -634,8 +636,6 @@ pub struct EmacsWords {
     pub copy_code: String,
     /// "Cancel a Pairing".
     pub cancel_pairing: String,
-    /// RET on a reminder due: "Open What It Is About".
-    pub open_about: String,
     /// "Dismiss".
     pub dismiss: String,
     /// "Snooze".
@@ -891,7 +891,6 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         wait_with_code: c(&pairing_words(String::new(), true).wait),
         copy_code: c("Copy Code"),
         cancel_pairing: c("Cancel a Pairing"),
-        open_about: c("Open What It Is About"),
         dismiss: c("Dismiss"),
         snooze: c("Snooze"),
 
@@ -1066,6 +1065,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         none: "None".to_owned(),
         no_settings_page: core::no_settings_page(),
         nothing_here: "Nothing here".to_owned(),
+        open_about: c("Open What It Is About"),
         nothing_due: "Nothing has come due.".to_owned(),
         nothing_planned: "Nothing planned.".to_owned(),
         all_files: "All files".to_owned(),

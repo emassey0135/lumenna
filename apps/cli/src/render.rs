@@ -195,6 +195,12 @@ fn text(response: &Response, clock: Clock) {
                 println!("{}. {}.{last}", at + 1, hook.line);
             }
         }
+        Outcome::HookRuns(hook) => {
+            println!("{}", response.announcement());
+            for run in &hook.runs {
+                println!("{}, {}: {}", run.at, if run.done { "done" } else { "not done" }, run.said);
+            }
+        }
         // An export to standard output is the payload itself, exactly, so it can be piped
         // or redirected into a file that is nothing but the export.
         Outcome::Shared(event) => match &event.content {

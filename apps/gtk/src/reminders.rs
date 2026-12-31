@@ -477,8 +477,9 @@ fn build(app: &App) -> Rc<List> {
         });
     }
     close.connect_clicked(|_| send(ShellEvent::CloseReminders));
-    window.connect_close_request(|_| {
-        send(ShellEvent::CloseReminders);
+    let owner = crate::windows::owner();
+    window.connect_close_request(move |_| {
+        owner.run(|| send(ShellEvent::CloseReminders));
         glib::Propagation::Stop
     });
     let escape = gtk::EventControllerKey::new();
@@ -494,17 +495,18 @@ fn build(app: &App) -> Rc<List> {
     // window is in front and Orca has read its title and focus, which would cut it off.
     let weak = Rc::downgrade(&list);
     let said = Cell::new(false);
+    let owner = crate::windows::owner();
     window.connect_is_active_notify(move |window| {
         if !window.is_active() || said.replace(true) {
             return;
         }
         let weak = weak.clone();
-        crate::windows::later(std::time::Duration::from_millis(1000), move || {
+        owner.run(|| crate::windows::later(std::time::Duration::from_millis(1000), move || {
             let Some(list) = weak.upgrade() else { return };
             for text in list.waiting.take().unwrap_or_default() {
                 say(&text);
             }
-        });
+        }));
     });
     list
 }

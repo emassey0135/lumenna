@@ -410,7 +410,7 @@ One the core cannot read is asked again, with the core's sentence first."
 
 (lumenna-define-keys lumenna-reminders-due-mode
   (:reminder_at_point
-   ("RET" :open_about lumenna-activate)
+   ("RET" (word :open_about) lumenna-activate)
    ("d" :dismiss lumenna-reminders-dismiss)
    ("z" :snooze lumenna-reminders-snooze)
    ("c" (kinds "carry_rest") lumenna-reminders-carry)

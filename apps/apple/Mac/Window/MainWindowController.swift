@@ -34,6 +34,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Whether this is the app's own window rather than one opened beside it.
     var first: Bool { core.app.screen == 0 }
+    /// Whether it is on the screen or in the Dock, not closed to the menu bar.
+    var isThere: Bool { window.map { $0.isVisible || $0.isMiniaturized } ?? false }
     /// Tells the app this window came to the front, or that it closed for good.
     var cameToFront: ((MainWindowController) -> Void)?
     var closed: ((MainWindowController) -> Void)?
@@ -54,6 +56,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.tabbingMode = .disallowed
         super.init(window: window)
         window.delegate = self
+        core.app.window = window
 
         sidebar = SidebarViewController(core: core)
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)

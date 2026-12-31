@@ -286,8 +286,9 @@ fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
     };
     ok.connect_clicked(move |_| send(BlockEvent::Save));
     cancel.connect_clicked(move |_| send(BlockEvent::Cancel));
+    let owner = crate::windows::owner();
     window.connect_close_request(move |_| {
-        send(BlockEvent::Cancel);
+        owner.run(|| send(BlockEvent::Cancel));
         glib::Propagation::Stop
     });
     let escape = gtk::EventControllerKey::new();

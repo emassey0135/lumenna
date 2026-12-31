@@ -42,6 +42,9 @@ pub enum DueEvent {
         /// The button, `DueButton::id`.
         button: String,
     },
+    /// Open what a reminder is about, by its `id`, where it is about one thing (`Due::opens`): the task's
+    /// details, the block on its day, or for one of the day's own the launch it names.
+    Open(String),
     /// Open Replan from Now for an overrun the platform gave itself (`Device::deliver_reminders`,
     /// the system's notification), which this app's list may never have held: the firing it is,
     /// a `DueReminder`'s `key` and `occurrence`, is dismissed once something is replanned. What
@@ -76,6 +79,9 @@ pub struct Due {
     pub block: Option<String>,
     /// What dismissing it dismisses: itself, or for a summary, everything missed.
     pub firings: Vec<DueReminder>,
+    /// Whether it is about one thing, which `DueEvent::Open` opens: not a summary of what was missed.
+    #[serde(default)]
+    pub opens: bool,
     /// Its buttons, in the order every platform shows them: what it offers of its own (Carry
     /// Forward, Replan, Stop Timer) first, then Dismiss and Snooze, but for a summary of what was missed.
     /// Each is handed back by its id (`DueEvent::Press`).
@@ -156,6 +162,7 @@ pub fn arrived(found: &DueReminders) -> Vec<Due> {
             text: found.missed_summary.clone(),
             block: None,
             firings: found.missed.clone(),
+            opens: false,
             buttons: buttons(None, None, None, None, &first.dismiss, None),
         });
     }
@@ -166,6 +173,7 @@ pub fn arrived(found: &DueReminders) -> Vec<Due> {
             text: reminder.text.clone(),
             block: Some(format!("{}@{}", reminder.target, reminder.occurrence)),
             firings: vec![reminder.clone()],
+            opens: true,
             buttons: buttons(
                 Some(&reminder.carry).filter(|c| !c.is_empty()),
                 Some(&reminder.replan).filter(|r| !r.is_empty()),
@@ -330,6 +338,18 @@ impl Lumenna {
                 self.due(DueEvent::Look { since: since.to_string(), now: Some(now.to_string()) }, model)
             }
             DueEvent::Press { id, button } => self.press(&id, &button, model),
+            DueEvent::Open(id) => {
+                let Some(DueReminder { kind, target, occurrence, .. }) =
+                    model.due.iter().find(|due| due.id == id && due.opens).and_then(|due| due.firings.first()).cloned()
+                else {
+                    return Command::done();
+                };
+                match kind.as_str() {
+                    "block" => self.show_block(&target, &occurrence, model),
+                    "day" => self.launch(&target, model),
+                    _ => self.launch(&format!("task:{target}"), model),
+                }
+            }
             DueEvent::ReplanFiring { key, occurrence } => {
                 let opened = model.show_day(None).and(self.propose(proposal::Kind::Replan, model));
                 model.replanning = vec![ReminderFiring { key, occurrence, ..ReminderFiring::default() }];

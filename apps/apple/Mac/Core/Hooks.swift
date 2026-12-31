@@ -28,9 +28,9 @@ final class HookHands: LumennaApp.HookHands {
 
     func notify(text: String) -> String? {
         let centre = UNUserNotificationCenter.current()
-        return Self.wait { done in
-            // Asked for once the first hook shows one, or is tried.
-            centre.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+        // Asked and not answered in time, none was shown.
+        return Self.wait(orElse: Wording.hooks.notificationsOff) { done in
+            let show = { (allowed: Bool) in
                 guard allowed else { return done(Wording.hooks.notificationsOff) }
                 let content = UNMutableNotificationContent()
                 content.body = text
@@ -39,6 +39,12 @@ final class HookHands: LumennaApp.HookHands {
                     done(error?.localizedDescription)
                 }
             }
+            // The UI tests' copy never asks: the system's question would stand over the window under test.
+            guard ProcessInfo.processInfo.environment["LUMENNA_TEST_PROFILE"] == nil else {
+                return centre.getNotificationSettings { show($0.authorizationStatus == .authorized) }
+            }
+            // Asked for once the first hook shows one, or is tried.
+            centre.requestAuthorization(options: [.alert, .sound]) { allowed, _ in show(allowed) }
         }
     }
 
@@ -47,9 +53,10 @@ final class HookHands: LumennaApp.HookHands {
     /// Scripts the person put in the one folder a sandboxed app may run them from, and may not write to.
     func script(line: [String], input: String) -> String? {
         // A name alone: a path would leave the folder.
-        guard let name = line.first, !name.isEmpty, !name.contains("/"), name != "..",
+        var folderNamed: ObjCBool = false
+        guard let name = line.first, !name.isEmpty, !name.contains("/"),
               let folder = try? FileManager.default.url(for: .applicationScriptsDirectory, in: .userDomainMask, appropriateFor: nil, create: true),
-              case let file = folder.appendingPathComponent(name), FileManager.default.fileExists(atPath: file.path)
+              case let file = folder.appendingPathComponent(name), FileManager.default.fileExists(atPath: file.path, isDirectory: &folderNamed), !folderNamed.boolValue
         else { return Wording.hooks.noScript }
         do {
             let task = try NSUserUnixTask(url: file)
@@ -105,15 +112,15 @@ final class HookHands: LumennaApp.HookHands {
 
     private static func code(_ text: String) -> FourCharCode { text.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
 
-    /// Waits for `work` to say what came of it, a while.
-    private static func wait(_ work: (@escaping (String?) -> Void) -> Void) -> String? {
+    /// Waits for `work` to say what came of it, a while, then taking it to be `orElse`.
+    private static func wait(orElse: String? = nil, _ work: (@escaping (String?) -> Void) -> Void) -> String? {
         let ended = DispatchSemaphore(value: 0)
         let said = Said()
         work { why in
             said.why = why
             ended.signal()
         }
-        return ended.wait(timeout: .now() + patience) == .success ? said.why : nil
+        return ended.wait(timeout: .now() + patience) == .success ? said.why : orElse
     }
 
     private final class Said: @unchecked Sendable { var why: String? }

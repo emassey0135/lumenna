@@ -9,6 +9,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var core: Core?
     /// The window drawing the app's first screen.
     private static weak var onFirst: SceneDelegate?
+    /// Which window that was last, by what iPadOS calls it: the same when it brings the window back.
+    private static var lastOnFirst: String?
     /// The window last in front, which what is asked for from outside any one of them goes to.
     private static weak var latest: SceneDelegate?
 
@@ -27,6 +29,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             if Self.onFirst == nil {
                 Self.onFirst = self
                 core = app
+                // Another window's has its question or its line still open, which are not this one's.
+                if let last = Self.lastOnFirst, last != session.persistentIdentifier { core.app.startOver() }
+                Self.lastOnFirst = session.persistentIdentifier
             } else {
                 core = app.another(on: place)
             }

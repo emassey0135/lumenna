@@ -353,7 +353,7 @@ class DueScreen : AppList() {
     // A reminder's buttons are its menu, Orbit's own kind, each handed back by its id.
     override fun rows(): List<Row> = host.view.due.map { due ->
         Row(due.id, due.text, on = ActingOn.Held(Side.DUE, due.id), open = {
-            host.stack.menu(buttonCommands(due.id).map { MenuItem(it.text, it.letter?.singleOrNull(), value = it.run) }) { run -> run?.invoke() }
+            host.stack.menu(commands(due.id).map { MenuItem(it.text, it.letter?.singleOrNull(), value = it.run) }) { run -> run?.invoke() }
         })
     }
 
@@ -378,10 +378,14 @@ class DueScreen : AppList() {
         }
     }
 
-    override fun commands(): List<Command> {
-        val row = currentRow ?: return emptyList()
-        return buttonCommands(row.key)
+    /** What it is about first, where it is about one thing, then its buttons. */
+    private fun commands(id: String): List<Command> {
+        val opens = host.view.due.firstOrNull { it.id == id }?.opens == true
+        val open = Command(appWords.openAbout, null) { host.send(ShellEvent.Due(DueEvent.Open(id))) }
+        return listOfNotNull(open.takeIf { opens }) + buttonCommands(id)
     }
+
+    override fun commands(): List<Command> = currentRow?.let { commands(it.key) }.orEmpty()
 }
 
 /**

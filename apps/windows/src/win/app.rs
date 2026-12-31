@@ -15,7 +15,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use lumenna_records::{Change, Result};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Gdi::{
     ReleaseDC, SelectObject, TEXTMETRICW,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Controls::{
     ICC_BAR_CLASSES, ICC_DATE_CLASSES, ICC_HOTKEY_CLASS, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
     InitCommonControlsEx, LIM_LARGE, LIM_SMALL, LoadIconMetric, NM_RCLICK, NMHDR,
@@ -111,13 +111,19 @@ impl lumenna_ffi::Hands for Hooks {
 
     fn notify(&self, text: &str) -> Option<String> {
         let (text, window) = (text.to_owned(), self.0);
+        let (answer, answered) = std::sync::mpsc::channel();
+        // Posted and not sent: Windows' notifications are another process's, which nothing handling a
+        // message sent from another thread may call.
         let then: Then = Box::new(move |app: &App| {
-            if let Some(toasts) = &app.toasts {
-                toasts.hook(&text, window);
-            }
+            let _ = answer.send(app.toasts.as_ref().map(|toasts| toasts.hook(&text, window)));
         });
         window.send(WM_THEN, then);
-        None
+        match answered.recv_timeout(std::time::Duration::from_secs(5)) {
+            // Not answered yet, it is given once the window gets to it.
+            Ok(Some(Ok(()))) | Err(_) => None,
+            Ok(Some(Err(error))) => Some(error.message()),
+            Ok(None) => Some(super::words().hooks.notifications_off.clone()),
+        }
     }
 }
 
@@ -277,6 +283,8 @@ pub fn run() {
         app.launch(id);
     }
     message_loop(&app);
+    screens::remove(0);
+    app.device.stop_hooks();
     APP.with(|slot| slot.borrow_mut().take());
 }
 
@@ -287,16 +295,21 @@ pub fn run_beside(screen: Screen, shared: Shared, place: Place) {
     }
     let number = screen.number;
     if let Some(main) = main_window("LumennaBeside") {
-        screens::add(number, main);
         let app = App::build(main, screen, shared, None);
         APP.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&app)));
-        app.go(place, true);
+        // From now, when there is something to take what is sent to it.
+        screens::add(number, main);
+        // Shown first, since focus stays only in a window that is.
         app.show_window();
+        app.go(place, true);
         message_loop(&app);
         app.crux.close();
         APP.with(|slot| slot.borrow_mut().take());
     }
     screens::remove(number);
+    unsafe {
+        CoUninitialize();
+    }
     if let Some(first) = screens::of(0) {
         let then: Then = Box::new(App::one_closed);
         first.send(WM_THEN, then);
@@ -348,12 +361,15 @@ fn message_loop(app: &App) {
 /// The app's own icon (build.rs), at the sizes this display wants: the small one for the title bar and the
 /// notification area, the large for Alt+Tab.
 fn icons() -> (HICON, HICON) {
+    // Loaded once, for every window there will be.
+    static LOADED: OnceLock<(isize, isize)> = OnceLock::new();
     let load = |size| unsafe {
         LoadIconMetric(Some(controls::instance()), PCWSTR(ICON as usize as _), size)
             .or_else(|_| LoadIconW(None, IDI_APPLICATION))
             .unwrap_or_default()
     };
-    (load(LIM_SMALL), load(LIM_LARGE))
+    let (small, large) = LOADED.get_or_init(|| (load(LIM_SMALL).0 as isize, load(LIM_LARGE).0 as isize));
+    (HICON(*small as _), HICON(*large as _))
 }
 
 /// A main window of this thread's, with its menu bar and nothing in it yet, of the class `class`.
@@ -1252,6 +1268,11 @@ impl App {
             let _ = SetTimer(Some(self.main), TIMER_LEAVE, 3000, None);
         }
         self.one_closed();
+    }
+
+    /// Whether Lumenna is exiting.
+    pub fn is_leaving(&self) -> bool {
+        self.leaving.get()
     }
 
     /// A window beside this one has gone: the last one, as Lumenna exits, takes this one with it.

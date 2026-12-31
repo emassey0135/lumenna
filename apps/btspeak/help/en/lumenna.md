@@ -26,6 +26,8 @@ Lumenna opens on Home: your places, then what can be done from anywhere. Enter o
 - Review, v: the projects due for review, and the tasks the planner asks about: one near the top with nothing done on it for three weeks, or one put off five times. Enter on a project opens it; Mark reviewed, v, takes it off until its interval comes round, and Review every, i, sets that interval. On a task, Reconsider, q, asks its question: keep it, drop it, make it less often or take its date away.
 - History, h: what was completed or worked on over the last two weeks, newest first.
 - Time report, g: the time your sittings logged over the last four weeks, beside the estimates: By week, By project and By label, each a heading over its totals, folded and unfolded as any heading is.
+- Weeks and months, i: a week or a month as its days, a quarter as its weeks, or a year as its months, each saying what is planned in it. Enter goes down: a month, a week, then the day itself. n and p go on and back, t to the one with today; w, m, q and e choose a week, a month, a quarter or a year.
+- Looking ahead, with no letter: how full today and the next four weeks are, what would be late, and when each project, and each task with subtasks, would be done with your blocks as they are. Nothing is changed by looking. Enter on a project opens it.
 - Trash, x: deleted tasks, to restore or delete from the trash.
 
 On Home a letter is Home's first: a place's, or one of Home's own commands. An item's own command whose letter Home takes is in its context menu without the letter.

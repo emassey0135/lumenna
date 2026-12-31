@@ -123,7 +123,7 @@ struct TaskListView: View {
             } else if model.place == .upcoming || model.place == .weeks {
                 Button { model.key("open", on: shown) } label: { line }
             } else if shown.actions.contains(where: { ![.expand, .collapse].contains($0.kind) }) {
-                Button { asker.offer(row.title, shown.actions, on: shown.id) } label: { line }
+                Button { asker.offer(row.title, shown.actions, on: shown.id, run: { model.run($0, on: shown) }) } label: { line }
             } else {
                 line
             }
@@ -204,7 +204,7 @@ struct BlockListView: View {
                     // Said as a task row is: when, in this watch's clock, then how long.
                     let detail = shown.line?.detail ?? ""
                     Button {
-                        asker.offer(row.title, shown.actions, on: shown.id)
+                        asker.offer(row.title, shown.actions, on: shown.id, run: { model.run($0, on: shown) })
                     } label: {
                         HStack {
                             SwatchMark(swatch: row.swatch)

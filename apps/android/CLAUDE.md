@@ -29,7 +29,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   app with a screen, announcements and a held announcement of its own. So a composable asks the `core` it was
   given; the application's is what runs without the screens. The activity is of the standard launch mode, or
   Android would only tell the window in front it was asked for: whatever opens the app as it is asks for
-  `SINGLE_TOP` (`Launching.app`, `Launching.intent`). Syncing goes on while any window is in front.
+  `SINGLE_TOP` (`Launching.app`, `Launching.intent`). Syncing goes on while any window is in front. One Android
+  makes again (turned, resized) keeps its screen, asked for by its saved name (`Core.window(again = …)`).
 - **A screen shows where the app goes** (`ViewModel.went`, a count): when it rises, a launch, a
   go-key, the timer's notification or a menu command has gone to a place or a day, which comes to
   the front from under whatever was over it, a block's reminder (`ShowBlock`) among them. An

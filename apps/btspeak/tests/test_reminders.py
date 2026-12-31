@@ -210,8 +210,19 @@ class Reminders(unittest.TestCase):
             [("menu", "Deep work starts"), ("choose", "Snooze"), ("back",)],
             lambda: reminder_lists.due(self.session),
         )
-        self.assertEqual(script.offered[0], ["Dismiss", "Snooze 10 minutes"], "the core's, in its order")
+        self.assertEqual(
+            script.offered[0], ["Open what it is about", "Dismiss", "Snooze 10 minutes"], "the core's, in its order"
+        )
         self.assertIn("Snoozed for 10 minutes", script.said)
+
+    def test_what_a_reminder_due_is_about_is_shown_for_home_to_follow(self):
+        self.block_at("Deep work", 3)
+        self.run_script(
+            [("menu", "Deep work starts"), ("choose", "Open")],
+            lambda: reminder_lists.due(self.session),
+        )
+        self.assertTrue(self.session.moved_on, "every screen closes for Home to show where the app went")
+        self.assertIsInstance(self.session.view().place, L.PlaceToday)
 
     def test_one_announcement_that_fails_does_not_lose_the_next(self):
         self.client.call("block.add", title="Admin", at="9:00", minutes=30, date="2030-01-15")

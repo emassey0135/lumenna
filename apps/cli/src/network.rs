@@ -244,7 +244,7 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
     };
     let shared = profile.shared();
     shared.run_hooks_with(Arc::new(Computer));
-    let _hooks = shared.start_hooks();
+    let hooks = shared.start_hooks();
     let holding = Arc::clone(&service);
     let endpoint = lumenna_host::rpc::Endpoint::serve(profile.directory().to_path_buf(), host, move || holding.is_running());
 
@@ -259,6 +259,7 @@ pub(crate) fn daemon(profile: &Profile, local_only: bool, pair_token_file: Optio
             }
         }
     });
+    hooks.stop();
     endpoint.stop();
     service.stop();
     Ok(())

@@ -42,14 +42,16 @@ class SignInActivity : ComponentActivity() {
         }
     }
 
-    /** The window that asked, or the app's first where Android closed the app meanwhile. */
-    private fun core() = asker ?: (application as CoreHolder).core.getOrNull()
+    /** The window that asked, or the app's first where that has closed since, or Android closed the app. */
+    private fun core() = asker?.takeUnless { it.app.closed } ?: (application as CoreHolder).core.getOrNull()
 
     /** The page came back at [address], or was closed with none: back to the app. */
     private fun ended(address: String?) {
         waiting = null
         core()?.app?.send(ShellEvent.CameBack(address))
         val asking = getSystemService(ActivityManager::class.java).appTasks.firstOrNull { it.number == askedIn }
+        asker = null
+        askedIn = null
         if (asking != null) asking.moveToFront() else Launching.app(this)?.let(::startActivity)
         finishAndRemoveTask()
     }

@@ -184,8 +184,8 @@ impl Lumenna {
             relay.sender = Some(sender);
             std::mem::take(&mut relay.waiting)
         };
-        for turn in waiting {
-            self.relay.deliver(turn);
+        for then in waiting {
+            self.relay.give(then);
         }
     }
 
@@ -440,22 +440,26 @@ impl Lumenna {
     }
 }
 
-/// The app's turns, from its own thread onto bread-ui's, in order; kept until the screens are up.
+/// The app's turns and what a hook shows, from their own threads onto bread-ui's, in order; kept until the
+/// screens are up.
 #[derive(Default)]
 struct Relay(Mutex<Relaying>);
 
 #[derive(Default)]
 struct Relaying {
     sender: Option<Sender<Lumenna>>,
-    waiting: Vec<Turn>,
+    waiting: Vec<Then>,
 }
 
+/// Something for bread-ui's thread to do.
+type Then = Box<dyn FnOnce(&mut Lumenna, &mut Ctx<Lumenna>) + Send>;
+
 impl Relay {
-    fn deliver(&self, turn: Turn) {
+    fn give(&self, then: Then) {
         let mut relay = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match &relay.sender {
-            Some(sender) => sender.send(move |lumenna: &mut Lumenna, ui| lumenna.take(turn, ui)),
-            None => relay.waiting.push(turn),
+            Some(sender) => sender.send(then),
+            None => relay.waiting.push(then),
         }
     }
 }
@@ -470,15 +474,14 @@ impl Hands for Hooks {
     }
 
     fn notify(&self, text: &str) -> Option<String> {
-        let relay = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
         let text = text.to_owned();
-        relay.sender.as_ref()?.send(move |_: &mut Lumenna, ui| ui.toast(Notice::new(text).sound(Feedback::Code(3)).log()));
+        self.0.give(Box::new(move |_, ui| ui.toast(Notice::new(text).sound(Feedback::Code(3)).log())));
         None
     }
 }
 
 impl Shell for Relay {
     fn turn(&self, turn: Turn) {
-        self.deliver(turn);
+        self.give(Box::new(move |lumenna, ui| lumenna.take(turn, ui)));
     }
 }

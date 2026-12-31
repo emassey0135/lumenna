@@ -21,7 +21,10 @@ class MainActivity : ComponentActivity() {
      * What this window draws: the app's first screen, or one of its own where another window has that
      * (`Windows`), by which every screen here is told apart from the other's.
      */
-    internal val core by lazy { (application as LumennaApplication).core.map { it.window(Windows.place(intent)) } }
+    internal val core by lazy { (application as LumennaApplication).core.map { it.window(Windows.place(intent), again) } }
+
+    /** The screen this window had when Android closed it to make it again, by which it has the same one. */
+    private var again: String? = null
 
     /** Coming to the front and leaving it, as the watch does (`Front`). */
     private val front by lazy { core.getOrNull()?.let { Front(this, it, "android") } }
@@ -68,6 +71,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        again = savedInstanceState?.getString(SCREEN)
         front?.created()
         enableEdgeToEdge()
         Clock.update(this)
@@ -98,6 +102,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        core.getOrNull()?.let { outState.putString(SCREEN, it.window) }
+    }
+
     override fun onResume() {
         super.onResume()
         Clock.update(this)
@@ -105,6 +114,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val SCREEN = "screen"
+
         /** Opens quick add: what the launcher's shortcut asked for before the core listed them (`Launches`). */
         const val NEW_TASK = "dev.emassey0135.lumenna.NEW_TASK"
     }
@@ -126,6 +137,6 @@ class MainActivity : ComponentActivity() {
     private fun close() {
         if (closed) return
         closed = true
-        core.getOrNull()?.windowClosed()
+        core.getOrNull()?.windowClosed(again = !isFinishing)
     }
 }

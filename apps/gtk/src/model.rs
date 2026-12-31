@@ -81,6 +81,13 @@ impl Model {
     pub fn close(&self) {
         self.closed.set(true);
         self.app.close_screen(self.screen);
+        self.view.replace(ViewModel::default());
+        self.lines.replace(Lines::default());
+    }
+
+    /// Whether its window has gone.
+    pub fn is_closed(&self) -> bool {
+        self.closed.get()
     }
 
     /// Sends what the person did.

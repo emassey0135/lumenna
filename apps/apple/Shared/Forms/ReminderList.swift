@@ -82,7 +82,7 @@ final class RemindersModel: ObservableObject {
             if let refusal = self.core.app.view.asking?.refusal {
                 self.core.app.send(.cancel)
                 self.problem = refusal
-                Announcer.say(refusal)
+                Announcer.say(refusal, from: self.core.app)
             } else {
                 self.typed = ""
                 self.problem = nil

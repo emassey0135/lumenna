@@ -11,9 +11,10 @@ import UIKit
 /// Opening a block's meeting or its place (`Turn.opening`): in whatever the person has for it, the
 /// meeting's own app, the browser, Maps, the phone.
 enum Outside {
-    /// Opens the first address of `opening` this device has something for, or says why it opened none.
-    static func open(_ opening: LumennaApp.Opening) {
-        first(of: opening.addresses.compactMap(URL.init(string:)), or: opening.unopened)
+    /// Opens the first address of `opening` this device has something for, or says why it opened none, on the
+    /// window `model` draws.
+    static func open(_ opening: LumennaApp.Opening, from model: AppModel) {
+        first(of: opening.addresses.compactMap(URL.init(string:)), or: opening.unopened, from: model)
     }
 
     #if os(watchOS)
@@ -22,25 +23,25 @@ enum Outside {
 
     /// A watch opens a map and a number to call itself, and has no browser: a web address is left for
     /// the iPhone by Handoff, which its app switcher offers, and that is said.
-    private static func first(of urls: [URL], or unopened: String) {
+    private static func first(of urls: [URL], or unopened: String, from model: AppModel) {
         if let own = urls.first(where: { ["maps", "tel"].contains($0.scheme?.lowercased()) }) {
             return WKApplication.shared().openSystemURL(own)
         }
         guard let web = urls.first(where: { ["http", "https"].contains($0.scheme?.lowercased()) }) else {
-            return Announcer.say(unopened)
+            return Announcer.say(unopened, from: model)
         }
         let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
         activity.webpageURL = web
         activity.isEligibleForHandoff = true
         activity.becomeCurrent()
         offered = activity
-        Announcer.say(Wording.onTheIphone)
+        Announcer.say(Wording.onTheIphone, from: model)
     }
     #else
-    private static func first(of urls: [URL], or unopened: String) {
-        guard let url = urls.first else { return Announcer.say(unopened) }
+    private static func first(of urls: [URL], or unopened: String, from model: AppModel) {
+        guard let url = urls.first else { return Announcer.say(unopened, from: model) }
         let next = { (opened: Bool) in
-            if !opened { first(of: Array(urls.dropFirst()), or: unopened) }
+            if !opened { first(of: Array(urls.dropFirst()), or: unopened, from: model) }
         }
         #if os(macOS)
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, failure in

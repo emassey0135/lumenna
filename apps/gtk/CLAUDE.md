@@ -27,7 +27,8 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   the tree item reports its state. The one form the app hands back is a task's details.
 - **A window is a screen of the app's** (`windows.rs`), each an `App` with a `Model` of its own; all are on GTK's one
   thread. `windows::app()` is the one what runs now is for: whoever waits (a dialog's future, a timeout) keeps
-  the window it began in (`within`, `kept`, `later`), or what it does next would be done in whichever is in front.
+  the window it began in (`within`, `kept`, `later`), or what it does next would be done in whichever is in front,
+  and a dialog's own signal (its closing) runs in its window's (`windows::owner`, `Owner::run`), which may have gone.
   `window::take` takes a turn to its screen's window. The menu bar's items are the application's, so they are
   named for the window in front, again as another comes there. The first hides as it closes; the rest go for good.
 - **The sidebar is the app's places** (`view.sidebar`, `sidebar_held`): a move opens a place

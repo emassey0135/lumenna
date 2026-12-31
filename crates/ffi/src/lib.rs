@@ -198,9 +198,8 @@ impl App {
         self.update(lumenna_app::Event::On(screen, Box::new(event.into())));
     }
 
-    /// Closes screen `screen`: what it asked for that comes back afterwards goes nowhere. Never the first (0),
-    /// which is the app's own, its reminders, sign-ins and background setting among it: a window that draws
-    /// that one hides.
+    /// Closes screen `screen`: what it asked for that comes back afterwards goes nowhere. The first (0) is the
+    /// app's own, and stays: with nothing open on it, for a new window that is to draw it.
     pub fn close_screen(&self, screen: u32) {
         self.update(lumenna_app::Event::CloseScreen(screen));
     }

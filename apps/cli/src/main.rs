@@ -2279,11 +2279,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                     }
                     Response::new(list)
                 }
-                HookCommand::Log { hook } => {
-                    let line = |run: lumenna_records::hooks::HookRun| format!("{}, {}: {}", run.at, if run.done { "done" } else { "not done" }, run.said);
-                    let runs: Vec<String> = hook_named(profile, hook)?.runs.into_iter().map(line).collect();
-                    Response::unchanged(if runs.is_empty() { "nothing has set it off yet".to_owned() } else { runs.join("\n") })
-                }
+                HookCommand::Log { hook } => Response::new(lumenna_records::hooks::HookRuns::of(hook_named(profile, hook)?)),
                 HookCommand::Try { hook } => Response::new(profile.try_hook(&hook_named(profile, hook)?.hook.id)?),
                 HookCommand::On { hook } => Response::new(profile.turn_hook(&hook_named(profile, hook)?.hook.id, true)?),
                 HookCommand::Off { hook } => Response::new(profile.turn_hook(&hook_named(profile, hook)?.hook.id, false)?),
@@ -2585,6 +2581,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Timer(_)
         | Outcome::Choices(_)
         | Outcome::Hooks(_)
+        | Outcome::HookRuns(_)
         | Outcome::History(_)
         | Outcome::Replan(_)
         | Outcome::DayPlan(_)

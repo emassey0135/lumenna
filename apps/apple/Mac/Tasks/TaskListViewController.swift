@@ -36,7 +36,7 @@ struct MacTaskListScreen: View {
                         .focused($filterFocused)
                         .onSubmit {
                             // Typing is silent; finishing the filter says what it found, then goes to it.
-                            Announcer.say(model.readback)
+                            Announcer.say(model.readback, from: model.core.app)
                             listFocused = true
                         }
                 }

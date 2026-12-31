@@ -19,7 +19,8 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   answered open until a later one elsewhere closed. `app()` is the thread's own window, and nothing of one
   window (a handle, an `Rc`) goes to another's thread. What is the app's alone, the tray, notifications, the
   shortcuts from anywhere and the minute, is the first window's (screen 0, which hides as it closes):
-  `screens::on_first` has its thread do a thing and waits. One beside it is of the class `LumennaBeside`, gone
+  `screens::on_first` has its thread do a thing and waits (nothing of COM's: a call out of a message sent from
+  another thread is refused, so a hook's toast is posted). One beside it is of the class `LumennaBeside`, gone
   with its thread as it closes, and Exit closes those first.
 - **A list's selection moves only when the app lands it** (`view.landing`, a side list's
   `*_held.landing`) or the rows were rebuilt, never for a sync or a minute; focus goes into the

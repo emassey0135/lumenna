@@ -187,9 +187,8 @@ class HookHands:
     def notify(self, text: str) -> str | None:
         import reminders  # here: reminders imports this module
 
-        reminders.chime()
         try:
-            reminders.say(text)
+            reminders.give(text)
         except Exception as error:  # noqa: BLE001 - kept with the hook, in the device's own words
             return str(error)
         return None

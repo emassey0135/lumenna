@@ -58,7 +58,7 @@ class Core private constructor(
             device.readAppsWith(it)
         }
         hooks?.let {
-            it.device = device
+            it.core = this
             device.runHooksWith(it)
         }
         return device
@@ -78,18 +78,30 @@ class Core private constructor(
     private var firstOpen = false
     private val inFront = mutableSetOf<Core>()
 
+    /** Whether a window of the app is in front, where the person can be asked something. From any thread. */
+    @Volatile
+    var isInFront = false
+        private set
+
     /** The place its window was opened to show, by its text (`routeId`), where it was opened for one. */
     var opensOn: String? = null
         private set
 
+    /** What a window made again asks for its screen back by ([window]), for as long as the app runs. */
+    val window: String = java.util.UUID.randomUUID().toString()
+
     /**
      * What a window that opens draws, on the main thread: the app's first screen while no window has it, else a
-     * screen of its own. [place] is the place it was opened to show.
+     * screen of its own. [place] is the place it was opened to show, and [again] the screen it had
+     * ([Core.window]) where Android made it again: the same one, with whatever was open there.
      */
-    fun window(place: String? = null): Core {
+    fun window(place: String? = null, again: String? = null): Core {
+        beside.firstOrNull { it.window == again }?.let { return it }
         if (!firstOpen) {
             firstOpen = true
             opensOn = place
+            // Another window's question or line may still be open there, which are not this one's.
+            if (appOpened && again != window) app.startOver()
             return this
         }
         return Core(directory, platform, apps, hooks, this).also {
@@ -98,12 +110,15 @@ class Core private constructor(
         }
     }
 
-    /** Its window has gone: its screen with it, but the first, which is the app's as long as it runs. */
-    fun windowClosed() {
+    /**
+     * Its window has gone: its screen with it, but the first, which is the app's as long as it runs. Where
+     * Android is to make the window [again], its screen is kept for it.
+     */
+    fun windowClosed(again: Boolean = false) {
         stopSyncing()
         if (first == null) {
             firstOpen = false
-        } else {
+        } else if (!again) {
             first.beside -= this
             if (appOpened) app.close()
         }
@@ -230,6 +245,7 @@ class Core private constructor(
 
     private fun windowInFront(window: Core, context: Context) {
         inFront += window
+        isInFront = true
         if (multicast == null) {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             multicast = wifi.createMulticastLock("lumenna-sync").apply {
@@ -246,6 +262,7 @@ class Core private constructor(
     private fun windowAway(window: Core) {
         inFront -= window
         if (inFront.isNotEmpty()) return
+        isInFront = false
         multicast?.release()
         multicast = null
         if (appOpened) app.inFront(false)

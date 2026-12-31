@@ -1049,7 +1049,9 @@ class Shell(
     private fun due(model: ViewModel): Frame {
         if (model.due.isNotEmpty()) dueShown = true
         val rows = model.due.map { due ->
-            val buttons = due.buttons.map { button ->
+            // What it is about first, where it is about one thing.
+            val open = MenuEntry(appWords.openAbout) { send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Open(due.id))) }
+            val buttons = listOfNotNull(open.takeIf { due.opens }) + due.buttons.map { button ->
                 val letter = button.letter.singleOrNull()
                 MenuEntry(button.title, hotkey = letter?.let(BrailleLetters::press), letter = letter) {
                     send(ShellEvent.Due(dev.emassey0135.lumenna.app.DueEvent.Press(due.id, button.id)))

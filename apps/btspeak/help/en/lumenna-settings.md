@@ -1,10 +1,10 @@
 # Lumenna Settings
 
-Settings, s, on Home's menu. Settings are in pages, as in every Lumenna app: General, g; Planning, p; Reminders, m; Devices and sync, d; Backups, b; and Export and import, e. Each page says after a moment what is on it, and opening one says what it holds. Enter changes a setting, or presses a button; a page's buttons with a letter are on its menu, M-Chord, too. A setting is saved as soon as it is changed; one Lumenna cannot read is asked again with why. Times are written as you would say them: 9am, 14:30.
+Settings, s, on Home's menu. Settings are in pages, as in every Lumenna app: General, g; Planning, p; Reminders, m; Devices and sync, d; Backups, b; Export and import, e; Energy, n; Braille files, l; Accounts, a; and Hooks, h. Each page says after a moment what is on it, and opening one says what it holds. Enter changes a setting, or presses a button; a page's buttons with a letter are on its menu, M-Chord, too. A setting is saved as soon as it is changed; one Lumenna cannot read is asked again with why. Times are written as you would say them: 9am, 14:30.
 
 ## Planning
 
-The day, the week, the order of tasks, completing subtasks, and announcements. These settings sync to all your devices.
+The day, the week, the order of tasks, completing subtasks, announcements, and when to give the day's briefing, a reminder each day of how full the day and the weeks ahead are, given only once you set its time. These settings sync to all your devices.
 
 ## Reminders
 
@@ -41,3 +41,19 @@ An export is what you have now, with nothing from the trash: one item for each k
 ## Erase everything deleted
 
 On the Export and import page, after Import or restore, with no shortcut: it erases everything in the trash, and the history of everything ever deleted, from every device, and cannot be undone. It asks first, saying what else it does.
+
+## Energy
+
+What a usual day has room for, your best and worst hours, and whether to ask each day how much energy you have. Nothing is weighed until you set it.
+
+## Braille files
+
+How a day, or anything up to a year, is laid out as a braille file: the cells to a line, the lines to a page, and whether the braille is contracted.
+
+## Accounts
+
+What this device signs in with, such as the server of a calendar you follow, and what can be done with each: to use it on another of your devices, or to take it away from this one.
+
+## Hooks
+
+A hook does something of yours when something happens in Lumenna, whichever of your devices it happened on: when a task is completed or a block starts, for example, it can show a notification, run a program or a script on this device, send what happened to a web address, or do one of Lumenna's own operations. Its page has Add a hook, which asks what to wait for and then what to do, and Try, change or delete a hook. Hooks are this device's alone, and run while Lumenna is open or its background service is running.

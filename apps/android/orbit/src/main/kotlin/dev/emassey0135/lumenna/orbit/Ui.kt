@@ -468,7 +468,8 @@ class Ui(
         if (at < 0) return
         val showing = screens[at]
         when {
-            showing is HomeScreen && left -> stack.insert(adopt(screenFor(place)), above = showing)
+            // Home was not up yet where a way in from outside opened the app.
+            showing is HomeScreen && (left || went) -> stack.insert(adopt(screenFor(place)), above = showing)
             // A day shown from a list (Upcoming's day or block) goes over the list, so Back comes
             // back to it; any other place takes the place of the one left, which may be gone.
             showing is ShowsPlace && moved && !(showing.place isPlace place) && place is dev.emassey0135.lumenna.app.Place.Today ->

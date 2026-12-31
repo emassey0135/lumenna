@@ -105,8 +105,10 @@ final class QuickAddViewController: NSViewController {
 enum QuickAddSheet {
     static func present(on window: NSWindow, core: Core) {
         var sheet: NSWindow?
-        let controller = QuickAddViewController(core: core) {
-            if let sheet { window.endSheet(sheet) }
+        let controller = QuickAddViewController(core: core) { [weak window] in
+            if let sheet { window?.endSheet(sheet) }
+            // Or the sheet, what is in it and this would keep one another for good.
+            sheet = nil
         }
         sheet = NSWindow(contentViewController: controller)
         window.beginSheet(sheet!)

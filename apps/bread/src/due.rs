@@ -154,6 +154,21 @@ fn open_at(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, at: Option<String>) {
     lumenna.push(ui, DueScreen { shown: false, at });
 }
 
+/// The choice that opens what a reminder is about, beside its buttons' ids.
+const OPEN: &str = "open";
+
+/// The reminder `id`'s `button`, handed back by its id, or what it is about shown over Home: every
+/// screen over it closes first, since its place is what was asked for.
+fn press(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str, button: &str) {
+    let id = id.to_owned();
+    if button != OPEN {
+        return lumenna.send(ShellEvent::Due(DueEvent::Press { id, button: button.to_owned() }));
+    }
+    crate::home::go_home(lumenna, ui);
+    // Once Home has asked for itself again, as it does coming to the top.
+    ui.sender().send(move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Open(id))));
+}
+
 struct DueScreen {
     /// Whether any has been shown, so that the last dealt with closes the list.
     shown: bool,
@@ -172,19 +187,21 @@ impl Screen<Lumenna> for DueScreen {
             .iter()
             .map(|due| {
                 let mut item = Item::new(due.id.clone(), due.text.clone());
-                let buttons: Vec<(String, String)> = due.buttons.iter().map(|b| (b.id.clone(), b.title.clone())).collect();
+                // What it is about first, where it is about one thing.
+                let opens = due.opens.then(|| (OPEN.to_owned(), lumenna.words.open_about.clone()));
+                let buttons: Vec<(String, String)> = opens.into_iter().chain(due.buttons.iter().map(|b| (b.id.clone(), b.title.clone()))).collect();
                 let (id, choices) = (due.id.clone(), buttons.clone());
                 item = item.open(move |_, ui| {
                     let (id, choices) = (id.clone(), choices.clone());
-                    ui.choose(choices.iter().map(|(_, title)| title.clone()).collect(), 0, move |lumenna: &mut Lumenna, _, at| {
+                    ui.choose(choices.iter().map(|(_, title)| title.clone()).collect(), 0, move |lumenna: &mut Lumenna, ui, at| {
                         if let Some((button, _)) = at.and_then(|at| choices.get(at)) {
-                            lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() }));
+                            press(lumenna, ui, &id, button);
                         }
                     });
                 });
                 for (button, title) in buttons {
                     let id = due.id.clone();
-                    item = item.action(title, move |lumenna: &mut Lumenna, _| lumenna.send(ShellEvent::Due(DueEvent::Press { id: id.clone(), button: button.clone() })));
+                    item = item.action(title, move |lumenna: &mut Lumenna, ui| press(lumenna, ui, &id, &button));
                 }
                 // Its buttons' letters, the core's; Space with D dismisses it, as it deletes a row.
                 menus::with_letters(item, &ActingOn::Held(Side::Due, due.id.clone()), &[])
@@ -224,6 +241,7 @@ mod tests {
             text: String::new(),
             block: None,
             firings: Vec::new(),
+            opens: false,
             buttons: buttons.iter().map(|id| DueButton { id: (*id).to_owned(), title: String::new(), letter: String::new(), said: String::new() }).collect(),
         }
     }

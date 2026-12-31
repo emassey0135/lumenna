@@ -700,13 +700,14 @@ q answers a task's question.
   (setq-local lumenna--draw #'lumenna--list-rows)
   (setq-local lumenna--activate #'lumenna--activate-or-go))
 
-(define-derived-mode lumenna-ahead-mode lumenna-tasks-mode "Lumenna Looking Ahead"
+(define-derived-mode lumenna-ahead-mode lumenna-list-mode "Lumenna Looking Ahead"
   "How full today and the weeks ahead are, what would be late, and when each
 project and each task with subtasks would be done.  RET on a project opens it,
 on a task its details.
 
 \\{lumenna-ahead-mode-map}"
   (lumenna--mode-name '(command "go-ahead"))
+  (setq-local lumenna--draw #'lumenna--list-rows)
   (setq-local lumenna--activate #'lumenna--activate-or-go))
 
 (defun lumenna--activate-or-go (_row)

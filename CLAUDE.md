@@ -508,7 +508,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **A window is a screen of the app's** (`Event::On(screen, event)`, `App::send_on`, `view_on`,
   `close_screen`), with a place, row in hand, folding, filter, question and forms of its own; the store,
   the clock, the settings, reminders and syncing are every screen's. Screen 0 is the first window's, and
-  is there as long as the app runs. New Window (`new-window`, on the place shown) and a sidebar place's
+  is there as long as the app runs: closed, it is kept with nothing open on it, for the window that has it next. New Window (`new-window`, on the place shown) and a sidebar place's
   Open in New Window (`ShellWords::open_in_new_window`) are the Mac's, Windows', GTK's, the iPad's and
   Android's where there is room for two; the iPhone, the watches, the braille devices and the web (one tab
   owns the store) have one, and Emacs a screen per buffer. **A screen opens with the first of the person's events
@@ -640,7 +640,9 @@ directly (8805659 is the last commit before the move). How the app works inside 
   once the store says so, at the next look for reminders as at the next tick; a summary of what was
   missed refuses Snooze in the core's words. **A button is handed back by its id**
   (`DueEvent::Press { id, button }`, `DueButton::id`): no shell maps `dismiss`, `snooze`, `carry`
-  or `replan` to an event itself. **A press is one change, wherever it is made**
+  or `replan` to an event itself. **What a reminder is about is
+  `DueEvent::Open`**, where it is about one thing (`Due::opens`): the app goes there, which raises `went`.
+  **A press is one change, wherever it is made**
   (`Lumenna::answer_reminder(button, firings)`): what the button does with the reminder's dismissal
   or snooze beside it, so one undo takes both back, and a replan dismisses its warning in the same
   change (`apply_replan_answering`). A notification's button, pressed without the app, is

@@ -107,6 +107,11 @@ year by its months, each line with what is planned in it: `w`, `m`, `Q` and `y` 
 and `]` go back and on, `t` to the one with today and `j` to a day you name. `RET` on a week or a
 month shows it, and on a day shows that day in the day's buffer.
 
+Looking Ahead (`lumenna-ahead`, `C-c l A`) is how full today and the next four weeks are, what would
+be late, and when each project, and each task with subtasks, would be done with the blocks as they
+are. `RET` on a project opens it, and on a task its details. The day's briefing, a reminder given at
+the time set for it in Settings, opens it too.
+
 Projects, labels, saved filters and the calendars you follow each have their own list (`a` add,
 `r` rename, `d` delete, `M-p`/`M-n` reorder, `H` hides a calendar, and the rest in `?`). Home lists the places as every
 app's sidebar does, each project, label, filter and calendar under its heading, TAB or RET on a heading

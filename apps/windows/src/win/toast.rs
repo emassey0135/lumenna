@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use lumenna_app::Due;
 use lumenna_records::reminders::{DueReminder, ReminderFiring};
@@ -75,7 +76,7 @@ struct Shown {
 /// What every reminder's toast is grouped under, its tag naming it within.
 const GROUP: &str = "reminders";
 
-/// How many toasts are kept answerable. Older ones have long since been dealt with or left.
+/// How many toasts are kept answerable, of reminders and of hooks apart. Older ones have long since been dealt with or left.
 const KEPT: usize = 50;
 
 impl Toasts {
@@ -127,7 +128,8 @@ impl Toasts {
         firings.first().filter(|_| !summary).map(|first| (&first.key, &first.occurrence)).hash(&mut hasher);
         let tag = format!("{:016x}", hasher.finish());
         let (due, answers) = (due.clone(), firings.clone());
-        self.show(&xml, tag, firings, move |arguments| {
+        // One Windows will not show is in the app's own list all the same.
+        let _ = self.show(&xml, tag, firings, move |arguments| {
             let answered = match due.buttons.iter().find(|button| button.id == arguments) {
                 Some(button) => Answered::Button { id: button.id.clone(), firings: answers.clone() },
                 None if summary => Answered::Summary,
@@ -141,14 +143,19 @@ impl Toasts {
     }
 
     /// What one of this device's hooks says. Its body opens the window.
-    pub fn hook(&self, text: &str, window: Poster) {
+    ///
+    /// # Errors
+    ///
+    /// Why Windows showed none.
+    pub fn hook(&self, text: &str, window: Poster) -> windows::core::Result<()> {
+        static SHOWN: AtomicU64 = AtomicU64::new(0);
         let xml = format!(r#"<toast launch="open"><visual><binding template="ToastGeneric"><text>{}</text></binding></visual></toast>"#, escape(text));
         // One of its own each time: two that say the same are two things that happened.
         let mut hasher = DefaultHasher::new();
-        (std::time::SystemTime::now(), text).hash(&mut hasher);
+        (std::time::SystemTime::now(), SHOWN.fetch_add(1, Ordering::Relaxed), text).hash(&mut hasher);
         self.show(&xml, format!("{:016x}", hasher.finish()), Vec::new(), move |_| {
             window.send(WM_REMINDER, Answered::Summary);
-        });
+        })
     }
 
     /// The firings of the toasts shown, for the core to say which are dealt with
@@ -170,35 +177,36 @@ impl Toasts {
         });
     }
 
-    fn show(&self, xml: &str, tag: String, firings: Vec<ReminderFiring>, answered: impl Fn(&str) + Send + Sync + 'static) {
-        let shown = (|| -> windows::core::Result<ToastNotification> {
-            let document = XmlDocument::new()?;
-            document.LoadXml(&HSTRING::from(xml))?;
-            let toast = ToastNotification::CreateToastNotification(&document)?;
-            toast.SetTag(&HSTRING::from(&tag))?;
-            toast.SetGroup(&HSTRING::from(GROUP))?;
-            toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
-                let arguments = args
-                    .as_ref()
-                    .and_then(|args| args.cast::<ToastActivatedEventArgs>().ok())
-                    .and_then(|args| args.Arguments().ok())
-                    .map(|a| a.to_string_lossy())
-                    .unwrap_or_default();
-                answered(&arguments);
-                Ok(())
-            }))?;
-            self.notifier.Show(&toast)?;
-            Ok(toast)
-        })();
-        if let Ok(toast) = shown {
-            let mut kept = self.shown.borrow_mut();
-            // The same reminder shown again, as after a snooze, takes its toast's place.
-            kept.retain(|shown| shown.tag != tag);
-            kept.push(Shown { toast, tag, firings });
-            if kept.len() > KEPT {
-                kept.remove(0);
-            }
+    fn show(&self, xml: &str, tag: String, firings: Vec<ReminderFiring>, answered: impl Fn(&str) + Send + Sync + 'static) -> windows::core::Result<()> {
+        let document = XmlDocument::new()?;
+        document.LoadXml(&HSTRING::from(xml))?;
+        let toast = ToastNotification::CreateToastNotification(&document)?;
+        toast.SetTag(&HSTRING::from(&tag))?;
+        toast.SetGroup(&HSTRING::from(GROUP))?;
+        toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
+            let arguments = args
+                .as_ref()
+                .and_then(|args| args.cast::<ToastActivatedEventArgs>().ok())
+                .and_then(|args| args.Arguments().ok())
+                .map(|a| a.to_string_lossy())
+                .unwrap_or_default();
+            answered(&arguments);
+            Ok(())
+        }))?;
+        self.notifier.Show(&toast)?;
+        let mut kept = self.shown.borrow_mut();
+        // The same reminder shown again, as after a snooze, takes its toast's place.
+        kept.retain(|shown| shown.tag != tag);
+        let hooks = firings.is_empty();
+        kept.push(Shown { toast, tag, firings });
+        // However many a hook shows, a reminder's stays answerable.
+        let alike = |shown: &Shown| shown.firings.is_empty() == hooks;
+        if kept.iter().filter(|shown| alike(shown)).count() > KEPT
+            && let Some(oldest) = kept.iter().position(alike)
+        {
+            kept.remove(oldest);
         }
+        Ok(())
     }
 }
 

@@ -1525,6 +1525,9 @@ fn a_hook_is_added_listed_tried_and_deleted_and_says_so_with_nothing_running_it(
     assert!(json(&lum.ok(&["--json", "hook", "list"]))["notices"][0].as_str().unwrap().starts_with("Nothing on this device is running hooks"));
     lum.ok(&["hook", "try", "1"]);
     assert!(lum.ok(&["task", "list"]).contains("File Report"));
+    // Tried is not set off, and a script reads what came of one as records.
+    let log = json(&lum.ok(&["--json", "hook", "log", "1"]));
+    assert_eq!((log["result"].as_str(), log["runs"].as_array().map(Vec::len)), (Some("hook_runs"), Some(0)), "{log}");
     lum.ok(&["hook", "change", "1", "--only", "p1"]);
     lum.ok(&["hook", "change", "2", "--when", "block-upcoming", "--ahead", "5m", "--notify", "Soon: {title}"]);
     let list = lum.ok(&["hook", "list"]);

@@ -159,9 +159,9 @@ type Offers = (Vec<String>, Vec<Offered>, String);
 
 thread_local! {
     static OPEN: Each<Window> = const { Each::new() };
-    /// Where each export the app is making goes, by its format, named by its file's extension:
-    /// kept though Settings closes before it is made, or another is asked for.
-    static SAVING: RefCell<Vec<(&'static str, PathBuf)>> = const { RefCell::new(Vec::new()) };
+    /// Where each export the app is making goes, by its format, named by its file's extension, and the
+    /// window it was asked for in: kept though Settings closes before it is made, or another is asked for.
+    static SAVING: RefCell<Vec<((u32, &'static str), PathBuf)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn open() -> Option<Rc<Window>> {
@@ -189,15 +189,16 @@ pub fn say(text: &str) -> bool {
     true
 }
 
-/// Takes the place chosen for the file called `name` out of `saving`: that of its own format.
-fn destination(saving: &mut Vec<(&'static str, PathBuf)>, name: &str) -> Option<PathBuf> {
-    let at = saving.iter().position(|(extension, _)| name.rsplit('.').next() == Some(*extension))?;
+/// Takes the place chosen on `screen` for the file called `name` out of `saving`: that of its own format.
+fn destination(saving: &mut Vec<((u32, &'static str), PathBuf)>, screen: u32, name: &str) -> Option<PathBuf> {
+    let at = saving.iter().position(|((of, extension), _)| *of == screen && name.rsplit('.').next() == Some(*extension))?;
     Some(saving.remove(at).1)
 }
 
 /// Where the person said the file called `name` goes, an export they asked for here.
 pub fn destination_of(name: &str) -> Option<PathBuf> {
-    SAVING.with_borrow_mut(|saving| destination(saving, name))
+    let screen = crate::window::app()?.model.screen;
+    SAVING.with_borrow_mut(|saving| destination(saving, screen, name))
 }
 
 /// Closes Settings, if it is open, as its window goes.
@@ -315,9 +316,13 @@ pub fn show(app: &Rc<App>, page: &str) {
         });
     }
     window.add_controller(keys);
-    window.connect_close_request(|_| {
-        OPEN.with(|all| all.set(None));
-        send(ShellEvent::Settings(SettingsEvent::Close));
+    let owner = crate::windows::owner();
+    window.connect_close_request(move |_| {
+        owner.run(|| {
+            OPEN.with(|all| all.set(None));
+            crate::pairing::close();
+            send(ShellEvent::Settings(SettingsEvent::Close));
+        });
         glib::Propagation::Proceed
     });
     let open = Rc::new(Window {
@@ -379,10 +384,11 @@ impl Window {
         if *drawn.borrow() == now {
             return;
         }
-        // Focus stays on the button pressed, or among them all where that is one that goes.
+        // Focus stays on the button pressed or the line read, or among them all where that is one that goes.
         let within = gtk::prelude::GtkWindowExt::focus(&self.window).filter(|focus| focus.is_ancestor(area));
         let named = |widget: &gtk::Widget| Some(widget.downcast_ref::<gtk::Button>()?.label()?.replace('_', ""));
         let pressed = within.as_ref().and_then(named);
+        let place = within.as_ref().and_then(|within| std::iter::successors(area.first_child(), WidgetExt::next_sibling).position(|child| child == *within)).unwrap_or(0);
         while let Some(child) = area.first_child() {
             area.remove(&child);
         }
@@ -411,8 +417,9 @@ impl Window {
             area.append(&label);
         }
         if within.is_some() {
-            let mut drawn = std::iter::successors(area.first_child(), WidgetExt::next_sibling);
-            if let Some(widget) = drawn.find(|widget| pressed.is_some() && named(widget) == pressed).or_else(|| area.first_child()) {
+            let drawn = || std::iter::successors(area.first_child(), WidgetExt::next_sibling);
+            let line = || drawn().nth(place).filter(|_| pressed.is_none());
+            if let Some(widget) = drawn().find(|widget| pressed.is_some() && named(widget) == pressed).or_else(line).or_else(|| area.first_child()) {
                 widget.grab_focus();
             }
         }
@@ -573,8 +580,8 @@ fn make(slot: &gtk::Box, setting: &Setting, mnemonic: char, words: &lumenna_reco
             }
             // Applied when it is left or Enter is pressed in it, if it changed.
             let commit = {
-                let key = key.clone();
-                move |entry: &gtk::Entry| {
+                let (key, owner) = (key.clone(), crate::windows::owner());
+                move |entry: &gtk::Entry| owner.run(|| {
                     let Some(app) = crate::window::app() else { return };
                     let typed = entry.text().trim().to_owned();
                     let now = app
@@ -592,7 +599,7 @@ fn make(slot: &gtk::Box, setting: &Setting, mnemonic: char, words: &lumenna_reco
                     if typed != shown && typed != now.value {
                         app.model.send(ShellEvent::Settings(SettingsEvent::Set { key: key.clone(), value: typed }));
                     }
-                }
+                })
             };
             let leave = gtk::EventControllerFocus::new();
             {
@@ -997,10 +1004,12 @@ async fn export_to(window: &gtk::Window, format: ExportFormat) {
     // The dialog already asked about replacing a file that was there.
     let Some(path) = dialog.save_future(Some(window)).await.ok().and_then(|file| file.path()) else { return };
     let extension = lumenna_records::exports::EXPORTS.iter().find(|export| export.format == format).map_or("", |export| export.extension);
+    let Some(app) = crate::window::app() else { return };
+    let asked = (app.model.screen, extension);
     SAVING.with_borrow_mut(|saving| {
         // One of this format that could not be made is asked for again, and left nothing.
-        saving.retain(|(kept, _)| *kept != extension);
-        saving.push((extension, path));
+        saving.retain(|(kept, _)| *kept != asked);
+        saving.push((asked, path));
     });
     send(ShellEvent::Settings(SettingsEvent::Export(format)));
 }
@@ -1011,9 +1020,9 @@ mod tests {
 
     #[test]
     fn two_exports_asked_for_before_either_is_made_each_go_where_they_were_sent() {
-        let mut saving = vec![("json", PathBuf::from("/a")), ("md", PathBuf::from("/b"))];
-        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.md"), Some(PathBuf::from("/b")));
-        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.json"), Some(PathBuf::from("/a")));
-        assert_eq!(destination(&mut saving, "Lumenna 2026-10-04.json"), None, "nothing else was asked for");
+        let mut saving = vec![((0, "json"), PathBuf::from("/a")), ((0, "md"), PathBuf::from("/b"))];
+        assert_eq!(destination(&mut saving, 0, "Lumenna 2026-10-04.md"), Some(PathBuf::from("/b")));
+        assert_eq!(destination(&mut saving, 0, "Lumenna 2026-10-04.json"), Some(PathBuf::from("/a")));
+        assert_eq!(destination(&mut saving, 0, "Lumenna 2026-10-04.json"), None, "nothing else was asked for");
     }
 }

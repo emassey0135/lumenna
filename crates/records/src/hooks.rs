@@ -623,6 +623,29 @@ pub struct HookView {
     pub actions: Vec<Action>,
 }
 
+/// What came of one hook lately.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookRuns {
+    /// How many times it was set off, of those kept.
+    pub announcement: String,
+    /// Nothing, as a rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
+    /// Each, the newest first.
+    pub runs: Vec<HookRun>,
+}
+
+crate::announced!(HookRuns);
+
+impl HookRuns {
+    /// What came of `hook`.
+    #[must_use]
+    pub fn of(hook: HookView) -> Self {
+        let announcement = if hook.runs.is_empty() { "nothing has set it off yet".to_owned() } else { crate::words::count_line(hook.runs.len(), "run") };
+        Self { announcement, notices: Vec::new(), runs: hook.runs }
+    }
+}
+
 /// This device's hooks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookList {
@@ -1086,12 +1109,11 @@ impl HookDraft {
         let unknown = || LumennaError::new("that is not one of the choices");
         match self.step() {
             Step::When => self.event = Some(Event::read(&text).ok_or_else(unknown)?),
-            Step::Ahead => match crate::resolve::minutes(&text)? {
-                mins => {
-                    known_ahead(mins)?;
-                    self.ahead_mins = Some(mins);
-                }
-            },
+            Step::Ahead => {
+                let mins = crate::resolve::minutes(&text)?;
+                known_ahead(mins)?;
+                self.ahead_mins = Some(mins);
+            }
             Step::Only => {
                 if self.event.is_some_and(|event| event.kind() == Kind::Task) && !text.is_empty() {
                     crate::resolve::query(snapshot, &text)?;

@@ -71,13 +71,16 @@ final class WatchAsker: ObservableObject {
     }
 
     /// A row's actions, the app's, offered when it is tapped, in the app's order, with any of the
-    /// row's own after them. Each runs on the row `key`, held where `side` says.
+    /// row's own after them. Each runs on the row `key`, held where `side` says, or as `run` does it: a list's,
+    /// which follows the app where one goes.
     func offer(
         _ title: String, _ actions: [LumennaApp.Offered], on key: String, side: LumennaApp.Side? = nil,
-        extra: [(String, () -> Void)] = []
+        extra: [(String, () -> Void)] = [], run: ((LumennaApp.Offered) -> Void)? = nil
     ) {
         show(ChoicePrompt(title: title, choices: actions.map { action in
-            (action.title, { [weak self] in self?.core.app.run(action, on: key, side: side) })
+            (action.title, { [weak self] in
+                if let run { run(action) } else { self?.core.app.run(action, on: key, side: side) }
+            })
         } + extra))
     }
 }

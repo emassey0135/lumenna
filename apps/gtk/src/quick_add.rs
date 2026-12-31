@@ -131,6 +131,9 @@ fn build(app: &App, refusals: u32) -> Rc<Dialog> {
     if !anywhere || app.window.is_visible() {
         window.set_modal(true);
         window.set_transient_for(Some(&app.window));
+        window.set_destroy_with_parent(true);
+    } else {
+        crate::windows::stands_alone(&window, app);
     }
     let marked = |text: &str, letter: char| lumenna_app::devices::marked(text, letter, '_');
     let line = gtk::Entry::builder().activates_default(true).placeholder_text(&said.example).build();
@@ -184,8 +187,9 @@ fn build(app: &App, refusals: u32) -> Rc<Dialog> {
         });
     }
     cancel.connect_clicked(|_| send(ShellEvent::Typing(Typing::Close)));
-    window.connect_close_request(|_| {
-        send(ShellEvent::Typing(Typing::Close));
+    let owner = crate::windows::owner();
+    window.connect_close_request(move |_| {
+        owner.run(|| send(ShellEvent::Typing(Typing::Close)));
         glib::Propagation::Stop
     });
     let escape = gtk::EventControllerKey::new();

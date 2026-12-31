@@ -129,6 +129,14 @@ pub fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
     }
 }
 
+/// No popover menu is open now: what waited for that goes on.
+pub fn menu_gone() {
+    MENU_OPEN.with(|open| open.set(false));
+    for future in AFTER_MENU.with(|waiting| waiting.take()) {
+        glib::spawn_future_local(future);
+    }
+}
+
 /// Announces `text` from the window `widget` is in.
 ///
 /// From the window, not the status line that shows it: GTK dropped an announcement from a
@@ -376,8 +384,16 @@ impl App {
         };
         // The bar is every window's, and names what the one come to would act on.
         app.window.connect_is_active_notify({
-            let moved = moved.clone();
-            move |_| moved()
+            let (moved, weak) = (moved.clone(), Rc::downgrade(&app));
+            move |window| {
+                moved();
+                // With focus nowhere in it yet, the bar would keep the other's names.
+                if window.is_active()
+                    && let Some(app) = weak.upgrade()
+                {
+                    app.name_menus();
+                }
+            }
         });
         app.window.connect_focus_widget_notify(move |_| moved());
         let weak = Rc::downgrade(&app);
@@ -518,10 +534,7 @@ impl App {
             // After the action it chose has run, which the closing precedes.
             glib::idle_add_local_once(move || {
                 popover.unparent();
-                MENU_OPEN.with(|open| open.set(false));
-                for future in AFTER_MENU.with(|waiting| waiting.take()) {
-                    glib::spawn_future_local(future);
-                }
+                menu_gone();
             });
         });
         MENU_OPEN.with(|open| open.set(true));
@@ -551,6 +564,14 @@ impl App {
         crate::settings::draw(self);
         crate::reminders::draw(self);
         crate::asking::update(self);
+    }
+
+    /// Draws the dialogs over the window as the app has them open, those of a window that has closed being none.
+    pub fn draw_dialogs(self: &Rc<Self>) {
+        let view = self.model.view().clone();
+        let _ = crate::block_form::draw(self, &view, true) | crate::quick_add::draw(self, &view, true);
+        crate::proposal::draw(self);
+        crate::reminders::draw(self);
     }
 
     /// Names the menu bar's commands for what they would act on: the details' task while focus is
@@ -703,7 +724,9 @@ impl App {
             Place::Today => Content::Day(DayView::new()),
             _ => Content::Tasks(TaskList::new(place.clone())),
         };
-        if let Some(old) = self.content.borrow_mut().take() {
+        // Out of the borrow first: what goes may ask what is shown.
+        let old = self.content.borrow_mut().take();
+        if let Some(old) = old {
             self.content_slot.remove(&old.widget());
         }
         self.content_slot.append(&content.widget());
@@ -761,6 +784,7 @@ impl App {
     fn quit(&self) {
         // Serving stops before syncing does, and both before the app goes.
         self.model.in_front(false);
+        self.model.device.stop_hooks();
         self.application.quit();
     }
 

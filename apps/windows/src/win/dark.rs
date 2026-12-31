@@ -28,7 +28,7 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection,
@@ -140,7 +140,10 @@ fn app_mode(dark: bool) {
     type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
     type FlushMenuThemes = unsafe extern "system" fn();
     unsafe {
-        let Ok(uxtheme) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+        // Loaded once: this is asked again whenever a setting of Windows' changes, by each window.
+        static UXTHEME: std::sync::OnceLock<Option<isize>> = std::sync::OnceLock::new();
+        let Some(uxtheme) = *UXTHEME.get_or_init(|| LoadLibraryW(w!("uxtheme.dll")).ok().map(|library| library.0 as isize)) else { return };
+        let uxtheme = HMODULE(uxtheme as _);
         let set = GetProcAddress(uxtheme, PCSTR(135 as *const u8));
         let flush = GetProcAddress(uxtheme, PCSTR(136 as *const u8));
         if let (Some(set), Some(flush)) = (set, flush) {

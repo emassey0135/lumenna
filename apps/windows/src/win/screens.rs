@@ -63,7 +63,12 @@ pub fn on_first<T: Send + 'static>(run: impl FnOnce(&App) -> T + Send + 'static)
     unsafe {
         SendMessageW(first, WM_THEN, Some(WPARAM(0)), Some(LPARAM(boxed as isize)));
     }
-    answered.try_recv().ok()
+    let given = answered.try_recv();
+    if matches!(given, Err(std::sync::mpsc::TryRecvError::Empty)) {
+        // Going as it was sent, it took nothing.
+        drop(unsafe { Box::from_raw(boxed) });
+    }
+    given.ok()
 }
 
 /// One screen of the app, as the window drawing it reaches it.

@@ -44,6 +44,29 @@ impl Model {
         self.screens.get_mut(&id).expect("just opened")
     }
 
+    /// Closes screen `id`, and gives it as it was. The first is the app's own and is always there: it begins
+    /// again where it was, with nothing open on it, its counts going on, since a shell compares them.
+    pub(crate) fn close(&mut self, id: ScreenId) -> Option<Screen> {
+        let was = self.screens.remove(&id)?;
+        if id == 0 {
+            let mut screen = Screen {
+                place: was.place.clone(),
+                background_asked: was.background_asked,
+                watching: was.watching,
+                writes: was.writes,
+                questions: was.questions,
+                landing: was.landing,
+                went: was.went,
+                refusals: was.refusals,
+                ..Screen::default()
+            };
+            screen.share(&was);
+            screen.settle();
+            self.screens.insert(id, screen);
+        }
+        Some(was)
+    }
+
     /// What the device holds alike, as screen `id` left it, given to every other screen, each
     /// keeping its rows in hand where they belong in the store as it now is: a task deleted on
     /// one screen is not left in hand on another.

@@ -147,6 +147,8 @@ pub enum Outcome {
     Accounts(AccountList),
     /// This device's hooks.
     Hooks(lumenna_records::hooks::HookList),
+    /// What came of one of them lately.
+    HookRuns(lumenna_records::hooks::HookRuns),
     /// What a picker offers.
     Choices(Choices),
     /// Reminders to give.
@@ -220,6 +222,7 @@ outcomes!(
     Devices(DeviceList),
     Accounts(AccountList),
     Hooks(lumenna_records::hooks::HookList),
+    HookRuns(lumenna_records::hooks::HookRuns),
     Choices(Choices),
     DueReminders(crate::DueReminders),
     Reminders(crate::ReminderList),

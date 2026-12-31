@@ -66,6 +66,18 @@ def say(text: str) -> None:
     host.say_brl(text)
 
 
+#: Held while something is said with its sound: a reminder and what a hook shows come on threads of
+#: their own, and would sound over one another.
+_giving = threading.Lock()
+
+
+def give(text: str, sound=chime, speak=say) -> None:
+    """Gives `text` as a reminder is given: the sound, then the words, one at a time."""
+    with _giving:
+        sound()
+        speak(text)
+
+
 def open_store():
     """This device's store, through the core."""
     try:
@@ -110,9 +122,8 @@ class Giver:
             given.append(found.missed_summary)
         given.extend(reminder.text for reminder in found.due)
         for text in given:
-            self._sound()
             try:
-                self._speak(text)
+                give(text, self._sound, self._speak)
             except Exception:  # noqa: BLE001 - the core holds them given: one that fails must not lose the rest
                 pass
         return given

@@ -232,8 +232,9 @@ fn build(app: &App, view: &ProposalView) -> Rc<Screen> {
         .build();
     apply.connect_clicked(|_| send(ProposalEvent::Apply));
     cancel.connect_clicked(|_| send(ProposalEvent::Close));
-    window.connect_close_request(|_| {
-        send(ProposalEvent::Close);
+    let owner = crate::windows::owner();
+    window.connect_close_request(move |_| {
+        owner.run(|| send(ProposalEvent::Close));
         glib::Propagation::Stop
     });
     let escape = gtk::EventControllerKey::new();
@@ -266,18 +267,19 @@ fn build(app: &App, view: &ProposalView) -> Rc<Screen> {
     // focus, which would cut it off.
     let weak = Rc::downgrade(&screen);
     let said = Cell::new(false);
+    let owner = crate::windows::owner();
     window.connect_is_active_notify(move |window| {
         if !window.is_active() || said.replace(true) {
             return;
         }
         let weak = weak.clone();
-        crate::windows::later(std::time::Duration::from_millis(1000), move || {
+        owner.run(|| crate::windows::later(std::time::Duration::from_millis(1000), move || {
             let Some(screen) = weak.upgrade() else { return };
             let waiting = screen.waiting.take().unwrap_or_default();
             for text in waiting {
                 say(&text);
             }
-        });
+        }));
     });
     screen
 }
