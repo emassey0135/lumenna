@@ -111,7 +111,7 @@ pub const PAUSE_TIMER: u16 = 211;
 const LETTERS: &[(&str, char)] = &[
     ("new-task", 'N'),
     ("new-block", 'B'),
-    ("new-project", 'P'),
+    ("new-project", 'j'),
     ("new-label", 'L'),
     ("new-filter", 'F'),
     ("new-calendar", 'A'),

@@ -25,7 +25,7 @@ const MNEMONICS: &[(&str, char)] = &[
     ("show", 'S'),
     ("new-task", 'N'),
     ("new-block", 'B'),
-    ("new-project", 'P'),
+    ("new-project", 'j'),
     ("new-label", 'L'),
     ("new-filter", 'F'),
     ("new-calendar", 'A'),
