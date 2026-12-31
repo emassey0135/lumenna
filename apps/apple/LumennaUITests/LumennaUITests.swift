@@ -94,10 +94,13 @@ final class LumennaUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// Opens what the cell stands for, once it is there: a slow machine draws a tab's list after the tab.
+    /// Opens what the cell stands for, once it is there: a slow machine draws a tab's list after the tab,
+    /// and a small phone keeps the last of its places below the screen.
     private func open(_ text: String) {
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 15), "no list to find \(text) in")
         let cell = cell(containing: text)
-        XCTAssertTrue(cell.waitForExistence(timeout: 15), "no row says \(text)")
+        if !cell.waitForExistence(timeout: 5) || !cell.isHittable { _ = reveal(text) }
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "no row says \(text)")
         cell.tap()
     }
 
