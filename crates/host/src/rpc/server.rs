@@ -49,6 +49,7 @@ const APP_METHODS: &[&str] = &[
     "app.clock",
     "app.complete",
     "app.import",
+    "app.drawn",
 ];
 
 /// What a block's add and edit take beyond their own.

@@ -422,7 +422,8 @@ crosses the FFI.
   go of by `MoveBlock { block, grip, start, end }`, which is the block form's own change of its start or of
   its length alone, and asks which days as the form does. A finger drags only a box that is `taken` (the
   block in hand, or any of the day in hand), or it could not scroll. The GTK and Windows apps paint it from
-  one layout (`lumenna_app::paint`, each with its `Pen`); the others lay the record out in views. It is a second way to
+  one layout (`lumenna_app::paint`, each with its `Pen`), Emacs shows it as text (`lumenna_app::sketch`, over
+  `app.drawn`); the others lay the record out in views. It is a second way to
   see the list, **always hidden from a screen reader** and out of the tab order; where a screen is
   explored by touch, a shell leaves it out while a screen reader runs, unless `over_touch_reader`
   (the `drawing` setting's Always). It is scrolled to `open_at` as `shows` changes and never otherwise.

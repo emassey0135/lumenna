@@ -623,6 +623,14 @@ pub struct EmacsWords {
     pub labels: String,
     /// "Notes".
     pub notes: String,
+    /// The day or the week drawn in text beside its list: "Drawing".
+    pub drawing: String,
+    /// The key that shows it: "Show or Hide the Drawing".
+    pub show_drawing: String,
+    /// "Drawing shown".
+    pub drawing_shown: String,
+    /// "Drawing hidden".
+    pub drawing_hidden: String,
     /// "Proposal".
     pub proposal: String,
     /// "Reminders".
@@ -859,6 +867,10 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         projects: c("Projects"),
         labels: c("Labels"),
         notes: c("Notes"),
+        drawing: c("Drawing"),
+        show_drawing: c("Show or Hide the Drawing"),
+        drawing_shown: "Drawing shown".to_owned(),
+        drawing_hidden: "Drawing hidden".to_owned(),
         proposal: c("Proposal"),
         reminders: c("Reminders"),
         from_anywhere: c(&format!("{name}, from Anywhere")),

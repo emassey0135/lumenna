@@ -17,6 +17,8 @@ lumenna-parse.workspace = true
 lumenna-records.workspace = true
 serde.workspace = true
 serde_bytes = "0.11"
+# How many cells of a monospaced font a character takes (sketch).
+unicode-width = "0.2"
 
 [lints]
 workspace = true

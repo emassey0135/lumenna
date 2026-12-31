@@ -676,7 +676,8 @@ Each heading folds its totals (TAB); a total has no actions.
    ("m" (command "show-month") lumenna-weeks-month)
    ("Q" (command "show-quarter") lumenna-weeks-quarter)
    ("y" (command "show-year") lumenna-weeks-year)
-   ("H" (command "print") lumenna-print)))
+   ("H" (command "print") lumenna-print)
+   ("V" :show_drawing lumenna-drawing)))
 
 ;;;; The review
 

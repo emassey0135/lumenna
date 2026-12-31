@@ -328,7 +328,8 @@ impl Screen {
         use lumenna_records::drawing;
         let store = self.store.as_ref()?;
         let snapshot = &store.snapshot;
-        if !self.abilities.draws || self.home || snapshot.settings.drawing == lumenna_core::model::Drawn::Never {
+        let drawn = self.abilities.draws && snapshot.settings.drawing != lumenna_core::model::Drawn::Never;
+        if self.home || !(drawn || crate::DRAWN.get()) {
             return None;
         }
         let place = self.place();

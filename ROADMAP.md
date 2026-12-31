@@ -73,8 +73,6 @@ Done, but for what needs files or accounts of other companies' apps:
     100 people and warns them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
-- **A text timeline in Emacs**, a line per quarter or half hour, beside the listing as the other apps
-  draw the day (`records::drawing`): from the same core text as the braille's below.
 - **A proportional timeline in the braille files**, if asked for: a line per half hour (or quarter
   hour, or hour), its time first, then a solid bar as long as the block lasts, the title beside
   its start, a second bar beside the first where blocks overlap, and nothing where time is free. The

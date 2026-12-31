@@ -150,8 +150,9 @@ endpoint (`Endpoint::serve`, `Lumenna::serve_commands`).
   takes a `ShellEvent` in its serde shape; every turn comes back as a `lumenna/turn`
   notification (`screen`, `seq`, `view`, `lines`, `said`, `refused` where that says why something was
   refused, `files` with base64 `data`, `notices`, `background`), worded in English in the clock `app.clock {twenty_four}` gave.
-  `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front` and `app.complete` (at
-  keystroke rate, straight from the store) answer the rest. A client keeps no copy of any rule
+  `app.view`, `app.close`, `app.still`, `app.tick`, `app.in_front`, `app.complete` (at
+  keystroke rate, straight from the store) and `app.drawn {screen, width}` (what the screen shows
+  drawn in text, `lumenna_app::sketch`, asked for only while a client shows it) answer the rest. A client keeps no copy of any rule
   and writes no word of its own: there are no form helpers over RPC, since the app's own forms,
   questions and words are what a client draws, and every fixed word around them is
   `app.words {capitals, device}` (`lumenna_app::words::ShellWords`), asked for once. In a `lum rpc` of the client's own (nothing

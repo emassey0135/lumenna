@@ -1546,6 +1546,59 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
         (should (equal (plist-get lumenna--view :place) "Weeks"))
         (should (string-match-p (format "January %d" (+ 2 year)) (car (lumenna-test--lines))))))))
 
+;;;; The drawing
+
+(defun lumenna-test--drawing ()
+  "The drawing's buffer, once what was asked of the core has come."
+  (let ((buffer (lumenna-drawing--buffer)))
+    (lumenna-drawing--read)
+    (let ((asked (buffer-local-value 'lumenna-drawing--asked buffer)) (tries 0))
+      (while (and (< tries 100) (= 0 (buffer-size buffer)))
+        (accept-process-output nil 0.05)
+        (cl-incf tries))
+      (should asked))
+    ;; Whatever came first, the last asked for is drawn too.
+    (accept-process-output nil 0.2)
+    buffer))
+
+(ert-deftest lumenna-v-draws-the-day-beside-its-list-and-puts-it-away-again ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "block.add" :title "Write the report" :at "9:00" :minutes 60)
+    (lumenna-test--seed "block.add" :title "Call Kim" :at "9:30" :minutes 60)
+    (lumenna-today)
+    (let ((list (current-buffer)))
+      (lumenna-test--goto "Write the report")
+      (lumenna-drawing)
+      ;; The person is still in the list.
+      (should (eq (current-buffer) list))
+      (with-current-buffer (lumenna-test--drawing)
+        (goto-char (point-min))
+        (should (search-forward "│Write the report" nil t))
+        (forward-line 2)
+        (should (string-match-p "│Call Kim" (buffer-substring (line-beginning-position) (line-end-position))))
+        ;; The list's line at point is marked, and no other block.
+        (let ((marked (mapconcat (lambda (o) (buffer-substring-no-properties (overlay-start o) (overlay-end o)))
+                                 (overlays-in (point-min) (point-max)) " ")))
+          (should (string-match-p "Write the report" marked))
+          (should-not (string-match-p "Call Kim" marked)))
+        ;; RET goes to the list's line for what is there.
+        (goto-char (point-min))
+        (search-forward "Call")
+        (lumenna-drawing-visit))
+      (should (string-match-p "Call Kim" (lumenna-test--line)))
+      (lumenna-drawing)
+      (should-not (lumenna-drawing--buffer)))))
+
+(ert-deftest lumenna-a-week-is-drawn-with-its-days-titles-kept-over-it ()
+  (lumenna-test--with-store
+    (lumenna-weeks)
+    (lumenna-weeks-week)
+    (lumenna-drawing)
+    (with-current-buffer (lumenna-test--drawing)
+      (should (string-match-p "Mon [0-9]+ .*Sun [0-9]+" lumenna-drawing--titles))
+      (should header-line-format))
+    (lumenna-drawing)))
+
 (ert-deftest lumenna-a-blocks-end-offers-to-carry-its-short-work-forward-from-the-notification ()
   (lumenna-test--reminding
     (lumenna-call "config.set" :key "default-block-reminders" :value "")

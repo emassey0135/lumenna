@@ -126,6 +126,12 @@ impl AppSession for Session {
                 let completions = self.app.complete(text, cursor, syntax).map_err(|e: LumennaError| e.message().to_owned())?;
                 serde_json::to_value(completions).map_err(|e| e.to_string())?
             }
+            // The day, week, month, quarter or year the screen shows, drawn in text so many cells wide:
+            // asked for by a client while it shows one, so no turn carries it.
+            "drawn" => {
+                let width = params.get("width").and_then(Value::as_u64).and_then(|width| usize::try_from(width).ok()).ok_or("no width")?;
+                serde_json::to_value(self.app.sketch_on(screen()?, width.min(1000))).map_err(|e| e.to_string())?
+            }
             // A file to read in, by its path: what comes of it, a question among it, is the app's, as
             // when a shell hands it the file.
             "import" => {

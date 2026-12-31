@@ -326,6 +326,13 @@ impl App {
 
 #[export]
 impl App {
+    /// What screen `screen` shows as rows of text `width` cells wide (`lumenna_app::sketch`), where it
+    /// shows a day, a week, a month, a quarter or a year.
+    #[cfg(feature = "rpc")]
+    pub(crate) fn sketch_on(&self, screen: u32, width: usize) -> Option<lumenna_app::sketch::Sketch> {
+        lumenna_app::sketch_of(screen, width, || self.stack.view())
+    }
+
     /// Whether the app is still: nothing with the store, and every turn handed to the shell.
     /// A shell's tests wait on it, as a person waits for the screen to settle; a pairing or a
     /// sync under way does not count, since those wait on other devices.

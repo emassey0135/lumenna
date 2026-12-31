@@ -165,3 +165,7 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **A choice's reason is its completion annotation**, never part of the line chosen.
 - **Tests seed the store through its own methods** (`lumenna-test--seed`), then tick the app
   and wait for it, as another client's write would reach it.
+- **The drawing is the core's text** (`lumenna-drawing.el`, `app.drawn`): V in the day and in Weeks and Months puts it in a
+  side window, beside the list or under it in a narrower frame, asked for again after each turn of the list's screen, and not a turn's.
+  Nothing of it is ever said. The columns' titles are the header line, and the list's line at point is marked
+  here, since the app does not hear of point moving.

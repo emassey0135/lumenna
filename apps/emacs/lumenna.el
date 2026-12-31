@@ -164,6 +164,9 @@ The daemon's socket if it answers, else a `lum rpc' of its own."
          :noquery t
          :stderr (get-buffer-create " *lumenna rpc stderr*")))))
 
+(defvar lumenna--screens (make-hash-table)
+  "The buffers drawing each screen open, by its number.")
+
 (defun lumenna--connection ()
   "The connection, opened and checked if it is not already."
   (unless (and lumenna--connection (jsonrpc-running-p lumenna--connection))
@@ -387,9 +390,6 @@ A mode turned on before any connection keeps its own name."
 ;; Each Lumenna buffer draws one of the app's screens, its own place, row in
 ;; hand and question; a buffer opened from another -- a proposal from a day --
 ;; draws the same screen.  Screen 0 is the places' buffer, `*Lumenna*'.
-
-(defvar lumenna--screens (make-hash-table)
-  "The buffers drawing each screen open, by its number.")
 
 (defvar lumenna--next-screen 1
   "The number the next screen takes.")
@@ -647,14 +647,16 @@ already draws one.  EVENTS are sent there first."
   "A heading from PARTS that are not empty, as sentences."
   (string-join (seq-remove (lambda (p) (or (null p) (string-empty-p p))) parts) ". "))
 
+(defun lumenna--colour (swatch)
+  "SWATCH's value for how light or dark this frame is."
+  (plist-get swatch (if (eq (frame-parameter nil 'background-mode) 'dark) :dark :light)))
+
 (defun lumenna--swatch (swatch)
   "SWATCH, a colour of the core's palette, as a mark before a name.
 Two spaces in its colour, then one: blank to speech and braille, which say
 the colour's name in the line.  Nothing where the display has no colour."
   (if (and swatch (display-color-p))
-      (concat (propertize "  " 'face (list :background
-                                           (plist-get swatch (if (eq (frame-parameter nil 'background-mode) 'dark)
-                                                                 :dark :light))))
+      (concat (propertize "  " 'face (list :background (lumenna--colour swatch)))
               " ")
     ""))
 
@@ -1764,6 +1766,7 @@ RET opens a place or does an action; ? shows every command."
 
 (require 'lumenna-tasks)
 (require 'lumenna-day)
+(require 'lumenna-drawing)
 (require 'lumenna-proposal)
 (require 'lumenna-organise)
 (require 'lumenna-settings)

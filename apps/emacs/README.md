@@ -83,6 +83,10 @@ opens its task. `d` deletes a block or unassigns a sitting. On the block under w
 End Now and `+` Add 15 Minutes; `f` is a short sitting's Carry Forward, or a block's Carry
 the Rest Forward.
 
+`V` in the day, or in Weeks and Months, draws it in text in a window beside the list: blocks as bars
+as tall as they are long, what overlaps side by side. RET there, or a click, goes to the list's line for it, and `V`
+again puts it away. It shows nothing the list does not say.
+
 The day's own actions are its first line's (`.` there offers them all) and these keys
 anywhere in the day: `P` Plan the Day, `r` Replan from Now, `w` What Should I Work On?
 (each suggestion's reason beside it as it completes), `E` End the Day and `C` Clear the
