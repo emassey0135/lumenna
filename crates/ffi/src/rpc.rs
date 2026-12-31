@@ -58,6 +58,12 @@ impl lumenna_host::rpc::Apps for Apps {
     }
 }
 
+/// The number `name` among `params`, a place in what is drawn in text.
+fn cell(params: &Value, name: &str) -> Result<usize, String> {
+    let given = params.get(name).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    given.map(|n| n.min(1000)).ok_or_else(|| format!("no {name}"))
+}
+
 /// One client's app.
 struct Session {
     app: App,
@@ -129,8 +135,23 @@ impl AppSession for Session {
             // The day, week, month, quarter or year the screen shows, drawn in text so many cells wide:
             // asked for by a client while it shows one, so no turn carries it.
             "drawn" => {
-                let width = params.get("width").and_then(Value::as_u64).and_then(|width| usize::try_from(width).ok()).ok_or("no width")?;
-                serde_json::to_value(self.app.sketch_on(screen()?, width.min(1000))).map_err(|e| e.to_string())?
+                let drawing = self.app.drawing_on(screen()?);
+                let width = cell(params, "width")?;
+                serde_json::to_value(drawing.map(|drawing| lumenna_app::sketch::sketch(&drawing, width))).map_err(|e| e.to_string())?
+            }
+            // The block at a cell of that dragged to another of its rows, and whether it is moved there or
+            // made longer or shorter by it.
+            "dragged" => {
+                let drawing = self.app.drawing_on(screen()?);
+                let at = (cell(params, "row")?, cell(params, "column")?);
+                let (width, to) = (cell(params, "width")?, cell(params, "to")?);
+                let dropped = drawing.and_then(|drawing| lumenna_app::sketch::dropped(&drawing, width, at, to));
+                let sent = dropped.and_then(|(grip, moved)| Some(ShellEvent::MoveBlock { block: moved.block?, grip, start: moved.start, end: moved.end }));
+                let moves = sent.is_some();
+                if let Some(event) = sent {
+                    self.app.send_on(screen()?, event);
+                }
+                json!(moves)
             }
             // A file to read in, by its path: what comes of it, a question among it, is the app's, as
             // when a shell hands it the file.

@@ -168,4 +168,4 @@ Emacsvox), so the tests run the compiled code, as `package.el` installs it.
 - **The drawing is the core's text** (`lumenna-drawing.el`, `app.drawn`): V in the day and in Weeks and Months puts it in a
   side window, beside the list or under it in a narrower frame, asked for again after each turn of the list's screen, and not a turn's.
   Nothing of it is ever said. The columns' titles are the header line, and the list's line at point is marked
-  here, since the app does not hear of point moving.
+  here, since the app does not hear of point moving. What a drag moves is the core's (`app.dragged`), by the rows it went from and to.

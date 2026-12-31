@@ -50,6 +50,7 @@ const APP_METHODS: &[&str] = &[
     "app.complete",
     "app.import",
     "app.drawn",
+    "app.dragged",
 ];
 
 /// What a block's add and edit take beyond their own.

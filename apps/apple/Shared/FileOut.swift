@@ -124,8 +124,8 @@ private final class Printing: NSObject, WKNavigationDelegate {
         operation.jobTitle = name
         // A web view's has no size of its own, and prints nothing without one.
         operation.view?.frame = web.bounds
-        guard let window = NSApp.mainWindow ?? NSApp.keyWindow else { return }
-        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        guard let window = NSApp.mainWindow ?? NSApp.keyWindow else { return done() }
+        operation.runModal(for: window, delegate: self, didRun: #selector(printed(_:success:contextInfo:)), contextInfo: nil)
         #else
         let printing = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary: nil)
@@ -133,7 +133,7 @@ private final class Printing: NSObject, WKNavigationDelegate {
         info.outputType = .general
         printing.printInfo = info
         printing.printFormatter = web.viewPrintFormatter()
-        let done: UIPrintInteractionController.CompletionHandler = { _, _, _ in Self.under = nil }
+        let done: UIPrintInteractionController.CompletionHandler = { [weak self] _, _, _ in self?.done() }
         if UIDevice.current.userInterfaceIdiom == .pad, let view = FileOut.front?.view {
             printing.present(from: FileOut.middle(view), in: view, animated: true, completionHandler: done)
         } else {
@@ -141,5 +141,14 @@ private final class Printing: NSObject, WKNavigationDelegate {
         }
         #endif
     }
+
+    /// Lets go of the page, unless another is printing since.
+    private func done() {
+        if Self.under === self { Self.under = nil }
+    }
+
+    #if os(macOS)
+    @objc private func printed(_: NSPrintOperation, success _: Bool, contextInfo _: UnsafeMutableRawPointer?) { done() }
+    #endif
 }
 #endif

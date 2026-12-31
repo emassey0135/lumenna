@@ -116,10 +116,11 @@ impl Sheets {
     }
 
     /// `lines` on the page, going on to another where they do not fit: whole where a page can hold them
-    /// all, with `with` more lines after them.
-    fn put(&mut self, lines: Vec<String>, with: usize) {
+    /// all, with `with` more lines after them, and otherwise the first `together` on one.
+    fn put(&mut self, lines: Vec<String>, together: usize, with: usize) {
         let whole = lines.len() + with;
-        if whole > self.left() && whole <= self.room() {
+        let least = if whole <= self.room() { whole } else { together.min(self.room()) };
+        if least > self.left() {
             self.turn();
         }
         for line in lines {
@@ -220,7 +221,7 @@ impl Maker {
     fn page(&mut self, page: &Page) {
         let title = self.words.cells(&page.title);
         let title = self.sheets.centred(&title);
-        self.sheets.put(title, 0);
+        self.sheets.put(title, 1, 0);
         self.sheets.gap();
         self.line(&page.summary, 0);
         page.left_out.iter().for_each(|left_out| self.line(left_out, 0));
@@ -250,7 +251,7 @@ impl Maker {
     fn line(&mut self, text: &str, first: usize) {
         let cells = self.words.cells(text);
         let lines = self.sheets.wrapped(&cells, first, first + IN);
-        self.sheets.put(lines, 0);
+        self.sheets.put(lines, 1, 0);
     }
 
     /// A heading, at the fifth cell.
@@ -275,8 +276,9 @@ impl Maker {
         let mut before = heading;
         if day.entries.is_empty() {
             let cells = self.words.cells(nothing());
+            let together = before.len() + 1;
             before.extend(self.sheets.wrapped(&cells, 0, over));
-            self.sheets.put(std::mem::take(&mut before), 0);
+            self.sheets.put(std::mem::take(&mut before), together, 0);
         }
         for entry in &day.entries {
             self.entry(std::mem::take(&mut before), entry, 0, over);
@@ -286,12 +288,13 @@ impl Maker {
     fn entry(&mut self, before: Vec<String>, entry: &Entry, first: usize, over: usize) {
         let cells = self.words.cells(&entry.line.text);
         let mut lines = before;
+        let together = lines.len() + 1;
         lines.extend(self.sheets.wrapped(&cells, first, over));
         for line in entry.notes.lines().filter(|line| !line.trim().is_empty()) {
             let cells = self.words.cells(line);
             lines.extend(self.sheets.wrapped(&cells, first + IN, over));
         }
-        self.sheets.put(lines, usize::from(!entry.under.is_empty()));
+        self.sheets.put(lines, together, usize::from(!entry.under.is_empty()));
         for under in &entry.under {
             self.entry(Vec::new(), under, first + IN, over);
         }
@@ -303,16 +306,17 @@ impl Maker {
         if 7 * DATE <= self.sheets.cells {
             self.sheets.gap();
             let cells = self.words.cells(marked_days());
+            let together = before.len() + 1;
             before.extend(self.sheets.wrapped(&cells, 0, IN));
-            self.sheets.put(std::mem::take(&mut before), 1);
+            self.sheets.put(std::mem::take(&mut before), together, 1);
             self.sheets.gap();
             let weeks = self.grid(month);
-            self.sheets.put(weeks, 0);
+            self.sheets.put(weeks, 1, 0);
         }
         for day in month.days.iter().filter(|day| !day.entries.is_empty()) {
             self.day(std::mem::take(&mut before), day);
         }
-        self.sheets.put(before, 0);
+        self.sheets.put(before, 1, 0);
     }
 
     /// The month's dates in weeks, each marked where something is on it, under its weekdays.

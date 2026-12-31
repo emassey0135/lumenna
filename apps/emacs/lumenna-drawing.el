@@ -93,7 +93,9 @@
          (another (not (equal lumenna-drawing--shows (plist-get drawn :shows))))
          (open (1+ (or (plist-get drawn :open_at) 0)))
          (top (if another open (line-number-at-pos (if window (window-start window) (point-min)))))
-         (line (if another open (line-number-at-pos (if window (window-point window) (point)))))
+         (was (if window (window-point window) (point)))
+         (line (if another open (line-number-at-pos was)))
+         (column (if another 0 (save-excursion (goto-char was) (current-column))))
          (at (lambda (line) (goto-char (point-min)) (forward-line (1- line)) (point))))
     (erase-buffer)
     (seq-do #'lumenna-drawing--insert (plist-get drawn :rows))
@@ -103,10 +105,10 @@
             (with-temp-buffer
               (lumenna-drawing--insert titles)
               (buffer-substring (point-min) (1- (point-max))))))
-    (when window
-      (set-window-start window (funcall at top))
-      (set-window-point window (funcall at line)))
+    (when window (set-window-start window (funcall at top)))
     (funcall at line)
+    (move-to-column column)
+    (when window (set-window-point window (point)))
     (lumenna-drawing--hold)))
 
 (defun lumenna-drawing--read ()
@@ -161,6 +163,14 @@
               (concat "block:" block)
             (lumenna--row-key row)))))))
 
+(defun lumenna-drawing--titled (key titles)
+  "Where in TITLES the title of KEY's column starts, if it has one.
+By what the key says: the list's and the drawing's come in answers of their own."
+  (let ((at 0))
+    (while (and at (not (equal key (get-text-property at 'lumenna-drawn titles))))
+      (setq at (next-single-property-change at 'lumenna-drawn titles)))
+    at))
+
 (defun lumenna-drawing--hold ()
   "Mark what stands for the line at point in the list.
 A day of a week is marked by its title, not by everything on it."
@@ -168,7 +178,7 @@ A day of a week is marked by its title, not by everything on it."
     (with-current-buffer buffer
       (let* ((key (lumenna-drawing--held))
              (titles (copy-sequence lumenna-drawing--titles))
-             (titled (and key titles (text-property-any 0 (length titles) 'lumenna-drawn key titles))))
+             (titled (and key titles (lumenna-drawing--titled key titles))))
         (remove-overlays (point-min) (point-max) 'lumenna-drawing t)
         (when titled
           (add-face-text-property titled (next-single-property-change titled 'lumenna-drawn titles (length titles))
@@ -197,6 +207,36 @@ A day of a week is marked by its title, not by everything on it."
       (when-let* ((found (lumenna--find key))) (goto-char found))
       (lumenna-drawing--hold))))
 
+(defun lumenna-drawing-open (event)
+  "Open what is at EVENT, a double click, as RET on its line of the list does."
+  (interactive "e")
+  (lumenna-drawing-visit event)
+  (lumenna-activate))
+
+(defun lumenna-drawing-act (event)
+  "Choose from a menu what is done to what is at EVENT, as on its line of the list."
+  (interactive "e")
+  (lumenna-drawing-visit event)
+  (let ((actions (lumenna-actions)))
+    (unless actions (lumenna--refusal :nothing_to_do))
+    (when-let* ((title (or (plist-get (lumenna--row-here) :title) ""))
+                (action (x-popup-menu event (list title (cons title (mapcar (lambda (a) (cons (plist-get a :title) a)) actions))))))
+      (lumenna-act action (lumenna--row-here)))))
+
+(defun lumenna-drawing-drag (event)
+  "Move the block EVENT, a drag, began on to where it ended.
+Dragged by its last line, it is its end that moves."
+  (interactive "e")
+  (let* ((from (event-start event)) (to (event-end event)) (window (posn-window from))
+         (source lumenna-drawing--source))
+    (when (and (eq window (posn-window to)) (posn-point from) (posn-point to) (buffer-live-p source))
+      (let ((at (lambda (posn) (save-excursion (goto-char (posn-point posn)) (cons (1- (line-number-at-pos)) (current-column))))))
+        (pcase-let ((`(,row . ,column) (funcall at from)) (`(,to . ,_) (funcall at to)))
+          (when (eq t (lumenna-call "app.dragged" :screen (buffer-local-value 'lumenna--screen source)
+                                    :width (1- (window-body-width window)) :row row :column column :to to))
+            ;; One that repeats asks which days, as its form does.
+            (with-current-buffer source (lumenna--follow))))))))
+
 (defun lumenna-drawing--hide ()
   "Put the drawing away."
   (when-let* ((buffer (lumenna-drawing--buffer)))
@@ -220,12 +260,17 @@ A day of a week is marked by its title, not by everything on it."
   :parent special-mode-map
   "RET" #'lumenna-drawing-visit
   "<mouse-1>" #'lumenna-drawing-visit
+  "<double-mouse-1>" #'lumenna-drawing-open
+  "<mouse-3>" #'lumenna-drawing-act
+  "<drag-mouse-1>" #'lumenna-drawing-drag
   "V" #'lumenna-drawing-quit
   "q" #'lumenna-drawing-quit)
 
 (define-derived-mode lumenna-drawing-mode special-mode "Lumenna Drawing"
   "A day, a week, a month, a quarter or a year drawn, beside its list.
-RET, or a click, goes to the list's line for what is there.
+RET, or a click, goes to the list's line for what is there; a double click
+opens it, and the right button offers what can be done to it.  A block
+dragged is moved, or by its last line made longer or shorter.
 
 \\{lumenna-drawing-mode-map}"
   (setq-local truncate-lines t)

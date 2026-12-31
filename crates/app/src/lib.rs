@@ -503,10 +503,10 @@ impl Views {
     }
 }
 
-/// What screen `screen` shows as rows of text `width` cells wide (`sketch`), for a client whose canvas is
-/// text; none where what is shown is not drawn. Drawn whatever the client says it draws, and whatever the
-/// person's setting, since they opened it. `view` is as for [`Views::one`].
-pub fn sketch_of(screen: ScreenId, width: usize, view: impl FnOnce() -> Views) -> Option<sketch::Sketch> {
+/// What screen `screen` shows drawn, for a client whose canvas is text (`sketch`); none where what is shown
+/// is not drawn. Drawn whatever the client says it draws, and whatever the person's setting, since they
+/// opened it. `view` is as for [`Views::one`].
+pub fn drawing_of(screen: ScreenId, view: impl FnOnce() -> Views) -> Option<lumenna_records::drawing::Drawing> {
     struct Drawn;
     impl Drop for Drawn {
         fn drop(&mut self) {
@@ -515,11 +515,11 @@ pub fn sketch_of(screen: ScreenId, width: usize, view: impl FnOnce() -> Views) -
     }
     DRAWN.set(true);
     let _drawn = Drawn;
-    Views::one(screen, view).drawing.map(|drawing| sketch::sketch(&drawing, width))
+    Views::one(screen, view).drawing
 }
 
 thread_local! {
-    /// Whether a view is being built on this thread for what it draws (`sketch_of`).
+    /// Whether a view is being built on this thread for what it draws (`drawing_of`).
     pub(crate) static DRAWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The one screen a view is being built for on this thread (`Views::one`), if it is one.
     static ONE: std::cell::Cell<Option<ScreenId>> = const { std::cell::Cell::new(None) };

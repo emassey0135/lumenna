@@ -155,7 +155,8 @@ fn grid(out: &mut String, month: &Month, several: bool) {
                 continue;
             };
             put(out, format_args!("<td><span class=\"number\">{}</span>", day.date.day()));
-            for entry in &day.entries {
+            // What is in a block comes after it, and no further in: a day here is narrow.
+            for entry in day.entries.iter().flat_map(|entry| std::iter::once(entry).chain(&entry.under)) {
                 put(out, format_args!("<p style=\"{}\">{}{}{}</p>", entry.swatch.as_ref().map(|swatch| format!("border-left:.25em solid {};padding-left:.25em", text(&swatch.light))).unwrap_or_default(), tick(entry.done), emoji(entry.emoji.as_deref()), text(&entry.short)));
             }
             out.push_str("</td>");

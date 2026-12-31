@@ -326,11 +326,11 @@ impl App {
 
 #[export]
 impl App {
-    /// What screen `screen` shows as rows of text `width` cells wide (`lumenna_app::sketch`), where it
-    /// shows a day, a week, a month, a quarter or a year.
+    /// What screen `screen` shows drawn, where it shows a day, a week, a month, a quarter or a year, for a
+    /// client that shows it in text (`lumenna_app::sketch`).
     #[cfg(feature = "rpc")]
-    pub(crate) fn sketch_on(&self, screen: u32, width: usize) -> Option<lumenna_app::sketch::Sketch> {
-        lumenna_app::sketch_of(screen, width, || self.stack.view())
+    pub(crate) fn drawing_on(&self, screen: u32) -> Option<lumenna_records::drawing::Drawing> {
+        lumenna_app::drawing_of(screen, || self.stack.view())
     }
 
     /// Whether the app is still: nothing with the store, and every turn handed to the shell.

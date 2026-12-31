@@ -1596,8 +1596,39 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (lumenna-drawing)
     (with-current-buffer (lumenna-test--drawing)
       (should (string-match-p "Mon [0-9]+ .*Sun [0-9]+" lumenna-drawing--titles))
-      (should header-line-format))
+      (should header-line-format)
+      ;; The held day is marked by its title, whichever answer its key came in.
+      (goto-char (point-min))
+      (should (lumenna-drawing--titled (copy-sequence (lumenna-drawing--held)) lumenna-drawing--titles))
+      ;; Drawn again, the cursor is in the day it was in.
+      (let* ((window (get-buffer-window))
+             (at (lambda ()
+                   (save-excursion (goto-char (window-point window)) (list (line-number-at-pos) (current-column)))))
+             (was (with-selected-window window (forward-line 3) (move-to-column 40) (funcall at))))
+        (should (= 40 (cadr was)))
+        (lumenna-test--drawing)
+        (should (equal (funcall at) was))))
     (lumenna-drawing)))
+
+(ert-deftest lumenna-a-block-dragged-in-the-drawing-is-moved ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "block.add" :title "Write the report" :at "9:00" :minutes 60)
+    (lumenna-today)
+    (let ((list (current-buffer)))
+      (lumenna-drawing)
+      (with-current-buffer (lumenna-test--drawing)
+        (let ((window (get-buffer-window)) from to)
+          (goto-char (point-min))
+          (search-forward "Write")
+          (setq from (list window (point) '(0 . 0) 0))
+          (forward-line 2)
+          (setq to (list window (point) '(0 . 0) 0))
+          (lumenna-drawing-drag (list 'drag-mouse-1 from to))))
+      (with-current-buffer list
+        (lumenna-test--goto "Write the report")
+        (should-not (string-match-p "9:00" (lumenna-test--line)))
+        (should (string-match-p "10:00\\|9:30" (lumenna-test--line))))
+      (lumenna-drawing))))
 
 (ert-deftest lumenna-a-blocks-end-offers-to-carry-its-short-work-forward-from-the-notification ()
   (lumenna-test--reminding

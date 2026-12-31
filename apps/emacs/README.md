@@ -85,7 +85,8 @@ the Rest Forward.
 
 `V` in the day, or in Weeks and Months, draws it in text in a window beside the list: blocks as bars
 as tall as they are long, what overlaps side by side. RET there, or a click, goes to the list's line for it, and `V`
-again puts it away. It shows nothing the list does not say.
+again puts it away. A double click opens it, the right button offers its actions, and a block dragged is moved, or by its
+last line made longer or shorter. It shows nothing the list does not say.
 
 The day's own actions are its first line's (`.` there offers them all) and these keys
 anywhere in the day: `P` Plan the Day, `r` Replan from Now, `w` What Should I Work On?

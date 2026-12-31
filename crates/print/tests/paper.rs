@@ -97,7 +97,8 @@ fn a_month_on_paper_is_a_table_of_its_days_under_their_weekdays_and_a_year_twelv
     assert!(made.contains("<h1>December 2026</h1>") && made.contains("<th scope=\"col\">Monday</th>"));
     // The first of December 2026 is a Tuesday.
     assert!(made.contains("<tr><td class=\"out\"></td><td><span class=\"number\">1</span></td>"), "{made}");
-    assert!(made.contains("9:00 AM Write"));
+    // What is in a block is on its day too.
+    assert!(made.contains("9:00 AM Write") && made.contains("Draft the report") && made.contains("Email Kim"), "{made}");
     let year = html(&page(&store(), Some(Period::Year), DAY, &now(), TimeStyle::TwelveHour));
     assert_eq!((year.matches("<table>").count(), year.matches("class=\"number\"").count()), (12, 365));
 }
@@ -146,6 +147,13 @@ fn no_line_is_longer_than_the_embossers_nor_page_nor_is_a_heading_the_last_thing
             snapshot.series.insert(series.id, series);
         }
     }
+    // Days with one thing on them, longer than a page, begun wherever the last left off.
+    for day in 10..28 {
+        let on = DAY.checked_sub(jiff::Span::new().days(day)).unwrap();
+        let mut long = BlockSeries::one_off("Long", BlockKind::Event, on, time(9, 0, 0, 0), 60).unwrap();
+        long.notes = "One line of these\n".repeat(9 + day as usize);
+        snapshot.series.insert(long.id, long);
+    }
     for period in [None, Some(Period::Week), Some(Period::Month), Some(Period::Quarter)] {
         for size in [BraillePage::default(), BraillePage { cells: 20, lines: 10, contracted: false }, BraillePage { cells: 100, lines: 60, contracted: true }, BraillePage { cells: 0, lines: 0, contracted: true }] {
             let made = brf(&page(&snapshot, period, DAY, &now(), TimeStyle::TwelveHour), size);
@@ -154,7 +162,8 @@ fn no_line_is_longer_than_the_embossers_nor_page_nor_is_a_heading_the_last_thing
                 assert_eq!(page.len(), lines);
                 assert!(page.iter().all(|line| line.len() <= cells && line.is_ascii()), "{size:?} {page:?}");
                 let last = page[..lines - 1].iter().rfind(|line| !line.is_empty()).unwrap();
-                assert!(!last.starts_with("    ,") || !last.contains(",DECEMB"), "{size:?} {page:?}");
+                let is_heading = ["DAY", "DECEMB"].iter().any(|said| last.starts_with("    ,") && last.contains(said));
+                assert!(!is_heading, "{size:?} {page:?}");
             }
         }
     }

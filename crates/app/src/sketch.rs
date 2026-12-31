@@ -2,7 +2,7 @@
 //! list. Every place in it is a cell of a monospaced font, so a block is a bar as many rows tall as it is
 //! long, its name beside the bar's start.
 
-use lumenna_records::drawing::{BoxLook, Drawing, DrawnBox};
+use lumenna_records::drawing::{BoxLook, Drawing, DrawnBox, Grip, dragged};
 use lumenna_records::types::Swatch;
 use serde::Serialize;
 use unicode_width::UnicodeWidthChar;
@@ -187,15 +187,65 @@ fn cell(at: f32, count: usize) -> usize {
     ((at * count as f32).round().max(0.0) as usize).min(count)
 }
 
+/// Where on a canvas each thing of a drawing goes.
+#[derive(Clone, Copy)]
+struct Plan {
+    width: usize,
+    /// The marks' own cells at the start of each row.
+    margin: usize,
+    /// The rows of what has no time of day, and those of the rest under them.
+    head: usize,
+    body: usize,
+}
+
+impl Plan {
+    fn of(drawing: &Drawing, width: usize) -> Self {
+        // The widest mark, where now is said, and a space.
+        let margin = drawing.marks.iter().map(|mark| cells_of(&mark.title)).max().map_or(0, |widest| widest + 2);
+        let rows = |lines| usize::try_from(lines).unwrap_or(0);
+        Self { width: width.max(LEAST), margin, head: rows(drawing.banner_lines), body: rows(drawing.lines) }
+    }
+
+    /// From which cell to before which what starts at the share `left` and is `wide` of the width goes.
+    fn across(self, left: f32, wide: f32) -> (usize, usize) {
+        let room = self.width - self.margin;
+        (self.margin + cell(left, room), self.margin + cell(left + wide, room))
+    }
+
+    /// The rows of a box that has a time of day.
+    fn down(self, drawn: &DrawnBox) -> std::ops::Range<usize> {
+        let (from, to) = (cell(drawn.top, self.body), cell(drawn.top + drawn.height, self.body));
+        // Every block is at least a row; the time it takes to get to one can be less.
+        let to = if drawn.look == BoxLook::Travel { to } else { to.max(from + 1) };
+        self.head + from..self.head + to
+    }
+}
+
+/// The block at the cell `(row, column)` of `drawing`'s sketch `width` cells wide, dragged to the row
+/// `to`: by its last row its end is, for another length, and by any other the whole of it. None where no
+/// block that can be is there, or it would be as it was.
+#[must_use]
+pub fn dropped(drawing: &Drawing, width: usize, (row, column): (usize, usize), to: usize) -> Option<(Grip, DrawnBox)> {
+    let plan = Plan::of(drawing, width);
+    let is_there = |drawn: &&DrawnBox| {
+        let (from, to) = plan.across(drawn.left, drawn.width);
+        drawn.block.is_some() && plan.down(drawn).contains(&row) && (from..to).contains(&column)
+    };
+    let drawn = drawing.boxes.iter().rev().find(is_there)?;
+    let rows = plan.down(drawn);
+    let grip = if drawn.stretches && rows.len() > 1 && row + 1 == rows.end { Grip::End } else { Grip::Whole };
+    #[allow(clippy::cast_precision_loss)]
+    let by = (to as f32 - row as f32) / plan.body.max(1) as f32;
+    let moved = dragged(drawn, grip, by, true);
+    ((moved.start, moved.end) != (drawn.start, drawn.end)).then_some((grip, moved))
+}
+
 /// `drawing` as text `width` cells wide.
 #[must_use]
 pub fn sketch(drawing: &Drawing, width: usize) -> Sketch {
-    let width = width.max(LEAST);
-    // The marks' own margin: the widest of them, where now is said, and a space.
-    let margin = drawing.marks.iter().map(|mark| cells_of(&mark.title)).max().map_or(0, |widest| widest + 2);
-    let across = |left: f32, wide: f32| (margin + cell(left, width - margin), margin + cell(left + wide, width - margin));
-    let head = usize::try_from(drawing.banner_lines).unwrap_or(0);
-    let body = usize::try_from(drawing.lines).unwrap_or(0);
+    let plan = Plan::of(drawing, width);
+    let Plan { width, margin, head, body } = plan;
+    let across = |left: f32, wide: f32| plan.across(left, wide);
     let mut canvas = Canvas::new(width, head + body);
 
     let mut titles = Canvas::new(width, 1);
@@ -214,10 +264,7 @@ pub fn sketch(drawing: &Drawing, width: usize) -> Sketch {
         canvas.write(head + cell(mark.top, body), (0, margin), &mark.title, hour);
     }
     for drawn in &drawing.boxes {
-        let (from, to) = (cell(drawn.top, body), cell(drawn.top + drawn.height, body));
-        // Every block is at least a row; the time it takes to get to one can be less.
-        let to = if drawn.look == BoxLook::Travel { to } else { to.max(from + 1) };
-        put(&mut canvas, drawn, head + from..head + to, across(drawn.left, drawn.width));
+        put(&mut canvas, drawn, plan.down(drawn), across(drawn.left, drawn.width));
     }
     if let Some(now) = &drawing.now {
         let ink = canvas.ink(SketchLook::Now, "", None);
@@ -306,6 +353,19 @@ mod tests {
         let call = sketch.rows[4].parts.iter().find(|part| part.ink.look == SketchLook::Title).expect("its name");
         assert_eq!(call.ink.key, "block:Call");
         assert_eq!(&sketch.rows[4].text.chars().collect::<String>().chars().skip(call.start).take(4).collect::<String>(), "Call");
+    }
+
+    #[test]
+    fn a_block_dragged_by_its_last_row_is_as_long_as_that_goes_and_by_any_other_is_moved() {
+        let mut report = DrawnBox { block: Some("a".to_owned()), moves: true, stretches: true, start: 540, end: 660, ..block("Report", (0.0, 1.0), (540.0 / 1440.0, 120.0 / 1440.0)) };
+        // A whole day, two rows to an hour.
+        let drawing = |report: &DrawnBox| Drawing { lines: 48, boxes: vec![report.clone()], ..Drawing::default() };
+        let times = |drawing: &Drawing, row, to| dropped(drawing, 20, (row, 5), to).map(|(grip, moved)| (grip, moved.start, moved.end));
+        assert_eq!(times(&drawing(&report), 18, 20), Some((Grip::Whole, 600, 720)));
+        assert_eq!(times(&drawing(&report), 21, 23), Some((Grip::End, 540, 720)));
+        assert_eq!((times(&drawing(&report), 18, 18), times(&drawing(&report), 30, 20)), (None, None));
+        (report.moves, report.stretches) = (false, false);
+        assert_eq!(times(&drawing(&report), 18, 20), None);
     }
 
     #[test]
