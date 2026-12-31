@@ -1,8 +1,10 @@
 package dev.emassey0135.lumenna
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.appsearch.app.AppSearchSchema
 import androidx.appsearch.app.AppSearchSchema.StringPropertyConfig
 import androidx.appsearch.app.AppSearchSession
@@ -160,6 +162,7 @@ object SearchIndex {
      * Writes what changed since the last indexing and removes what went, waiting for it: on the
      * worker thread, or a test's. Returns the session, for a test to look in.
      */
+    @RequiresApi(Build.VERSION_CODES.S)
     @Synchronized
     fun indexNow(context: Context, core: Core): AppSearchSession {
         val session = session ?: open(context).also { session = it }
@@ -186,6 +189,9 @@ object SearchIndex {
      * Opens the platform's index and sets the schema, visible to the system's UI, the home
      * screen's and the assistant's search, and App Functions' callers where the device has them.
      */
+    // EXECUTE_APP_FUNCTIONS is the platform's own permission, which the library has yet to open to apps.
+    @SuppressLint("RestrictedApi")
+    @RequiresApi(Build.VERSION_CODES.S)
     private fun open(context: Context): AppSearchSession {
         val session = PlatformStorage.createSearchSessionAsync(PlatformStorage.SearchContext.Builder(context, DATABASE).build()).get()
         val visible = session.features.isFeatureSupported(Features.ADD_PERMISSIONS_AND_GET_VISIBILITY)

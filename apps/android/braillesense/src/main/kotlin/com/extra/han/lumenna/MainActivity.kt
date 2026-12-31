@@ -1,6 +1,7 @@
 package com.extra.han.lumenna
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -213,6 +214,8 @@ class MainActivity : ComponentActivity(), Host {
         super.onDestroy()
     }
 
+    // AndroidX keeps its own override to itself, but what is called is `Activity`'s, which is anyone's.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = device.keyEvent(event) || super.dispatchKeyEvent(event)
 
     override fun exit() = finishAffinity()

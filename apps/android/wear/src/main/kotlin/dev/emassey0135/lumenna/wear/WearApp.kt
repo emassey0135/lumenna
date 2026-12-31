@@ -314,7 +314,7 @@ fun WearApp(
                         val route = "screen/${backStack.arguments?.getString("n")}"
                         // Popped by back or a swipe, a screen is forgotten: the routes otherwise
                         // kept every screen ever opened.
-                        remember(backStack) {
+                        LaunchedEffect(backStack) {
                             backStack.lifecycle.addObserver(
                                 androidx.lifecycle.LifecycleEventObserver { _, event ->
                                     if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) navigator.forget(route)

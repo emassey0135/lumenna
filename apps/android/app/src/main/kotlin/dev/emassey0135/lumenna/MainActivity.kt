@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
      * A key nothing focused took: an app-wide command, if it is one. Compose's root takes
      * them while anything in it has focus; this is for when nothing does.
      */
+    // AndroidX keeps its own override to itself, but what is called is `Activity`'s, which is anyone's.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         super.dispatchKeyEvent(event) || shortcuts.handle(event)
 

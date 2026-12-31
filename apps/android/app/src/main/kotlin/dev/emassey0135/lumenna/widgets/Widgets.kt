@@ -1,5 +1,6 @@
 package dev.emassey0135.lumenna.widgets
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -75,6 +76,9 @@ import kotlinx.coroutines.launch
  * assistant operation, as Gemini would, and its last part is New Task, a button of its own. A
  * widget too small for every part loses the last first.
  */
+// A colour of the app's resources, light and dark, is one Glance still keeps to itself; its public one
+// would have each written again here.
+@SuppressLint("RestrictedApi")
 object Widgets {
     /** Moves whenever the glance may have changed, so a widget being shown composes again. */
     val REFRESH = longPreferencesKey("refresh")
