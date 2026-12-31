@@ -8,11 +8,12 @@
 //! What reading one left is kept beside its account ([`State`]). One process reads a calendar at a time:
 //! it says so there first, by a write that only one of two can make.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::civil::Date;
 use jiff::{SignedDuration, Span, Timestamp, ZonedDateTime};
-use lumenna_core::calendars::{follow, live};
-use lumenna_core::edit::{Change as Edited, Edit};
+use lumenna_core::calendars::{added, follow, live};
+use lumenna_core::edit::{Change as Edited, Edit, Transition};
 use lumenna_core::external::{Fetched, Source, calendar_id, emptied, task_id};
 use lumenna_core::id::{CalendarId, ProjectId};
 use lumenna_core::model::{Calendar, ExternalProvider, Project, TzName};
@@ -61,6 +62,8 @@ struct State {
     modified: Option<String>,
     /// A hash of that answer, for a server that keeps neither.
     held: Option<String>,
+    /// The day what it holds was last taken in, whole.
+    taken: Option<Date>,
     /// When it was last read.
     read: Option<Timestamp>,
     /// When it was last tried, and why it could not be read then.
@@ -72,13 +75,20 @@ struct State {
     left: Option<Timestamp>,
 }
 
+/// Whether `then` is less than `long` ago. A clock put back since is no reason to wait for it to come
+/// round again.
+fn within(then: Option<Timestamp>, long: SignedDuration, now: Timestamp) -> bool {
+    then.is_some_and(|then| (SignedDuration::ZERO..long).contains(&now.duration_since(then)))
+}
+
 impl State {
+    fn is_being_read(&self, now: Timestamp) -> bool {
+        within(self.reading, READING, now)
+    }
+
     /// Whether it is to be read by now.
     fn is_due(&self, now: Timestamp) -> bool {
-        let since = |then: Timestamp| now.duration_since(then);
-        // A clock put back since is no reason to wait for it to come round again.
-        let waited = |then: Option<Timestamp>, long| then.is_none_or(|then| since(then) >= long || since(then).is_negative());
-        waited(self.reading, READING) && waited(self.tried, if self.problem.is_some() { AGAIN } else { EVERY })
+        !self.is_being_read(now) && !within(self.tried, if self.problem.is_some() { AGAIN } else { EVERY }, now)
     }
 }
 
@@ -190,8 +200,18 @@ fn hash(bytes: &[u8]) -> String {
 
 /// What an edit brought in or changed, in words: "3 events and 1 task". Empty for nothing.
 fn brought(edit: &Edit) -> String {
-    let count = |which: fn(&Edited) -> bool| edit.changes.iter().filter(|change| which(change)).count();
-    let counts = [(count(|change| matches!(change, Edited::Series(_))), "event"), (count(|change| matches!(change, Edited::Task(_))), "task")];
+    let mut events = BTreeSet::new();
+    let mut tasks = BTreeSet::new();
+    for change in &edit.changes {
+        match change {
+            Edited::Series(change) => events.extend(change.after.as_ref().or(change.before.as_ref()).map(|series| series.id)),
+            Edited::Exception(change) => events.extend(change.after.as_ref().or(change.before.as_ref()).map(|day| day.series_id)),
+            Edited::Task(change) => tasks.extend(change.after.as_ref().or(change.before.as_ref()).map(|task| task.id)),
+            Edited::Completion(change) => tasks.extend(change.after.as_ref().or(change.before.as_ref()).map(|done| done.task_id)),
+            _ => {}
+        }
+    }
+    let counts = [(events.len(), "event"), (tasks.len(), "task")];
     listed(&counts.into_iter().filter(|(n, _)| *n > 0).map(|(n, noun)| count_line(n, noun)).collect::<Vec<_>>())
 }
 
@@ -258,7 +278,7 @@ impl Lumenna {
             zone,
             color: None,
             hidden: false,
-            sets: std::collections::BTreeSet::new(),
+            sets: BTreeSet::new(),
             deleted_at: None,
         };
 
@@ -267,17 +287,38 @@ impl Lumenna {
             Some(mine) => mine.account,
             None => self.keep_address(&calendar.name, address.as_str())?,
         };
-        let edit = self.with(|store| {
+        let courses: Vec<ProjectId> = feed.projects.keys().copied().collect();
+        let (new, before) = self.with(|store| {
             store.load_all_years()?;
-            let edit = follow(&store.snapshot().0, calendar);
-            if !edit.is_empty() {
-                store.apply_recorded(&edit)?;
+            let snapshot = store.snapshot().0;
+            let mut edit = follow(&snapshot, calendar);
+            let new = !edit.is_empty();
+            if new {
+                // Followed again, its courses' projects come back as its tasks do.
+                let trashed = courses.iter().filter_map(|id| snapshot.projects.get(id)).filter(|project| project.deleted_at.is_some());
+                edit.changes.extend(trashed.map(|project| {
+                    let back = Project { deleted_at: None, ..project.clone() };
+                    Edited::Project(Box::new(Transition { before: Some(project.clone()), after: Some(back) }))
+                }));
+                store.apply(&edit)?;
             }
-            Ok(edit)
+            let before: BTreeSet<ProjectId> = snapshot.projects.values().filter(|project| project.deleted_at.is_none()).map(|project| project.id).collect();
+            Ok((new, before))
         })?;
         let what = brought(&self.take_feed(id, feed, &now)?);
+        // One another device follows already is not the person's to take back here.
+        let edit = self.with(|store| {
+            if !new {
+                return Ok(Edit::nothing());
+            }
+            let made = courses.into_iter().filter(|id| !before.contains(id)).collect();
+            let edit = added(&store.snapshot().0, id, &made, now.timestamp())?;
+            store.record_done(&edit)?;
+            Ok(edit)
+        })?;
         let read = Some(now.timestamp());
-        self.keep_feed_state(&account.id, &State { calendar: Some(id), etag, modified, held: Some(hash(&bytes)), read, tried: read, ..State::default() })?;
+        let known = State { calendar: Some(id), etag, modified, held: Some(hash(&bytes)), taken: Some(now.date()), read, tried: read, ..State::default() };
+        self.keep_feed_state(&account.id, &known)?;
         self.note_own_accounts()?;
         let name = self.with(|store| Ok(live(&repaired(store), id)?.name.clone()))?;
         let holds = if what.is_empty() { "nothing coming up in it".to_owned() } else { what };
@@ -297,10 +338,13 @@ impl Lumenna {
             let calendar = resolve::calendar(&snapshot, name)?;
             Ok((calendar.id, calendar.name.clone()))
         })?;
-        let Some(Followed { account, state, .. }) = self.feeds()?.into_iter().find(|feed| feed.id == id) else {
+        let Some(feed) = self.feeds()?.into_iter().find(|feed| feed.id == id) else {
             return Err(LumennaError::new(format!(
                 "This device does not have {name}'s address: the one it was added on reads it for all of them. To read it here too, choose Use on Another Device there, in Settings, Accounts."
             )));
+        };
+        let Some((account, state)) = self.about_to_read(feed, lumenna_core::time::now())? else {
+            return Ok(Change::unchanged(format!("{name} is being read already")));
         };
         let edit = self.read_calendar(&account, state, id).await?;
         let what = brought(&edit);
@@ -326,21 +370,17 @@ impl Lumenna {
     /// If the store cannot be read or written.
     pub async fn update_calendars(&self) -> Result<bool> {
         let mut changed = false;
-        for Followed { account, kept, mut state, id } in self.feeds()? {
+        for feed in self.feeds()? {
             let now = lumenna_core::time::now();
+            let id = feed.id;
             if !self.with(|store| Ok(live(&repaired(store), id).is_ok()))? {
-                self.leave_calendar(&account, state, id, now)?;
+                self.leave_calendar(feed, now)?;
                 continue;
             }
-            if !state.is_due(now) && state.left.is_none() {
+            if !feed.state.is_due(now) && feed.state.left.is_none() {
                 continue;
             }
-            (state.calendar, state.reading, state.left) = (Some(id), Some(now), None);
-            let reading = serde_json::to_vec(&state).map_err(|error| LumennaError::new(error.to_string()))?;
-            if !self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &reading)? {
-                // Another process has it.
-                continue;
-            }
+            let Some((account, state)) = self.about_to_read(feed, now)? else { continue };
             changed |= self.read_calendar(&account, state, id).await.is_ok_and(|edit| !edit.is_empty());
         }
         Ok(changed)
@@ -354,6 +394,18 @@ impl Lumenna {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     pub fn update_calendars_now(&self) -> Result<bool> {
         crate::sync::runtime()?.block_on(self.update_calendars())
+    }
+
+    /// Says that this process is about to read `feed`; none if another is, or said so first.
+    fn about_to_read(&self, feed: Followed, now: Timestamp) -> Result<Option<(Account, State)>> {
+        let Followed { account, kept, mut state, id } = feed;
+        if state.is_being_read(now) {
+            return Ok(None);
+        }
+        (state.calendar, state.reading, state.left) = (Some(id), Some(now), None);
+        let reading = serde_json::to_vec(&state).map_err(|error| LumennaError::new(error.to_string()))?;
+        let first = self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &reading)?;
+        Ok(first.then_some((account, state)))
     }
 
     /// Reads the calendar `id` by `account`, takes in what it holds, and keeps how that went.
@@ -378,18 +430,20 @@ impl Lumenna {
         };
         let address = Url::parse(&text).map_err(|_| LumennaError::new("This device has no address for that calendar."))?;
         state.calendar = Some(id);
-        let Answered::Holds { bytes, etag, modified } = ask(&address, state).await? else { return Ok(Edit::nothing()) };
-        let held = hash(&bytes);
         let now = ZonedDateTime::now();
-        // What was not taken in then as too old or too far is looked at again each day.
-        let today = state.read.is_some_and(|read| read.to_zoned_datetime(now.time_zone().clone()).date() == now.date());
+        // What was not taken in then as too old or too far is looked at again each day, though nothing
+        // there is other than it was.
+        let today = state.taken == Some(now.date());
+        let nothing = State::default();
+        let Answered::Holds { bytes, etag, modified } = ask(&address, if today { state } else { &nothing }).await? else { return Ok(Edit::nothing()) };
+        let held = hash(&bytes);
         if today && state.held.as_deref() == Some(held.as_str()) {
             return Ok(Edit::nothing());
         }
         let zone = self.with(|store| Ok(live(&repaired(store), id)?.zone.clone()))?;
         let (feed, _) = read_as(&bytes, &self.import_clock(&now)?, zone.as_ref())?;
         let edit = self.take_feed(id, feed, &now)?;
-        (state.etag, state.modified, state.held) = (etag, modified, Some(held));
+        (state.etag, state.modified, state.held, state.taken) = (etag, modified, Some(held), Some(now.date()));
         Ok(edit)
     }
 
@@ -403,26 +457,25 @@ impl Lumenna {
             if live(&snapshot, id).is_err() {
                 return Ok(Edit::nothing());
             }
-            let edit = store.take_in(&fetched(&snapshot, id, feed, now), now.timestamp())?;
+            let mut edit = store.take_in(&fetched(&snapshot, id, feed, now), now.timestamp())?;
             for task in done.iter().map(|done| task_id(ExternalProvider::IcsUrl, done)) {
                 let snapshot = repaired(store);
                 // One done here already, or that repeats, whose next time the calendar will say.
                 let open = snapshot.tasks.get(&task).is_some_and(|task| !task.is_deleted() && task.due.as_ref().is_none_or(|due| due.recurrence.is_none()));
                 if open && let Ok(done) = lumenna_core::edit::complete_task(&snapshot, task, now) {
                     store.apply(&done)?;
+                    edit.changes.extend(done.changes);
                 }
             }
             Ok(edit)
         })
     }
 
-    /// Lets go of the address of the calendar `id`, followed no more, once undoing that is unlikely, and
-    /// puts away what it brought in where the calendar itself is gone.
-    fn leave_calendar(&self, account: &Account, state: State, id: CalendarId, now: Timestamp) -> Result<()> {
-        let Some(left) = state.left else {
-            return self.keep_feed_state(&account.id, &State { calendar: Some(id), left: Some(now), ..State::default() });
-        };
-        if now.duration_since(left) < KEPT {
+    /// Puts away what `feed`, followed no more, brought in that did not go with it, and lets go of its
+    /// address once undoing that is unlikely.
+    fn leave_calendar(&self, feed: Followed, now: Timestamp) -> Result<()> {
+        let Followed { account, state, id, .. } = feed;
+        if within(state.left, KEPT, now) {
             return Ok(());
         }
         self.with(|store| {
@@ -433,6 +486,9 @@ impl Lumenna {
             }
             Ok(())
         })?;
+        if state.left.is_none() {
+            return self.keep_feed_state(&account.id, &State { calendar: Some(id), left: Some(now), ..State::default() });
+        }
         self.take_away_account(&account.id)?;
         Ok(())
     }
@@ -741,6 +797,108 @@ mod tests {
         age(&lumenna, KEPT);
         lumenna.update_calendars().await.unwrap();
         assert_eq!(left(), 0);
+    }
+
+    fn calendar_of(parts: &str) -> String {
+        format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:School\r\n{parts}END:VCALENDAR\r\n")
+    }
+
+    #[tokio::test]
+    async fn undoing_a_calendars_adding_takes_its_tasks_and_projects_too_and_adding_it_again_has_all_of_them_back() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let day = ZonedDateTime::now().date().saturating_add(1.day()).strftime("%Y%m%d").to_string();
+        let assignment = format!("BEGIN:VEVENT\r\nUID:event-assignment-7\r\nDTSTART;VALUE=DATE:{day}\r\nSUMMARY:Essay [HIST 101]\r\nEND:VEVENT\r\n");
+        let to_do = "BEGIN:VTODO\r\nUID:milk\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\n";
+        let at = server.has("/a.ics", 200, "", &calendar_of(&(assignment + to_do)));
+        let here = || {
+            lumenna
+                .with(|store| {
+                    let snapshot = repaired(store);
+                    let tasks = snapshot.tasks.values().filter(|task| !task.is_deleted());
+                    let tasks: Vec<String> = tasks.map(|task| format!("{} in {}", task.title, snapshot.projects[&task.project_id].name)).collect();
+                    Ok((tasks, snapshot.projects.values().filter(|project| project.deleted_at.is_none()).count()))
+                })
+                .unwrap()
+        };
+        let all = (vec!["Buy milk in Inbox".to_owned(), "Essay in HIST 101".to_owned()], 2);
+        let sorted = |(mut tasks, projects): (Vec<String>, usize)| {
+            tasks.sort();
+            (tasks, projects)
+        };
+        lumenna.add_calendar(&at).await.unwrap();
+        assert_eq!(sorted(here()), all);
+        lumenna.undo().unwrap();
+        assert_eq!(here(), (Vec::new(), 1));
+        lumenna.redo().unwrap();
+        assert_eq!(sorted(here()), all);
+        lumenna.undo().unwrap();
+        lumenna.add_calendar(&at).await.unwrap();
+        assert_eq!((sorted(here()), lumenna.list_calendars().unwrap().calendars.len()), (all, 1));
+    }
+
+    #[tokio::test]
+    async fn an_event_too_far_off_when_first_read_comes_in_once_near_though_the_server_says_nothing_changed() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let at = server.has("/a.ics", 200, "ETag: \"1\"\r\n", &published("Work", &["Standup"]));
+        lumenna.add_calendar(&at).await.unwrap();
+        // As yesterday left it, the event not yet near.
+        let id = lumenna.feeds().unwrap()[0].id.to_string();
+        lumenna.with(|store| {
+            let changes = emptied(&store.snapshot().0, ExternalProvider::IcsUrl, &id, lumenna_core::time::now());
+            Ok(store.apply(&Edit { description: String::new(), changes })?)
+        })
+        .unwrap();
+        let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
+        state.taken = state.taken.map(|day| day.yesterday().unwrap());
+        lumenna.keep_feed_state(&account.id, &state).unwrap();
+        age(&lumenna, EVERY);
+        assert!(lumenna.update_calendars().await.unwrap());
+        assert_eq!(titles(&lumenna, "Work"), ["Standup"]);
+    }
+
+    #[tokio::test]
+    async fn a_task_done_in_its_calendar_alone_is_news() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let to_do = |more: &str| calendar_of(&format!("BEGIN:VTODO\r\nUID:milk\r\nSUMMARY:Buy milk\r\n{more}END:VTODO\r\n"));
+        let at = server.has("/a.ics", 200, "", &to_do(""));
+        lumenna.add_calendar(&at).await.unwrap();
+        server.has("/a.ics", 200, "", &to_do("STATUS:COMPLETED\r\n"));
+        age(&lumenna, EVERY);
+        assert!(lumenna.update_calendars().await.unwrap(), "what draws has to be told");
+        assert!(!lumenna.update_calendars().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_calendar_another_process_is_reading_is_not_read_beside_it() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let at = server.has("/a.ics", 200, "", &published("Work", &["Standup"]));
+        lumenna.add_calendar(&at).await.unwrap();
+        server.asked();
+        let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
+        state.reading = Some(lumenna_core::time::now());
+        lumenna.keep_feed_state(&account.id, &state).unwrap();
+        assert_eq!(lumenna.update_calendar("Work").await.unwrap().announcement, "Work is being read already");
+        assert!(server.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_calendar_cut_short_on_its_way_takes_nothing_away() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let whole = published("Work", &["Standup", "Lunch"]);
+        let at = server.has("/a.ics", 200, "", &whole);
+        lumenna.add_calendar(&at).await.unwrap();
+        server.has("/a.ics", 200, "", &whole[..whole.rfind("BEGIN:VEVENT").unwrap()]);
+        let refused = lumenna.update_calendar("Work").await.unwrap_err();
+        assert!(refused.message().contains("only part of it came"), "{}", refused.message());
+        assert_eq!(titles(&lumenna, "Work").len(), 2);
+        server.has("/a.ics", 200, "", &published("Work", &[]));
+        lumenna.update_calendar("Work").await.unwrap();
+        assert!(titles(&lumenna, "Work").is_empty());
     }
 
     #[tokio::test]

@@ -1314,18 +1314,36 @@ impl Store {
         if edit.is_empty() {
             return self.apply(edit);
         }
-        let text = crate::undo::save(edit, &held)
-            .map_err(|e| StoreError::Io(format!("could not save the undo history: {e}")))?;
-        let recorded = History::Recorded {
-            format: crate::undo::FORMAT,
-            edit: text,
-            at_ms: jiff::Timestamp::now().as_millisecond(),
-            depth: crate::undo::DEPTH,
-        };
+        let recorded = Self::entry(edit, &held)?;
         self.docs.revive(held);
         let written = self.write_edit(edit, Some(&recorded));
         self.docs.forget_revived();
         written
+    }
+
+    fn entry(edit: &lumenna_core::edit::Edit, held: &[crate::doc::Removed]) -> Result<History> {
+        let text = crate::undo::save(edit, held)
+            .map_err(|e| StoreError::Io(format!("could not save the undo history: {e}")))?;
+        Ok(History::Recorded {
+            format: crate::undo::FORMAT,
+            edit: text,
+            at_ms: jiff::Timestamp::now().as_millisecond(),
+            depth: crate::undo::DEPTH,
+        })
+    }
+
+    /// Puts `edit`, which stands already, on this device's undo history: something a person did in more
+    /// writes than one, or partly by what a source said, as one step to take back.
+    ///
+    /// # Errors
+    ///
+    /// If the history cannot be written.
+    pub fn record_done(&mut self, edit: &lumenna_core::edit::Edit) -> Result<()> {
+        if edit.is_empty() {
+            return Ok(());
+        }
+        let recorded = Self::entry(edit, &[])?;
+        self.persist_or_read_again(Some(&recorded))
     }
 
     /// Undoes the newest edit on this device's history. See [`crate::undo`].

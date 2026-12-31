@@ -24,6 +24,8 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   is a local value beside it, `calendar:<account>`; a process says there that it is reading, by a write
   only one can make. The identifier of the calendar leaves out a name and password in the address.
   One followed no more is let go of a day later, so that undoing its removal asks for nothing.
+  Adding one is put on the undo history as the opposite of removing it (`calendars::added`,
+  `Store::record_done`), so that undone it can be followed again.
   An address holds no sign-in, so it alone is sent on where it is redirected (`Redirects::Followed`),
   never from https to http.
 - **What asks a service first runs apart from the store's thread** (`act_online`): the answer is fetched

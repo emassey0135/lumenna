@@ -19,8 +19,8 @@ use crate::custom::folded;
 use crate::words::listed;
 use crate::edit::{Change, Edit, EditError, Transition};
 use crate::external;
-use crate::id::CalendarId;
-use crate::model::{BlockSeries, Calendar};
+use crate::id::{CalendarId, ProjectId};
+use crate::model::{BlockSeries, Calendar, Project};
 use crate::snapshot::Snapshot;
 
 /// The longest name a set may have, in characters.
@@ -214,6 +214,22 @@ pub fn remove(snapshot: &Snapshot, id: CalendarId, now: Timestamp) -> Result<Edi
     let mut changes = vec![changed(before, Calendar { deleted_at: Some(now), ..before.clone() })];
     changes.extend(external::emptied(snapshot, before.provider, &id.to_string(), now));
     Ok(Edit { description: format!("Removed calendar {}", before.name), changes })
+}
+
+/// What following the calendar `id` has done, for the undo history: undone, the calendar is removed as
+/// [`remove`] removes it, with the `projects` made for its tasks, and can be followed again.
+///
+/// # Errors
+///
+/// If it is not followed.
+pub fn added(snapshot: &Snapshot, id: CalendarId, projects: &BTreeSet<ProjectId>, now: Timestamp) -> Result<Edit, EditError> {
+    let mut edit = remove(snapshot, id, now)?;
+    let made = projects.iter().filter_map(|id| snapshot.projects.get(id));
+    edit.changes.extend(made.map(|project| {
+        let trashed = Project { deleted_at: Some(now), ..project.clone() };
+        Change::Project(Box::new(Transition { before: Some(project.clone()), after: Some(trashed) }))
+    }));
+    Ok(Edit { description: format!("Added calendar {}", live(snapshot, id)?.name), ..edit.inverse() })
 }
 
 #[cfg(test)]
