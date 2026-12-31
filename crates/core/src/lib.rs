@@ -24,6 +24,7 @@ pub mod lived;
 pub mod model;
 pub mod order;
 pub mod outside;
+pub mod period;
 pub mod recur;
 pub mod dayplan;
 pub mod reflow;

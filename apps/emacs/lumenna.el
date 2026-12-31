@@ -1714,6 +1714,7 @@ RET opens a place or does an action; ? shows every command."
   ((word :places)
    ("t" (command "go-today") lumenna-today)
    ("U" (command "go-upcoming") lumenna-upcoming)
+   ("W" (command "go-weeks") lumenna-weeks)
    ("k" (command "go-tasks") lumenna-tasks)
    ("p" :projects lumenna-projects)
    ("l" :labels lumenna-labels)

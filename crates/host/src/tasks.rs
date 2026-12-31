@@ -249,6 +249,27 @@ impl Lumenna {
         self.told(|store| crate::lists::upcoming(&repaired(store), &now))
     }
 
+    /// A week, a month, a quarter or a year (`period`, what the `period` setting says without one),
+    /// the one holding `date` as a person types it, today's without one: a row to a day, a week or a
+    /// month, each with how many blocks and tasks it holds.
+    ///
+    /// # Errors
+    ///
+    /// If `period` is none of them or `date` cannot be read.
+    pub fn period(&self, period: Option<String>, date: Option<String>) -> Result<Rows> {
+        let now = ZonedDateTime::now();
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let period = match period {
+                Some(word) => lumenna_core::period::Period::read(&word)
+                    .ok_or_else(|| LumennaError::new(format!("'{word}' is not a week, month, quarter or year")))?,
+                None => snapshot.settings.period,
+            };
+            let day = resolve::date(date.as_deref(), &now, snapshot.settings.week_start)?;
+            crate::period::period(&snapshot, period, day, &now)
+        })
+    }
+
     /// The time report: what every sitting logged over the last four weeks, by week, project and
     /// label, with the estimates of the tasks worked beside it, as a listing.
     ///

@@ -390,14 +390,10 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
             (None, None) => urgency(b).total_cmp(&urgency(a)).then(a.id.cmp(&b.id)),
         });
         let under = plan.blocks.len() + tasks.len();
-        let said: Vec<String> = [(plan.blocks.len(), "block"), (tasks.len(), "task")]
-            .into_iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(n, noun)| count_line(n, noun))
-            .collect();
+        let said = crate::period::held_words(lumenna_core::period::Held { blocks: to_u32(plan.blocks.len()), tasks: to_u32(tasks.len()) });
         rows.push(Row {
             expanded: (under > 0).then_some(true),
-            value: Some(if said.is_empty() { "nothing planned".to_owned() } else { lumenna_core::words::listed(&said) }),
+            value: Some(said),
             ..Row::new(
                 RowId::Day(day),
                 Role::Group,
@@ -429,15 +425,9 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
     let days = rows.iter().filter(|row| row.role == Role::Group).count();
     let mut listed = Rows::new(&rows, "day");
     // What the days hold in all, said with how many: "7 days, 3 blocks and 5 tasks".
-    let blocks = rows.iter().filter(|row| row.role == Role::Block).count();
-    let tasks = rows.iter().filter(|row| row.role == Role::Task).count();
-    let held: Vec<String> =
-        [(blocks, "block"), (tasks, "task")].into_iter().filter(|(n, _)| *n > 0).map(|(n, noun)| count_line(n, noun)).collect();
-    listed.announcement = if held.is_empty() {
-        format!("{}, nothing planned", count_line(days, "day"))
-    } else {
-        format!("{}, {}", count_line(days, "day"), lumenna_core::words::listed(&held))
-    };
+    let holding = |role| to_u32(rows.iter().filter(|row| row.role == role).count());
+    let held = lumenna_core::period::Held { blocks: holding(Role::Block), tasks: holding(Role::Task) };
+    listed.announcement = format!("{}, {}", count_line(days, "day"), crate::period::held_words(held));
     listed.empty = "Nothing is coming up.".to_owned();
     listed.notices = notices;
     for (at, end) in ends {

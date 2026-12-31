@@ -1357,10 +1357,16 @@ pub fn fill_rows(rows: &mut Rows, snapshot: &Snapshot) {
     }
 }
 
-/// Show a Day, from a view of the days ahead: a day (`Subject::Day`, its ISO date) shown, or a
+/// Show a Day, from a view of the days ahead: a day (`Subject::Day`, its ISO date) shown, a week or
+/// a month of a longer one (its [`crate::period::row_of`]) opened as its own, or a
 /// block (`Subject::Block`, `<series>@<date>`) shown on its day and put in hand.
 pub(crate) fn show_day(subject: Subject, target: &str) -> Action {
-    let title = if subject == Subject::Block { "Show on Its Day" } else { "Show the Day" };
+    let title = match target.split_once(':') {
+        _ if subject == Subject::Block => "Show on Its Day",
+        Some(("week", _)) => "Show the Week",
+        Some(("month", _)) => "Show the Month",
+        _ => "Show the Day",
+    };
     action(ActionKind::ShowDay, subject, title, target)
 }
 

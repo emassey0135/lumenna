@@ -659,6 +659,7 @@ class Shell(
             "close-window", "quit" -> host.exit()
             "go-today" -> goTo(id, Place.Today)
             "go-upcoming" -> goTo(id, Place.Upcoming)
+            "go-weeks", "show-week", "show-month", "show-quarter", "show-year" -> goTo(id, Place.Weeks)
             "go-tasks" -> goTo(id, Place.Tasks)
             "go-blocks" -> goTo(id, Place.Blocks)
             "go-trash" -> goTo(id, Place.Trash)

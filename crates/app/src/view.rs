@@ -190,13 +190,21 @@ pub struct Asking {
     pub secret: bool,
 }
 
-/// The rows a place lists under `query`: tasks, or the block series; `None` for the day.
-pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateTime) -> Option<Result<Rows, LumennaError>> {
+/// The rows a place lists under `query`: tasks, or the block series; `weeks` is what Weeks and
+/// Months shows and a day in it. `None` for the day.
+pub fn listing(
+    snapshot: &Snapshot,
+    place: &Place,
+    query: &str,
+    weeks: (lumenna_core::period::Period, jiff::civil::Date),
+    now: &ZonedDateTime,
+) -> Option<Result<Rows, LumennaError>> {
     match place {
         Place::Today => None,
         Place::Blocks => Some(lumenna_records::plan::blocks(snapshot, now.date())),
         Place::History => Some(lumenna_records::lists::history(snapshot, now)),
         Place::Upcoming => Some(lumenna_records::lists::upcoming(snapshot, now)),
+        Place::Weeks => Some(lumenna_records::period::period(snapshot, weeks.0, weeks.1, now)),
         Place::Calendar { id, .. } => Some(lumenna_records::calendars::coming(snapshot, id, now)),
         Place::Review => Some(lumenna_records::review::review(snapshot, now)),
         Place::Report => Some(lumenna_records::report::report(snapshot, now)),
@@ -355,6 +363,8 @@ fn shown(model: &Screen) -> ViewModel {
                 state.enabled = enabled;
             }
         }
+        // The day's moves are the month's where one is shown, and are named so.
+        states.extend(["previous-day", "next-day", "go-to-now"].into_iter().map(|id| crate::keys::CommandState { id: id.to_owned(), title: model.command_title(id), enabled: true }));
         states
     };
     ViewModel {
@@ -456,7 +466,7 @@ fn asking(open: &crate::Open, model: &Screen) -> Asking {
         });
     }
     let day = matches!(open.purpose, crate::Purpose::GoToDay | crate::Purpose::PickDay(_) | crate::Purpose::TemplateDay(..))
-        .then(|| model.day_shown())
+        .then(|| if model.period_shown().is_some() { model.period_day_in_hand() } else { model.day_shown() })
         .flatten()
         .map(|day| day.to_string());
     // A saved filter's query, new or changed, is the filter language.

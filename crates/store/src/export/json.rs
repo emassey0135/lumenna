@@ -459,6 +459,10 @@ struct SettingsOut {
     day_end: String,
     week_start: String,
     #[serde(default)]
+    week_numbers: bool,
+    #[serde(default)]
+    period: lumenna_core::period::Period,
+    #[serde(default)]
     urgency: lumenna_core::urgency::Coefficients,
     #[serde(default)]
     task_order: lumenna_core::filter::Sort,
@@ -493,6 +497,8 @@ impl From<&Settings> for SettingsOut {
             day_start: s.day_window.0.to_string(),
             day_end: s.day_window.1.to_string(),
             week_start: lumenna_core::time::weekday_name(s.week_start).to_lowercase(),
+            week_numbers: s.week_numbers,
+            period: s.period,
             urgency: s.urgency,
             task_order: s.task_order,
             show_completed_subtasks: s.show_completed_subtasks,
@@ -524,6 +530,8 @@ impl SettingsOut {
             week_start: weekday(&self.week_start).ok_or_else(|| {
                 StoreError::Unreadable(format!("settings: '{}' is not a weekday", self.week_start))
             })?,
+            week_numbers: self.week_numbers,
+            period: self.period,
             urgency: self.urgency,
             task_order: self.task_order,
             show_completed_subtasks: self.show_completed_subtasks,

@@ -326,8 +326,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "filter": focusFilter()
         case "next-pane": main?.nextPane(nil)
         case "previous-pane": main?.previousPane(nil)
-        case "previous-day": main?.day?.previousDay()
-        case "next-day": main?.day?.nextDay()
+        case "previous-day" where main?.day != nil: main?.day?.previousDay()
+        case "next-day" where main?.day != nil: main?.day?.nextDay()
+        // A week, a month, a quarter or a year, with the day shown in it.
+        case "show-week", "show-month", "show-quarter", "show-year":
+            showMainWindow(nil)
+            core.app.key(id)
+        case "previous-day", "next-day": core.app.key(id)
         case _ where Commands.ids("day").contains(id): runOnDay(id)
         default: runOnTask(id)
         }
@@ -392,12 +397,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Dimmed where it would do nothing, but only in the open menu: its key, which does
             // nothing at all while its item is dimmed, still has the app say why. The day's own
             // go to today first, so from anywhere else they are never judged by the day.
+            if ["previous-day", "next-day"].contains(id) { return main?.day != nil || core.app.view.place == .weeks }
             let elsewhere = Commands.ids("day").contains(id) && core.app.view.place != .today
             return state.enabled || !menuOpen || elsewhere
         }
         switch id {
-        case "previous-day", "next-day":
-            return main?.day != nil
         case "undo":
             item.title = editingUndoManager?.canUndo == true ? Wording.undoTyping : Commands.title("undo")
             return true

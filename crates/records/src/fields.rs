@@ -988,6 +988,8 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
                 "day-start",
                 "day-end",
                 "week-start",
+                "week-numbers",
+                "period",
                 "task-order",
                 "show-completed-subtasks",
                 "cascade-complete-subtasks",

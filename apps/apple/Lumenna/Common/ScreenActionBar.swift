@@ -25,8 +25,14 @@ enum ScreenActionBar {
         icon(action.id) != nil
     }
 
+    /// Whether `action` is one of the moves from one day, week or month to another, which are buttons over the
+    /// rows, so that going through several takes no menu.
+    static func moves(_ action: LumennaApp.ScreenAction) -> Bool {
+        ["previous-day", "next-day", "go-to-day", "go-to-now"].contains(action.id)
+    }
+
     /// Puts `actions` in `item`'s bar, in the core's order on each side, and, where `menu` is
-    /// set, the rest in a Place Actions menu after them; each pressed runs `run`.
+    /// set, the rest but the moves in a Place Actions menu after them; each pressed runs `run`.
     static func place(
         _ actions: [LumennaApp.ScreenAction], in item: UINavigationItem, menu: Bool,
         run: @escaping (LumennaApp.ScreenAction) -> Void
@@ -43,7 +49,7 @@ enum ScreenActionBar {
             button.isEnabled = action.enabled
             if icon.leading { leading.append(button) } else { trailing.append(button) }
         }
-        let rest = actions.filter { !holds($0) }
+        let rest = actions.filter { !holds($0) && !moves($0) }
         if menu, !rest.isEmpty {
             let children = rest.map { action in
                 UIAction(title: action.named, attributes: action.enabled ? [] : .disabled) { _ in run(action) }

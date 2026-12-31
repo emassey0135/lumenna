@@ -26,6 +26,7 @@ struct CommandKey {
         "go-review": .init(key: "6"),
         "go-report": .init(key: "7"),
         "go-upcoming": .init(key: "8"),
+        "go-weeks": .init(key: "9"),
         "mark-done": .init(key: "k"),
         "save-task": .init(key: "s"),
         "put-in-block": .init(key: "b"),
@@ -54,6 +55,7 @@ extension Commands {
         switch id {
         case "go-today": .today
         case "go-upcoming": .upcoming
+        case "go-weeks": .weeks
         case "go-tasks": .tasks
         case "go-blocks": .blocks
         case "go-trash": .trash

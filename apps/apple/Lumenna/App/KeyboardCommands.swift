@@ -23,6 +23,8 @@ import UIKit
     @objc optional func filterTasks()
     /// The place a command names (`Commands.place`).
     @objc optional func goToPlace(_ command: UICommand)
+    /// Weeks and Months, on what a command names (`show-month`).
+    @objc optional func showPeriod(_ command: UICommand)
     /// Time Left: the timer as it is, said (the core's `time-left`).
     @objc optional func timeLeft()
     /// The Task menu's: the command's own on the task in front.
@@ -77,6 +79,7 @@ enum KeyboardCommands {
         case "go-to-now": #selector(CommandActions.goToNow)
         case "go-to-day": #selector(CommandActions.goToDay)
         case "time-left": #selector(CommandActions.timeLeft)
+        case _ where id.hasPrefix("show-"): #selector(CommandActions.showPeriod(_:))
         case _ where Commands.place(id) != nil: #selector(CommandActions.goToPlace(_:))
         case _ where LumennaApp.settingsPageOf(command: id) != nil: #selector(CommandActions.showSettingsPage(_:))
         case _ where Commands.ids("day").contains(id): #selector(CommandActions.runOnDay(_:))

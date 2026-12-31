@@ -249,6 +249,11 @@ impl Lumenna {
                 if let Some((series, date)) = action.target.split_once('@') {
                     return self.show_block(series, date, model);
                 }
+                // A week or a month, of a quarter or a year.
+                if let Some((period, day)) = lumenna_records::period::opened(&action.target) {
+                    let day = model.period_day_in_hand().filter(|held| *held >= day).unwrap_or(day);
+                    return model.show_period(period, Some(day));
+                }
                 let Some(store) = &model.store else { return Command::done() };
                 let today = store.now.date();
                 return match action.target.parse::<jiff::civil::Date>() {
@@ -374,7 +379,10 @@ impl Lumenna {
                     Ok(date) => {
                         let today = date == store.now.date();
                         model.went += 1;
-                        model.show_day((!today).then_some(date))
+                        match model.period_shown() {
+                            Some(period) => model.show_period(period, Some(date)),
+                            None => model.show_day((!today).then_some(date)),
+                        }
                     }
                     Err(error) => {
                         open.refusal = Some(error.message().to_owned());

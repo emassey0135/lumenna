@@ -159,6 +159,11 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     @objc func goToPlace(_ command: UICommand) {
         if let place = Commands.place(command.id) { show(.place(place)) }
     }
+    /// The app's first, which has the day shown now in what it goes to.
+    @objc func showPeriod(_ command: UICommand) {
+        core.app.key(command.id)
+        core.app.whenStill { [weak self] in self?.showAppPlace() }
+    }
     @objc func showSettings() { show(.settings) }
     @objc func showSettingsPage(_ command: UICommand) {
         guard let page = LumennaApp.settingsPageOf(command: command.id) else { return }

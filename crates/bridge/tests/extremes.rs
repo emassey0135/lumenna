@@ -297,6 +297,13 @@ fn reads(snapshot: &Snapshot) -> Vec<Read<'_>> {
     read!("the review", |now: &ZonedDateTime, _: &TimeZone| records::review::review(snapshot, now));
     read!("the history", |now: &ZonedDateTime, _: &TimeZone| records::lists::history(snapshot, now));
     read!("upcoming", |now: &ZonedDateTime, _: &TimeZone| records::lists::upcoming(snapshot, now));
+    read!("weeks and months", |now: &ZonedDateTime, _: &TimeZone| {
+        for period in lumenna_core::period::Period::ALL {
+            for day in [now.date(), Date::MIN, Date::MAX] {
+                let _ = records::period::period(snapshot, period, day, now);
+            }
+        }
+    });
     read!("tasks", |now: &ZonedDateTime, _: &TimeZone| {
         for query in ["", "all sort by urgency", "overdue", "assigned", "unassigned | started | missed", "deleted", "client=*", "client=Acme"] {
             let _ = records::lists::tasks(snapshot, query, now);

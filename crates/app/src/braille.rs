@@ -154,6 +154,10 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("next-day", "n"),
     ("go-to-day", "g"),
     ("go-to-now", "t"),
+    ("show-week", "w"),
+    ("show-month", "m"),
+    ("show-quarter", "q"),
+    ("show-year", "e"),
     ("new-project-inside", "p"),
     ("new-section", "i"),
     ("new-from-template", "q"),
@@ -163,6 +167,8 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("go-blocks", "b"),
     ("go-history", "h"),
     ("go-upcoming", "j"),
+    // Neither C nor M, a project's Colour and Move Under, which Home leaves its rows.
+    ("go-weeks", "i"),
     ("go-review", "v"),
     ("go-report", "g"),
     ("time-left", "d"),
@@ -171,7 +177,6 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("projects", "p"),
     ("labels", "l"),
     ("filters", "f"),
-    ("calendars", "c"),
     ("reminders-due", "r"),
     ("sync-now", "n"),
     ("settings", "s"),
@@ -328,7 +333,7 @@ pub struct LetteredMenu {
 /// task is its form's own button.
 const NOT_ON_A_BRAILLE_DEVICE: &[&str] = &["show", "next-pane", "previous-pane", "new-window", "save-task"];
 
-/// What only a day shown can do, and what only a list being shown can.
+/// What only a day shown can do, or a week or a month.
 const DAY_MOVES: &[&str] = &["previous-day", "next-day", "go-to-now", "go-to-day"];
 
 /// The groups of places a device without a sidebar reaches from the menu bar, after the places.
@@ -336,7 +341,7 @@ const BRAILLE_VIEW_EXTRAS: &[&str] = &["projects", "labels", "filters", "calenda
 
 /// What Home's places run, by their letters' ids: they are hot keys on Home.
 const HOME_PLACES: &[&str] =
-    &["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters", "calendars"];
+    &["go-today", "go-upcoming", "go-weeks", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters", "calendars"];
 
 /// The id of the braille menu bar's first menu: the screen's own actions (`screen_actions`).
 pub const SCREEN_MENU: &str = "screen";
@@ -348,7 +353,8 @@ pub const SCREEN_MENU: &str = "screen";
 /// (`None` over anything else), whose own actions (`screen_actions`) are all there, keep the
 /// letters they share with another and are real hot keys; on `home` (Home shown) Home's are,
 /// its places' among them. What the table lacks that a device with no sidebar needs is added
-/// here, and the Day menu is there while a day is, and on Home with What Should I Work On?.
+/// here, and the Day menu is there while a day is, or a week or a month, which its moves move, and on
+/// Home with What Should I Work On?.
 #[must_use]
 pub fn menu_bar(place: Option<&Place>, home: bool, sentence: bool) -> Vec<LetteredMenu> {
     let place = place.filter(|_| !home);
@@ -360,13 +366,13 @@ pub fn menu_bar(place: Option<&Place>, home: bool, sentence: bool) -> Vec<Letter
     let is_day = place == Some(&Place::Today);
     let on_rows = place.is_some();
 
-    let groups = crate::keys::menus(sentence).into_iter().filter(|group| group.id != "day" || is_day || home).map(|mut group| {
+    let groups = crate::keys::menus(sentence).into_iter().filter(|group| group.id != "day" || home || DAY_MOVES.iter().any(|id| own.contains(id))).map(|mut group| {
         let day = group.id == "day";
         let mut ids: Vec<(String, String, bool)> = group
             .items
             .drain(..)
             .filter(|item| !item.id.is_empty() && !NOT_ON_A_BRAILLE_DEVICE.contains(&item.id.as_str()))
-            .filter(|item| (item.id != "filter" || on_list) && (is_day || !DAY_MOVES.contains(&item.id.as_str())))
+            .filter(|item| (item.id != "filter" || on_list) && (own.contains(&item.id.as_str()) || !DAY_MOVES.contains(&item.id.as_str())))
             // Off a day, its menu holds only what this screen offers of its own.
             .filter(|item| is_day || !day || own.contains(&item.id.as_str()))
             .map(|item| (item.id, item.title, item.asks))
@@ -904,11 +910,13 @@ mod tests {
             SidebarKind::Place(Place::Blocks),
             SidebarKind::Place(Place::History),
             SidebarKind::Place(Place::Report),
+            SidebarKind::Place(Place::Upcoming),
+            SidebarKind::Place(Place::Review),
+            SidebarKind::Place(Place::Weeks),
             SidebarKind::Place(Place::Trash),
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Projects),
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Labels),
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Filters),
-            SidebarKind::Group(lumenna_records::places::SidebarGroup::Calendars),
         ];
         for kind in &places {
             let letter = place_letter(kind).unwrap_or_else(|| panic!("{kind:?} has no letter on Home"));
@@ -917,6 +925,10 @@ mod tests {
         for id in screen_action_ids(None, true, true) {
             let letter = command_letter(id).unwrap_or_else(|| panic!("{id} has no letter on Home"));
             assert!(seen.insert(letter), "{letter} is used twice on Home");
+        }
+        // Its rows are projects and labels too, whose Colour, Move Under and Merge Into are still theirs.
+        for kind in [K::Colour, K::MoveUnder, K::MergeInto] {
+            assert!(!seen.contains(action_letter(kind).unwrap()), "Home takes the letter of a row's {kind:?}");
         }
     }
 

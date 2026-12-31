@@ -71,6 +71,7 @@ that goes there names it, and the day's buffer is its group's."
     ("Tasks" (lumenna-word '(command "go-tasks"))) ("Trash" (lumenna-word '(command "go-trash")))
     ("Blocks" (lumenna-word '(command "go-blocks"))) ("History" (lumenna-word '(command "go-history")))
     ("Upcoming" (lumenna-word '(command "go-upcoming")))
+    ("Weeks" (lumenna-word '(command "go-weeks")))
     ("Review" (lumenna-word '(command "go-review")))
     ("Report" (lumenna-word '(command "go-report")))
     ("Today" (lumenna-word '(group "day")))
@@ -121,7 +122,7 @@ A buffer that shows it already is shown again."
       (lumenna-today)
     (let ((mode (pcase place ("Trash" #'lumenna-trash-mode) ("Review" #'lumenna-review-mode)
                   ("Blocks" #'lumenna-blocks-mode) ("Report" #'lumenna-report-mode)
-                  ("Upcoming" #'lumenna-upcoming-mode) (_ #'lumenna-tasks-mode)))
+                  ("Upcoming" #'lumenna-upcoming-mode) ("Weeks" #'lumenna-weeks-mode) (_ #'lumenna-tasks-mode)))
           (name (lumenna--place-buffer-name place)))
       (lumenna--show-screen name mode (list (list :Open place)))
       (setq lumenna--place place))))
@@ -531,6 +532,66 @@ what was done here, the app showing the day there with the block in hand."
   (interactive)
   (lumenna-open-place "Upcoming"))
 
+;;;; Weeks and Months
+
+(define-derived-mode lumenna-weeks-mode lumenna-list-mode "Lumenna Weeks"
+  "A week or a month by its days, a quarter by its weeks, or a year by its
+months, each with what is planned in it.  RET on a day shows it in the day's
+buffer, and on a week or a month shows that here.
+
+\\{lumenna-weeks-mode-map}"
+  (lumenna--mode-name '(command "go-weeks"))
+  (setq-local lumenna--draw #'lumenna--list-rows)
+  (setq-local lumenna--activate #'lumenna--weeks-activate))
+
+(defun lumenna--weeks-activate (_row)
+  "RET on a row, the core's Enter (`open'): a week or a month shown, or a day.
+The app shows the day on this screen; here the day is a buffer of its own, so
+this screen is put back where it was, saying nothing, and the day's buffer goes
+to that day."
+  (lumenna-press "open")
+  (when-let* (((equal (plist-get lumenna--view :place) "Today"))
+              (date (plist-get (plist-get lumenna--view :day) :date)))
+    (let ((lumenna--heard (list 'heard)))
+      (lumenna-send (list :Open "Weeks"))
+      (lumenna--settle)
+      (with-current-buffer (lumenna-today)
+        (lumenna-send (list :Day "Ask"))
+        (lumenna--settle)
+        (lumenna-send (list :Answer (list :answer "text" :text date)))
+        (lumenna--settle)))))
+
+(defun lumenna--weeks-press (id)
+  "Run the app's command ID on what is shown here."
+  (lumenna-send (list :Key id))
+  (lumenna--follow))
+
+(defun lumenna-weeks-week ()
+  "Show the week with the day in hand."
+  (interactive)
+  (lumenna--weeks-press "show-week"))
+
+(defun lumenna-weeks-month ()
+  "Show the month with the day in hand."
+  (interactive)
+  (lumenna--weeks-press "show-month"))
+
+(defun lumenna-weeks-quarter ()
+  "Show the quarter with the day in hand."
+  (interactive)
+  (lumenna--weeks-press "show-quarter"))
+
+(defun lumenna-weeks-year ()
+  "Show the year with the day in hand."
+  (interactive)
+  (lumenna--weeks-press "show-year"))
+
+;;;###autoload
+(defun lumenna-weeks ()
+  "Show a week, a month, a quarter or a year, and what is planned in it."
+  (interactive)
+  (lumenna-open-place "Weeks"))
+
 ;;;###autoload
 (defun lumenna-review ()
   "Show what is due for a second look: the projects due for review, and the
@@ -598,6 +659,23 @@ Each heading folds its totals (TAB); a total has no actions.
 (lumenna-define-keys lumenna-upcoming-mode
   ((group "lists")
    ("RET" (kinds "show_day" "edit") lumenna-activate)))
+
+(declare-function lumenna-day-previous "lumenna-day" ())
+(declare-function lumenna-day-next "lumenna-day" ())
+(declare-function lumenna-day-today "lumenna-day" ())
+(declare-function lumenna-day-go-to "lumenna-day" ())
+
+(lumenna-define-keys lumenna-weeks-mode
+  ((command "go-weeks")
+   ("RET" (kinds "show_day") lumenna-activate)
+   ("[" (command "previous-day") lumenna-day-previous)
+   ("]" (command "next-day") lumenna-day-next)
+   ("t" (command "go-to-now") lumenna-day-today)
+   ("j" (command "go-to-day") lumenna-day-go-to)
+   ("w" (command "show-week") lumenna-weeks-week)
+   ("m" (command "show-month") lumenna-weeks-month)
+   ("Q" (command "show-quarter") lumenna-weeks-quarter)
+   ("y" (command "show-year") lumenna-weeks-year)))
 
 ;;;; The review
 

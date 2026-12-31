@@ -140,11 +140,17 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
         }
     }
     Offer(Command.FILTER) { runCatching { field.requestFocus() } }
+    // Where the place moves through time as the day does, its keys move it: another month, this one.
+    for (command in listOf(Command.PREVIOUS_DAY, Command.NEXT_DAY, Command.GO_TO_NOW, Command.GO_TO_DAY)) {
+        if (here?.screenActions?.any { it.id == command.id } == true) {
+            androidx.compose.runtime.key(command) { Offer(command) { command.id?.let { app.send(ShellEvent.Key(it)) } } }
+        }
+    }
 
     // The place's own actions, the core's; the filter is this screen's field, which it focuses.
     val screenActions = ScreenButtons(here?.screenActions.orEmpty(), mapOf<String, () -> Unit>("filter" to { runCatching { field.requestFocus() } }))
     // The field is there where the core offers the filter: not in the trash, the history, the
-    // days ahead or the time report, whose listings take none.
+    // days ahead, the weeks and months or the time report, whose listings take none.
     val filters = here?.screenActions?.any { it.id == "filter" } != false
     ScreenFrame(here?.title ?: placeTitle(screen.place), core, navigator, screen = screenActions) {
         if (filters) CompletingField(

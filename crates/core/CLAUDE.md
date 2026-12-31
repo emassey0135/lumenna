@@ -337,6 +337,11 @@ move made by the change that completed a repeating task is not counted).
   under it its blocks (`RowView::ends` with `due_time`, said as the day says a block) then the
   open tasks due, starting or with their deadline then (`falls_on`). Enter on a day shows it;
   on a block, shows it on its day in hand (`ActionKind::ShowDay`).
+- **A week, a month, a quarter and a year are counted in one pass** (`core::period::held`), whatever
+  the length: a block on each day it is lived on (`Spans::on_days`), a task on each day it falls on,
+  each counted once in the whole. A quarter's rows are whole weeks, so its first and last have days of
+  the quarters beside it, which its own count leaves out. Weeks are numbered as ISO 8601 does where they
+  begin on Monday, else from the one with 1 January.
 - **The planner asks, never acts** (`core::review`, `records::review`): a task among the five
   most urgent with nothing done on it for three weeks is stale; one put off five times (its date
   moved later by hand, or planned and left undone, `Facts::was_left`) since last answered is asked about, a repeating one

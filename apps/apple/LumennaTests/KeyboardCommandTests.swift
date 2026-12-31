@@ -86,6 +86,26 @@ final class KeyboardCommandTests: XCTestCase {
         return UIApplication.shared.sendAction(command.action, to: nil, from: command, for: nil)
     }
 
+    func testTheDaysKeysMoveTheMonthShownInWeeksAndMonths() throws {
+        let root = try showRoot()
+        XCTAssertTrue(choose("show-month"))
+        wait { front(root)?.place == .weeks && front(root)?.offers("next-day") == true }
+        let month = core.app.view.list?.announcement
+        XCTAssertNotNil(core.app.view.focus, "the day in hand")
+        XCTAssertTrue(choose("next-day"))
+        wait { core.app.view.list?.announcement != month }
+        let next = KeyboardCommands.command("next-day")
+        front(root)?.validate(next)
+        XCTAssertEqual(next.title, "Next Month")
+        XCTAssertTrue(choose("go-to-now"))
+        wait { core.app.view.list?.announcement == month }
+        // The buttons over its rows, and the rest in its menu.
+        let weeks = try XCTUnwrap(front(root))
+        XCTAssertEqual(core.app.view.screenActions.filter(ScreenActionBar.moves).map(\.title), ["Previous Month", "Next Month", "Go to Day", "This Month"])
+        let menu = try XCTUnwrap(weeks.navigationItem.rightBarButtonItems?.first?.menu)
+        XCTAssertEqual(menu.children.map(\.title), ["Week", "Month", "Quarter", "Year"])
+    }
+
     /// A project the app has in its sidebar, which is where one is opened from.
     private func garden() throws -> LumennaApp.Place {
         let place = try core.app.device.projectPlace("Garden")

@@ -221,6 +221,28 @@ class LumennaTest {
     }
 
     @Test
+    fun weeksAndMonthsGoFromAYearToAMonthToADay() {
+        val year = java.time.LocalDate.now().year
+        tab("Browse")
+        row("Weeks and months").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { core.app.send(ShellEvent.Key("show-year")) }
+        rule.waitForIdle()
+        press("Next year")
+        rule.onNodeWithText("${year + 1}, nothing planned").assertExists()
+        row("January").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("January ${year + 1}, nothing planned").assertExists()
+        press("Next month")
+        press("Previous month")
+        val first = rule.runOnIdle { core.app.view.value!!.focus!! }
+        assertEquals("${year + 1}-01-01", first)
+        rule.onNode(SemanticsMatcher.expectValue(RowKey, first)).performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(first, core.app.view.value!!.day!!.date) }
+    }
+
+    @Test
     fun completingATaskPutsFocusOnTheOneNowInItsPlaceThenSaysWhatHappened() {
         seed {
             it.addTask("first")

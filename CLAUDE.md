@@ -397,6 +397,13 @@ crosses the FFI.
 - **The time report is a place** (`Place::Report`, `records::report`, `lum report`, the
   assistants' `report`): headings By Week, By Project and By Label over their sums, each row
   "<what>, <logged>, <estimated>", read as any listing is.
+- **Weeks and Months is a place** (`Place::Weeks`, `core::period`, `records::period`, the app's
+  `weeks`, `lum weeks`, RPC's `weeks`): a week or a month as a row per day, a quarter per week, a year
+  per month, each saying what it holds ("Tuesday 15 December, 3 blocks and 2 tasks"). Enter goes down: a
+  month, a week, the day itself. The day's own moves move it, so a shell sends the same `previous-day`,
+  `next-day`, `go-to-now` and `go-to-day` there and takes their names from `ViewModel::commands` and
+  `screen_actions` ("Next Month"); `show-week`, `show-month`, `show-quarter` and `show-year` choose
+  which, from any place. Which it opens on, and whether weeks are numbered, are settings.
 - **Templates are managed from New from Template's own pick** (`records::templates`,
   `core::template`), whose last choice goes on to renaming or deleting one: they have no place in the
   sidebar. Save as Template is a row's action beside Duplicate and keeps what Duplicate copies
@@ -494,7 +501,8 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `Key("what-now")` goes to Today from any place and asks, as the launch shortcut does.
 - **Home is for a shell without a sidebar or tabs** (`Event::Home`, `Key("home")`,
   `ViewModel::home`, `HomeView`): a braille device opens on it, and Emacs may. It is the places
-  (the sidebar's entries, folded as the sidebar is, each with its letter: `HomePlace`), then
+  (the sidebar's entries, folded as the sidebar is, each with its letter but Calendars, which there
+  was none left for, C and M being a project's Colour and Move Under: `HomePlace`), then
   Home's own actions (`HomeView::actions`, also `screen_actions` while it is shown): Reminders Due
   while any are due, New Task, New from Template while there is one, Undo, Redo, What Should I Work On?, Sync Now, Settings, Key Help
   and About. Its row in hand is the sidebar's (`Hold(Side::Sidebar, key)`); `Key("open")` opens a

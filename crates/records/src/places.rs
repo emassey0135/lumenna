@@ -65,6 +65,9 @@ pub enum Place {
     /// The days ahead at once: each day's blocks, and the tasks due, starting or with their
     /// deadline then.
     Upcoming,
+    /// A week, a month, a quarter or a year at once (`crate::period`), a row to a day, a week or a
+    /// month. Which of them, and when, is the screen's.
+    Weeks,
     /// What is due for a second look: the projects due for review, and the tasks the planner
     /// asks about.
     Review,
@@ -113,6 +116,7 @@ impl Place {
             Self::Trash => "trash".to_owned(),
             Self::History => "history".to_owned(),
             Self::Upcoming => "upcoming".to_owned(),
+            Self::Weeks => "weeks".to_owned(),
             Self::Review => "review".to_owned(),
             Self::Report => "report".to_owned(),
         }
@@ -130,6 +134,7 @@ impl Place {
             "trash" => Self::Trash,
             "history" => Self::History,
             "upcoming" => Self::Upcoming,
+            "weeks" => Self::Weeks,
             "review" => Self::Review,
             "report" => Self::Report,
             _ => {
@@ -189,6 +194,7 @@ impl Place {
             Self::Trash => "Trash".to_owned(),
             Self::History => "History".to_owned(),
             Self::Upcoming => "Upcoming".to_owned(),
+            Self::Weeks => "Weeks and Months".to_owned(),
             Self::Review => "Review".to_owned(),
             Self::Report => "Time Report".to_owned(),
         }
@@ -202,7 +208,7 @@ impl Place {
             Self::Label { name, .. } => label_reference(name.clone()),
             Self::Filter { query, .. } => query.clone(),
             Self::Trash => "deleted".to_owned(),
-            Self::Today | Self::Tasks | Self::Calendar { .. } | Self::Blocks | Self::History | Self::Review | Self::Report | Self::Upcoming => String::new(),
+            Self::Today | Self::Tasks | Self::Calendar { .. } | Self::Blocks | Self::History | Self::Review | Self::Report | Self::Upcoming | Self::Weeks => String::new(),
         }
     }
 
@@ -400,7 +406,7 @@ pub fn place_title(place: &Place) -> String {
     place.title()
 }
 
-/// Every place, as the sidebar lists them: Today, Upcoming, Tasks, the project tree, labels, saved
+/// Every place, as the sidebar lists them: Today, Upcoming, Weeks and Months, Tasks, the project tree, labels, saved
 /// filters, calendars, blocks, history, the time report, the trash.
 ///
 /// A listing that fails leaves its group empty rather than the whole sidebar: the places
@@ -418,7 +424,7 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
     };
 
     // Upcoming beside Today, the days after it.
-    let mut entries = vec![place(Place::Today, "", 0), place(Place::Upcoming, "", 0), place(Place::Tasks, "", 0)];
+    let mut entries = vec![place(Place::Today, "", 0), place(Place::Upcoming, "", 0), place(Place::Weeks, "", 0), place(Place::Tasks, "", 0)];
 
     entries.push(group(SidebarGroup::Projects, "Projects"));
     for row in crate::lists::projects(snapshot).map(|r| r.rows).unwrap_or_default() {

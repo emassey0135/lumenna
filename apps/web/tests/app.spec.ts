@@ -361,6 +361,31 @@ test("a sidebar heading folds with Left and opens with Right, through the app", 
   await expect(places.getByRole("row", { name: /^Inbox/ })).toBeVisible();
 });
 
+test("Weeks and months moves by the day's keys, and Enter goes down from a year to a day", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+Digit9");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("row", { name: /^Today/ })).toBeFocused();
+  await main.getByRole("button", { name: "Year", exact: true }).click();
+  const year = new Date().getFullYear();
+  await expect(main).toContainText(`${year}, nothing planned`);
+  await expect(main.getByRole("button", { name: "Previous year" })).toBeVisible();
+  await main.getByRole("row", { name: /^January/ }).click();
+  // Two on, whose first day is never near enough to be "tomorrow".
+  await page.keyboard.press("Alt+Shift+PageDown");
+  await expect(main).toContainText(`${year + 1}, nothing planned`);
+  await page.keyboard.press("Alt+Shift+PageDown");
+  await expect(main).toContainText(`${year + 2}, nothing planned`);
+  const january = main.getByRole("row", { name: /^January/ });
+  await expect(january).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(main).toContainText(`January ${year + 2}, nothing planned`);
+  await expect(main.getByRole("row", { name: /January 1,/ }).first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(main).toContainText("January 1,");
+  await expect(main.getByRole("button", { name: "Next day" })).toBeVisible();
+});
+
 test("a task on two days of Upcoming is two rows, each its own to put in hand and act on", async ({ page }) => {
   const complaints: string[] = [];
   page.on("console", (message) => ["error", "warning"].includes(message.type()) && complaints.push(message.text()));

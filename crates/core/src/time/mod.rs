@@ -76,6 +76,28 @@ fn day_and_month(date: jiff::civil::Date) -> String {
     format!("{} {}", date.day(), month_name(date.month()).unwrap_or(""))
 }
 
+/// Some days, first to last: *"14 to 20 December"*, *"28 December to 3 January"*; the year too
+/// where none of it is `today`'s.
+#[must_use]
+pub fn days_words(days: &std::ops::RangeInclusive<jiff::civil::Date>, today: jiff::civil::Date) -> String {
+    let (first, last) = (*days.start(), *days.end());
+    let this_year = first.year() == today.year() || last.year() == today.year();
+    let start = match (first.year() == last.year(), first.month() == last.month()) {
+        (true, true) => first.day().to_string(),
+        (true, false) => day_and_month(first),
+        (false, _) if this_year => day_and_month(first),
+        (false, _) => format!("{} {}", day_and_month(first), first.year()),
+    };
+    let end = if this_year { day_and_month(last) } else { format!("{} {}", day_and_month(last), last.year()) };
+    if first == last { end } else { format!("{start} to {end}") }
+}
+
+/// *"December"*: the month `date` is in.
+#[must_use]
+pub fn month_words(date: jiff::civil::Date) -> &'static str {
+    month_name(date.month()).unwrap_or("")
+}
+
 /// The name of a month counted from one.
 fn month_name(month: i8) -> Option<&'static str> {
     const MONTHS: [&str; 12] = [

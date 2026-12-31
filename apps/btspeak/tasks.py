@@ -156,6 +156,13 @@ def upcoming(session: Session) -> str:
     return task_list(session, L.PlaceUpcoming())
 
 
+def weeks(session: Session) -> str:
+    """The days of a week or a month, the weeks of a quarter, or the months of a year, each with
+    what is planned in it: Enter shows it. The main menu moves on and back and shows another of
+    the four."""
+    return task_list(session, L.PlaceWeeks())
+
+
 def report(session: Session) -> str:
     """The time report: what sittings logged over the last weeks, by week, project and label,
     each heading folding its totals. A total is no task: it has no details."""

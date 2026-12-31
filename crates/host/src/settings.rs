@@ -52,6 +52,8 @@ impl Lumenna {
             ("day-start", time_text(settings.day_window.0)),
             ("day-end", time_text(settings.day_window.1)),
             ("week-start", format!("{:?}", settings.week_start).to_lowercase()),
+            ("week-numbers", settings.week_numbers.to_string()),
+            ("period", settings.period.as_str().to_owned()),
             ("default-task-reminders", phrases(&settings.default_task_reminders)),
             ("default-block-reminders", phrases(&settings.default_block_reminders)),
             (
@@ -125,6 +127,10 @@ impl Lumenna {
                         .ok_or_else(|| {
                             LumennaError::new(format!("'{value}' is not a day of the week"))
                         })?;
+                }
+                "week-numbers" => after.week_numbers = resolve::yes_or_no(value)?,
+                "period" => {
+                    after.period = lumenna_core::period::Period::read(value).ok_or_else(|| LumennaError::new("a week, month, quarter or year is shown"))?;
                 }
                 "default-task-reminders" => after.default_task_reminders = triggers(value, false)?,
                 "default-block-reminders" => after.default_block_reminders = triggers(value, true)?,
@@ -539,6 +545,18 @@ fn described(key: &str, value: String) -> Setting {
                     ..Default::default()
                 })
                 .collect(),
+            "",
+        ),
+        "week-numbers" => (
+            "Week numbers",
+            K::Toggle,
+            options(&[("true", "On"), ("false", "Off")]),
+            "In Weeks and Months. Weeks starting on Monday are numbered as calendars in Europe number them (ISO), any others from the week with 1 January.",
+        ),
+        "period" => (
+            "Weeks and Months opens on",
+            K::Choice,
+            options(&[("week", "Week"), ("month", "Month"), ("quarter", "Quarter"), ("year", "Year")]),
             "",
         ),
         "backup-every" => (

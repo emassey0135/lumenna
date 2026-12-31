@@ -321,6 +321,16 @@ pub(crate) enum Command {
     /// their deadline that day.
     Upcoming,
 
+    /// A week, a month, a quarter or a year at once: a line to a day (a week in a quarter, a month
+    /// in a year), each with how many blocks and tasks it holds.
+    Weeks {
+        /// week, month, quarter or year; without one, what the `period` setting says.
+        period: Option<String>,
+        /// A day in it, such as "next friday" or 2027-03-01; without one, today.
+        #[arg(num_args = 0..)]
+        date: Vec<String>,
+    },
+
     /// What was done over the last two weeks, newest first.
     History,
 
@@ -2106,6 +2116,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         },
         Command::Notify { speak } => return notify(profile, *speak),
         Command::Upcoming => Response::new(profile.upcoming()?),
+        Command::Weeks { period, date } => Response::new(profile.period(period.clone(), (!date.is_empty()).then(|| date.join(" ")))?),
         Command::History => Response::new(profile.history()?),
         Command::Review => Response::new(profile.review()?),
         Command::Report => Response::new(profile.report()?),

@@ -82,6 +82,7 @@ enum class Command(
     GO_HISTORY("go-history", Place.APP),
     GO_REVIEW("go-review", Place.APP),
     GO_REPORT("go-report", Place.APP),
+    GO_WEEKS("go-weeks", Place.APP),
     SETTINGS("settings", Place.APP),
     SYNC_NOW("sync-now", Place.APP),
     NEXT_PANE("next-pane", Place.APP),

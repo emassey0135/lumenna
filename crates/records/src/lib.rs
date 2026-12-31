@@ -37,6 +37,7 @@ pub mod launch;
 pub mod links;
 pub mod lists;
 pub mod maps;
+pub mod period;
 pub mod places;
 pub mod plan;
 pub mod proposals;

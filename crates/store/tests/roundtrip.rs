@@ -147,6 +147,8 @@ fn every_core_record_round_trips() {
         },
         task_order: lumenna_core::filter::Sort::Added,
         show_completed_subtasks: true,
+        week_numbers: true,
+        period: lumenna_core::period::Period::Quarter,
         energy_capacity: Some(300),
         energy_today: Some(lumenna_core::energy::CheckIn { date: date(2026, 9, 2), level: lumenna_core::energy::Energy::Low }),
         best_hours: Some(lumenna_core::energy::TimeRange { start: time(9, 0, 0, 0), end: time(12, 0, 0, 0) }),

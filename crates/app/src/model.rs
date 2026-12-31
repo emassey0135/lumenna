@@ -95,6 +95,8 @@ pub struct Screen {
     pub left: HashMap<Place, Left>,
     /// The day shown, when it is not today; today follows the clock.
     pub day: Option<Date>,
+    /// Which week, month, quarter or year Weeks and Months shows.
+    pub weeks: crate::weeks::Weeks,
     /// Whether today has been shown yet: the first time, it opens on now.
     pub day_opened: bool,
     /// The details of the task in hand.
@@ -291,14 +293,15 @@ impl Screen {
     pub(crate) fn listing(&self) -> Option<Result<Arc<lumenna_records::Rows>, lumenna_records::LumennaError>> {
         let store = self.store.as_ref()?;
         let place = self.place();
-        let query = self.shown_query();
+        let weeks = (self.period(), self.period_day()?);
+        let query = if place == Place::Weeks { format!("{:?} {}", weeks.0, weeks.1) } else { self.shown_query() };
         let mut cached = self.worked.listing.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((read, rows)) = cached.as_ref()
             && read.is(store, &place, &query)
         {
             return Some(rows.clone());
         }
-        let rows = view::listing(&store.snapshot, &place, &query, &store.now)?.map(Arc::new);
+        let rows = view::listing(&store.snapshot, &place, &query, weeks, &store.now)?.map(Arc::new);
         *cached = Some((Read { store: store.clone(), place, query }, rows.clone()));
         Some(rows)
     }
@@ -422,6 +425,7 @@ impl Screen {
         self.leave();
         let kept = self.left.remove(&place).unwrap_or_default();
         let first_today = place == Place::Today && !self.day_opened;
+        let first_weeks = place == Place::Weeks && kept.focus.is_none();
         self.place = Some(place);
         self.filter = kept.filter;
         self.read = kept.read;
@@ -434,6 +438,9 @@ impl Screen {
             if let Some(key) = day::opening(&view) {
                 self.hold(&key);
             }
+        }
+        if first_weeks && let Some(today) = self.period_day() {
+            self.hold_day(today);
         }
         self.settle();
     }

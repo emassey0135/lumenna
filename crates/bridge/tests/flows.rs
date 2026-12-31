@@ -3811,9 +3811,9 @@ fn a_phones_browse_and_a_watchs_root_come_from_the_sidebar() {
     app.session.tick();
     let arranged = lumenna_app::arrangement::arrangement(&app.view().sidebar, lumenna_app::arrangement::WatchKind::SyncsItself, true);
     let browse: Vec<&str> = arranged.browse.iter().map(|row| row.title.as_str()).collect();
-    assert_eq!(browse, ["Upcoming", "Projects", "Labels", "Saved Filters", "Calendars", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
+    assert_eq!(browse, ["Upcoming", "Weeks and Months", "Projects", "Labels", "Saved Filters", "Calendars", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
     let projects = arranged.groups.iter().find(|group| group.group == lumenna_records::places::SidebarGroup::Projects).unwrap();
-    assert_eq!(arranged.browse[1].detail, lumenna_records::places::SidebarGroup::Projects.count(projects.entries.len()), "counts what it holds");
+    assert_eq!(arranged.browse[2].detail, lumenna_records::places::SidebarGroup::Projects.count(projects.entries.len()), "counts what it holds");
     assert!(projects.entries.iter().any(|place| place.title == "Work"));
     assert!(projects.heading.offered.iter().any(|action| action.kind == ActionKind::New), "its New is the heading's");
     assert!(arranged.watch.iter().any(|row| matches!(row, lumenna_app::arrangement::RootRow::Place(place) if place.title == "Work")));
@@ -3862,6 +3862,108 @@ fn upcoming_lists_each_day_ahead_with_its_blocks_then_the_tasks_falling_on_it() 
     let lines = lumenna_app::lines::lines(&app.view(), &PlainClock);
     assert!(lines.list[2].text().starts_with("09:00 to 10:00, Deep work"), "{}", lines.list[2].text());
     assert_eq!(lines.list[0].title, list.items[0].row.id, "a day is said in the device's own words");
+}
+
+/// The Weeks and Months row holding `day`, where a day is a row.
+fn on(app: &App, day: jiff::civil::Date) -> lumenna_app::Item {
+    app.items().into_iter().find(|item| item.row.id == day.to_string()).unwrap()
+}
+
+#[test]
+fn weeks_and_months_opens_on_this_week_with_today_in_hand_each_day_saying_what_it_holds() {
+    let mut app = App::new();
+    let today = jiff::ZonedDateTime::now().date();
+    block(&mut app, "Deep work", "09:00", "today", None);
+    app.add("Pay rent today");
+    app.add("Learn the cello someday");
+    app.send(Event::Key("go-weeks".to_owned()));
+    let view = app.view();
+    assert_eq!((view.place.clone(), view.title.as_str()), (Some(Place::Weeks), "Weeks and Months"));
+    assert_eq!(app.items().len(), 7);
+    assert_eq!(view.focus, Some(today.to_string()), "today in hand");
+    assert_eq!(on(&app, today).row.value.as_deref(), Some("1 block and 1 task"));
+    assert!(view.list.unwrap().announcement.ends_with(", 1 block and 1 task"));
+    let lines = lumenna_app::lines::lines(&app.view(), &PlainClock);
+    assert!(lines.list.iter().any(|line| line.text() == format!("{today}, 1 block and 1 task")), "a day is said in the device's own words");
+    app.send(Event::Key("open".to_owned()));
+    assert_eq!(app.view().day.map(|day| day.date), Some(today.to_string()), "Enter shows the day");
+}
+
+#[test]
+fn a_month_is_moved_through_by_the_days_own_commands_which_are_called_by_it() {
+    let mut app = App::new();
+    let today = jiff::ZonedDateTime::now().date();
+    app.send(Event::Key("show-month".to_owned()));
+    let titles = |app: &App| app.view().screen_actions.into_iter().map(|action| (action.title, action.enabled)).collect::<Vec<_>>();
+    let shown = titles(&app);
+    for title in ["Previous Month", "Next Month", "This Month", "Week", "Year"] {
+        assert!(shown.contains(&(title.to_owned(), true)), "{title}: {shown:?}");
+    }
+    assert!(shown.contains(&("Month".to_owned(), false)), "it is shown already");
+    let menu = app.view().commands.into_iter().find(|command| command.id == "next-day").unwrap();
+    assert_eq!(menu.title, "Next Month");
+    assert_eq!(app.items().len(), usize::try_from(today.days_in_month()).unwrap());
+
+    let went = app.view().went;
+    let left = app.send(Event::Key("next-day".to_owned()));
+    let first = today.first_of_month().checked_add(jiff::Span::new().months(1)).unwrap();
+    let view = app.view();
+    assert_eq!((view.focus.clone(), view.went), (Some(first.to_string()), went + 1), "its first day in hand, and focus goes there");
+    assert!(said(&left).iter().any(|said| said.ends_with(", nothing planned")), "{left:?}");
+    app.send(Event::Key("previous-day".to_owned()));
+    assert_eq!(app.view().focus, Some(today.to_string()), "back where today is, today is in hand");
+    app.send(Event::Key("next-day".to_owned()));
+    app.send(Event::Key("go-to-now".to_owned()));
+    assert_eq!(app.view().focus, Some(today.to_string()));
+
+    app.send(Event::Key("go-today".to_owned()));
+    let menu = app.view().commands.into_iter().find(|command| command.id == "next-day").unwrap();
+    assert_eq!(menu.title, "Next Day", "a day's again where a day is shown");
+}
+
+#[test]
+fn a_year_opens_a_month_and_a_quarter_a_week_and_going_from_one_to_another_keeps_the_day_in_hand() {
+    let mut app = App::new();
+    app.send(Event::Key("show-year".to_owned()));
+    app.send(Event::Key("go-to-day".to_owned()));
+    app.send(Event::Answer(Answer::Text { text: "2031-06-18".to_owned() }));
+    let view = app.view();
+    assert_eq!((view.place, view.focus), (Some(Place::Weeks), Some("month:2031-06-01".to_owned())), "the day asked for, in the year that has it");
+    assert_eq!(app.items().len(), 12);
+    app.send(Event::Key("open".to_owned()));
+    assert_eq!(app.items().len(), 30, "its month");
+    assert_eq!(app.view().focus, Some("2031-06-01".to_owned()));
+    app.send(Event::Focus("2031-06-18".to_owned()));
+    app.send(Event::Key("show-quarter".to_owned()));
+    assert_eq!(app.view().focus, Some("week:2031-06-16".to_owned()));
+    app.send(Event::Key("open".to_owned()));
+    assert_eq!((app.items().len(), app.view().focus), (7, Some("2031-06-16".to_owned())));
+    app.send(Event::Key("open".to_owned()));
+    assert_eq!(app.view().day.map(|day| day.date), Some("2031-06-16".to_owned()));
+    app.send(Event::Open(Place::Weeks));
+    assert_eq!(app.view().focus, Some("2031-06-16".to_owned()), "gone back to, as it was left");
+    app.send(Event::Key("go-today".to_owned()));
+    app.send(Event::Key("show-month".to_owned()));
+    assert_eq!(app.view().focus, Some(jiff::ZonedDateTime::now().date().to_string()), "from the day shown, the month that has it");
+}
+
+#[test]
+fn weeks_are_numbered_where_the_person_has_them_numbered_and_open_on_what_they_chose() {
+    let mut app = App::new();
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    host.set_setting("week-numbers", "true").unwrap();
+    host.set_setting("period", "month").unwrap();
+    app.session.tick();
+    app.send(Event::Open(Place::Weeks));
+    app.send(Event::Key("go-to-day".to_owned()));
+    app.send(Event::Answer(Answer::Text { text: "2026-12-30".to_owned() }));
+    assert_eq!(app.items().len(), 31, "a month, as chosen");
+    let value = |app: &App, id: &str| app.items().into_iter().find(|item| item.row.id == id).unwrap().row.value.unwrap();
+    assert_eq!(value(&app, "2026-12-01"), "week 49, nothing planned", "said on the first of each week");
+    assert_eq!(value(&app, "2026-12-02"), "nothing planned");
+    assert_eq!(value(&app, "2026-12-07"), "week 50, nothing planned");
+    app.send(Event::Key("show-week".to_owned()));
+    assert!(app.view().list.unwrap().announcement.starts_with("Week 53, 28 December"), "{:?}", app.view().list.unwrap().announcement);
 }
 
 #[test]
@@ -5725,7 +5827,7 @@ fn a_block_as_long_as_a_length_can_be_keeps_no_device_from_starting_and_is_delet
     lumenna.what_should_i_work_on(None).unwrap();
     lumenna.report().unwrap();
 
-    for place in [Place::Today, Place::Tasks, Place::Upcoming, Place::History, Place::Review, Place::Report, Place::Blocks] {
+    for place in [Place::Today, Place::Tasks, Place::Upcoming, Place::Weeks, Place::History, Place::Review, Place::Report, Place::Blocks] {
         app.send(Event::Open(place.clone()));
         assert_eq!(app.view().refusals, 0, "{place:?}");
     }

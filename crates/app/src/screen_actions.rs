@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::keys::command_of;
 use crate::model::Screen;
+use crate::weeks::{SHOWS, moved_title};
 
 /// One of a screen's own actions, beside its rows.
 #[boltffi::data]
@@ -63,7 +64,7 @@ pub struct HomeView {
 pub struct HomePlace {
     /// The sidebar's entry: its key, its line, its folding and its own actions.
     pub entry: SidebarEntry,
-    /// Its letter: Today's, a heading's; empty for a project, label or saved filter, which a
+    /// Its letter: Today's, a heading's; empty for Calendars and for a project, label or saved filter, which a
     /// letter alone finds by its first letter.
     pub letter: String,
 }
@@ -76,6 +77,7 @@ pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
         Place::Blocks => &["new-block", "new-from-template", "undo", "redo"],
         // A task added here goes to the Inbox; the days ahead are not filtered.
         Place::Upcoming => &["new-task", "new-from-template", "undo", "redo"],
+        Place::Weeks => &["new-task", "previous-day", "next-day", "go-to-day", "go-to-now", "show-week", "show-month", "show-quarter", "show-year", "undo", "redo"],
         // Nothing is added to the trash or the history, and a filter there shows nothing useful.
         Place::Trash | Place::History | Place::Report => &["undo", "redo"],
         // A calendar's events are made where it is kept.
@@ -100,6 +102,7 @@ pub fn every_kind_of_place() -> Vec<Place> {
     vec![
         Place::Today,
         Place::Upcoming,
+        Place::Weeks,
         Place::Tasks,
         Place::Blocks,
         Place::History,
@@ -163,14 +166,15 @@ pub fn place_letter(kind: &SidebarKind) -> Option<&'static str> {
         SidebarKind::Place(Place::Blocks) => "go-blocks",
         SidebarKind::Place(Place::History) => "go-history",
         SidebarKind::Place(Place::Upcoming) => "go-upcoming",
+        SidebarKind::Place(Place::Weeks) => "go-weeks",
         SidebarKind::Place(Place::Review) => "go-review",
         SidebarKind::Place(Place::Report) => "go-report",
         SidebarKind::Place(Place::Trash) => "go-trash",
         SidebarKind::Group(SidebarGroup::Projects) => "projects",
         SidebarKind::Group(SidebarGroup::Labels) => "labels",
         SidebarKind::Group(SidebarGroup::Filters) => "filters",
-        SidebarKind::Group(SidebarGroup::Calendars) => "calendars",
-        SidebarKind::Place(_) => return None,
+        // Home has no letter left for Calendars, which is found by its first, as a project is.
+        SidebarKind::Group(SidebarGroup::Calendars) | SidebarKind::Place(_) => return None,
     };
     crate::braille::command_letter(id)
 }
@@ -182,7 +186,20 @@ impl Screen {
             "new-project-inside" => self.new_inside_shown().is_some(),
             "new-section" => self.new_section_shown().is_some(),
             "reminders-due" => !self.due.is_empty(),
+            // What is shown already.
+            id if SHOWS.contains(&(id, self.period())) => self.period_shown().is_none(),
             id => self.offered_from_today(id).unwrap_or(true),
+        }
+    }
+
+    /// What the command `id` is called on what is shown: the day's moves are the month's where one
+    /// is.
+    pub(crate) fn command_title(&self, id: &str) -> String {
+        let sentence = self.capitals == crate::Capitals::Sentence;
+        match self.period_shown().and_then(|period| moved_title(id, period)) {
+            Some(title) if sentence => lumenna_records::fields::sentence_case(title.to_owned()),
+            Some(title) => title.to_owned(),
+            None => action_title(id, sentence),
         }
     }
 
@@ -235,7 +252,7 @@ impl Screen {
         screen_action_ids(Some(&place), self.home, !self.due.is_empty())
             .into_iter()
             .filter(|id| templates || *id != "new-from-template")
-            .map(|id| screen_action(id, sentence, self.action_enabled(id)))
+            .map(|id| ScreenAction { title: self.command_title(id), ..screen_action(id, sentence, self.action_enabled(id)) })
             .collect()
     }
 
@@ -265,7 +282,7 @@ mod tests {
 
     /// The places Home lists by a letter of their own, as the ids those letters are.
     fn home_places() -> Vec<&'static str> {
-        vec!["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash"]
+        vec!["go-today", "go-upcoming", "go-weeks", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash"]
     }
 
     /// The heading whose New a command is.

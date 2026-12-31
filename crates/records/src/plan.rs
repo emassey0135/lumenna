@@ -195,7 +195,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
 
 /// What a day says of a block left out of it, since no device can work out which days it repeats
 /// on: a rule that does not read, or one begun centuries ago.
-fn left_out_words(snapshot: &Snapshot, series: lumenna_core::id::SeriesId) -> String {
+pub(crate) fn left_out_words(snapshot: &Snapshot, series: lumenna_core::id::SeriesId) -> String {
     format!(
         "{} is left out: the days it repeats on cannot be worked out. Blocks lists it, to change or delete.",
         crate::reminders::target_name(snapshot, lumenna_core::model::ReminderTarget::Block(series))

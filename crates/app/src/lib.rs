@@ -56,6 +56,7 @@ pub mod shell;
 pub mod speech;
 pub mod typing;
 mod view;
+pub mod weeks;
 pub mod words;
 
 
@@ -708,6 +709,14 @@ impl Lumenna {
                 "undo" => write(model, HostRequest::Undo, For::Nothing).1,
                 "redo" => write(model, HostRequest::Redo, For::Nothing).1,
                 "save-task" => self.details(DetailsEvent::Save, model),
+                "previous-day" | "next-day" | "go-to-now" if model.period_shown().is_some() => {
+                    model.went += 1;
+                    match id {
+                        "previous-day" => model.move_period(false),
+                        "next-day" => model.move_period(true),
+                        _ => model.show_period(model.period(), None),
+                    }
+                }
                 "previous-day" | "next-day" | "go-to-now" => {
                     model.went += 1;
                     let step = match id {
@@ -719,6 +728,10 @@ impl Lumenna {
                 }
                 "go-to-day" => self.day_move(DayMove::Ask, model),
                 go => {
+                    if let Some((_, period)) = weeks::SHOWS.iter().find(|(id, _)| *id == go) {
+                        model.went += 1;
+                        return model.turn_period(*period);
+                    }
                     let place = match go {
                         "go-today" => Place::Today,
                         "go-tasks" => Place::Tasks,
@@ -726,6 +739,7 @@ impl Lumenna {
                         "go-trash" => Place::Trash,
                         "go-history" => Place::History,
                         "go-upcoming" => Place::Upcoming,
+                        "go-weeks" => Place::Weeks,
                         "go-review" => Place::Review,
                         "go-report" => Place::Report,
                         _ => return Command::done(),

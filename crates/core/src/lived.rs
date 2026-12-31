@@ -116,17 +116,33 @@ impl Spans {
     /// next start, the latest of it is the one under way.
     #[must_use]
     pub fn on(&self, day: civil::Date, now: &ZonedDateTime) -> Vec<Span> {
-        let mut under_way: BTreeMap<SeriesId, Timestamp> = BTreeMap::new();
-        if day == now.date() {
-            for span in self.all.iter().filter(|span| span.holds(now.timestamp())) {
-                under_way.insert(span.occurrence.series_id, span.starts);
-            }
-        }
+        let under_way = if day == now.date() { self.under_way(now) } else { BTreeMap::new() };
         self.all
             .iter()
             .filter(|span| span.day(&self.zone) == day || under_way.get(&span.occurrence.series_id) == Some(&span.starts))
             .cloned()
             .collect()
+    }
+
+    /// The days each timed block is in, as [`on`](Self::on) has them, asked once for every day:
+    /// the one it starts on, and today for one still under way.
+    #[must_use]
+    pub fn on_days(&self, now: &ZonedDateTime) -> Vec<Vec<RangeInclusive<civil::Date>>> {
+        let (today, under_way) = (now.date(), self.under_way(now));
+        self.all
+            .iter()
+            .map(|span| {
+                let day = span.day(&self.zone);
+                let still = day != today && under_way.get(&span.occurrence.series_id) == Some(&span.starts);
+                std::iter::once(day..=day).chain(still.then_some(today..=today)).collect()
+            })
+            .collect()
+    }
+
+    /// When the one of each block under way at `now` began, the latest where a repeating one
+    /// outlasts its own next start.
+    fn under_way(&self, now: &ZonedDateTime) -> BTreeMap<SeriesId, Timestamp> {
+        self.all.iter().filter(|span| span.holds(now.timestamp())).map(|span| (span.occurrence.series_id, span.starts)).collect()
     }
 
     /// The blocks with no time of day that have `day`, by the day they start.

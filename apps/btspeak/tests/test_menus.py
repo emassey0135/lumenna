@@ -1079,9 +1079,10 @@ class Menus(unittest.TestCase):
         lettered = {row.title: row.letter for row in menus.home_rows(self.session)}
         self.assertEqual(
             {title: lettered.get(title) for title in (
-                "Today", "Upcoming", "Tasks", "Projects", "Labels", "Saved filters", "Blocks", "Review", "History", "Time report", "Trash",
+                "Today", "Upcoming", "Weeks and months", "Tasks", "Projects", "Labels", "Saved filters", "Blocks", "Review", "History",
+                "Time report", "Trash",
             )},
-            {"Today": "t", "Upcoming": "j", "Tasks": "k", "Projects": "p", "Labels": "l", "Saved filters": "f", "Blocks": "b",
+            {"Today": "t", "Upcoming": "j", "Weeks and months": "i", "Tasks": "k", "Projects": "p", "Labels": "l", "Saved filters": "f", "Blocks": "b",
              "Review": "v", "History": "h", "Time report": "g", "Trash": "x"},
         )
 
@@ -1099,6 +1100,18 @@ class Menus(unittest.TestCase):
         self.assertTrue(script.titles[2].startswith("Tomorrow"), script.titles)
         self.assertTrue(any("Deep work" in row for row in script.menus[2]["rows"]), script.menus[2]["rows"])
         self.assertEqual(script.titles[3], "Home")
+
+    def test_weeks_and_months_move_by_letter_and_enter_goes_down_to_a_day(self):
+        script = self.run_script(
+            [("key", "Today", "i"), ("key", "Today", "e"), ("key", "", "n"), ("key", "", "n"), ("menu", "January"), ("menu", "January 1,"), ("back",), ("back",)],
+            lambda: menus.home(self.session),
+        )
+        year = datetime.date.today().year
+        shown = [title for title in script.titles if title != "Home"]
+        self.assertTrue(any(f"{year}, nothing planned" in title for title in shown), shown)
+        self.assertTrue(any(f"{year + 2}, nothing planned" in title for title in shown), shown)
+        self.assertTrue(any(f"January {year + 2}, nothing planned" in title for title in shown), shown)
+        self.assertIn("January 1,", shown[-1])
 
     def test_enter_on_a_block_of_upcoming_shows_its_day_with_the_block_in_hand_and_today_keeps_it(self):
         import actions

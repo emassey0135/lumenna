@@ -472,8 +472,8 @@ fn going_back_to_a_place_or_a_row_at_once_shows_it_again() {
         add(lumenna, "Buy milk");
         add(lumenna, "Call Sam");
     });
-    // Today, Upcoming, Tasks.
-    app.post(&["f6", "home", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks.
+    app.post(&["f6", "home", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Tasks"), "{}", app.focus());
     app.automation.post_together(app.window, &["up", "down"]);
     assert!(app.lands(|focus| focus.contains("TreeItem 'Tasks")), "{}", app.focus());
@@ -490,12 +490,38 @@ fn going_back_to_a_place_or_a_row_at_once_shows_it_again() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn weeks_and_months_move_by_the_days_commands_and_enter_goes_down_to_a_day() {
+    let first_of_january = |text: &str| text.contains("1 January") || text.contains("January 1,");
+    let app = App::launch(|_| {});
+    app.post(&["cmd:150"]);
+    let title = |begins: &str| automation::wait(Duration::from_secs(5), || app.status().starts_with(begins).then_some(())).is_some();
+    assert!(app.lands(|focus| focus.contains("TreeItem 'Today")), "a week, on today: {}", app.focus());
+    // View, Year.
+    app.post(&["cmd:154"]);
+    let year = jiff::ZonedDateTime::now().year();
+    assert!(title(&format!("{year}, ")), "{}", app.status());
+    // Day, Next: the day's own commands are the year's here.
+    // Two on, whose first day is never near enough to be "tomorrow".
+    app.post(&["cmd:181"]);
+    assert!(title(&format!("{}, ", year + 1)), "{}", app.status());
+    app.post(&["cmd:181"]);
+    assert!(title(&format!("{}, ", year + 2)), "{}", app.status());
+    assert!(app.lands(|focus| focus.contains("TreeItem 'January")), "{}", app.focus());
+    app.post(&["enter"]);
+    assert!(title(&format!("January {}, ", year + 2)), "{}", app.status());
+    assert!(app.lands(|focus| first_of_january(focus)), "{}", app.focus());
+    app.post(&["enter"]);
+    assert!(automation::wait(Duration::from_secs(5), || app.front().iter().any(|line| first_of_january(line)).then_some(())).is_some(), "{:#?}", app.front());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn delete_in_the_sidebar_asks_before_deleting_a_project() {
     let app = App::launch(|lumenna| {
         lumenna.add_project("Garden", None).unwrap();
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Garden"), "{}", app.focus());
     app.post(&["delete"]);
     // Windows shows the dialog a moment before it gives a button focus, which the window itself is
@@ -517,8 +543,8 @@ fn a_project_renamed_from_the_sidebar_is_shown_under_its_new_name_its_row_still_
     let app = App::launch(|lumenna| {
         lumenna.add_project("Garden", None).unwrap();
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "f2"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "f2"]);
     assert!(app.front().iter().any(|l| l.contains("Edit") && l.contains("FOCUSED")), "F2 asks for the name: {:#?}", app.front());
     app.post(&["text:Allotment", "enter"]);
     let renamed = automation::wait(Duration::from_secs(5), || app.focus().contains("TreeItem 'Allotment").then_some(()));
@@ -538,8 +564,8 @@ fn a_projects_colour_is_picked_from_the_palette_and_drawn_beside_its_name_never_
     let app = App::launch_with(&[("LUMENNA_DARK", "0")], |lumenna| {
         lumenna.add_project("Garden", None).unwrap();
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "context"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "context"]);
     choose_from_menu(&app, "Colour...");
     let pick = automation::wait(Duration::from_secs(5), || {
         let front = app.front();
@@ -689,8 +715,8 @@ fn cancelling_an_old_question_does_not_cancel_a_question_opened_by_a_launch() {
     let app = App::launch(|lumenna| {
         lumenna.add_project("Garden", None).unwrap();
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "delete"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "delete"]);
     let asks = |question: &str| app.front().iter().any(|line| line.contains(question));
     assert!(asks("Delete Garden?"), "{:#?}", app.front());
     // Energy Today, chosen from the Jump List meanwhile.
@@ -736,8 +762,8 @@ fn a_saved_filters_query_and_a_blocks_tasks_from_complete_as_the_filter_does() {
         lumenna.add_project("Work", None).unwrap();
         lumenna.add_filter("Urgent", "p1").unwrap();
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Work, Labels, Saved Filters, Urgent.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Work, Labels, Saved Filters, Urgent.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Urgent"), "{}", app.focus());
     app.post(&["context"]);
     choose_from_menu(&app, "Change Query...");
@@ -2618,8 +2644,8 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     let section = |lines: &[String]| lines.iter().find(|l| l.trim_start().starts_with("ComboBox 'Section:'")).cloned();
 
     // The Inbox has no sections, so its task's details have no Section.
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden.
-    app.post(&["f6", "home", "down", "down", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Inbox"), "{}", app.focus());
     app.post(&["f6", "home", "f6"]);
     assert!(app.focus().starts_with("Edit 'Title:'") && app.focus().contains("Buy milk"), "{}", app.focus());
@@ -2627,7 +2653,7 @@ fn a_section_is_a_heading_its_tasks_details_offer_the_projects_sections_and_the_
     assert_eq!(section(&lines), None, "{lines:#?}");
 
     // Garden's section heads its task, and is a heading.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Garden"), "{}", app.focus());
     let rows = rows_of(&app, "Garden");
     let spring = rows.iter().find(|row| row.contains("TreeItem 'Spring")).unwrap_or_else(|| panic!("{rows:#?}"));
@@ -2956,8 +2982,8 @@ fn a_place_renamed_elsewhere_keeps_focus_in_its_list() {
         lumenna.add_project("Garden", None).unwrap();
         add(lumenna, "Prune roses #Garden");
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden; then its list.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "f6"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden; then its list.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "f6"]);
     assert!(app.focus().starts_with("Tree 'Garden'"), "{}", app.focus());
     app.store().rename_project("Garden", "Allotment").unwrap();
     assert!(app.lands(|focus| focus.starts_with("Tree 'Allotment'") && focus.contains("Prune roses")), "{}", app.focus());
@@ -2970,8 +2996,8 @@ fn a_place_renamed_elsewhere_keeps_the_filter_being_typed_in_it() {
         lumenna.add_project("Garden", None).unwrap();
         add(lumenna, "Prune roses #Garden");
     });
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden; then Filter Tasks.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "invoke:Filter Tasks"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden; then Filter Tasks.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "invoke:Filter Tasks"]);
     assert!(app.lands(|focus| focus.starts_with("Edit 'Filter")), "{}", app.focus());
     app.post(&["end", "text: roses"]);
     let typed = app.focus();
@@ -3027,8 +3053,8 @@ fn a_menus_command_acts_on_the_place_in_hand_while_focus_is_in_the_places() {
         assert!(asked.is_some(), "{why}: {} {:#?}", app.status(), app.front());
         app.post(&["esc"]);
     };
-    // Today, Upcoming, Tasks, Projects, Inbox, Garden, whose list opens as it is reached.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Garden, whose list opens as it is reached.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down"]);
     asks("a place arrowed to");
     // Come back to from its list, with no move made.
     app.post(&["f6", "home"]);
@@ -3064,8 +3090,8 @@ fn works_tasks(app: &App, name: &str) -> Vec<&'static str> {
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn two_projects_of_one_name_each_show_and_act_on_their_own() {
     let app = App::launch(two_works);
-    // Today, Upcoming, Tasks, Projects, Inbox, Work, Work.
-    app.post(&["f6", "home", "down", "down", "down", "down", "down"]);
+    // Today, Upcoming, Weeks and Months, Tasks, Projects, Inbox, Work, Work.
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down"]);
     assert!(app.focus().contains("TreeItem 'Work"), "{}", app.focus());
     let first = works_tasks(&app, "Work");
     assert_eq!(first.len(), 1, "{first:?}");
@@ -3087,7 +3113,7 @@ fn two_projects_of_one_name_each_show_and_act_on_their_own() {
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_project_is_merged_into_the_other_of_its_name() {
     let app = App::launch(two_works);
-    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "context"]);
+    app.post(&["f6", "home", "down", "down", "down", "down", "down", "down", "down", "context"]);
     choose_from_menu(&app, "Merge Into...");
     let offered: Vec<String> = app.front().into_iter().filter(|l| l.trim_start().starts_with("ListItem")).collect();
     assert!(offered.len() == 1 && offered[0].contains("'Work"), "the other Work alone: {offered:#?}");

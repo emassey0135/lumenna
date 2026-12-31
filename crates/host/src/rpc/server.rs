@@ -178,6 +178,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("day_plan.apply", &["plan", "accepted", "now"]),
     ("history", &[]),
     ("upcoming", &[]),
+    ("weeks", &["period", "date"]),
     ("review", &[]),
     ("report", &[]),
     ("energy", &["level", "now"]),
@@ -899,6 +900,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         )?),
         "history" => Response::new(l.history()?),
         "upcoming" => Response::new(l.upcoming()?),
+        "weeks" => Response::new(l.period(maybe_text(params, "period")?, maybe_text(params, "date")?.filter(|d| !d.trim().is_empty()))?),
         "review" => Response::new(l.review()?),
         "report" => Response::new(l.report()?),
         // Today's check-in: with a level, says it; without, says what was said.

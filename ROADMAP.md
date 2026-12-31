@@ -73,12 +73,9 @@ Done, but for what needs files or accounts of other companies' apps:
     100 people and warns them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
-- **Week, month, quarter and year views**, with week numbers where the person turns them on
-  (counted from the `week_start` setting): listings of days, each row the core's summary of a day
-  ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved
-  through by day, week and month in words. A platform that draws grids draws one, each cell
-  one stop saying its row; a screen reader is read the listing, as an agenda, which is what
-  blind users of Google Calendar and Thunderbird are pointed to.
+- **The grid of Weeks and Months**, which every app has as a listing of days, weeks or months: a
+  platform that draws draws one over the list, each cell standing for a row, hidden from a screen
+  reader, which reads the listing.
 - **A visual, proportional timeline** on every platform, Tiimo or Structured style: the day
   drawn to scale beside the list every day view is now, perhaps the most valuable addition for
   people with ADHD. A second way to see the day, never in place of the list: a screen reader

@@ -594,6 +594,27 @@ fn enter_on_a_day_in_upcoming_shows_that_day_on_the_same_place_screen() {
 }
 
 #[test]
+fn weeks_and_months_move_by_letter_and_enter_goes_down_to_a_day() {
+    let mut flow = Flow::start();
+    flow.enter("Weeks and months");
+    let year = jiff::ZonedDateTime::now().year();
+    flow.lumenna.send(lumenna_ffi::ShellEvent::Key("show-year".to_owned()));
+    flow.settle();
+    // Two on, whose first day is never near enough to be "tomorrow".
+    for _ in 0..2 {
+        flow.lumenna.send(lumenna_ffi::ShellEvent::Key("next-day".to_owned()));
+        flow.settle();
+    }
+    flow.enter("January");
+    let list = flow.lumenna.view.list.as_ref().expect("a list");
+    assert!(list.announcement.starts_with(&format!("January {}", year + 2)), "{}", list.announcement);
+    assert_eq!(flow.reader.stack.len(), 2, "drawn on the place's screen");
+    let first = flow.rows().iter().find(|row| row.contains("1 January")).cloned().expect("the first of the month");
+    flow.enter(first.split(',').next().expect("its day"));
+    assert!(flow.lumenna.view.day.is_some(), "the day is shown");
+}
+
+#[test]
 fn the_time_report_and_the_review_open_from_home_as_any_place() {
     let mut flow = Flow::start();
     flow.enter("Time report");

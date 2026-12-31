@@ -50,6 +50,10 @@ struct TaskListScreen: View {
                     Text(model.readback)
                         .font(.footnote)
                         .foregroundStyle(Color.quietLabel)
+                    if model.screenActions.contains(where: ScreenActionBar.moves) {
+                        ScreenActionRow(actions: model.screenActions.filter(ScreenActionBar.moves), spread: true, run: { model.core.app.perform($0) }, trailing: {})
+                            .buttonStyle(.borderless)
+                    }
                 }
                 ForEach(model.shown) { row in
                     rowView(row)
@@ -279,7 +283,7 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     /// VoiceOver's Overdue rotor, from one overdue task to the next (`RowRotor`), on the list
     /// and the view holding it: VoiceOver collects a rotor from any container above its row.
     private func offerRotors() {
-        guard place != .trash, place != .blocks, place != .report else { return }
+        guard place != .trash, place != .blocks, place != .report, place != .weeks else { return }
         let model = model
         let overdue = RowRotor.make(
             Wording.overdue, in: self,
@@ -353,6 +357,8 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
         switch action {
         case #selector(runOnTask(_:)): model.inHand != nil
         case #selector(filterTasks): model.filters
+        case #selector(previousDay), #selector(nextDay), #selector(goToNow), #selector(goToDay):
+            model.screenActions.contains(where: ScreenActionBar.moves)
         default: super.canPerformAction(action, withSender: sender)
         }
     }
@@ -373,4 +379,10 @@ final class TaskListViewController: UIHostingController<TaskListScreen> {
     @objc func filterTasks() {
         focusFilter()
     }
+
+    // The day's moves, which on Weeks and Months are the week's or the month's.
+    @objc func previousDay() { core.app.key("previous-day") }
+    @objc func nextDay() { core.app.key("next-day") }
+    @objc func goToNow() { core.app.key("go-to-now") }
+    @objc func goToDay() { core.app.key("go-to-day") }
 }

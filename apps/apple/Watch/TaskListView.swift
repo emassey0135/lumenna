@@ -113,14 +113,14 @@ struct TaskListView: View {
         // A section's heading, Upcoming's day or the report's heading, as the app marks it.
         .accessibilityAddTraits(shown.item.heading ? .isHeader : [])
         return Group {
-            // A task opens its own screen; Upcoming's day or block the core's Open, which shows it on
-            // its day, the list following the app there (`left`); a project's section, a project in
+            // A task opens its own screen; Upcoming's day or block, or a day, a week or a month of Weeks
+            // and Months, the core's Open, which shows it, the list following the app there (`left`); a project's section, a project in
             // Review and a trashed task, which have no screen of their own here and more actions than
             // swipes, offer them all, as a block does; any other (the Time Report's sums and their
             // headings) is read where it is, its folding its swipe.
             if row.role == "task", model.place != .trash {
                 NavigationLink(value: TaskOpened(id: row.id)) { line }
-            } else if model.place == .upcoming {
+            } else if model.place == .upcoming || model.place == .weeks {
                 Button { model.key("open", on: shown) } label: { line }
             } else if shown.actions.contains(where: { ![.expand, .collapse].contains($0.kind) }) {
                 Button { asker.offer(row.title, shown.actions, on: shown.id) } label: { line }

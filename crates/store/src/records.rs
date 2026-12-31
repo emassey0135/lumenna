@@ -1183,6 +1183,8 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
             .and_then(|n| i8::try_from(n).ok())
             .and_then(|n| civil::Weekday::from_monday_zero_offset(n).ok())
             .unwrap_or(defaults.week_start),
+        week_numbers: r.bool("week_numbers").unwrap_or(defaults.week_numbers),
+        period: r.string("period").and_then(|word| lumenna_core::period::Period::read(&word)).unwrap_or(defaults.period),
         task_order: match r.string("task_order").as_deref() {
             Some("added") => lumenna_core::filter::Sort::Added,
             _ => lumenna_core::filter::Sort::Urgency,
@@ -1246,6 +1248,8 @@ pub(crate) fn write_settings<T: Transactable>(
         before.map(|b| i64::from(b.week_start.to_monday_zero_offset())),
         i64::from(now.week_start.to_monday_zero_offset()),
     )?;
+    w.set_bool("week_numbers", before.map(|b| b.week_numbers), now.week_numbers)?;
+    w.set_string("period", before.map(|b| b.period.as_str()), now.period.as_str())?;
     let weights = |c: &Coefficients| {
         [
             ("due", c.due),

@@ -523,6 +523,7 @@ identifier of its own."
         (condition-case nil (lumenna-activate) (quit nil)))
       (should (string-match-p "API token" asked)))
     (lumenna-test--goto "Import from Todoist")
+    (lumenna-test--goto "Add Calendar Account")
     (forward-line 1)
     (should (string-prefix-p "A sign-in is kept sealed on this device" (lumenna-test--line)))))
 
@@ -1057,7 +1058,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (should (equal (mapcar (lambda (text) (and (search-forward text nil t) (line-number-at-pos)))
                            '("Upcoming" "  Garden" "Review" "Time Report" "New Task" "Undo" "Redo" "What Should I Work On?" "Time Left" "Energy Today"
                              "Sync Now" "Settings" "Keyboard Shortcuts" "About Lumenna"))
-                   (append '(3 7 12 14) (number-sequence 16 25))))
+                   (append '(3 8 13 15) (number-sequence 17 26))))
     (lumenna-test--goto "  Garden")
     (should (= (funcall outline-level) 3))
     ;; A heading folds, as the app folds it.
@@ -1516,6 +1517,34 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
         (with-current-buffer day
           (should (string-prefix-p "Tomorrow" (car (lumenna-test--lines))))
           (should (string-match-p "Deep work" (lumenna-test--line))))))))
+
+(ert-deftest lumenna-weeks-and-months-move-by-the-days-keys-and-ret-goes-down-to-a-day ()
+  (lumenna-test--with-store
+    (lumenna-weeks)
+    (should (derived-mode-p 'lumenna-weeks-mode))
+    (let ((weeks (current-buffer))
+          (day (lumenna--buffer-name (lumenna-word '(group "day"))))
+          (year (nth 5 (decode-time))))
+      (lumenna-test--goto "Today")
+      (lumenna-weeks-year)
+      (should (string-match-p (format "%d, nothing planned" year) (car (lumenna-test--lines))))
+      ;; Two on, whose first day is never near enough to be "tomorrow".
+      (lumenna-day-next)
+      (lumenna-day-next)
+      (should (string-match-p (format "%d, nothing planned" (+ 2 year)) (car (lumenna-test--lines))))
+      (should (string-prefix-p "January" (lumenna-test--line)))
+      ;; A month is shown here, and a day in the day's buffer.
+      (lumenna-activate)
+      (should (eq (current-buffer) weeks))
+      (should (string-match-p (format "January %d, nothing planned" (+ 2 year)) (car (lumenna-test--lines))))
+      (should (string-match-p "1 January" (lumenna-test--line)))
+      (lumenna-activate)
+      (should (equal (buffer-name (window-buffer)) day))
+      (with-current-buffer day
+        (should (string-match-p "1 January" (car (lumenna-test--lines)))))
+      (with-current-buffer weeks
+        (should (equal (plist-get lumenna--view :place) "Weeks"))
+        (should (string-match-p (format "January %d" (+ 2 year)) (car (lumenna-test--lines))))))))
 
 (ert-deftest lumenna-a-blocks-end-offers-to-carry-its-short-work-forward-from-the-notification ()
   (lumenna-test--reminding

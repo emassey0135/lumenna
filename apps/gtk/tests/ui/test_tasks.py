@@ -1,5 +1,6 @@
 """The task list and its tree, as a screen reader is given them."""
 
+import datetime
 import json
 import os
 import signal
@@ -301,11 +302,11 @@ class TaskListTest(unittest.TestCase):
         self.session.press("F6")
         self.assertEqual(self.session.focus(), "[text] 'Title'")
         self.session.press("F6")
-        self.assertEqual(self.session.focus(), "[tree item] 'Tasks' level 1 3 of 12")
+        self.assertEqual(self.session.focus(), "[tree item] 'Tasks' level 1 4 of 13")
         self.session.press("F6")
         self.assertEqual(self.session.focus(), "[tree item] 'Buy milk' level 1 1 of 2")
         self.session.press("Shift+F6")
-        self.assertEqual(self.session.focus(), "[tree item] 'Tasks' level 1 3 of 12")
+        self.assertEqual(self.session.focus(), "[tree item] 'Tasks' level 1 4 of 13")
 
     def test_the_filter_narrows_the_list_and_enter_says_what_it_found(self):
         self.session.press("Control+f")
@@ -436,6 +437,27 @@ class SectionsTest(unittest.TestCase):
         self.assertEqual(self.session.focus(), "[text] 'Title'")
         self.assertEqual(Atspi.Text.get_text(self.session.focused(), 0, -1), "Prune roses")
         self.assertIsNotNone(self.session.find("combo box", "Section"), "Garden has sections")
+
+
+class WeeksTest(unittest.TestCase):
+    def test_weeks_and_months_move_by_the_days_keys_and_return_goes_down_to_a_day(self):
+        self.session = Session([("block", "add", "Deep work", "--at", "9:00", "--minutes", "60")])
+        self.addCleanup(self.session.close)
+        year = datetime.date.today().year
+        self.session.press("Control+9", wait=1.5)
+        self.assertIn("'Today, 1 block", self.session.focus())
+        # View, Year; then the day's own keys, which are the year's here.
+        self.session.open_menu(2)
+        self.session.press("y", wait=1)
+        self.session.said(within=0)
+        # Two on, whose first day is never near enough to be "tomorrow".
+        self.session.press("Control+Page_Down", "Control+Page_Down", wait=1)
+        self.assertTrue(self.session.said()[-1].startswith(f"{year + 2}, "))
+        self.assertIn("'January, ", self.session.focus())
+        self.session.press("Return", wait=1)
+        self.assertIn("1 January", self.session.focus())
+        self.session.press("Return", wait=1)
+        self.assertIn("1 January", self.session.active_window())
 
 
 class UpcomingTest(unittest.TestCase):

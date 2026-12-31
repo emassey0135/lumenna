@@ -97,6 +97,11 @@ and then the tasks due, starting or with their deadline that day under it. `RET`
 shows it in the day's buffer, and on a block shows it there with the block in hand; on a
 task it opens the task. A task's own buffer has Starts and Deadline beside Due.
 
+Weeks and Months (`lumenna-weeks`) is a week or a month by its days, a quarter by its weeks, or a
+year by its months, each line with what is planned in it: `w`, `m`, `Q` and `y` choose which, `[`
+and `]` go back and on, `t` to the one with today and `j` to a day you name. `RET` on a week or a
+month shows it, and on a day shows that day in the day's buffer.
+
 Projects, labels, saved filters and the calendars you follow each have their own list (`a` add,
 `r` rename, `d` delete, `M-p`/`M-n` reorder, `H` hides a calendar, and the rest in `?`). Home lists the places as every
 app's sidebar does, each project, label, filter and calendar under its heading, TAB or RET on a heading

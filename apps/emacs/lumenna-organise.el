@@ -69,7 +69,7 @@ what it says, as in Client=Acme.")
           (seq-take-while (lambda (row) (> (or (plist-get row :depth) 0) 0)) rows))))
 
 (define-derived-mode lumenna-group-mode lumenna-home-mode "Lumenna"
-  "Part of the places: the projects, the labels, the saved filters or the calendars."
+  "Part of the places: projects, labels, saved filters or calendars."
   (setq-local lumenna--draw #'lumenna--group-rows))
 
 (defun lumenna--show-group (group name mode)
