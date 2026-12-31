@@ -213,6 +213,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
         if (form == null) return@ScreenFrame
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             form.refusal?.let { Refusal(it, view?.refusals ?: 1u) }
+            form.comesFrom?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
             // The app's fields, in the core's order: the kind a choice among its options, the
             // flags switches, the rest lines of text the core reads.
             // By key, so what a line holds of its own (its cursor, the keyboard) stays with its field

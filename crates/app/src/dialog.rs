@@ -488,6 +488,9 @@ pub fn block_form(view: &ViewModel) -> Option<DialogShown> {
     if let Some(refusal) = &form.refusal {
         controls.push(ControlShown::text("refusal", refusal.clone()));
     }
+    if let Some(comes_from) = &form.comes_from {
+        controls.push(ControlShown::text("comes_from", comes_from.clone()));
+    }
     for field in &form.fields {
         let value = form.value(&field.key);
         let checked = field.kind == FieldKind::Toggle && value == "true";

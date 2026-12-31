@@ -1142,7 +1142,7 @@ fn published() -> String {
             read.push(byte[0]);
         }
         let day = jiff::ZonedDateTime::now().tomorrow().unwrap().strftime("%Y%m%d");
-        let body = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{day}T090000\r\nDTEND:{day}T093000\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        let body = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{day}T090000\r\nDTEND:{day}T093000\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:b\r\nSUMMARY:Essay\r\nDUE;VALUE=DATE:{day}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
     });
     at
@@ -1167,10 +1167,38 @@ fn a_calendar_is_followed_by_its_address_opened_as_a_place_and_hidden_from_its_r
     let done = host.act_online_now(*action, answer).unwrap();
     app.session.tick();
     let shell = app.answer_network(id, NetworkAnswer::Acted(Box::new(Ok(done))));
-    assert_eq!(said(&shell), ["Added calendar Work, 1 event"]);
+    assert_eq!(said(&shell), ["Added calendar Work, 1 event and 1 task"]);
     let view = app.view();
     let Some(Place::Calendar { name, .. }) = &view.place else { panic!("{:?}", view.place) };
-    assert_eq!((name.as_str(), view.list.as_ref().unwrap().items[0].row.title.as_str()), ("Work", "Standup"));
+    assert_eq!((name.as_str(), view.list.as_ref().unwrap().items[1].row.title.as_str()), ("Work", "Standup"));
+
+    // The form of one is what the person can change of it, and says where the rest is changed.
+    let event = view.list.as_ref().unwrap().items[1].clone();
+    app.send(Event::KeyOn(ActingOn::Row(event.key), "open".to_owned()));
+    assert_eq!(app.view().place, Some(Place::Today), "shown on its day, as from Upcoming");
+    app.send(Event::Key("open".to_owned()));
+    let form = app.view().block_form.expect("its form");
+    let keys: Vec<&str> = form.fields.iter().map(|field| field.key.as_str()).collect();
+    assert!(["title", "start", "repeat", "location"].iter().all(|key| !keys.contains(key)), "{keys:?}");
+    assert!(["minutes", "colour", "travel_minutes"].iter().all(|key| keys.contains(key)), "{keys:?}");
+    assert_eq!(form.comes_from.as_deref(), Some("This block comes from the calendar Work. What is not here is changed there."));
+    app.send(Event::Block(BlockEvent::Field { key: "colour".to_owned(), value: "teal".to_owned() }));
+    app.send(Event::Block(BlockEvent::Save));
+    assert!(app.view().block_form.is_none());
+
+    // So is a task's, its details saying the rest.
+    app.send(Event::Open(Place::Tasks));
+    let essay = app.id_of("Essay");
+    app.send(Event::Details(DetailsEvent::Show(essay)));
+    let details = app.view().details.unwrap();
+    let keys: Vec<&str> = details.form.iter().map(|field| field.key.as_str()).collect();
+    assert!(["title", "due", "repeat"].iter().all(|key| !keys.contains(key)) && keys.contains(&"estimate"), "{keys:?}");
+    let lines: Vec<(&str, &str)> = details.lines.iter().map(|line| (line.key.as_str(), line.value.as_str())).collect();
+    let at = lines.iter().position(|(key, _)| *key == "source").unwrap();
+    assert!(lines[at].1.starts_with("the calendar Work, which sets its title"), "{lines:?}");
+    assert_eq!(lines[at + 1], ("due", jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string().as_str()));
+    app.send(Event::Open(view.place.clone().unwrap()));
+    let view = app.view();
 
     // Its events are the calendar's to say: none is made in it here.
     assert_eq!(view.screen_actions.iter().map(|action| action.id.as_str()).filter(|id| id.starts_with("new-")).count(), 0);
@@ -1179,7 +1207,8 @@ fn a_calendar_is_followed_by_its_address_opened_as_a_place_and_hidden_from_its_r
     let shell = app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, entry.key.clone()), hide));
     assert_eq!(said(&shell), ["Hid calendar Work"]);
     let view = app.view();
-    assert!(view.list.as_ref().unwrap().items.is_empty());
+    let left: Vec<&str> = view.list.as_ref().unwrap().items.iter().map(|item| item.row.title.as_str()).collect();
+    assert_eq!(left, ["Essay"], "what it gave to be done is still to be done");
     assert_eq!(view.sidebar.iter().find(|entry| entry.title == "Work").unwrap().text, "Work, hidden");
 }
 

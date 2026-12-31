@@ -119,8 +119,13 @@ crosses the FFI.
   nothing a shell holds can run against a record as it was.
 - **What comes from somewhere else is taken in one way** (`core::external`, `Store::take_in`): a
   record whose source is only read refuses the person's change to what the source sets, in the
-  core's words, and offers no action that would make one; everything else about it is theirs. No
-  import or calendar writes records of its own.
+  core's words, and offers no action that would make one; everything else about it is theirs. **A
+  form leaves out what the source alone sets** (`fields::task_form_in`, `its_sources`): a task's details
+  say it as lines instead (`details::lines`), and a block's form says first whose it is
+  (`BlockFormView::comes_from`). So a shell with a fixed layout draws a field only where the app's
+  form has it, the title too. What a person goes on from is theirs though the source says it
+  (`Sourced::goes_on`: which time round of a repeating task is next, how long a meeting went on), until
+  the source says something new. No import or calendar writes records of its own.
 - **A file another task manager wrote is the opposite** (`crates/import`): its records are the
   person's own from then on, and a file imported again adds what is not here and changes nothing
   that is. So each has an identifier worked out from the file's (`external::file_id`, **frozen**, as

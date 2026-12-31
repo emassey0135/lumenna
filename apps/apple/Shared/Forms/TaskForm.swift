@@ -157,47 +157,35 @@ struct TaskDetailView: View {
 
     private func form(_ task: LumennaApp.TaskDetail) -> some View {
         Form {
-            // Each field's name, hint and example are the core's, as in every app.
+            // Each field's name, hint and example are the core's, as in every app, and each is here
+            // only while the app's form has it: a section while the project chosen has any, and nothing
+            // a task's source alone sets.
             Section {
-                title
-                namedField(words["due"], text: model.binding("due")).modifier(Lowercase())
-                // Beside the due date they stand apart from, as the core's form has them.
-                namedField(words["start"], text: model.binding("start")).modifier(Lowercase())
-                namedField(words["deadline"], text: model.binding("deadline")).modifier(Lowercase())
-                namedField(words["repeat"], text: model.binding("repeat")).modifier(Lowercase())
-                namedField(words["estimate"], text: model.binding("estimate")).modifier(Lowercase())
-                namedField(words["sittings"], text: model.binding("sittings")).modifier(Lowercase())
-                project
-                // Only while the project the form holds has sections: the app's form has the
-                // field then and not otherwise, and offers the project chosen now.
-                if let field = model.form.first(where: { $0.key == "section" }) {
-                    section(field)
+                if words.has("title") { title }
+                // The dates stand apart from each other, in the core's order.
+                ForEach(["due", "start", "deadline", "repeat", "estimate", "sittings"].filter(words.has), id: \.self) { key in
+                    namedField(words[key], text: model.binding(key)).modifier(Lowercase())
                 }
-                namedField(words["labels"], text: model.binding("labels")).modifier(Lowercase())
+                if words.has("project") { project }
+                if words.has("section") { section(words["section"]) }
+                if words.has("labels") {
+                    namedField(words["labels"], text: model.binding("labels")).modifier(Lowercase())
+                }
                 // Drawn beside the title and never said: the platform's own picker fills it
                 // (Control-Command-Space on the Mac, the keyboard's on the phone).
-                namedField(words["emoji"], text: model.binding("emoji"))
+                if words.has("emoji") {
+                    namedField(words["emoji"], text: model.binding("emoji"))
+                }
             }
-            // The priorities and their names are the core's.
-            ChoiceSection(words["priority"].label, selection: model.binding("priority"), choices: words["priority"].options.map { ($0.title, $0.id) })
-            // What it takes of the person's energy, Not Rated first: the core's choices and words.
-            ChoiceSection(words["energy"].label, selection: model.binding("energy"), choices: words["energy"].options.map { ($0.title, $0.id) }, footer: words["energy"].hint)
-            Section {
-                #if os(iOS) || os(watchOS)
-                TextField(words["notes"].label, text: model.binding("notes"), prompt: words["notes"].example.isEmpty ? nil : example(words["notes"].example), axis: .vertical)
-                    .lineLimit(3...)
-                    .accessibilityLabel(words["notes"].label)
-                    .takesTouchesAround()
-                #else
-                // A growing text field on the Mac draws its own name beside it, in a grey under
-                // contrast; the editor does not.
-                TextEditor(text: model.binding("notes"))
-                    .frame(minHeight: 80)
-                    .accessibilityLabel(words["notes"].label)
-                #endif
-            } header: {
-                FormParts.heading(words["notes"].label)
+            if words.has("priority") {
+                // The priorities and their names are the core's.
+                ChoiceSection(words["priority"].label, selection: model.binding("priority"), choices: words["priority"].options.map { ($0.title, $0.id) })
             }
+            if words.has("energy") {
+                // What it takes of the person's energy, Not Rated first: the core's choices and words.
+                ChoiceSection(words["energy"].label, selection: model.binding("energy"), choices: words["energy"].options.map { ($0.title, $0.id) }, footer: words["energy"].hint)
+            }
+            if words.has("notes") { notes }
             // The person's own fields, a line each, then the one that adds another.
             Section {
                 ForEach(model.form.filter { $0.key.hasPrefix("field:") }, id: \.key) { field in
@@ -244,6 +232,25 @@ struct TaskDetailView: View {
         .formStyle(.grouped)
         #endif
         .modifier(FailureAlert(failure: $model.failure))
+    }
+
+    private var notes: some View {
+        Section {
+            #if os(iOS) || os(watchOS)
+            TextField(words["notes"].label, text: model.binding("notes"), prompt: words["notes"].example.isEmpty ? nil : example(words["notes"].example), axis: .vertical)
+                .lineLimit(3...)
+                .accessibilityLabel(words["notes"].label)
+                .takesTouchesAround()
+            #else
+            // A growing text field on the Mac draws its own name beside it, in a grey under
+            // contrast; the editor does not.
+            TextEditor(text: model.binding("notes"))
+                .frame(minHeight: 80)
+                .accessibilityLabel(words["notes"].label)
+            #endif
+        } header: {
+            FormParts.heading(words["notes"].label)
+        }
     }
 
     /// The title: one line, and Return saves. On the phone it wraps, so a large text size

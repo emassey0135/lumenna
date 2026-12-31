@@ -546,7 +546,7 @@ fn ending_the_day_ends_what_is_under_way_and_clears_the_rest_in_one_undoable_cha
 }
 
 #[test]
-fn ending_the_day_clears_the_rest_round_a_block_only_its_source_can_end_and_says_so() {
+fn ending_the_day_ends_a_meeting_its_source_set_the_length_of_and_clears_the_rest() {
     use lumenna_core::external::{Fetched, Source, Told};
     use lumenna_core::model::{BlockKind, BlockSeries, ExternalProvider};
     // A block still to come today needs a minute of today left after now.
@@ -566,14 +566,11 @@ fn ending_the_day_clears_the_rest_round_a_block_only_its_source_can_end_and_says
         whole: None,
     };
     lumenna.store().take_in(&fetched, jiff::Timestamp::now()).unwrap();
-    let alone = lumenna.end_day(true).unwrap_err();
-    assert!(alone.message().starts_with("Exam comes from") && alone.message().ends_with("change its length there"), "{}", alone.message());
     block_at(&lumenna, "Late call", "23:59", 1, "today", None);
     let ended = lumenna.end_day(true).unwrap();
-    assert_eq!(ended.announcement, "Cleared 1 block");
-    assert_eq!(ended.notices, [alone.message()]);
+    assert_eq!(ended.announcement, "Ended Exam and cleared 1 block");
     let left = lumenna.plan(None).unwrap().blocks;
-    assert_eq!(left.iter().map(|b| (b.title.as_str(), b.duration_mins)).collect::<Vec<_>>(), [("Exam", 1440)]);
+    assert!(left.len() == 1 && left[0].duration_mins < 1440);
 }
 
 #[test]

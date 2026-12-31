@@ -46,6 +46,17 @@ pub enum ShownWhile {
     AllDay,
 }
 
+impl ShownWhile {
+    /// The key of the field that decides it.
+    #[must_use]
+    pub fn decided_by(self) -> &'static str {
+        match self {
+            Self::Repeating => "repeat",
+            Self::Timed | Self::AllDay => "all_day",
+        }
+    }
+}
+
 /// One field of a form.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,18 +110,62 @@ pub const SECTION_HINT: &str = "Which of its project's headings it sits under. A
 /// The task form for a task whose form holds `fields`: [`task_form`] with a line for each of the
 /// person's own fields it has (`custom::in_form`), and the
 /// Section field offering that project's sections (`tree::section_options`), or without the
-/// field where the project has none. What a form for one task shows.
+/// field where the project has none, and without what `task`'s source alone sets
+/// ([`source_lines`]). What a form for one task shows.
 #[must_use]
-pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, fields: &crate::form::TaskFields) -> Vec<FormField> {
+pub fn task_form_in(snapshot: &lumenna_core::snapshot::Snapshot, task: &str, fields: &crate::form::TaskFields) -> Vec<FormField> {
+    let task = task.parse().ok().and_then(|id: lumenna_core::id::TaskId| snapshot.tasks.get(&id));
     let sections = crate::tree::section_options(snapshot, &fields.project);
     crate::custom::in_form(task_form(), &fields.custom)
         .into_iter()
+        .filter(|field| !task.is_some_and(|task| is_its_sources(task, &field.key)))
         .filter_map(|field| match field.key.as_str() {
             "section" if sections.is_empty() => None,
             "section" => Some(FormField { options: sections.clone(), ..field }),
             _ => Some(field),
         })
         .collect()
+}
+
+/// Whether the field `key` of the task form is `task`'s source's alone to change
+/// (`lumenna_core::external`).
+fn is_its_sources(task: &lumenna_core::model::Task, key: &str) -> bool {
+    let name = match key {
+        "repeat" => "due",
+        "estimate" => "estimate_mins",
+        "project" => "project_id",
+        "section" => "section_id",
+        key => key,
+    };
+    lumenna_core::external::sets_of_task(task, name)
+}
+
+/// The keys of the block form's fields that the source of `series` alone can change; for one day of it
+/// where `day`, whose length is the person's.
+#[must_use]
+pub fn its_sources(series: &lumenna_core::model::BlockSeries, day: bool) -> Vec<String> {
+    let sets = |names: &[&str]| names.iter().any(|name| lumenna_core::external::sets_of_block(series, name));
+    let held = |key: &str| match key {
+        "start" => sets(&["start_time"]),
+        "minutes" => !day && sets(&["duration_mins"]),
+        "all_day" => sets(&["start_time", "days"]),
+        "accepts_tasks" | "counts_capacity" | "anchored" => sets(&["flags"]),
+        // A kind brings its settings.
+        "kind" => sets(&["kind", "flags"]),
+        "repeat" => sets(&["rrule"]),
+        "until" => sets(&["end_date", "rrule"]),
+        key => sets(&[key]),
+    };
+    block_form().into_iter().map(|field| field.key).filter(|key| held(key)).collect()
+}
+
+/// What the form of a block from somewhere else says first, where its source keeps fields of it to
+/// itself: whose it is, and where the rest is changed.
+#[must_use]
+pub fn comes_from(snapshot: &lumenna_core::snapshot::Snapshot, series: &lumenna_core::model::BlockSeries) -> Option<String> {
+    let external = series.external.as_ref()?;
+    let from = crate::calendars::named(snapshot, external);
+    Some(format!("This block comes from {from}. What is not here is changed there."))
 }
 
 /// The task form's fields, in order. The Section field offers nothing here: a form for one

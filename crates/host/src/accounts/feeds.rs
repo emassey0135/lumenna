@@ -872,6 +872,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_meeting_ended_early_and_a_repeating_task_done_here_stay_so_until_the_calendar_says_something_new() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let now = ZonedDateTime::now();
+        let begun = now.saturating_sub(10.minutes()).strftime("%Y%m%dT%H%M%S").to_string();
+        let today = now.date().strftime("%Y%m%d").to_string();
+        let page = |mins: u32, every: &str, more: &str| {
+            let meeting = format!("BEGIN:VEVENT\r\nUID:m\r\nSUMMARY:Standup\r\nDTSTART:{begun}\r\nDURATION:PT{mins}M\r\nEND:VEVENT\r\n");
+            let task = format!("BEGIN:VTODO\r\nUID:t\r\nSUMMARY:Water plants\r\nDTSTART;VALUE=DATE:{today}\r\nDUE;VALUE=DATE:{today}\r\nRRULE:FREQ={every}\r\nEND:VTODO\r\n");
+            calendar_of(&(meeting + &task + more))
+        };
+        let another = "BEGIN:VTODO\r\nUID:milk\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\n";
+        let at = server.has("/a.ics", 200, "", &page(60, "DAILY", ""));
+        lumenna.add_calendar(&at).await.unwrap();
+        let stands = || {
+            lumenna
+                .with(|store| {
+                    let snapshot = repaired(store);
+                    let series = snapshot.series.values().next().unwrap();
+                    let task = snapshot.tasks.values().find(|task| task.title == "Water plants").unwrap();
+                    Ok((series.id.to_string(), series.duration_mins, task.id.to_string(), task.due.as_ref().unwrap().date))
+                })
+                .unwrap()
+        };
+        let (block, _, task, due) = stands();
+        lumenna.end_block_now(&block).unwrap();
+        lumenna.complete_task(&task).unwrap();
+        let after = stands();
+        assert!((10..=11).contains(&after.1) && after.3 > due, "{after:?}");
+        // The rest is the calendar's still.
+        assert!(lumenna.edit_task(&task, lumenna_records::types::TaskEdit { title: Some("Water the plants".to_owned()), ..Default::default() }).unwrap_err().message().contains("comes from"));
+
+        server.has("/a.ics", 200, "", &page(60, "DAILY", another));
+        lumenna.update_calendar("School").await.unwrap();
+        assert_eq!(stands(), after);
+        server.has("/a.ics", 200, "", &page(45, "WEEKLY", another));
+        lumenna.update_calendar("School").await.unwrap();
+        assert_eq!((stands().1, stands().3), (45, due));
+    }
+
+    #[tokio::test]
     async fn a_task_done_in_its_calendar_alone_is_news() {
         let (_dir, lumenna) = open_store();
         let server = Publishes::open().await;

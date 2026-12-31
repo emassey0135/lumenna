@@ -205,6 +205,7 @@ fun BlockFormScreen(core: Core, navigator: Navigator) {
         if (form == null) return@WearList
         item { Heading(form.heading) }
         form.refusal?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        form.comesFrom?.let { item { Text(it) } }
         // The app's fields, in the core's order, as the phone has them.
         form.fields.forEach { field ->
             when (field.kind) {

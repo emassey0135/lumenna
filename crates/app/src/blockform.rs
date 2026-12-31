@@ -87,6 +87,10 @@ pub struct Form {
     pub rule: Option<String>,
     /// How long another block at the place typed says it takes to get there, beside that field.
     pub travelled: Option<String>,
+    /// The fields only the block's source can change, by key: left out.
+    pub its_sources: Vec<String>,
+    /// Whose the block is, where any are.
+    pub comes_from: Option<String>,
     /// Why saving was refused.
     pub refusal: Option<String>,
     /// A save on its way to the host.
@@ -164,6 +168,10 @@ pub struct BlockFormView {
     pub yes: String,
     /// Whether it adds a block, rather than changing one.
     pub adding: bool,
+    /// For a block from somewhere else whose source keeps fields of it to itself: whose it is, and where
+    /// what is not here is changed. A line to read, before the fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comes_from: Option<String>,
     /// Why saving was refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
@@ -202,9 +210,25 @@ impl Form {
             offered,
             rule: None,
             travelled: None,
+            its_sources: Vec::new(),
+            comes_from: None,
             refusal: None,
             saving: None,
         }
+    }
+
+    /// This form without the fields only the block's source can change, saying whose it is.
+    #[must_use]
+    pub fn without_its_sources(self, snapshot: &Snapshot) -> Self {
+        let (id, day) = match &self.purpose {
+            Purpose::Add { .. } => return self,
+            Purpose::Series(series) => (series, false),
+            Purpose::Occurrence { series, .. } => (series, true),
+        };
+        let Some(series) = id.parse().ok().and_then(|id: lumenna_core::id::SeriesId| snapshot.series.get(&id)) else { return self };
+        let its_sources = lumenna_records::fields::its_sources(series, day);
+        let comes_from = if its_sources.is_empty() { None } else { lumenna_records::fields::comes_from(snapshot, series) };
+        Self { its_sources, comes_from, ..self }
     }
 
     /// A form changing the block called `block`, from what it holds now.
@@ -220,6 +244,8 @@ impl Form {
             offered: String::new(),
             rule,
             travelled: None,
+            its_sources: Vec::new(),
+            comes_from: None,
             refusal: None,
             saving: None,
         }
@@ -297,6 +323,7 @@ impl Form {
             .into_iter()
             .filter(|field| field.key != "date" || adding)
             .filter(|field| !once || field.one_day)
+            .filter(|field| !self.its_sources.contains(&field.key))
             .filter(|field| match field.shown_while {
                 None => true,
                 Some(ShownWhile::Repeating) => !self.fields.repeat.trim().is_empty() || kept_rule,
@@ -319,8 +346,10 @@ impl Form {
                 field
             })
             .collect();
+        // From how it repeats on, whether or not that is here.
+        let first: Vec<String> = lumenna_records::block_form().into_iter().map(|field| field.key).take_while(|key| key != "repeat").collect();
         let second_column = (!once)
-            .then(|| fields.iter().position(|f| f.key == "repeat"))
+            .then(|| fields.iter().position(|field| !first.contains(&field.key)))
             .flatten()
             .and_then(|at| u32::try_from(at).ok());
         BlockFormView {
@@ -331,6 +360,7 @@ impl Form {
             date: self.date.clone(),
             yes: lumenna_records::fields::form_yes(adding),
             adding,
+            comes_from: self.comes_from.clone(),
             refusal: self.refusal.clone(),
         }
     }
@@ -391,7 +421,8 @@ impl Lumenna {
                 let scope = if shown.repeats { BlockFormScope::Every } else { BlockFormScope::Whole };
                 let block = shown.title.clone();
                 let series = shown.id.clone();
-                model.block_form = Some(Form::change(Purpose::Series(series), block, scope, lumenna_records::block_fields(shown), rule));
+                let form = Form::change(Purpose::Series(series), block, scope, lumenna_records::block_fields(shown), rule);
+                model.block_form = Some(form.without_its_sources(&store.snapshot));
                 render()
             }
             Err(error) => say(error.message()),

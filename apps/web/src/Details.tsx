@@ -36,7 +36,7 @@ export interface DetailsHandle {
 
 export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function Details(props, ref) {
   const details = props.screen.details;
-  const title = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLInputElement>(null);
   const another = useRef<HTMLInputElement>(null);
   // The line of one of the person's own fields focus is in, which goes with its field: saved
   // empty, or taken off elsewhere. Focus goes to the line that adds one then, not nowhere.
@@ -50,7 +50,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
   // replaces it.
   const [fields, type] = useTyped<TaskFields | undefined>(details?.fields, (screen) => screen.details?.fields, details?.task.id);
 
-  useImperativeHandle(ref, () => ({ focus: () => (title.current ?? undefined)?.focus() }));
+  useImperativeHandle(ref, () => ({ focus: () => first.current?.focus() }));
 
   /** Sends `event`; what comes back is said as every turn is (session.ts). */
   const act = (event: ShellEvent) => void send(event);
@@ -135,7 +135,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
           <TextArea rows={4} placeholder={field.example || undefined} />
         ) : (
           <Input
-            ref={key === "title" ? title : undefined}
+            ref={field === form[0] ? first : undefined}
             placeholder={field.example || undefined}
             onFocus={(event) => void (own.current = isOwn(field) ? event.currentTarget : null)}
             onBlur={() => void (own.current = null)}

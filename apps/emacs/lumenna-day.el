@@ -282,7 +282,7 @@ Refused, the core's reason is said and a field asked for again."
                 (push (plist-get field :key) asked)
                 (lumenna--block-field (plist-get field :key) (lumenna--read-block-field now field)))
             (let* ((choices (lumenna--unique (mapcar (lambda (f) (cons (plist-get f :label) f)) fields)))
-                   (field (cdr (assoc (completing-read (lumenna--prompt (plist-get form :refusal) (plist-get form :heading) (lumenna-word :change))
+                   (field (cdr (assoc (completing-read (lumenna--prompt (or (plist-get form :refusal) (plist-get form :comes_from)) (plist-get form :heading) (lumenna-word :change))
                                                        choices nil t)
                                       choices))))
               (lumenna--block-field (plist-get field :key) (lumenna--read-block-field form field))))

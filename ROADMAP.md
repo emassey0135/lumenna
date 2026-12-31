@@ -64,11 +64,6 @@ Done, but for what needs files or accounts of other companies' apps:
     copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect
     no subtasks, sections or tags, which EventKit is not known to give; check when building, and
     say what is left out.
-  - What a source sets is refused when changed and offered by no action (`core::external`), but
-    the forms still show it as theirs to change: the task and block forms leave out what
-    `external::holds`, the block form says where the block comes from, and what only a source
-    can do is worked out: ending a one-off meeting early (its length is the source's, though a
-    repeating one's day is the person's), and marking done a repeating task whose date is.
   - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others, which the
     accounts page does already for what is typed (`lumenna_host::accounts`).
   - **The sign-in in a browser**, with the first service registered that needs one: `Turn::opening`

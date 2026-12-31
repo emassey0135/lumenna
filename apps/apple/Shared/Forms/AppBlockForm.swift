@@ -30,6 +30,8 @@ final class AppBlockFormModel: ObservableObject {
     @Published var day: String {
         didSet { if !following, day != oldValue { send("date", day) } }
     }
+    /// Whose the block is, where its source keeps fields of it to itself: the core's line, before them.
+    @Published private(set) var comesFrom: String?
     /// Why the app refused the form, for an alert each time it does.
     @Published var failure: String?
     private var refusals: UInt32
@@ -93,6 +95,7 @@ final class AppBlockFormModel: ObservableObject {
         shown = form.fields
         heading = form.heading
         yes = form.yes
+        comesFrom = form.comesFrom
         // The form keeps its reason until it is saved again: only a new refusal is said.
         let refusals = core.app.view.refusals
         if refusals != self.refusals, let refusal = form.refusal { failure = refusal }
@@ -150,6 +153,7 @@ struct AppBlockForm: View {
     var body: some View {
         Form {
             Section {
+                if let comesFrom = model.comesFrom { Text(comesFrom) }
                 if let title = model.field("title") {
                     namedField(title.label, text: $model.fields.title, example: title.example).modifier(FieldHint(title.hint))
                 }
@@ -181,10 +185,12 @@ struct AppBlockForm: View {
                     footer: kind.hint
                 )
             }
-            Section {
-                toggle("accepts_tasks", $model.fields.acceptsTasks)
-                toggle("counts_capacity", $model.fields.countsCapacity)
-                toggle("anchored", $model.fields.anchored)
+            if flags.contains(where: model.shows) {
+                Section {
+                    toggle("accepts_tasks", $model.fields.acceptsTasks)
+                    toggle("counts_capacity", $model.fields.countsCapacity)
+                    toggle("anchored", $model.fields.anchored)
+                }
             }
             if outside.contains(where: model.shows) {
                 Section {
@@ -262,6 +268,7 @@ struct AppBlockForm: View {
     }
 
     /// Where it is, the way there, and what joins it.
+    private let flags = ["accepts_tasks", "counts_capacity", "anchored"]
     private let outside = ["location", "travel_minutes", "link"]
 
     /// What `keys`' fields take, those shown, in the core's sentences.

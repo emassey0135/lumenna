@@ -60,19 +60,21 @@ const SECTION: u16 = 314;
 const EMOJI: u16 = 315;
 const ANOTHER_FIELD: u16 = 316;
 
-/// Where a field sits: across the pane, or in one of its two columns.
+/// How wide a field is: the pane's width, or half of it beside another such, all of it where the next
+/// shown is none.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Column {
+enum Width {
     Full,
-    Left,
-    Right,
+    Half,
 }
 
-/// A field: its label, its control, where it sits, and how many lines tall it is.
+/// A field: its key in the core's form, none for what is not of it (what it waits for, About), its
+/// label, its control, how wide it is, and how many lines tall.
 struct Field {
+    key: Option<&'static str>,
     label: HWND,
     control: HWND,
-    column: Column,
+    width: Width,
     lines: i32,
 }
 
@@ -93,8 +95,7 @@ pub struct Detail {
     start: HWND,
     deadline: HWND,
     project: HWND,
-    /// Which of the project's headings it sits under: shown only while the app's form holds the
-    /// field (its project has sections), offering what that form offers.
+    /// Which of the project's headings it sits under, offering what the app's form offers.
     section: HWND,
     labels: HWND,
     emoji: HWND,
@@ -123,9 +124,11 @@ pub struct Detail {
     energies: Vec<Choice>,
     /// What the Project list offers, as the core gives it.
     projects: RefCell<Vec<Choice>>,
-    /// What the Section list offers, as the app's form gives it; `None` while the form has no
-    /// Section field, and it is hidden.
-    sections: RefCell<Option<Vec<Choice>>>,
+    /// What the Section list offers, as the app's form gives it.
+    sections: RefCell<Vec<Choice>>,
+    /// The keys of the fields the app's form has now, the rest hidden: a section while the project
+    /// chosen has any, and nothing a task's source alone sets.
+    formed: RefCell<Vec<String>>,
     /// The fields are being written from the app, not typed.
     filling: Cell<bool>,
 }
@@ -137,13 +140,13 @@ impl Detail {
         let words = super::words().details.clone();
         let placeholder = controls::create(pane, WC_STATICW, &words.none, SS_CENTER.0 | SS_NOPREFIX.0, 0, 0);
         let mut fields = Vec::new();
-        let mut field = |label: &str, class, style: u32, id: u16, column: Column, lines: i32, description: &str| {
+        let mut field = |key: Option<&'static str>, label: &str, class, style: u32, id: u16, width: Width, lines: i32, description: &str| {
             let label = controls::create(pane, WC_STATICW, label, 0, 0, 0);
             let control = controls::create(pane, class, "", style | WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, id);
             if !description.is_empty() {
                 a11y::set_description(control, description);
             }
-            fields.push(Field { label, control, column, lines });
+            fields.push(Field { key, label, control, width, lines });
             control
         };
         let line = ES_AUTOHSCROLL as u32;
@@ -158,52 +161,52 @@ impl Detail {
         };
         // Made in reading order, which is also Tab's.
         let (label, hint) = named("title", 'i');
-        let title = field(&label, WC_EDITW, line, TITLE, Column::Full, 1, &hint);
+        let title = field(Some("title"), &label, WC_EDITW, line, TITLE, Width::Full, 1, &hint);
         let (label, hint) = named("due", 'u');
-        let due = field(&label, WC_EDITW, line, DUE, Column::Left, 1, &hint);
+        let due = field(Some("due"), &label, WC_EDITW, line, DUE, Width::Half, 1, &hint);
         let (label, hint) = named("repeat", 'p');
-        let repeat = field(&label, WC_EDITW, line, REPEAT, Column::Right, 1, &hint);
+        let repeat = field(Some("repeat"), &label, WC_EDITW, line, REPEAT, Width::Half, 1, &hint);
         // The start and the deadline, under the due date they stand apart from. Every letter of
         // "Deadline" is another field's or a menu's, so it has no access key.
         let (label, hint) = named("start", 'r');
-        let start = field(&label, WC_EDITW, line, START, Column::Left, 1, &hint);
+        let start = field(Some("start"), &label, WC_EDITW, line, START, Width::Half, 1, &hint);
         let (label, hint) = named("deadline", '\0');
-        let deadline = field(&label, WC_EDITW, line, DEADLINE, Column::Right, 1, &hint);
+        let deadline = field(Some("deadline"), &label, WC_EDITW, line, DEADLINE, Width::Half, 1, &hint);
         let (label, hint) = named("estimate", 'm');
-        let estimate = field(&label, WC_EDITW, line, ESTIMATE, Column::Left, 1, &hint);
+        let estimate = field(Some("estimate"), &label, WC_EDITW, line, ESTIMATE, Width::Half, 1, &hint);
         // Beside the estimate it divides.
         let (label, hint) = named("sittings", 'g');
-        let sittings = field(&label, WC_EDITW, line, SITTINGS, Column::Right, 1, &hint);
+        let sittings = field(Some("sittings"), &label, WC_EDITW, line, SITTINGS, Width::Half, 1, &hint);
         let (label, hint) = named("priority", 'o');
-        let priority = field(&label, WC_COMBOBOXW, list, PRIORITY, Column::Left, 1, &hint);
+        let priority = field(Some("priority"), &label, WC_COMBOBOXW, list, PRIORITY, Width::Half, 1, &hint);
         let (label, hint) = named("project", 'j');
-        let project = field(&label, WC_COMBOBOXW, list, PROJECT, Column::Right, 1, &hint);
+        let project = field(Some("project"), &label, WC_COMBOBOXW, list, PROJECT, Width::Half, 1, &hint);
         // Under the project whose headings it offers, a row of its own since it comes and goes.
         let (label, hint) = named("section", 'c');
-        let section = field(&label, WC_COMBOBOXW, list, SECTION, Column::Full, 1, &hint);
+        let section = field(Some("section"), &label, WC_COMBOBOXW, list, SECTION, Width::Full, 1, &hint);
         let (label, hint) = named("labels", 'L');
-        let labels = field(&label, WC_EDITW, line, LABELS, Column::Left, 1, &hint);
+        let labels = field(Some("labels"), &label, WC_EDITW, line, LABELS, Width::Half, 1, &hint);
         // One emoji, from Windows' own picker (Win+.). Every letter of "Emoji" is another
         // field's or a menu's, so it has no access key.
         let (label, hint) = named("emoji", '\0');
-        let emoji = field(&label, WC_EDITW, line, EMOJI, Column::Right, 1, &hint);
+        let emoji = field(Some("emoji"), &label, WC_EDITW, line, EMOJI, Width::Half, 1, &hint);
         // What it takes of the person's energy, a choice of the core's, under them.
         let (label, hint) = named("energy", 'y');
-        let energy = field(&label, WC_COMBOBOXW, list, ENERGY, Column::Full, 1, &hint);
+        let energy = field(Some("energy"), &label, WC_COMBOBOXW, list, ENERGY, Width::Full, 1, &hint);
         let multiline = (ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0;
         let (label, hint) = named("notes", 'N');
-        let notes = field(&label, WC_EDITW, multiline, NOTES, Column::Full, 4, &hint);
+        let notes = field(Some("notes"), &label, WC_EDITW, multiline, NOTES, Width::Full, 4, &hint);
         // Every letter of "Another field" is another field's or a menu's.
         let (label, hint) = named(ANOTHER, '\0');
-        let another = field(&label, WC_EDITW, line, ANOTHER_FIELD, Column::Full, 1, &hint);
+        let another = field(Some(ANOTHER), &label, WC_EDITW, line, ANOTHER_FIELD, Width::Full, 1, &hint);
         let waits_style = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_VSCROLL.0;
-        let waits = field(&format!("{}:", devices::marked(&words.waits, 'W', '&')), WC_LISTBOXW, waits_style, WAITS, Column::Full, 3, &words.waits_hint);
+        let waits = field(None, &format!("{}:", devices::marked(&words.waits, 'W', '&')), WC_LISTBOXW, waits_style, WAITS, Width::Full, 3, &words.waits_hint);
         let button = |text: &str| controls::create(pane, WC_BUTTONW, text, BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, 0);
         // Wait for Another Task asks which: an ellipsis says so.
         let add_wait = button(&format!("{}...", words.add_wait.replace('&', "&&")));
         let stop_wait = button(&words.stop_wait.replace('&', "&&"));
         let read_only = (ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY) as u32 | WS_VSCROLL.0;
-        let about = field(&format!("{}:", devices::marked(&words.about, 'b', '&')), WC_EDITW, read_only, ABOUT, Column::Full, 4, "");
+        let about = field(None, &format!("{}:", devices::marked(&words.about, 'b', '&')), WC_EDITW, read_only, ABOUT, Width::Full, 4, "");
         let save = button(&devices::marked(&words.save, 'S', '&'));
         // Every action the task offers, as its row's menu offers them.
         let more = button(&format!("{}...", devices::marked(&words.actions, 'A', '&')));
@@ -261,7 +264,8 @@ impl Detail {
             shown: RefCell::new(None),
             energies,
             projects: RefCell::new(Vec::new()),
-            sections: RefCell::new(None),
+            sections: RefCell::default(),
+            formed: RefCell::default(),
             filling: Cell::new(false),
         };
         detail.show_fields(false);
@@ -275,7 +279,12 @@ impl Detail {
 
     /// Where focus goes when F6 reaches the pane; nowhere while it shows nothing.
     pub fn focus_target(&self) -> Option<HWND> {
-        self.shown.borrow().is_some().then_some(self.title)
+        self.shown.borrow().is_some().then(|| self.first())
+    }
+
+    /// The first field shown: the title, unless its source sets it.
+    fn first(&self) -> HWND {
+        self.fields.iter().find(|field| self.offers(field)).map_or(self.save, |field| field.control)
     }
 
     fn show_fields(&self, visible: bool) {
@@ -295,10 +304,28 @@ impl Detail {
         }
     }
 
-    /// Whether the form holds `field` now: every field but Section, which only while the app's
-    /// form has it.
+    /// Whether `field` is shown now: what the app's form has, and what is not of the form.
     fn offers(&self, field: &Field) -> bool {
-        field.control != self.section || self.sections.borrow().is_some()
+        field.key.is_none_or(|key| self.formed.borrow().iter().any(|formed| formed == key))
+    }
+
+    /// Shows the fields the app's `form` has now and hides the rest, focus in one that goes moving to
+    /// the one before it, else to the first.
+    fn show_formed(&self, form: &[FormField]) {
+        let formed: Vec<String> = form.iter().map(|field| field.key.clone()).collect();
+        let fixed = |keys: &[String]| self.fields.iter().filter_map(|field| field.key).filter(|key| keys.iter().any(|k| k == key)).collect::<Vec<_>>();
+        if fixed(&formed) == fixed(&self.formed.borrow()) {
+            return;
+        }
+        *self.formed.borrow_mut() = formed;
+        if let Some(left) = self.fields.iter().position(|field| field.control == controls::focused() && !self.offers(field)) {
+            let before = self.fields[..left].iter().rfind(|field| self.offers(field));
+            let to = before.map_or_else(|| self.first(), |field| field.control);
+            controls::show(to, true);
+            controls::focus(to);
+        }
+        self.show_fields(true);
+        self.lay_out_again();
     }
 
     /// The person's own fields as the app's form has them, changed only when they are others: one
@@ -350,7 +377,7 @@ impl Detail {
                 }
                 after = window;
             }
-            made.push((field.clone(), Field { label, control, column: Column::Full, lines: 1 }));
+            made.push((field.clone(), Field { key: None, label, control, width: Width::Full, lines: 1 }));
         }
         *self.own.borrow_mut() = made;
         dark::controls_in(self.pane);
@@ -358,7 +385,7 @@ impl Detail {
     }
 
     /// The buttons after Save: the task's primary actions as it offers them now, made again
-    /// only when they change, focus moving to the title first if it was on one going. What it
+    /// only when they change, focus moving to the first field if it was on one going. What it
     /// waits for has its own buttons, and its own form is this pane.
     fn draw_offered(&self, task: &TaskDetail) {
         let wanted: Vec<Offered> = task
@@ -381,7 +408,7 @@ impl Detail {
         }
         let old: Vec<HWND> = self.offered.borrow_mut().drain(..).map(|(button, _)| button).collect();
         if old.contains(&controls::focused()) {
-            controls::focus(self.title);
+            controls::focus(self.first());
         }
         for button in old {
             unsafe {
@@ -447,6 +474,7 @@ impl Detail {
     fn fill(&self, details: &DetailsView, lines: &Lines, still: bool) -> bool {
         let mut held = false;
         let task = &details.task;
+        self.show_formed(&details.form);
         self.draw_own(&details.form);
         for (control, key) in self.typed() {
             // An edit control's lines end in CR LF.
@@ -504,39 +532,24 @@ impl Detail {
         controls::send(self.project, CB_SETCURSEL, position.unwrap_or(usize::MAX), 0);
     }
 
-    /// The Section field as the app's form has it: shown with the project's sections while the
-    /// form holds it, else hidden, focus going to the project first if it was there. Its value
-    /// is the app's (`fields.section`), which it clears as the project changes.
+    /// What the Section field offers, the project's sections as the app's form has them. Its value is
+    /// the app's (`fields.section`), which it clears as the project changes.
     fn fill_sections(&self, details: &DetailsView) {
-        let offered = details.form.iter().find(|field| field.key == "section").map(|field| field.options.clone());
-        let shown = self.sections.borrow().is_some();
+        let offered = details.form.iter().find(|field| field.key == "section").map(|field| field.options.clone()).unwrap_or_default();
         if *self.sections.borrow() != offered {
             controls::send(self.section, CB_RESETCONTENT, 0, 0);
-            for choice in offered.iter().flatten() {
+            for choice in &offered {
                 let text = HSTRING::from(choice.title.as_str());
                 controls::send(self.section, CB_ADDSTRING, 0, text.as_ptr() as isize);
             }
-            if offered.is_none() && controls::focused() == self.section {
-                controls::focus(self.project);
-            }
             *self.sections.borrow_mut() = offered;
         }
-        choose(self.section, self.sections.borrow().as_ref().and_then(|options| options.iter().position(|c| c.id == details.fields.section)));
-        let showing = self.sections.borrow().is_some();
-        if showing != shown {
-            if let Some(field) = self.fields.iter().find(|field| field.control == self.section) {
-                controls::show(field.label, showing);
-                controls::show(field.control, showing);
-            }
-            // The fields under it move up or down by its row.
-            self.lay_out_again();
-        }
+        choose(self.section, self.sections.borrow().iter().position(|c| c.id == details.fields.section));
     }
 
     /// The section chosen, by name; none chosen is empty.
     fn chosen_section(&self) -> String {
-        let sections = self.sections.borrow();
-        chosen(self.section).and_then(|i| sections.as_ref().and_then(|options| options.get(i)).map(|c| c.id.clone())).unwrap_or_default()
+        chosen(self.section).and_then(|i| self.sections.borrow().get(i).map(|c| c.id.clone())).unwrap_or_default()
     }
 
     /// The project chosen, by name; none chosen is empty.
@@ -674,19 +687,23 @@ impl Detail {
         // The person's own before the line that adds one, as the app's form has them.
         let fields = self.fields.iter().filter(|field| self.offers(field));
         let fields = fields.flat_map(|field| own.iter().map(|(_, own)| own).filter(move |_| field.control == self.another).chain(std::iter::once(field)));
-        for field in fields {
-            let (x, w) = match field.column {
-                Column::Full => (gap, inner),
-                Column::Left => (gap, half),
-                Column::Right => (gap + half + gap, half),
+        let mut fields = fields.peekable();
+        // Whether the field before it is the left half of this one's row.
+        let mut beside = false;
+        while let Some(field) = fields.next() {
+            let shares = !beside && field.width == Width::Half && fields.peek().is_some_and(|next| next.width == Width::Half);
+            let (x, w) = match (beside, shares) {
+                (true, _) => (gap + half + gap, half),
+                (_, true) => (gap, half),
+                _ => (gap, inner),
             };
+            beside = shares;
             let tall = if field.lines > 1 { m.line * field.lines + m.px(8) } else { m.field };
             controls::place(field.label, rect(x, y, w, m.line));
             // A drop-down list's height includes its list.
             let list = if [self.priority, self.project, self.section, self.energy].contains(&field.control) { m.line * 8 } else { 0 };
             controls::place(field.control, rect(x, y + m.line + m.px(2), w, tall + list));
-            // A left field shares its row with the right one after it.
-            if field.column != Column::Left {
+            if !shares {
                 y += m.line + m.px(2) + tall + m.px(6);
             }
             if field.control == self.waits {

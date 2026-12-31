@@ -401,13 +401,17 @@ impl Lumenna {
                 model.open = None;
                 if id == "day" {
                     let date = block.id.split('@').nth(1).unwrap_or_default().to_owned();
-                    model.block_form = Some(blockform::Form::change(
+                    let form = blockform::Form::change(
                         blockform::Purpose::Occurrence { series: block.series.clone(), date },
                         block.title.clone(),
                         lumenna_records::fields::BlockFormScope::Day,
                         lumenna_records::day_block_fields(block),
                         None,
-                    ));
+                    );
+                    model.block_form = Some(match &model.store {
+                        Some(store) => form.without_its_sources(&store.snapshot),
+                        None => form,
+                    });
                     render()
                 } else {
                     self.series_form(&block.series, model)

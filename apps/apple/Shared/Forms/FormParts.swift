@@ -269,6 +269,9 @@ struct FormWords {
         self.fields = Dictionary(fields.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Whether the form has the field `key`.
+    func has(_ key: String) -> Bool { fields[key] != nil }
+
     /// The field `key`; one the core does not describe reads as its key, so a mistake shows.
     subscript(_ key: String) -> LumennaApp.FormField {
         fields[key] ?? LumennaApp.FormField(key: key, label: key, hint: "", example: "", kind: .line, options: [], shownWhile: nil, syntax: nil, oneDay: false)

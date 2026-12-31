@@ -127,12 +127,11 @@ impl Lumenna {
 
     /// Clears what is left of today: each block still to come is cancelled for today if it
     /// repeats, or goes to the trash if it happens once. With `end_current`, the block under
-    /// way ends now too, or, where only its source can end it, the notices say so. One change,
-    /// which one undo takes back.
+    /// way ends now too. One change, which one undo takes back.
     ///
     /// # Errors
     ///
-    /// If the store cannot be read, or all that is left is a block only its source can end.
+    /// If the store cannot be read or written.
     pub fn end_day(&self, end_current: bool) -> Result<Change> {
         let now = ZonedDateTime::now();
         self.told(|store| {
@@ -140,7 +139,6 @@ impl Lumenna {
             let snapshot = repaired(store);
             let mut edits = Vec::new();
             let mut ended = None;
-            let mut kept = None;
             let mut cleared = 0;
             for span in snapshot.lived(now.date(), &now) {
                 let Some(series) = snapshot.series.get(&span.occurrence.series_id) else { continue };
@@ -153,15 +151,8 @@ impl Lumenna {
                     });
                     cleared += 1;
                 } else if span.holds(now.timestamp()) && end_current {
-                    let end = length_edit(&snapshot, series.id, day, ran(&span, &now))?;
-                    // One whose length its source sets takes nothing else of the day with it.
-                    match lumenna_core::external::refused(&end, |id| snapshot.series.get(&id).cloned()) {
-                        Some(refused) => kept = Some(refused),
-                        None => {
-                            edits.push(end);
-                            ended = Some(series.title.clone());
-                        }
-                    }
+                    edits.push(length_edit(&snapshot, series.id, day, ran(&span, &now))?);
+                    ended = Some(series.title.clone());
                 }
             }
             let rest = match cleared {
@@ -169,18 +160,14 @@ impl Lumenna {
                 n => format!("cleared {}", count_line(n, "block")),
             };
             let description = match (ended, rest.is_empty()) {
-                (None, true) => return kept.map_or_else(|| Ok(Change::unchanged("nothing is left of the day")), |refused| Err(refused.into())),
+                (None, true) => return Ok(Change::unchanged("nothing is left of the day")),
                 (Some(title), true) => format!("Ended {title}"),
                 (Some(title), false) => format!("Ended {title} and {rest}"),
                 (None, false) => crate::words::capitalised(&rest),
             };
             let change = merged(description, edits);
             store.apply_recorded(&change)?;
-            let said = Change::of(&change);
-            Ok(match kept {
-                Some(refused) => said.note(refused.to_string()),
-                None => said,
-            })
+            Ok(Change::of(&change))
         })
     }
 

@@ -8,7 +8,7 @@
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
 use lumenna_core::calendars::{followed, has, is_in, of, sets};
-use lumenna_core::model::{BlockSeries, Calendar, Task};
+use lumenna_core::model::{BlockSeries, Calendar, ExternalRef, Task};
 use lumenna_core::row::{Role, Row, RowId, task_row};
 use lumenna_core::snapshot::Snapshot;
 use lumenna_core::words::listed;
@@ -118,6 +118,13 @@ pub fn calendars(snapshot: &Snapshot) -> Calendars {
 #[must_use]
 pub fn colour_of(snapshot: &Snapshot, series: &BlockSeries) -> Option<String> {
     series.color.clone().or_else(|| of(snapshot, series)?.color.clone())
+}
+
+/// What a record of `external` comes from, in words: "the calendar Work".
+#[must_use]
+pub fn named(snapshot: &Snapshot, external: &ExternalRef) -> String {
+    let calendar = external.source.parse().ok().and_then(|id| snapshot.calendars.get(&id));
+    calendar.map_or_else(|| external.provider.called().to_owned(), |calendar| format!("the calendar {}", calendar.name))
 }
 
 /// The calendar a block is said to be from: none where there is one calendar alone, which every block

@@ -701,12 +701,12 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
     actions.push(a(K::Duplicate, "Duplicate"));
     actions.push(save_as_template(Subject::Task, &id, &task.title));
     actions.push(a(K::Delete, "Move to Trash"));
-    actions.retain(|action| !changes(action.kind).is_some_and(|field| external::holds(task.external.as_ref(), field)));
+    actions.retain(|action| !changes(action.kind).is_some_and(|field| external::sets_of_task(task, field)));
     actions
 }
 
 /// The field an action of a task's changes, which one whose source sets it does not offer
-/// ([`external::holds`]).
+/// ([`external::sets_of_task`]).
 const fn changes(kind: ActionKind) -> Option<&'static str> {
     use ActionKind as K;
     match kind {
@@ -721,7 +721,7 @@ const fn changes(kind: ActionKind) -> Option<&'static str> {
 
 /// Leaves out of a block's actions what its source, only read, sets.
 fn left_to_source(actions: &mut Vec<Action>, series: Option<&BlockSeries>) {
-    if external::holds(series.and_then(|series| series.external.as_ref()), "timezone") {
+    if series.is_some_and(|series| external::sets_of_block(series, "timezone")) {
         actions.retain(|action| action.kind != ActionKind::TimeZone);
     }
 }

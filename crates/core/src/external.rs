@@ -224,13 +224,16 @@ struct Field<R: 'static> {
 /// A record a source can say things of.
 trait Sourced: Clone + PartialEq + 'static {
     const FIELDS: &'static [Field<Self>];
+    /// Whether the person goes on from what a source says of the field `name`, even one only read: it
+    /// stands as they have it until the source says something new.
+    fn goes_on(&self, name: &str) -> bool;
     fn external(&self) -> Option<&ExternalRef>;
     fn external_mut(&mut self) -> &mut Option<ExternalRef>;
     fn deleted(&mut self) -> &mut Option<Timestamp>;
 }
 
 macro_rules! sourced {
-    ($type:ty: $($field:ident = $called:literal),* $(,)?) => {
+    ($type:ty, $goes_on:expr; $($field:ident = $called:literal),* $(,)?) => {
         impl Sourced for $type {
             const FIELDS: &'static [Field<Self>] = &[$(Field {
                 name: stringify!($field),
@@ -238,6 +241,11 @@ macro_rules! sourced {
                 said: |record| record.$field.said(),
                 take: |record, told| record.$field = told.$field.clone(),
             }),*];
+
+            fn goes_on(&self, name: &str) -> bool {
+                let goes_on: fn(&Self) -> &'static str = $goes_on;
+                name == goes_on(self)
+            }
 
             fn external(&self) -> Option<&ExternalRef> {
                 self.external.as_ref()
@@ -254,7 +262,8 @@ macro_rules! sourced {
     };
 }
 
-sourced!(Task:
+// Which time round of a repeating task is next is the person's, who does them.
+sourced!(Task, |task| if task.due.as_ref().is_some_and(|due| due.recurrence.is_some()) { "due" } else { "" };
     title = "title",
     notes = "notes",
     parent_id = "parent task",
@@ -269,7 +278,9 @@ sourced!(Task:
     estimate_mins = "estimate",
 );
 
-sourced!(BlockSeries:
+// How long a meeting went on is the person's, who was there: of a repeating one, each day's
+// (`day_refused`).
+sourced!(BlockSeries, |series| if series.is_recurring() { "" } else { "duration_mins" };
     title = "title",
     notes = "notes",
     kind = "kind",
@@ -285,17 +296,35 @@ sourced!(BlockSeries:
     link = "link",
 );
 
-/// Whether the source of `external` says what `field` is, and is only read: a person cannot
-/// change it here.
+/// Whether the source of `external` says what `field` is, and is only read. Whether that leaves
+/// anything of it to the person is the record's to say ([`sets_of_task`], [`sets_of_block`]).
 #[must_use]
 pub fn holds(external: Option<&ExternalRef>, field: &str) -> bool {
     external.is_some_and(|external| external.read_only && !external.gone && external.said.contains_key(field))
 }
 
+/// Whether a person cannot change the field `name` of `record`: its source sets it, is only read, and
+/// leaves nothing of it to them.
+fn sets<R: Sourced>(record: &R, name: &str) -> bool {
+    holds(record.external(), name) && !record.goes_on(name)
+}
+
+/// Whether the source of `task`, only read, alone sets its field `name`.
+#[must_use]
+pub fn sets_of_task(task: &Task, name: &str) -> bool {
+    sets(task, name)
+}
+
+/// Whether the source of `series`, only read, alone sets its field `name`.
+#[must_use]
+pub fn sets_of_block(series: &BlockSeries, name: &str) -> bool {
+    sets(series, name)
+}
+
 /// What the source of `task` alone sets of it, as a person calls each: "title", "due date".
 #[must_use]
 pub fn held_of(task: &Task) -> Vec<&'static str> {
-    Task::FIELDS.iter().filter(|field| holds(task.external(), field.name)).map(|field| field.called).collect()
+    Task::FIELDS.iter().filter(|field| sets(task, field.name)).map(|field| field.called).collect()
 }
 
 /// Whether the source of `series`, only read, is what has the day of `held` otherwise, so that a
@@ -380,7 +409,7 @@ fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp
         let new = hashed(&says);
         let here = (field.said)(held);
         let take = match was.said.get(field.name) {
-            Some(old) => *old != new || (source.read_only && here != says),
+            Some(old) => *old != new || (source.read_only && !held.goes_on(field.name) && here != says),
             // It said nothing of this until now: what the person has there stands, unless it is
             // the source's alone.
             None => source.read_only || here.is_empty(),
@@ -742,9 +771,8 @@ fn refusal(title: &str, field: &'static str, external: Option<&ExternalRef>) -> 
 
 fn field_refused<R: Sourced>(change: &Transition<R>, title: fn(&R) -> &String) -> Option<EditError> {
     let (before, after) = (change.before.as_ref()?, change.after.as_ref()?);
-    let external = before.external();
-    let field = R::FIELDS.iter().find(|field| holds(external, field.name) && (field.said)(before) != (field.said)(after))?;
-    Some(refusal(title(before), field.called, external))
+    let field = R::FIELDS.iter().find(|field| sets(before, field.name) && (field.said)(before) != (field.said)(after))?;
+    Some(refusal(title(before), field.called, before.external()))
 }
 
 /// The field of a day of `series` that a change of that day alone would have otherwise than its

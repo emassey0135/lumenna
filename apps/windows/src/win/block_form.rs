@@ -335,8 +335,18 @@ impl Dialog for Form {
 
         // What it is and when.
         let mut y = 7;
-        template = field(template, &label("title", true), TITLE, line, 7, y);
-        y += 28;
+        // Whose the block is, over it all, where its source keeps fields of it to itself.
+        let top = if let Some(comes_from) = &self.first.comes_from {
+            template = template.item(Class::Static, &comes_from.replace('&', "&&"), u16::MAX, 0, 7, y, width - 14, 26);
+            y += 30;
+            y
+        } else {
+            y
+        };
+        if self.has("title") {
+            template = field(template, &label("title", true), TITLE, line, 7, y);
+            y += 28;
+        }
         if self.has("date") {
             template = field(template, &label("date", true), DATE, line, 7, y);
             y += 28;
@@ -355,16 +365,19 @@ impl Dialog for Form {
                 y = before + 28;
             }
         }
-        template = template
-            .item(Class::Static, &label("kind", true), u16::MAX, 0, 7, y, COLUMN, 9)
-            .item(Class::ComboBox, "", KIND, CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0 | WS_TABSTOP.0, 7, y + 10, COLUMN, 60);
-        y += 30;
-        template = check(template, &label("accepts_tasks", false), TAKES_TASKS, y);
-        y += 14;
-        template = check(template, &label("counts_capacity", false), CAPACITY, y);
-        y += 14;
-        template = check(template, &label("anchored", false), ANCHORED, y);
-        y += 18;
+        if self.has("kind") {
+            template = template
+                .item(Class::Static, &label("kind", true), u16::MAX, 0, 7, y, COLUMN, 9)
+                .item(Class::ComboBox, "", KIND, CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0 | WS_TABSTOP.0, 7, y + 10, COLUMN, 60);
+            y += 30;
+        }
+        for (key, id) in [("accepts_tasks", TAKES_TASKS), ("counts_capacity", CAPACITY), ("anchored", ANCHORED)] {
+            if self.has(key) {
+                template = check(template, &label(key, false), id, y);
+                y += 14;
+            }
+        }
+        y += 4;
         for (key, id, style) in [("location", LOCATION, line), ("travel_minutes", TRAVEL, ES_NUMBER as u32), ("link", LINK, line)] {
             if !self.has(key) {
                 continue;
@@ -375,15 +388,17 @@ impl Dialog for Form {
         let mut bottom = y;
 
         if right {
-            let mut y = 7;
+            let mut y = top;
             for (key, id, style) in [
                 ("repeat", REPEAT, line),
                 ("until", UNTIL, line),
                 ("min_minutes", SHORTEST, ES_NUMBER as u32),
                 ("task_filter", FILTER, line),
             ] {
-                template = field(template, &label(key, true), id, style, RIGHT, y);
-                y += 28;
+                if self.has(key) {
+                    template = field(template, &label(key, true), id, style, RIGHT, y);
+                    y += 28;
+                }
             }
             // One of the palette's colours, or none, as Kind is one of the kinds.
             let choice = |template: Template, key: &str, id: u16, y: i16| {
@@ -399,11 +414,13 @@ impl Dialog for Form {
             y += 28;
             template = choice(template, "hours", HOURS, y);
             y += 30;
-            let notes =(ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0;
-            template = template
-                .item(Class::Static, &label("notes", true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
-                .item(Class::Edit, "", NOTES, notes | WS_BORDER.0 | WS_TABSTOP.0, RIGHT, y + 10, COLUMN, 40);
-            y += 54;
+            let notes = (ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0;
+            if self.has("notes") {
+                template = template
+                    .item(Class::Static, &label("notes", true), u16::MAX, 0, RIGHT, y, COLUMN, 9)
+                    .item(Class::Edit, "", NOTES, notes | WS_BORDER.0 | WS_TABSTOP.0, RIGHT, y + 10, COLUMN, 40);
+                y += 54;
+            }
             // The person's own fields, a line each, then the one that adds another.
             for (own, id) in self.own().zip(OWN..) {
                 template = field(template, &label(&own.key, true), id, line, RIGHT, y);
@@ -501,12 +518,10 @@ impl Dialog for Form {
 /// Runs the app's open block form as a dialog until the app closes it or the person cancels.
 pub fn run(app: &App, view: BlockFormView) {
     let mut keys: Vec<String> = view.fields.iter().map(|f| f.key.clone()).collect();
-    if view.second_column.is_some() {
-        // Every field that comes and goes as the rest are filled in; its day only for a new block.
-        for field in block_form() {
-            if field.key != "date" && !keys.contains(&field.key) {
-                keys.push(field.key);
-            }
+    // Every field that comes and goes as the one here that decides it is filled in.
+    for field in block_form() {
+        if field.shown_while.is_some_and(|shown| keys.iter().any(|key| key == shown.decided_by())) && !keys.contains(&field.key) {
+            keys.push(field.key);
         }
     }
     let form = Rc::new(Form {

@@ -124,17 +124,36 @@ pub fn get(fields: &TaskFields, key: &str) -> String {
 pub fn field_lines(fields: &TaskFields, form: &[FormField], projects: &[Choice]) -> Vec<String> {
     form.iter()
         .filter(|field| field.key != "title" && field.key != "emoji")
-        .filter_map(|field| {
-            let value = get(fields, &field.key);
-            // Nothing held is no line, though a choice names it (No Section, Not Rated).
-            if value.trim().is_empty() {
-                return None;
-            }
-            let options = if field.key == "project" { projects } else { &field.options };
-            let named = options.iter().find(|option| option.id == value).map_or(value.as_str(), |option| option.title.as_str());
-            (!named.trim().is_empty()).then(|| format!("{}: {named}", field.label))
-        })
+        .filter_map(|field| Some(format!("{}: {}", field.label, held(fields, field, projects)?)))
         .collect()
+}
+
+/// What `field` of the form holds as the form names it, if anything.
+fn held(fields: &TaskFields, field: &FormField, projects: &[Choice]) -> Option<String> {
+    let value = get(fields, &field.key);
+    // Nothing held is no line, though a choice names it (No Section, Not Rated).
+    if value.trim().is_empty() {
+        return None;
+    }
+    let options = if field.key == "project" { projects } else { &field.options };
+    let named = options.iter().find(|option| option.id == value).map_or(value.as_str(), |option| option.title.as_str());
+    (!named.trim().is_empty()).then(|| named.to_owned())
+}
+
+/// The lines of the details of `task`, with what its `form` leaves to its source said after where it comes
+/// from, to be read there and changed at the source.
+#[must_use]
+pub fn lines(task: &TaskDetail, form: &[FormField], projects: &[Choice], sentence: bool) -> Vec<DetailsLine> {
+    let mut lines = lumenna_records::fields::details_lines(task, sentence);
+    let fields = lumenna_records::task_fields(task.clone());
+    let left = lumenna_records::fields::task_form().into_iter().filter(|field| !form.iter().any(|shown| shown.key == field.key));
+    // The title is the details' own, and the section has its line already.
+    let said = left.filter(|field| field.key != "title" && field.key != "section");
+    let said: Vec<DetailsLine> =
+        said.filter_map(|field| Some(DetailsLine { value: held(&fields, &field, projects)?, key: field.key, label: field.label })).collect();
+    let at = lines.iter().position(|line| line.key == "source").map_or(lines.len(), |at| at + 1);
+    lines.splice(at..at, said);
+    lines
 }
 
 /// `fields` with `key` set to `value`.

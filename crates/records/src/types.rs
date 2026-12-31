@@ -621,7 +621,7 @@ impl TaskDetail {
             source: task.external.as_ref().filter(|external| !external.gone).map(|external| {
                 let held: Vec<String> = lumenna_core::external::held_of(task).into_iter().map(str::to_owned).collect();
                 let sets = if held.is_empty() { String::new() } else { format!(", which sets its {}", crate::words::listed(&held)) };
-                format!("{}{sets}", external.provider.called())
+                format!("{}{sets}", crate::calendars::named(snapshot, external))
             }),
             asking,
             offered: Vec::new(),

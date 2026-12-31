@@ -99,11 +99,11 @@ pub fn draw(app: &App, view: &ViewModel, still: bool) -> bool {
             // A new block saved while the person typed on is the same form, now changing it:
             // focus stays in the field it was in.
             let typing = before.as_ref().and_then(|open| open.fields.iter().find(|(_, field)| holds_focus(field)));
-            let first = typing.map_or("title", |(key, _)| key.as_str());
+            let first = typing.map(|(key, _)| key).or_else(|| Some(&form.fields.first()?.key));
             let open = build(app, form, view.refusals);
             let held = fill(&open, form, view.refusals, still);
             open.window.present();
-            if let Some((control, _)) = open.fields.get(first) {
+            if let Some((control, _)) = first.and_then(|key| open.fields.get(key)) {
                 prompts::focus_on(&control.widget());
             }
             if let Some(before) = &before {
@@ -171,11 +171,16 @@ fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
         .margin_start(12)
         .margin_end(12)
         .build();
+    // Whose the block is, where its source keeps fields of it to itself.
+    let comes_from = view.comes_from.as_ref().map(|line| gtk::Label::builder().label(line).wrap(true).xalign(0.0).build());
+    if let Some(comes_from) = &comes_from {
+        body.append(comes_from);
+    }
     let filling = Rc::new(Cell::new(false));
     let mut fields = HashMap::new();
     // Every field the core's form has, in its order, the ones this form never shows left out:
     // a new block's day only when adding, and one day's change only what one day can change.
-    let once = !view.fields.iter().any(|field| field.key == "notes");
+    let once = view.second_column.is_none();
     for described in form.iter().filter(|field| (field.key != "date" || adding) && (!once || field.one_day)) {
         let key = described.key.clone();
         let mut with: Vec<gtk::Widget> = Vec::new();
@@ -270,6 +275,9 @@ fn build(app: &App, view: &BlockFormView, refusals: u32) -> Rc<Open> {
         .child(&scrolled)
         .build();
     window.set_default_widget(Some(&ok));
+    if let Some(comes_from) = &comes_from {
+        window.update_relation(&[gtk::accessible::Relation::DescribedBy(&[comes_from.upcast_ref()])]);
+    }
     let send = |event: BlockEvent| {
         if let Some(app) = crate::window::app() {
             app.model.send(ShellEvent::Block(event));

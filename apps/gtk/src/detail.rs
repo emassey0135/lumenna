@@ -41,13 +41,10 @@ pub struct Detail {
     /// key it is sent, its label and its line.
     own: gtk::Box,
     own_fields: RefCell<Vec<(FormField, gtk::Label, Rc<Control>)>>,
-    title: gtk::Entry,
     /// The projects to choose from, by identifier, and what each choice says of itself.
     projects: gtk::StringList,
     choices: Rc<RefCell<Vec<Choice>>>,
     /// The chosen project's sections, while the form has any to offer.
-    section: gtk::DropDown,
-    section_label: gtk::Label,
     sections: gtk::StringList,
     section_choices: RefCell<Option<Vec<Choice>>>,
     waits: Rc<Tree>,
@@ -220,12 +217,10 @@ impl Detail {
         pair(&grid, 6, (words("estimate", 'm'), estimate.upcast_ref()), (words("sittings", 'g'), sittings.upcast_ref()));
         pair(&grid, 8, (words("priority", 'o'), &priority.widget()), (words("project", 'j'), project.upcast_ref()));
         // Under the project whose headings it offers, a row of its own since it comes and goes:
-        // hidden until the app's form holds it, its rows then taking no room.
+        // hidden while the app's form has none, its rows then taking no room.
         let section_label = named(section.upcast_ref(), &words("section", 'c'));
         grid.attach(&section_label, 0, 10, 2, 1);
         grid.attach(&section, 0, 11, 2, 1);
-        section_label.set_visible(false);
-        section.set_visible(false);
         // The emoji beside the labels, one emoji from GNOME's own picker (Ctrl+.). Every letter
         // of "Emoji" is another field's or a menu's, so it has no mnemonic.
         pair(&grid, 12, (words("labels", 'L'), labels.upcast_ref()), (words("emoji", '\0'), emoji.upcast_ref()));
@@ -303,7 +298,7 @@ impl Detail {
             ("sittings", line(&sittings)),
             ("priority", priority),
             ("project", Control::Choice(project, RefCell::default())),
-            ("section", Control::Choice(section.clone(), RefCell::default())),
+            ("section", Control::Choice(section, RefCell::default())),
             ("labels", line(&labels)),
             ("emoji", line(&emoji)),
             ("energy", energy),
@@ -315,11 +310,8 @@ impl Detail {
             fields: fields.into_iter().map(|(key, control)| (key, Rc::new(control))).collect(),
             own,
             own_fields: RefCell::default(),
-            title,
             projects,
             choices,
-            section,
-            section_label,
             sections,
             section_choices: RefCell::new(None),
             waits,
@@ -467,7 +459,7 @@ impl Detail {
 
     /// Moves focus to the first field; nowhere while it shows nothing. Returns whether it did.
     pub fn focus(&self) -> bool {
-        self.shown.borrow().is_some() && self.title.grab_focus()
+        self.shown.borrow().is_some() && self.first().grab_focus()
     }
 
     /// Shows a task's details, whatever is in hand, and puts focus in them once they do: a
@@ -510,6 +502,7 @@ impl Detail {
             self.projects.splice(0, self.projects.n_items(), &ids);
         }
         self.draw_section(details);
+        self.show_fields(&details.form);
         self.draw_own(&details.form);
         let filling = Filling::new(still || other);
         for (key, control) in &self.fields {
@@ -531,10 +524,10 @@ impl Detail {
         self.waits_label.set_visible(!task.depends.is_empty());
         self.waits.widget.set_visible(!task.depends.is_empty());
         // Wait for Another Task while the task offers it; the last wait stopped from Stop
-        // Waiting, focus goes beside it, else to the title, never nowhere.
+        // Waiting, focus goes beside it, else to the first field, never nowhere.
         let waits_for = task.offered.iter().any(|action| action.kind == ActionKind::WaitFor);
-        crate::prompts::set_sensitive(&self.add_wait, waits_for, &[self.title.upcast_ref()]);
-        crate::prompts::set_sensitive(&self.stop_waiting, !task.depends.is_empty(), &[self.add_wait.upcast_ref(), self.title.upcast_ref()]);
+        crate::prompts::set_sensitive(&self.add_wait, waits_for, &[&self.first()]);
+        crate::prompts::set_sensitive(&self.stop_waiting, !task.depends.is_empty(), &[self.add_wait.upcast_ref(), &self.first()]);
         self.draw_lines(&details.lines);
         self.draw_buttons(&task.offered);
         *self.shown.borrow_mut() = Some(task.clone());
@@ -555,8 +548,44 @@ impl Detail {
         }
     }
 
-    /// The Section field as the app's form has it: shown with the project's sections while the
-    /// form holds it, else hidden, focus going to the project first if it was there. Its value is
+    /// The fields the app's form has now, the rest hidden: a section while the project chosen has
+    /// any, and nothing a task's source alone sets. Focus in one that goes moves to the one before
+    /// it, else to the first.
+    fn show_fields(&self, form: &[FormField]) {
+        let has = |key: &str| form.iter().any(|field| field.key == key);
+        let show = |control: &Control, shown: bool| {
+            let widget = control.widget();
+            for label in widget.list_mnemonic_labels() {
+                label.set_visible(shown);
+            }
+            // The notes are in a scroller of their own.
+            if let (Control::Notes(_), Some(scroller)) = (control, widget.parent()) {
+                scroller.set_visible(shown);
+            }
+            widget.set_visible(shown);
+        };
+        let (shown, gone): (Vec<_>, Vec<_>) = self.fields.iter().partition(|(key, _)| has(key));
+        for (_, control) in shown {
+            show(control, true);
+        }
+        if let Some((left, _)) = gone.iter().find(|(_, control)| within(&control.widget())) {
+            let before = self.fields.iter().take_while(|(key, _)| key != left).filter(|(key, _)| has(key)).last();
+            if let Some((_, control)) = before.or_else(|| self.fields.iter().find(|(key, _)| has(key))) {
+                control.widget().grab_focus();
+            }
+        }
+        for (_, control) in gone {
+            show(control, false);
+        }
+    }
+
+    /// The first field shown: the title, unless its source sets it.
+    fn first(&self) -> gtk::Widget {
+        let shown = self.fields.iter().map(|(_, control)| control.widget()).find(WidgetExt::get_visible);
+        shown.unwrap_or_else(|| self.more.clone().upcast())
+    }
+
+    /// What the Section field offers, the project's sections as the app's form has them. Its value is
     /// the app's (`fields.section`), which it clears as the project changes. Drawn while the
     /// fields are being filled, so nothing here is sent back as typed.
     fn draw_section(&self, details: &lumenna_app::DetailsView) {
@@ -566,14 +595,6 @@ impl Detail {
             let titles: Vec<&str> = offered.iter().flatten().map(|choice| choice.title.as_str()).collect();
             self.sections.splice(0, self.sections.n_items(), &titles);
             *self.section_choices.borrow_mut() = offered;
-        }
-        let shown = self.section_choices.borrow().is_some();
-        if self.section.is_visible() != shown {
-            if !shown && within(&self.section) {
-                self.focus_field("project");
-            }
-            self.section_label.set_visible(shown);
-            self.section.set_visible(shown);
         }
     }
 
@@ -636,7 +657,7 @@ impl Detail {
             }
             return;
         }
-        // Made again: focus on one that goes moves to the first that comes, else the title.
+        // Made again: focus on one that goes moves to the first that comes, else the first field.
         let had_focus = shown.iter().any(|(button, _)| within(button));
         while let Some(child) = self.buttons.first_child() {
             self.buttons.remove(&child);
@@ -659,7 +680,7 @@ impl Detail {
             })
             .collect();
         if had_focus && !shown.first().is_some_and(|(button, _)| button.grab_focus()) {
-            self.title.grab_focus();
+            self.first().grab_focus();
         }
     }
 

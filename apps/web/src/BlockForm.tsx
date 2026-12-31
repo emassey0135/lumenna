@@ -144,9 +144,10 @@ function Form(props: { form: BlockFormView; refusals: number }) {
   const wide = form.secondColumn !== undefined && form.secondColumn !== null;
 
   return (
-    <Dialog className={wide ? "react-aria-Dialog wide" : "react-aria-Dialog"}>
+    <Dialog className={wide ? "react-aria-Dialog wide" : "react-aria-Dialog"} aria-describedby={form.comesFrom ? "comes-from" : undefined}>
       <Heading slot="title">{form.heading}</Heading>
       <form onSubmit={save}>
+        {form.comesFrom && <p id="comes-from">{form.comesFrom}</p>}
         <div className={wide ? "columns" : undefined}>
           {columns.map((column, index) => (
             <div key={index}>{column.map((field) => control(field, field === form.fields[0]))}</div>
