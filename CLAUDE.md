@@ -220,8 +220,8 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders }`; a shell
-  that never says can do all but the last four): one that saves and picks no files (a watch) lists no exports,
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws }`; a shell
+  that never says can do all but the last five): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
   Claude Desktop. **About is the last page where a device has no About of its own**
@@ -404,6 +404,16 @@ crosses the FFI.
   `next-day`, `go-to-now` and `go-to-day` there and takes their names from `ViewModel::commands` and
   `screen_actions` ("Next Month"); `show-week`, `show-month`, `show-quarter` and `show-year` choose
   which, from any place. Which it opens on, and whether weeks are numbered, are settings.
+- **What a day, a week, a month, a quarter or a year looks like is the core's** (`records::drawing`,
+  `ViewModel::drawing` where the shell `draws`): every block, day and line of now as shares of the space,
+  each box's `key` the row it stands for, the one in hand `held`. A shell puts it beside or over the list
+  and decides nothing: a click is `Focus(key)`, a double click `KeyOn(Row(key), "open")`, a right-click the
+  row's menu, a block dragged is drawn as `dragged(box, grip, by, twelve_hour)` says and moved as it is let
+  go of by `MoveBlock { block, start, minutes }`, which is the block form's own change and asks which days
+  as the form does. A finger drags only the block in hand, or it could not scroll. It is a second way to
+  see the list, **always hidden from a screen reader** and out of the tab order; where a screen is
+  explored by touch, a shell leaves it out while a screen reader runs, unless `over_touch_reader`
+  (the `drawing` setting's Always). It is scrolled to `open_at` as `shows` changes and never otherwise.
 - **Templates are managed from New from Template's own pick** (`records::templates`,
   `core::template`), whose last choice goes on to renaming or deleting one: they have no place in the
   sidebar. Save as Template is a row's action beside Duplicate and keeps what Duplicate copies

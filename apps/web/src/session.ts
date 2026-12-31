@@ -238,6 +238,9 @@ export function returnToList(): void {
   void landOn(mainTree, screen?.focus ?? undefined, free);
 }
 
+/** Puts focus on the main list's row in hand, for a click on what stands for it elsewhere. */
+export const focusList = (): void => void landOn(mainTree, screen?.focus ?? undefined);
+
 /** Each list beside the main one: its row in hand, the element it lives in, and its row by key
  * (with nothing in hand, what focus goes to instead: a reminder list's Add Reminder). */
 function sides(s: Screen): [Side, HeldView, HTMLElement | null, (key: string | undefined) => HTMLElement | null][] {

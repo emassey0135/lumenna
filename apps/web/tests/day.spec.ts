@@ -413,3 +413,60 @@ test("a braille display is given each row short: states, lengths and kinds", asy
   await expect(block).toHaveAttribute("aria-braillelabel", /Evening, 1:00, wrk/);
   await axe(page);
 });
+
+test("the day is drawn beside its list, hidden from a screen reader, and a block dragged there is moved", async ({ page }) => {
+  await open(page);
+  await place(page, /^Today/);
+  await page.getByRole("button", { name: "Next day" }).click();
+  await addBlock(page, "Write", "9am");
+  const main = page.getByRole("main");
+  const row = main.getByRole("row", { name: /Write/ });
+  await expect(row).toContainText(/9:00.AM to 10:00.AM/);
+  await main.getByRole("row").first().focus();
+  // Out of the accessibility tree, so found by its class.
+  const drawing = main.locator(".timeline");
+  await expect(drawing).toHaveAttribute("aria-hidden", "true");
+  const block = drawing.locator(".block");
+  await block.click();
+  await expect(row).toBeFocused();
+  await expect(block).toHaveClass(/held/);
+  // Down by an hour and a half of its day, and let go of; the list says so.
+  const day = (await drawing.locator(".space").boundingBox())!;
+  const from = (await block.boundingBox())!;
+  const drag = async (y: number, by: number) => {
+    await page.mouse.move(from.x + 30, y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 30, y + by / 2);
+    await page.mouse.move(from.x + 30, y + by);
+  };
+  await drag(from.y + 6, (day.height * 1.5) / 24);
+  await expect(block).toContainText("10:30 AM to 11:30 AM");
+  await page.keyboard.press("Escape");
+  await expect(block).toContainText("9:00 AM to 10:00 AM");
+  await page.mouse.up();
+  await expect(row).toContainText(/9:00.AM to 10:00.AM/);
+  await drag(from.y + 6, (day.height * 1.5) / 24);
+  await page.mouse.up();
+  await expect(row).toContainText(/10:30.AM to 11:30.AM/);
+  // Its end, for another length.
+  const now = (await block.boundingBox())!;
+  await drag(now.y + now.height - 3, day.height / 48);
+  await page.mouse.up();
+  await expect(row).toContainText(/10:30.AM to 12:00.PM/);
+  // A double click opens it, as Enter does.
+  await block.dblclick();
+  await expect(page.getByRole("dialog", { name: /Write/ })).toBeVisible();
+});
+
+test("a month is drawn as a grid whose days stand for the list's", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+Digit9");
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Month", exact: true }).click();
+  await page.keyboard.press("Alt+Shift+PageDown");
+  const cells = main.locator(".timeline .cell");
+  await cells.nth(14).click();
+  await expect(main.getByRole("row").nth(14)).toBeFocused();
+  await cells.nth(14).dblclick();
+  await expect(main.getByRole("button", { name: "Next day" })).toBeVisible();
+});

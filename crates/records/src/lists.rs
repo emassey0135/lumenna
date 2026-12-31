@@ -361,49 +361,29 @@ pub const UPCOMING_DAYS: i16 = 7;
 ///
 /// Never; a `Result` as every listing is.
 pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
-    use lumenna_core::model::Task;
     let today = now.date();
     let cx = Context::new(snapshot, now);
-    let facts = cx.facts();
-    let open: Vec<&Task> = snapshot.tasks.values().filter(|t| !t.is_deleted() && !facts.is_completed(t)).collect();
     let mut rows: Vec<Row> = Vec::new();
     // Each block's end, by its row's place, set once the rows are numbered.
     let mut ends: Vec<(usize, String)> = Vec::new();
-    // What is left out of the days, said once however many it is left out of.
-    let mut notices: Vec<String> = Vec::new();
-    for offset in 0..UPCOMING_DAYS {
-        let Some(day) = today.checked_add(jiff::Span::new().days(offset)).ok() else { break };
-        let plan = crate::plan::plan(snapshot, day, now)?;
-        for notice in plan.notices {
-            if !notices.contains(&notice) {
-                notices.push(notice);
-            }
-        }
-        let mut tasks: Vec<&Task> = open.iter().copied().filter(|t| lumenna_core::when::falls_on(t, day)).collect();
-        // A time due that day first, in time order; then the rest most urgent first.
-        let urgency = |t: &Task| lumenna_core::urgency::urgency(snapshot, facts, t, now, &snapshot.settings.urgency).score;
-        let timed = |t: &Task| t.due.as_ref().filter(|due| due.date == day).and_then(|due| due.time);
-        tasks.sort_by(|a, b| match (timed(a), timed(b)) {
-            (Some(x), Some(y)) => x.cmp(&y),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => urgency(b).total_cmp(&urgency(a)).then(a.id.cmp(&b.id)),
-        });
-        let under = plan.blocks.len() + tasks.len();
-        let said = crate::period::held_words(lumenna_core::period::Held { blocks: to_u32(plan.blocks.len()), tasks: to_u32(tasks.len()) });
+    let days = today..=today.saturating_add(jiff::Span::new().days(UPCOMING_DAYS - 1));
+    let (agenda, notices) = crate::agenda::agenda(snapshot, &days, now);
+    for (offset, crate::agenda::AgendaDay { date: day, blocks, tasks }) in agenda.into_iter().enumerate() {
+        let under = blocks.len() + tasks.len();
+        let said = crate::period::held_words(lumenna_core::period::Held { blocks: to_u32(blocks.len()), tasks: to_u32(tasks.len()) });
         rows.push(Row {
             expanded: (under > 0).then_some(true),
             value: Some(said),
             ..Row::new(
                 RowId::Day(day),
                 Role::Group,
-                usize::try_from(offset).unwrap_or(0),
+                offset,
                 u32::try_from(UPCOMING_DAYS).unwrap_or(0),
                 crate::words::capitalised(&lumenna_core::time::day_words(day, today)),
             )
         });
         let count = to_u32(under);
-        for (index, block) in plan.blocks.iter().enumerate() {
+        for (index, block) in blocks.iter().enumerate() {
             // Named by the day its series has it on, which another zone's clock can put beside this one.
             let Some((Ok(series), Ok(date))) = block.id.split_once('@').map(|(series, date)| (series.parse(), date.parse())) else { continue };
             if let Some(end) = &block.end {
@@ -419,7 +399,7 @@ pub fn upcoming(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Rows> {
             });
         }
         for (index, task) in tasks.iter().enumerate() {
-            rows.push(lumenna_core::row::task_row(&cx, task, 1, to_u32(plan.blocks.len() + index) + 1, count, None));
+            rows.push(lumenna_core::row::task_row(&cx, task, 1, to_u32(blocks.len() + index) + 1, count, None));
         }
     }
     let days = rows.iter().filter(|row| row.role == Role::Group).count();

@@ -1185,6 +1185,7 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
             .unwrap_or(defaults.week_start),
         week_numbers: r.bool("week_numbers").unwrap_or(defaults.week_numbers),
         period: r.string("period").and_then(|word| lumenna_core::period::Period::read(&word)).unwrap_or(defaults.period),
+        drawing: r.string("drawing").and_then(|word| lumenna_core::model::Drawn::read(&word)).unwrap_or(defaults.drawing),
         task_order: match r.string("task_order").as_deref() {
             Some("added") => lumenna_core::filter::Sort::Added,
             _ => lumenna_core::filter::Sort::Urgency,
@@ -1250,6 +1251,7 @@ pub(crate) fn write_settings<T: Transactable>(
     )?;
     w.set_bool("week_numbers", before.map(|b| b.week_numbers), now.week_numbers)?;
     w.set_string("period", before.map(|b| b.period.as_str()), now.period.as_str())?;
+    w.set_string("drawing", before.map(|b| b.drawing.as_str()), now.drawing.as_str())?;
     let weights = |c: &Coefficients| {
         [
             ("due", c.due),

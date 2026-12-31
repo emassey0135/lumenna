@@ -207,6 +207,7 @@ impl Read {
 pub(crate) struct Worked {
     listing: Mutex<Option<ListingRead>>,
     plan: Mutex<Option<(Read, Arc<lumenna_records::types::Plan>)>>,
+    drawing: Mutex<Option<(Read, lumenna_records::drawing::Drawing)>>,
 }
 
 type ListingRead = (Read, Result<Arc<lumenna_records::Rows>, lumenna_records::LumennaError>);
@@ -319,6 +320,45 @@ impl Screen {
         let plan = Arc::new(lumenna_records::plan::plan(&store.snapshot, self.day_shown()?, &store.now).ok()?);
         *cached = Some((Read { store: store.clone(), place: Place::Today, query: date }, Arc::clone(&plan)));
         Some(plan)
+    }
+
+    /// What is shown, drawn, for a shell that draws it: worked out once for each store that arrives,
+    /// the row in hand marked as it is now.
+    pub(crate) fn drawing(&self) -> Option<lumenna_records::drawing::Drawing> {
+        use lumenna_records::drawing;
+        let store = self.store.as_ref()?;
+        let snapshot = &store.snapshot;
+        if !self.abilities.draws || self.home || snapshot.settings.drawing == lumenna_core::model::Drawn::Never {
+            return None;
+        }
+        let place = self.place();
+        let style = self.style.unwrap_or(crate::proposal::default_style());
+        let query = match place {
+            Place::Today => format!("{} {style:?}", self.day_shown()?),
+            Place::Weeks => format!("{:?} {} {style:?}", self.period(), self.period_day()?),
+            _ => return None,
+        };
+        let mut cached = self.worked.drawing.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = cached.as_ref().filter(|(read, _)| read.is(store, &place, &query)).map(|(_, drawing)| drawing.clone());
+        let mut drawing = match kept {
+            Some(drawing) => drawing,
+            None => {
+                let drawing = match place {
+                    Place::Today => drawing::day(snapshot, &*self.plan()?, &store.now, style),
+                    _ => drawing::period(snapshot, self.period(), self.period_day()?, &*self.listing()?.ok()?, &store.now, style),
+                };
+                *cached = Some((Read { store: store.clone(), place, query }, drawing.clone()));
+                drawing
+            }
+        };
+        drop(cached);
+        if let Some(focus) = &self.focus {
+            // A sitting in hand is marked by its block.
+            let sitting = focus.starts_with("sitting:").then(|| self.day_view()).flatten();
+            let block = sitting.and_then(|day| Some(format!("block:{}", day.items.into_iter().find(|item| item.key == *focus)?.block?.id)));
+            drawing.hold(block.as_ref().unwrap_or(focus));
+        }
+        Some(drawing)
     }
 
     /// The day shown, as rows.

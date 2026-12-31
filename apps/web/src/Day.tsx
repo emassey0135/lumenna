@@ -27,6 +27,7 @@ import { EmojiMark } from "./Emoji";
 import { SwatchMark } from "./Swatch";
 import { brailleOnRow } from "./braille";
 import { ScreenActions } from "./ScreenActions";
+import { Timeline } from "./Timeline";
 import { groupTitle, words } from "./words";
 
 /** Each kind of row's class, for the styles: the kind crosses as a number. */
@@ -80,6 +81,7 @@ export function Day(props: { screen: Screen }) {
         />
         <RowMenu actions={inHand?.offered ?? []} onAction={(action) => inHand && act(actOn(rowShown(inHand.key), action))} isOpen={rows.menu} onOpenChange={rows.setMenu} />
       </Toolbar>
+      <div className="beside">
       <div {...rows.around}>
         <Tree
           ref={tree}
@@ -112,6 +114,8 @@ export function Day(props: { screen: Screen }) {
             );
           }}
         </Tree>
+      </div>
+        <Timeline drawing={props.screen.drawing} onMenu={rows.openMenu} />
       </div>
     </>
   );

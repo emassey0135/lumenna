@@ -403,12 +403,38 @@ impl Lumenna {
                     (Some(date), Some(today)) => lumenna_records::words::capitalised(&lumenna_core::time::day_words(date, today)),
                     _ => String::new(),
                 };
-                model.open = Some(Open::new(crate::asking::Purpose::EditWhich(block, day)));
+                model.open = Some(Open::new(crate::asking::Purpose::EditWhich(block, day, None)));
                 render()
             }
             Some(block) => self.series_form(&block.series, model),
             None => self.series_form(&action.target, model),
         }
+    }
+
+    /// A block dragged to `start`, for `minutes`: saved as its form saves, but for the form.
+    pub(crate) fn move_block(&self, block: &str, start: u32, minutes: u32, model: &mut Screen) -> Command<Effect, Event> {
+        let Some(store) = &model.store else { return Command::done() };
+        let day = block.split_once('@').and_then(|(_, date)| date.parse().ok());
+        let found = day
+            .and_then(|day| lumenna_records::plan::plan(&store.snapshot, day, &store.now).ok())
+            .and_then(|plan| plan.blocks.into_iter().find(|shown| shown.id == block));
+        let Some(block) = found else { return crate::refused(lumenna_records::no_longer_here()) };
+        let at = lumenna_core::time::clock_of_minutes(i64::from(start), false);
+        let edit = lumenna_records::types::BlockEdit {
+            at: (block.start.as_deref() != Some(at.as_str())).then_some(at),
+            minutes: (block.duration_mins != minutes).then_some(minutes),
+            ..Default::default()
+        };
+        // Let go of where it was.
+        if edit == lumenna_records::types::BlockEdit::default() {
+            return render();
+        }
+        if !block.repeats {
+            return crate::write(model, HostRequest::EditBlock { series: block.series, edit, scope: lumenna_records::types::BlockScope::Series }, For::Block).1;
+        }
+        let said = day.map(|day| lumenna_records::words::capitalised(&lumenna_core::time::day_words(day, store.now.date()))).unwrap_or_default();
+        model.open = Some(Open::new(crate::asking::Purpose::EditWhich(block, said, Some(Box::new(edit)))));
+        render()
     }
 
     /// The form for every occurrence of the series `id`, from the series as it is.

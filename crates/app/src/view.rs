@@ -2,6 +2,7 @@
 
 use lumenna_records::reminders::ReminderList;
 use lumenna_records::Syntax;
+use lumenna_records::drawing::Drawing;
 use lumenna_records::Offered;
 use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
@@ -117,6 +118,10 @@ pub struct ViewModel {
     /// Home, while it is shown (`Event::Home`): only a shell that shows one asks for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<crate::HomeView>,
+    /// The day, or the week, month, quarter or year, drawn to go beside its list, for a shell that draws
+    /// one (`Abilities::draws`): none elsewhere, nor where the person has it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<Drawing>,
 }
 
 /// A list of tasks as shown.
@@ -436,6 +441,7 @@ fn shown(model: &Screen) -> ViewModel {
         commands: commands(&model.acted_on().unwrap_or_default()),
         screen_actions: Vec::new(),
         home: None,
+        drawing: model.drawing(),
     }
 }
 

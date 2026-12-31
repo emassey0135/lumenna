@@ -54,6 +54,7 @@ impl Lumenna {
             ("week-start", format!("{:?}", settings.week_start).to_lowercase()),
             ("week-numbers", settings.week_numbers.to_string()),
             ("period", settings.period.as_str().to_owned()),
+            ("drawing", settings.drawing.as_str().to_owned()),
             ("default-task-reminders", phrases(&settings.default_task_reminders)),
             ("default-block-reminders", phrases(&settings.default_block_reminders)),
             (
@@ -131,6 +132,9 @@ impl Lumenna {
                 "week-numbers" => after.week_numbers = resolve::yes_or_no(value)?,
                 "period" => {
                     after.period = lumenna_core::period::Period::read(value).ok_or_else(|| LumennaError::new("a week, month, quarter or year is shown"))?;
+                }
+                "drawing" => {
+                    after.drawing = lumenna_core::model::Drawn::read(value).ok_or_else(|| LumennaError::new("days and weeks are drawn automatic, always or never"))?;
                 }
                 "default-task-reminders" => after.default_task_reminders = triggers(value, false)?,
                 "default-block-reminders" => after.default_block_reminders = triggers(value, true)?,
@@ -558,6 +562,12 @@ fn described(key: &str, value: String) -> Setting {
             K::Choice,
             options(&[("week", "Week"), ("month", "Month"), ("quarter", "Quarter"), ("year", "Year")]),
             "",
+        ),
+        "drawing" => (
+            "Days and weeks drawn to scale",
+            K::Choice,
+            options(&[("automatic", "Automatic"), ("always", "Always"), ("never", "Never")]),
+            "Beside their lists. Automatic leaves the drawing out of a screen explored by touch with a screen reader, which reads the list and would find nothing in it.",
         ),
         "backup-every" => (
             "Automatic backups",

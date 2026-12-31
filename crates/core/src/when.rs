@@ -52,9 +52,12 @@ pub fn past_deadline(task: &Task, day: Date) -> bool {
 /// then.
 #[must_use]
 pub fn falls_on(task: &Task, day: Date) -> bool {
-    task.due.as_ref().is_some_and(|due| due.date == day)
-        || task.start.and_then(Start::date) == Some(day)
-        || task.deadline == Some(day)
+    days_of(task).any(|on| on == day)
+}
+
+/// The days `task` falls on ([`falls_on`]), one it is due and starts on twice.
+pub fn days_of(task: &Task) -> impl Iterator<Item = Date> {
+    [task.due.as_ref().map(|due| due.date), task.start.and_then(Start::date), task.deadline].into_iter().flatten()
 }
 
 /// `after` as an edit leaves it: a task given a date (a start, a due date or a deadline it did not

@@ -155,11 +155,15 @@ pub struct Abilities {
     /// Whether it hands over what Apple's Reminders holds.
     #[serde(default)]
     pub reminders: bool,
+    /// Whether it draws a day, a week or a month beside its list (`ViewModel::drawing`): not a braille
+    /// device, nor a client of text.
+    #[serde(default)]
+    pub draws: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false }
     }
 }
 

@@ -577,3 +577,225 @@ ul.changes li {
   display: block;
   font-size: 0.9em;
 }
+
+/* The list, and what the core drew of it beside it where there is room, or over it. */
+main {
+  container-type: inline-size;
+}
+
+.beside {
+  display: grid;
+  gap: var(--gap);
+}
+
+.timeline {
+  order: -1;
+  height: min(45vh, 32rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  border: 1px solid var(--line);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  cursor: default;
+  user-select: none;
+}
+
+.timeline:has(> .head) {
+  grid-template-rows: auto 1fr;
+}
+
+@container (min-width: 34rem) {
+  .beside:has(.timeline:not(.wide)) {
+    grid-template-columns: minmax(15rem, 1fr) minmax(15rem, 1fr);
+    align-items: start;
+  }
+  .timeline:not(.wide) {
+    order: 0;
+    height: 75vh;
+  }
+}
+
+@container (min-width: 64rem) {
+  .beside:has(.timeline.wide) {
+    grid-template-columns: minmax(18rem, 1fr) minmax(0, 2fr);
+    align-items: start;
+  }
+  .timeline.wide {
+    order: 0;
+    height: 75vh;
+  }
+}
+
+/* Its columns' titles, and what has no time of day, stay as it scrolls. */
+.timeline > .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: Canvas;
+  border-bottom: 1px solid var(--line);
+}
+
+.timeline .titles {
+  display: flex;
+}
+
+.timeline .column {
+  padding: 0.2em;
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.timeline .column.today {
+  font-weight: bold;
+}
+
+.timeline .banner,
+.timeline .space {
+  position: relative;
+}
+
+.timeline > .margin:not(.head) {
+  position: relative;
+  color: var(--quiet);
+}
+
+/* Each mark's title is there twice: once with no height, for the margin's width. */
+.timeline > .margin > div {
+  height: 0;
+  padding-inline: 0.4em;
+  visibility: hidden;
+}
+
+.timeline .mark {
+  position: absolute;
+  inset-inline-end: 0.4em;
+  visibility: visible;
+}
+
+.timeline .mark.across {
+  translate: 0 -50%;
+}
+
+.timeline .hour,
+.timeline .edge,
+.timeline .now-line,
+.timeline .banner > *,
+.timeline .space > * {
+  position: absolute;
+}
+
+.timeline .hour {
+  inset-inline: 0;
+  border-top: 1px solid var(--line);
+}
+
+.timeline .edge {
+  inset-block: 0;
+  border-inline-start: 1px solid var(--line);
+}
+
+.timeline .now-line {
+  border-top: 2px solid light-dark(#c00, #f66);
+  pointer-events: none;
+}
+
+.timeline .block,
+.timeline .travel {
+  --mark: var(--colour, var(--edge));
+}
+
+.timeline .block {
+  overflow: hidden;
+  padding: 0 0.3em;
+  border: 1px solid Canvas;
+  border-inline-start: 0.3em solid var(--mark);
+  border-radius: 0.25em;
+  background: color-mix(in srgb, var(--mark) 20%, Canvas);
+  color: CanvasText;
+}
+
+.timeline .travel {
+  border-inline-start: 0.15em dashed var(--mark);
+}
+
+.timeline .task {
+  overflow: hidden;
+  padding: 0 0.3em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.timeline .banner .block {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.timeline .cell {
+  overflow: hidden;
+  padding: 0.1em 0.3em;
+  border: 1px solid var(--line);
+}
+
+.timeline .cell > div {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.timeline .what,
+.timeline .today > .what {
+  font-weight: 600;
+}
+
+.timeline .cell.today {
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+.timeline .faded {
+  color: var(--quiet);
+}
+
+.timeline .faded.block {
+  background: color-mix(in srgb, var(--mark) 8%, Canvas);
+}
+
+.timeline .held {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.timeline .moves {
+  cursor: grab;
+}
+
+/* A finger scrolls over every block but the one in hand, which it drags. */
+.timeline .moves.held {
+  touch-action: none;
+}
+
+.timeline .dragged {
+  z-index: 1;
+  cursor: grabbing;
+  box-shadow: 0 2px 8px color-mix(in srgb, CanvasText 40%, transparent);
+}
+
+.timeline .end {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: min(0.5em, 33%);
+  cursor: ns-resize;
+}
+
+@media (forced-colors: active) {
+  .timeline .block {
+    border-color: CanvasText;
+  }
+  .timeline .now-line {
+    border-top-color: Highlight;
+  }
+}

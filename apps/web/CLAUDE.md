@@ -146,6 +146,12 @@ pairing with `lum`.
   `captureLink` makes one. Any page can open these addresses with nothing asked, so an `add` without
   the token only opens quick add here (`lumenna_records::links`). A calendar file opened with the
   installed app (`file_handlers`) comes through the browser's `launchQueue` (`openFiles`).
+- **The drawing** (`Timeline.tsx`, `ViewModel::drawing`) is beside the list where the pane is wide enough
+  and over it where it is not (a container query on `main`), its places all percentages the core gave. It
+  is `aria-hidden` with `tabIndex={-1}`, or Chrome makes what scrolls a Tab stop, and a press on it takes no
+  focus: the row in hand gets it (`focusList`). A browser cannot say whether a screen reader is
+  exploring by touch, so it is drawn there too, and Settings' Never is the way out. Its tests find it by its
+  class, being out of the accessibility tree.
 - **No widgets**: no browser offers a widget a web app could fill worth targeting, so the glance
   (`records::glance`) has no client here; the installed app's badge counts what is due.
 - **Installed, it is a PWA** (`manifest.json`, served as `/manifest.webmanifest`, its name and description the workspace's

@@ -325,6 +325,16 @@ pub enum Event {
         #[serde(with = "serde_bytes")]
         bytes: Vec<u8>,
     },
+    /// A block dragged in the drawing was let go of: when it starts now, in minutes from its day's
+    /// midnight, and how long it lasts.
+    MoveBlock {
+        /// The block, `<series>@<date>`.
+        block: String,
+        /// When it starts.
+        start: u32,
+        /// How long it lasts.
+        minutes: u32,
+    },
     /// Undo the last change.
     Undo,
     /// Redo what was undone.
@@ -999,6 +1009,7 @@ impl Lumenna {
                 model.adding = Some(number);
                 sent
             }
+            Event::MoveBlock { block, start, minutes } => self.move_block(&block, start, minutes, model),
             Event::Undo => write(model, HostRequest::Undo, For::Nothing).1,
             Event::Redo => write(model, HostRequest::Redo, For::Nothing).1,
             Event::Wrote(number, HostAnswer::Wrote(result, store)) => self.wrote(number, *result, store, model),

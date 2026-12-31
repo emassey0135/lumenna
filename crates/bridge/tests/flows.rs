@@ -3967,6 +3967,50 @@ fn weeks_are_numbered_where_the_person_has_them_numbered_and_open_on_what_they_c
 }
 
 #[test]
+fn the_day_and_the_weeks_are_drawn_for_a_shell_that_draws_and_a_block_dragged_there_is_moved_as_its_form_moves_it() {
+    use lumenna_records::drawing::{BoxLook, Grip, dragged};
+    let mut app = App::new();
+    block(&mut app, "Write", "09:00", "2031-06-16", None);
+    block(&mut app, "Standup", "11:00", "2031-06-16", Some("every weekday"));
+    app.send(Event::Key("go-to-day".to_owned()));
+    app.send(Event::Answer(Answer::Text { text: "2031-06-16".to_owned() }));
+    assert_eq!(app.view().drawing, None, "only for a shell that draws");
+    app.send(Event::Abilities(lumenna_app::Abilities { draws: true, ..Default::default() }));
+    let drawn = |app: &App, title: &str| app.view().drawing.unwrap().boxes.into_iter().find(|b| b.title == title).unwrap();
+    let write = drawn(&app, "Write");
+    app.send(Event::Focus(write.key.clone()));
+    assert!(drawn(&app, "Write").held && !drawn(&app, "Standup").held, "the row in hand is marked");
+    // An hour and a half later, and let go of.
+    let drop = |drawn: &lumenna_records::drawing::DrawnBox| Event::MoveBlock { block: drawn.block.clone().unwrap(), start: drawn.start, minutes: drawn.minutes };
+    app.send(drop(&dragged(&write, Grip::Whole, 90.0 / 1440.0, false)));
+    assert_eq!(drawn(&app, "Write").detail, "10:30 to 11:30");
+    assert_eq!(app.view().focus, Some(write.key.clone()), "still in hand");
+    let left = app.send(drop(&drawn(&app, "Write")));
+    assert_eq!(said(&left), Vec::<String>::new(), "let go of where it was, nothing changes");
+    app.send(Event::Undo);
+    assert_eq!(drawn(&app, "Write").detail, "09:00 to 10:00");
+    // One that repeats asks for which days.
+    let longer = dragged(&drawn(&app, "Standup"), Grip::End, 30.0 / 1440.0, false);
+    app.send(drop(&longer));
+    assert!(matches!(app.view().asking.unwrap().question, Question::Choose { .. }));
+    app.send(Event::Answer(Answer::Picked { id: "day".to_owned(), length: None }));
+    assert_eq!((app.view().asking, drawn(&app, "Standup").minutes), (None, longer.minutes));
+    // The week has it too, and its next day as it was.
+    app.send(Event::Key("show-week".to_owned()));
+    let week = app.view().drawing.unwrap();
+    assert_eq!(week.columns.len(), 7);
+    let standups: Vec<u32> = week.boxes.iter().filter(|b| b.title == "Standup").map(|b| b.minutes).collect();
+    assert_eq!(standups, [longer.minutes, 60, 60, 60, 60]);
+    assert!(week.boxes.iter().all(|b| b.look != BoxLook::Free));
+    app.send(Event::Home);
+    assert_eq!(app.view().drawing, None);
+    app.send(Event::Open(Place::Today));
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().set_setting("drawing", "never").unwrap();
+    app.session.tick();
+    assert_eq!(app.view().drawing, None, "nor where the person has it off");
+}
+
+#[test]
 fn enter_on_a_day_of_upcoming_shows_that_day_and_on_a_block_puts_it_in_hand_there() {
     let mut app = App::new();
     block(&mut app, "Deep work", "09:00", "tomorrow", None);

@@ -20,6 +20,7 @@ use boltffi::export;
 use lumenna_host::Lumenna;
 use lumenna_records::LumennaError;
 use lumenna_app::words::ShellWords;
+use lumenna_records::drawing::{DrawnBox, Grip};
 // Imported, not named by their paths, for BoltFFI as above.
 
 mod app;
@@ -41,6 +42,14 @@ async fn open_store(name: &str) -> Result<Lumenna, LumennaError> {
     Lumenna::open_at(Path::new(&format!("/{name}")))
 }
 
+
+/// `drawn` with `grip` dragged down by the share `by` of the drawing's height: what to draw as it is
+/// dragged, and what `ShellEvent::MoveBlock` sends once it is let go of. `twelve_hour` is the
+/// drawing's.
+#[export]
+pub fn dragged(drawn: DrawnBox, grip: Grip, by: f32, twelve_hour: bool) -> DrawnBox {
+    lumenna_records::drawing::dragged(&drawn, grip, by, twelve_hour)
+}
 
 /// The link that opens quick add on what another app shared, its `title`, `text` and web `address`
 /// (`lumenna_records::links`), empty for what the platform gave none of.

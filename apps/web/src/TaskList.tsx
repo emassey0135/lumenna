@@ -28,6 +28,7 @@ import { EmojiMark } from "./Emoji";
 import { SwatchMark } from "./Swatch";
 import { brailleOnRow } from "./braille";
 import { ScreenActions } from "./ScreenActions";
+import { Timeline } from "./Timeline";
 import { words } from "./words";
 
 export function TaskList(props: { screen: Screen }) {
@@ -107,6 +108,7 @@ export function TaskList(props: { screen: Screen }) {
       <p className="quiet" id="readback">
         {list?.refusal ?? (items.length > 0 ? list?.readback : "")}
       </p>
+      <div className="beside">
       <div {...rows.around}>
         <Tree
           ref={tree}
@@ -170,6 +172,8 @@ export function TaskList(props: { screen: Screen }) {
             );
           }}
         </Tree>
+      </div>
+        <Timeline drawing={screen.drawing} onMenu={rows.openMenu} />
       </div>
     </>
   );

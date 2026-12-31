@@ -13,6 +13,7 @@ boltffi::scaffolding!();
 
 pub mod accounts;
 pub mod actions;
+pub mod agenda;
 pub mod assistant;
 pub mod automation;
 pub mod background;
@@ -25,6 +26,7 @@ pub mod colours;
 pub mod controls;
 pub mod custom;
 pub mod day;
+pub mod drawing;
 pub mod dayplan;
 pub mod energy;
 pub mod error;

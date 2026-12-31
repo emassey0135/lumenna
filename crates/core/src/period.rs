@@ -11,7 +11,6 @@ use jiff::civil::{Date, Weekday};
 use jiff::{Span, ZonedDateTime};
 
 use crate::id::SeriesId;
-use crate::model::{Start, Task};
 use crate::report::week_of;
 use crate::snapshot::Snapshot;
 
@@ -191,21 +190,16 @@ pub fn held(snapshot: &Snapshot, rows: &[RangeInclusive<Date>], whole: &RangeInc
     let facts = snapshot.facts();
     for task in snapshot.tasks.values().filter(|task| !task.is_deleted()) {
         in_rows.clear();
-        in_rows.extend(falls_on(task).flat_map(|day| within(day, day)));
+        in_rows.extend(crate::when::days_of(task).flat_map(|day| within(day, day)));
         if in_rows.is_empty() || facts.is_completed(task) {
             continue;
         }
         for row in &in_rows {
             each[*row].tasks += 1;
         }
-        together.tasks += u32::from(falls_on(task).any(|day| whole.contains(&day)));
+        together.tasks += u32::from(crate::when::days_of(task).any(|day| whole.contains(&day)));
     }
     (each, together, spans.unreadable)
-}
-
-/// The days `task` falls on: what [`crate::when::falls_on`] asks one at a time.
-fn falls_on(task: &Task) -> impl Iterator<Item = Date> {
-    [task.due.as_ref().map(|due| due.date), task.start.and_then(Start::date), task.deadline].into_iter().flatten()
 }
 
 #[cfg(test)]

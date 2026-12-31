@@ -39,7 +39,76 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
     let zone = now.time_zone();
     let held = snapshot.spans(&(day..=day), zone);
     let spans = held.held(day, now);
+    let blocks = blocks_of(snapshot, day, &spans, now);
 
+    let overdue = (day == now.date()).then(|| {
+        let facts = snapshot.facts();
+        snapshot
+            .tasks
+            .values()
+            .filter(|t| !t.is_deleted())
+            .filter(|t| facts.notable_states_of(t, now).contains(&lumenna_core::State::Overdue))
+            .count()
+    });
+    let window = snapshot.settings.day_window;
+    let timeline = timeline(
+        // Those with no time of day are before everything that has one.
+        &spans.iter().map(|span| if span.occurrence.days.is_some() { i64::MIN } else { span.minutes(day, zone).0 }).collect::<Vec<_>>(),
+        &held.free(day, minutes_of(window.0), minutes_of(window.1), FREE_THRESHOLD_MINS),
+        // Inside a block, that block is where now is, and says so in its `when`.
+        (day == now.date() && !spans.iter().any(|span| span.occurrence.days.is_none() && span.holds(now.timestamp()))).then(|| now.time()),
+    );
+    let mut cancelled: Vec<CancelledBlock> = snapshot
+        .exceptions
+        .values()
+        .filter(|e| e.action == ExceptionAction::Cancelled)
+        .filter_map(|e| snapshot.series.get(&e.series_id).map(|series| (series, e.original_date)))
+        .filter(|(series, _)| series.deleted_at.is_none())
+        .filter_map(|(series, date)| {
+            let block = series.reference(date);
+            let starts = snapshot.block_starts(block, zone)?;
+            let all_day = series.days.is_some();
+            let is_on = if all_day { snapshot.block_days(block)?.contains(&day) } else { starts.date() == day };
+            is_on.then(|| CancelledBlock {
+                series: series.id.to_string(),
+                date: date.to_string(),
+                title: series.title.clone(),
+                start: (!all_day).then(|| time_text(starts.time())),
+                details: vec!["cancelled for this day".to_owned()],
+                actions: Vec::new(),
+            })
+        })
+        .collect();
+    cancelled.sort_by(|a, b| (&a.start, &a.title).cmp(&(&b.start, &b.title)));
+    let energy = lumenna_core::energy::checked_in(&snapshot.settings, day);
+    let mut plan = Plan {
+        // The day in words: a screen reader reads "2026-10-26" as numbers.
+        announcement: format!(
+            "{}, {}",
+            crate::words::capitalised(&lumenna_core::time::day_words(day, now.date())),
+            count_line(blocks.len(), "block")
+        ),
+        notices: held.unreadable.iter().map(|series| left_out_words(snapshot, *series)).collect(),
+        date: day.to_string(),
+        count: to_u32(blocks.len()),
+        summary: summary(&blocks, overdue, energy),
+        summary_braille: summary_braille(&blocks, overdue),
+        timeline,
+        blocks,
+        cancelled,
+        actions: Vec::new(),
+        energy: energy.map(|e| e.as_str().to_owned()),
+    };
+    let carries = crate::day::carries(snapshot, &plan, now);
+    let what_now = what_now_offered(snapshot, now);
+    crate::actions::fill_plan(snapshot, &mut plan, &carries, what_now);
+    Ok(plan)
+}
+
+/// `spans`, what [`lumenna_core::lived::Spans::held`] has in `day` as it stands at `now`, each as a
+/// plan holds it with what is assigned to it, but for what can be done to it.
+pub(crate) fn blocks_of(snapshot: &Snapshot, day: jiff::civil::Date, spans: &[lumenna_core::lived::Span], now: &ZonedDateTime) -> Vec<PlanBlock> {
+    let zone = now.time_zone();
     let mut assignment_row = 0;
     let mut blocks = Vec::new();
     for (index, span) in spans.iter().enumerate() {
@@ -129,68 +198,7 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
         blocks.push(block);
     }
 
-    let overdue = (day == now.date()).then(|| {
-        let facts = snapshot.facts();
-        snapshot
-            .tasks
-            .values()
-            .filter(|t| !t.is_deleted())
-            .filter(|t| facts.notable_states_of(t, now).contains(&lumenna_core::State::Overdue))
-            .count()
-    });
-    let window = snapshot.settings.day_window;
-    let timeline = timeline(
-        // Those with no time of day are before everything that has one.
-        &spans.iter().map(|span| if span.occurrence.days.is_some() { i64::MIN } else { span.minutes(day, zone).0 }).collect::<Vec<_>>(),
-        &held.free(day, minutes_of(window.0), minutes_of(window.1), FREE_THRESHOLD_MINS),
-        // Inside a block, that block is where now is, and says so in its `when`.
-        (day == now.date() && !spans.iter().any(|span| span.occurrence.days.is_none() && span.holds(now.timestamp()))).then(|| now.time()),
-    );
-    let mut cancelled: Vec<CancelledBlock> = snapshot
-        .exceptions
-        .values()
-        .filter(|e| e.action == ExceptionAction::Cancelled)
-        .filter_map(|e| snapshot.series.get(&e.series_id).map(|series| (series, e.original_date)))
-        .filter(|(series, _)| series.deleted_at.is_none())
-        .filter_map(|(series, date)| {
-            let block = series.reference(date);
-            let starts = snapshot.block_starts(block, zone)?;
-            let all_day = series.days.is_some();
-            let is_on = if all_day { snapshot.block_days(block)?.contains(&day) } else { starts.date() == day };
-            is_on.then(|| CancelledBlock {
-                series: series.id.to_string(),
-                date: date.to_string(),
-                title: series.title.clone(),
-                start: (!all_day).then(|| time_text(starts.time())),
-                details: vec!["cancelled for this day".to_owned()],
-                actions: Vec::new(),
-            })
-        })
-        .collect();
-    cancelled.sort_by(|a, b| (&a.start, &a.title).cmp(&(&b.start, &b.title)));
-    let energy = lumenna_core::energy::checked_in(&snapshot.settings, day);
-    let mut plan = Plan {
-        // The day in words: a screen reader reads "2026-10-26" as numbers.
-        announcement: format!(
-            "{}, {}",
-            crate::words::capitalised(&lumenna_core::time::day_words(day, now.date())),
-            count_line(blocks.len(), "block")
-        ),
-        notices: held.unreadable.iter().map(|series| left_out_words(snapshot, *series)).collect(),
-        date: day.to_string(),
-        count: to_u32(blocks.len()),
-        summary: summary(&blocks, overdue, energy),
-        summary_braille: summary_braille(&blocks, overdue),
-        timeline,
-        blocks,
-        cancelled,
-        actions: Vec::new(),
-        energy: energy.map(|e| e.as_str().to_owned()),
-    };
-    let carries = crate::day::carries(snapshot, &plan, now);
-    let what_now = what_now_offered(snapshot, now);
-    crate::actions::fill_plan(snapshot, &mut plan, &carries, what_now);
-    Ok(plan)
+    blocks
 }
 
 /// What a day says of a block left out of it, since no device can work out which days it repeats

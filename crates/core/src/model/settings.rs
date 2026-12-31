@@ -39,6 +39,9 @@ pub struct Settings {
     /// What Weeks and Months opens on.
     #[cfg_attr(feature = "serde", serde(default))]
     pub period: crate::period::Period,
+    /// Whether days, weeks and months are drawn beside their lists.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub drawing: Drawn,
     /// How much each part of a task's urgency counts.
     #[cfg_attr(feature = "serde", serde(default))]
     pub urgency: crate::urgency::Coefficients,
@@ -80,6 +83,7 @@ impl Default for Settings {
             week_start: civil::Weekday::Monday,
             week_numbers: false,
             period: crate::period::Period::Week,
+            drawing: Drawn::Automatic,
             urgency: crate::urgency::Coefficients::default(),
             task_order: crate::filter::Sort::Urgency,
             show_completed_subtasks: false,
@@ -89,6 +93,41 @@ impl Default for Settings {
             worst_hours: None,
             energy_check_in: None,
         }
+    }
+}
+
+/// Whether days, weeks and months are drawn beside their lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum Drawn {
+    /// But while a screen is explored by touch with a screen reader, where the drawing's part of
+    /// it would say nothing.
+    #[default]
+    Automatic,
+    /// Always.
+    Always,
+    /// Never.
+    Never,
+}
+
+impl Drawn {
+    /// Every one, the default first.
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Always, Self::Never];
+
+    /// Its word: "automatic".
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+
+    /// The one `word` names, however it is cased.
+    #[must_use]
+    pub fn read(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|drawn| drawn.as_str().eq_ignore_ascii_case(word.trim()))
     }
 }
 

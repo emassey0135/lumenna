@@ -28,6 +28,7 @@ export function useRows(focus: string | null | undefined, has: (key: string) => 
   const openMenu = (key: string) => void send({ tag: "Focus", value0: key }).then(() => setMenu(true));
 
   return {
+    openMenu,
     /** Whether the menu of the row in hand is open. */
     menu,
     setMenu,

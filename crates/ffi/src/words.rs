@@ -19,6 +19,7 @@ use lumenna_app::words::{self as w, ShellWords, ThisDevice};
 use lumenna_app::keys::{MenuGroup, MenuItem};
 use lumenna_app::braille::{LetteredMenu, MenuShortcut};
 use lumenna_app::key_help::{KeyDevice, LetterPress};
+use lumenna_records::drawing::{DrawnBox, Grip};
 use lumenna_records::fields::SettingsPage;
 use lumenna_records::words::PhoneSync;
 use lumenna_records::{ActionKind, BlockFields, Candidate, Completions, Offered, Syntax, TaskFields};
@@ -188,6 +189,14 @@ pub fn glance_current(entries: Vec<GlanceEntry>, now: String) -> Option<GlanceEn
 pub fn glance_redraw_at(entries: Vec<GlanceEntry>, now: String) -> Option<String> {
     let now = now.parse().unwrap_or_else(|_| jiff::Timestamp::now());
     lumenna_app::glance::redraw_at(&entries, now).map(|at| at.to_string())
+}
+
+/// `drawn` with `grip` dragged down by the share `by` of the drawing's height: what to draw as it is
+/// dragged, and what `ShellEvent::MoveBlock` sends once it is let go of. `twelve_hour` is the
+/// drawing's.
+#[export]
+pub fn dragged(drawn: DrawnBox, grip: Grip, by: f32, twelve_hour: bool) -> DrawnBox {
+    lumenna_records::drawing::dragged(&drawn, grip, by, twelve_hour)
 }
 
 /// How much of a running timer's planned length is left at `now` (RFC 3339), said: "12

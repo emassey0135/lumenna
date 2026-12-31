@@ -120,6 +120,16 @@ pub enum ShellEvent {
         #[serde(with = "serde_bytes")]
         bytes: Vec<u8>,
     },
+    /// A block dragged in the drawing was let go of: it starts at `start` now, in minutes from its
+    /// day's midnight, for `minutes`, as `dragged` had it. One that repeats asks for which days.
+    MoveBlock {
+        /// The block, as `DrawnBox::block` names it.
+        block: String,
+        /// When it starts.
+        start: u32,
+        /// How long it lasts.
+        minutes: u32,
+    },
     /// Undo the last change.
     Undo,
     /// Redo what was undone.
@@ -165,6 +175,7 @@ impl From<ShellEvent> for Event {
             ShellEvent::QuickAdd(line) => Event::QuickAdd(line),
             ShellEvent::Launch(id) => Event::Launch(id),
             ShellEvent::OpenFile { name, bytes } => Event::OpenFile { name, bytes },
+            ShellEvent::MoveBlock { block, start, minutes } => Event::MoveBlock { block, start, minutes },
             ShellEvent::Undo => Event::Undo,
             ShellEvent::Redo => Event::Redo,
         }
@@ -213,6 +224,7 @@ impl TryFrom<Event> for ShellEvent {
             Event::QuickAdd(line) => ShellEvent::QuickAdd(line),
             Event::Launch(id) => ShellEvent::Launch(id),
             Event::OpenFile { name, bytes } => ShellEvent::OpenFile { name, bytes },
+            Event::MoveBlock { block, start, minutes } => ShellEvent::MoveBlock { block, start, minutes },
             Event::Undo => ShellEvent::Undo,
             Event::Redo => ShellEvent::Redo,
             // A shell's events are screen 0's for now; another screen is the app's own to address.

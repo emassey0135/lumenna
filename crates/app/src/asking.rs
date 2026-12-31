@@ -25,8 +25,9 @@ pub enum Purpose {
     /// A new saved filter: its name first, then its query.
     NewFilter(Option<String>),
     /// Which occurrences of a repeating block a change is for, before its form opens: the
-    /// block, and its day as it is said ("Tomorrow").
-    EditWhich(lumenna_records::types::PlanBlock, String),
+    /// block, and its day as it is said ("Tomorrow"). With an edit, dragged, it is made at once,
+    /// with no form.
+    EditWhich(lumenna_records::types::PlanBlock, String, Option<Box<lumenna_records::types::BlockEdit>>),
     /// Which day's blocks a pick is to offer, its Another Day chosen: the action picking.
     PickDay(Action),
     /// Which day what a template picked holds begins, asked where something in it has a day: New
@@ -116,7 +117,7 @@ impl Open {
                 let mut steps = lumenna_records::new_filter_questions();
                 if name.is_some() { steps.swap_remove(1) } else { steps.swap_remove(0) }
             }
-            Purpose::EditWhich(block, day) => lumenna_records::fields::edit_which_question(&block.title, day, sentence),
+            Purpose::EditWhich(block, day, _) => lumenna_records::fields::edit_which_question(&block.title, day, sentence),
             Purpose::Import(_, title) => Question::Pick { title: title.clone(), length: None, yes: lumenna_records::words::go_on() },
             Purpose::Which(actions) => Question::Choose {
                 title: lumenna_records::words::which(),
@@ -411,7 +412,16 @@ impl Lumenna {
                 }
                 sent
             }
-            Purpose::EditWhich(block, _) => {
+            Purpose::EditWhich(block, _, Some(edit)) => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                model.open = None;
+                let scope = match block.id.split_once('@') {
+                    Some((_, date)) if id == "day" => lumenna_records::types::BlockScope::Occurrence { date: date.to_owned() },
+                    _ => lumenna_records::types::BlockScope::Series,
+                };
+                write(model, HostRequest::EditBlock { series: block.series, edit: *edit, scope }, For::Block).1.and(render())
+            }
+            Purpose::EditWhich(block, _, None) => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 model.open = None;
                 if id == "day" {

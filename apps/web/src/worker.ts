@@ -27,6 +27,7 @@ import init, {
   remindersOnHere,
   remindersOnUntilClosed,
   captureLink,
+  dragged,
   deviceNameLabel,
   lineWithLevel,
   shellWords,
@@ -35,6 +36,7 @@ import type {
   App,
   Asking,
   Swatch,
+  DrawnBox,
   DayItem,
   DayView,
   DeviceList,
@@ -55,6 +57,7 @@ import type {
   Syntax,
   ShellWords,
 } from "./core/lumenna_web.js";
+import type { Grip } from "./core/lumenna_web.js";
 import { Capitals, Maps, TimeStyle } from "./core/lumenna_web.js";
 import { STOPPED } from "./stopped";
 
@@ -131,7 +134,7 @@ async function opened(name: string, waiting?: (why: string) => void): Promise<vo
   // What a browser can do that settings depend on: it saves and reads files the person picks,
   // keeps no scheduled backups through the core's folder settings, and has no About of its own,
   // so About is a settings page here; a block's place opens as a map in another tab.
-  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, links: true, maps: Maps.Web, claudeDesktop: false, calendars: false, contacts: false, reminders: false } });
+  void app.send({ tag: "Abilities", value0: { files: true, backupFolder: false, ownAbout: false, links: true, maps: Maps.Web, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true } });
   // Open once the app has the store.
   await app.settled();
 }
@@ -365,6 +368,10 @@ const api = {
 
   /** The timer running, its task and what is left of its time in a line, for the page's title. */
   timerLine: (): string | null => session().timerLine(),
+
+  /** `drawn` with `grip` dragged down by the share `by` of the drawing's height, for a block as it is
+   * dragged and as it is let go of. */
+  dragged: (drawn: DrawnBox, grip: Grip, by: number, twelveHour: boolean): DrawnBox => dragged(drawn, grip, by, twelveHour),
 
   /** What could go at `cursor` (UTF-16 units, as an input counts) in `text`, written in
    * `syntax`: its span in UTF-16 too, and each candidate's line. */
