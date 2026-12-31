@@ -34,6 +34,7 @@ use url::Url;
 
 use super::dav::{self, Listed, Server};
 use super::device::Books;
+use super::online::{Online, Which};
 use super::{Account, Secret, signin};
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -55,6 +56,10 @@ const KEPT: SignedDuration = SignedDuration::from_hours(24);
 
 /// How long what this device's own apps say changed is waited for: a sync of theirs says so many times.
 const SETTLED: SignedDuration = SignedDuration::from_secs(60);
+
+/// How long the person is waited for in their browser.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+const SIGNING_IN: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// How far back events are taken in, and how far ahead one no longer there is taken to be gone. Many
 /// calendars leave out what is over, so nothing before today is.
@@ -140,6 +145,8 @@ pub(super) fn is_read(account: &Account) -> bool {
 enum Reads<'a> {
     /// Each asked of its server.
     Server(&'a Server),
+    /// Each asked of the service signed in to.
+    Online(&'a Online),
     /// Each here already, by what it is known by.
     Held(BTreeMap<CalendarId, Vec<u8>>),
 }
@@ -148,9 +155,15 @@ impl Reads<'_> {
     async fn holds(&self, one: &Listed, (from, to): (Timestamp, Timestamp)) -> Result<Vec<u8>> {
         match self {
             Self::Server(server) => server.holds(one, from, to).await,
+            Self::Online(online) => online.holds(one, from, to).await,
             Self::Held(held) => held.get(&one.id()).cloned().ok_or_else(|| LumennaError::new("it is no longer there")),
         }
     }
+}
+
+/// That `service` cannot be signed in to from here.
+fn only_in_browser(service: &str) -> LumennaError {
+    LumennaError::new(format!("{service} is signed in to in a browser, on a computer. Do it there, then choose Use on Another Device, in Settings, Accounts, to have it here too."))
 }
 
 /// `books` as a list of calendars, and what each holds.
@@ -306,7 +319,7 @@ fn listed_as(one: &Listed) -> Calendar {
         name: one.name.clone(),
         zone: zone_of(one),
         color: one.colour.as_deref().and_then(Colour::like).map(|colour| colour.name.to_owned()),
-        hidden: false,
+        hidden: one.hidden,
         sets: BTreeSet::new(),
         deleted_at: None,
     }
@@ -407,28 +420,69 @@ impl Lumenna {
     }
 
     /// Signs in to a service that keeps calendars, `signing` having every answer, and follows each it
-    /// has.
+    /// has. One signed in to in the person's browser is where there is one that comes back to this device:
+    /// `browse` is given the address to open in it, and this waits until they are done there. Nothing is
+    /// changed, and nothing said, where another such sign-in is begun meanwhile.
     ///
     /// # Errors
     ///
-    /// If the service cannot be reached, does not take that name and password or has no calendar, or the
-    /// store cannot be written.
-    pub async fn sign_in_calendars(&self, signing: CalendarSignIn) -> Result<Change> {
+    /// If the service cannot be reached, does not take that name and password or has no calendar, the
+    /// person does not let Lumenna in, or the store cannot be written.
+    pub async fn sign_in_calendars(&self, signing: CalendarSignIn, browse: Option<&dyn Fn(String)>) -> Result<Change> {
         let service = signing.service()?;
+        if let Some(which) = Which::with(service.account) {
+            return self.sign_in_online(which, service.account, browse).await;
+        }
         let (Some(user), Some(password)) = (signing.user, signing.password) else {
             return Err(LumennaError::new("signing in takes a name and a password"));
         };
-        let given = service.server.map(ToOwned::to_owned).or(signing.server).ok_or_else(|| LumennaError::new("signing in takes the server's address"))?;
-        let title = if service.server.is_some() || service.account == "Nextcloud" { service.title } else { "That server" };
+        let given = service.server().map(ToOwned::to_owned).or(signing.server).ok_or_else(|| LumennaError::new("signing in takes the server's address"))?;
+        let title = if service.server().is_some() || service.account == "Nextcloud" { service.title } else { "That server" };
         let server = Server::new(title, &given, &user, &password)?;
         let home = server.home().await?;
         let listed = server.calendars(&home).await?;
         if listed.is_empty() {
             return Err(LumennaError::new(format!("{title} has no calendars of yours")));
         }
-        let name = if service.server.is_some() { user.clone() } else { format!("{user} at {}", dav::server_address(&given)?.host_str().unwrap_or_default()) };
+        let name = if service.server().is_some() { user.clone() } else { format!("{user} at {}", dav::server_address(&given)?.host_str().unwrap_or_default()) };
         let secret = Secret::Password { server: given, user, password };
         self.follow_all((service.account, &name, &secret), listed, &Reads::Server(&server), Some(home.to_string())).await
+    }
+
+    /// Signs in to `which` in the person's browser, as [`sign_in_calendars`](Self::sign_in_calendars) says.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    async fn sign_in_online(&self, which: Which, service: &str, browse: Option<&dyn Fn(String)>) -> Result<Change> {
+        let browse = browse.ok_or_else(|| only_in_browser(service))?;
+        self.give_up_signing_in();
+        let given_up = self.signing_in.notified();
+        let back = signin::Loopback::open(which.comes_back_to()).await?;
+        let signing = signin::SigningIn::new(which.service(), back.redirect.clone())?;
+        browse(signing.address()?);
+        let returned = tokio::select! {
+            returned = back.returned(&signing) => returned?,
+            () = given_up => return Ok(Change::unchanged("")),
+            () = tokio::time::sleep(SIGNING_IN) => return Err(LumennaError::new(format!("Nobody signed in to {service} in the browser, so nothing was added. Try again."))),
+        };
+        let secret = self.finish_sign_in(signing, &returned).await?;
+        let Secret::SignIn(grant) = &secret else { return Err(super::none_such()) };
+        let online = Online::new(which, grant.access.clone(), self.import_clock(&ZonedDateTime::now())?)?;
+        let (name, listed) = online.calendars().await?;
+        if listed.is_empty() {
+            return Err(LumennaError::new(format!("{service} has no calendars of yours")));
+        }
+        self.follow_all((service, &name, &secret), listed, &Reads::Online(&online), None).await
+    }
+
+    /// A page is come back to by no port, and a tab has no other.
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    #[expect(clippy::unused_async, reason = "waited for as the others are")]
+    async fn sign_in_online(&self, _: Which, service: &str, _: Option<&dyn Fn(String)>) -> Result<Change> {
+        Err(only_in_browser(service))
+    }
+
+    /// Gives up a sign-in that waits for the person to be done in their browser.
+    pub fn give_up_signing_in(&self) {
+        self.signing_in.notify_waiters();
     }
 
     /// Follows what this device's own apps hold that `service` is: its calendars, or its contacts'
@@ -564,8 +618,8 @@ impl Lumenna {
     ///
     /// As it.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-    pub fn sign_in_calendars_now(&self, signing: CalendarSignIn) -> Result<Change> {
-        crate::sync::runtime()?.block_on(self.sign_in_calendars(signing))
+    pub fn sign_in_calendars_now(&self, signing: CalendarSignIn, browse: Option<&dyn Fn(String)>) -> Result<Change> {
+        crate::sync::runtime()?.block_on(self.sign_in_calendars(signing, browse))
     }
 
     /// Reads every calendar this device has the address of or is signed in to whose hour has come, and
@@ -668,6 +722,7 @@ impl Lumenna {
                 }
                 Err(error) => Err(error),
             },
+            Ok(Secret::SignIn(_)) => self.read_online(account, &mut state).await,
             Ok(Secret::Here) => {
                 let now = ZonedDateTime::now();
                 match self.books(&account.service, days(&now), &self.import_clock(&now)?, false).await {
@@ -705,11 +760,21 @@ impl Lumenna {
         read
     }
 
+    /// Reads the calendars of `account`, one signed in to in the browser.
+    async fn read_online(&self, account: &Account, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
+        let which = Which::with(&account.service).ok_or_else(super::none_such)?;
+        let access = self.account_access(&account.id, &which.service()).await?;
+        let online = Online::new(which, access, self.import_clock(&ZonedDateTime::now())?)?;
+        let (_, listed) = online.calendars().await?;
+        // With none of them followed, those made there since are not either.
+        if self.is_left(state, &listed)? { Ok(BTreeMap::new()) } else { self.read_listed(listed, &Reads::Online(&online), state).await }
+    }
+
     /// Whether a calendar of a server's is followed that no account here is known to have: one another
     /// device found since.
     fn has_strays(&self, snapshot: &Snapshot) -> Result<bool> {
         let known: std::collections::BTreeSet<CalendarId> = self.feeds()?.into_iter().flat_map(|feed| feed.state.calendars.into_keys()).collect();
-        Ok(snapshot.calendars.values().any(|calendar| calendar.provider == ExternalProvider::CalDav && calendar.deleted_at.is_none() && !known.contains(&calendar.id)))
+        Ok(snapshot.calendars.values().any(|calendar| calendar.provider.is_an_account() && calendar.deleted_at.is_none() && !known.contains(&calendar.id)))
     }
 
     /// Whether the person follows none of an account's calendars any more, neither those known nor those
@@ -1434,11 +1499,11 @@ mod tests {
         server.keeps(&[("/home/work/", "Work", "1"), ("/home/own/", "Home &amp; family", "1")]);
         server.holds("/home/work/", &["Standup", "Dinner"]);
         server.holds("/home/own/", &["Dinner"]);
-        let refused = lumenna.sign_in_calendars(server.signing("wrong")).await.unwrap_err();
+        let refused = lumenna.sign_in_calendars(server.signing("wrong"), None).await.unwrap_err();
         assert!(refused.message().contains("did not take that name and password") && !refused.message().contains("wrong"), "{}", refused.message());
         assert!(calendars(&lumenna).is_empty() && lumenna.accounts().unwrap().is_empty());
 
-        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        let added = lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         // A meeting in both is one.
         assert_eq!((added.announcement.as_str(), added.notices.len()), ("Added calendars Work and Home & family, 2 events", 0));
         assert_eq!(calendars(&lumenna), ["Home & family", "Work"]);
@@ -1465,7 +1530,7 @@ mod tests {
         lumenna.redo().unwrap();
         assert_eq!((calendars(&lumenna).len(), blocks()), (2, 2));
         // Signed in to again, it is the same account, and its password the new one.
-        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         assert_eq!((lumenna.accounts().unwrap().len(), calendars(&lumenna).len()), (1, 2));
         lumenna.undo().unwrap();
         lumenna.update_calendars().await.unwrap();
@@ -1597,7 +1662,7 @@ mod tests {
         server.keeps(&[("/home/work/", "Work", "1"), ("/home/own/", "Home", "1")]);
         server.holds("/home/work/", &["Standup"]);
         server.holds("/home/own/", &["Dinner"]);
-        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         server.asked();
         assert!(!lumenna.update_calendars().await.unwrap() && server.asked().is_empty());
         age(&lumenna, EVERY);
@@ -1643,7 +1708,7 @@ mod tests {
         server.keeps(&[("/home/work/", "Work", "1"), ("/home/club/", "Club", "1")]);
         server.holds("/home/work/", &["Standup"]);
         server.holds("/home/club/", &["Chess"]);
-        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         // As if Club were found by another device, and came here as the two synced.
         let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
         let club = lumenna.with(|store| Ok(store.snapshot().0.calendars.values().find(|calendar| calendar.name == "Club").unwrap().id)).unwrap();
@@ -1675,11 +1740,11 @@ mod tests {
     async fn a_server_that_answers_in_part_or_not_as_one_changes_nothing() {
         let (_dir, lumenna) = open_store();
         let server = Publishes::open().await;
-        let refused = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap_err();
+        let refused = lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap_err();
         assert!(refused.message().contains("keeps no calendars at that address"), "{}", refused.message());
         server.keeps(&[("/home/work/", "Work", "1")]);
         server.holds("/home/work/", &["Standup", "Lunch"]);
-        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         server.keeps(&[("/home/work/", "Work", "2")]);
         let (_, _, whole) = server.pages.lock().unwrap()["report /home/work/ vevent"].clone();
         let half = whole.replacen("200 OK", "500 Oops", 1);
@@ -1706,7 +1771,7 @@ mod tests {
         listed("1");
         let milk = calendar_of("BEGIN:VTODO\r\nUID:milk\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\n");
         server.has("report /home/list/ vtodo", 207, "", &format!("<multistatus><response><href>/home/list/a.ics</href><propstat><prop><calendar-data>{milk}</calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"));
-        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        let added = lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         assert_eq!((added.announcement.as_str(), added.notices.len()), ("Added calendar List, 1 task", 0));
         assert!(!server.asked().iter().any(|asked| asked.contains("vevent")));
         server.has("report /home/list/ vtodo", 403, "", "");
@@ -1721,7 +1786,7 @@ mod tests {
         let (_dir, lumenna) = open_store();
         let server = Publishes::open().await;
         server.keeps(&[("http://calendars.example.com/work/", "Work", "1")]);
-        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        let added = lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         assert!(added.notices[0].contains("a password could be read on the way"), "{:?}", added.notices);
     }
 
@@ -1731,7 +1796,7 @@ mod tests {
         let server = Publishes::open().await;
         server.keeps(&[("/home/work/", "Work", "1")]);
         server.holds("/home/work/", &["Standup"]);
-        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        lumenna.sign_in_calendars(server.signing("secret"), None).await.unwrap();
         let state = || lumenna.feeds().unwrap().remove(0).state;
         assert!(!state().sealed);
         // Its calendars are said to be elsewhere, where it may not go: asked for afresh each time.
@@ -1761,9 +1826,9 @@ mod tests {
         let [at, user, password] = given.split(' ').map(|part| Some(part.to_owned())).collect::<Vec<_>>().try_into().unwrap();
         let (_dir, lumenna) = open_store();
         let signing = CalendarSignIn { server: at, user, password: Some("wrong".to_owned()), ..CalendarSignIn::to("caldav").unwrap() };
-        let refused = lumenna.sign_in_calendars(signing.clone()).await.unwrap_err();
+        let refused = lumenna.sign_in_calendars(signing.clone(), None).await.unwrap_err();
         assert!(refused.message().contains("did not take that name and password"), "{}", refused.message());
-        let added = lumenna.sign_in_calendars(CalendarSignIn { password, ..signing }).await.unwrap();
+        let added = lumenna.sign_in_calendars(CalendarSignIn { password, ..signing }, None).await.unwrap();
         println!("{}; {:?}", added.announcement, added.notices);
         for calendar in calendars(&lumenna) {
             println!("{calendar}: {:?}", titles(&lumenna, &calendar));

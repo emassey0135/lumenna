@@ -57,19 +57,20 @@ Done, but for what needs files or accounts of other companies' apps:
   - Try with real accounts and files: iCloud's and Fastmail's own CalDAV servers, a Google Calendar
     exported, an invitation of Outlook's and of Apple's, and one called off (the fixtures of
     `crates/import`'s `ics` are written by hand).
-  - Google and Exchange accounts, signed in to on one device and handed to others, which the
-    accounts page does already for what is typed (`lumenna_host::accounts`).
-  - **The sign-in in a browser**, with the first service registered that needs one: `Turn::opening`
-    with a way back: ASWebAuthenticationSession on the Apple apps, a Custom Tab and an intent on
-    Android, a loopback address on the desktops and the BTSpeak, the page itself on the web; a code
-    typed on another device (`WithCode`) on a watch and the braille readers, where the service allows
-    it. Google does not for calendars (its device flow admits sign-in, Drive's own files and YouTube
-    alone), so there one is handed over. **One handed over is renewed by each device on its own**, for
-    services that leave the older one good: Microsoft says it does, and Google's answer to a renewal
-    shows no new one; try both. A service that takes the old one back is signed in to on each device.
-    Google Calendar's API is open to any project, but its scopes are sensitive: an app used by the
-    public needs Google's OAuth verification (no paid audit), and an unverified one is limited to
-    100 people and warns them.
+  - **Google and Microsoft accounts** (Outlook.com and Microsoft 365) are built, and tried only against
+    stand-ins: each waits for Lumenna to be registered with it, its client then written in
+    `SERVICES` (`records::calendar_accounts`), until which a release offers neither. Google: a project
+    with the Calendar API and a desktop client. Microsoft: an app registration for any organization's
+    accounts and personal ones, for mobile and desktop, coming back to `http://localhost`. Then try
+    both with real accounts, and one handed over: each device renews it on its own, for services that
+    leave the older sign-in good (Microsoft says it does, and Google's answer to a renewal shows no
+    new one). Google's scopes are sensitive: an app used by the public needs its OAuth verification
+    (no paid audit), and an unverified one is limited to 100 people and warns them.
+  - They are signed in to **on a computer alone** (`Abilities::browser`), whose browser comes back to a
+    port of its own: a phone reads the calendars it has itself, whoever keeps them, a watch and a
+    braille reader are handed an account, and a page has no way to be come back to that Google and
+    Microsoft let such an app use. ASWebAuthenticationSession and a Custom Tab would add it to the
+    iPhone and Android, if somebody has no computer and would not add the account to the phone itself.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
 - **A proportional timeline in the braille files**, if asked for: a line per half hour (or quarter

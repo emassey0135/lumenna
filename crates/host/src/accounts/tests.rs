@@ -284,7 +284,7 @@ fn asked(address: &str) -> BTreeMap<String, String> {
 async fn a_sign_in_comes_back_from_the_browser_and_only_its_own_answer_is_taken() {
     let (_dir, lumenna) = open_store();
     let (service, remembers) = a_service().await;
-    let back = Loopback::open().await.unwrap();
+    let back = Loopback::open("127.0.0.1").await.unwrap();
     let signing = SigningIn::new(service, &back.redirect).unwrap();
     let sent = asked(&signing.address().unwrap());
     assert_eq!((sent["access_type"].as_str(), sent["code_challenge_method"].as_str()), ("offline", "S256"));
@@ -293,12 +293,12 @@ async fn a_sign_in_comes_back_from_the_browser_and_only_its_own_answer_is_taken(
 
     let person = async {
         // A browser's own asking, and a page guessing at the port, are neither of them it.
-        assert!(browse(&format!("{redirect}favicon.ico")).await.starts_with("HTTP/1.1 404"));
-        assert!(browse(&format!("{redirect}?code=theirs&state=guessed")).await.starts_with("HTTP/1.1 404"));
+        assert!(browse(&format!("{redirect}/favicon.ico")).await.starts_with("HTTP/1.1 404"));
+        assert!(browse(&format!("{redirect}/?code=theirs&state=guessed")).await.starts_with("HTTP/1.1 404"));
         // One it opened ahead and says nothing on holds nothing up.
-        let _silent = tokio::net::TcpStream::connect(redirect.trim_start_matches("http://").trim_end_matches('/')).await.unwrap();
+        let _silent = tokio::net::TcpStream::connect(redirect.trim_start_matches("http://")).await.unwrap();
         let began = std::time::Instant::now();
-        let page = browse(&format!("{redirect}?state={state}&code=the+code")).await;
+        let page = browse(&format!("{redirect}/?state={state}&code=the+code")).await;
         assert!(began.elapsed() < std::time::Duration::from_secs(3));
         page
     };

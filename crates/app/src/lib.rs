@@ -354,6 +354,9 @@ pub enum Event {
     /// What a write did, by its number among the screen's (`Screen::under_way` has what it was for).
     #[serde(skip)]
     Wrote(u64, HostAnswer),
+    /// A service is to be signed in to in the person's browser, at this address.
+    #[serde(skip)]
+    Browse(String),
 }
 
 /// The app.
@@ -401,13 +404,14 @@ pub(crate) fn write_online(model: &mut Screen, request: NetworkRequest, what: Fo
     model.under_way.push(Writing { number, what });
     let answered = move |answer| {
         let result = match answer {
+            NetworkAnswer::Browse(address) => return Event::Browse(address),
             NetworkAnswer::Acted(result) => *result,
             NetworkAnswer::Said(why) => Err(why),
             _ => Err("the network did not answer".to_owned()),
         };
         Event::Wrote(number, HostAnswer::Wrote(Box::new(result.map_err(lumenna_records::LumennaError::new)), None))
     };
-    (number, Command::request_from_shell(request).then_send(answered))
+    (number, Command::stream_from_shell(request).then_send(answered))
 }
 
 /// A request of the network, its answer sent as `then`.
@@ -459,6 +463,7 @@ impl Event {
                 | Event::Arrived(_)
                 | Event::Answered(_)
                 | Event::Wrote(..)
+                | Event::Browse(_)
                 | Event::SyncStarted(_)
                 | Event::Synced(_)
                 | Event::SyncStatus(_)
@@ -1050,6 +1055,10 @@ impl Lumenna {
             Event::MoveBlock { block, grip, start, end } => self.move_block(&block, grip, start, end, model),
             Event::Undo => write(model, HostRequest::Undo, For::Nothing).1,
             Event::Redo => write(model, HostRequest::Redo, For::Nothing).1,
+            Event::Browse(address) => {
+                let unopened = lumenna_records::calendar_accounts::NOT_OPENED.to_owned();
+                Command::notify_shell(Opening { addresses: vec![address], unopened, screen: 0 }).into()
+            }
             Event::Wrote(number, HostAnswer::Wrote(result, store)) => self.wrote(number, *result, store, model),
             Event::Wrote(number, HostAnswer::Applied(result, store)) => self.applied(number, *result, store, model),
             // Every write goes out with `write`, so its answer is one of those; anything else is a read's.

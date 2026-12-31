@@ -273,7 +273,7 @@ impl Runner {
                 return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::SignIn(signing) => {
-                let done = self.lumenna.sign_in_calendars(*signing).await;
+                let done = self.lumenna.sign_in_calendars(*signing, None).await;
                 return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::ReadCalendars => {

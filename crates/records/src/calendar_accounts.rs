@@ -10,7 +10,8 @@ use crate::actions::{Action, ActionKind, Choice, Choices, Question, Subject};
 use crate::error::{LumennaError, Result};
 use crate::words::count_line;
 
-/// A service whose calendars are read by signing in to it, over CalDAV.
+/// A service whose calendars are read by signing in to it: over CalDAV with a name and a password, or in
+/// the person's own browser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CalendarService {
     /// What a pick and `lum` name it by.
@@ -19,62 +20,127 @@ pub struct CalendarService {
     pub title: &'static str,
     /// What is kept as the service of an account with it.
     pub account: &'static str,
-    /// Where it answers, for one that is in one place; one that is not asks for its address.
-    pub server: Option<&'static str>,
-    /// What its user name is, and where its password is found.
-    user: (&'static str, &'static str),
-    password: (&'static str, &'static str),
+    how: How,
+}
+
+/// How a service is signed in to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// With a name and a password, over CalDAV.
+    Password {
+        /// Where it answers, for one that is in one place; one that is not asks for its address.
+        server: Option<&'static str>,
+        /// What its user name is, and where its password is found.
+        user: (&'static str, &'static str),
+        password: (&'static str, &'static str),
+    },
+    /// In the person's browser, which the service knows Lumenna by: its `client`, and what some give an
+    /// app like this under the name of a secret, which is in every copy of it.
+    Browser { client: &'static str, client_secret: Option<&'static str> },
+}
+
+impl CalendarService {
+    /// Where it answers over CalDAV, for one that is in one place.
+    #[must_use]
+    pub const fn server(&self) -> Option<&'static str> {
+        match self.how {
+            How::Password { server, .. } => server,
+            How::Browser { .. } => None,
+        }
+    }
+
+    /// What it knows Lumenna as, for one signed in to in the browser, and what it calls that's secret.
+    #[must_use]
+    pub const fn client(&self) -> Option<(&'static str, Option<&'static str>)> {
+        match self.how {
+            How::Password { .. } => None,
+            How::Browser { client, client_secret } => Some((client, client_secret)),
+        }
+    }
+
+    /// Whether it is signed in to in the browser, which only a computer comes back from.
+    #[must_use]
+    pub const fn is_in_browser(&self) -> bool {
+        matches!(self.how, How::Browser { .. })
+    }
+
+    /// Whether it is offered: one Lumenna is not registered with yet takes no sign-in, though a
+    /// developer's build has it there.
+    fn is_offered(&self) -> bool {
+        cfg!(debug_assertions) || self.client().is_none_or(|(client, _)| !client.is_empty())
+    }
 }
 
 /// Every one there is, any other server last.
-pub const SERVICES: [CalendarService; 4] = [
+pub const SERVICES: [CalendarService; 6] = [
+    // What Lumenna is registered as with each is not a secret: neither is any use without the person's own
+    // yes in their browser.
+    CalendarService { id: "google", title: "Google", account: "Google", how: How::Browser { client: "", client_secret: Some("") } },
+    CalendarService { id: "outlook", title: "Outlook or Microsoft 365", account: "Microsoft", how: How::Browser { client: "", client_secret: None } },
     CalendarService {
         id: "icloud",
         title: "iCloud",
         account: "iCloud",
-        server: Some("https://caldav.icloud.com/"),
-        user: ("Apple Account", "The email address you sign in to iCloud with."),
-        password: (
-            "App-specific password",
-            "Not the password of your Apple Account, which Apple gives no other app. At account.apple.com, open Sign-In and Security, then App-Specific Passwords, and make one for Lumenna.",
-        ),
+        how: How::Password {
+            server: Some("https://caldav.icloud.com/"),
+            user: ("Apple Account", "The email address you sign in to iCloud with."),
+            password: (
+                "App-specific password",
+                "Not the password of your Apple Account, which Apple gives no other app. At account.apple.com, open Sign-In and Security, then App-Specific Passwords, and make one for Lumenna.",
+            ),
+        },
     },
     CalendarService {
         id: "fastmail",
         title: "Fastmail",
         account: "Fastmail",
-        server: Some("https://caldav.fastmail.com/"),
-        user: ("Fastmail address", "The whole address you sign in to Fastmail with."),
-        password: (
-            "App password",
-            "Not the password you sign in to Fastmail with. In Fastmail's settings, under Privacy & Security, make an app password that may use your calendars.",
-        ),
+        how: How::Password {
+            server: Some("https://caldav.fastmail.com/"),
+            user: ("Fastmail address", "The whole address you sign in to Fastmail with."),
+            password: (
+                "App password",
+                "Not the password you sign in to Fastmail with. In Fastmail's settings, under Privacy & Security, make an app password that may use your calendars.",
+            ),
+        },
     },
     CalendarService {
         id: "nextcloud",
         title: "Nextcloud",
         account: "Nextcloud",
-        server: None,
-        user: ("User name", "The name you sign in to Nextcloud with."),
-        password: (
-            "App password",
-            "In Nextcloud's settings, under Security, make an app password for Lumenna. Your own password works too, unless you sign in with a second step.",
-        ),
+        how: How::Password {
+            server: None,
+            user: ("User name", "The name you sign in to Nextcloud with."),
+            password: (
+                "App password",
+                "In Nextcloud's settings, under Security, make an app password for Lumenna. Your own password works too, unless you sign in with a second step.",
+            ),
+        },
     },
     CalendarService {
         id: "caldav",
         title: "Another CalDAV Server",
         account: "CalDAV",
-        server: None,
-        user: ("User name", "The name you sign in with there, often an email address."),
-        password: ("Password", "An app password, where the service gives you one."),
+        how: How::Password {
+            server: None,
+            user: ("User name", "The name you sign in with there, often an email address."),
+            password: ("Password", "An app password, where the service gives you one."),
+        },
     },
 ];
+
+/// Said where a sign-in's page cannot be opened, whose address would say nothing to anybody.
+pub const NOT_OPENED: &str = "Your browser could not be opened to sign in.";
 
 /// Whether an account with `service` is one whose calendars are read.
 #[must_use]
 pub fn keeps_calendars(service: &str) -> bool {
     SERVICES.iter().any(|one| one.account == service)
+}
+
+/// Whether an account with `service` is one signed in to in the browser.
+#[must_use]
+pub fn signs_in_by_browser(service: &str) -> bool {
+    SERVICES.iter().any(|one| one.account == service && one.is_in_browser())
 }
 
 /// A sign-in to a service that keeps calendars, as far as it has been answered.
@@ -91,6 +157,9 @@ pub struct CalendarSignIn {
     /// With what.
     #[serde(default)]
     pub password: Option<String>,
+    /// Whether they said yes to signing in in their browser, for a service that is.
+    #[serde(default)]
+    pub agreed: bool,
 }
 
 impl fmt::Debug for CalendarSignIn {
@@ -107,8 +176,8 @@ impl CalendarSignIn {
     /// If there is none, saying which there are.
     pub fn to(named: &str) -> Result<Self> {
         let named = named.trim();
-        let found = SERVICES.iter().find(|one| [one.id, one.title, one.account].iter().any(|name| name.eq_ignore_ascii_case(named)));
-        let known = || listed(&SERVICES.iter().map(|one| one.id).collect::<Vec<_>>());
+        let found = SERVICES.iter().filter(|one| one.is_offered()).find(|one| [one.id, one.title, one.account].iter().any(|name| name.eq_ignore_ascii_case(named)));
+        let known = || listed(&SERVICES.iter().filter(|one| one.is_offered()).map(|one| one.id).collect::<Vec<_>>());
         let found = found.ok_or_else(|| LumennaError::new(format!("Lumenna signs in to no '{named}' for calendars; it does to {}", known())))?;
         Ok(Self { service: found.id.to_owned(), ..Self::default() })
     }
@@ -125,13 +194,21 @@ impl CalendarSignIn {
     /// Whether what is asked next is a secret.
     #[must_use]
     pub fn asks_a_secret(&self) -> bool {
-        self.user.is_some() && self.password.is_none()
+        matches!(self.question(), Some(Question::Text { .. })) && self.user.is_some()
     }
 
     /// What is to be asked next; none once everything is answered.
     #[must_use]
     pub fn question(&self) -> Option<Question> {
         let service = self.service().ok()?;
+        let How::Password { server, user, password } = service.how else {
+            let account = service.account;
+            return (!self.agreed).then(|| Question::Confirm {
+                title: format!("Sign In to {}", service.title),
+                message: format!("Your browser opens, and {account} asks there whether Lumenna may see your calendars. Lumenna changes nothing in them."),
+                yes: "Open Browser".to_owned(),
+            });
+        };
         let ask = |(label, hint): (&str, &str), yes: &str| {
             let to = if service.id == "caldav" { "a CalDAV Server" } else { service.title };
             Some(Question::Text {
@@ -144,7 +221,7 @@ impl CalendarSignIn {
                 yes: yes.to_owned(),
             })
         };
-        if service.server.is_none() && self.server.is_none() {
+        if server.is_none() && self.server.is_none() {
             let hint = if service.id == "nextcloud" {
                 "Where you open Nextcloud in a browser, such as cloud.example.com."
             } else {
@@ -153,11 +230,11 @@ impl CalendarSignIn {
             return ask(("Server address", hint), "Next");
         }
         if self.user.is_none() {
-            return ask(service.user, "Next");
+            return ask(user, "Next");
         }
         if let (Some(user), None) = (&self.user, &self.password) {
             // Who signs in is read back, where a slip in it would otherwise show as a wrong password.
-            let (label, hint) = service.password;
+            let (label, hint) = password;
             return ask((label, &format!("For {user}. {hint}")), "Sign In");
         }
         None
@@ -174,7 +251,7 @@ impl CalendarSignIn {
         if text.is_empty() {
             return Err(LumennaError::new(format!("Type the {}", label.to_lowercase())));
         }
-        let next = if self.service()?.server.is_none() && self.server.is_none() {
+        let next = if self.service()?.server().is_none() && self.server.is_none() {
             &mut self.server
         } else if self.user.is_none() {
             &mut self.user
@@ -185,9 +262,20 @@ impl CalendarSignIn {
         Ok(self)
     }
 
+    /// This one with yes in answer to its [`question`](Self::question), where that asks for one.
+    #[must_use]
+    pub fn agreed(self) -> Self {
+        Self { agreed: true, ..self }
+    }
+
     /// What is said as it is sent.
     #[must_use]
     pub fn asking(&self) -> String {
+        if let Ok(service) = self.service()
+            && service.is_in_browser()
+        {
+            return format!("Sign in to {} in your browser", service.account);
+        }
         format!("Asking {} for your calendars", self.service().map_or("the server", |service| if service.id == "caldav" { "the server" } else { service.title }))
     }
 }
@@ -200,10 +288,11 @@ pub fn add() -> Action {
     Action::new(ActionKind::SignIn, Subject::Calendar, title, String::new()).asking(asks)
 }
 
-/// What [`add`] offers.
+/// What [`add`] offers, those signed in to in a browser among them where one comes back from it (`browser`).
 #[must_use]
-pub fn services() -> Choices {
-    let choices: Vec<Choice> = SERVICES.iter().map(|one| Choice { id: one.id.to_owned(), title: one.title.to_owned(), ..Choice::default() }).collect();
+pub fn services(browser: bool) -> Choices {
+    let offered = SERVICES.iter().filter(|one| one.is_offered() && (browser || !one.is_in_browser()));
+    let choices: Vec<Choice> = offered.map(|one| Choice { id: one.id.to_owned(), title: one.title.to_owned(), ..Choice::default() }).collect();
     Choices { announcement: count_line(choices.len(), "service"), notices: Vec::new(), choices }
 }
 
@@ -226,6 +315,6 @@ mod tests {
         assert_eq!(labels("iCloud"), [("Apple Account".to_owned(), false), ("App-specific password".to_owned(), true)]);
         assert_eq!(labels("nextcloud").iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>(), ["Server address", "User name", "App password"]);
         assert!(CalendarSignIn::to("icloud").unwrap().answered(" ").is_err());
-        assert!(CalendarSignIn::to("outlook").unwrap_err().message().contains("fastmail"));
+        assert!(CalendarSignIn::to("exchange").unwrap_err().message().contains("fastmail"));
     }
 }

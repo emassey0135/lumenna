@@ -72,6 +72,7 @@ impl Lumenna {
             zone: None,
             tag: None,
             kinds: Vec::new(),
+            hidden: false,
         };
         if service == BIRTHDAYS {
             let people = self.read_here("contacts", move |data| data.people(may_ask)).await?;
@@ -79,8 +80,7 @@ impl Lumenna {
         }
         let calendars = self.read_here("calendars", move |data| data.calendars(from, to, may_ask)).await?;
         let own = clock.now.time_zone();
-        // The first and last days asked for are asked for in part.
-        let whole = from.to_zoned_datetime(own.clone()).date().tomorrow().unwrap_or(Date::MAX)..=to.to_zoned_datetime(own.clone()).date().yesterday().unwrap_or(Date::MIN);
+        let whole = days_whole(from, to, own);
         let one = |calendar: &DeviceCalendar| {
             // Two accounts can each have a calendar of one name.
             let alike = calendars.iter().filter(|other| other.name == calendar.name).count() > 1;
@@ -112,18 +112,24 @@ pub fn people_in(vcards: &str) -> Vec<DevicePerson> {
         .collect()
 }
 
+/// The days between `from` and `to` that are asked for whole: the first and the last are in part.
+pub(super) fn days_whole(from: Timestamp, to: Timestamp, own: &TimeZone) -> RangeInclusive<Date> {
+    let day = |at: Timestamp| at.to_zoned_datetime(own.clone()).date();
+    day(from).tomorrow().unwrap_or(Date::MAX)..=day(to).yesterday().unwrap_or(Date::MIN)
+}
+
 /// `text` as a value of iCalendar's.
 fn escaped(text: &str) -> String {
     text.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\r', "").replace('\n', "\\n")
 }
 
 /// `text` on one line: a value that is no text ends with its line.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split(['\r', '\n']).next().unwrap_or_default().trim().to_owned()
 }
 
 /// What an event's moments are written by.
-struct By {
+pub(super) struct By {
     all_day: bool,
     zone: Option<(String, TimeZone)>,
 }
@@ -131,14 +137,14 @@ struct By {
 impl By {
     /// How those of `event` are: one that repeats keeps a place's time, or it would be an hour out half
     /// the year.
-    fn of(event: &DeviceEvent, own: &TimeZone) -> Self {
+    pub(super) fn of(event: &DeviceEvent, own: &TimeZone) -> Self {
         let named = event.zone.as_ref().and_then(|name| Some((name.clone(), TzName::new(name).get().ok()?)));
         let repeats = event.rule.is_some() || event.instead_of.is_some();
         let own = || own.iana_name().map(|name| (name.to_owned(), own.clone()));
         Self { all_day: event.all_day, zone: named.or_else(|| repeats.then(own).flatten()) }
     }
 
-    fn date(&self, moment: i64) -> Option<Date> {
+    pub(super) fn date(&self, moment: i64) -> Option<Date> {
         let zone = if self.all_day { TimeZone::UTC } else { self.zone.as_ref().map_or(TimeZone::UTC, |(_, zone)| zone.clone()) };
         Some(Timestamp::from_millisecond(moment).ok()?.to_zoned_datetime(zone).date())
     }
@@ -159,19 +165,21 @@ impl By {
 /// What a repeating event's rule says of its days that the platform does not: those left out, and those
 /// added, by when each starts.
 #[derive(Default)]
-struct Mend {
-    left_out: BTreeSet<Date>,
-    added: BTreeSet<i64>,
+pub(super) struct Mend {
+    pub(super) left_out: BTreeSet<Date>,
+    pub(super) added: BTreeSet<i64>,
+    /// More of its lines, as what has it writes them.
+    pub(super) lines: Vec<String>,
 }
 
 /// `events` as iCalendar, each repeating one on the days `whole` holds that the platform has it on.
-fn icalendar(events: &[DeviceEvent], clock: &Clock, whole: &RangeInclusive<Date>) -> String {
+pub(super) fn icalendar(events: &[DeviceEvent], clock: &Clock, whole: &RangeInclusive<Date>) -> String {
     let own = clock.now.time_zone();
     let events: Vec<&DeviceEvent> = events.iter().filter(|event| !event.off).collect();
     let text = written(&events, own, &BTreeMap::new());
     let Ok(feed) = read_feed(text.as_bytes(), clock, *whole.start()) else { return text };
     let read: BTreeMap<&str, _> = feed.blocks.iter().map(|told| (told.external_id.as_str(), told)).collect();
-    let mut mends: BTreeMap<&str, Mend> = BTreeMap::new();
+    let mut mends: BTreeMap<String, Mend> = BTreeMap::new();
     for event in events.iter().filter(|event| event.rule.is_some()) {
         let Some(told) = read.get(event.uid.as_str()) else { continue };
         let by = By::of(event, own);
@@ -183,13 +191,15 @@ fn icalendar(events: &[DeviceEvent], clock: &Clock, whole: &RangeInclusive<Date>
         let mend = Mend {
             left_out: given.iter().filter(|day| !seen.contains_key(day) && !otherwise.contains(day)).copied().collect(),
             added: seen.iter().filter(|(day, _)| !given.contains(day)).map(|(_, at)| *at).collect(),
+            lines: Vec::new(),
         };
-        mends.insert(&event.uid, mend);
+        mends.insert(event.uid.clone(), mend);
     }
     written(&events, own, &mends)
 }
 
-fn written(events: &[&DeviceEvent], own: &TimeZone, mends: &BTreeMap<&str, Mend>) -> String {
+/// `events` as iCalendar, each repeating one with what `mends` has for it, by its `uid`.
+pub(super) fn written(events: &[&DeviceEvent], own: &TimeZone, mends: &BTreeMap<String, Mend>) -> String {
     let mut text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n".to_owned();
     for event in events {
         let by = By::of(event, own);
@@ -208,13 +218,18 @@ fn written(events: &[&DeviceEvent], own: &TimeZone, mends: &BTreeMap<&str, Mend>
         if let Some(link) = &event.link {
             let _ = write!(text, "URL:{}\r\n", one_line(link));
         }
-        if let Some(rule) = event.rule.as_ref().filter(|_| event.instead_of.is_none()) {
-            let _ = write!(text, "RRULE:{}\r\n", one_line(rule).trim_start_matches("RRULE:"));
-            let mend = mends.get(event.uid.as_str());
+        if event.instead_of.is_none() {
+            if let Some(rule) = &event.rule {
+                let _ = write!(text, "RRULE:{}\r\n", one_line(rule).trim_start_matches("RRULE:"));
+            }
+            let mend = mends.get(&event.uid);
             for day in mend.into_iter().flat_map(|mend| &mend.left_out) {
                 let _ = write!(text, "EXDATE;VALUE=DATE:{}\r\n", day.strftime("%Y%m%d"));
             }
             text.extend(mend.into_iter().flat_map(|mend| &mend.added).filter_map(|at| by.line("RDATE", *at)));
+            for line in mend.into_iter().flat_map(|mend| &mend.lines) {
+                let _ = write!(text, "{line}\r\n");
+            }
         }
         text += "END:VEVENT\r\n";
     }

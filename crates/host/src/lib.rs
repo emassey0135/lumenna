@@ -144,6 +144,9 @@ pub struct Lumenna {
     /// What hands over what this device's own apps hold ([`read_device_with`](Self::read_device_with)).
     #[cfg(feature = "sync")]
     device_data: Arc<Mutex<Option<Arc<dyn accounts::DeviceData>>>>,
+    /// Tells a sign-in waiting for the person's browser that it is given up.
+    #[cfg(feature = "sync")]
+    signing_in: Arc<tokio::sync::Notify>,
 }
 
 impl Lumenna {
@@ -262,6 +265,8 @@ impl Lumenna {
             accounts_key: Arc::default(),
             #[cfg(feature = "sync")]
             device_data: Arc::default(),
+            #[cfg(feature = "sync")]
+            signing_in: Arc::default(),
         }
     }
 
@@ -270,7 +275,7 @@ impl Lumenna {
     /// recorded in the store once done.
     #[cfg(feature = "sync")]
     fn beside(&self) -> Self {
-        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), ..Self::over(self.shared(), self.directory.clone()) }
+        Self { accounts_key: Arc::clone(&self.accounts_key), device_data: Arc::clone(&self.device_data), signing_in: Arc::clone(&self.signing_in), ..Self::over(self.shared(), self.directory.clone()) }
     }
 
     /// The store itself, for the parts of a client that are not operations on it — the sync

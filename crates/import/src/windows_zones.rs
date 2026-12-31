@@ -148,7 +148,8 @@ const ZONES: &[(&str, &str)] = &[
 ];
 
 /// The zone Windows calls `name`.
-pub(crate) fn zone_of(name: &str) -> Option<&'static str> {
+#[must_use]
+pub fn zone_of(name: &str) -> Option<&'static str> {
     ZONES.binary_search_by_key(&name, |(windows, _)| windows).ok().map(|at| ZONES[at].1)
 }
 

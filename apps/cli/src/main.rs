@@ -1186,13 +1186,14 @@ pub(crate) enum CalendarCommand {
         /// shell's history see it, and typed when it is asked for.
         address: Option<String>,
     },
-    /// Sign in to a service that keeps calendars, and follow every one you have there: icloud,
-    /// fastmail, nextcloud, or caldav for any other server.
+    /// Sign in to a service that keeps calendars, and follow every one you have there: icloud, google,
+    /// outlook, fastmail, nextcloud, or caldav for any other server.
     ///
-    /// Asks for what it needs that is not given here, and always for the password, or reads it from
-    /// standard input. It is kept sealed on this device alone.
+    /// Google and Outlook are signed in to in your browser, which opens. For the others, asks for what
+    /// it needs that is not given here, and always for the password, or reads it from standard input.
+    /// What it is given is kept sealed on this device alone.
     SignIn {
-        /// The service: icloud, fastmail, nextcloud or caldav.
+        /// The service: icloud, google, outlook, fastmail, nextcloud or caldav.
         service: String,
         /// Where the server is, for nextcloud and caldav.
         #[arg(long)]
@@ -1790,10 +1791,16 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             CalendarCommand::SignIn { service, server, user } => {
                 let mut signing = CalendarSignIn { server: server.clone(), user: user.clone(), ..CalendarSignIn::to(service)? };
                 while let Some(question) = signing.question() {
+                    // Whoever types this command says yes to it by that.
+                    if matches!(question, lumenna_host::Question::Confirm { .. }) {
+                        signing = signing.agreed();
+                        eprintln!("{}.", signing.asking());
+                        continue;
+                    }
                     let text = typed_for(&question, signing.asks_a_secret())?;
                     signing = signing.answered(&text)?;
                 }
-                Response::new(profile.sign_in_calendars_now(signing)?)
+                Response::new(profile.sign_in_calendars_now(signing, Some(&crate::open::browse))?)
             }
             CalendarCommand::List => Response::new(profile.list_calendars()?),
             CalendarCommand::Events { name } => Response::new(profile.list_calendar(name)?),

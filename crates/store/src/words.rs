@@ -41,6 +41,6 @@ words! {
         Skipped = "skipped",
         Deferred = "deferred",
     }
-    ExternalProvider, else Device { Device = "device", CalDav = "caldav", IcsUrl = "ics_url" }
+    ExternalProvider, else Device { Device = "device", CalDav = "caldav", Google = "google", Microsoft = "microsoft", IcsUrl = "ics_url" }
     Verbosity, else Full { Terse = "terse", Full = "full" }
 }

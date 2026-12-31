@@ -16,7 +16,12 @@ mod dav;
 mod device;
 pub use device::{DeviceData, people_in};
 mod feeds;
+mod google;
+mod graph;
 mod keychain;
+mod online;
+#[cfg(test)]
+mod online_tests;
 pub mod signin;
 pub(crate) mod uses;
 

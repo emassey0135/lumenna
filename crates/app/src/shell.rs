@@ -242,6 +242,7 @@ impl TryFrom<Event> for ShellEvent {
             | Event::Arrived(_)
             | Event::Answered(_)
             | Event::Wrote(..)
+            | Event::Browse(_)
             // A whole action is the app's own to run; a shell names a row's in short.
             | Event::Perform(_) => return Err(event),
         })

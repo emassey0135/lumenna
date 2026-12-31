@@ -32,6 +32,12 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   Following several is one write and one undo (`Store::take_in_recorded`).
   An address holds no sign-in, so it alone is sent on where it is redirected (`Redirects::Followed`),
   never from https to http.
+- **Google's and Microsoft's are read by each one's own interface** (`online.rs`, `google.rs`, `graph.rs`), signed
+  in to in the person's browser (`sign_in_calendars`, given how to open a page; RPC and the web have none and are
+  refused). It waits there up to 15 minutes, one at a time, a new one letting the last go with nothing said, and
+  asks only to read. What either has is written as iCalendar and read as any calendar is (`device::written`), so no
+  service has rules of its own. A next page is asked for only of the service itself, since the sign-in goes with
+  it. The tests' stand-in is `online::answered_at`, for the thread that asks.
 - **The app reads the calendars each minute they could be due, syncing or not** (`NetworkRequest::ReadCalendars`),
   as the sync service does for a daemon: a person with one device never syncs. One process reads at a time.
 - **What the device's own apps hold is read by the app alone** (`device.rs`, `Secret::Here`): a process with no

@@ -288,16 +288,14 @@ pub(super) async fn read_whole(mut answer: reqwest::Response, title: &str, longe
 
 /// Sends `form` to `address` and reads the answer. An error names the service and never what was sent.
 async fn ask(service: &Service, address: &str, form: &[(&str, &str)]) -> Result<Answer> {
-    let mut body = url::form_urlencoded::Serializer::new(String::new());
-    body.extend_pairs(form).append_pair("client_id", &service.client);
-    if let Some(secret) = &service.client_secret {
-        body.append_pair("client_secret", secret);
-    }
+    let its = [("client_id", Some(&service.client)), ("client_secret", service.client_secret.as_ref())];
+    let its = its.iter().filter_map(|(name, value)| Some((*name, value.as_ref()?.as_str())));
+    let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(form).extend_pairs(its).finish();
     let request = client(Redirects::Refused)?
         .post(checked(address)?)
         .header("content-type", "application/x-www-form-urlencoded")
         .header("accept", "application/json")
-        .body(body.finish());
+        .body(body);
     let (status, read) = send(request, &service.title, LONGEST).await?;
     let failing = status >= 500;
     match serde_json::from_slice::<Answer>(&read) {
@@ -476,14 +474,15 @@ pub struct Loopback {
 
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 impl Loopback {
-    /// Opens one.
+    /// Opens one, which the service has the browser come back to as `host`: `127.0.0.1`, or `localhost`
+    /// where that is what it knows.
     ///
     /// # Errors
     ///
     /// If the system gives no port.
-    pub async fn open() -> Result<Self> {
+    pub async fn open(host: &str) -> Result<Self> {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-        let redirect = format!("http://127.0.0.1:{}/", listener.local_addr()?.port());
+        let redirect = format!("http://{host}:{}", listener.local_addr()?.port());
         Ok(Self { listener, redirect })
     }
 
@@ -526,7 +525,7 @@ impl Loopback {
         let text = String::from_utf8_lossy(&read);
         let mut line = text.lines().next().unwrap_or_default().split(' ');
         let returned = match (line.next(), line.next()) {
-            (Some("GET"), Some(path)) => path.strip_prefix('/').map(|path| format!("{}{path}", self.redirect)),
+            (Some("GET"), Some(path)) => path.starts_with('/').then(|| format!("{}{path}", self.redirect)),
             _ => None,
         };
         // Whatever else a page or a program on this device asks of the port is told nothing.

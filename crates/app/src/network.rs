@@ -50,7 +50,8 @@ pub enum NetworkRequest {
         /// What it was answered.
         answer: Answer,
     },
-    /// Sign in to a service that keeps calendars, and follow them. Answered as [`Act`](Self::Act) is.
+    /// Sign in to a service that keeps calendars, and follow them. Answered as [`Act`](Self::Act) is, after
+    /// a [`Browse`](NetworkAnswer::Browse) where that is done in the person's browser.
     SignIn(Box<CalendarSignIn>),
     /// Read the calendars followed here that are due, whether or not there is another device to sync
     /// with. What they changed comes as any change to the store does.
@@ -77,6 +78,8 @@ pub enum NetworkAnswer {
     Note(PairingNote),
     /// The pairing ended: what it made, or why not.
     Paired(Result<String, String>),
+    /// The person signs in in their browser, at this address: what comes of it is answered once they have.
+    Browse(String),
     /// What the action did, written in the store already, or why not.
     Acted(Box<Result<Change, String>>),
 }
@@ -418,7 +421,7 @@ impl Lumenna {
             return Command::done();
         };
         match answer {
-            NetworkAnswer::Done | NetworkAnswer::Said(_) | NetworkAnswer::Acted(_) => Command::done(),
+            NetworkAnswer::Done | NetworkAnswer::Said(_) | NetworkAnswer::Browse(_) | NetworkAnswer::Acted(_) => Command::done(),
             NetworkAnswer::Code(code) => {
                 pairing.mine = Some(code);
                 render().and(say(words.waiting))

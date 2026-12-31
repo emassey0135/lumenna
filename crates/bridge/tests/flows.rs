@@ -132,7 +132,7 @@ impl App {
     /// Answers the network's request `id`, as the platform's runner would; a pairing's stream
     /// stays open until it ends.
     fn answer_network(&mut self, id: u64, answer: NetworkAnswer) -> Vec<Shell> {
-        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_));
+        let ends = !matches!(answer, NetworkAnswer::Code(_) | NetworkAnswer::Words { .. } | NetworkAnswer::Note(_) | NetworkAnswer::Browse(_));
         let taken = self.asked.0.lock().unwrap()[id as usize].2.take();
         let Some(mut resolver) = taken else { panic!("request {id} was answered already") };
         if matches!(answer, NetworkAnswer::Acted(_)) {
@@ -1225,10 +1225,49 @@ fn signing_in_to_a_calendar_service_asks_a_thing_at_a_time_and_hides_the_passwor
     let (id, NetworkRequest::SignIn(signing)) = asked.remove(0) else { panic!("{asked:?}") };
     assert!(!format!("{signing:?}").contains("secret"));
     // One not on this network is never sent a password over http.
-    let refused = Lumenna::open(app.profile.to_str().unwrap()).unwrap().sign_in_calendars_now(*signing).unwrap_err();
+    let refused = Lumenna::open(app.profile.to_str().unwrap()).unwrap().sign_in_calendars_now(*signing, None).unwrap_err();
     app.answer_network(id, NetworkAnswer::Acted(Box::new(Err(refused.message().to_owned()))));
     let asking = app.view().asking.expect("refused, it stays");
     assert!(asking.refusal.unwrap().contains("over https alone") && asking.typed.is_none() && asking.secret);
+}
+
+#[test]
+fn a_service_signed_in_to_in_the_browser_is_offered_on_a_computer_and_nothing_waits_for_it() {
+    let mut app = App::new();
+    app.send(Event::Abilities(lumenna_app::Abilities { browser: true, ..Default::default() }));
+    app.network();
+    let ask = |app: &mut App| {
+        app.send(Event::Settings(SettingsEvent::Open));
+        let offered = page(app, "accounts").offered.into_iter().find(|offered| offered.title == "Add Calendar Account").unwrap();
+        let shell = app.send(Event::ActOn(ActingOn::Settings, offered));
+        assert_eq!(said(&shell), ["6 services"]);
+        app.send(Event::Answer(Answer::Picked { id: "google".to_owned(), length: None }));
+        let asking = app.view().asking.expect("it says what comes first");
+        let Question::Confirm { title, yes, .. } = &asking.question else { panic!("{:?}", asking.question) };
+        assert_eq!((title.as_str(), yes.as_str(), asking.secret), ("Sign In to Google", "Open Browser", false));
+        let shell = app.send(Event::Answer(Answer::Yes));
+        assert_eq!(said(&shell), ["Sign in to Google in your browser"]);
+        assert!(app.view().asking.is_none());
+        let mut asked = app.network();
+        let Some((id, NetworkRequest::SignIn(signing))) = asked.pop() else { panic!("{asked:?}") };
+        assert_eq!(signing.question(), None);
+        id
+    };
+    let first = ask(&mut app);
+    let shell = app.answer_network(first, NetworkAnswer::Browse("https://accounts.example/ask?state=1".to_owned()));
+    let opened = shell.iter().find_map(|s| if let Shell::Open(opening) = s { Some(opening) } else { None }).expect("the browser opens");
+    assert_eq!((opened.addresses.as_slice(), opened.unopened.contains("https")), (["https://accounts.example/ask?state=1".to_owned()].as_slice(), false));
+
+    // The person goes on with something else, and begins again: the first goes with nothing said.
+    app.send(Event::Settings(SettingsEvent::Close));
+    app.send(Event::Open(Place::Today));
+    let second = ask(&mut app);
+    let given_up = lumenna_records::types::Change::unchanged("");
+    assert_eq!(said(&app.answer_network(first, NetworkAnswer::Acted(Box::new(Ok(given_up))))), Vec::<String>::new());
+    app.answer_network(second, NetworkAnswer::Browse("https://accounts.example/ask?state=2".to_owned()));
+    let shell = app.answer_network(second, NetworkAnswer::Acted(Box::new(Err("Google was not allowed: nothing was signed in.".to_owned()))));
+    assert_eq!(said(&shell), ["Google was not allowed: nothing was signed in."]);
+    assert!(app.view().asking.is_none());
 }
 
 #[test]

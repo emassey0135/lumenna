@@ -332,7 +332,12 @@ impl Lumenna {
             }
             Question::Pick { .. } => {
                 let Some(store) = &model.store else { return Command::done() };
-                match lumenna_records::choices::offered(&store.snapshot, &action, &store.now) {
+                let offered = if action.kind == ActionKind::SignIn {
+                    Ok(lumenna_records::calendar_accounts::services(model.abilities.browser))
+                } else {
+                    lumenna_records::choices::offered(&store.snapshot, &action, &store.now)
+                };
+                match offered {
                     // Nothing to pick: the question never opens, and why is all that is said.
                     Ok(choices) if choices.choices.is_empty() => say(choices.announcement),
                     Ok(choices) => {
@@ -511,6 +516,14 @@ impl Lumenna {
                 let Ok(signing) = CalendarSignIn::to(&id) else { return Command::done() };
                 *open = Open::new(Purpose::SignIn(signing));
                 render()
+            }
+            // The person is in their browser from here on, for as long as they take: nothing here waits.
+            Purpose::SignIn(signing) if matches!(answer, Answer::Yes) => {
+                let signing = signing.agreed();
+                let said = say(signing.asking());
+                let asked = open.clone();
+                model.open = None;
+                render().and(crate::write_online(model, NetworkRequest::SignIn(Box::new(signing)), For::Act(asked)).1).and(said)
             }
             Purpose::SignIn(signing) => {
                 let Answer::Text { text } = answer else { return Command::done() };

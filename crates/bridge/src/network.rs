@@ -110,6 +110,7 @@ impl NetworkHandle {
     pub fn close(&self) {
         self.0.wanted.store(false, Ordering::Relaxed);
         self.0.pairing().give_up();
+        self.0.lumenna.give_up_signing_in();
         let inner = Arc::clone(&self.0);
         std::thread::spawn(move || inner.settle());
     }
@@ -266,7 +267,11 @@ impl Inner {
                 return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::SignIn(signing) => {
-                let done = self.lumenna.sign_in_calendars_now(*signing);
+                let browse = {
+                    let resolver = std::cell::RefCell::new(&mut resolver);
+                    move |address| self.store.steps().step(|| resolver.borrow_mut().resolve(NetworkAnswer::Browse(address)))
+                };
+                let done = self.lumenna.sign_in_calendars_now(*signing, Some(&browse));
                 return self.store.answer(resolver, NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned()))));
             }
             NetworkRequest::ReadCalendars => {

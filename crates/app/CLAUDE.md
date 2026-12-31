@@ -11,7 +11,7 @@ contract with every shell; this is how the app keeps it.
   wrote is answered by the same worker (`Store::answer`), the store told first: `tick` only asks. What reaches other
   devices (`NetworkRequest`: syncing, pairing) is a third middleware, the platform's, since each
   syncs on its own runtime (`bridge::stack` takes it); a pairing answers its request more than
-  once. A resolver must never be called inside `try_process_effect` (Crux asserts it): every
+  once, and so does a sign-in made in the browser: where that is (`NetworkAnswer::Browse`), then what came of it. A resolver must never be called inside `try_process_effect` (Crux asserts it): every
   middleware hands its work on through a channel. **One step of the app at a time, what it left
   handed on before the next** (`bridge::Steps`): whatever sends an event (`bridge::update`) or
   resolves an answer off the event loop does it in a `step`, or a quick answer is said before what it

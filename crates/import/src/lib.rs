@@ -31,6 +31,7 @@ mod vcard;
 mod windows_zones;
 mod zip;
 
+pub use windows_zones::zone_of as zone_called;
 pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
 pub use todoist_api::{Account as TodoistAccount, RESOURCES as TODOIST_RESOURCES, read_todoist};

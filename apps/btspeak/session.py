@@ -84,6 +84,23 @@ class Session:
             # What pairing's sentences call this device, which finds others on its network: words
             # said here, not the name others see, which is `device_name()`.
             self.lumenna.ShellEventPairingAs(words().this_device, True),
+            # As a shell that never says, but that a service is signed in to in the device's browser.
+            self.lumenna.ShellEventAbilities(
+                self.lumenna.Abilities(
+                    files=True,
+                    backup_folder=True,
+                    own_about=True,
+                    links=False,
+                    maps=self.lumenna.Maps.WEB,
+                    claude_desktop=False,
+                    calendars=False,
+                    contacts=False,
+                    reminders=False,
+                    draws=False,
+                    prints=False,
+                    browser=True,
+                )
+            ),
             # Its background service, and whether it is on.
             self.background(),
             # A place to show from the start: the main menu shows none, and without one the
@@ -296,10 +313,13 @@ class Session:
                 self.core.arrived.set()
 
     def say_unsaid(self) -> None:
-        """Says now what the app has said that nothing has."""
+        """Says now what the app has said that nothing has, and opens what it asked for by itself: a
+        service's page to sign in to, whose address comes once the network has it."""
         for text in self._unsaid:
             announce(text)
         self._unsaid.clear()
+        if self.opening:
+            announce(self.open_outside())
 
 
 def place_key(place) -> str:

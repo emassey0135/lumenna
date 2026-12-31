@@ -764,8 +764,10 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "calendar.sign_in" => {
             let mut signing = lumenna_records::calendar_accounts::CalendarSignIn::to(&text_of(params, "service")?)?;
             signing.server = maybe_text(params, "server")?;
-            (signing.user, signing.password) = (Some(text_of(params, "user")?), Some(text_of(params, "password")?));
-            Response::new(l.sign_in_calendars_now(signing)?)
+            if !signing.service()?.is_in_browser() {
+                (signing.user, signing.password) = (Some(text_of(params, "user")?), Some(text_of(params, "password")?));
+            }
+            Response::new(l.sign_in_calendars_now(signing, None)?)
         }
         "calendar.update" => Response::new(l.update_calendar_now(&name()?)?),
         "calendar.rename" => Response::new(l.rename_calendar(&name()?, &text_of(params, "to")?)?),

@@ -68,7 +68,7 @@ class AppModel(
             ShellEvent.Abilities(
                 Abilities(
                     files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = false,
                 ),
             ),
         )

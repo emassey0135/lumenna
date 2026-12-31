@@ -123,6 +123,7 @@ impl crux_core::capability::Operation for Opening {
 /// an About of its own and opens maps in the browser, and can do none of the rest.
 #[boltffi::data]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Abilities {
     /// Whether it saves a file the person keeps (an export, a backup taken now) and picks one to
     /// read (an import, a backup restored): a watch does neither.
@@ -133,46 +134,38 @@ pub struct Abilities {
     /// Whether it shows About of its own: a menu bar's (the Mac's, Windows', GTK's), Home's (a
     /// braille device, Emacs). One that does not (a phone, a watch, the iPad, the web) is given
     /// About as a settings page.
-    #[serde(default = "yes")]
     pub own_about: bool,
     /// Whether links into Lumenna reach it (`lumenna://`), so that other apps running commands by
     /// them is a setting of this device's. One that never says takes none: a watch, the braille
     /// devices, Emacs.
-    #[serde(default)]
     pub links: bool,
     /// The maps it opens a place in.
     pub maps: Maps,
     /// Whether it adds Lumenna to Claude Desktop (Add to Claude Desktop), as one that comes with a
     /// `lum` for Claude Desktop to run does: the Mac's direct download and Windows.
-    #[serde(default)]
     pub claude_desktop: bool,
     /// Whether it hands over the calendars this device has itself: Apple's, Android's, GNOME's.
-    #[serde(default)]
     pub calendars: bool,
     /// Whether it hands over the birthdays of this device's contacts.
-    #[serde(default)]
     pub contacts: bool,
     /// Whether it hands over what Apple's Reminders holds.
-    #[serde(default)]
     pub reminders: bool,
     /// Whether it draws a day, a week or a month beside its list (`ViewModel::drawing`): not a braille
     /// device, nor a client of text.
-    #[serde(default)]
     pub draws: bool,
     /// Whether it prints a page of HTML (`FilePurpose::Print`), by its platform's own printing or in the
     /// browser. One that does not (a braille device, Emacs) saves the page.
-    #[serde(default)]
     pub prints: bool,
+    /// Whether a service is signed in to from it in the person's browser, which comes back to it
+    /// (`NetworkRequest::SignIn`): a computer, whose browser reaches a port of its own. A phone hands over
+    /// its own calendars, and any other device is handed an account by one that can.
+    pub browser: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false, browser: false }
     }
-}
-
-fn yes() -> bool {
-    true
 }
 
 /// The settings a shell keeping no backup folder has no use for.

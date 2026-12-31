@@ -77,7 +77,7 @@ pub struct Fetched {
 /// so a meeting in two of them is one block.
 fn derived(kind: &str, provider: ExternalProvider, external_id: &str) -> Uuid {
     let space = match provider {
-        ExternalProvider::Device | ExternalProvider::CalDav | ExternalProvider::IcsUrl => "icalendar",
+        ExternalProvider::Device | ExternalProvider::CalDav | ExternalProvider::Google | ExternalProvider::Microsoft | ExternalProvider::IcsUrl => "icalendar",
     };
     Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0{kind}\0{space}\0{external_id}").as_bytes())
 }

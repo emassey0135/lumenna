@@ -182,6 +182,10 @@ pub enum ExternalProvider {
     Device,
     /// A CalDAV server.
     CalDav,
+    /// Google Calendar.
+    Google,
+    /// Microsoft's calendars: Outlook.com's and Microsoft 365's.
+    Microsoft,
     /// A subscribed `.ics` URL.
     IcsUrl,
 }
@@ -192,8 +196,14 @@ impl ExternalProvider {
     pub const fn called(self) -> &'static str {
         match self {
             Self::Device => "a calendar on one of your devices",
-            Self::CalDav => "a calendar account",
+            Self::CalDav | Self::Google | Self::Microsoft => "a calendar account",
             Self::IcsUrl => "a subscribed calendar",
         }
+    }
+
+    /// Whether it is an account signed in to, whose calendars its service lists.
+    #[must_use]
+    pub const fn is_an_account(self) -> bool {
+        matches!(self, Self::CalDav | Self::Google | Self::Microsoft)
     }
 }

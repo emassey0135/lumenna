@@ -146,7 +146,8 @@ crosses the FFI.
   (`accounts/feeds.rs`), handed over like one: whichever devices have it read the calendar about hourly
   while they sync, one process at a time, and the rest have what they read. **Signing in to a server
   (CalDAV) follows every calendar the person has there** (`records::calendar_accounts`, which asks a thing
-  at a time, each question the core's; `accounts/dav.rs`), any made there later among them, but none they
+  at a time, each question the core's; `accounts/dav.rs`), and to Google or Microsoft in the person's own
+  browser (`accounts/online.rs`), only on a computer (`Abilities::browser`), any made there later among them, but none they
   removed here. **Hiding one changes what every
   reader is given, never the store** (`leave_out_hidden`, in the host's `repaired`): no listing, plan,
   reminder or glance asks whether a calendar is hidden, and what compares with its source
@@ -221,7 +222,7 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints }`; one
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints, browser }`; one
   that never says keeps files, a folder of backups and an About, and opens maps on the web, and can do none of the rest): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to

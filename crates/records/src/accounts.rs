@@ -9,7 +9,7 @@ use lumenna_core::model::Device;
 use lumenna_core::time::long_date;
 use serde::{Deserialize, Serialize};
 
-use crate::calendar_accounts::keeps_calendars;
+use crate::calendar_accounts::{keeps_calendars, signs_in_by_browser};
 use crate::actions::{Action, ActionKind, Choice, Choices, Offered, Question, Subject};
 use crate::error::{LumennaError, Result};
 use crate::words::{count_line, listed};
@@ -195,7 +195,8 @@ fn actions(account: &Held, shown: &str, also_on: &[String], others: bool) -> Vec
     let message = if is_here {
         "This device no longer reads them. What was read stays as it is now. To follow a calendar no more, remove it under Calendars.".to_owned()
     } else if keeps_calendars(&account.service) {
-        format!("This device no longer reads its calendars, which stay as they are now, and up to date for as long as another of your devices reads them.{still} To follow one no more, remove it under Calendars. To end Lumenna's access everywhere, take the password back where you made it.")
+        let end = if signs_in_by_browser(&account.service) { format!("take it back in your {} account's own settings", account.service) } else { "take the password back where you made it".to_owned() };
+        format!("This device no longer reads its calendars, which stay as they are now, and up to date for as long as another of your devices reads them.{still} To follow one no more, remove it under Calendars. To end Lumenna's access everywhere, {end}.")
     } else if account.service == CALENDAR {
         format!("This device no longer reads the calendar, which stays as it is now, and up to date for as long as another of your devices reads it.{still} To follow it no more, remove it under Calendars.")
     } else {

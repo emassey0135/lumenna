@@ -190,6 +190,8 @@ The daemon's socket if it answers, else a `lum rpc' of its own."
         (lumenna--follow-clock)
         ;; What pairing's sentences call this device, which finds others on its network.
         (jsonrpc-notify connection 'app.send (list :screen 0 :event (list :PairingAs (list :called (plist-get lumenna--words :this_device) :nearby t))))
+        ;; A service is signed in to in the browser `browse-url' opens.
+        (jsonrpc-notify connection 'app.send (list :screen 0 :event (list :Abilities (list :browser t))))
         (lumenna--reopen-screens left))
       (lumenna--start-ticking)
       (run-hooks 'lumenna-connected-hook)))

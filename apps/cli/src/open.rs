@@ -33,6 +33,13 @@ pub(crate) fn block(profile: &Profile, id: &str, kind: ActionKind, print: bool) 
     }
 }
 
+/// Opens a service's page for signing in, whose address is said too: where the browser is on another
+/// computer than this, or opens on nobody's screen, it is only that.
+pub(crate) fn browse(address: String) {
+    eprintln!("If your browser does not open, open this in it, on this computer:\n{address}");
+    outside_opens(&address);
+}
+
 const fn maps() -> Maps {
     if cfg!(target_os = "macos") {
         Maps::Apple

@@ -173,12 +173,21 @@ pub(super) struct Listed {
     pub tag: Option<String>,
     /// What it can hold, of [`KINDS`].
     pub kinds: Vec<&'static str>,
+    /// Whether the person has it put away there, so that it starts out hidden here.
+    pub hidden: bool,
 }
 
 impl Listed {
     /// What it is known by here.
     pub(super) fn id(&self) -> CalendarId {
-        calendar_id(if self.provider == ExternalProvider::Device { "device" } else { "caldav" }, &self.at)
+        let space = match self.provider {
+            ExternalProvider::Device => "device",
+            ExternalProvider::CalDav => "caldav",
+            ExternalProvider::Google => "google",
+            ExternalProvider::Microsoft => "microsoft",
+            ExternalProvider::IcsUrl => "ics",
+        };
+        calendar_id(space, &self.at)
     }
 }
 
@@ -412,6 +421,7 @@ impl Server {
                     tag: about.says("getctag").or_else(|| about.says("sync-token")),
                     at: about.at.into(),
                     provider: ExternalProvider::CalDav,
+                    hidden: false,
                 })
             })
             .collect())
