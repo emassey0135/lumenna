@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates curl pkg-config libgtk-4-dev libadwaita-1-dev \
     mutter dbus dbus-x11 at-spi2-core gir1.2-atspi-2.0 gir1.2-gtk-4.0 python3-gi \
     gsettings-desktop-schemas fonts-dejavu-core orca speech-dispatcher locales gettext \
-    xdg-desktop-portal xdg-desktop-portal-gtk \
+    xdg-desktop-portal xdg-desktop-portal-gtk evolution-data-server \
   && locale-gen en_US.UTF-8 \
   && mkdir -p /usr/share/locale/en_US/LC_MESSAGES \
   && printf "msgid \"'24h'\"\nmsgstr \"'12h'\"\n" \

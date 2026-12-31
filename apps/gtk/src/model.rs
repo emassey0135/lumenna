@@ -40,7 +40,13 @@ impl Model {
         app.send(ShellEvent::Capitals(Capitals::Title));
         app.send(ShellEvent::PairingAs { called: crate::words().this_device.clone(), nearby: true });
         // A block's place opens in GNOME Maps, else in the browser.
-        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, ..Abilities::default() }));
+        let kept = crate::device_data::DeviceData::new();
+        let contacts = kept.as_ref().is_some_and(crate::device_data::DeviceData::has_contacts);
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars: kept.is_some(), contacts, ..Abilities::default() }));
+        if let Some(kept) = kept {
+            kept.follow(&device);
+            device.read_apps_with(Arc::new(kept));
+        }
         // Opening at sign-in, in the background, and whether it does: the app's setting to offer.
         app.send(autostart.offered());
         app.send(ShellEvent::PlanFrom(crate::clock::pinned_now()));

@@ -24,6 +24,11 @@ finish-args:
   - --system-talk-name=org.freedesktop.Avahi
   # The keyring, which seals what this computer signs in with.
   - --talk-name=org.freedesktop.secrets
+  # GNOME's calendars and contacts, read only once the person adds them (`device_data.rs`).
+  - --talk-name=org.gnome.evolution.dataserver.Sources5
+  - --talk-name=org.gnome.evolution.dataserver.Calendar8
+  - --talk-name=org.gnome.evolution.dataserver.AddressBook10
+  - --talk-name=org.gnome.evolution.dataserver.Subprocess.Backend.*
   # The tray (`tray.rs` serves it without a well-known name, which a sandbox cannot own).
   - --talk-name=org.kde.StatusNotifierWatcher
 modules:

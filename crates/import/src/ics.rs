@@ -209,7 +209,7 @@ impl Line {
         Some(Self { name, params, value })
     }
 
-    fn param(&self, name: &str) -> Option<&str> {
+    pub(crate) fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(param, _)| param == name).map(|(_, said)| said.as_str())
     }
 

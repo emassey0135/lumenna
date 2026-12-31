@@ -27,6 +27,7 @@ mod todoist_api;
 mod todotxt;
 mod values;
 mod vantagepm;
+mod vcard;
 mod windows_zones;
 mod zip;
 
@@ -37,6 +38,7 @@ pub use feed::{Feed, read_feed};
 pub use ics::{EventOdd, Events, LoneDay, apart_of};
 pub use place::{Placed, place};
 pub use values::Clock;
+pub use vcard::{Contact, Yearly, read_contacts};
 
 use table::Table;
 

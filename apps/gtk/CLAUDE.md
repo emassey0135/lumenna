@@ -195,6 +195,14 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   actions included; the Flatpak installs the entry as it is, and `flatpak build-export` rewrites
   every group's `Exec` to `flatpak run --command=lumenna-gtk …`, the manifest's `command`, with
   the arguments kept. `test_launch.py` starts the app with one and starts it again with another.
+- **GNOME's calendars and contacts** (`device_data.rs`, `Device::read_apps_with`) come from Evolution Data
+  Server over the session bus, with no library: its names carry a version (`Sources5`, `Calendar8`,
+  `AddressBook10`), so each is found by its prefix among the names that can be started, and a desktop with
+  none has no such calendars offered (`Abilities`). A calendar is handed over as the server's own
+  iCalendar with its time zones, a contact as its vCard (`people_in`): nothing here reads either. Each is opened once
+  and kept open with a view, whose signals say what changed. The Flatpak asks to talk to those names.
+  **The UI tests have configuration, cache and data folders of their own** (`tests/ui/headless.sh`), so none ever
+  reads the calendars of whoever runs them.
 - **The desktop's search is the core's** (`search.rs`, `records::search`): GNOME Shell's
   `org.gnome.Shell.SearchProvider2` and KRunner's `org.kde.krunner1`, objects on the app's own
   bus connection (`/dev/emassey0135/Lumenna/SearchProvider` and `/KRunner`), registered as it

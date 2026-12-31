@@ -48,9 +48,8 @@ fn open_store() -> (tempfile::TempDir, Arc<Lumenna>) {
 }
 
 fn add(lumenna: &Lumenna, keychain: &dyn Keychain, name: &str, secret: &Secret) -> Result<Account> {
-    let key = lumenna.key_to_add(Some(keychain))?;
     let account = Account { id: random_name()?, service: "Todoist".to_owned(), name: name.to_owned(), since: lumenna_core::time::now() };
-    lumenna.keep(&account, secret, &key)?;
+    lumenna.keep(&account, secret, Some(keychain))?;
     Ok(account)
 }
 
@@ -85,6 +84,16 @@ fn a_token_is_sealed_in_the_file_and_in_nothing_that_leaves_the_device() {
 }
 
 #[test]
+fn what_is_no_secret_is_kept_though_the_keychain_is_shut() {
+    let (_dir, lumenna) = open_store();
+    let keychain = Pretend::default();
+    keychain.shut.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(add(&lumenna, &keychain, "kim", &token("t")).is_err());
+    let account = add(&lumenna, &keychain, "", &Secret::Here).unwrap();
+    assert_eq!(lumenna.secret_of(&account.id, Some(&keychain)).unwrap(), Secret::Here);
+}
+
+#[test]
 fn a_profile_copied_to_another_computer_asks_to_sign_in_again_and_a_shut_keychain_says_so() {
     let (_dir, lumenna) = open_store();
     let keychain = Pretend::default();
@@ -97,8 +106,7 @@ fn a_profile_copied_to_another_computer_asks_to_sign_in_again_and_a_shut_keychai
     let again = "Todoist (kim) is no longer signed in on this device: sign in again";
     assert_eq!(lumenna.secret_of(&account.id, Some(&elsewhere)).unwrap_err().to_string(), again);
     // Signing in again there is enough, under a key of its own.
-    let key = lumenna.key_to_add(Some(&elsewhere)).unwrap();
-    lumenna.keep(&account, &token("v"), &key).unwrap();
+    lumenna.keep(&account, &token("v"), Some(&elsewhere)).unwrap();
     assert_eq!(lumenna.secret_of(&account.id, Some(&elsewhere)).unwrap(), token("v"));
 }
 
@@ -107,11 +115,9 @@ fn a_device_without_a_keychain_keeps_the_key_itself_and_an_app_can_give_one() {
     for keychain in [None, Some(Pretend { none: true, ..Pretend::default() })] {
         let (_dir, lumenna) = open_store();
         let keychain = keychain.as_ref().map(|keychain| keychain as &dyn Keychain);
-        let account = lumenna.key_to_add(keychain).and_then(|key| {
-            let account = Account { id: "a".to_owned(), service: "Canvas".to_owned(), name: String::new(), since: lumenna_core::time::now() };
-            lumenna.keep(&account, &Secret::Address("https://canvas.example/feed".to_owned()), &key).map(|()| account)
-        });
-        assert!(matches!(lumenna.secret_of(&account.unwrap().id, keychain), Ok(Secret::Address(_))));
+        let account = Account { id: "a".to_owned(), service: "Canvas".to_owned(), name: String::new(), since: lumenna_core::time::now() };
+        lumenna.keep(&account, &Secret::Address("https://canvas.example/feed".to_owned()), keychain).unwrap();
+        assert!(matches!(lumenna.secret_of(&account.id, keychain), Ok(Secret::Address(_))));
     }
     let (dir, lumenna) = open_store();
     lumenna.keep_accounts_with(|| None);

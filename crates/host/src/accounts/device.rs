@@ -101,6 +101,17 @@ impl Lumenna {
     }
 }
 
+/// The people in `vcards` who have a day to be remembered, where a platform hands its contacts over so.
+#[must_use]
+pub fn people_in(vcards: &str) -> Vec<DevicePerson> {
+    let day = |day: Option<lumenna_import::Yearly>| day.map(|(year, month, day)| YearlyDay { year, month, day });
+    let people = lumenna_import::read_contacts(vcards).into_iter();
+    people
+        .map(|contact| DevicePerson { name: contact.name, birthday: day(contact.birthday), anniversary: day(contact.anniversary) })
+        .filter(|person| person.birthday.is_some() || person.anniversary.is_some())
+        .collect()
+}
+
 /// `text` as a value of iCalendar's.
 fn escaped(text: &str) -> String {
     text.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\r', "").replace('\n', "\\n")

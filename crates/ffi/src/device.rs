@@ -640,6 +640,8 @@ impl Device {
     /// Reads what this device's own apps hold through `apps`: its calendars, its contacts' birthdays.
     pub fn read_apps_with(&self, apps: Arc<dyn DeviceApps>) {
         self.lumenna.read_device_with(HandedOver(apps));
+        // Nobody said so of what changed while this was not running.
+        self.apps_changed();
     }
 
     /// Says that what this device's own apps hold is otherwise than it was, as the platform says it is:

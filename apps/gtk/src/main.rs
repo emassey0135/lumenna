@@ -21,6 +21,7 @@ mod completion;
 mod core;
 mod day;
 mod detail;
+mod device_data;
 mod fields;
 mod help;
 mod menus;

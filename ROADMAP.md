@@ -51,22 +51,13 @@ Done, but for what needs files or accounts of other companies' apps:
 
 ## 3. Calendars and views
 
-- **Calendar import**, read-only first (so the planner knows about real meetings). A published
-  calendar is followed by its address already, on every platform (`lum calendar add`), its tasks and
-  Canvas's assignments made tasks; the browser reads only one whose server allows it. So are those of
-  a CalDAV account signed in to with an app password (iCloud, Fastmail, Nextcloud, any other server:
-  `lum calendar sign-in`), tried against Radicale and Nextcloud; iCloud's and Fastmail's own servers
-  need trying with a real account. Next, in this order:
-  - A whole `.ics` file imports already (`crates/import`'s `ics`), but its fixtures are written by
-    hand: check one Google Calendar exported, an invitation of Outlook's and of Apple's, and one
-    called off.
-  - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
-  - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit
-    hands over reminders too, with a permission of their own: lists to projects, notes, priority,
-    due dates, how they repeat and what is done. An import, not a sync: the person's tasks are
-    copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect
-    no subtasks, sections or tags, which EventKit is not known to give; check when building, and
-    say what is left out.
+- **Calendar import**, read-only first (so the planner knows about real meetings). Followed already, on
+  every platform: a published calendar by its address, those of a CalDAV account signed in to with an app
+  password, and the calendars and birthdays the device's own apps have (Apple's, Android's, GNOME's);
+  Apple's Reminders import. Still to do:
+  - Try with real accounts and files: iCloud's and Fastmail's own CalDAV servers, a Google Calendar
+    exported, an invitation of Outlook's and of Apple's, and one called off (the fixtures of
+    `crates/import`'s `ics` are written by hand).
   - Google and Exchange accounts, signed in to on one device and handed to others, which the
     accounts page does already for what is typed (`lumenna_host::accounts`).
   - **The sign-in in a browser**, with the first service registered that needs one: `Turn::opening`
@@ -82,9 +73,6 @@ Done, but for what needs files or accounts of other companies' apps:
     100 people and warns them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
-- **Birthdays and anniversaries** from the platform's own contacts, as a read-only calendar of
-  all-day events, where the platform keeps contacts (Apple's, Android's, GNOME's through
-  Evolution's address book).
 - **Week, month, quarter and year views**, with week numbers where the person turns them on
   (counted from the `week_start` setting): listings of days, each row the core's summary of a day
   ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved

@@ -38,6 +38,7 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   reader (the daemon, `lum`) leaves it, and `device_changed` has it read a minute on, not an hour. A calendar
   there is known by this device's identity and its own, so two devices with one calendar have two, whose
   meetings are one block.
+  Being no secret it is kept unsealed, so no keychain is asked for it nor has to be there.
 - **A password goes only over https, or to a server on the person's own network** (`dav.rs`), wherever the
   server sends the question on to. `LUMENNA_TEST_CALDAV="<address> <user> <password>"` runs the one test
   against a real server, in a container.

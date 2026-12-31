@@ -14,7 +14,7 @@
 
 mod dav;
 mod device;
-pub use device::DeviceData;
+pub use device::{DeviceData, people_in};
 mod feeds;
 mod keychain;
 pub mod signin;
@@ -95,7 +95,8 @@ impl fmt::Debug for Secret {
 struct Entry {
     #[serde(flatten)]
     account: Account,
-    /// The nonce, then its [`Secret`] sealed, in base64.
+    /// The nonce, then its [`Secret`] sealed, in base64; empty for [`Secret::Here`], for which no keychain
+    /// is asked.
     sealed: String,
 }
 
@@ -148,8 +149,7 @@ impl Lumenna {
             name: name.trim().to_owned(),
             since: lumenna_core::time::now(),
         };
-        let key = self.key_to_add(keychain::platform())?;
-        self.keep(&account, secret, &key)?;
+        self.keep(&account, secret, keychain::platform())?;
         Ok(account)
     }
 
@@ -171,8 +171,7 @@ impl Lumenna {
     /// As [`add_account`](Self::add_account), or if there is none of that identifier.
     pub fn replace_account_secret(&self, id: &str, secret: &Secret) -> Result<()> {
         let account = entry(&self.store(), id)?.account;
-        let key = self.key_to_add(keychain::platform())?;
-        self.keep(&account, secret, &key)
+        self.keep(&account, secret, keychain::platform())
     }
 
     /// What is secret about the account `id`, with the account as the store had it then, for
@@ -195,8 +194,7 @@ impl Lumenna {
     /// whether it was.
     fn renew_account(&self, id: &str, was: &[u8], secret: &Secret) -> Result<bool> {
         let account = entry(&self.store(), id)?.account;
-        let key = self.key_to_add(keychain::platform())?;
-        let text = entry_text(&account, secret, &key)?;
+        let text = self.entry_text(&account, secret, keychain::platform())?;
         Ok(self.store().replace_local_value(&format!("{ACCOUNT}{id}"), Some(was), &text)?)
     }
 
@@ -236,6 +234,9 @@ impl Lumenna {
 
     /// What is secret in `entry`, sealed with the key `kept` says.
     fn opened(&self, entry: &Entry, kept: Option<Kept>, keychain: Option<&dyn Keychain>) -> Result<Secret> {
+        if entry.sealed.is_empty() {
+            return Ok(Secret::Here);
+        }
         let again = || LumennaError::new(format!("{} is no longer signed in on this device: sign in again", called(&entry.account.service, &entry.account.name)));
         // Asked with the store let go: a keychain may ask the person first.
         let key = match kept.map(|kept| self.key_of(&kept, keychain)) {
@@ -307,15 +308,19 @@ impl Lumenna {
         self.key_of(&theirs, keychain).map_err(failed)
     }
 
-    fn keep(&self, account: &Account, secret: &Secret, key: &Key) -> Result<()> {
-        let text = entry_text(account, secret, key)?;
+    fn keep(&self, account: &Account, secret: &Secret, keychain: Option<&dyn Keychain>) -> Result<()> {
+        let text = self.entry_text(account, secret, keychain)?;
         Ok(self.store().set_local_value(&format!("{ACCOUNT}{}", account.id), &text)?)
     }
-}
 
-fn entry_text(account: &Account, secret: &Secret, key: &Key) -> Result<Vec<u8>> {
-    let entry = Entry { account: account.clone(), sealed: seal(account, secret, key)? };
-    serde_json::to_vec(&entry).map_err(|error| LumennaError::new(error.to_string()))
+    /// `account` as the store has it, with `secret`.
+    fn entry_text(&self, account: &Account, secret: &Secret, keychain: Option<&dyn Keychain>) -> Result<Vec<u8>> {
+        let sealed = match secret {
+            Secret::Here => String::new(),
+            secret => seal(account, secret, &self.key_to_add(keychain)?)?,
+        };
+        serde_json::to_vec(&Entry { account: account.clone(), sealed }).map_err(|error| LumennaError::new(error.to_string()))
+    }
 }
 
 fn none_such() -> LumennaError {

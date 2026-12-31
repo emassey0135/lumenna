@@ -54,7 +54,9 @@ use lumenna_records::{Completions, LumennaError, Syntax};
 
 pub use device::{Device, read_file, read_path, save_file};
 #[cfg(feature = "network")]
-pub use device::LinkStream;
+pub use device::{DeviceApps, LinkStream};
+#[cfg(feature = "network")]
+pub use lumenna_host::accounts::people_in;
 pub use lumenna_app::ShellEvent;
 /// Where this device's store lives, by the same rule lum follows, for a shell that finds it
 /// before opening it: the Windows app's.

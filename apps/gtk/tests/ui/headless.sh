@@ -13,7 +13,10 @@ if [ -z "${LUMENNA_HEADLESS:-}" ]; then
     # every app started on the desktop afterwards could not reach its screen reader.
     private=$(mktemp -d "${TMPDIR:-/tmp}/lumenna-session-XXXXXX")
     chmod 700 "$private"
-    LUMENNA_HEADLESS=$private XDG_RUNTIME_DIR=$private XDG_DATA_HOME=$private/data dbus-run-session -- "$0" "$@"
+    # Its configuration and caches too: the calendars and contacts a service here keeps are never the
+    # person's own.
+    LUMENNA_HEADLESS=$private XDG_RUNTIME_DIR=$private XDG_DATA_HOME=$private/data \
+        XDG_CONFIG_HOME=$private/config XDG_CACHE_HOME=$private/cache dbus-run-session -- "$0" "$@"
     status=$?
     # The bus's services make doc/ and gvfs/ in it again as they shut down, so it goes once
     # they have.

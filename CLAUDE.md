@@ -154,7 +154,8 @@ crosses the FFI.
   in it, and showing only one hides the rest: there is no set apart from its calendars.
 - **What a device's own apps hold is handed over as they have it** (`records::device`, `accounts/device.rs`,
   `Device::read_apps_with`): its calendars and its contacts' birthdays, followed as an account's are but with
-  nothing to sign in with nor hand on, and Apple's Reminders, imported once. A shell gives neutral records (or
+  nothing to sign in with nor hand on, and Apple's Reminders, imported once. The Apple apps, Android's and GTK's
+  (Evolution Data Server) have them; Windows, the web and the braille readers offer none. A shell gives neutral records (or
   iCalendar), decides nothing, asks its platform's permission only where it `may_ask`, and gives none where the
   person said no; `Abilities` says which it has. A watch hands over none: its calendars and contacts are its
   phone's, added there, and the Apple Watch signs in with nothing. A repeating event is on the days the platform has it on,
