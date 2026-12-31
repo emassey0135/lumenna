@@ -10,7 +10,7 @@
 //! repeating event.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::{Offset, TimeZone};
@@ -18,7 +18,7 @@ use jiff::{SignedDuration, Timestamp};
 use lumenna_core::external::Told;
 use lumenna_core::model::{BlockKind, BlockSeries, DayChange, ExceptionAction, TzName};
 use lumenna_core::outside;
-use lumenna_core::recur::Rule;
+use lumenna_core::recur::{self, Rule};
 
 use crate::values::Clock;
 use crate::{LARGEST, MOST_TASKS, Refusal, windows_zones};
@@ -639,12 +639,21 @@ impl Reader<'_> {
             // Its first day is one of its days whatever its rule says (RFC 5545, 3.8.5.3).
             apart.insert(apart_id(uid, &At::Day(series.start_date), None, None), alone(&series, series.start_date));
         }
-        for (added, _) in whole.lines("RDATE").flat_map(|line| self.each(line)) {
+        let added = || whole.lines("RDATE").flat_map(|line| self.each(line)).map(|(added, _)| added);
+        // Those of the days added that its rule gives already, each of which is one day and not two.
+        let added_on = || added().map(|added| added.by(zone.as_ref()).date());
+        let given: BTreeSet<Date> = match (added_on().min(), added_on().max()) {
+            (Some(first), Some(last)) if series.is_recurring() => {
+                recur::expand(&series, |_| None, &(first..=last)).unwrap_or_default().into_iter().map(|day| day.date).collect()
+            }
+            _ => BTreeSet::new(),
+        };
+        for added in added() {
             let at = added.by(zone.as_ref());
             // One that names a day alone is at the event's own time.
             let timed = series.days.is_none() && matches!(added, At::Time(..));
             let time = if timed { at.time() } else { series.start_time };
-            if (at.date(), time) == (series.start_date, series.start_time) {
+            if time == series.start_time && (at.date() == series.start_date || given.contains(&at.date())) {
                 continue;
             }
             events.few_enough(apart.len() + 2, uid, &series)?;
@@ -908,6 +917,10 @@ mod tests {
         // Added by the file, or the first of a rule that does not have it.
         assert_eq!(shown(&event("DTSTART:20270104T090000\nRDATE:20270106T090000,20270107T090000\nEXDATE:20270106T090000")), ["4 9", "7 9"]);
         assert_eq!(shown(&event("DTSTART:20270105T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=2\nEXDATE:20270105T090000")), ["11 9", "18 9"]);
+        // One the file adds that its rule gives already is that day, once.
+        let twice = "DTSTART:20270104T090000\nRRULE:FREQ=DAILY;COUNT=3\nRDATE:20270105T090000,20270106T150000";
+        assert_eq!(shown(&event(twice)), ["4 9", "5 9", "6 15", "6 9"]);
+        assert_eq!(shown(&event(&format!("{twice}\nEXDATE:20270105T090000"))), ["4 9", "6 15", "6 9"]);
         // The event itself, whose other days are only added.
         assert_eq!(shown(&event("DTSTART:20270104T090000\nRDATE:20270106T090000\nEXDATE:20270104T090000")), ["6 9"]);
         let days = event("DTSTART:20270104T090000\nRDATE:20270106T090000");

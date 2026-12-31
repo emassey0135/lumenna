@@ -1141,8 +1141,7 @@ impl Store {
             let mut newer = staging.docs.fork();
             crate::generation::fold_in(&mut newer, &mut self.docs, &began)?;
             newer.note_devices();
-            let theirs = crate::generation::named(&newer);
-            let more: crate::generation::Erased = crate::generation::erased(&self.docs).difference(&theirs).cloned().collect();
+            let more = crate::generation::lacking(&newer, &self.docs);
             let erased_again = !more.is_empty();
             let (mut now, now_is) = if erased_again {
                 // Said to be rebuilt from what was received: what this device folded in, no

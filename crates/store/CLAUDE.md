@@ -207,6 +207,8 @@ new **generation** (a UUIDv7; newest wins). What is easy to break:
   newer generation lacks erases again on top of it, in the same step. **But a calendar followed
   anew, and its events, have the names they had**: what is here again is named still
   (`generation::named`, for backups to be deleted by) and is not erased (`generation::erased`).
+  One erased again is named once more, which is how two devices' histories tell that from an erasure
+  before it was had again (`generation::lacking`).
   Only the person's own asking brings a source back (`Store::take_in_recorded`), never a reading of it.
 - **What only the history held is carried**: core's `postponed`, the tally `Store::tally`
   adds to. Anything else read from history needs the same.

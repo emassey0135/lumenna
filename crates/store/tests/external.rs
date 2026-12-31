@@ -613,6 +613,37 @@ fn a_calendar_erased_for_good_and_followed_anew_stays_with_all_it_has_whenever_t
 }
 
 #[test]
+fn a_calendar_erased_a_second_time_stays_erased_whichever_devices_history_is_the_newer() {
+    for erased_last in [false, true] {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        let blocks = [meeting("Review", date(2030, 4, 2), "")];
+        let erase = |store: &mut Store, id: &str, second| {
+            let snapshot = store.snapshot().0;
+            store.apply_recorded(&calendars::remove(&snapshot, id.parse().unwrap(), at(second)).unwrap()).unwrap();
+            let everything = purge_everything(&store.snapshot().0).unwrap();
+            store.erase_all(everything).unwrap();
+        };
+        let source = follow(&mut a, "Work", &blocks, 0);
+        erase(&mut a, &source.id, 10);
+        follow(&mut a, "Work", &blocks, 20);
+        sync_through(&mut a, &mut b);
+        assert_eq!((there(&mut b).len(), followed(&mut b)), (1, 1));
+        // Erased again on one, while the other erases something of its own.
+        if erased_last {
+            begin_again(&mut b);
+            erase(&mut a, &source.id, 30);
+        } else {
+            erase(&mut a, &source.id, 30);
+            begin_again(&mut b);
+        }
+        sync_through(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            assert_eq!((there(store).len(), followed(store)), (0, 0), "erased last: {erased_last}");
+        }
+    }
+}
+
+#[test]
 fn undoing_the_adding_of_a_calendar_takes_what_it_has_said_of_a_meeting_since_and_leaves_one_another_has() {
     // Another calendar says it has it too, or its own says something new of it, before the undo.
     for another in [false, true] {

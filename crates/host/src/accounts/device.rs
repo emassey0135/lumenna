@@ -221,8 +221,8 @@ fn written(events: &[&DeviceEvent], own: &TimeZone, mends: &BTreeMap<&str, Mend>
     text + "END:VCALENDAR\r\n"
 }
 
-/// The year each birthday is said to repeat from: one that never moves, since a block is kept with those
-/// of the year it starts in, and one with a last of February.
+/// The year each birthday is said to repeat from, where who has it was not born later: one that never
+/// moves, since a block is kept with those of the year it starts in.
 const SINCE: i16 = 2000;
 
 /// The days `people` are remembered on as iCalendar, each of every year, as they are on `today`.
@@ -236,9 +236,11 @@ fn birthdays(people: &[DevicePerson], today: Date) -> String {
         }
         for (what, said, day) in [("birthday", "Born", person.birthday), ("anniversary", "Since", person.anniversary)] {
             let Some(YearlyDay { year, month, day }) = day else { continue };
+            // Contacts give a year none knows as one long ago.
+            let year = year.filter(|year| (1800..=today.year()).contains(year));
             // The last of February, most years, for who was born on the 29th.
             let leaps = (month, day) == (2, 29);
-            let first = Date::new(SINCE, month, if leaps { 28 } else { day });
+            let first = Date::new(year.unwrap_or(SINCE).max(SINCE), month, if leaps { 28 } else { day });
             // One person twice in the contacts is one.
             let uid = format!("{what}:{}:{month}-{day}", name.to_lowercase());
             let Some(first) = first.ok().filter(|_| seen.insert(uid.clone())) else { continue };
@@ -251,8 +253,7 @@ fn birthdays(people: &[DevicePerson], today: Date) -> String {
                 escaped(&format!("{name}\u{2019}s {what}")),
                 first.strftime("%Y%m%d")
             );
-            // Contacts give a year none knows as one long ago.
-            if let Some(year) = year.filter(|year| (1800..=today.year()).contains(year)) {
+            if let Some(year) = year {
                 let _ = write!(text, "DESCRIPTION:{said} {year}\r\n");
             }
             text += "END:VEVENT\r\n";
@@ -382,6 +383,15 @@ mod tests {
             "Kim Lee\u{2019}s anniversary \"\" 2027-06-01 2028-06-01",
             "Leap\u{2019}s birthday \"\" 2027-02-28 2028-02-29",
         ]);
+    }
+
+    #[test]
+    fn nobody_has_a_birthday_before_they_were_born() {
+        let born = |year, month, day| DevicePerson { name: "Kim".to_owned(), birthday: Some(YearlyDay { year: Some(year), month, day }), anniversary: None };
+        for (person, first) in [(born(2020, 5, 12), date(2020, 5, 12)), (born(2024, 2, 29), date(2024, 2, 29)), (born(1990, 5, 12), date(2000, 5, 12))] {
+            let feed = read_feed(birthdays(&[person], date(2027, 1, 6)).as_bytes(), &clock(), date(1990, 1, 1)).unwrap();
+            assert_eq!(feed.blocks[0].record.start_date, first);
+        }
     }
 
     #[test]

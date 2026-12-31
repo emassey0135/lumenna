@@ -37,9 +37,11 @@ extension XCUIAccessibilityAuditIssue {
 
     /// Text the audit sees and no element says, on a screen with a drawing of its day or its weeks,
     /// whose words are the list's again and hidden from accessibility on purpose. Only that finding,
-    /// only with no element, only where the day's or the period's own moves are shown.
-    func readsTheDrawing(in app: XCUIApplication) -> Bool {
+    /// only with no element, only where the day's or the period's own moves are shown, or on the iPad
+    /// `behind` a sheet, whose tree holds the sheet alone.
+    func readsTheDrawing(in app: XCUIApplication, behind: Bool = false) -> Bool {
         guard compactDescription == "Potentially inaccessible text", element == nil else { return false }
+        if behind, UIDevice.current.userInterfaceIdiom == .pad { return true }
         return app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next '")).firstMatch.exists
     }
 

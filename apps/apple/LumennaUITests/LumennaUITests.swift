@@ -371,11 +371,6 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(said.contains("Work"), said)
     }
 
-    /// Runs the audit and fails once with every issue it found, each with the element it
-    /// objects to. Left to itself the audit stops at the first, which hides the rest.
-    /// `namedRows` is for forms built from `NamedRow` or `NamedDatePicker`, whose visible field names are hidden
-    /// from VoiceOver on purpose — the field carries the name — and which the audit reports
-    /// as possibly inaccessible text. Only that finding, only on those screens.
     /// Whether a scroll view's edge cuts through `frame`, part inside and part outside, or it
     /// lies under a navigation bar or its scroll edge, or a tab bar, which blurs it.
     private func cutByAScrollEdge(_ frame: CGRect) -> Bool {
@@ -422,8 +417,14 @@ final class LumennaUITests: XCTestCase {
         return nil
     }
 
+    /// Runs the audit and fails once with every issue it found, each with the element it
+    /// objects to. Left to itself the audit stops at the first, which hides the rest.
+    /// `namedRows` is for forms built from `NamedRow` or `NamedDatePicker`, whose visible field names are hidden
+    /// from VoiceOver on purpose — the field carries the name — and which the audit reports
+    /// as possibly inaccessible text. Only that finding, only on those screens.
+    /// `overADay` is for a sheet the iPad shows over the drawn day.
     private func audit(
-        _ types: XCUIAccessibilityAuditType = .all, _ screen: String = "", namedRows: Bool = false
+        _ types: XCUIAccessibilityAuditType = .all, _ screen: String = "", namedRows: Bool = false, overADay: Bool = false
     ) throws {
         var issues: [String] = []
         // Once SwiftUI's fades have finished: a task's title just added, in the full text
@@ -460,7 +461,7 @@ final class LumennaUITests: XCTestCase {
                 }
                 if issue.judgesAPadRowNotItsText { return true }
                 if issue.clipsABarsOwnTitle(in: self.app) { return true }
-                if issue.readsTheDrawing(in: self.app) { return true }
+                if issue.readsTheDrawing(in: self.app, behind: overADay) { return true }
                 // SwiftUI text is reported as only *partly* scaling — captions, and once even a
                 // stock button — though `testSettingsPagesAtTheLargestTextSize` keeps screenshots
                 // of every form page at the largest size showing it at full size. Only that
@@ -1226,8 +1227,7 @@ final class LumennaUITests: XCTestCase {
         choose("Reminders", fromMenuOf: cell(containing: "Deep work"))
         XCTAssertTrue(app.navigationBars["Reminders for Deep work"].waitForExistence(timeout: 5))
         XCTAssertTrue(cell(containing: "5 minutes before it starts").waitForExistence(timeout: 5), app.debugDescription)
-        // On the iPad the day drawn shows around the sheet, its words hidden as a named row's are.
-        try audit(.all, "reminders", namedRows: true)
+        try audit(.all, "reminders", overADay: true)
         app.buttons["Add Reminder"].tap()
         answer("when it feels right", with: "Add")
         let reason = app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "is not a reminder")).firstMatch
