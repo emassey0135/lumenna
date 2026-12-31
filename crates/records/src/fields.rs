@@ -847,7 +847,10 @@ pub fn details_lines(task: &crate::types::TaskDetail, sentence: bool) -> Vec<Det
         lines.push(line("rule", "Repeats by the Rule", rule.clone()));
     }
     if !task.depends.is_empty() {
-        lines.push(line("waits", "Waits For", crate::words::listed(&task.depends.iter().map(|d| d.title.clone()).collect::<Vec<_>>())));
+        lines.push(line("waits", "Waits For", crate::words::listed(&task.depends.iter().map(|d| d.line.clone()).collect::<Vec<_>>())));
+    }
+    if let Some(ahead) = &task.ahead {
+        lines.push(line("ahead", crate::ahead::TITLE, ahead.clone()));
     }
     if let Some(source) = &task.source {
         lines.push(line("source", "Comes From", source.clone()));
@@ -996,6 +999,7 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
                 "cascade-complete-subtasks",
                 "verbosity",
                 "urgency-weights",
+                "briefing",
             ]),
             Vec::new(),
         ),

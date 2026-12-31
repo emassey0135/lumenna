@@ -300,6 +300,11 @@ pub fn parse_interval(text: &str) -> Result<u32> {
     if words == "never" || words == "0" {
         return Ok(0);
     }
+    parse_days(words).ok_or_else(|| crate::error::LumennaError::new(INTERVAL_HINT))
+}
+
+/// A number of days from words: "5 days", "2 weeks", "a month", "14"; none for no days.
+pub(crate) fn parse_days(words: &str) -> Option<u32> {
     let (count, unit) = match words.split_once(' ') {
         Some((count, unit)) => (count.trim(), unit.trim()),
         None if words.chars().all(|c| c.is_ascii_digit()) => (words, "days"),
@@ -308,7 +313,7 @@ pub fn parse_interval(text: &str) -> Result<u32> {
     let count: u32 = match count {
         "other" => 2,
         "a" | "an" => 1,
-        n => n.parse().map_err(|_| crate::error::LumennaError::new(INTERVAL_HINT))?,
+        n => n.parse().ok()?,
     };
     let per = match unit.trim_end_matches('s') {
         "day" => 1,
@@ -316,9 +321,9 @@ pub fn parse_interval(text: &str) -> Result<u32> {
         "fortnight" => 14,
         "month" => 30,
         "year" => 365,
-        _ => return Err(crate::error::LumennaError::new(INTERVAL_HINT)),
+        _ => return None,
     };
-    count.checked_mul(per).filter(|days| *days > 0).ok_or_else(|| crate::error::LumennaError::new(INTERVAL_HINT))
+    count.checked_mul(per).filter(|days| *days > 0)
 }
 
 /// What a review interval takes.

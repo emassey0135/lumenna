@@ -24,6 +24,7 @@ $script:Operations = [ordered]@{
     'propose_replan' = @{ Cmdlet = 'Get-LumennaReplan'; Switch = $null; Title = 'Propose a Replan of Today'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'timer' = @{ Cmdlet = 'Get-LumennaTimer'; Switch = $null; Title = 'Show the Timer'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'report' = @{ Cmdlet = 'Get-LumennaTimeReport'; Switch = $null; Title = 'Show the Time Report'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'look_ahead' = @{ Cmdlet = 'Get-LumennaForecast'; Switch = $null; Title = 'Look Ahead'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'propose_day_plan' = @{ Cmdlet = 'Get-LumennaDayPlan'; Switch = $null; Title = 'Propose a Plan for a Day'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Date' = 'date' } }
     'add_task' = @{ Cmdlet = 'Add-LumennaTask'; Switch = $null; Title = 'Add a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Text'; Names = @{ 'Text' = 'text' } }
     'edit_task' = @{ Cmdlet = 'Set-LumennaTask'; Switch = $null; Title = 'Edit a Task'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Id'; Names = @{ 'Id' = 'id'; 'Title' = 'title'; 'Due' = 'due'; 'Repeat' = 'repeat'; 'Priority' = 'priority'; 'Estimate' = 'estimate'; 'Sittings' = 'sittings'; 'Start' = 'start'; 'Deadline' = 'deadline'; 'Energy' = 'energy'; 'Emoji' = 'emoji'; 'Fields' = 'fields'; 'Notes' = 'notes'; 'Project' = 'project'; 'Labels' = 'labels' } }
@@ -707,6 +708,35 @@ function Get-LumennaTimeReport {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'report' $PSBoundParameters
+    }
+}
+
+function Get-LumennaForecast {
+    <#
+    .SYNOPSIS
+    Look Ahead
+
+    .DESCRIPTION
+    How full today and the next four weeks are (hours booked in blocks, hours free, hours of tasks due), which tasks would be late, and when each project and each task with subtasks would be done with the blocks as they are, with what holds it back. A forecast, only told: nothing is planned or changed.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaForecast is the assistant operation look_ahead (lum assist look_ahead), also found by: forecast, workload, how full, when would it be done, late, briefing.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'look_ahead' $PSBoundParameters
     }
 }
 

@@ -363,6 +363,7 @@ fn field_words(key: &str) -> String {
         "hours" => "best or worst hours".to_owned(),
         "energy_today" => "energy check-in".to_owned(),
         "energy_check_in" => "time to ask about energy".to_owned(),
+        "briefing" => "time of the day's briefing".to_owned(),
         "energy_capacity" => "usual capacity".to_owned(),
         "kept_at" | "kept_put_off" => "keeping".to_owned(),
         "review_every_days" => "review interval".to_owned(),
@@ -371,6 +372,7 @@ fn field_words(key: &str) -> String {
         "running_since" => "timer".to_owned(),
         "planned_mins" => "planned time".to_owned(),
         "depends" => "dependencies".to_owned(),
+        gap if gap.starts_with("gap:") => "days after what it waits for".to_owned(),
         "order" => "position".to_owned(),
         other => other.replace('_', " "),
     }

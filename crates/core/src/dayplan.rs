@@ -86,7 +86,22 @@ pub fn propose_day(
     excluded: &BTreeSet<TaskId>,
     declined: &BTreeSet<(TaskId, SeriesId)>,
 ) -> DayProposal {
-    let blocks = snapshot.spans(&(day..=day), now.time_zone());
+    propose_in(snapshot, &snapshot.spans(&(day..=day), now.time_zone()), day, now, filters, excluded, declined, &BTreeSet::new())
+}
+
+/// [`propose_day`], `blocks` being those of `day`, and of any days around it. Any of `in_parts` may be given
+/// part of what it needs, as one bigger than every block is.
+#[expect(clippy::too_many_arguments, reason = "the proposal's own, and what looking ahead adds")]
+pub(crate) fn propose_in(
+    snapshot: &Snapshot,
+    blocks: &crate::lived::Spans,
+    day: jiff::civil::Date,
+    now: &ZonedDateTime,
+    filters: &BTreeMap<SeriesId, Expr>,
+    excluded: &BTreeSet<TaskId>,
+    declined: &BTreeSet<(TaskId, SeriesId)>,
+    in_parts: &BTreeSet<TaskId>,
+) -> DayProposal {
     let spans = blocks.held(day, now);
     let today = now.date();
     let cx = Context::new(snapshot, now);
@@ -97,7 +112,7 @@ pub fn propose_day(
             return 0;
         }
         if span.occurrence.days.is_some() {
-            return all_day_room(snapshot, span, &blocks, day, now);
+            return all_day_room(snapshot, span, blocks, day, now);
         }
         u32::try_from(span.ends.duration_since(span.starts.max(now.timestamp())).as_mins().max(0)).unwrap_or(0)
     };
@@ -119,7 +134,7 @@ pub fn propose_day(
         }
     }
     let facts = snapshot.facts();
-    let work = crate::energy::work_mins(snapshot, &blocks, day, now);
+    let work = crate::energy::work_mins(snapshot, blocks, day, now);
     let capacity = crate::energy::capacity(&snapshot.settings, day, work);
     let spent = crate::energy::spent(snapshot, day, now);
     let mut energy_left = capacity.map(|c| c.minutes.saturating_sub(spent));
@@ -147,7 +162,7 @@ pub fn propose_day(
         (span.occurrence.days.is_some(), hours)
     });
     // What the timed blocks leave free is one time, however many blocks may be worked in it.
-    let mut free = free_mins(&blocks, day, now, snapshot.settings.day_window).saturating_sub(all_day_owed(snapshot, &spans, now));
+    let mut free = free_mins(blocks, day, now, snapshot.settings.day_window).saturating_sub(all_day_owed(snapshot, &spans, now));
     let mut spared: Vec<TaskId> = Vec::new();
     // The most room there is for a task in the blocks from one on, among those that take it.
     let room_for = |task: &crate::model::Task, from: usize| {
@@ -174,7 +189,7 @@ pub fn propose_day(
                 continue;
             }
             // What cannot be finished yet is not planned; it is still offered by hand.
-            let Some(task) = snapshot.tasks.get(&suggestion.task).filter(|t| !facts.is_blocked(t)) else { continue };
+            let Some(task) = snapshot.tasks.get(&suggestion.task).filter(|t| !facts.is_blocked(t, day, now)) else { continue };
             let spent = spent_mins(&facts, task, now);
             let (rest, assumed) = needs(task, spent);
             let (sittings, planned) = given.get(&task.id).copied().unwrap_or_default();
@@ -187,7 +202,7 @@ pub fn propose_day(
                 continue;
             }
             let chosen = task.sitting_mins.filter(|s| *s > 0);
-            let too_big = chosen.is_none() && rest > most_room;
+            let too_big = chosen.is_none() && (rest > most_room || in_parts.contains(&task.id));
             // A sitting of the length chosen, or the whole of what is left where it fits.
             let mut length = need.min(chosen.unwrap_or(need));
             if length > left {
@@ -309,7 +324,7 @@ pub fn all_day_room(snapshot: &Snapshot, span: &Span, blocks: &crate::lived::Spa
 
 /// What `task` still needs, having had `spent` minutes: what is left of its estimate, or
 /// [`UNESTIMATED_MINS`] with no estimate or one used up, and whether that length is assumed.
-fn needs(task: &crate::model::Task, spent: u32) -> (u32, bool) {
+pub(crate) fn needs(task: &crate::model::Task, spent: u32) -> (u32, bool) {
     match task.estimate_mins {
         Some(estimate) if spent < estimate => ((estimate - spent).max(1), false),
         _ => (UNESTIMATED_MINS, true),

@@ -531,6 +531,23 @@ fn a_reminder_answered_ahead_of_time_with_carry_stop_or_low_does_not_come_at_its
 }
 
 #[test]
+fn the_days_briefing_says_what_the_day_holds_and_opens_looking_ahead() {
+    let (_directory, lumenna) = open();
+    let ahead = || lumenna.upcoming_reminders(hours(47)).unwrap().due.into_iter().filter(|d| d.kind == "day").collect::<Vec<_>>();
+    assert!(ahead().is_empty(), "none unless the person sets one");
+    lumenna.set_setting("briefing", "07:30").unwrap();
+    let given = ahead();
+    let first = given.first().expect("within two days");
+    assert_eq!((first.target.as_str(), first.low.as_str()), ("ahead", ""));
+    assert!(first.text.contains("free today"), "{}", first.text);
+    lumenna.set_setting("energy-check-in", "09:00").unwrap();
+    let targets: std::collections::BTreeSet<String> = ahead().into_iter().map(|d| d.target).collect();
+    assert_eq!(targets.into_iter().collect::<Vec<_>>(), ["ahead", "energy-today"]);
+    lumenna.set_setting("briefing", "").unwrap();
+    assert!(ahead().iter().all(|d| d.target == "energy-today"));
+}
+
+#[test]
 fn a_reminder_too_fresh_to_be_called_missed_is_caught_up_at_the_next_look() {
     let (_directory, lumenna) = open();
     block_in(&lumenna, "Deep work", 60, None);

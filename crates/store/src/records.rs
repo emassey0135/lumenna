@@ -16,6 +16,8 @@
 //!   which is what lets a future version add a variant without older clients refusing to
 //!   load documents that use it.
 
+use std::collections::BTreeMap;
+
 use lumenna_core::urgency::Coefficients;
 use automerge::ReadDoc;
 use automerge::transaction::Transactable;
@@ -294,6 +296,22 @@ fn write_custom<T: Transactable>(w: &mut Writer<'_, T>, was: Option<&CustomField
     Ok(())
 }
 
+/// What the key of a wait's gap starts with, the task waited for after it. One key of the record each, as a
+/// custom field is, so two devices each giving a gap keep both.
+const GAP: &str = "gap:";
+
+fn write_gaps<T: Transactable>(w: &mut Writer<'_, T>, was: Option<&BTreeMap<TaskId, u32>>, now: &BTreeMap<TaskId, u32>) -> Result<()> {
+    let none = BTreeMap::new();
+    let was = was.unwrap_or(&none);
+    for id in was.keys().filter(|id| !now.contains_key(id)) {
+        w.clear(&format!("{GAP}{id}"))?;
+    }
+    for (id, days) in now {
+        w.set_opt_u32(&format!("{GAP}{id}"), Some(was.get(id).copied()), Some(*days))?;
+    }
+    Ok(())
+}
+
 impl Record for Task {
     const DOMAIN: Domain = Domain::Core;
     const COLLECTION: &'static str = "tasks";
@@ -328,6 +346,7 @@ impl Record for Task {
             priority: Priority::from_u8(r.u32("priority").unwrap_or(4).try_into().unwrap_or(4)),
             labels: r.id_set("labels"),
             depends: r.id_set("depends"),
+            gaps: r.u32s_under(GAP),
             due: r.map("due").and_then(|due| read_due(&due)),
             estimate_mins: r.u32("estimate_mins"),
             sitting_mins: r.u32("sitting_mins"),
@@ -362,6 +381,7 @@ impl Record for Task {
         )?;
         w.set_members("labels", was.map(|b| &b.labels), &self.labels)?;
         w.set_members("depends", was.map(|b| &b.depends), &self.depends)?;
+        write_gaps(w, was.map(|b| &b.gaps), &self.gaps)?;
         w.set_nested("due", was.map(|b| b.due.as_ref()), self.due.as_ref())?;
         w.set_opt_u32("estimate_mins", was.map(|b| b.estimate_mins), self.estimate_mins)?;
         w.set_opt_u32("sitting_mins", was.map(|b| b.sitting_mins), self.sitting_mins)?;
@@ -1216,6 +1236,7 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
         best_hours: r.parsed("best_hours"),
         worst_hours: r.parsed("worst_hours"),
         energy_check_in: r.parsed("energy_check_in"),
+        briefing: r.parsed("briefing"),
     }
 }
 
@@ -1290,6 +1311,7 @@ pub(crate) fn write_settings<T: Transactable>(
     w.set_opt_str("best_hours", before.map(|b| b.best_hours.as_ref()), now.best_hours.as_ref())?;
     w.set_opt_str("worst_hours", before.map(|b| b.worst_hours.as_ref()), now.worst_hours.as_ref())?;
     w.set_opt_str("energy_check_in", before.map(|b| b.energy_check_in.as_ref()), now.energy_check_in.as_ref())?;
+    w.set_opt_str("briefing", before.map(|b| b.briefing.as_ref()), now.briefing.as_ref())?;
     Ok(())
 }
 

@@ -228,6 +228,7 @@ fn file_of(snapshot: &Snapshot, now: Timestamp, docs: Option<&Documents>) -> Fil
                 out.parent = t.parent_id.filter(|id| live_task(id)).map(|id| id.to_string());
                 out.section = t.section_id.filter(|id| snapshot.sections.get(id).is_some_and(|s| is_live_section(snapshot, s))).map(|id| id.to_string());
                 out.depends = t.depends.iter().filter(|id| live_task(id)).map(ToString::to_string).collect();
+                out.gap_days.retain(|id, _| out.depends.contains(id));
                 out
             })
             .collect(),
@@ -484,6 +485,8 @@ struct SettingsOut {
     worst_hours: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     energy_check_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    briefing: Option<String>,
 }
 
 impl From<&Settings> for SettingsOut {
@@ -513,6 +516,7 @@ impl From<&Settings> for SettingsOut {
             best_hours: s.best_hours.map(|r| r.to_string()),
             worst_hours: s.worst_hours.map(|r| r.to_string()),
             energy_check_in: s.energy_check_in.map(|t| t.to_string()),
+            briefing: s.briefing.map(|t| t.to_string()),
         }
     }
 }
@@ -548,6 +552,7 @@ impl SettingsOut {
             best_hours: optional(record, "time of day", self.best_hours.as_ref())?,
             worst_hours: optional(record, "time of day", self.worst_hours.as_ref())?,
             energy_check_in: optional(record, "time", self.energy_check_in.as_ref())?,
+            briefing: optional(record, "time", self.briefing.as_ref())?,
         })
     }
 }
@@ -970,6 +975,9 @@ struct TaskOut {
     labels: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     depends: Vec<String>,
+    /// How many days after each of those is done it can start, where it is more than none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    gap_days: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     due: Option<DueOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1011,6 +1019,7 @@ impl From<&Task> for TaskOut {
             priority: t.priority.as_u8(),
             labels: t.labels.iter().map(ToString::to_string).collect(),
             depends: t.depends.iter().map(ToString::to_string).collect(),
+            gap_days: t.gaps.iter().filter(|(id, _)| t.depends.contains(id)).map(|(id, days)| (id.to_string(), *days)).collect(),
             due: t.due.as_ref().map(DueOut::from),
             estimate_mins: t.estimate_mins,
             sitting_mins: t.sitting_mins,
@@ -1046,6 +1055,11 @@ impl TaskOut {
                 .depends
                 .iter()
                 .map(|id| field::<TaskId>(&record, "task identifier", id))
+                .collect::<Result<_>>()?,
+            gaps: self
+                .gap_days
+                .iter()
+                .map(|(id, days)| Ok((field::<TaskId>(&record, "task identifier", id)?, *days)))
                 .collect::<Result<_>>()?,
             due: self.due.map(|due| due.into_model(&record)).transpose()?,
             estimate_mins: self.estimate_mins,

@@ -31,6 +31,7 @@
         'Get-LumennaReplan'
         'Get-LumennaTimer'
         'Get-LumennaTimeReport'
+        'Get-LumennaForecast'
         'Get-LumennaDayPlan'
         'Add-LumennaTask'
         'Set-LumennaTask'

@@ -13,6 +13,7 @@ boltffi::scaffolding!();
 
 pub mod accounts;
 pub mod actions;
+pub mod ahead;
 pub mod agenda;
 pub mod assistant;
 pub mod automation;

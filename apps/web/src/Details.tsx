@@ -182,7 +182,7 @@ export const Details = forwardRef<DetailsHandle, { screen: Screen }>(function De
         ) : (
           <ul className="plain">
             {task.depends.map((other) => (
-              <li key={other.id}>{other.title}</li>
+              <li key={other.id}>{other.line}</li>
             ))}
           </ul>
         )}

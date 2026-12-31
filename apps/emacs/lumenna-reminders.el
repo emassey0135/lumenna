@@ -235,13 +235,15 @@ there."
       (lumenna--follow))))
 
 (declare-function lumenna-energy-today "lumenna-day" ())
+(declare-function lumenna-ahead "lumenna-tasks" ())
 
 (defun lumenna-reminders--open (firing)
   "Open what FIRING, a reminder's, is about: its task, or its block's day.
-The day's energy check-in opens today with its question asked."
+The day's energy check-in opens today with its question asked, and its briefing
+Looking Ahead."
   (pcase (plist-get firing :kind)
     ("task" (lumenna-task-show (plist-get firing :target)))
-    ("day" (lumenna-energy-today))
+    ("day" (if (equal (plist-get firing :target) "ahead") (lumenna-ahead) (lumenna-energy-today)))
     (_ (with-current-buffer (lumenna-today)
          (lumenna-send (list :ShowBlock (list :series (plist-get firing :target) :date (plist-get firing :occurrence))))
          (lumenna--follow)))))

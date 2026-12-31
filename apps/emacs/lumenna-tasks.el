@@ -72,6 +72,7 @@ that goes there names it, and the day's buffer is its group's."
     ("Blocks" (lumenna-word '(command "go-blocks"))) ("History" (lumenna-word '(command "go-history")))
     ("Upcoming" (lumenna-word '(command "go-upcoming")))
     ("Weeks" (lumenna-word '(command "go-weeks")))
+    ("Ahead" (lumenna-word '(command "go-ahead")))
     ("Review" (lumenna-word '(command "go-review")))
     ("Report" (lumenna-word '(command "go-report")))
     ("Today" (lumenna-word '(group "day")))
@@ -122,7 +123,8 @@ A buffer that shows it already is shown again."
       (lumenna-today)
     (let ((mode (pcase place ("Trash" #'lumenna-trash-mode) ("Review" #'lumenna-review-mode)
                   ("Blocks" #'lumenna-blocks-mode) ("Report" #'lumenna-report-mode)
-                  ("Upcoming" #'lumenna-upcoming-mode) ("Weeks" #'lumenna-weeks-mode) (_ #'lumenna-tasks-mode)))
+                  ("Upcoming" #'lumenna-upcoming-mode) ("Weeks" #'lumenna-weeks-mode)
+                  ("Ahead" #'lumenna-ahead-mode) (_ #'lumenna-tasks-mode)))
           (name (lumenna--place-buffer-name place)))
       (lumenna--show-screen name mode (list (list :Open place)))
       (setq lumenna--place place))))
@@ -593,6 +595,13 @@ to that day."
   (lumenna-open-place "Weeks"))
 
 ;;;###autoload
+(defun lumenna-ahead ()
+  "Show how full the weeks ahead are, what would be late, and when each project
+would be done."
+  (interactive)
+  (lumenna-open-place "Ahead"))
+
+;;;###autoload
 (defun lumenna-review ()
   "Show what is due for a second look: the projects due for review, and the
 tasks the planner asks about."
@@ -689,21 +698,31 @@ q answers a task's question.
 \\{lumenna-review-mode-map}"
   (lumenna--mode-name '(command "go-review"))
   (setq-local lumenna--draw #'lumenna--list-rows)
-  (setq-local lumenna--activate #'lumenna--review-activate))
+  (setq-local lumenna--activate #'lumenna--activate-or-go))
 
-(defun lumenna--review-activate (_row)
+(define-derived-mode lumenna-ahead-mode lumenna-tasks-mode "Lumenna Looking Ahead"
+  "How full today and the weeks ahead are, what would be late, and when each
+project and each task with subtasks would be done.  RET on a project opens it,
+on a task its details.
+
+\\{lumenna-ahead-mode-map}"
+  (lumenna--mode-name '(command "go-ahead"))
+  (setq-local lumenna--activate #'lumenna--activate-or-go))
+
+(defun lumenna--activate-or-go (_row)
   "RET on a row, the core's Enter (`open'): a task's details, or a project opened.
 The app opens the project on this screen; here every place is a buffer of its
-own, so this screen is put back on the review, saying nothing."
-  (lumenna-press "open")
-  ;; A task's details are current now, their buffer's own.
-  (when-let* (((derived-mode-p 'lumenna-review-mode))
-              (place (plist-get lumenna--view :place))
-              ((not (equal place "Review"))))
-    (let ((lumenna--heard (list 'heard)))
-      (lumenna-send (list :Open "Review"))
-      (lumenna--settle))
-    (lumenna-open-place place)))
+own, so this screen is put back where it was, saying nothing."
+  (let ((here (current-buffer)) (home lumenna--place))
+    (lumenna-press "open")
+    ;; A task's details are current now, their buffer's own.
+    (when-let* (((eq here (current-buffer)))
+                (place (plist-get lumenna--view :place))
+                ((not (equal place home))))
+      (let ((lumenna--heard (list 'heard)))
+        (lumenna-send (list :Open home))
+        (lumenna--settle))
+      (lumenna-open-place place))))
 
 (lumenna-define-command lumenna-act-reconsider "reconsider"
   "Answer the planner's question about the task at point.

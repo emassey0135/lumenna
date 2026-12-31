@@ -487,7 +487,7 @@ fun LumennaApp(
             // follow it. How much of the running sitting is left is said from any screen.
             for (command in listOf(
                 Command.GO_TODAY, Command.GO_UPCOMING, Command.GO_TASKS, Command.GO_BLOCKS, Command.GO_TRASH,
-                Command.GO_HISTORY, Command.GO_REVIEW, Command.GO_REPORT, Command.GO_WEEKS, Command.ENERGY_TODAY, Command.TIME_LEFT, Command.PRINT,
+                Command.GO_HISTORY, Command.GO_REVIEW, Command.GO_REPORT, Command.GO_WEEKS, Command.GO_AHEAD, Command.ENERGY_TODAY, Command.TIME_LEFT, Command.PRINT,
             )) {
                 androidx.compose.runtime.key(command) { Offer(command) { command.id?.let { core.app.send(ShellEvent.Key(it)) } } }
             }

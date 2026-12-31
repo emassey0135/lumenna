@@ -302,6 +302,16 @@ move made by the change that completed a repeating task is not counted).
   is one undo, refused where a task was done or put in that block since (a sitting already
   worked there is no obstacle), and plans again
   (`DayPlanned::next`), each sitting turned down kept out of its block alone.
+- **A wait may have days after it** (`Task::gaps`, by the task waited for; `edit::wait_after`,
+  `Snapshot::gap_ends`): the task stays blocked until that many days after the other was last done. Each is
+  a key of its own in the store (`gap:<id>`), and one whose wait is gone says nothing.
+- **The forecast is Plan the Day carried on** (`core::forecast`, half a year, `LOOK_DAYS`): each day's
+  blocks filled by `dayplan::propose_in` over a copy of the store in which what was planned is done, so it
+  never promises what planning would not propose. A task passed over for a week is worked in parts
+  (`PASSED_OVER`), or one bigger than any block beside a daily habit would never be. It plans some 180 days,
+  tens of milliseconds for hundreds of tasks: the app keeps it for each change to the store and each hour
+  (`Screen::forecast`), and no list or reminder but the place, the details of a task that waits or has
+  subtasks, and a request asks for it.
 - **Energy is the person's own estimate, weighed only where they gave one** (`core::energy`): a
   task's `energy` (low, medium, high; unrated is medium), a block's `hours` (best or worst, else
   the `best_hours`/`worst_hours` settings' time of day holding its start), a usual day's room

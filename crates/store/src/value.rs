@@ -35,7 +35,7 @@
 //! take a key prefix for this and otherwise behave identically, so a record's schema reads
 //! the same either way.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use automerge::transaction::Transactable;
@@ -127,6 +127,13 @@ impl<'a, D: ReadDoc> Reader<'a, D> {
             automerge::ValueRef::Scalar(automerge::ScalarValueRef::Str(s)) => Some(s.to_string()),
             _ => None,
         })
+    }
+
+    /// Every number whose key starts with `prefix`, by the rest of its key: of an ordinary map only.
+    pub(crate) fn u32s_under<K: std::str::FromStr + Ord>(&self, prefix: &str) -> BTreeMap<K, u32> {
+        debug_assert!(self.prefix.is_none(), "an inline record's keys are its own already");
+        let keys = self.doc.map_range(&self.obj, prefix.to_owned()..format!("{prefix}\u{10FFFF}")).map(|item| item.key.to_string()).collect::<Vec<_>>();
+        keys.iter().filter_map(|key| Some((key.strip_prefix(prefix)?.parse().ok()?, self.u32(key)?))).collect()
     }
 
     pub(crate) fn string(&self, key: &str) -> Option<String> {

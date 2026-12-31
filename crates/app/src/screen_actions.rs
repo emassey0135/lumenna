@@ -64,7 +64,7 @@ pub struct HomeView {
 pub struct HomePlace {
     /// The sidebar's entry: its key, its line, its folding and its own actions.
     pub entry: SidebarEntry,
-    /// Its letter: Today's, a heading's; empty for Calendars and for a project, label or saved filter, which a
+    /// Its letter: Today's, a heading's; empty for Calendars and Looking Ahead, which no letter is left for, and for a project, label or saved filter, which a
     /// letter alone finds by its first letter.
     pub letter: String,
 }
@@ -79,7 +79,7 @@ pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
         Place::Upcoming => &["new-task", "new-from-template", "undo", "redo"],
         Place::Weeks => &["new-task", "previous-day", "next-day", "go-to-day", "go-to-now", "show-week", "show-month", "show-quarter", "show-year", "print", "undo", "redo"],
         // Nothing is added to the trash or the history, and a filter there shows nothing useful.
-        Place::Trash | Place::History | Place::Report => &["undo", "redo"],
+        Place::Trash | Place::History | Place::Report | Place::Ahead => &["undo", "redo"],
         // A calendar's events are made where it is kept.
         Place::Calendar { .. } => &["undo", "redo"],
         // The review lists what is due for a second look; nothing is added to it.
@@ -108,6 +108,7 @@ pub fn every_kind_of_place() -> Vec<Place> {
         Place::History,
         Place::Review,
         Place::Report,
+        Place::Ahead,
         Place::Trash,
         Place::Project { id: String::new(), name: String::new() },
         Place::Label { id: String::new(), name: String::new() },
@@ -169,6 +170,7 @@ pub fn place_letter(kind: &SidebarKind) -> Option<&'static str> {
         SidebarKind::Place(Place::Weeks) => "go-weeks",
         SidebarKind::Place(Place::Review) => "go-review",
         SidebarKind::Place(Place::Report) => "go-report",
+        SidebarKind::Place(Place::Ahead) => "go-ahead",
         SidebarKind::Place(Place::Trash) => "go-trash",
         SidebarKind::Group(SidebarGroup::Projects) => "projects",
         SidebarKind::Group(SidebarGroup::Labels) => "labels",
@@ -284,7 +286,7 @@ mod tests {
 
     /// The places Home lists by a letter of their own, as the ids those letters are.
     fn home_places() -> Vec<&'static str> {
-        vec!["go-today", "go-upcoming", "go-weeks", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash"]
+        vec!["go-today", "go-upcoming", "go-weeks", "go-ahead", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash"]
     }
 
     /// The heading whose New a command is.

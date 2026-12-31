@@ -52,6 +52,7 @@ impl Contents {
         let of_project = !self.projects.is_empty();
         for task in &mut self.tasks {
             task.depends.retain(|id| held.contains(id));
+            task.gaps.retain(|id, _| held.contains(id));
             task.parent_id = task.parent_id.filter(|id| held.contains(id));
         }
         if let Some(root) = self.tasks.first_mut().filter(|_| !of_project) {

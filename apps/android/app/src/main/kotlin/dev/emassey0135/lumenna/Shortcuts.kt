@@ -83,6 +83,7 @@ enum class Command(
     GO_REVIEW("go-review", Place.APP),
     GO_REPORT("go-report", Place.APP),
     GO_WEEKS("go-weeks", Place.APP),
+    GO_AHEAD("go-ahead", Place.APP),
     SETTINGS("settings", Place.APP),
     PRINT("print", Place.APP),
     SYNC_NOW("sync-now", Place.APP),

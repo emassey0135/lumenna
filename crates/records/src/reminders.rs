@@ -26,9 +26,10 @@ pub struct DueReminder {
     pub occurrence: String,
     /// When it goes off, RFC 3339.
     pub at: String,
-    /// What it is about: a task's or a block series' identifier.
+    /// What it is about: a task's or a block series' identifier, or, of the day's own, the launch it opens
+    /// (`Event::Launch`): `energy-today` for its check-in, `ahead` for its briefing.
     pub target: String,
-    /// `task` or `block`.
+    /// `task`, `block` or `day`.
     pub kind: String,
     /// What it is about, by name: a notification's title.
     pub title: String,
@@ -377,7 +378,7 @@ pub fn target_name(snapshot: &Snapshot, target: ReminderTarget) -> String {
     match target {
         ReminderTarget::Task(id) => snapshot.tasks.get(&id).map(|t| t.title.clone()),
         ReminderTarget::Block(id) => snapshot.series.get(&id).map(|s| s.title.clone()),
-        ReminderTarget::Day => Some(crate::energy::reminder_words().0),
+        ReminderTarget::Day => Some("The day".to_owned()),
     }
     .unwrap_or_default()
 }

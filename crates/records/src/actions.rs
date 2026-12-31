@@ -51,6 +51,8 @@ pub enum ActionKind {
     WaitFor,
     /// Stop a task waiting for one it waits for ([`Action::other`]).
     StopWaiting,
+    /// Say how many days after a task it waits for is done a task can start ([`Action::other`]).
+    GapAfter,
     /// Trash a task; delete a block, project, label or saved filter.
     Delete,
     /// Bring a task back from the trash.
@@ -699,6 +701,7 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
         let mut stop = a(K::StopWaiting, &format!("Stop Waiting for {title}")).with(on.to_string());
         stop.sentence = format!("Stop waiting for {title}");
         actions.push(stop);
+        actions.push(gap_after(task, on, title));
     }
     // A due time can be held to one place's time zone.
     if let Some(due) = task.due.as_ref().filter(|due| due.time.is_some()) {
@@ -724,6 +727,23 @@ pub fn task(snapshot: &Snapshot, task: &Task, done: bool, shown: bool) -> Vec<Ac
     actions
 }
 
+/// How long after `on`, which `task` waits for, is done it can start.
+fn gap_after(task: &Task, on: &lumenna_core::id::TaskId, title: &str) -> Action {
+    let days = task.gap_after(*on);
+    let mut action = action(ActionKind::GapAfter, Subject::Task, format!("Days to Wait After {title}"), task.id.to_string()).with(on.to_string());
+    action.sentence = format!("Days to wait after {title}");
+    let ask = format!("How long after {title} is done can {} start?", task.title);
+    action.asking(Question::Text {
+        title: ask.clone(),
+        label: "Days".to_owned(),
+        initial: if days == 0 { String::new() } else { crate::words::count_line(days as usize, "day") },
+        hint: crate::waits::GAP_HINT.to_owned(),
+        optional: true,
+        yes: "Save".to_owned(),
+        sentence: ask,
+    })
+}
+
 /// The field an action of a task's changes, which one whose source sets it does not offer
 /// ([`external::holds`]).
 const fn changes(kind: ActionKind) -> Option<&'static str> {
@@ -732,7 +752,7 @@ const fn changes(kind: ActionKind) -> Option<&'static str> {
         K::MoveToProject => Some("project_id"),
         K::MoveToSection => Some("section_id"),
         K::MakeSubtaskOf | K::MoveToTopLevel => Some("parent_id"),
-        K::WaitFor | K::StopWaiting => Some("depends"),
+        K::WaitFor | K::StopWaiting | K::GapAfter => Some("depends"),
         K::TimeZone => Some("due"),
         _ => None,
     }

@@ -222,6 +222,7 @@ prop_compose! {
         settings.day_window = window;
         settings.all_day_reminder_hour = hour;
         settings.energy_check_in = check_in;
+        settings.briefing = check_in;
         settings.energy_capacity = capacity;
         settings.energy_today = low.then(|| lumenna_core::energy::CheckIn { date: now().date(), level: lumenna_core::energy::Energy::Low });
         snapshot
@@ -304,6 +305,8 @@ fn reads(snapshot: &Snapshot) -> Vec<Read<'_>> {
             }
         }
     });
+    read!("looking ahead", |now: &ZonedDateTime, _: &TimeZone| records::ahead::ahead(snapshot, now, &records::ahead::forecast(snapshot, now)));
+    read!("the briefing", |now: &ZonedDateTime, _: &TimeZone| records::ahead::briefing(snapshot, now));
     read!("tasks", |now: &ZonedDateTime, _: &TimeZone| {
         for query in ["", "all sort by urgency", "overdue", "assigned", "unassigned | started | missed", "deleted", "client=*", "client=Acme"] {
             let _ = records::lists::tasks(snapshot, query, now);

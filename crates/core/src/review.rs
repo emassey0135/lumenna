@@ -88,7 +88,7 @@ impl Counts {
         let mut open: Vec<(f32, &Task)> = snapshot
             .tasks
             .values()
-            .filter(|t| !t.is_deleted() && !facts.is_completed(t) && !facts.is_blocked(t))
+            .filter(|t| !t.is_deleted() && !facts.is_completed(t) && !facts.is_blocked(t, now.date(), now))
             .map(|t| (crate::urgency::urgency(snapshot, facts, t, now, &coefficients).score, t))
             .collect();
         // Most urgent first, the older first where two score alike, as the lists break ties.

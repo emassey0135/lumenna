@@ -27,6 +27,7 @@
     propose_replan           = @{ Cmdlet = 'Get-LumennaReplan' }
     timer                    = @{ Cmdlet = 'Get-LumennaTimer' }
     report                   = @{ Cmdlet = 'Get-LumennaTimeReport' }
+    look_ahead               = @{ Cmdlet = 'Get-LumennaForecast' }
     propose_day_plan         = @{ Cmdlet = 'Get-LumennaDayPlan' }
     add_task                 = @{ Cmdlet = 'Add-LumennaTask' }
     edit_task                = @{ Cmdlet = 'Set-LumennaTask' }

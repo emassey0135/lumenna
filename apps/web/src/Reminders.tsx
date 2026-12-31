@@ -112,11 +112,11 @@ export function RemindersDue(props: { due: Due[] }) {
       setTimeout(() => document.querySelector<HTMLElement>(".app > header button")?.focus(), 0);
     }
   };
-  // What one is about, opened: its task with its details, its block in its day, or the day's
-  // energy check-in asked. It stays listed until it is dealt with.
+  // What one is about, opened: its task with its details, its block in its day, or, of the day's
+  // own (its briefing, its energy check-in), what it names. It stays listed until it is dealt with.
   const open = ({ kind, target, occurrence }: DueReminder) => {
     if (kind === "block") void send({ tag: "ShowBlock", series: target, date: occurrence });
-    else void send({ tag: "Launch", value0: kind === "day" ? "energy-today" : `task:${target}` });
+    else void send({ tag: "Launch", value0: kind === "day" ? target : `task:${target}` });
   };
   return (
     <section className="due" aria-labelledby="due-heading" data-list="due">

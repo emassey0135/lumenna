@@ -416,8 +416,11 @@ fn detail(task: &TaskDetail, clock: Clock) {
         fields.push(("labels", task.labels.join(", ")));
     }
     if !task.depends.is_empty() {
-        let titles: Vec<&str> = task.depends.iter().map(|d| d.title.as_str()).collect();
+        let titles: Vec<&str> = task.depends.iter().map(|d| d.line.as_str()).collect();
         fields.push(("depends on", titles.join(", ")));
+    }
+    if let Some(ahead) = &task.ahead {
+        fields.push(("ahead", ahead.clone()));
     }
     if !task.state.is_empty() {
         fields.push(("state", task.state.join(", ")));

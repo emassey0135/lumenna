@@ -12,9 +12,34 @@ fn starts(snapshot: &Snapshot, block: BlockRef, now: &ZonedDateTime) -> Option<D
     snapshot.block_starts(block, now.time_zone()).filter(|_| snapshot.stands(block))
 }
 
+/// What a gap takes.
+pub const GAP_HINT: &str = "Such as 5 days or 2 weeks. Empty to start as soon as it is done.";
+
+/// How many days a gap is, from words: "5 days", "2 weeks", "5"; none of them, 0.
+///
+/// # Errors
+///
+/// If the words say no number of days.
+pub fn parse_gap(text: &str) -> crate::error::Result<u32> {
+    let words = text.trim().to_lowercase();
+    if matches!(words.as_str(), "" | "0" | "none" | "0 days") {
+        return Ok(0);
+    }
+    crate::review::parse_days(&words).ok_or_else(|| crate::error::LumennaError::new(GAP_HINT))
+}
+
+/// What a task waits for, with the days after it: "Order part", "5 days after Order part".
+#[must_use]
+pub fn wait_line(title: &str, days: u32) -> String {
+    match days {
+        0 => title.to_owned(),
+        days => format!("{} after {title}", crate::words::count_line(days as usize, "day")),
+    }
+}
+
 /// What to say of putting `task` in `block`: for each task it waits for that is not done and
-/// not in a block before this one, which block holds it, or that none does. Nothing when the
-/// order is sound.
+/// not in a block before this one, which block holds it, or that none does; and for each whose gap after it
+/// is not over by then, from when. Nothing when the order is sound.
 #[must_use]
 pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTime) -> Vec<String> {
     let today = now.date();
@@ -27,8 +52,16 @@ pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTi
     task.depends
         .iter()
         .filter_map(|id| snapshot.tasks.get(id))
-        .filter(|before| before.deleted_at.is_none() && !facts.is_completed(before))
+        .filter(|before| before.deleted_at.is_none())
         .filter_map(|before| {
+            // Too soon after `done`, the day it was or would be.
+            let gap = task.gap_after(before.id);
+            let too_soon = |from: jiff::civil::Date| {
+                (gap > 0 && here.date() < from).then(|| format!("{} waits until {}, so it can start {}.", task.title, wait_line(&before.title, gap), crate::words::on_day(from, today)))
+            };
+            if facts.is_completed(before) {
+                return facts.gap_ends(task, before, now).and_then(too_soon);
+            }
             // Only a sitting still to happen plans it: one skipped, moved on or worked, or on a
             // day gone, says nothing of when it will be done.
             let mut sittings: Vec<(DateTime, BlockRef)> = facts
@@ -42,7 +75,7 @@ pub fn said(snapshot: &Snapshot, task: &Task, block: BlockRef, now: &ZonedDateTi
             sittings.sort_by_key(|(at, _)| *at);
             match sittings.first() {
                 // Planned earlier, or in the same block: the plan is in order.
-                Some((at, _)) if *at <= here => None,
+                Some((at, _)) if *at <= here => too_soon(at.date().saturating_add(jiff::Span::new().days(i64::from(gap)))),
                 Some((at, later)) => {
                     let name = snapshot.series.get(&later.series_id()).map_or("another block", |s| s.title.as_str());
                     let when = if at.date() == here.date() {
@@ -63,6 +96,36 @@ mod tests {
     use super::*;
     use lumenna_core::model::{BlockAssignment, BlockKind, BlockSeries, Project};
     use lumenna_core::order::OrderKey;
+
+    #[test]
+    fn a_block_too_soon_after_what_it_waits_for_is_said_to_be() {
+        let today = jiff::civil::date(2026, 10, 20);
+        let mut snapshot = Snapshot::default();
+        let inbox = Project::inbox();
+        let first = Task::new(inbox.id, "Order part", OrderKey::middle());
+        let mut then = Task::new(inbox.id, "Fit it", OrderKey::middle());
+        then.depends.insert(first.id);
+        then.gaps.insert(first.id, 5);
+        let block = |title: &str, days: i64| BlockSeries::one_off(title, BlockKind::Work, today.saturating_add(jiff::Span::new().days(days)), jiff::civil::time(9, 0, 0, 0), 60).unwrap();
+        let (morning, soon, later) = (block("Morning", 0), block("Soon", 3), block("Later", 5));
+        let sitting = BlockAssignment::new(BlockRef::OneOff(morning.id), first.id, OrderKey::middle());
+        let blocks = [soon.id, later.id].map(BlockRef::OneOff);
+        snapshot.assignments.insert(sitting.id, sitting);
+        for series in [morning, soon, later] {
+            snapshot.series.insert(series.id, series);
+        }
+        let done = lumenna_core::model::TaskCompletion { completed_at: today.at(8, 30, 0, 0).in_tz("UTC").unwrap().timestamp(), ..lumenna_core::model::TaskCompletion::new(first.id, None) };
+        snapshot.tasks.insert(first.id, first);
+        snapshot.projects.insert(inbox.id, inbox);
+        let now = today.at(8, 0, 0, 0).in_tz("UTC").unwrap();
+        let said_of = |snapshot: &Snapshot| blocks.map(|block| said(snapshot, &then, block, &now));
+        let expected = [vec!["Fit it waits until 5 days after Order part, so it can start on Sunday.".to_owned()], vec![]];
+        assert_eq!(said_of(&snapshot), expected, "planned");
+        snapshot.completions.insert(done.id, done);
+        assert_eq!(said_of(&snapshot), expected, "done");
+        assert_eq!(["", "5", "2 weeks", "a day"].map(|text| parse_gap(text).unwrap()), [0, 5, 14, 1]);
+        assert!(parse_gap("soon").is_err());
+    }
 
     #[test]
     fn a_skipped_sitting_of_what_it_waits_for_plans_nothing() {

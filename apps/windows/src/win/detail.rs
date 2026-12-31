@@ -487,8 +487,8 @@ impl Detail {
             self.fill_projects(&details.projects, &lines.projects, &details.fields.project);
         }
         self.fill_sections(details);
-        let waits: Vec<&str> = task.depends.iter().map(|other| other.title.as_str()).collect();
-        let had: Vec<String> = self.shown.borrow().as_ref().map(|t| t.depends.iter().map(|d| d.title.clone()).collect()).unwrap_or_default();
+        let waits: Vec<&str> = task.depends.iter().map(|other| other.line.as_str()).collect();
+        let had: Vec<String> = self.shown.borrow().as_ref().map(|t| t.depends.iter().map(|d| d.line.clone()).collect()).unwrap_or_default();
         if had != waits || self.task_id().as_deref() != Some(task.id.as_str()) {
             controls::send(self.waits, LB_RESETCONTENT, 0, 0);
             // An empty list says so, in the core's word.

@@ -209,8 +209,8 @@ fn open_target(app: &App, kind: &str, target: &str, occurrence: &str) {
     if kind == "block" {
         app.show_block(target, occurrence.get(..10).unwrap_or(occurrence));
     } else if kind == "day" {
-        // The day's energy check-in: Today, its question asked.
-        app.model.send(ShellEvent::Launch("energy-today".to_owned()));
+        // The day's own, its energy check-in or its briefing: the launch it names.
+        app.model.send(ShellEvent::Launch(target.to_owned()));
     } else {
         // The task in hand in the list, and focus in its details, where its due time is.
         app.detail.focus_when_shown(target);

@@ -52,6 +52,7 @@ const MNEMONICS: &[(&str, char)] = &[
     ("go-review", 'v'),
     ("go-report", 'i'),
     ("go-weeks", 'W'),
+    ("go-ahead", 'L'),
     ("show-week", 'k'),
     ("show-month", 'M'),
     ("show-quarter", 'Q'),

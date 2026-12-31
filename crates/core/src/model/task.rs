@@ -1,6 +1,6 @@
 //! Tasks, their completions, and due dates.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use jiff::civil;
@@ -36,12 +36,17 @@ pub struct Task {
     pub labels: BTreeSet<LabelId>,
     /// Tasks that must complete before this one can start.
     ///
-    /// Deliberately flat: no lag times, no start-to-start variants, no critical path.
+    /// Deliberately flat: finish to start alone, with no other variants. A wait can go on some days after
+    /// what it waits for is done ([`gaps`](Self::gaps)).
     /// What justifies it is the planner, not the list — scheduling B into the morning when
     /// A sits in the afternoon is not a suboptimal plan, it is an impossible one, and
     /// nothing else in the model catches that. It is also what gives `blocked` and `ready`
     /// their meaning.
     pub depends: BTreeSet<TaskId>,
+    /// How many days after each of those is done this one can start, for what passes without the person's
+    /// work (a delivery, a reply, paint drying). One of a task it does not wait for says nothing: merge can
+    /// leave it.
+    pub gaps: BTreeMap<TaskId, u32>,
     /// When it is due, and whether it recurs: the day it is meant to be done.
     pub due: Option<Due>,
     /// When it may be begun: a day before which it is kept out of the listings and the planner,
@@ -97,6 +102,7 @@ impl Task {
             priority: Priority::default(),
             labels: BTreeSet::new(),
             depends: BTreeSet::new(),
+            gaps: BTreeMap::new(),
             due: None,
             start: None,
             deadline: None,
@@ -112,6 +118,12 @@ impl Task {
             created_at: crate::time::now(),
             deleted_at: None,
         }
+    }
+
+    /// How many days after `other` is done this one can start: none unless one is given.
+    #[must_use]
+    pub fn gap_after(&self, other: TaskId) -> u32 {
+        self.gaps.get(&other).copied().unwrap_or(0)
     }
 
     /// Whether the task is in the trash.

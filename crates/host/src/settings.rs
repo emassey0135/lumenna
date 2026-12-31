@@ -100,6 +100,7 @@ impl Lumenna {
             ("best-hours", settings.best_hours.map(range_text).unwrap_or_default()),
             ("worst-hours", settings.worst_hours.map(range_text).unwrap_or_default()),
             ("energy-check-in", settings.energy_check_in.map(time_text).unwrap_or_default()),
+            ("briefing", settings.briefing.map(time_text).unwrap_or_default()),
         ]
         .into_iter()
         .map(|(key, value)| described(key, value))
@@ -184,11 +185,12 @@ impl Lumenna {
                 }
                 "best-hours" => after.best_hours = range(value)?,
                 "worst-hours" => after.worst_hours = range(value)?,
-                "energy-check-in" => {
-                    after.energy_check_in = match value.trim().to_lowercase().as_str() {
+                "energy-check-in" | "briefing" => {
+                    let time = match value.trim().to_lowercase().as_str() {
                         "" | "off" | "never" | "none" => None,
                         _ => Some(resolve::time(value)?),
                     };
+                    if key == "briefing" { after.briefing = time } else { after.energy_check_in = time }
                 }
                 "task-order" => {
                     after.task_order = match value.to_lowercase().as_str() {
@@ -689,6 +691,12 @@ fn described(key: &str, value: String) -> Setting {
             K::Line,
             Vec::new(),
             "A time, such as 8:30am, to be asked each day, until you say. Empty never asks.",
+        ),
+        "briefing" => (
+            "Give the day's briefing at",
+            K::Line,
+            Vec::new(),
+            "A time, such as 7:30am, to be told each day how many blocks it has, the hours booked and free, and what is due. Looking Ahead opens from it. Empty never does.",
         ),
         _ => ("", K::Choice, Vec::new(), ""),
     };

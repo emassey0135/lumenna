@@ -18,6 +18,7 @@ pub mod energy;
 pub mod emoji;
 pub mod external;
 pub mod filter;
+pub mod forecast;
 pub mod history;
 pub mod hooks;
 pub mod id;

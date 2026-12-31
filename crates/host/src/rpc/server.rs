@@ -102,7 +102,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("erase_everything_deleted", &["confirm"]),
     ("task.move", &["id", "parent", "project", "top", "section"]),
     ("task.search", &["text"]),
-    ("task.depend.add", &["id", "on"]),
+    ("task.depend.add", &["id", "on", "after"]),
     ("task.depend.rm", &["id", "on"]),
     ("project.add", &["name", "parent"]),
     ("project.list", &[]),
@@ -191,6 +191,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("weeks", &["period", "date"]),
     ("review", &[]),
     ("report", &[]),
+    ("ahead", &[]),
     ("energy", &["level", "now"]),
     ("config.get", &["key"]),
     ("config.set", &["key", "value"]),
@@ -770,7 +771,10 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
             Response::new(l.move_task(&id()?, to)?)
         }
         "task.search" => Response::new(l.search_tasks(&text_of(params, "text")?)?),
-        "task.depend.add" => Response::new(l.add_dependency(&id()?, &text_of(params, "on")?)?),
+        "task.depend.add" => Response::new(match maybe_text(params, "after")? {
+            Some(after) => l.wait_after(&id()?, &text_of(params, "on")?, &after)?,
+            None => l.add_dependency(&id()?, &text_of(params, "on")?)?,
+        }),
         "task.depend.rm" => Response::new(l.remove_dependency(&id()?, &text_of(params, "on")?)?),
 
         "project.add" => Response::new(l.add_project(&name()?, maybe_text(params, "parent")?)?),
@@ -972,6 +976,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "weeks" => Response::new(l.period(maybe_text(params, "period")?, maybe_text(params, "date")?.filter(|d| !d.trim().is_empty()))?),
         "review" => Response::new(l.review()?),
         "report" => Response::new(l.report()?),
+        "ahead" => Response::new(l.look_ahead()?),
         // Today's check-in: with a level, says it; without, says what was said.
         "energy" => match maybe_text(params, "level")? {
             Some(level) => Response::new(l.check_in_energy(&level, maybe_text(params, "now")?)?),

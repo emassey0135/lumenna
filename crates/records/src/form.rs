@@ -458,6 +458,7 @@ mod tests {
 
     fn task() -> TaskDetail {
         TaskDetail {
+            ahead: None,
             offered: Vec::new(),
             id: "0199".to_owned(),
             title: "Write report".to_owned(),

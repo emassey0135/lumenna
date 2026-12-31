@@ -1588,6 +1588,7 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::StopWaiting => {
             &[&["task", "depend", "add", "{groceries}", "--on", "{essay}"], &["task", "depend", "rm", "{groceries}", "--on", "{essay}"]]
         }
+        K::GapAfter => &[&["task", "depend", "add", "{groceries}", "--on", "{essay}", "--after", "5 days"]],
         K::Delete => &[
             &["task", "rm", "{groceries}"],
             &["block", "rm", "{tomorrow}", "--yes"],
@@ -1821,7 +1822,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
     // being forgotten.
     let kinds = [
         K::MarkDone, K::MarkNotDone, K::Edit, K::EditTask, K::PutInBlock, K::MoveToProject, K::MoveToSection,
-        K::MakeSubtaskOf, K::MoveToTopLevel, K::WaitFor, K::StopWaiting, K::Delete, K::Restore, K::DeleteForGood, K::AssignTask,
+        K::MakeSubtaskOf, K::MoveToTopLevel, K::WaitFor, K::StopWaiting, K::GapAfter, K::Delete, K::Restore, K::DeleteForGood, K::AssignTask,
         K::CancelDay, K::RestoreDay, K::StartTimer, K::ResumeTimer, K::PauseTimer, K::StopTimer, K::PlannedLength,
         K::LogMinutes, K::Unassign, K::AddBlock, K::Rename, K::NewInside, K::MoveUnder, K::MoveUp, K::MoveDown,
         K::Weight, K::Archive, K::Unarchive, K::MergeInto, K::Colour, K::ChangeQuery, K::New, K::Unpair,

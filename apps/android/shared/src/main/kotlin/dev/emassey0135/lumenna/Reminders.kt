@@ -242,8 +242,8 @@ data class ReminderOpened(val kind: String, val target: String, val occurrence: 
             "task" -> Reminded.Task(target)
             "block" -> Reminded.Block(occurrence.takeIf { it.isNotEmpty() }?.let { BlockOn(target, it) })
             Reminders.REPLAN -> Reminded.Replan(key, occurrence)
-            // The day's energy check-in: Today, its question asked, as the core's launch does.
-            "day" -> Reminded.Launch("energy-today")
+            // The day's own, its energy check-in or its briefing: the core's launch it names.
+            "day" -> Reminded.Launch(target)
             else -> null
         }
 }

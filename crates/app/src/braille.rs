@@ -345,7 +345,7 @@ const BRAILLE_VIEW_EXTRAS: &[&str] = &["projects", "labels", "filters", "calenda
 
 /// What Home's places run, by their letters' ids: they are hot keys on Home.
 const HOME_PLACES: &[&str] =
-    &["go-today", "go-upcoming", "go-weeks", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters", "calendars"];
+    &["go-today", "go-upcoming", "go-weeks", "go-ahead", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters", "calendars"];
 
 /// The id of the braille menu bar's first menu: the screen's own actions (`screen_actions`).
 pub const SCREEN_MENU: &str = "screen";

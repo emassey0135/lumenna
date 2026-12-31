@@ -72,6 +72,9 @@ pub struct Settings {
     /// default, never asks.
     #[cfg_attr(feature = "serde", serde(default))]
     pub energy_check_in: Option<civil::Time>,
+    /// When to give the day's briefing, each day ([`crate::remind::briefing_key`]). None, the default, never.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub briefing: Option<civil::Time>,
 }
 
 impl Default for Settings {
@@ -96,6 +99,7 @@ impl Default for Settings {
             best_hours: None,
             worst_hours: None,
             energy_check_in: None,
+            briefing: None,
         }
     }
 }

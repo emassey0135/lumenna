@@ -129,7 +129,7 @@ pub fn urgency(snapshot: &Snapshot, facts: &Facts<'_>, task: &Task, now: &ZonedD
     if facts.waiters_of(task.id).iter().any(open) {
         add(Term::Blocking, c.blocking);
     }
-    if task.depends.iter().any(open) {
+    if facts.is_blocked(task, now.date(), now) {
         add(Term::Blocked, c.blocked);
     }
     if facts.is_assigned_on(task.id, now.date()) {

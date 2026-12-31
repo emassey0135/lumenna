@@ -375,6 +375,29 @@ fn concurrent_reparenting_makes_a_cycle_that_every_replica_repairs_the_same_way(
 }
 
 #[test]
+fn two_devices_each_giving_a_gap_after_another_wait_keep_both() {
+    let (mut base, cast) = genesis();
+    let (x, y, z) = (cast.tasks[1], cast.tasks[2], cast.tasks[3]);
+    let before = base.snapshot().0.tasks[&x].clone();
+    let mut waiting = before.clone();
+    waiting.depends = [y, z].into_iter().collect();
+    base.put_task(&waiting, Some(&before)).unwrap();
+    let mut alice = base.fork();
+    let mut bob = base.fork();
+    for (device, on, days) in [(&mut alice, y, 5), (&mut bob, z, 2)] {
+        let before = device.snapshot().0.tasks[&x].clone();
+        let mut after = before.clone();
+        after.gaps.insert(on, days);
+        device.put_task(&after, Some(&before)).unwrap();
+    }
+    alice.merge(&mut bob).unwrap();
+    bob.merge(&mut alice).unwrap();
+    let gaps = |device: &Documents| settled(device).0.tasks[&x].gaps.clone();
+    assert_eq!(gaps(&alice), [(y, 5), (z, 2)].into_iter().collect());
+    assert_eq!(gaps(&alice), gaps(&bob));
+}
+
+#[test]
 fn a_concurrent_dependency_cycle_resolves_the_same_way_on_both_devices() {
     let (mut base, cast) = genesis();
     let mut alice = base.fork();

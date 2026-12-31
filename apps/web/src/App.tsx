@@ -74,6 +74,7 @@ const APPS_OWN = [
   "go-review",
   "go-report",
   "go-weeks",
+  "go-ahead",
   "show-week",
   "show-month",
   "show-quarter",

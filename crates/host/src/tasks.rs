@@ -270,6 +270,22 @@ impl Lumenna {
         })
     }
 
+    /// Looking ahead: how full today and the weeks after it are, what would be late, and when each project and each
+    /// task with subtasks would be done with the blocks as they are, and what holds it back. Only told.
+    ///
+    /// # Errors
+    ///
+    /// Never, as things stand; a `Result` as every listing is.
+    pub fn look_ahead(&self) -> Result<Rows> {
+        let now = ZonedDateTime::now();
+        self.told(|store| {
+            // Half a year reaches into the next.
+            store.load_all_years()?;
+            let snapshot = repaired(store);
+            lumenna_records::ahead::ahead(&snapshot, &now, &lumenna_records::ahead::forecast(&snapshot, &now))
+        })
+    }
+
     /// The time report: what every sitting logged over the last four weeks, by week, project and
     /// label, with the estimates of the tasks worked beside it, as a listing.
     ///
@@ -341,7 +357,14 @@ impl Lumenna {
     /// If no task matches `id`.
     pub fn show_task(&self, id: &str) -> Result<TaskShown> {
         let now = ZonedDateTime::now();
-        self.told(|store| crate::plan::task_shown(&repaired(store), id, &now))
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let mut shown = crate::plan::task_shown(&snapshot, id, &now)?;
+            if let Some(task) = shown.task.id.parse().ok().and_then(|id| snapshot.tasks.get(&id)).filter(|task| lumenna_records::ahead::is_told_of(&snapshot, task)) {
+                shown.task.ahead = lumenna_records::ahead::of_task(&snapshot, task, &lumenna_records::ahead::forecast(&snapshot, &now), now.date());
+            }
+            Ok(shown)
+        })
     }
 
     /// Changes the fields of a task that `edit` sets.
@@ -718,6 +741,23 @@ impl Lumenna {
             // see, even though merge can still produce one and `repair` exists for that.
             // Core refuses it, so every client does.
             let change = edit::add_dependency(&snapshot, id, dependency)?;
+            record_or(store, &change, "nothing changed")
+        })
+    }
+
+    /// Says that `id` cannot start until so long after `on` is done: "5 days", "2 weeks", or, of no days, as
+    /// soon as it is.
+    ///
+    /// # Errors
+    ///
+    /// If either task cannot be found, the dependency would close a cycle, or `after` says no number of days.
+    pub fn wait_after(&self, id: &str, on: &str, after: &str) -> Result<Change> {
+        let days = lumenna_records::waits::parse_gap(after)?;
+        self.told(|store| {
+            let snapshot = repaired(store);
+            let id = resolve::task_id(&snapshot, id)?;
+            let dependency = resolve::task_id(&snapshot, on)?;
+            let change = edit::wait_after(&snapshot, id, dependency, days)?;
             record_or(store, &change, "nothing changed")
         })
     }

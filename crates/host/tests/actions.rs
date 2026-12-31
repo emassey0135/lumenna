@@ -51,6 +51,28 @@ fn a_subtask_can_move_to_the_top_and_a_waiting_task_can_stop_waiting() {
 }
 
 #[test]
+fn a_waiting_task_can_wait_some_days_after_what_it_waits_for_and_is_blocked_till_they_are_past() {
+    let (_directory, lumenna) = open();
+    let (fit, order) = (add(&lumenna, "fit it"), add(&lumenna, "order part"));
+    lumenna.add_dependency(&fit, &order).unwrap();
+    let days = |given: &str| {
+        let asked = find(&task_actions(&lumenna, "fit it"), "Days to Wait After order part").clone();
+        lumenna.act(asked, Answer::Text { text: given.to_owned() })
+    };
+    assert!(days("whenever").is_err());
+    assert_eq!(days("5 days").unwrap().announcement, "fit it now waits until 5 days after order part is done");
+    assert_eq!(lumenna.show_task(&fit).unwrap().task.depends[0].line, "5 days after order part");
+    let blocked = || lumenna.show_task(&fit).unwrap().task.state.iter().any(|s| s == "blocked");
+    lumenna.complete_task(&order).unwrap();
+    assert!(blocked(), "the days are still to pass");
+    lumenna.undo().unwrap();
+    days("").unwrap();
+    assert_eq!(lumenna.show_task(&fit).unwrap().task.depends[0].line, "order part");
+    lumenna.complete_task(&order).unwrap();
+    assert!(!blocked());
+}
+
+#[test]
 fn a_task_is_never_offered_as_a_parent_of_itself_or_of_its_ancestors() {
     let (_directory, lumenna) = open();
     let top = add(&lumenna, "top");

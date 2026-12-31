@@ -63,6 +63,8 @@ pub struct Firing {
     /// ([`ReminderTarget::Day`]), at the `energy_check_in` setting's time, while they have not
     /// said for that day.
     pub check_in: bool,
+    /// Whether this is the day's briefing, at the `briefing` setting's time.
+    pub briefing: bool,
 }
 
 impl Firing {
@@ -84,6 +86,7 @@ impl Firing {
             time_up: None,
             leave: false,
             check_in: false,
+            briefing: false,
         }
     }
 
@@ -153,7 +156,7 @@ pub fn target_of(snapshot: &Snapshot, id: ReminderId) -> Option<ReminderTarget> 
     if let Some(sitting) = snapshot.assignments.values().find(|a| time_up_key(a.id) == id) {
         return Some(ReminderTarget::Task(sitting.task_id));
     }
-    if id == check_in_key() {
+    if id == check_in_key() || id == briefing_key() {
         return Some(ReminderTarget::Day);
     }
     let settings = &snapshot.settings;
@@ -243,6 +246,12 @@ pub fn time_up_key(sitting: crate::id::AssignmentId) -> ReminderId {
 #[must_use]
 pub fn check_in_key() -> ReminderId {
     key_of(&[b"energy-check-in"])
+}
+
+/// The key the day's briefing fires under, as [`check_in_key`] is: fixed forever.
+#[must_use]
+pub fn briefing_key() -> ReminderId {
+    key_of(&[b"briefing"])
 }
 
 /// When `block` (from `start` to `end`) first has more planned work left than time, by more
@@ -702,16 +711,19 @@ fn every_firing(
         });
     }
 
-    // The day's energy check-in, at its time each day, until the person says for that day.
-    if let Some(time) = snapshot.settings.energy_check_in {
-        for date in days.iter().flat_map(|run| run.start().series(jiff::Span::new().days(1)).take_while(|date| date <= run.end())) {
-            if crate::energy::checked_in(&snapshot.settings, date).is_none() {
-                let at = instant(date, time, local);
-                consider(Firing {
-                    check_in: true,
-                    ..Firing::new(check_in_key(), ReminderTarget::Day, date, Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))), at)
-                });
-            }
+    // The day's own, at their times each day: its briefing, and its energy check-in until the person says for
+    // that day.
+    let settings = &snapshot.settings;
+    for date in days.iter().flat_map(|run| run.start().series(jiff::Span::new().days(1)).take_while(|date| date <= run.end())) {
+        let of_the_day = |key, time| {
+            let at = instant(date, time, local);
+            Firing::new(key, ReminderTarget::Day, date, Trigger::at(ReminderAnchor::Absolute(at.to_zoned_datetime(local.clone()))), at)
+        };
+        if let Some(time) = settings.energy_check_in.filter(|_| crate::energy::checked_in(settings, date).is_none()) {
+            consider(Firing { check_in: true, ..of_the_day(check_in_key(), time) });
+        }
+        if let Some(time) = settings.briefing {
+            consider(Firing { briefing: true, ..of_the_day(briefing_key(), time) });
         }
     }
 
@@ -765,6 +777,7 @@ mod tests {
             leave_key(series),
             time_up_key(crate::id::AssignmentId::from_uuid(id)),
             check_in_key(),
+            briefing_key(),
         ];
         assert_eq!(
             keys.map(|key| key.to_string()),
@@ -777,6 +790,7 @@ mod tests {
                 "be5da505-f1f6-c7d5-91c8-906172776711",
                 "77d6fadb-7015-1508-2ef6-1a7af6f0c1af",
                 "917e14fa-c76f-d1af-cca8-eb9b98dc889c",
+                "4132481f-7165-9b60-3e00-c679da3d4899",
             ]
         );
     }

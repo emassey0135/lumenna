@@ -1608,8 +1608,8 @@ impl App {
                         controls::focus(day.rows.tree.hwnd);
                     }
                 } else if reminder.kind == "day" {
-                    // The day's energy check-in: Today, its question asked.
-                    self.launch("energy-today".to_owned());
+                    // The day's own, its energy check-in or its briefing: the launch it names.
+                    self.launch(reminder.target.clone());
                 } else {
                     // The task's own way in, as a search result opens it: the app goes to Tasks
                     // with the task in hand and its details shown.

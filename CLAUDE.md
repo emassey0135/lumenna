@@ -445,6 +445,13 @@ crosses the FFI.
   see the list, **always hidden from a screen reader** and out of the tab order; where a screen is
   explored by touch, a shell leaves it out while a screen reader runs, unless `over_touch_reader`
   (the `drawing` setting's Always). It is scrolled to `open_at` as `shows` changes and never otherwise.
+- **Looking Ahead is a place** (`Place::Ahead`, `core::forecast`, `records::ahead`, `lum ahead`, the
+  assistants' `look_ahead`, Ctrl+0): Workload (today and the next four weeks, hours booked in blocks against
+  hours free), Would Be Late, Projects, and Tasks with Subtasks, each saying when it would be done with the
+  blocks as they are and what holds it back. Told, never written: no date is set by it. A task that waits
+  or has subtasks says its own in its details (`TaskDetail::ahead`), and the day's briefing (the synced
+  `briefing` setting, none until given a time) is a reminder of kind `day` that opens it. **A `day`
+  reminder's `target` is the launch it opens**: a shell sends `Event::Launch(target)` and tells none apart.
 - **Templates are managed from New from Template's own pick** (`records::templates`,
   `core::template`), whose last choice goes on to renaming or deleting one: they have no place in the
   sidebar. Save as Template is a row's action beside Duplicate and keeps what Duplicate copies

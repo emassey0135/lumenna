@@ -161,6 +161,7 @@ impl Lumenna {
             (S::Task, K::MakeSubtaskOf) => self.move_task(target, MoveTarget::Parent { id: answer_pick(&answer)?.0 }),
             (S::Task, K::WaitFor) => self.add_dependency(target, &answer_pick(&answer)?.0),
             (S::Task, K::StopWaiting) => self.remove_dependency(target, action.other.as_deref().unwrap_or_default()),
+            (S::Task, K::GapAfter) => self.wait_after(target, action.other.as_deref().unwrap_or_default(), &answer_text(&answer)?),
             (S::Task, K::PutInBlock) => {
                 let (block, minutes) = answer_pick(&answer)?;
                 self.assign(target, &block, None, length(minutes.as_deref())?)

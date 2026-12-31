@@ -172,6 +172,7 @@ impl Contents {
                 task.section_id = task.section_id.and_then(|id| sections.get(&id).copied());
             }
             task.depends = task.depends.iter().map(|id| tasks.get(id).copied().unwrap_or(*id)).collect();
+            task.gaps = task.gaps.iter().map(|(id, days)| (tasks.get(id).copied().unwrap_or(*id), *days)).collect();
         }
         for block in &mut self.blocks {
             block.id = blocks[&block.id];

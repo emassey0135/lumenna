@@ -19,8 +19,8 @@ what touches the same forms and rows is grouped.
 1. **Foundations**: done.
 2. **Small features**: done, but for checks against other apps' own files.
 3. **Calendars and views**: calendars read, then weeks, months and the timeline.
-4. **Larger features that need no server**: hooks, several windows, the app inside an assistant,
-   looking ahead, the Monarch and the Dot Pad.
+4. **Larger features that need no server**: several windows, the app inside an assistant, the
+   Monarch and the Dot Pad.
 5. **Servers**: a relay of our own, `lum mcp` at a public address, the encrypted store, the
    enclave peer, and the subscription that pays for them.
 6. **Two-way connections**: calendars, then the tools employers use.
@@ -141,21 +141,6 @@ two-way sync to a calendar they chose.
   screen's turn when shown and on a slow timer. Through cloud MCP every event crosses the
   assistant's cloud, so moving through a list stays in the page and only a write or a new
   place makes a round trip.
-- **Looking ahead** (decided 2026-12-28), what a project's planning comes to for one person's time:
-  - A daily briefing, beside the glance and Energy Today.
-  - Workload: hours booked in blocks against hours free.
-  - Looking forward across weeks: with the blocks as they are, when a project or a task with
-    its subtasks would be done ("about 3 March"), from the estimates left, the blocks' capacity
-    that admits them and what each waits for, said with the tasks that hold the finish back.
-    The planner's own reckoning carried past today, still only told, never written: no date is
-    set by it. Two things it would add to waiting:
-    - The earliest a waiting task can start, worked out from when what it waits for is forecast
-      done ("not before about 24 February, after Order Part") and told, never stored as its
-      start date, which would go stale when the other slips.
-    - A gap after a wait ("5 days after Order Part is done"), for what passes without the
-      person's work (a delivery, a reply, paint drying), which a start date cannot say. The
-      forecast names the chain of such gaps that holds the finish back.
-
 - **The APH Monarch** (planned 2026-12-30): HumanWare's Android tablet with ten lines of 32 cells,
   a grid of 96 by 40 pins, braille keys and a surface that feels taps. The person has one, and
   `monarch-dotpad-emulator` (theirs) already draws on the pins, takes the keys and hears taps.

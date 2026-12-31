@@ -517,7 +517,7 @@ impl Detail {
         let same = self.shown.borrow().as_ref().is_some_and(|shown| shown.depends == task.depends);
         if !same {
             let items =
-                task.depends.iter().map(|other| Item { key: other.id.clone(), text: other.title.clone(), depth: 0, ..Default::default() }).collect();
+                task.depends.iter().map(|other| Item { key: other.id.clone(), text: other.line.clone(), depth: 0, ..Default::default() }).collect();
             if self.waits.set(items) {
                 self.waits.select_key_or_near(None, Some(0));
             }

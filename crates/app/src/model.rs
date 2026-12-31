@@ -208,6 +208,8 @@ pub(crate) struct Worked {
     listing: Mutex<Option<ListingRead>>,
     plan: Mutex<Option<(Read, Arc<lumenna_records::types::Plan>)>>,
     drawing: Mutex<Option<(Read, lumenna_records::drawing::Drawing)>>,
+    /// The forecast, of the store and the hour it was worked out at.
+    forecast: Mutex<Option<(Arrival, Arc<lumenna_core::forecast::Forecast>)>>,
 }
 
 type ListingRead = (Read, Result<Arc<lumenna_records::Rows>, lumenna_records::LumennaError>);
@@ -288,6 +290,23 @@ impl Screen {
         Some(list::items(&rows, &self.folded))
     }
 
+    /// When each task would be done, worked out once for each change to the store and each hour of the day: it
+    /// plans every day of half a year, so never as each minute passes.
+    fn forecast(&self) -> Option<Arc<lumenna_core::forecast::Forecast>> {
+        let store = self.store.as_ref()?;
+        let hour = |now: &jiff::ZonedDateTime| (now.date(), now.hour(), now.time_zone().clone());
+        let mut cached = self.worked.forecast.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((read, forecast)) = cached.as_ref()
+            && Arc::ptr_eq(&read.snapshot, &store.snapshot)
+            && hour(&read.now) == hour(&store.now)
+        {
+            return Some(Arc::clone(forecast));
+        }
+        let forecast = Arc::new(lumenna_records::ahead::forecast(&store.snapshot, &store.now));
+        *cached = Some((store.clone(), Arc::clone(&forecast)));
+        Some(forecast)
+    }
+
     /// The rows the place shown lists under the query shown, worked out once for each store
     /// that arrives: a turn asks for them several times, and a list of thousands of tasks costs
     /// a small device (the BTSpeak's) dearly each time. `None` for the day.
@@ -302,7 +321,11 @@ impl Screen {
         {
             return Some(rows.clone());
         }
-        let rows = view::listing(&store.snapshot, &place, &query, weeks, &store.now)?.map(Arc::new);
+        let rows = match place {
+            Place::Ahead => lumenna_records::ahead::ahead(&store.snapshot, &store.now, &*self.forecast()?),
+            _ => view::listing(&store.snapshot, &place, &query, weeks, &store.now)?,
+        }
+        .map(Arc::new);
         *cached = Some((Read { store: store.clone(), place, query }, rows.clone()));
         Some(rows)
     }
@@ -557,7 +580,11 @@ impl Screen {
     pub(crate) fn details_shown(&self) -> Option<lumenna_records::types::TaskDetail> {
         let store = self.store.as_ref()?;
         let id = self.details_task()?;
-        lumenna_records::plan::task_shown(&store.snapshot, &id, &store.now).ok().map(|shown| shown.task)
+        let mut shown = lumenna_records::plan::task_shown(&store.snapshot, &id, &store.now).ok()?.task;
+        if let Some(task) = shown.id.parse().ok().and_then(|id| store.snapshot.tasks.get(&id)).filter(|task| lumenna_records::ahead::is_told_of(&store.snapshot, task)) {
+            shown.ahead = lumenna_records::ahead::of_task(&store.snapshot, task, &*self.forecast()?, store.now.date());
+        }
+        Some(shown)
     }
 
     /// The shown rows' keys beside each one's name, the one first-letter search looks at: a

@@ -33,6 +33,9 @@ fn words(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> (String,
     if firing.check_in {
         return lumenna_records::energy::reminder_words();
     }
+    if firing.briefing {
+        return lumenna_records::ahead::reminder_words(snapshot, &firing.at.to_zoned_datetime(jiff::tz::TimeZone::system()));
+    }
     let title = match firing.target {
         ReminderTarget::Task(id) => snapshot.tasks.get(&id).map(|t| t.title.clone()),
         ReminderTarget::Block(id) => snapshot.series.get(&id).map(|s| s.title.clone()),
@@ -145,7 +148,7 @@ fn notification(firing: &Firing, snapshot: &Snapshot, verbosity: Verbosity) -> D
     let (target, kind) = match firing.target {
         ReminderTarget::Task(id) => (id.to_string(), "task"),
         ReminderTarget::Block(id) => (id.to_string(), "block"),
-        ReminderTarget::Day => (String::new(), "day"),
+        ReminderTarget::Day => (if firing.briefing { lumenna_records::places::Place::Ahead.id() } else { "energy-today".to_owned() }, "day"),
     };
     DueReminder {
         key: firing.key.to_string(),
@@ -469,7 +472,7 @@ impl Lumenna {
                 LumennaError::new(match target {
                     ReminderTarget::Task(_) => "a task's reminder counts from when it is due, or is at a set moment",
                     ReminderTarget::Block(_) => "a block's reminder counts from when it starts or ends, or is at a set moment",
-                    ReminderTarget::Day => "the day's energy check-in is a setting, not a reminder of its own",
+                    ReminderTarget::Day => "the day's energy check-in and its briefing are settings, not reminders of their own",
                 })
             })?;
             let name = target_name(&snapshot, target);

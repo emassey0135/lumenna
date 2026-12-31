@@ -817,6 +817,7 @@ impl Lumenna {
                         "go-weeks" => Place::Weeks,
                         "go-review" => Place::Review,
                         "go-report" => Place::Report,
+                        "go-ahead" => Place::Ahead,
                         _ => return Command::done(),
                     };
                     model.open = None;

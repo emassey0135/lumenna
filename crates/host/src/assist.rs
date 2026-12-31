@@ -315,6 +315,7 @@ impl Lumenna {
             }
             "timer" => Assisted::Timer(self.timer_now(None)?),
             "report" => Assisted::Rows(self.report()?),
+            "look_ahead" => Assisted::Rows(self.look_ahead()?),
             "check_in_energy" => Assisted::Change(match given.text("level")? {
                 Some(level) => self.check_in_energy(&level, None)?,
                 None => crate::types::Change::unchanged(self.energy_today()?.announcement),
@@ -405,6 +406,20 @@ mod tests {
                 assert!(!refused.message().contains("this is a bug"), "{}: {}", op.id, refused.message());
             }
         }
+    }
+
+    /// What an assistant is told a line can hold, read by quick add as it says.
+    #[test]
+    fn an_estimate_is_read_as_an_assistant_is_told_to_write_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(directory.path().to_str().unwrap()).unwrap();
+        let told = lumenna_records::assistant::operations().into_iter().find(|op| op.id == "add_task").unwrap();
+        let line = told.parameters.iter().find(|p| p.name == "text").unwrap().description.clone();
+        let estimate = line.split("an estimate (").nth(1).and_then(|rest| rest.split(')').next()).expect("it says how");
+        lumenna.assist("add_task", vec![text("text", &format!("Write report {estimate}"))]).unwrap();
+        let id = lumenna.list_tasks("").unwrap().rows[0].id.clone();
+        let task = lumenna.show_task(&id).unwrap().task;
+        assert_eq!((task.title.as_str(), task.estimate_mins), ("Write report", Some(30)));
     }
 
     fn text(name: &str, text: &str) -> Argument {

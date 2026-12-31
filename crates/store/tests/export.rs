@@ -98,6 +98,7 @@ fn populated() -> Populated {
     let mut child = Task::new(work.id, "Write the notes", OrderKey::middle());
     child.parent_id = Some(parent.id);
     child.depends = [parent.id].into_iter().collect();
+    child.gaps = [(parent.id, 5)].into_iter().collect();
     child.due = Some(Due::on(date(2026, 9, 1)));
     child.created_at = now();
 
@@ -238,6 +239,7 @@ fn populated() -> Populated {
         best_hours: Some(lumenna_core::energy::TimeRange { start: time(9, 0, 0, 0), end: time(12, 0, 0, 0) }),
         worst_hours: Some(lumenna_core::energy::TimeRange { start: time(14, 0, 0, 0), end: time(16, 30, 0, 0) }),
         energy_check_in: Some(time(8, 15, 0, 0)),
+        briefing: Some(time(7, 45, 0, 0)),
     };
 
     let before = store.snapshot().0.settings;

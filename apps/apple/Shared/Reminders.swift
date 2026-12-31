@@ -602,8 +602,8 @@ final class ReminderResponder: NSObject, UNUserNotificationCenterDelegate {
         guard let button else {
             if action == UNNotificationDefaultActionIdentifier {
                 switch info["kind"] as? String {
-                // The day's energy check-in: Today, with its question asked.
-                case "day": open(.core("energy-today"))
+                // The day's own: its energy check-in, or its briefing. What it opens is its target.
+                case "day": open(.core(firing.target))
                 case "task": open(.core("task:\(firing.target)"))
                 default: open(.block(series: firing.target, day: firing.occurrence))
                 }

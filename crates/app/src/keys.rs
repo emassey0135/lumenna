@@ -88,6 +88,7 @@ pub const SHARED: &[Shortcut] = &[
     key(Group::View, "go-report", "Time Report", &["Ctrl+7"]),
     key(Group::View, "go-upcoming", "Upcoming", &["Ctrl+8"]),
     key(Group::View, "go-weeks", "Weeks and Months", &["Ctrl+9"]),
+    key(Group::View, "go-ahead", "Looking Ahead", &["Ctrl+0"]),
     key(Group::View, "next-pane", "Next Pane", &["F6"]),
     key(Group::View, "previous-pane", "Previous Pane", &["Shift+F6"]),
     key(Group::Task, "mark-done", "Mark Done or Not Done", &["Ctrl+K"]),
@@ -164,7 +165,7 @@ pub fn what_runs(id: &str) -> Runs {
         "end-day" => Runs::Day(&[K::EndDay]),
         "clear-day" => Runs::Day(&[K::ClearDay]),
         "new-task" | "new-block" | "new-project" | "new-label" | "new-filter" | "new-calendar" | "new-from-template" | "sync-now" | "settings" | "undo" | "redo"
-        | "go-today" | "go-upcoming" | "go-weeks" | "show-week" | "show-month" | "show-quarter" | "show-year" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report"
+        | "go-today" | "go-upcoming" | "go-weeks" | "show-week" | "show-month" | "show-quarter" | "show-year" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report" | "go-ahead"
         | "save-task"
         | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "print" | "back-up" | "home" | "new-project-inside"
         | "new-section"
@@ -253,6 +254,7 @@ pub const COMMANDS: &[Command] = &[
     command("show-year", "Year", false),
     command("go-review", "Review", false),
     command("go-report", "Time Report", false),
+    command("go-ahead", "Looking Ahead", false),
     command("next-pane", "Next Pane", false),
     command("previous-pane", "Previous Pane", false),
     command("mark-done", "Mark Done", false),
@@ -333,7 +335,7 @@ pub const MENUS: &[Menu] = &[
     Menu { group: Group::Edit, items: &["undo", "redo", SEPARATOR, "filter"] },
     Menu {
         group: Group::View,
-        items: &["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-trash", "go-history", "go-review", "go-report", SEPARATOR, "go-weeks",
+        items: &["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-trash", "go-history", "go-review", "go-report", "go-ahead", SEPARATOR, "go-weeks",
             "show-week", "show-month", "show-quarter", "show-year", SEPARATOR, "next-pane", "previous-pane"],
     },
     Menu {

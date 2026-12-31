@@ -532,6 +532,10 @@ pub struct TaskDetail {
     pub labels: Vec<String>,
     /// What it waits for.
     pub depends: Vec<Dependency>,
+    /// What is foreseen of it ([`crate::ahead::of_task`]), where it waits for something or has subtasks:
+    /// "Not before about Friday 27 February, after Order part". Worked out only where a task is shown by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<String>,
     /// The due date, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
@@ -604,6 +608,10 @@ pub struct Dependency {
     pub id: String,
     /// Its title, or a note that this device has not seen it yet.
     pub title: String,
+    /// How many days after it is done the task can start, 0 for as soon as it is.
+    pub gap_days: u32,
+    /// Both as one line: "5 days after Order part".
+    pub line: String,
 }
 
 impl TaskDetail {
@@ -625,6 +633,7 @@ impl TaskDetail {
             }),
             asking,
             offered: Vec::new(),
+            ahead: None,
             id: task.id.to_string(),
             title: task.title.clone(),
             notes: task.notes.clone(),
@@ -641,12 +650,10 @@ impl TaskDetail {
             depends: task
                 .depends
                 .iter()
-                .map(|id| Dependency {
-                    id: id.to_string(),
-                    title: snapshot
-                        .tasks
-                        .get(id)
-                        .map_or_else(|| "(not loaded)".to_owned(), |t| t.title.clone()),
+                .map(|id| {
+                    let title = snapshot.tasks.get(id).map_or_else(|| "(not loaded)".to_owned(), |t| t.title.clone());
+                    let gap_days = task.gap_after(*id);
+                    Dependency { id: id.to_string(), line: crate::waits::wait_line(&title, gap_days), title, gap_days }
                 })
                 .collect(),
             due: task.due.as_ref().map(|due| due.date.to_string()),

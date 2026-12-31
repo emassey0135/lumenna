@@ -732,6 +732,7 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::MoveToTopLevel => "Move to Top Level",
         K::WaitFor => "Wait For",
         K::StopWaiting => "Stop Waiting",
+        K::GapAfter => "Days to Wait After",
         K::Delete => "Delete",
         K::Restore => "Restore",
         K::DeleteForGood => "Delete from Trash",
@@ -816,7 +817,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
     use ActionKind as K;
     &[
         K::MarkDone, K::MarkNotDone, K::Edit, K::EditTask, K::PutInBlock, K::MoveToProject, K::MoveToSection,
-        K::MakeSubtaskOf,        K::MoveToTopLevel, K::WaitFor, K::StopWaiting, K::Delete, K::Restore, K::DeleteForGood, K::AssignTask,
+        K::MakeSubtaskOf,        K::MoveToTopLevel, K::WaitFor, K::StopWaiting, K::GapAfter, K::Delete, K::Restore, K::DeleteForGood, K::AssignTask,
         K::CancelDay, K::RestoreDay, K::StartTimer, K::ResumeTimer, K::PauseTimer, K::StopTimer, K::PlannedLength,
         K::LogMinutes, K::Unassign, K::AddBlock, K::Rename, K::NewInside, K::MoveUnder, K::MoveUp, K::MoveDown,
         K::Weight, K::Archive, K::Unarchive, K::MergeInto, K::Colour, K::ChangeQuery, K::New, K::Unpair, K::Reminders,

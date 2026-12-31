@@ -304,14 +304,27 @@ impl<'a> Facts<'a> {
     /// integrity across documents, so a reference to a task this device has not merged is
     /// expected. Treating it as blocking would make a task on a partially synced device
     /// look unstartable for no reason the user could see.
+    ///
+    /// Nor is a wait over until its gap has passed ([`Task::gaps`]): 5 days after what it waits for was done,
+    /// on `day` in `now`'s time zone.
     #[must_use]
-    pub fn is_blocked(&self, task: &Task) -> bool {
+    pub fn is_blocked(&self, task: &Task, day: civil::Date, now: &ZonedDateTime) -> bool {
         task.depends.iter().any(|id| {
-            self.snapshot
-                .tasks
-                .get(id)
-                .is_some_and(|dep| !dep.is_deleted() && !self.is_completed(dep))
+            let Some(dep) = self.snapshot.tasks.get(id).filter(|dep| !dep.is_deleted()) else { return false };
+            !self.is_completed(dep) || self.gap_ends(task, dep, now).is_some_and(|ends| ends > day)
         })
+    }
+
+    /// The day the gap `task` waits after `dep`, which is done, is over: the first it can be begun on. None
+    /// where it waits no longer than for it to be done.
+    #[must_use]
+    pub fn gap_ends(&self, task: &Task, dep: &Task, now: &ZonedDateTime) -> Option<civil::Date> {
+        let days = task.gap_after(dep.id);
+        if days == 0 {
+            return None;
+        }
+        let done = self.completions_of(dep.id).iter().map(|c| done_on(c, now)).max()?;
+        done.checked_add(jiff::Span::new().days(i64::from(days))).ok()
     }
 
     /// The sittings of a task's present occurrence: for one never done, all of them, and for one
@@ -397,10 +410,10 @@ impl<'a> Facts<'a> {
             State::Later => crate::when::starts_later(task, now.date()),
             State::Recurring => task.due.as_ref().is_some_and(|d| d.recurrence.is_some()),
             State::Subtask => task.parent_id.is_some(),
-            State::Blocked => self.is_blocked(task),
+            State::Blocked => self.is_blocked(task, now.date(), now),
             // Ready is not simply "not blocked": a finished or trashed task is not something
             // to pick up, and offering it would make the most useful state the noisiest.
-            State::Ready => !self.is_blocked(task) && !completed() && !task.is_deleted(),
+            State::Ready => !self.is_blocked(task, now.date(), now) && !completed() && !task.is_deleted(),
             State::Running => self.assignments_of(task.id).iter().any(|a| a.is_running()),
             State::Started => {
                 !completed()
@@ -549,8 +562,8 @@ impl Snapshot {
 
     /// Whether anything a task depends on is still outstanding. See [`Facts::is_blocked`].
     #[must_use]
-    pub fn is_blocked(&self, task: &Task) -> bool {
-        self.facts().is_blocked(task)
+    pub fn is_blocked(&self, task: &Task, now: &ZonedDateTime) -> bool {
+        self.facts().is_blocked(task, now.date(), now)
     }
 
     /// Whether `from` waits for `to`, directly or through any chain of other tasks.

@@ -27,6 +27,13 @@ fn ordinal(n: u32) -> String {
     }
 }
 
+/// What each block with a filter takes. One that no longer reads admits nothing, as Put in a Block treats it.
+pub(crate) fn filters(snapshot: &Snapshot) -> BTreeMap<lumenna_core::SeriesId, Expr> {
+    let read = |text: &str| resolve::query(snapshot, text).unwrap_or_else(|_| Expr::Not(Box::new(Expr::All)));
+    let filtered = snapshot.series.values().filter_map(|series| Some((series.id, series.task_filter.as_deref()?.trim())));
+    filtered.filter(|(_, text)| !text.is_empty()).map(|(id, text)| (id, read(text))).collect()
+}
+
 /// What planning `date` (a date phrase; today when absent) proposes: each work block still to
 /// come given the tasks it is suggested, until their estimates fill it, keeping to `pins`.
 ///
@@ -45,22 +52,7 @@ pub fn propose(snapshot: &Snapshot, date: Option<&str>, style: TimeStyle, pins: 
             pair.split_once('@').ok_or_else(|| LumennaError::new(format!("'{pair}' is not <task>@<block>")))?;
         declined.insert((resolve::task_id(snapshot, task)?, resolve::series_id(snapshot, series)?));
     }
-    // A filter that no longer reads admits nothing, as Put in a Block treats it.
-    let mut filters = BTreeMap::new();
-    for series in snapshot.series.values() {
-        match series.task_filter.as_deref().map(str::trim) {
-            None | Some("") => {}
-            Some(text) => match resolve::query(snapshot, text) {
-                Ok(expr) => {
-                    filters.insert(series.id, expr);
-                }
-                Err(_) => {
-                    filters.insert(series.id, Expr::Not(Box::new(Expr::All)));
-                }
-            },
-        }
-    }
-    let proposal = propose_day(snapshot, day, now, &filters, &excluded, &declined);
+    let proposal = propose_day(snapshot, day, now, &filters(snapshot), &excluded, &declined);
     let mut sittings = Vec::new();
     for planned in &proposal.sittings {
         let series = planned.block.series_id();

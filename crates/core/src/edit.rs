@@ -69,6 +69,10 @@ pub enum EditError {
     #[error("that would make tasks wait for each other in a circle")]
     DependencyCycle,
 
+    /// A wait that would go on for years after what it is for is done.
+    #[error("a wait can go on for two years at most")]
+    GapTooLong,
+
     /// The task is already finished, so completing it again would record a second
     /// completion for one occurrence.
     #[error("that task is already complete")]
@@ -704,6 +708,43 @@ pub fn add_dependency(snapshot: &Snapshot, id: TaskId, on: TaskId) -> Result<Edi
     Ok(builder.finish())
 }
 
+/// The most days a wait can go on after what it is for is done: two years.
+pub const MOST_GAP_DAYS: u32 = 731;
+
+/// Makes `id` wait for `on` until `days` days after it is done, or, of 0, until it is done.
+///
+/// # Errors
+///
+/// If either task is not loaded, the edge would close a cycle, or it is longer than [`MOST_GAP_DAYS`].
+pub fn wait_after(snapshot: &Snapshot, id: TaskId, on: TaskId, days: u32) -> Result<Edit, EditError> {
+    let task = snapshot.tasks.get(&id).ok_or(EditError::NotFound { kind: "task" })?;
+    if days > MOST_GAP_DAYS {
+        return Err(EditError::GapTooLong);
+    }
+    if !task.depends.contains(&on) && (id == on || snapshot.waits_for(on, id)) {
+        return Err(EditError::DependencyCycle);
+    }
+    let other = snapshot.tasks.get(&on).ok_or(EditError::NotFound { kind: "task" })?;
+    let mut after = task.clone();
+    after.depends.insert(on);
+    if days == 0 {
+        after.gaps.remove(&on);
+    } else {
+        after.gaps.insert(on, days);
+    }
+    if &after == task {
+        return Ok(Edit::nothing());
+    }
+    let until = match days {
+        0 => format!("{} now waits for {}", task.title, other.title),
+        1 => format!("{} now waits until 1 day after {} is done", task.title, other.title),
+        days => format!("{} now waits until {days} days after {} is done", task.title, other.title),
+    };
+    let mut builder = Builder::new(until);
+    builder.task(Transition::updated(task.clone(), after));
+    Ok(builder.finish())
+}
+
 /// Stops one task waiting for another.
 ///
 /// # Errors
@@ -716,6 +757,7 @@ pub fn remove_dependency(snapshot: &Snapshot, id: TaskId, on: TaskId) -> Result<
     if !after.depends.remove(&on) {
         return Ok(Edit::nothing());
     }
+    after.gaps.remove(&on);
     let other = snapshot.tasks.get(&on).map_or("a task", |t| t.title.as_str());
     let mut builder = Builder::new(format!("{} no longer waits for {other}", task.title));
     builder.task(Transition::updated(task.clone(), after));

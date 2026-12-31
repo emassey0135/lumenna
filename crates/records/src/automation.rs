@@ -384,7 +384,7 @@ impl Answers {
     #[must_use]
     pub fn to(id: &str) -> Option<Answers> {
         Some(match id {
-            "list_tasks" | "search_tasks" | "list_blocks" | "list_upcoming" | "list_period" | "list_projects" | "list_sections" | "list_labels" | "list_calendar_events" | "review" | "report" => {
+            "list_tasks" | "search_tasks" | "list_blocks" | "list_upcoming" | "list_period" | "list_projects" | "list_sections" | "list_labels" | "list_calendar_events" | "review" | "report" | "look_ahead" => {
                 Answers::Rows
             }
             "show_task" => Answers::Task,

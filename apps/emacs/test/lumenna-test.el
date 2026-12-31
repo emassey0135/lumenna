@@ -1081,7 +1081,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (should (equal (mapcar (lambda (text) (and (search-forward text nil t) (line-number-at-pos)))
                            '("Upcoming" "  Garden" "Review" "Time Report" "New Task" "Undo" "Redo" "What Should I Work On?" "Time Left" "Energy Today"
                              "Sync Now" "Settings" "Keyboard Shortcuts" "About Lumenna"))
-                   (append '(3 8 13 15) (number-sequence 17 26))))
+                   (append '(3 9 14 16) (number-sequence 18 27))))
     (lumenna-test--goto "  Garden")
     (should (= (funcall outline-level) 3))
     ;; A heading folds, as the app folds it.
@@ -2377,6 +2377,20 @@ Its id."
       (with-current-buffer review
         (should (equal (plist-get lumenna--view :place) "Review"))
         (lumenna-test--goto "Garden")))))
+
+(ert-deftest lumenna-looking-ahead-has-the-weeks-and-opens-a-project-in-its-own-buffer ()
+  (lumenna-test--with-store
+    (lumenna-test--seed "project.add" :name "Garden")
+    (lumenna-test--seed "task.add" :text "sow beans 30m #Garden")
+    (lumenna-ahead)
+    (should (derived-mode-p 'lumenna-ahead-mode))
+    (lumenna-test--goto "Workload")
+    (let ((ahead (current-buffer)))
+      (lumenna-test--goto "Garden")
+      (lumenna-activate)
+      (should (equal (buffer-name) "*Lumenna: Garden*"))
+      (with-current-buffer ahead
+        (should (equal (plist-get lumenna--view :place) "Ahead"))))))
 
 (ert-deftest lumenna-the-projects-are-listed-though-home-folds-them ()
   (lumenna-test--with-store

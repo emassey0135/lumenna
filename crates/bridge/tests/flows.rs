@@ -4042,9 +4042,9 @@ fn a_phones_browse_and_a_watchs_root_come_from_the_sidebar() {
     app.session.tick();
     let arranged = lumenna_app::arrangement::arrangement(&app.view().sidebar, lumenna_app::arrangement::WatchKind::SyncsItself, true);
     let browse: Vec<&str> = arranged.browse.iter().map(|row| row.title.as_str()).collect();
-    assert_eq!(browse, ["Upcoming", "Weeks and Months", "Projects", "Labels", "Saved Filters", "Calendars", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
+    assert_eq!(browse, ["Upcoming", "Weeks and Months", "Looking Ahead", "Projects", "Labels", "Saved Filters", "Calendars", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
     let projects = arranged.groups.iter().find(|group| group.group == lumenna_records::places::SidebarGroup::Projects).unwrap();
-    assert_eq!(arranged.browse[2].detail, lumenna_records::places::SidebarGroup::Projects.count(projects.entries.len()), "counts what it holds");
+    assert_eq!(arranged.browse[3].detail, lumenna_records::places::SidebarGroup::Projects.count(projects.entries.len()), "counts what it holds");
     assert!(projects.entries.iter().any(|place| place.title == "Work"));
     assert!(projects.heading.offered.iter().any(|action| action.kind == ActionKind::New), "its New is the heading's");
     assert!(arranged.watch.iter().any(|row| matches!(row, lumenna_app::arrangement::RootRow::Place(place) if place.title == "Work")));
@@ -4520,6 +4520,42 @@ fn the_time_report_is_a_place_after_history_reading_what_sittings_logged_by_week
     app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
     let view = app.view();
     assert_eq!((view.title.as_str(), view.list.unwrap().items[0].row.title.as_str()), ("Time report", "By week"));
+}
+
+#[test]
+fn looking_ahead_says_how_full_the_weeks_are_what_would_be_late_and_when_a_project_is_done() {
+    let mut app = App::new();
+    let today = jiff::ZonedDateTime::now().date();
+    {
+        let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+        host.add_project("Shed", None).unwrap();
+        host.add_block(lumenna_host::NewBlock { title: "Deep work".to_owned(), at: "09:00".to_owned(), minutes: 120, kind: "work".to_owned(), date: Some(today.tomorrow().unwrap().to_string()), repeat: Some("every day".to_owned()), ..Default::default() }).unwrap();
+        host.add_task("Paint the shed #Shed 1h").unwrap();
+        let book = host.add_task("Write a book 90h by tomorrow").unwrap().affected.tasks[0].clone();
+        let part = host.add_task("Choose a title 1h").unwrap().affected.tasks[0].clone();
+        host.move_task(&part, lumenna_host::MoveTarget::Parent { id: book }).unwrap();
+    }
+    app.session.tick();
+    app.send(Event::Key("go-ahead".to_owned()));
+    let view = app.view();
+    assert_eq!((view.place, view.title.as_str()), (Some(Place::Ahead), "Looking Ahead"));
+    let list = view.list.unwrap();
+    let headings: Vec<&str> = list.items.iter().filter(|i| i.row.depth == 0).map(|i| i.row.title.as_str()).collect();
+    assert_eq!(headings, ["Workload", "Would Be Late", "Projects"], "{:?}", list.announcement);
+    assert!(list.items.iter().any(|i| i.row.title == "Write a book"), "late");
+    let shed = list.items.iter().find(|i| i.row.title == "Shed").expect("the project");
+    assert!(shed.row.value.as_deref().unwrap().starts_with("done "), "{:?}", shed.row);
+
+    // A task in it is a task's row: Enter shows it, and its details say what is foreseen of it with its subtask.
+    let late = list.items.iter().find(|i| i.row.title == "Write a book").unwrap().clone();
+    app.send(Event::KeyOn(ActingOn::Row(late.key.clone()), "open".to_owned()));
+    let details = app.view().details.expect("its details");
+    let ahead = details.lines.iter().find(|line| line.key == "ahead").expect("told of in the details");
+    assert!(ahead.value.starts_with("Done about ") && ahead.value.ends_with(", Choose a title last"), "{ahead:?}");
+
+    app.send(Event::Capitals(lumenna_app::Capitals::Sentence));
+    let view = app.view();
+    assert_eq!((view.title.as_str(), view.list.unwrap().items[0].row.title.as_str()), ("Looking ahead", "Workload"));
 }
 
 #[test]

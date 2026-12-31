@@ -18,7 +18,7 @@ let assistantIntents: [any OperationIntent.Type] = [
     ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self, ShowPeriodIntent.self,
     ListBlocksIntent.self, ListProjectsIntent.self, ListSectionsIntent.self, ListLabelsIntent.self, ListSavedFiltersIntent.self,
     ListCalendarsIntent.self, ListCalendarEventsIntent.self,
-    ListTemplatesIntent.self, ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
+    ListTemplatesIntent.self, ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self, LookAheadIntent.self,
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
@@ -242,7 +242,7 @@ struct AddTaskIntent: OperationIntent {
         searchKeywords: ["new", "create", "remember", "capture", "remind"]
     )
 
-    @Parameter(title: "Line", description: "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (~30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"), a field of the person's own (client=Acme), and after a `//` standing alone its notes, each further `//` a new line of them. A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
+    @Parameter(title: "Line", description: "A quick-add line, read as a person's would be: the title, then any of a due date or time (\"tomorrow at 3pm\", \"every weekday\"), a priority (p1 to p4), labels (@calls), a project (#Work, #\"Home Office\") and a section of it (/Errands), an estimate (30m), how long a sitting of it is (\"3h in 45m sittings\"), when it may be begun (\"from monday\", or \"someday\"), the day it must be done by (\"by friday\"), a field of the person's own (client=Acme), and after a `//` standing alone its notes, each further `//` a new line of them. A line starting with `block` makes a time block instead (\"block Deep work 9-11am weekdays\"). The answer says how it was read.")
     var text: String
 
     @AppDependency private var store: AssistantStore
@@ -1063,6 +1063,23 @@ struct ShowReportIntent: OperationIntent {
     @AppDependency private var store: AssistantStore
 
     /// What was logged in all, the core's sentence; the sums are the Time Report's place.
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier))
+    }
+}
+
+struct LookAheadIntent: OperationIntent {
+    static let persistentIdentifier = "look_ahead"
+    static let title: LocalizedStringResource = "Look Ahead"
+    static let description: IntentDescription? = IntentDescription(
+        "How full today and the next four weeks are (hours booked in blocks, hours free, hours of tasks due), which tasks would be late, and when each project and each task with subtasks would be done with the blocks as they are, with what holds it back. A forecast, only told: nothing is planned or changed.",
+        categoryName: "Planning",
+        searchKeywords: ["forecast", "workload", "how full", "when would it be done", "late", "briefing"]
+    )
+
+    @AppDependency private var store: AssistantStore
+
+    /// The day's briefing and what would be late, the core's sentence; the rest is Looking Ahead's place.
     func perform() async throws -> some IntentResult & ProvidesDialog {
         said(try store.assist(Self.persistentIdentifier))
     }

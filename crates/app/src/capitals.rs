@@ -23,13 +23,13 @@ pub enum Capitals {
 
 /// `view` with its fixed words in sentence case.
 pub(crate) fn in_sentence_case(view: &mut ViewModel) {
-    // The time report and Weeks and Months are called by the core's words, not a name: "Time
+    // The time report, Weeks and Months and Looking Ahead are called by the core's words, not a name: "Time
     // report", its headings "By week".
-    let worded = [lumenna_records::places::Place::Report, lumenna_records::places::Place::Weeks];
+    let worded = [lumenna_records::places::Place::Report, lumenna_records::places::Place::Weeks, lumenna_records::places::Place::Ahead];
     if view.place.as_ref().is_some_and(|place| worded.contains(place)) {
         view.title = sentence_case(std::mem::take(&mut view.title));
         if let Some(list) = &mut view.list {
-            for item in list.items.iter_mut().filter(|item| item.row.id.starts_with("report:")) {
+            for item in list.items.iter_mut().filter(|item| ["report:", "ahead:"].iter().any(|its| item.row.id.starts_with(its))) {
                 item.row.title = sentence_case(std::mem::take(&mut item.row.title));
             }
         }

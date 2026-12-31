@@ -666,6 +666,7 @@ class Shell(
             "go-history" -> goTo(id, Place.History)
             "go-review" -> goTo(id, Place.Review)
             "go-report" -> goTo(id, Place.Report)
+            "go-ahead" -> goTo(id, Place.Ahead)
             else -> send(if (on == ActingOn.Details || on == ActingOn.ScreenAction) ShellEvent.KeyOn(on, id) else ShellEvent.Key(id))
         }
     }

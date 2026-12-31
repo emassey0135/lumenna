@@ -37,6 +37,7 @@ export const WEB: Record<string, string[]> = {
   "go-report": ["Alt+Shift+7"],
   "go-upcoming": ["Alt+Shift+8"],
   "go-weeks": ["Alt+Shift+9"],
+  "go-ahead": ["Alt+Shift+0"],
   "next-pane": ["Alt+Shift+Period"],
   "previous-pane": ["Alt+Shift+Comma"],
   "mark-done": ["Alt+Shift+K"],

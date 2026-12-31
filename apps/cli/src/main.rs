@@ -373,6 +373,9 @@ pub(crate) enum Command {
     /// The time report: what sittings logged over the last four weeks, by week, project and
     /// label, with the estimates of the tasks worked beside it.
     Report,
+    /// Looking ahead: how full today and the weeks after it are, what would be late, and when each project and
+    /// each task with subtasks would be done with the blocks as they are, and what holds it back. Only told.
+    Ahead,
 
     /// How your energy is today, which planning weighs for today alone: `low` plans less and
     /// leaves what takes the most for another day, `high` plans more, `usual` as usual. With
@@ -763,6 +766,9 @@ pub(crate) enum DependCommand {
         /// The task it waits for.
         #[arg(long)]
         on: String,
+        /// How long after that is done it can start: "5 days", "2 weeks", or 0 for as soon as it is.
+        #[arg(long)]
+        after: Option<String>,
     },
     /// Remove a dependency.
     Rm {
@@ -2355,6 +2361,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::History => Response::new(profile.history()?),
         Command::Review => Response::new(profile.review()?),
         Command::Report => Response::new(profile.report()?),
+        Command::Ahead => Response::new(profile.look_ahead()?),
         Command::Energy { level: None } => Response::unchanged(profile.energy_today()?.announcement),
         Command::Energy { level: Some(level) } => Response::new(profile.check_in_energy(level, None)?),
         Command::Undo => Response::new(profile.undo()?),
@@ -2468,8 +2475,11 @@ fn task(profile: &Profile, command: &TaskCommand) -> Result<Response> {
             Response::new(profile.move_task(&id(input)?, to)?)
         }
         TaskCommand::Search { text } => Response::new(profile.search_tasks(&text.join(" "))?),
-        TaskCommand::Depend(DependCommand::Add { id: input, on }) => {
-            Response::new(profile.add_dependency(&id(input)?, &id(on)?)?)
+        TaskCommand::Depend(DependCommand::Add { id: input, on, after }) => {
+            Response::new(match after {
+                Some(after) => profile.wait_after(&id(input)?, &id(on)?, after)?,
+                None => profile.add_dependency(&id(input)?, &id(on)?)?,
+            })
         }
         TaskCommand::Depend(DependCommand::Rm { id: input, on }) => {
             Response::new(profile.remove_dependency(&id(input)?, &id(on)?)?)

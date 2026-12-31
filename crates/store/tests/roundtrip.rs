@@ -30,6 +30,7 @@ fn full_task(project: ProjectId) -> Task {
     task.priority = Priority::P1;
     task.labels = [LabelId::new(), LabelId::new()].into_iter().collect();
     task.depends = [TaskId::new()].into_iter().collect();
+    task.gaps = task.depends.iter().map(|id| (*id, 5)).collect();
     task.due = Some(Due {
         date: date(2026, 9, 1),
         time: Some(time(15, 30, 0, 0)),
@@ -156,6 +157,7 @@ fn every_core_record_round_trips() {
         best_hours: Some(lumenna_core::energy::TimeRange { start: time(9, 0, 0, 0), end: time(12, 0, 0, 0) }),
         worst_hours: Some(lumenna_core::energy::TimeRange { start: time(14, 0, 0, 0), end: time(16, 30, 0, 0) }),
         energy_check_in: Some(time(8, 15, 0, 0)),
+        briefing: Some(time(7, 45, 0, 0)),
     };
 
     let mut docs = Documents::new();
