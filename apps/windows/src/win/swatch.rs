@@ -132,7 +132,7 @@ thread_local! {
 }
 
 /// The factories, made the first time they are wanted.
-fn factories() -> windows::core::Result<(ID2D1Factory, IDWriteFactory)> {
+pub(super) fn factories() -> windows::core::Result<(ID2D1Factory, IDWriteFactory)> {
     FACTORIES.with(|made| {
         if let Some(both) = made.borrow().clone() {
             return Ok(both);

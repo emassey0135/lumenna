@@ -35,6 +35,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,43 +140,50 @@ fun DayScreen(core: Core, navigator: Navigator, screen: Screen.Day) {
                 }
             }
         }
-        LazyColumn(
-            Modifier.fillMaxSize().semantics { collectionInfo = CollectionInfo(items.size, 1) },
-            state = scroll,
+        val scope = rememberCoroutineScope()
+        WithTimeline(
+            app, view?.takeIf { it.place == Place.Today }?.drawing,
+            actions = { key -> items.firstOrNull { it.key == key }?.let { app.rowActions(key, it.offered) }.orEmpty() },
+            show = { key -> scope.launch { items.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { scroll.scrollToItem(it) } } },
         ) {
-            itemsIndexed(shown, key = { _, (item, _) -> item.key }) { index, (item, line) ->
-                ListRow(
-                    title = line?.title.orEmpty(),
-                    detail = line?.detail.orEmpty(),
-                    speech = spoken(line, item.expanded, item.level),
-                    index = index,
-                    depth = item.depth.toInt(),
-                    actions = app.rowActions(item.key, item.offered),
-                    keys = app.rowKeys(item.key),
-                    focus = focus.requester(item.key),
-                    key = item.key,
-                    say = core::say,
-                    open = when {
-                        item.kind == DayKind.SITTING -> item.sitting?.let { sitting -> { navigator.push(Screen.Task(sitting.task)) } }
-                        // Its Enter, the core's: a block's Edit, free time's New block, a
-                        // cancelled day back.
-                        item.offered.isNotEmpty() -> ({ app.rowKeys(item.key).key("open") })
-                        else -> null
-                    },
-                    openLabel = if (item.kind == DayKind.SITTING) {
-                        appWords.showTheTask
-                    } else {
-                        keyRunsOn("open", item.offered)?.name ?: appWords.open
-                    },
-                    swatch = item.block?.takeIf { item.kind == DayKind.BLOCK }?.swatch,
-                    // A block's emoji, or a sitting's task's, before its title.
-                    emoji = when (item.kind) {
-                        DayKind.BLOCK -> item.block?.emoji
-                        DayKind.SITTING -> item.sitting?.emoji
-                        else -> null
-                    },
-                )
-                HorizontalDivider()
+            LazyColumn(
+                Modifier.fillMaxSize().semantics { collectionInfo = CollectionInfo(items.size, 1) },
+                state = scroll,
+            ) {
+                itemsIndexed(shown, key = { _, (item, _) -> item.key }) { index, (item, line) ->
+                    ListRow(
+                        title = line?.title.orEmpty(),
+                        detail = line?.detail.orEmpty(),
+                        speech = spoken(line, item.expanded, item.level),
+                        index = index,
+                        depth = item.depth.toInt(),
+                        actions = app.rowActions(item.key, item.offered),
+                        keys = app.rowKeys(item.key),
+                        focus = focus.requester(item.key),
+                        key = item.key,
+                        say = core::say,
+                        open = when {
+                            item.kind == DayKind.SITTING -> item.sitting?.let { sitting -> { navigator.push(Screen.Task(sitting.task)) } }
+                            // Its Enter, the core's: a block's Edit, free time's New block, a
+                            // cancelled day back.
+                            item.offered.isNotEmpty() -> ({ app.rowKeys(item.key).key("open") })
+                            else -> null
+                        },
+                        openLabel = if (item.kind == DayKind.SITTING) {
+                            appWords.showTheTask
+                        } else {
+                            keyRunsOn("open", item.offered)?.name ?: appWords.open
+                        },
+                        swatch = item.block?.takeIf { item.kind == DayKind.BLOCK }?.swatch,
+                        // A block's emoji, or a sitting's task's, before its title.
+                        emoji = when (item.kind) {
+                            DayKind.BLOCK -> item.block?.emoji
+                            DayKind.SITTING -> item.sitting?.emoji
+                            else -> null
+                        },
+                    )
+                    HorizontalDivider()
+                }
             }
         }
     }

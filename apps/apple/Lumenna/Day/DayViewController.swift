@@ -19,16 +19,18 @@ struct DayScreen: View {
 
     var body: some View {
         ScrollViewReader { scroller in
-            List {
-                Section {
-                    heading
-                    buttons
+            WithTimeline(app: model.core.app, drawing: model.drawing, rows: model.timeline { scroller.scrollTo($0, anchor: .center) }) {
+                List {
+                    Section {
+                        heading
+                        buttons
+                    }
+                    ForEach(model.shown) { row in
+                        rowView(row)
+                    }
                 }
-                ForEach(model.shown) { row in
-                    rowView(row)
-                }
+                .listStyle(.plain)
             }
-            .listStyle(.plain)
             .navigationTitle(model.title)
             .onChange(of: model.landed?.count) { _, _ in
                 // The app moved the row in hand: VoiceOver goes there, once the row is drawn.

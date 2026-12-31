@@ -440,6 +440,12 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   execute App Functions, so an agent finds a task there to name it to a function. What matches
   and how a result reads stay the core's. Opening one is `Launching.ACTION` with its `launch`.
 
+- **The drawing** (`Timeline.kt`, `WithTimeline` around the day's and the lists' own) is beside the list
+  from 560 dp wide (820 with columns), else over it, and left out while a screen reader explores by touch
+  unless `over_touch_reader`. Its semantics are cleared, leaving a test tag. A drag is counted from the
+  press, or the touch slop would be lost from it. The watch's is a narrow bar over the day's rows
+  (`wear/…/DayBar.kt`), an item of the list that no key stands for.
+
 ## The Wear OS app
 
 `apps/android/wear/`: Compose for Wear OS over `shared`, the phone's application identifier,

@@ -73,22 +73,8 @@ Done, but for what needs files or accounts of other companies' apps:
     100 people and warns them.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
-- **The grid of Weeks and Months**, which every app has as a listing of days, weeks or months: a
-  platform that draws draws one over the list, each cell standing for a row, hidden from a screen
-  reader, which reads the listing.
-- **A visual, proportional timeline** on every platform, Tiimo or Structured style: the day
-  drawn to scale beside the list every day view is now, perhaps the most valuable addition for
-  people with ADHD. A second way to see the day, never in place of the list: a screen reader
-  and the keyboard move through the same rows either way. The layout is the core's, as
-  records (where each block starts and ends as a share of the day, lanes beside each other
-  where blocks overlap, the line for now, a month's grid of days), so a platform only draws it,
-  each with its own: SwiftUI's and Compose's layouts or a canvas, CSS positioning on the web, a
-  custom GTK 4 widget, a Direct2D window on Windows (which already draws emoji with it), a
-  watch's narrow bar, and in Emacs a text timeline of a line per quarter or half hour. No
-  renderer is shared (Vello): it would draw rectangles, which every platform does, and leave
-  focus, text and the screen reader to be made again on each. The drawing marks the row in hand.
-  A block is moved and resized on it by pointer as well, which is the same Move and Length the
-  keyboard's actions are.
+- **A text timeline in Emacs**, a line per quarter or half hour, beside the listing as the other apps
+  draw the day (`records::drawing`): from the same core text as the braille's below.
 - **Printing** a day, a week or a month. The core writes one HTML document, with real headings
   and tables and the timeline to scale; no script, nothing loaded from anywhere, every word
   escaped, since an event's are other people's. The platform prints it: the system's web view on

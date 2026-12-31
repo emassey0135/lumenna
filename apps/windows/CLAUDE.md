@@ -352,6 +352,13 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   same way, with no bottom row (`scroll::lay_out`, from `Detail::layout`).
   `LUMENNA_WORK_AREA=1200x420` (at 100%) has a test's copy think its screen that small. The main
   window asks for no more than the screen has (`WM_GETMINMAXINFO`).
+- **The drawing** (`timeline.rs`, `ViewModel::drawing`) is a window of the app's own in the list's pane,
+  painted with Direct2D as `lumenna_app::paint` lays it out, in the message font. UI Automation is told it
+  is neither control nor content (`Hidden`), it takes no focus, and a press puts its row in hand in the
+  tree (`View::take`). What is dragged holds the mouse's capture, and losing that is what puts it back:
+  Escape only lets go of the capture (`timeline::give_up`). A finger scrolls it by Windows' own panning,
+  which is turned off as it lands on a block that may be dragged (`WM_GESTURENOTIFY`). Tests post the
+  mouse's messages at an hour of the day (`automation::Drawn`).
 - **`examples/inspect.rs`** is the same automation by hand (`cargo run -p lumenna-windows
   --example inspect -- "- Lumenna"`, with `--post` steps). Match `- Lumenna`: a terminal
   named after the checkout matches `Lumenna`. UI Automation's SetFocus does not move focus

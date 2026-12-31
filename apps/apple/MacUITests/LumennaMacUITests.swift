@@ -168,11 +168,11 @@ final class LumennaMacUITests: XCTestCase {
             if let sheetFrame, let frame = issue.element?.frame, !sheetFrame.insetBy(dx: -1, dy: -1).contains(frame) { return true }
             // A contrast finding SwiftUI reports with no element, only its text: judged as the
             // rest are, by where that text is, when it is in the dimmed window behind an open
-            // sheet ("No task selected") and not in the sheet.
-            if issue.auditType == .contrast, issue.element == nil, sheet.exists,
+            // sheet, or behind the window in front ("No task selected"), and not in that.
+            if issue.auditType == .contrast, issue.element == nil, let over = sheet.exists ? sheet : front,
                let said = self.textJudged(issue.detailedDescription),
                case let saying = NSPredicate(format: "value == %@ OR label == %@", said, said),
-               !sheet.staticTexts.matching(saying).firstMatch.exists,
+               !over.staticTexts.matching(saying).firstMatch.exists,
                self.window.staticTexts.matching(saying).firstMatch.exists { return true }
             // Nor what the open sheet, or the window in front (Settings), hides: text found in the
             // window right behind it, where it has no such text itself.
@@ -182,6 +182,10 @@ final class LumennaMacUITests: XCTestCase {
                case let saying = NSPredicate(format: "value == %@ OR label == %@", words, words),
                !over.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame.intersects(frame) }),
                self.app.windows.staticTexts.matching(saying).allElementsBoundByIndex.contains(where: { $0.frame == frame }) { return true }
+            // Text scrolled under the toolbar in front is faded there by the system, which is how a page
+            // longer than its window says there is more.
+            if issue.auditType == .contrast, let frame = issue.element?.frame,
+               self.app.toolbars.allElementsBoundByIndex.contains(where: { $0.frame.insetBy(dx: 0, dy: -12).intersects(frame) }) { return true }
             // Contrast is judged on a Retina screen. CI's Mac has a 1x display, where the
             // audit failed plain black labels ("Day", "Kind") on the block form's light grey:
             // text drawn at 1x is mostly antialiased edge, and measures low.
@@ -830,6 +834,46 @@ final class LumennaMacUITests: XCTestCase {
         if let repeating { enter(repeating, into: app.textFields["Repeats"]) }
         sheetButton("Add")
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// The day to scale is beside the list, or over it in a narrow window: out of the accessibility
+    /// tree, so it is found by where the list is. An hour is 60 points of it, and a day that is not today
+    /// opens an hour before its first block.
+    func testABlockIsDraggedInTheDrawnDayByItsWholeOrItsEndAndOpenedWithADoubleClick() {
+        app.typeKey("1", modifierFlags: .command)
+        app.buttons["Next Day"].click()
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        enter("Deep work", into: field)
+        enter("9:00", into: app.textFields["Starts at"])
+        sheetButton("Add")
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        let starting = { (start: String) in
+            self.app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Deep work'", start)).firstMatch
+        }
+        XCTAssertTrue(starting("9:00").waitForExistence(timeout: 5), app.debugDescription)
+        app.menuBars.menuBarItems["Window"].click()
+        app.menuBars.menuBarItems["Window"].menuItems["Zoom"].click()
+        let list = app.outlines["The Day"].frame
+        let over = list.minY - app.buttons["Next Day"].frame.maxY > 60
+        let top = over ? list.minY - list.height * 0.45 / 0.55 : list.minY
+        let window = app.windows.firstMatch
+        let at = { (hours: CGFloat) in
+            window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: (over ? list.midX : list.maxX + list.width / 2) - window.frame.minX, dy: top + hours * 60 - window.frame.minY))
+        }
+        let shot = XCTAttachment(screenshot: window.screenshot())
+        shot.name = "Drawn day"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // Its end, dragged alone, before the whole is: nearer the bottom edge the drawing scrolls on.
+        at(1.96).click(forDuration: 0.1, thenDragTo: at(2.46))
+        let longer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'to 10:3' AND label CONTAINS 'Deep work'")).firstMatch
+        XCTAssertTrue(longer.waitForExistence(timeout: 5), app.debugDescription)
+        at(1.4).click(forDuration: 0.1, thenDragTo: at(2.4))
+        XCTAssertTrue(starting("10:0").waitForExistence(timeout: 5), app.debugDescription)
+        at(2.4).doubleClick()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
     }
 
     /// Whether the Task menu's `item`, as it opens, may be chosen; the menu is closed after.

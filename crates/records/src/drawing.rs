@@ -10,8 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use jiff::ZonedDateTime;
+use jiff::{ToSpan, ZonedDateTime};
 use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
 use lumenna_core::model::{BlockSeries, Task};
 use lumenna_core::period::{Period, week_number};
 use lumenna_core::snapshot::Snapshot;
@@ -82,11 +83,14 @@ impl Drawing {
         for column in &mut self.columns {
             column.held = column.key == key;
         }
+        for drawn in self.boxes.iter_mut().chain(&mut self.banner) {
+            drawn.taken = drawn.key == key && drawn.look != BoxLook::Travel;
+        }
         if self.columns.iter().any(|column| column.held) {
             return;
         }
         for drawn in self.boxes.iter_mut().chain(&mut self.banner) {
-            drawn.held = drawn.key == key && drawn.look != BoxLook::Travel;
+            drawn.held = drawn.taken;
         }
     }
 }
@@ -184,12 +188,15 @@ pub struct DrawnBox {
     pub faded: bool,
     /// Whether it is today, or this month.
     pub today: bool,
-    /// Whether its row is the one in hand.
+    /// Whether it is marked as the row in hand.
     pub held: bool,
-    /// When it starts, in minutes from midnight, where it has a time.
+    /// Whether the row it stands for is in hand, though it is not what is marked (a block of the day in
+    /// hand, of a week): a finger drags only these, and scrolls over the rest.
+    pub taken: bool,
+    /// When it starts by the clock, in minutes from midnight, where it has a time.
     pub start: u32,
-    /// How many minutes it lasts.
-    pub minutes: u32,
+    /// When it ends by the clock, in minutes from the same midnight.
+    pub end: u32,
     /// Whether it can be dragged to another time.
     pub moves: bool,
     /// Whether its end can be dragged, for another length.
@@ -226,19 +233,22 @@ pub enum Grip {
 pub fn dragged(drawn: &DrawnBox, grip: Grip, by: f32, twelve_hour: bool) -> DrawnBox {
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     let by = if by.is_finite() { (by.clamp(-1.0, 1.0) * DAY as f32).round() as i64 } else { 0 };
-    let (start, minutes) = (i64::from(drawn.start), i64::from(drawn.minutes));
+    let (start, end) = (i64::from(drawn.start), i64::from(drawn.end));
     // Where it was, until it is dragged far enough to be anywhere else.
     let rounded = |was: i64| if by.abs() * 2 < STEP { was } else { (was + by + STEP / 2).div_euclid(STEP) * STEP };
-    let (start, minutes) = match grip {
-        Grip::Whole if drawn.moves => (rounded(start).clamp(0, DAY - STEP), minutes),
+    let (start, end) = match grip {
+        Grip::Whole if drawn.moves => {
+            let to = rounded(start).clamp(0, DAY - STEP);
+            (to, to + end - start)
+        }
         Grip::End if drawn.stretches => {
-            let longest = i64::from(BlockSeries::LONGEST_MINS).min(DAY - start).max(minutes);
-            (start, (rounded(start + minutes) - start).clamp(STEP, longest.max(STEP)))
+            let longest = i64::from(BlockSeries::LONGEST_MINS).min(DAY - start).max(end - start);
+            (start, rounded(end).clamp(start + STEP, start + longest.max(STEP)))
         }
         _ => return drawn.clone(),
     };
-    let (top, height) = placed(start, start + minutes);
-    DrawnBox { top, height, detail: times(start, start + minutes, twelve_hour), start: small(start), minutes: small(minutes), ..drawn.clone() }
+    let (top, height) = placed(start, end);
+    DrawnBox { top, height, detail: times(start, end, twelve_hour), start: small(start), end: small(end), ..drawn.clone() }
 }
 
 fn small(n: i64) -> u32 {
@@ -277,6 +287,16 @@ fn minutes_on(block: &PlanBlock, day: Date) -> Option<(i64, i64)> {
     let ends = start + i64::from(block.duration_mins);
     let off = (end - ends).rem_euclid(DAY);
     Some((start, ends + if off > DAY / 2 { off - DAY } else { off }))
+}
+
+/// How many minutes `block` lasts where it ends `end` minutes by the clock from the midnight of its day in
+/// `zone`: an hour more or fewer than the clock says where the clocks change in it.
+#[must_use]
+pub fn lasting(block: &PlanBlock, end: u32, zone: &TimeZone) -> Option<u32> {
+    let day = block.date.parse::<Date>().ok()?;
+    let at = |minutes: i64| zone.to_ambiguous_zoned_datetime(day.at(0, 0, 0, 0).checked_add(minutes.minutes()).ok()?).compatible().ok();
+    let starts = at(minutes_of_day(block.start.as_deref()?.parse::<Time>().ok()?))?;
+    u32::try_from(at(i64::from(end))?.timestamp().duration_since(starts.timestamp()).as_mins()).ok().filter(|minutes| *minutes > 0)
 }
 
 /// Which of how many lanes each of `spans` is in, in the order they start: those that overlap, one
@@ -342,7 +362,7 @@ impl Maker<'_> {
                     .collect(),
                 emoji: block.emoji.clone(),
                 start: small((*from).max(0)),
-                minutes: small(to - from),
+                end: small(*to),
                 moves,
                 stretches,
                 ..place
@@ -458,7 +478,7 @@ pub fn day(snapshot: &Snapshot, plan: &Plan, now: &ZonedDateTime, style: TimeSty
         PlanItem::Free { start, minutes, .. } => {
             let from = minutes_of_day(start.parse::<Time>().ok()?);
             let minutes = i64::from(*minutes);
-            Some(DrawnBox { key: format!("free:{start}"), look: BoxLook::Free, top: share(from, DAY), height: share(minutes, DAY), width: 1.0, start: small(from), minutes: small(minutes), ..DrawnBox::default() })
+            Some(DrawnBox { key: format!("free:{start}"), look: BoxLook::Free, top: share(from, DAY), height: share(minutes, DAY), width: 1.0, start: small(from), end: small(from + minutes), ..DrawnBox::default() })
         }
         _ => None,
     });
@@ -734,7 +754,7 @@ mod tests {
         let drawing = drawn_day(&snapshot, on);
         let write = blocks(&drawing)[0].clone();
         let by = |minutes: f32| minutes / 1440.0;
-        let at = |drawn: DrawnBox| (drawn.start, drawn.minutes);
+        let at = |drawn: DrawnBox| (drawn.start, drawn.end - drawn.start);
         assert_eq!(at(dragged(&write, Grip::Whole, by(1.0), true)), (547, 60), "not far enough to be anywhere else");
         let moved = dragged(&write, Grip::Whole, by(64.0), true);
         assert_eq!((at(moved.clone()), moved.detail.as_str()), ((610, 60), "10:10 AM to 11:10 AM"));
@@ -745,6 +765,19 @@ mod tests {
         assert_eq!(at(dragged(&write, Grip::Whole, f32::NAN, true)), (547, 60));
         let theirs = DrawnBox { moves: false, stretches: false, ..write.clone() };
         assert_eq!(dragged(&theirs, Grip::Whole, by(60.0), true), theirs);
+    }
+
+    #[test]
+    fn a_block_over_the_hour_the_clocks_change_lasts_as_long_as_it_does_and_ends_where_it_is_let_go_of() {
+        let on = date(2026, 3, 8);
+        let snapshot = with(&[("Night", on, 1, 90)]);
+        let now: ZonedDateTime = "2026-03-07T09:30:00[America/New_York]".parse().unwrap();
+        let plan = crate::plan::plan(&snapshot, on, &now).unwrap();
+        let drawn = day(&snapshot, &plan, &now, TimeStyle::TwentyFourHour);
+        let night = blocks(&drawn)[0];
+        assert_eq!((night.start, night.end), (60, 210), "2:30 is 3:30");
+        let lasts = |end| lasting(&plan.blocks[0], end, now.time_zone());
+        assert_eq!((lasts(night.end), lasts(240), lasts(115), lasts(60)), (Some(90), Some(120), Some(55), None));
     }
 
     #[test]
@@ -769,6 +802,7 @@ mod tests {
         assert_eq!(drawing.banner.last().unwrap().title, "2 more");
         drawing.hold("2026-10-20");
         assert!(drawing.columns[1].held && !drawing.boxes.iter().any(|b| b.held));
+        assert!(blocks(&drawing)[0].taken, "its blocks a finger can drag");
     }
 
     #[test]

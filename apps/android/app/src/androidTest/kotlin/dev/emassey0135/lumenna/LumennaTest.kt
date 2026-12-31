@@ -58,6 +58,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.click
 
 /**
  * The app driven as TalkBack reaches it: rows by what they say, actions by their names, fields
@@ -189,6 +192,30 @@ class LumennaTest {
         seed { it.addTask("call the bank tomorrow at 3pm p1") }
         tab("Tasks")
         says("call the bank", "due tomorrow at ${Clock.time("15:00")}, priority 1")
+    }
+
+    /** The day to scale is over the list: kept from TalkBack, so it is touched by where its block is. */
+    @Test
+    fun aBlockDraggedInTheDrawnDayIsMovedAndPressedThereIsOpened() {
+        seed { it.addBlock(newBlock("Deep work", "09:00", 60u, "tomorrow", "work", null)) }
+        tab("Today")
+        press("Next day")
+        val drawn = { rule.runOnIdle { core.app.view.value!!.drawing!!.boxes.first { it.block != null } } }
+        val timeline = rule.onNode(androidx.compose.ui.test.hasTestTag("timeline"))
+        // It opens an hour before the block, an hour being four lines of its text.
+        val line = with(rule.density) { 16.sp.toPx() }
+        val at = { hours: Float -> androidx.compose.ui.geometry.Offset(timeline.fetchSemanticsNode().size.width / 2f, hours * 4 * line) }
+        timeline.performTouchInput { click(at(1.5f)) }
+        rule.waitUntil(5_000) { drawn().held }
+        timeline.performTouchInput { swipe(at(1.4f), at(2.4f), 500) }
+        rule.waitUntil(5_000) { drawn().start in 590u..610u }
+        val (start, end) = drawn().let { it.start to it.end }
+        // Its end, dragged alone.
+        timeline.performTouchInput { swipe(at(2.95f), at(2.55f), 500) }
+        rule.waitUntil(5_000) { drawn().end < end }
+        assertEquals(start, drawn().start)
+        timeline.performTouchInput { click(at(2.2f)) }
+        shows("Change Deep work")
     }
 
     @Test

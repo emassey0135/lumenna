@@ -41,26 +41,31 @@ struct MacDayScreen: View {
             }
             .padding(.horizontal, 12)
             ScrollViewReader { scroller in
-                List(selection: Binding(get: { model.focus }, set: { if let key = $0 {
-                    // A row chosen takes the list's focus with it: a click selects a SwiftUI list's
-                    // row without making the list first responder, and Space went elsewhere.
+                WithTimeline(app: model.core.app, drawing: model.drawing, rows: model.timeline {
+                    scroller.scrollTo($0)
                     listFocused = true
-                    model.moved(to: key)
-                } })) {
-                    ForEach(Self.tree(model.rows)) { node in
-                        nodeView(node)
-                    }
-                }
-                .accessibilityLabel(Wording.theDay)
-                .focused($listFocused)
-                .contextMenu(forSelectionType: String.self) { keys in
-                    if let key = keys.first, let item = model.rows.first(where: { $0.id == key })?.item {
-                        ForEach(item.offered, id: \.self) { action in
-                            Button(action.named) { model.run(action, on: item) }
+                }) {
+                    List(selection: Binding(get: { model.focus }, set: { if let key = $0 {
+                        // A row chosen takes the list's focus with it: a click selects a SwiftUI list's
+                        // row without making the list first responder, and Space went elsewhere.
+                        listFocused = true
+                        model.moved(to: key)
+                    } })) {
+                        ForEach(Self.tree(model.rows)) { node in
+                            nodeView(node)
                         }
                     }
-                } primaryAction: { _ in
-                    activate()
+                    .accessibilityLabel(Wording.theDay)
+                    .focused($listFocused)
+                    .contextMenu(forSelectionType: String.self) { keys in
+                        if let key = keys.first, let item = model.rows.first(where: { $0.id == key })?.item {
+                            ForEach(item.offered, id: \.self) { action in
+                                Button(action.named) { model.run(action, on: item) }
+                            }
+                        }
+                    } primaryAction: { _ in
+                        activate()
+                    }
                 }
                 .onChange(of: model.landed?.count) { _, _ in
                     // The app moved the row in hand: the outline scrolls to it, which the

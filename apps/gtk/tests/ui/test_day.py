@@ -14,6 +14,53 @@ SEED = [
 ]
 
 
+class DrawnDayTest(unittest.TestCase):
+    """The day to scale, over the list or beside it: nothing to a screen reader, so it is pressed by
+    where it is, from the list's own place."""
+
+    def test_a_block_is_put_in_hand_dragged_and_opened_where_it_is_drawn(self):
+        session = Session([("block", "add", "Deep work", "--at", "9:00", "--minutes", "60", "--date", "tomorrow")])
+        self.addCleanup(session.close)
+        # From the corner of the screen, so that a place in the window is one on the screen.
+        session.press("Super+Up", wait=1)
+        session.press("Control+1", "Control+Page_Down", wait=1)
+        session.press("Home", wait=0.5)
+        self.assertNotIn("Deep work", session.focus())
+        tree = session.focused()
+        while tree.get_role() != Atspi.Role.TREE:
+            tree = tree.get_parent()
+        at = tree.get_extents(Atspi.CoordType.WINDOW)
+        # Over the list, as tall as it is; it opens an hour before the block, an hour being four lines.
+        top, across = at.y - 8 - at.height, at.x + at.width // 2
+        mouse = session.keyboard
+        mouse.point(across, top + 80)
+        for down in (True, False):
+            mouse.button(down)
+        pump(1)
+        self.assertIn("Deep work", session.focus())
+        mouse.drag(across, top + 140)
+        pump(1)
+        self.assertRegex(session.focus(), r"(9:[45]|10:)\d+.*Deep work.*1 hour")
+        self.assertEqual(session.said(within=0)[-1:], ["Changed block Deep work"])
+        session.press("Control+z", wait=1)
+        self.assertIn("9:00", session.focus())
+        # Escape puts it back where it was.
+        mouse.point(across, top + 80)
+        mouse.button(True)
+        for _ in range(5):
+            mouse._notify("NotifyPointerMotionRelative", "(dd)", 0.0, 8.0)
+            pump(0.05)
+        session.press("Escape")
+        mouse.button(False)
+        pump(1)
+        self.assertIn("9:00", session.focus())
+        mouse.point(across, top + 80)
+        for down in (True, False, True, False):
+            mouse.button(down)
+        pump(1.5)
+        self.assertIn("Deep work", session.active_window())
+
+
 class DayTest(unittest.TestCase):
     def setUp(self):
         self.session = Session(SEED)

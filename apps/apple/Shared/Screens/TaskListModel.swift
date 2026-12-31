@@ -50,6 +50,8 @@ final class TaskListModel: ObservableObject {
     /// What the place offers of its own beside its rows, the core's (`ViewModel.screenActions`),
     /// as the app last showed it here.
     @Published private(set) var screenActions: [LumennaApp.ScreenAction] = []
+    /// Its week, month, quarter or year, the core's, where it is drawn (`WithTimeline`).
+    @Published private(set) var drawing: LumennaApp.Drawing?
     /// The row in hand, the app's.
     @Published private(set) var focus: String?
     /// The row the app moved focus to, each time it moves it: a new `count` is a new move.
@@ -115,6 +117,7 @@ final class TaskListModel: ObservableObject {
         if readback != lines.readback { readback = lines.readback }
         if title != view.title { title = view.title }
         if screenActions != view.screenActions { screenActions = view.screenActions }
+        if drawing != view.drawing { drawing = view.drawing }
         if focus != view.focus { focus = view.focus }
         if filters, filter != view.query, core.app.isStill {
             following = true
@@ -160,6 +163,22 @@ final class TaskListModel: ObservableObject {
             self.left?(shown)
         }
     }
+
+    #if !os(watchOS)
+    /// What its drawing does with its rows, `taken` what the list does once one is in hand.
+    func timeline(taken: @escaping (String) -> Void) -> TimelineRows {
+        let row = { [weak self] (key: String) in self?.rows.first { $0.id == key } }
+        return TimelineRows(
+            hold: { [weak self] key in
+                self?.moved(to: key)
+                taken(key)
+            },
+            open: { [weak self] key in if let row = row(key) { self?.key("open", on: row) } },
+            offered: { row($0)?.actions ?? [] },
+            run: { [weak self] action, key in if let row = row(key) { self?.run(action, on: row) } }
+        )
+    }
+    #endif
 
     /// The row in hand, if it is listed.
     var inHand: Row? {

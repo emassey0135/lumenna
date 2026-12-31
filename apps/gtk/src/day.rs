@@ -17,14 +17,17 @@ use gtk::prelude::*;
 use lumenna_app::DayItem;
 
 use crate::actions;
+use crate::timeline::Timeline;
 use crate::tree::{Item, Landing, Tree};
 use crate::window::App;
 
 pub struct DayView {
     pub widget: gtk::Box,
     pub tree: Rc<Tree>,
+    /// The day to scale, with the tree.
+    timeline: Rc<Timeline>,
     /// The rows as last drawn.
-    rows: RefCell<Vec<DayItem>>,
+    rows: Rc<RefCell<Vec<DayItem>>>,
     /// When focus goes to the row in hand.
     landing: Landing,
 }
@@ -40,22 +43,15 @@ impl DayView {
             .margin_end(8)
             .build();
         let tree = Tree::new(&lumenna_records::sentence_case(crate::words().the_day.clone()));
-        widget.append(&tree.widget);
-        let day = Rc::new(Self {
-            widget,
-            tree,
-            rows: RefCell::new(Vec::new()),
-            landing: Landing::default(),
-        });
-        day.connect();
-        day
-    }
-
-    fn connect(self: &Rc<Self>) {
-        let weak = Rc::downgrade(self);
-        actions::connect(&self.tree, move |index| {
-            weak.upgrade().and_then(|day| Some(day.rows.borrow().get(index)?.offered.clone())).unwrap_or_default()
-        });
+        let rows: Rc<RefCell<Vec<DayItem>>> = Rc::default();
+        let offered = {
+            let rows = Rc::clone(&rows);
+            move |index: usize| rows.borrow().get(index).map(|row| row.offered.clone()).unwrap_or_default()
+        };
+        actions::connect(&tree, offered.clone());
+        let timeline = Timeline::new(&tree, offered);
+        widget.append(&timeline.widget);
+        Rc::new(Self { widget, tree, timeline, rows, landing: Landing::default() })
     }
 
     /// Draws the day the app last left, if the app shows the day.
@@ -80,6 +76,7 @@ impl DayView {
         *self.rows.borrow_mut() = day.items.clone();
         app.set_title(&lines.day_title);
         let rebuilt = self.tree.set(items);
+        self.timeline.draw(view.drawing.as_ref());
         self.landing.land(&self.tree, app.window.upcast_ref(), view.focus.as_deref(), view.landing, rebuilt);
     }
 

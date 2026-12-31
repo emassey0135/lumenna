@@ -37,6 +37,7 @@ mod settings;
 mod shortcuts;
 mod sidebar;
 mod tasks;
+mod timeline;
 mod toolbar;
 mod tray;
 mod tree;

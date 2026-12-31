@@ -8,7 +8,7 @@
 //! moves to it only when the app says it moved (`ViewModel::landing`), never for a redraw.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -18,6 +18,7 @@ use lumenna_records::places::Place;
 
 use crate::actions;
 use crate::prompts::within;
+use crate::timeline::Timeline;
 use crate::tree::{Item, Landing, Tree};
 use crate::window::App;
 
@@ -32,6 +33,8 @@ pub struct TaskList {
     filter: gtk::Entry,
     readback: gtk::Label,
     pub tree: Rc<Tree>,
+    /// What is drawn of a week, a month, a quarter or a year, with the tree.
+    timeline: Rc<Timeline>,
     /// The rows as last drawn.
     rows: RefCell<Vec<Row>>,
     /// What the rows offer, each once, in short: each row names its own by place here.
@@ -68,19 +71,24 @@ impl TaskList {
         widget.append(&label);
         widget.append(&filter);
         widget.append(&readback);
-        widget.append(&tree.widget);
-        let list = Rc::new(Self {
-            place: RefCell::new(place),
-            filtered: Cell::new(filtered),
-            widget,
-            filter_label: label,
-            filter,
-            readback,
-            tree,
-            rows: RefCell::new(Vec::new()),
-            offered: RefCell::new(Vec::new()),
-            landing: Landing::default(),
-            setting: Cell::new(false),
+        let list = Rc::new_cyclic(|weak: &Weak<Self>| {
+            let weak = weak.clone();
+            let timeline = Timeline::new(&tree, move |index| weak.upgrade().map(|list| list.offered(index)).unwrap_or_default());
+            widget.append(&timeline.widget);
+            Self {
+                place: RefCell::new(place),
+                filtered: Cell::new(filtered),
+                widget,
+                filter_label: label,
+                filter,
+                readback,
+                tree,
+                timeline,
+                rows: RefCell::new(Vec::new()),
+                offered: RefCell::new(Vec::new()),
+                landing: Landing::default(),
+                setting: Cell::new(false),
+            }
         });
         list.connect();
         list
@@ -168,6 +176,7 @@ impl TaskList {
         *self.rows.borrow_mut() = list.items.clone();
         *self.offered.borrow_mut() = list.offered.clone();
         let rebuilt = self.tree.set(items);
+        self.timeline.draw(view.drawing.as_ref());
         self.landing.land(&self.tree, app.window.upcast_ref(), view.focus.as_deref(), view.landing, rebuilt);
     }
 

@@ -261,8 +261,12 @@ pub(super) struct Whole {
 
 /// As [`send`], with the answer's headers.
 pub(super) async fn send_whole(request: reqwest::RequestBuilder, title: &str, longest: usize) -> Result<Whole> {
-    #[cfg_attr(all(target_family = "wasm", target_os = "unknown"), allow(unused_mut))]
-    let mut answer = request.send().await.map_err(|_| unreached(title))?;
+    read_whole(request.send().await.map_err(|_| unreached(title))?, title, longest).await
+}
+
+/// Reads what a service answers, up to `longest` bytes.
+#[cfg_attr(all(target_family = "wasm", target_os = "unknown"), allow(unused_mut))]
+pub(super) async fn read_whole(mut answer: reqwest::Response, title: &str, longest: usize) -> Result<Whole> {
     let (status, headers) = (answer.status().as_u16(), answer.headers().clone());
     let too_long = || LumennaError::new(format!("{title} answered with more than Lumenna reads at once"));
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]

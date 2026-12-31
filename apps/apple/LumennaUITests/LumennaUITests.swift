@@ -591,6 +591,39 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(cell(containing: "Deep work").waitForExistence(timeout: 5), "on the day typed")
     }
 
+    /// The day to scale is over the list, or beside it on an iPad: out of the accessibility tree, so
+    /// it is pressed by where it is. A day that is not today opens an hour before its first block.
+    func testABlockDraggedInTheDrawnDayIsMovedAndPressedThereIsOpened() {
+        tab("Today")
+        app.buttons["Next Day"].tap()
+        app.buttons["New Block"].tap()
+        let name = app.field("Name")
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Deep work\n")
+        replace(app.field("Starts at"), with: "9:00")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        let block = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Deep work' AND label CONTAINS '9:00'")).firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5), app.debugDescription)
+        let bar = app.navigationBars.firstMatch.frame
+        let window = app.windows.firstMatch.frame
+        // Beside the list, whose row then ends well before the screen does.
+        let x = window.maxX - block.frame.maxX > 200 ? (block.frame.maxX + window.maxX) / 2 : window.midX
+        // Four lines of text to the hour, a line 17 points at the ordinary size.
+        let at = { (hours: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: bar.maxY + hours * 68)) }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Drawn day"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // Just made, it is in hand, so a finger drags it, and a press opens it.
+        at(1.3).press(forDuration: 0.1, thenDragTo: at(2.3))
+        let moved = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Deep work' AND label BEGINSWITH '10:0'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 5), app.debugDescription)
+        at(2.5).tap()
+        XCTAssertTrue(app.navigationBars["Change Deep work"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testAnotherDayAsksTheStartAgainUntilTheStartIsSet() {
         tab("Today")
         app.buttons["New Block"].tap()

@@ -85,6 +85,14 @@ impl<R: Clone> Rows<R> {
         }
     }
 
+    /// Puts the row `key` in hand, focus with it.
+    pub fn take(&self, key: &str) {
+        if let Some(index) = self.tree.index_of(key) {
+            controls::focus(self.tree.hwnd);
+            self.tree.select(index);
+        }
+    }
+
     /// Whether the tree folded a row itself since this was last asked: the app's "Expanded" or
     /// "Collapsed" is then not said, since the tree reports the state.
     pub fn took_fold(&self) -> bool {

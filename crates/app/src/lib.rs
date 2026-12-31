@@ -47,6 +47,7 @@ pub mod list;
 mod model;
 pub mod network;
 pub mod outline;
+pub mod paint;
 pub mod proposal;
 pub mod route;
 pub mod screen;
@@ -62,6 +63,7 @@ pub mod words;
 
 use crux_core::render::render;
 use crux_core::{App, Command};
+use lumenna_records::drawing::Grip;
 use lumenna_records::links::{Link, Linked};
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change};
@@ -325,15 +327,16 @@ pub enum Event {
         #[serde(with = "serde_bytes")]
         bytes: Vec<u8>,
     },
-    /// A block dragged in the drawing was let go of: when it starts now, in minutes from its day's
-    /// midnight, and how long it lasts.
+    /// A block dragged in the drawing was let go of, as `dragged` had it.
     MoveBlock {
         /// The block, `<series>@<date>`.
         block: String,
-        /// When it starts.
+        /// What of it was dragged, which is all that changes.
+        grip: Grip,
+        /// When it starts by the clock, in minutes from its day's midnight.
         start: u32,
-        /// How long it lasts.
-        minutes: u32,
+        /// When it ends by the clock, in minutes from the same midnight.
+        end: u32,
     },
     /// Undo the last change.
     Undo,
@@ -1009,7 +1012,7 @@ impl Lumenna {
                 model.adding = Some(number);
                 sent
             }
-            Event::MoveBlock { block, start, minutes } => self.move_block(&block, start, minutes, model),
+            Event::MoveBlock { block, grip, start, end } => self.move_block(&block, grip, start, end, model),
             Event::Undo => write(model, HostRequest::Undo, For::Nothing).1,
             Event::Redo => write(model, HostRequest::Redo, For::Nothing).1,
             Event::Wrote(number, HostAnswer::Wrote(result, store)) => self.wrote(number, *result, store, model),

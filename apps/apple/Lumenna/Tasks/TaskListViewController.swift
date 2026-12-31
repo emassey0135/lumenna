@@ -24,42 +24,44 @@ struct TaskListScreen: View {
 
     var body: some View {
         ScrollViewReader { scroller in
-            List {
-                Section {
-                    if model.filters {
-                        TextField(QuickAddText.filter, text: $model.filter, prompt: Text(QuickAddText.filterHint), axis: .vertical)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($typing)
-                            .accessibilityLabel(QuickAddText.filter)
-                            .takesTouchesAround()
-                            .onSubmit {
-                                typing = false
-                                // Typing is silent; finishing the filter says what it found.
-                                Announcer.say(model.readback)
-                            }
-                            .onChange(of: model.filter) { _, text in complete(text) }
-                            .accessibilityAction(named: CompletionWords.show) { showCompletions() }
-                            .onKeyPress(.downArrow) {
-                                showCompletions()
-                                return .handled
-                            }
+            WithTimeline(app: model.core.app, drawing: model.drawing, rows: model.timeline { scroller.scrollTo($0, anchor: .center) }) {
+                List {
+                    Section {
+                        if model.filters {
+                            TextField(QuickAddText.filter, text: $model.filter, prompt: Text(QuickAddText.filterHint), axis: .vertical)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($typing)
+                                .accessibilityLabel(QuickAddText.filter)
+                                .takesTouchesAround()
+                                .onSubmit {
+                                    typing = false
+                                    // Typing is silent; finishing the filter says what it found.
+                                    Announcer.say(model.readback)
+                                }
+                                .onChange(of: model.filter) { _, text in complete(text) }
+                                .accessibilityAction(named: CompletionWords.show) { showCompletions() }
+                                .onKeyPress(.downArrow) {
+                                    showCompletions()
+                                    return .handled
+                                }
+                        }
+                        // The readback: how the query was understood, and how many it found. A
+                        // misread filter shows wrong results silently, and wrong results are invisible.
+                        Text(model.readback)
+                            .font(.footnote)
+                            .foregroundStyle(Color.quietLabel)
+                        if model.screenActions.contains(where: ScreenActionBar.moves) {
+                            ScreenActionRow(actions: model.screenActions.filter(ScreenActionBar.moves), spread: true, run: { model.core.app.perform($0) }, trailing: {})
+                                .buttonStyle(.borderless)
+                        }
                     }
-                    // The readback: how the query was understood, and how many it found. A
-                    // misread filter shows wrong results silently, and wrong results are invisible.
-                    Text(model.readback)
-                        .font(.footnote)
-                        .foregroundStyle(Color.quietLabel)
-                    if model.screenActions.contains(where: ScreenActionBar.moves) {
-                        ScreenActionRow(actions: model.screenActions.filter(ScreenActionBar.moves), spread: true, run: { model.core.app.perform($0) }, trailing: {})
-                            .buttonStyle(.borderless)
+                    ForEach(model.shown) { row in
+                        rowView(row)
                     }
                 }
-                ForEach(model.shown) { row in
-                    rowView(row)
-                }
+                .listStyle(.plain)
             }
-            .listStyle(.plain)
             .navigationTitle(model.title)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {

@@ -12,6 +12,7 @@ use crux_core::render::render;
 use lumenna_core::snapshot::Snapshot;
 use lumenna_records::Action;
 use lumenna_records::custom;
+use lumenna_records::drawing::Grip;
 use lumenna_records::places::Place;
 use lumenna_records::fields::{BlockFormScope, ShownWhile};
 use lumenna_records::{BlockFields, FormField};
@@ -411,20 +412,26 @@ impl Lumenna {
         }
     }
 
-    /// A block dragged to `start`, for `minutes`: saved as its form saves, but for the form.
-    pub(crate) fn move_block(&self, block: &str, start: u32, minutes: u32, model: &mut Screen) -> Command<Effect, Event> {
+    /// A block dragged to `start`, or its end to `end`, each by the clock: saved as its form saves, but
+    /// for the form, and only what was dragged, since the other may have changed elsewhere meanwhile.
+    pub(crate) fn move_block(&self, block: &str, grip: Grip, start: u32, end: u32, model: &mut Screen) -> Command<Effect, Event> {
         let Some(store) = &model.store else { return Command::done() };
         let day = block.split_once('@').and_then(|(_, date)| date.parse().ok());
         let found = day
             .and_then(|day| lumenna_records::plan::plan(&store.snapshot, day, &store.now).ok())
             .and_then(|plan| plan.blocks.into_iter().find(|shown| shown.id == block));
         let Some(block) = found else { return crate::refused(lumenna_records::no_longer_here()) };
-        let at = lumenna_core::time::clock_of_minutes(i64::from(start), false);
-        let edit = lumenna_records::types::BlockEdit {
-            at: (block.start.as_deref() != Some(at.as_str())).then_some(at),
-            minutes: (block.duration_mins != minutes).then_some(minutes),
-            ..Default::default()
-        };
+        let mut edit = lumenna_records::types::BlockEdit::default();
+        match grip {
+            Grip::Whole => {
+                let at = lumenna_core::time::clock_of_minutes(i64::from(start), false);
+                edit.at = (block.start.as_deref() != Some(at.as_str())).then_some(at);
+            }
+            Grip::End => {
+                let minutes = lumenna_records::drawing::lasting(&block, end, store.now.time_zone());
+                edit.minutes = minutes.filter(|minutes| *minutes != block.duration_mins);
+            }
+        }
         // Let go of where it was.
         if edit == lumenna_records::types::BlockEdit::default() {
             return render();

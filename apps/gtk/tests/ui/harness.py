@@ -27,6 +27,7 @@ APP = Path(os.environ.get("LUMENNA_GTK", TARGET / "lumenna-gtk"))
 LUM = Path(os.environ.get("LUM", TARGET / "lum"))
 
 KEYSYMS = {
+    "Super": 0xFFEB,
     "Down": 0xFF54, "Up": 0xFF52, "Left": 0xFF51, "Right": 0xFF53, "Tab": 0xFF09,
     "Return": 0xFF0D, "space": 0x20, "Escape": 0xFF1B, "Home": 0xFF50, "End": 0xFF57,
     "Delete": 0xFFFF, "BackSpace": 0xFF08, "Menu": 0xFF67, "Page_Up": 0xFF55,
@@ -72,6 +73,29 @@ class Keyboard:
             self._key(sym, True)
         for sym in reversed(syms):
             self._key(sym, False)
+
+    def _notify(self, method, signature, *values):
+        self._call(self.session, "org.gnome.Mutter.RemoteDesktop.Session", method, GLib.Variant(signature, values))
+
+    def point(self, x, y):
+        """Moves the pointer to a place on the screen: by the corner, since it is told only how far to go."""
+        self._notify("NotifyPointerMotionRelative", "(dd)", -10000.0, -10000.0)
+        self._notify("NotifyPointerMotionRelative", "(dd)", float(x), float(y))
+        self.at = (x, y)
+
+    def drag(self, x, y):
+        """Holds the pointer's button down where it is, goes to a place on the screen, and lets go."""
+        self.button(True)
+        across, down = (x - self.at[0]) / 10, (y - self.at[1]) / 10
+        for _ in range(10):
+            pump(0.03)
+            self._notify("NotifyPointerMotionRelative", "(dd)", across, down)
+        pump(0.1)
+        self.button(False)
+        self.at = (x, y)
+
+    def button(self, down):
+        self._notify("NotifyPointerButton", "(ib)", 0x110, down)
 
     def type(self, text):
         for char in text:

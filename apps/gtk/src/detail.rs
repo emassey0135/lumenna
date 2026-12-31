@@ -182,8 +182,8 @@ impl Detail {
         describe(&waits.view, &said.waits_hint);
         // Said in full on the buttons themselves: GTK names a button by its text, whatever
         // accessible label it is given.
-        let add_wait = gtk::Button::builder().label(format!("{}…", said.add_wait)).action_name("win.wait-for").build();
-        let stop_waiting = gtk::Button::builder().label(&said.stop_wait).build();
+        let add_wait = gtk::Button::builder().label(format!("{}…", said.add_wait)).halign(gtk::Align::Start).action_name("win.wait-for").build();
+        let stop_waiting = gtk::Button::builder().label(&said.stop_wait).halign(gtk::Align::Start).build();
 
         let save = gtk::Button::with_mnemonic(&lumenna_app::devices::marked(&said.save, 'S', '_'));
         save.set_action_name(Some("win.save-task"));
@@ -247,8 +247,10 @@ impl Detail {
         let waits_label = label(&lumenna_app::devices::marked(&said.waits, 'W', '_'), &waits.view);
         grid.attach(&waits_label, 0, 21, 2, 1);
         grid.attach(&waits.widget, 0, 22, 2, 1);
-        grid.attach(&add_wait, 0, 23, 1, 1);
-        grid.attach(&stop_waiting, 1, 23, 1, 1);
+        // One over the other: side by side their words asked for so much width that the list beside the
+        // details had little more than its least.
+        grid.attach(&add_wait, 0, 23, 2, 1);
+        grid.attach(&stop_waiting, 0, 24, 2, 1);
         // What the core says of the task, a read-only line each, named by its label: Tab
         // reaches them, the arrows read a long one a line at a time.
         let about_heading = gtk::Label::builder()
@@ -259,8 +261,8 @@ impl Detail {
             .build();
         about_heading.add_css_class("heading");
         let about = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
-        grid.attach(&about_heading, 0, 24, 2, 1);
-        grid.attach(&about, 0, 25, 2, 1);
+        grid.attach(&about_heading, 0, 25, 2, 1);
+        grid.attach(&about, 0, 26, 2, 1);
         let buttons = gtk::Box::builder().spacing(6).build();
         let bar = gtk::Box::builder().spacing(6).build();
         bar.append(&save);

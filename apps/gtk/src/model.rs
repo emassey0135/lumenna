@@ -42,7 +42,7 @@ impl Model {
         // A block's place opens in GNOME Maps, else in the browser.
         let kept = crate::device_data::DeviceData::new();
         let (calendars, contacts) = kept.as_ref().map_or((false, false), |kept| (kept.has_calendars(), kept.has_contacts()));
-        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, ..Abilities::default() }));
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, draws: true, ..Abilities::default() }));
         if let Some(kept) = kept {
             kept.follow(&device);
             device.read_apps_with(Arc::new(kept));

@@ -35,6 +35,8 @@ final class DayModel: ObservableObject {
     @Published private(set) var focus: String?
     /// The row the app moved focus to, each time it moves it: a new `count` is a new move.
     @Published private(set) var landed: (key: String, count: Int)?
+    /// The day to scale, the core's, where it is drawn (`WithTimeline`, the watch's `DayBar`).
+    @Published private(set) var drawing: LumennaApp.Drawing?
     /// The day shown, ISO.
     @Published private(set) var date: String?
 
@@ -87,6 +89,7 @@ final class DayModel: ObservableObject {
         if actions != day.offered { actions = day.offered }
         if screenActions != view.screenActions { screenActions = view.screenActions }
         if date != day.date { date = day.date }
+        if drawing != view.drawing { drawing = view.drawing }
         if focus != view.focus { focus = view.focus }
         let moved = landing.map { view.landing > $0 } ?? false
         landing = view.landing
@@ -139,6 +142,22 @@ final class DayModel: ObservableObject {
         appear()
         core.app.send(.day(step))
     }
+
+    #if !os(watchOS)
+    /// What its drawing does with its rows, `taken` what the list does once one is in hand.
+    func timeline(taken: @escaping (String) -> Void) -> TimelineRows {
+        let item = { [weak self] (key: String) in self?.rows.first { $0.id == key }?.item }
+        return TimelineRows(
+            hold: { [weak self] key in
+                self?.moved(to: key)
+                taken(key)
+            },
+            open: { [weak self] key in if let item = item(key) { self?.key("open", on: item) } },
+            offered: { item($0)?.offered ?? [] },
+            run: { [weak self] action, key in if let item = item(key) { self?.run(action, on: item) } }
+        )
+    }
+    #endif
 
     /// The row in hand, if it is shown.
     var inHand: LumennaApp.DayItem? {

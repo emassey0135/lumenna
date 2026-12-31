@@ -35,6 +35,7 @@ mod sidebar;
 mod swatch;
 mod system;
 mod tasks;
+mod timeline;
 mod toast;
 mod toolbar;
 mod tray;

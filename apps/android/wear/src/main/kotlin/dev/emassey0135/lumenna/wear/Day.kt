@@ -47,7 +47,9 @@ fun DayScreen(core: Core, navigator: Navigator, block: dev.emassey0135.lumenna.B
     val shown = rows.filter { !it.first.hidden && it.first.kind != DayKind.SUMMARY }
     // The day's own actions, the app's: on its heading, and as buttons after its rows.
     val dayActions = day?.let { app.actingOn(ActingOn.Day, it.offered) }.orEmpty()
-    val keys = listOf("\u0000heading") + shown.map { it.first.key }
+    // What is over the rows is counted, for TalkBack to be sent to the right one.
+    val drawn = view?.takeIf { it.place == Place.Today }?.drawing
+    val keys = listOfNotNull("\u0000heading", "\u0000drawn".takeIf { drawn != null }) + shown.map { it.first.key }
     val state = rememberScalingLazyListState()
     // TalkBack goes to the row the app moved — now, when today opens — as on the phone.
     val focus = rememberLanding(core, keys) { state.scrollToItem(it) }
@@ -59,6 +61,7 @@ fun DayScreen(core: Core, navigator: Navigator, block: dev.emassey0135.lumenna.B
                 dayActions,
             )
         }
+        drawn?.let { item { DayBar(it) } }
         shown.forEach { (item, line) ->
             item {
                 val title = line?.title.orEmpty()

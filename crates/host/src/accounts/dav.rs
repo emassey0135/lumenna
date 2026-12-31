@@ -316,11 +316,13 @@ impl Server {
                 .header("depth", depth)
                 .header("content-type", "application/xml; charset=utf-8")
                 .body(format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>{body}"));
-            let answer = signin::send_whole(request, &self.title, lumenna_import::LARGEST).await.map_err(|error| {
-                if cfg!(all(target_family = "wasm", target_os = "unknown")) { self.unreached() } else { error }
-            })?;
-            // It has gone there, whatever was answered.
-            self.sealed.store(sealed, Ordering::Relaxed);
+            let sent = request.send().await;
+            // It has gone there, whether or not an answer comes whole, unless there was no reaching it.
+            if sent.as_ref().err().is_none_or(may_have_gone) {
+                self.sealed.store(sealed, Ordering::Relaxed);
+            }
+            let sent = sent.map_err(|_| self.unreached())?;
+            let answer = signin::read_whole(sent, &self.title, lumenna_import::LARGEST).await?;
             match answer.status {
                 207 => {
                     let read = Element::read(&answer.body).filter(|read| read.name == "multistatus");
@@ -450,6 +452,17 @@ impl Server {
         }
         Ok(text.into_bytes())
     }
+}
+
+/// Whether what was sent may have arrived, though this went wrong: not where no connection was made. A
+/// browser does not say which, and asks from no page that is not sealed itself.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+fn may_have_gone(error: &reqwest::Error) -> bool {
+    !error.is_connect() && !error.is_builder()
+}
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
+fn may_have_gone(_: &reqwest::Error) -> bool {
+    false
 }
 
 #[cfg(test)]

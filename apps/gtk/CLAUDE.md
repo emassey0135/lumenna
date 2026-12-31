@@ -366,6 +366,14 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
 - **The icon** (`data/icons`, an SVG and PNGs drawn from it) goes into the user's hicolor
   theme with `install.sh`; a build run from the checkout adds `data/icons` to the icon
   theme's search path (`icons_here`).
+- **The drawing** (`timeline.rs`, `ViewModel::drawing`) is two canvases of the app's own, what stays put
+  and what scrolls, painted as `lumenna_app::paint` lays it out, over the list or beside it by an
+  `AdwBreakpointBin`. It is a presentation to a screen reader, and `can_focus` is off for the whole of it:
+  a `GtkScrolledWindow` takes focus from Shift+Tab whatever its `focusable` says. A gesture denied ends
+  as if let go of, so what was dragged is forgotten first. A test presses it by where the list is
+  (`Keyboard.point`, `drag`), since nothing of it is in the accessible tree.
+- **What a pane asks for at least is what its neighbour loses**: two buttons side by side in the details
+  once left the list 188 pixels. A row of buttons whose words are the core's goes one over the other.
 - **UI tests** (`tests/ui/`, Python): `apps/gtk/tests/ui/run` starts a private runtime
   directory, D-Bus session, headless mutter and accessibility bus, presses keys through
   mutter's RemoteDesktop API and reads AT-SPI. **The runtime directory must be private, and

@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{EN_CHANGE, ES_AUTOHSCROLL, WS_EX_C
 use super::app::App;
 use super::controls::{self, rect};
 use super::rows::{Rows, Shown};
+use super::timeline::Timeline;
 use super::tree::Item;
 use super::view::{Metrics, View};
 use super::{actions, completion};
@@ -41,6 +42,8 @@ pub struct TaskList {
     filter: HWND,
     readback: HWND,
     pub rows: Rows<RowView>,
+    /// What is drawn of a week, a month, a quarter or a year, with the list.
+    timeline: Rc<Timeline>,
     /// Whether the filter has been filled from the app since the place opened: going back to a
     /// place puts back the filter it was left with.
     filled: Cell<bool>,
@@ -66,7 +69,7 @@ impl TaskList {
         // A place that lists only what it holds, such as the trash, has no filter to change.
         controls::show(label, filtered);
         controls::show(filter, filtered);
-        Rc::new(Self { place: RefCell::new(place), trash, filtered, label, filter, readback, rows, filled: Cell::new(false), filling: Cell::new(false) })
+        Rc::new(Self { place: RefCell::new(place), trash, filtered, label, filter, readback, rows, timeline: Timeline::create(pane), filled: Cell::new(false), filling: Cell::new(false) })
     }
 
     /// Draws the app's list: `landed` when the app moved the row in hand itself.
@@ -102,6 +105,7 @@ impl TaskList {
             })
             .collect();
         self.rows.draw(app, shown, view.focus.as_deref(), landed);
+        self.timeline.draw(app, view.drawing.as_ref());
     }
 
     /// The place it lists.
@@ -149,7 +153,7 @@ impl View for TaskList {
         }
         controls::place(self.readback, rect(gap, y, inner, m.line * 2));
         y += m.line * 2 + gap;
-        controls::place(self.rows.tree.hwnd, rect(gap, y, inner, (height - y - gap).max(m.line)));
+        self.timeline.layout(self.rows.tree.hwnd, rect(gap, y, inner, (height - y - gap).max(m.line)), m);
     }
 
     fn command(&self, app: &App, control: HWND, _id: u16, code: u16) -> bool {
@@ -179,6 +183,10 @@ impl View for TaskList {
         self.rows.context_menu(app, control, point, |key, _, action| actions::act_on_row(app, key, action))
     }
 
+    fn take(&self, key: &str) {
+        self.rows.take(key);
+    }
+
     fn enter(&self, app: &App, focus: HWND) -> bool {
         if focus == self.filter {
             // Finishing the filter says what it found, then goes to it.
@@ -206,6 +214,6 @@ impl View for TaskList {
     }
 
     fn windows(&self) -> Vec<HWND> {
-        vec![self.label, self.filter, self.readback, self.rows.tree.hwnd]
+        vec![self.label, self.filter, self.readback, self.rows.tree.hwnd, self.timeline.hwnd]
     }
 }

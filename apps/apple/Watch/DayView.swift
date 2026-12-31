@@ -20,6 +20,7 @@ struct DayView: View {
         ScrollViewReader { scroller in
             List {
                 if !model.heading.isEmpty { heading }
+                if let drawing = model.drawing { DayBar(drawing: drawing) }
                 ForEach(model.shown) { row in
                     rowView(row.item, line: row.line)
                         .accessibilityFocused($spoken, equals: row.id)

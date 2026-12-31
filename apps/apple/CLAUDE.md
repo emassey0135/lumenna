@@ -468,6 +468,13 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
     -collect-test-diagnostics never test
   ```
 
+- **The drawing** (`Shared/Screens/Timeline.swift`, `WithTimeline` around the day's and the list's own) is
+  beside the list from 560 points wide (820 with columns), else over it, and left out where VoiceOver
+  explores by touch unless `overTouchReader`, where there is too little height, and over the list at the
+  accessibility text sizes. All of it is hidden from accessibility, so a UI test presses it by where the
+  list or the navigation bar is. While a block is dragged near an edge it scrolls on. The watch's is a
+  narrow bar over the day's rows (`Watch/DayBar.swift`), which nothing can be done to.
+
 ## The macOS app
 
 `apps/apple/Mac/`: SwiftUI screens in an AppKit window (the split view, the menus, sheets,

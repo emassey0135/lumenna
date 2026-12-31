@@ -113,8 +113,7 @@ export function Timeline(props: { drawing: Drawing | null; onMenu: (key: string)
   };
 
   const onDown = (event: PointerEvent, at: number, box: DrawnBox, grip: Grip) => {
-    dropped.current = false;
-    if (event.button !== 0 || (event.pointerType === "touch" && !box.held)) return;
+    if (event.button !== 0 || (event.pointerType === "touch" && !box.taken)) return;
     if (!(grip === Grip.End ? box.stretches : box.moves)) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -134,7 +133,7 @@ export function Timeline(props: { drawing: Drawing | null; onMenu: (key: string)
     if (!pressed?.dragging) return;
     dropped.current = true;
     const box = await drag(pressed);
-    if (box?.block) await send({ tag: "MoveBlock", block: box.block, start: box.start, minutes: box.minutes });
+    if (box?.block) await send({ tag: "MoveBlock", block: box.block, grip: pressed.grip, start: box.start, end: box.end });
     if (!press.current) letGo();
   };
 
@@ -155,7 +154,7 @@ export function Timeline(props: { drawing: Drawing | null; onMenu: (key: string)
 
   const draw = (given: DrawnBox, at: number) => {
     const box = ghost?.at === at ? ghost.box : given;
-    const marks = [LOOKS[box.look], box.faded && "faded", box.today && "today", box.held && "held", ghost?.at === at && "dragged", box.moves && "moves"];
+    const marks = [LOOKS[box.look], box.faded && "faded", box.today && "today", box.held && "held", ghost?.at === at && "dragged", box.moves && "moves", box.taken && "taken"];
     return (
       <div
         key={at}
@@ -193,6 +192,10 @@ export function Timeline(props: { drawing: Drawing | null; onMenu: (key: string)
       // Focus is the list's, never this one's.
       onMouseDown={(event) => event.preventDefault()}
       onScroll={follow}
+      // What a click after a drag was ignored for is over with the next press, wherever it is.
+      onPointerDownCapture={() => {
+        dropped.current = false;
+      }}
       onPointerMove={onMove}
       onPointerUp={() => void onUp()}
       onPointerCancel={letGo}

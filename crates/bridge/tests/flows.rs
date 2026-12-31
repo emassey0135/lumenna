@@ -3981,26 +3981,34 @@ fn the_day_and_the_weeks_are_drawn_for_a_shell_that_draws_and_a_block_dragged_th
     app.send(Event::Focus(write.key.clone()));
     assert!(drawn(&app, "Write").held && !drawn(&app, "Standup").held, "the row in hand is marked");
     // An hour and a half later, and let go of.
-    let drop = |drawn: &lumenna_records::drawing::DrawnBox| Event::MoveBlock { block: drawn.block.clone().unwrap(), start: drawn.start, minutes: drawn.minutes };
-    app.send(drop(&dragged(&write, Grip::Whole, 90.0 / 1440.0, false)));
+    let drop = |drawn: &lumenna_records::drawing::DrawnBox, grip| Event::MoveBlock { block: drawn.block.clone().unwrap(), grip, start: drawn.start, end: drawn.end };
+    app.send(drop(&dragged(&write, Grip::Whole, 90.0 / 1440.0, false), Grip::Whole));
     assert_eq!(drawn(&app, "Write").detail, "10:30 to 11:30");
     assert_eq!(app.view().focus, Some(write.key.clone()), "still in hand");
-    let left = app.send(drop(&drawn(&app, "Write")));
+    let left = app.send(drop(&drawn(&app, "Write"), Grip::Whole));
     assert_eq!(said(&left), Vec::<String>::new(), "let go of where it was, nothing changes");
     app.send(Event::Undo);
     assert_eq!(drawn(&app, "Write").detail, "09:00 to 10:00");
+    // Made longer on another device while it was dragged: moved, it is still as long.
+    let moved = dragged(&drawn(&app, "Write"), Grip::Whole, 60.0 / 1440.0, false);
+    let series = write.block.clone().unwrap().split_once('@').unwrap().0.to_owned();
+    let longer = lumenna_records::types::BlockEdit { minutes: Some(90), ..Default::default() };
+    Lumenna::open(app.profile.to_str().unwrap()).unwrap().edit_block(&series, longer, lumenna_records::types::BlockScope::Series).unwrap();
+    app.session.tick();
+    app.send(drop(&moved, Grip::Whole));
+    assert_eq!(drawn(&app, "Write").detail, "10:00 to 11:30");
     // One that repeats asks for which days.
     let longer = dragged(&drawn(&app, "Standup"), Grip::End, 30.0 / 1440.0, false);
-    app.send(drop(&longer));
+    app.send(drop(&longer, Grip::End));
     assert!(matches!(app.view().asking.unwrap().question, Question::Choose { .. }));
     app.send(Event::Answer(Answer::Picked { id: "day".to_owned(), length: None }));
-    assert_eq!((app.view().asking, drawn(&app, "Standup").minutes), (None, longer.minutes));
+    assert_eq!((app.view().asking, drawn(&app, "Standup").end), (None, longer.end));
     // The week has it too, and its next day as it was.
     app.send(Event::Key("show-week".to_owned()));
     let week = app.view().drawing.unwrap();
     assert_eq!(week.columns.len(), 7);
-    let standups: Vec<u32> = week.boxes.iter().filter(|b| b.title == "Standup").map(|b| b.minutes).collect();
-    assert_eq!(standups, [longer.minutes, 60, 60, 60, 60]);
+    let standups: Vec<u32> = week.boxes.iter().filter(|b| b.title == "Standup").map(|b| b.end).collect();
+    assert_eq!(standups, [longer.end, 720, 720, 720, 720]);
     assert!(week.boxes.iter().all(|b| b.look != BoxLook::Free));
     app.send(Event::Home);
     assert_eq!(app.view().drawing, None);

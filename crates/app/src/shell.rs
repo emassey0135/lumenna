@@ -8,6 +8,7 @@
 
 use boltffi::data;
 use crate::{Abilities, ActingOn, BackgroundEvent, BlockEvent, Capitals, DayMove, DetailsEvent, DevicesEvent, DueEvent, Event, ProposalEvent, SettingsEvent, Side, Typing};
+use lumenna_records::drawing::Grip;
 use lumenna_records::places::Place;
 use lumenna_records::proposals::TimeStyle;
 use lumenna_records::Offered;
@@ -120,15 +121,17 @@ pub enum ShellEvent {
         #[serde(with = "serde_bytes")]
         bytes: Vec<u8>,
     },
-    /// A block dragged in the drawing was let go of: it starts at `start` now, in minutes from its
-    /// day's midnight, for `minutes`, as `dragged` had it. One that repeats asks for which days.
+    /// A block dragged in the drawing was let go of, as `dragged` had it. One that repeats asks for
+    /// which days.
     MoveBlock {
         /// The block, as `DrawnBox::block` names it.
         block: String,
-        /// When it starts.
+        /// What of it was dragged, which is all that changes.
+        grip: Grip,
+        /// When it starts by the clock, in minutes from its day's midnight.
         start: u32,
-        /// How long it lasts.
-        minutes: u32,
+        /// When it ends by the clock, in minutes from the same midnight.
+        end: u32,
     },
     /// Undo the last change.
     Undo,
@@ -175,7 +178,7 @@ impl From<ShellEvent> for Event {
             ShellEvent::QuickAdd(line) => Event::QuickAdd(line),
             ShellEvent::Launch(id) => Event::Launch(id),
             ShellEvent::OpenFile { name, bytes } => Event::OpenFile { name, bytes },
-            ShellEvent::MoveBlock { block, start, minutes } => Event::MoveBlock { block, start, minutes },
+            ShellEvent::MoveBlock { block, grip, start, end } => Event::MoveBlock { block, grip, start, end },
             ShellEvent::Undo => Event::Undo,
             ShellEvent::Redo => Event::Redo,
         }
@@ -224,7 +227,7 @@ impl TryFrom<Event> for ShellEvent {
             Event::QuickAdd(line) => ShellEvent::QuickAdd(line),
             Event::Launch(id) => ShellEvent::Launch(id),
             Event::OpenFile { name, bytes } => ShellEvent::OpenFile { name, bytes },
-            Event::MoveBlock { block, start, minutes } => ShellEvent::MoveBlock { block, start, minutes },
+            Event::MoveBlock { block, grip, start, end } => ShellEvent::MoveBlock { block, grip, start, end },
             Event::Undo => ShellEvent::Undo,
             Event::Redo => ShellEvent::Redo,
             // A shell's events are screen 0's for now; another screen is the app's own to address.

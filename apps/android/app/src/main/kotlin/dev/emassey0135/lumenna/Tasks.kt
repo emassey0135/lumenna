@@ -47,6 +47,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
+import dev.emassey0135.lumenna.app.Drawing
 import dev.emassey0135.lumenna.app.Item
 import dev.emassey0135.lumenna.app.keyRunsOn
 import dev.emassey0135.lumenna.app.Line
@@ -178,6 +181,7 @@ fun TaskListScreen(core: Core, navigator: Navigator, screen: Screen.Tasks) {
             core,
             shownRows(list?.items.orEmpty(), lines?.list.orEmpty()),
             list,
+            drawing = here?.drawing,
             open = { item ->
                 val row = item.row
                 if (row.role == "task" && !trash) {
@@ -206,6 +210,8 @@ fun AppTaskRows(
     core: Core,
     items: List<Pair<Item, Line?>>,
     list: dev.emassey0135.lumenna.app.ListView?,
+    /** What the core drew of the same rows, with them. */
+    drawing: Drawing? = null,
     open: (Item) -> Unit,
     openLabel: String = appWords.showDetails,
     local: (dev.emassey0135.lumenna.app.Offered) -> Boolean = { false },
@@ -214,39 +220,46 @@ fun AppTaskRows(
     val state = rememberLazyListState()
     val keys = items.map { it.first.key }
     val focus = rememberLanding(core, keys, state)
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .semantics { collectionInfo = CollectionInfo(rowCount = items.size, columnCount = 1) },
-        state = state,
+    val scope = rememberCoroutineScope()
+    WithTimeline(
+        core.app, drawing,
+        actions = { key -> items.firstOrNull { it.first.key == key }?.let { (item, _) -> core.app.rowActions(key, list?.offeredOf(item).orEmpty(), local) }.orEmpty() },
+        show = { key -> scope.launch { keys.indexOf(key).takeIf { it >= 0 }?.let { state.scrollToItem(it) } } },
     ) {
-        itemsIndexed(items, key = { _, (item, _) -> item.key }) { index, (item, line) ->
-            val row = item.row
-            // A row the core offers nothing on (the time report's totals and its headings) is
-            // no task and opens nothing: it is a line to read.
-            val offered = list?.offeredOf(item).orEmpty()
-            ListRow(
-                // The line's first part, as the core words it: a task's title, a day as this
-                // device says one, a block with its times (Upcoming's).
-                title = line?.title?.ifEmpty { null } ?: row.title,
-                detail = line?.detail.orEmpty(),
-                speech = spoken(item, line),
-                // A day or a block has no checkbox (`checked` null).
-                done = row.checked,
-                heading = item.heading,
-                depth = row.depth.toInt(),
-                index = index,
-                actions = core.app.rowActions(item.key, offered, local),
-                keys = core.app.rowKeys(item.key),
-                open = { open(item) }.takeIf { offered.isNotEmpty() },
-                openLabel = openLabelOf(item) ?: openLabel,
-                focus = focus.requester(item.key),
-                key = item.key,
-                say = core::say,
-                swatch = row.swatch,
-                emoji = row.emoji,
-            )
-            HorizontalDivider()
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .semantics { collectionInfo = CollectionInfo(rowCount = items.size, columnCount = 1) },
+            state = state,
+        ) {
+            itemsIndexed(items, key = { _, (item, _) -> item.key }) { index, (item, line) ->
+                val row = item.row
+                // A row the core offers nothing on (the time report's totals and its headings) is
+                // no task and opens nothing: it is a line to read.
+                val offered = list?.offeredOf(item).orEmpty()
+                ListRow(
+                    // The line's first part, as the core words it: a task's title, a day as this
+                    // device says one, a block with its times (Upcoming's).
+                    title = line?.title?.ifEmpty { null } ?: row.title,
+                    detail = line?.detail.orEmpty(),
+                    speech = spoken(item, line),
+                    // A day or a block has no checkbox (`checked` null).
+                    done = row.checked,
+                    heading = item.heading,
+                    depth = row.depth.toInt(),
+                    index = index,
+                    actions = core.app.rowActions(item.key, offered, local),
+                    keys = core.app.rowKeys(item.key),
+                    open = { open(item) }.takeIf { offered.isNotEmpty() },
+                    openLabel = openLabelOf(item) ?: openLabel,
+                    focus = focus.requester(item.key),
+                    key = item.key,
+                    say = core::say,
+                    swatch = row.swatch,
+                    emoji = row.emoji,
+                )
+                HorizontalDivider()
+            }
         }
     }
 }

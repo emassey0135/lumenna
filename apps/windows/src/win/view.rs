@@ -41,6 +41,8 @@ pub trait View {
     /// Lays the view out in its pane.
     fn layout(&self, width: i32, height: i32, metrics: Metrics);
 
+    /// Puts the row `key` in hand, focus with it: one pressed where it is drawn.
+    fn take(&self, _key: &str) {}
 
     /// A command from one of its controls. Returns whether it was the view's.
     fn command(&self, _app: &App, _control: HWND, _id: u16, _code: u16) -> bool {

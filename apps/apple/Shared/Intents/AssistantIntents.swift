@@ -15,7 +15,7 @@ import LumennaApp
 
 /// Every operation's intent, in the table's order: what the tests compare with the table.
 let assistantIntents: [any OperationIntent.Type] = [
-    ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self,
+    ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self, ShowPeriodIntent.self,
     ListBlocksIntent.self, ListProjectsIntent.self, ListSectionsIntent.self, ListLabelsIntent.self, ListSavedFiltersIntent.self,
     ListCalendarsIntent.self, ListCalendarEventsIntent.self,
     ListTemplatesIntent.self, ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
@@ -851,9 +851,13 @@ struct ShowPeriodIntent: OperationIntent {
 
     @AppDependency private var store: AssistantStore
 
-    /// What it holds in all, the core's sentence; its rows are Weeks and Months' own.
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        said(try store.assist(Self.persistentIdentifier, ["period": period.map(ArgumentValue.text), "date": date.map(ArgumentValue.text)]))
+    /// What it holds in all, the core's sentence, then each of its days, weeks or months with what it
+    /// holds, which pass on to the next action too.
+    func perform() async throws -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+        let listed = try store.assist(Self.persistentIdentifier, ["period": period.map(ArgumentValue.text), "date": date.map(ArgumentValue.text)])
+        guard case let .rows(rows) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
+        let lines = rows.rows.map { [$0.title, $0.value].compactMap { $0 }.joined(separator: ", ") }
+        return .result(value: lines, dialog: IntentDialog(said: ([listed.said] + lines).joined(separator: "\n")))
     }
 }
 

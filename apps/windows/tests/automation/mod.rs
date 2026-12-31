@@ -21,12 +21,12 @@ use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, ES_MULTILINE, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetClassNameW,
+    BringWindowToTop, ES_MULTILINE, EnumChildWindows, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetGUIThreadInfo, GetParent, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SW_RESTORE, ShowWindow,
     SetForegroundWindow, SwitchToThisWindow, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP,
     WM_NEXTDLGCTL, GA_PARENT, GWL_STYLE, GetClientRect, GetScrollInfo, GetWindowLongW, GetWindowRect, SB_VERT, SCROLLINFO,
-    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL, GWL_EXSTYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WS_EX_TOPMOST, WindowFromPoint,
+    SIF_ALL, WM_MOUSEWHEEL, WS_VSCROLL, GWL_EXSTYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_TOPMOST, WindowFromPoint,
 };
 use windows::core::{BOOL, w};
 
@@ -463,6 +463,48 @@ pub fn scrolled(dialog: HWND) -> Option<(i32, i32)> {
     let mut info = SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_ALL, ..Default::default() };
     unsafe { GetScrollInfo(dialog, SB_VERT, &mut info) }.ok()?;
     Some((info.nPos, info.nMax + 1 - info.nPage as i32))
+}
+
+/// The drawing of the day beside or over its list, as tall as `hours` are.
+pub struct Drawn {
+    hwnd: HWND,
+}
+
+impl Drawn {
+    /// The one in a window, once it has been scrolled to where it opens.
+    pub fn of(window: HWND) -> Option<Self> {
+        unsafe extern "system" fn visit(hwnd: HWND, found: LPARAM) -> BOOL {
+            let mut class = [0_u16; 32];
+            let read = usize::try_from(unsafe { GetClassNameW(hwnd, &mut class) }).unwrap_or(0);
+            if String::from_utf16_lossy(&class[..read]) == "LumennaTimeline" && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                unsafe { *(found.0 as *mut HWND) = hwnd };
+                return false.into();
+            }
+            true.into()
+        }
+        let mut found = HWND::default();
+        unsafe {
+            let _ = EnumChildWindows(Some(window), Some(visit), LPARAM(&raw mut found as isize));
+        }
+        (!found.is_invalid() && scrolled(found).is_some_and(|(at, _)| at > 0)).then_some(Self { hwnd: found })
+    }
+
+    /// Does one thing with the mouse at an hour of the day, in the middle of it.
+    pub fn mouse(&self, message: u32, hour: f32) {
+        let mut info = SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_ALL, ..Default::default() };
+        let _ = unsafe { GetScrollInfo(self.hwnd, SB_VERT, &mut info) };
+        let y = (hour / 24.0 * (info.nMax + 1) as f32) as i32 - info.nPos;
+        let place = place(self.hwnd);
+        post(self.hwnd, message, 0, ((y as isize) << 16) | ((place.right - place.left) / 2) as isize);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    /// Drags from one hour to another.
+    pub fn drag(&self, from: f32, to: f32) {
+        self.mouse(WM_LBUTTONDOWN, from);
+        self.mouse(WM_MOUSEMOVE, f32::midpoint(from, to));
+        self.mouse(WM_MOUSEMOVE, to);
+    }
 }
 
 /// Turns the mouse wheel over a dialog, `notches` towards the person.

@@ -19,8 +19,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::UI::Controls::{NM_DBLCLK, NMHDR};
 
 use super::app::App;
-use super::controls::{self, rect};
+use super::controls::rect;
 use super::rows::{Rows, Shown};
+use super::timeline::Timeline;
 use super::tree::Item;
 use super::view::{Metrics, View};
 use super::actions;
@@ -29,11 +30,13 @@ const TREE: u16 = 504;
 
 pub struct DayView {
     pub rows: Rows<DayItem>,
+    /// The day to scale, with the list.
+    timeline: Rc<Timeline>,
 }
 
 impl DayView {
     pub fn create(_app: &App, pane: HWND) -> Rc<Self> {
-        Rc::new(Self { rows: Rows::create(pane, TREE, &super::words().the_day, false) })
+        Rc::new(Self { rows: Rows::create(pane, TREE, &super::words().the_day, false), timeline: Timeline::create(pane) })
     }
 
     /// Draws the app's day: `landed` when the app moved the row in hand itself.
@@ -60,8 +63,8 @@ impl DayView {
             })
             .collect();
         self.rows.draw(app, shown, view.focus.as_deref(), landed);
+        self.timeline.draw(app, view.drawing.as_ref());
     }
-
 }
 
 impl View for DayView {
@@ -71,7 +74,7 @@ impl View for DayView {
 
     fn layout(&self, width: i32, height: i32, m: Metrics) {
         let gap = m.gap();
-        controls::place(self.rows.tree.hwnd, rect(gap, gap, width - 2 * gap, (height - 2 * gap).max(m.line)));
+        self.timeline.layout(self.rows.tree.hwnd, rect(gap, gap, width - 2 * gap, (height - 2 * gap).max(m.line)), m);
     }
 
     fn notify(&self, app: &App, header: &NMHDR, lparam: LPARAM) -> Option<isize> {
@@ -90,6 +93,10 @@ impl View for DayView {
         self.rows.context_menu(app, control, point, |key, _, action| actions::act_on_row(app, key, action))
     }
 
+    fn take(&self, key: &str) {
+        self.rows.take(key);
+    }
+
     fn enter(&self, app: &App, focus: HWND) -> bool {
         if focus == self.rows.tree.hwnd {
             self.rows.open(app);
@@ -103,6 +110,6 @@ impl View for DayView {
     }
 
     fn windows(&self) -> Vec<HWND> {
-        vec![self.rows.tree.hwnd]
+        vec![self.rows.tree.hwnd, self.timeline.hwnd]
     }
 }

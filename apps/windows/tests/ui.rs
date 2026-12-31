@@ -24,7 +24,7 @@ use std::time::Duration;
 use automation::Automation;
 use lumenna_host::{Lumenna, NewBlock};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP};
 use windows::core::w;
 
 
@@ -512,6 +512,42 @@ fn weeks_and_months_move_by_the_days_commands_and_enter_goes_down_to_a_day() {
     assert!(app.lands(|focus| first_of_january(focus)), "{}", app.focus());
     app.post(&["enter"]);
     assert!(automation::wait(Duration::from_secs(5), || app.front().iter().any(|line| first_of_january(line)).then_some(())).is_some(), "{:#?}", app.front());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_block_is_put_in_hand_dragged_and_opened_where_the_day_is_drawn_which_a_screen_reader_is_not_told_of() {
+    let app = App::launch(|lumenna| {
+        let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string();
+        let block = NewBlock { title: "Deep work".to_owned(), date: Some(tomorrow), kind: "work".to_owned(), at: "9am".to_owned(), minutes: 60, ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    app.post(&["cmd:181"]);
+    let on = |what: &str| app.lands(|focus| focus.contains("Deep work") && focus.contains(what));
+    let drawn = automation::wait(Duration::from_secs(5), || automation::Drawn::of(app.window)).expect("the day is drawn");
+    let press = |hour| {
+        drawn.mouse(WM_LBUTTONDOWN, hour);
+        drawn.mouse(WM_LBUTTONUP, hour);
+    };
+    press(9.5);
+    assert!(on("9:00"), "{}", app.focus());
+    // Escape puts back what is dragged.
+    drawn.drag(9.3, 10.3);
+    app.post(&["esc"]);
+    drawn.mouse(WM_LBUTTONUP, 10.3);
+    // Its end alone, then the whole of it.
+    drawn.drag(9.97, 10.47);
+    drawn.mouse(WM_LBUTTONUP, 10.47);
+    assert!(on("10:30"), "{}", app.focus());
+    drawn.drag(9.3, 10.3);
+    drawn.mouse(WM_LBUTTONUP, 10.3);
+    assert!(on("11:30"), "{}", app.focus());
+    assert!(!app.front().iter().any(|line| line.contains("LumennaTimeline") || line.starts_with("Pane ''")), "{:#?}", app.front());
+    press(10.5);
+    drawn.mouse(WM_LBUTTONDBLCLK, 10.5);
+    drawn.mouse(WM_LBUTTONUP, 10.5);
+    assert!(app.lands(|focus| focus.contains("Edit")), "its form: {}", app.focus());
+    assert!(app.front().iter().any(|line| line.contains("Deep work")), "{:#?}", app.front());
 }
 
 #[test]
