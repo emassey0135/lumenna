@@ -96,28 +96,50 @@ two-way sync to a calendar they chose.
 
 ## 4. Larger features that need no server
 
-- **Hooks**, `lum hook add|list|test|rm`:
-  - **Reactive, never interceptive**: a change can arrive already committed from an
-    unreachable device, and convergence cannot be vetoed. Hooks fire after a change is
-    durable, see before and after, may make further changes, and cannot report failure to
-    the person who made the change (log it; show it in sync status).
-  - Change events: task created, completed, uncompleted, updated, deleted; assignment
-    created, removed; timer started, stopped; block edited. Time events, from the scheduler:
-    block started, ended, upcoming(offset); day start, end; task due. A time event past its
-    hook's maximum lateness (a few minutes by default) is dropped and logged: Do Not Disturb
-    40 minutes late is wrong.
+- **Hooks** (what each platform does decided 2026-12-31): what the person wants done when something happens,
+  set up on a settings page of the core's and by `lum hook add|list|test|rm`:
+  - **Reactive, never interceptive**: a change can arrive already committed from an unreachable device, and
+    convergence cannot be vetoed. Hooks fire after a change is durable, see before and after, may make
+    further changes, and cannot report failure to the person who made the change (log it; show it in sync
+    status).
+  - Change events: task created, completed, uncompleted, updated, deleted; assignment created, removed;
+    timer started, stopped; block edited. Time events, from the scheduler: block started, ended,
+    upcoming(offset); day start, end; task due. A time event past its hook's maximum lateness (a few minutes
+    by default) is dropped and logged: Do Not Disturb 40 minutes late is wrong.
   - `Hook { event, filter, action, max_lateness_secs }`, the filter in the filter language.
-  - **Local only, never synced**: a hook running `ssh` belongs to one machine, and synced
-    hooks would be remote code execution for anyone who can write the document. On one
-    machine only the sync-lock holder runs them.
-  - The event is JSON on stdin in `lum --json`'s shape, common fields in the environment.
-    argv is run directly, without a shell unless asked. Windows: `pwsh -NoProfile
-    -ExecutionPolicy Bypass -File` (without Bypass, unsigned scripts fail silently).
-    Android: a broadcast, `com.lumenna.EVENT`, for Tasker and the like.
-  - With nothing resident, hooks run late over the backlog; there is no ordering across
-    devices; an always-on peer is the best host.
-  - The time events run on the scheduler reminders use, where the planner's overrun warning runs
-    already.
+  - **Five actions**, a platform offering those it can run with nobody there:
+    1. **An operation of Lumenna's**: those `records::automation` offers unattended already.
+    2. **A notification**, in the person's words.
+    3. **A web request**: the event sent to an address of the person's (Home Assistant, a server of their
+       own), over https, or http on their own network.
+    4. **A program or a script**: the event as JSON on stdin in `lum --json`'s shape, common fields in the
+       environment; argv run directly, without a shell unless asked. Windows: `pwsh -NoProfile
+       -ExecutionPolicy Bypass -File` (without Bypass, unsigned scripts fail silently).
+    5. **The platform's own automation**: a shortcut run by name on the Mac, Tasker on Android.
+  - **Where**: the first three everywhere hooks are. Programs and scripts on the Mac, Windows, Linux, the
+    BTSpeak and the BT Braille, and the HumanWare readers (one at a time there, for memory). Tasker on an
+    Android phone, the Orbit devices and the BrailleSense. Emacs has `lum`'s, and runs the person's own
+    functions besides (an abnormal hook, for each event while it is connected). None on iOS, watchOS, Wear
+    OS or the web, which let no app run whenever something happens: what is changed there runs the hooks of
+    the person's other devices as it syncs.
+  - **Whatever stays running on the device runs them, one process at a time**: the desktop app, the daemon,
+    a BTSpeak's background service, or `lum rpc` for as long as a client holds it open, so hooks run while
+    Emacs does with neither the app nor the daemon there. By a lock of their own, taken in turn as
+    `reminders.lock` is and not the sync lock, since a device that does not sync has hooks too; and how far
+    they have run is kept on the device, so whichever takes over goes on from there, nothing run twice.
+    Where nothing stays running, they run late over the backlog, when something next does. There is no
+    ordering across devices; an always-on peer is the best host. The time events run on the scheduler
+    reminders use, where the planner's overrun warning runs already.
+  - **Local only, never synced**: a hook running `ssh` belongs to one machine, and synced hooks would be
+    remote code execution for anyone who can write the document. Only the person adds one, on the settings
+    page or with `lum`: no assistant, link or automation does.
+  - **One hook's change may set off another, but not without end**: a change a hook made says so, and a
+    chain that comes back to a hook in it stops there and is logged.
+  - **On Android an event goes to the one app the person chose**, never as a broadcast any app could read
+    their tasks from. To check: whether Tasker takes it best as a plugin's event (Locale's condition) or as
+    an intent sent to it alone.
+  - To check: whether a Flatpak and a sandboxed Mac app may run a program or a shortcut at all; where one
+    may not, its page leaves that action out and says that the daemon's hooks can.
 - **More than one window**, each with a place of its own: the Crux app already holds screens
   (`Event::On(screen, event)`, `Views::screen`, `App::send_on`, `close_screen`), each with its own
   place, row in hand, folding, filter and question, and Emacs uses a screen per buffer; every
