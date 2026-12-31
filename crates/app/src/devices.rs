@@ -33,12 +33,39 @@ pub fn marked(text: &str, key: char, marker: char) -> String {
     out
 }
 
+/// The mnemonic of the command `id` where it is called `title`, `letters` a toolkit's own by id. A
+/// command renamed as it goes (Go to Now, called This Week) may have no such letter left: then the
+/// first of its name that is no other's in its menu.
+pub fn mnemonic(id: &str, title: &str, letters: &[(&str, char)]) -> Option<char> {
+    let of = |id: &str| letters.iter().find(|(key, _)| *key == id).map(|(_, letter)| *letter);
+    let own = of(id)?;
+    if title.contains(own) {
+        return Some(own);
+    }
+    let menu = crate::keys::MENUS.iter().find(|menu| menu.items.contains(&id));
+    let taken: Vec<char> = menu.iter().flat_map(|menu| menu.items).filter(|other| **other != id).filter_map(|other| of(other)).map(|c| c.to_ascii_lowercase()).collect();
+    title.chars().find(|c| c.is_ascii_alphanumeric() && !taken.contains(&c.to_ascii_lowercase()))
+}
+
 pub use lumenna_records::exports::export_name;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lumenna_records::ExportFormat;
+
+    #[test]
+    fn a_command_renamed_as_it_goes_has_a_mnemonic_of_its_own_in_its_menu() {
+        let letters = [("previous-day", 'P'), ("go-to-now", 'o'), ("go-to-day", 'G'), ("what-now", 'W'), ("time-left", 'T'), ("energy-today", 'y'), ("go-today", 'h')];
+        for title in ["Go to Now", "This Month"] {
+            assert_eq!(mnemonic("go-to-now", title, &letters), Some('o'), "{title}");
+        }
+        for title in ["This Week", "This Quarter", "This Year"] {
+            // The T is Time Left's; the h is another menu's.
+            assert_eq!(mnemonic("go-to-now", title, &letters), Some('h'), "{title}");
+        }
+        assert_eq!(mnemonic("replan", "Replan from Now", &letters), None, "one the toolkit gives none has none");
+    }
 
     fn device(this: bool, success: Option<&str>, error: Option<&str>) -> DeviceView {
         let mut view = DeviceView {

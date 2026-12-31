@@ -115,8 +115,8 @@ thread_local! {
 
 /// `title` with the mnemonic of `id` marked, and "…" when it asks something first.
 pub fn label(id: &str, title: &str, asks: bool) -> String {
-    let title = match MNEMONICS.iter().find(|(of, _)| *of == id) {
-        Some((_, letter)) => lumenna_app::devices::marked(title, *letter, '_'),
+    let title = match lumenna_app::devices::mnemonic(id, title, MNEMONICS) {
+        Some(letter) => lumenna_app::devices::marked(title, letter, '_'),
         None => title.replace('_', "__"),
     };
     if asks { format!("{title}…") } else { title }

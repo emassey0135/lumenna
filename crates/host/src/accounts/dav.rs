@@ -271,6 +271,17 @@ impl Server {
         })
     }
 
+    /// The same, where the password `went` over https before: it goes on to no http.
+    pub(super) fn sealed_before(mut self, went: bool) -> Self {
+        *self.sealed.get_mut() |= went;
+        self
+    }
+
+    /// Whether the password has gone to it over https.
+    pub(super) fn is_sealed(&self) -> bool {
+        self.sealed.load(Ordering::Relaxed)
+    }
+
     fn unreached(&self) -> LumennaError {
         if cfg!(all(target_family = "wasm", target_os = "unknown")) {
             return LumennaError::new(format!(
@@ -308,11 +319,12 @@ impl Server {
             let answer = signin::send_whole(request, &self.title, lumenna_import::LARGEST).await.map_err(|error| {
                 if cfg!(all(target_family = "wasm", target_os = "unknown")) { self.unreached() } else { error }
             })?;
+            // It has gone there, whatever was answered.
+            self.sealed.store(sealed, Ordering::Relaxed);
             match answer.status {
                 207 => {
                     let read = Element::read(&answer.body).filter(|read| read.name == "multistatus");
                     let read = read.ok_or_else(|| LumennaError::new(format!("{} answered with something Lumenna does not read. Try again.", self.title)))?;
-                    self.sealed.store(sealed, Ordering::Relaxed);
                     return Ok(abouts(&read, &at));
                 }
                 301 | 302 | 307 | 308 => {

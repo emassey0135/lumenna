@@ -217,7 +217,7 @@ pub fn button(id: &str) -> String {
 /// it asks first, and its keys after a tab.
 pub fn text(id: &str, title: &str, asks: bool, keys: &[String], letters: &[(&str, char)]) -> String {
     let title = windows_title(id, title);
-    let letter = find(letters, id).or_else(|| find(LETTERS, id));
+    let letter = find(letters, id).or_else(|| devices::mnemonic(id, title, LETTERS));
     let mut text = letter.map_or_else(|| title.replace('&', "&&"), |letter| devices::marked(title, letter, '&'));
     if asks {
         text.push_str("...");

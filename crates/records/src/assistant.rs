@@ -320,6 +320,10 @@ const OPERATIONS: &[Op] = &[
         "A day as it is lived: its blocks in time order, each with the tasks in it (its sittings), the free time between them, and where now falls."),
     read("list_upcoming", "Show What Is Coming Up", C::Day, &["upcoming", "this week", "coming up", "ahead", "forecast"], &[],
         "The days ahead at once, today first: each day's blocks in time order, then the tasks due, starting or with their deadline that day."),
+    read("list_period", "Show a Week, Month, Quarter or Year", C::Day, &["week", "month", "quarter", "year", "calendar", "how busy"], &[
+        Param("period", "Which", K::Text, true, "`week`, `month`, `quarter` or `year`; the one the person has Weeks and Months open on if left out."),
+        Param("date", "Day", K::Date, true, "A day in it, as a person says it (\"tomorrow\", \"friday\", \"2026-11-03\"); today if left out."),
+    ], "A week, a month, a quarter or a year, a row to each of its days, weeks or months, each with how many blocks and tasks it holds."),
     read("list_blocks", "List Blocks", C::Day, &["blocks", "routine", "schedule"], &[],
         "Every time block, each with when it happens and how often."),
     read("list_projects", "List Projects", C::Tasks, &["projects"], &[], "Every project, its subprojects under it."),

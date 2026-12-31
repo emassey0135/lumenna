@@ -17,6 +17,7 @@
         'Get-LumennaTaskDetail'
         'Get-LumennaDay'
         'Get-LumennaBlock'
+        'Get-LumennaPeriod'
         'Get-LumennaUpcoming'
         'Get-LumennaProject'
         'Get-LumennaSection'

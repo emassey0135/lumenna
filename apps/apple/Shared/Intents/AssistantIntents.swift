@@ -834,6 +834,29 @@ struct ListUpcomingIntent: OperationIntent {
     }
 }
 
+struct ShowPeriodIntent: OperationIntent {
+    static let persistentIdentifier = "list_period"
+    static let title: LocalizedStringResource = "Show a Week, Month, Quarter or Year"
+    static let description: IntentDescription? = IntentDescription(
+        "A week, a month, a quarter or a year, a row to each of its days, weeks or months, each with how many blocks and tasks it holds.",
+        categoryName: "The Day",
+        searchKeywords: ["week", "month", "quarter", "year", "calendar", "how busy"]
+    )
+
+    @Parameter(title: "Which", description: "`week`, `month`, `quarter` or `year`; the one the person has Weeks and Months open on if left out.")
+    var period: String?
+
+    @Parameter(title: "Day", description: "A day in it, as a person says it (\"tomorrow\", \"friday\", \"2026-11-03\"); today if left out.")
+    var date: String?
+
+    @AppDependency private var store: AssistantStore
+
+    /// What it holds in all, the core's sentence; its rows are Weeks and Months' own.
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["period": period.map(ArgumentValue.text), "date": date.map(ArgumentValue.text)]))
+    }
+}
+
 struct ListBlocksIntent: OperationIntent {
     static let persistentIdentifier = "list_blocks"
     static let title: LocalizedStringResource = "List Blocks"

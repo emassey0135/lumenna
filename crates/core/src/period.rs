@@ -77,10 +77,8 @@ impl Period {
     #[must_use]
     pub fn days(self, day: Date, week_start: Weekday) -> RangeInclusive<Date> {
         let first = self.first(day, week_start);
-        // Saturating, so the last there is ends with the last day there is.
-        let next = first.saturating_add(self.length());
-        let last = if next == Date::MAX { next } else { next.yesterday().unwrap_or(next) };
-        first..=last
+        // The last there is ends with the last day there is.
+        first..=first.checked_add(self.length()).and_then(Date::yesterday).unwrap_or(Date::MAX)
     }
 
     /// The first day of the next one after the one `day` falls in, or the one before it; none past
@@ -267,5 +265,9 @@ mod tests {
             }
             assert_eq!(period.beside(Date::MAX, Weekday::Monday, true), None);
         }
+        // Where the last day begins a week of its own, the one before it ends the day before.
+        let last = Date::MAX.weekday();
+        assert_eq!(*Period::Week.days(date(9999, 12, 30), last).end(), date(9999, 12, 30));
+        assert_eq!(Period::Week.days(Date::MAX, last), Date::MAX..=Date::MAX);
     }
 }

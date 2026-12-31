@@ -75,6 +75,8 @@ struct State {
     changed: bool,
     /// Where a server says this person's calendars are listed.
     home: Option<String>,
+    /// Whether the password has gone to that server over https, so that it goes on to no http.
+    sealed: bool,
     /// Its calendars, so that its address need not be opened to tell.
     calendars: BTreeMap<CalendarId, Known>,
 }
@@ -466,6 +468,7 @@ impl Lumenna {
             state.calendars.insert(id, known);
             new.push(New { calendar: Calendar { zone, ..listed_as(&one) }, feed });
         }
+        state.sealed = matches!(reads, Reads::Server(server) if server.is_sealed());
         let account = self.keep_account(service, name, secret)?;
         let mut change = self.follow_new(new, &now)?;
         self.keep_feed_state(&account.id, &state)?;
@@ -652,12 +655,17 @@ impl Lumenna {
         let read = match self.account_secret(&account.id) {
             Ok(Secret::Address(address)) => self.read_address(&address, &mut state).await,
             Ok(Secret::Password { server, user, password }) => match Server::new(&account.service, &server, &user, &password) {
-                Ok(server) => match self.listed_at(&server, &mut state).await {
-                    // With none of them followed, those made there since are not either.
-                    Ok(listed) if self.is_left(&state, &listed)? => Ok(BTreeMap::new()),
-                    Ok(listed) => self.read_listed(listed, &Reads::Server(&server), &mut state).await,
-                    Err(error) => Err(error),
-                },
+                Ok(server) => {
+                    let server = server.sealed_before(state.sealed);
+                    let read = match self.listed_at(&server, &mut state).await {
+                        // With none of them followed, those made there since are not either.
+                        Ok(listed) if self.is_left(&state, &listed)? => Ok(BTreeMap::new()),
+                        Ok(listed) => self.read_listed(listed, &Reads::Server(&server), &mut state).await,
+                        Err(error) => Err(error),
+                    };
+                    state.sealed = server.is_sealed();
+                    read
+                }
                 Err(error) => Err(error),
             },
             Ok(Secret::Here) => {
@@ -737,8 +745,9 @@ impl Lumenna {
             return Ok(listed);
         }
         let home = server.home().await?;
+        let listed = server.calendars(&home).await?;
         state.home = Some(home.to_string());
-        server.calendars(&home).await
+        Ok(listed)
     }
 
     /// Reads every calendar `listed` in an account that the person has not removed, following any it did
@@ -1706,6 +1715,34 @@ mod tests {
         server.keeps(&[("http://calendars.example.com/work/", "Work", "1")]);
         let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
         assert!(added.notices[0].contains("a password could be read on the way"), "{:?}", added.notices);
+    }
+
+    #[tokio::test]
+    async fn a_password_that_went_sealed_goes_in_the_open_at_no_later_reading_and_a_place_refused_is_not_kept() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("/home/work/", "Work", "1")]);
+        server.holds("/home/work/", &["Standup"]);
+        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        let state = || lumenna.feeds().unwrap().remove(0).state;
+        assert!(!state().sealed);
+        // Its calendars are said to be elsewhere, where it may not go: asked for afresh each time.
+        let before = state().home;
+        server.has("propfind /home/", 404, "", "");
+        let who = server.pages.lock().unwrap().iter().find(|(path, _)| path.starts_with("propfind") && !path.contains("/home/")).map(|(path, page)| (path.clone(), page.clone())).unwrap();
+        server.has(&who.0, 207, "", &who.1.2.replace("/home/", "http://calendars.example.com/home/"));
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert_eq!(state().home, before);
+        // As if it had been sent on to https the last time.
+        let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
+        state.sealed = true;
+        lumenna.keep_feed_state(&account.id, &state).unwrap();
+        server.asked();
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert_eq!(server.asked(), Vec::<String>::new());
+        assert!(lumenna.feeds().unwrap().remove(0).state.sealed);
     }
 
     /// Run against a real server where `LUMENNA_TEST_CALDAV` says one, an account of its own made for it:

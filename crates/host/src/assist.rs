@@ -143,6 +143,10 @@ impl Lumenna {
             "day" => Assisted::Plan(self.plan(given.text("date")?.filter(|d| !d.trim().is_empty()))?),
             "list_blocks" => Assisted::Rows(self.list_blocks()?),
             "list_upcoming" => Assisted::Rows(self.upcoming()?),
+            "list_period" => {
+                let said = |given: Option<String>| given.filter(|text| !text.trim().is_empty());
+                Assisted::Rows(self.period(said(given.text("period")?), said(given.text("date")?))?)
+            }
             "list_projects" => Assisted::Rows(self.list_projects()?),
             "list_sections" => Assisted::Rows(self.list_sections(&given.required("project")?)?),
             "list_labels" => Assisted::Rows(self.list_labels()?),

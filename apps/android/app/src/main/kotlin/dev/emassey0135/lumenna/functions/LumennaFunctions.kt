@@ -75,6 +75,16 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.listing(assist("list_upcoming"))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("A week, a month, a quarter or a year, a row to each of its days, weeks or months, each with how many blocks and tasks it holds.")
+    suspend fun listPeriod(
+        @AppFunctionInstruction("`week`, `month`, `quarter` or `year`; the one the person has Weeks and Months open on if left out.")
+        period: String? = null,
+        @AppFunctionInstruction("A day in it, as a person says it (\"tomorrow\", \"friday\", \"2026-11-03\"); today if left out.")
+        date: String? = null,
+    ): Listing =
+        Assistant.listing(assist("list_period", Assistant.text("period", period), Assistant.text("date", date)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Every time block, each with when it happens and how often.")
     suspend fun listBlocks(): Listing =
         Assistant.listing(assist("list_blocks"))

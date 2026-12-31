@@ -10,6 +10,7 @@ $script:Operations = [ordered]@{
     'show_task' = @{ Cmdlet = 'Get-LumennaTaskDetail'; Switch = $null; Title = 'Show a Task'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Id'; Names = @{ 'Id' = 'id' } }
     'day' = @{ Cmdlet = 'Get-LumennaDay'; Switch = $null; Title = 'Show the Day'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Date' = 'date' } }
     'list_upcoming' = @{ Cmdlet = 'Get-LumennaUpcoming'; Switch = $null; Title = 'Show What Is Coming Up'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_period' = @{ Cmdlet = 'Get-LumennaPeriod'; Switch = $null; Title = 'Show a Week, Month, Quarter or Year'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{ 'Period' = 'period'; 'Date' = 'date' } }
     'list_blocks' = @{ Cmdlet = 'Get-LumennaBlock'; Switch = $null; Title = 'List Blocks'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_projects' = @{ Cmdlet = 'Get-LumennaProject'; Switch = $null; Title = 'List Projects'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Project'; Names = @{ 'Project' = 'project' } }
@@ -257,6 +258,49 @@ function Get-LumennaUpcoming {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'list_upcoming' $PSBoundParameters
+    }
+}
+
+function Get-LumennaPeriod {
+    <#
+    .SYNOPSIS
+    Show a Week, Month, Quarter or Year
+
+    .DESCRIPTION
+    A week, a month, a quarter or a year, a row to each of its days, weeks or months, each with how many blocks and tasks it holds.
+
+    .PARAMETER Period
+    `week`, `month`, `quarter` or `year`; the one the person has Weeks and Months open on if left out.
+
+    .PARAMETER Date
+    A day in it, as a person says it ("tomorrow", "friday", "2026-11-03"); today if left out.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaPeriod is the assistant operation list_period (lum assist list_period), also found by: week, month, quarter, year, calendar, how busy.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)]
+        [string]
+        $Period,
+
+        [Parameter()]
+        [string]
+        $Date,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'list_period' $PSBoundParameters
     }
 }
 
