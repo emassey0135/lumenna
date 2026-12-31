@@ -78,6 +78,7 @@ class Core private constructor(
     private var firstOpen = false
 
     /** Its window is gone for Android to make again: the screen is that one's still. */
+    @Volatile
     private var firstKept = false
     private val inFront = mutableSetOf<Core>()
 
@@ -124,8 +125,8 @@ class Core private constructor(
     fun windowClosed(again: Boolean = false) {
         stopSyncing()
         if (first == null) {
-            firstOpen = again
             firstKept = again
+            firstOpen = again
         } else if (!again) {
             first.beside -= this
             if (appOpened) app.close()
