@@ -11,12 +11,17 @@ import LumennaApp
 ///
 /// The core calls these on threads of its own and waits, so asking the person first blocks nothing.
 final class DeviceData: LumennaApp.DeviceApps {
-    private let events = EKEventStore()
+    /// The one this process has, however many ask: EventKit gives each only so many, and one more finds
+    /// no calendars.
+    private static let opened = EKEventStore()
+    private var events: EKEventStore { Self.opened }
     private let contacts = CNContactStore()
     private var changes: [NSObjectProtocol] = []
 
     /// Calls `changed` whenever Calendar's or Contacts' data does, off the main thread.
     func follow(_ changed: @escaping () -> Void) {
+        // It tells of changes only once it is open.
+        _ = events
         changes = [Notification.Name.EKEventStoreChanged, .CNContactStoreDidChange].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
                 DispatchQueue.global(qos: .utility).async(execute: changed)

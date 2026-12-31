@@ -93,14 +93,14 @@ final class LumennaWatchUITests: XCTestCase {
 
     func testThePlacesAreListedAndPassAnAudit() throws {
         XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Tasks"].exists)
+        reveal(app.buttons["Tasks"])
         // A place's name carries what is in it: "Inbox, no tasks".
         reveal(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Inbox'")).firstMatch)
         try audit("places")
     }
 
     func testQuickAddReadsBackThenTheTaskIsListedAndOpens() throws {
-        XCTAssertTrue(app.buttons["Tasks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
         app.buttons["New Task"].firstMatch.tap()
         type("call the bank tomorrow p1", into: app.textFields["Task"])
         let readback = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'priority 1'")).firstMatch
@@ -109,8 +109,8 @@ final class LumennaWatchUITests: XCTestCase {
         try audit("quick add")
         reveal(app.buttons["Add"]).tap()
 
-        XCTAssertTrue(app.buttons["Tasks"].waitForExistence(timeout: 5))
-        app.buttons["Tasks"].tap()
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 5))
+        reveal(app.buttons["Tasks"]).tap()
         let row = app.buttons["call the bank"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue((row.value as? String ?? "").contains("due tomorrow"), "\(row.value ?? "")")
@@ -134,7 +134,7 @@ final class LumennaWatchUITests: XCTestCase {
 
     func testATasksFieldsAreEditedInThePhonesFormAndSaved() throws {
         add("water plants")
-        app.buttons["Tasks"].tap()
+        reveal(app.buttons["Tasks"]).tap()
         app.buttons["water plants"].tap()
         let title = app.textFields["Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "the form the phone edits with")
@@ -417,7 +417,7 @@ final class LumennaWatchUITests: XCTestCase {
         reveal(app.buttons["Add"]).tap()
         reveal(app.buttons["New Task"].firstMatch, upward: true)
         add("water plants")
-        app.buttons["Tasks"].tap()
+        reveal(app.buttons["Tasks"]).tap()
         app.buttons["water plants"].tap()
         let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Project'")).firstMatch
         reveal(project, form: true).tap()

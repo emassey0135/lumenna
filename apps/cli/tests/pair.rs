@@ -155,7 +155,8 @@ mod terminal {
     }
 }
 
-/// `text` without what moves a console's cursor and names its window.
+/// `text` without what moves a console's cursor and names its window, but for the blanks a console skips
+/// over rather than writes.
 fn plain(text: &str) -> String {
     let mut plain = String::new();
     let mut rest = text.chars().peekable();
@@ -165,7 +166,18 @@ fn plain(text: &str) -> String {
             continue;
         }
         match rest.next() {
-            Some('[') => while rest.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+            Some('[') => {
+                let mut said = String::new();
+                while let Some(c) = rest.next() {
+                    if c == 'C' {
+                        plain.extend(std::iter::repeat_n(' ', said.parse().unwrap_or(1)));
+                    }
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                    said.push(c);
+                }
+            }
             Some(']') => while rest.next().is_some_and(|c| c != '\u{7}') {},
             _ => {}
         }

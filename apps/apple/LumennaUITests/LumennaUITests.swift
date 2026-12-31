@@ -460,6 +460,7 @@ final class LumennaUITests: XCTestCase {
                 }
                 if issue.judgesAPadRowNotItsText { return true }
                 if issue.clipsABarsOwnTitle(in: self.app) { return true }
+                if issue.readsTheDrawing(in: self.app) { return true }
                 // SwiftUI text is reported as only *partly* scaling — captions, and once even a
                 // stock button — though `testSettingsPagesAtTheLargestTextSize` keeps screenshots
                 // of every form page at the largest size showing it at full size. Only that
@@ -608,8 +609,9 @@ final class LumennaUITests: XCTestCase {
         XCTAssertTrue(block.waitForExistence(timeout: 5), app.debugDescription)
         let bar = app.navigationBars.firstMatch.frame
         let window = app.windows.firstMatch.frame
-        // Beside the list, whose row then ends well before the screen does.
-        let x = window.maxX - block.frame.maxX > 200 ? (block.frame.maxX + window.maxX) / 2 : window.midX
+        // Beside the list, whose first line is then at the top, or over it in its own column.
+        let over = app.buttons["Next Day"].frame.minY - bar.maxY > window.height * 0.3
+        let x = over ? block.frame.midX : (block.frame.maxX + window.maxX) / 2
         // Four lines of text to the hour, a line 17 points at the ordinary size.
         let at = { (hours: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: bar.maxY + hours * 68)) }
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -1224,7 +1226,8 @@ final class LumennaUITests: XCTestCase {
         choose("Reminders", fromMenuOf: cell(containing: "Deep work"))
         XCTAssertTrue(app.navigationBars["Reminders for Deep work"].waitForExistence(timeout: 5))
         XCTAssertTrue(cell(containing: "5 minutes before it starts").waitForExistence(timeout: 5), app.debugDescription)
-        try audit(.all, "reminders")
+        // On the iPad the day drawn shows around the sheet, its words hidden as a named row's are.
+        try audit(.all, "reminders", namedRows: true)
         app.buttons["Add Reminder"].tap()
         answer("when it feels right", with: "Add")
         let reason = app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "is not a reminder")).firstMatch

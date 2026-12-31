@@ -35,6 +35,14 @@ extension XCUIAccessibilityAuditIssue {
         return covered.intersects(over) && covered.minX < over.maxX && over.maxX < covered.maxX
     }
 
+    /// Text the audit sees and no element says, on a screen with a drawing of its day or its weeks,
+    /// whose words are the list's again and hidden from accessibility on purpose. Only that finding,
+    /// only with no element, only where the day's or the period's own moves are shown.
+    func readsTheDrawing(in app: XCUIApplication) -> Bool {
+        guard compactDescription == "Potentially inaccessible text", element == nil else { return false }
+        return app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next '")).firstMatch.exists
+    }
+
     /// A contrast finding the audit makes of a SwiftUI text on the iPad by its whole row: the
     /// element it reports starts at the column's edge and is the row's width, where the text is
     /// a short line inside it. The task list's count failed so in the full text colour, pure
